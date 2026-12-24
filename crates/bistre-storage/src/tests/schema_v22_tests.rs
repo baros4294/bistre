@@ -1,4 +1,4 @@
-//! Tests for Schema v23 (`agent_runs` nullable `base_commit_sha`, `conflict_diff`, `profile_name`
+//! Tests for Schema v24 (`agent_runs` nullable `base_commit_sha`, `conflict_diff`, `profile_name`
 //! columns, `update_last_subagent_transcript_meta`, and unbounded `list_protected_worktree_paths`).
 
 use bistre_protocol::{NodeRole, RunStatus, ThreadMode, UnattendedPolicy};
@@ -10,9 +10,9 @@ use crate::{AgentRunUpdate, CURRENT_SCHEMA_VERSION, CreateAgentRunParams, Storag
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn v22_to_v23_roundtrips_subagent_columns() -> TestResult {
+fn v23_to_v24_roundtrips_subagent_columns() -> TestResult {
     let dir = tempdir()?;
-    let db_path = dir.path().join("upgrade_v22.sqlite");
+    let db_path = dir.path().join("upgrade_v23.sqlite");
     {
         let storage = StorageHandle::open_test_ephemeral(&db_path)?;
         let thread = storage.create_thread(None, "Subagents", ThreadMode::Act, None, None)?;
@@ -27,7 +27,7 @@ fn v22_to_v23_roundtrips_subagent_columns() -> TestResult {
         })?;
         storage.shutdown()?;
         let conn = open_writer_connection(&db_path, false)?;
-        conn.pragma_update(None, "user_version", 22_u32)?;
+        conn.pragma_update(None, "user_version", 23_u32)?;
         assert_eq!(run.status, RunStatus::Running);
     }
 

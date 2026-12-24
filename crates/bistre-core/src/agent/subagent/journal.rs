@@ -2,16 +2,17 @@
 //! (extracted from `delegate.rs`).
 
 use bistre_protocol::{
-    BackgroundTaskStatus, BistreResult, EngineEvent, MoneyMicros, RunStatus, ToolRiskTier,
+    BackgroundTaskStatus as B, BistreResult, EngineEvent, MoneyMicros, RunStatus as R, ToolRiskTier,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle, ToolIntentState};
 use tokio::sync::broadcast;
 
+use crate::agent::subagent::runtime::persist_run_state;
 use crate::engine::run_machine::{
     AgentRunMachine, RunEvent, RunKind, RunMachineConfig, RunMachineState, StreamHopResult,
-    ToolBatchResult, transitions::transition_agent_run,
+    ToolBatchResult,
 };
-use crate::events::emit;
+use crate::events::note_write;
 use crate::replay_policy::StoredToolCall;
 use crate::subagents::cap_subagent_summary;
 
@@ -19,7 +20,7 @@ use crate::subagents::cap_subagent_summary;
 pub(crate) struct HelperFinishMeta {
     pub(crate) cancelled: bool,
     pub(crate) child_stopped: bool,
-    pub(crate) status_override: Option<RunStatus>,
+    pub(crate) status_override: Option<R>,
     pub(crate) cost_micros: MoneyMicros,
 }
 
@@ -29,26 +30,16 @@ pub(crate) fn finish_helper_run_record(
     sub_run_id: Option<&str>,
     res: &BistreResult<String>,
     meta: HelperFinishMeta,
-) -> (BackgroundTaskStatus, String) {
-    use BackgroundTaskStatus as B;
-    use RunStatus as R;
-    let existing = sub_run_id.and_then(|id| match storage.get_agent_run(id) {
-        Ok(run) => run.map(|r| r.status),
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                sub_run_id = id,
-                "failed reading helper run status"
-            );
-            None
-        }
-    });
-    let sum = |prefix: &str| match res {
-        Ok(s) => cap_subagent_summary(s),
-        Err(err) => format!("{prefix}: {err}"),
+) -> (B, String) {
+    let existing = sub_run_id
+        .and_then(|id| note_write("read_helper_status", storage.get_agent_run(id)))
+        .flatten()
+        .map(|r| r.status);
+    let sum = |p: &str| {
+        res.as_ref()
+            .map_or_else(|e| format!("{p}: {e}"), |s| cap_subagent_summary(s))
     };
-    let (bg_status, run_status, summary_text, err_key) = if meta.status_override
-        == Some(R::ConflictPreserved)
+    let (bg, st, summary, err_key) = if meta.status_override == Some(R::ConflictPreserved)
         || existing == Some(R::ConflictPreserved)
     {
         (
@@ -64,38 +55,31 @@ pub(crate) fn finish_helper_run_record(
     } else {
         match res {
             Ok(s) => (B::Completed, R::Completed, cap_subagent_summary(s), None),
-            Err(err) if meta.cancelled => (
+            Err(e) if meta.cancelled => (
                 B::Killed,
                 R::Cancelled,
-                format!("Cancelled: {err}"),
-                Some(err.key.as_key().to_owned()),
+                format!("Cancelled: {e}"),
+                Some(e.key.as_key().to_owned()),
             ),
-            Err(err) => (
+            Err(e) => (
                 B::Failed,
                 R::Failed,
-                format!("Helper failed: {err}"),
-                Some(err.key.as_key().to_owned()),
+                format!("Helper failed: {e}"),
+                Some(e.key.as_key().to_owned()),
             ),
         }
     };
     if let Some(id) = sub_run_id {
         let patch = AgentRunUpdate {
-            status: Some(run_status),
-            partial_text_buffer: Some(summary_text.clone()),
+            status: Some(st),
+            partial_text_buffer: Some(summary.clone()),
             cost_micros: Some(meta.cost_micros),
             error_key: Some(err_key),
             ..AgentRunUpdate::default()
         };
-        match transition_agent_run(storage, id, patch) {
-            Ok(run) => emit(events_tx, EngineEvent::RunStateChanged { run }),
-            Err(err) => tracing::warn!(
-                key = err.key.as_key(),
-                run_id = id,
-                "failed to finalize child subagent run record"
-            ),
-        }
+        persist_run_state(storage, events_tx, id, patch, "finalize_helper_run");
     }
-    (bg_status, summary_text)
+    (bg, summary)
 }
 
 pub(crate) fn new_subagent_machine(
@@ -115,25 +99,25 @@ pub(crate) fn new_subagent_machine(
 
 pub(crate) fn step_subagent_stream_completed(
     machine: RunMachineState,
-    child_scope: &str,
+    scope: &str,
     step: u32,
-    tool_calls: Vec<StoredToolCall>,
+    pending_tool_calls: Vec<StoredToolCall>,
     cancelled: bool,
     cost_delta: MoneyMicros,
 ) -> RunMachineState {
-    let (next_state, _) = AgentRunMachine::step(
+    AgentRunMachine::step(
         machine,
         RunEvent::StreamCompleted(StreamHopResult {
-            assistant_node_id: Some(format!("{child_scope}:asst:{step}")),
-            pending_tool_calls: tool_calls,
+            assistant_node_id: Some(format!("{scope}:asst:{step}")),
+            pending_tool_calls,
             paused_turn: false,
             cancelled,
             cost_delta,
             incomplete_reason: None,
             continuation_plan: None,
         }),
-    );
-    next_state
+    )
+    .0
 }
 
 pub(crate) fn step_subagent_tool_batch(
@@ -142,7 +126,7 @@ pub(crate) fn step_subagent_tool_batch(
     all_failed: bool,
     cancelled: bool,
 ) -> RunMachineState {
-    let (after_tools, _) = AgentRunMachine::step(
+    AgentRunMachine::step(
         machine,
         RunEvent::ToolBatchCompleted(ToolBatchResult {
             any_succeeded,
@@ -150,8 +134,8 @@ pub(crate) fn step_subagent_tool_batch(
             cancelled,
             waiting_for_user: false,
         }),
-    );
-    after_tools
+    )
+    .0
 }
 
 pub(crate) fn journal_subagent_tool_start(
@@ -160,26 +144,20 @@ pub(crate) fn journal_subagent_tool_start(
     step_index: u32,
     call: &StoredToolCall,
 ) {
-    let Some(sub_id) = sub_run_id else { return };
-    if let Err(err) = crate::durability::begin_tool_pre_dispatch(
-        storage,
-        &crate::durability::ToolPreDispatchInput {
-            run_id: sub_id,
-            step_index,
-            call_id: &call.call_id,
-            tool_name: &call.name,
-            risk_tier: ToolRiskTier::Tier0ReadOnly,
-            arguments_json: &call.arguments_json,
-            now_ms: crate::engine_runs::utc_now_unix_ms(),
-        },
-    ) {
-        tracing::warn!(
-            key = err.key.as_key(),
-            sub_run_id = sub_id,
-            call_id = %call.call_id,
-            "subagent tool pre-dispatch journaling failed"
-        );
-    }
+    let Some(run_id) = sub_run_id else { return };
+    let input = crate::durability::ToolPreDispatchInput {
+        run_id,
+        step_index,
+        call_id: &call.call_id,
+        tool_name: &call.name,
+        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        arguments_json: &call.arguments_json,
+        now_ms: crate::engine_runs::utc_now_unix_ms(),
+    };
+    note_write(
+        "subagent_tool_pre_dispatch",
+        crate::durability::begin_tool_pre_dispatch(storage, &input),
+    );
 }
 
 pub(crate) fn journal_subagent_tool_finish(
@@ -189,22 +167,14 @@ pub(crate) fn journal_subagent_tool_finish(
     is_error: bool,
 ) {
     let Some(sub_id) = sub_run_id else { return };
-    let final_state = if is_error {
+    let state = if is_error {
         ToolIntentState::Failed
     } else {
         ToolIntentState::Completed
     };
-    if let Err(err) = storage.transition_tool_execution_intent(
-        sub_id.to_owned(),
-        call_id.to_owned(),
-        final_state,
-        crate::engine_runs::utc_now_unix_ms(),
-    ) {
-        tracing::warn!(
-            key = err.key.as_key(),
-            sub_run_id = sub_id,
-            call_id,
-            "subagent tool intent completion update failed"
-        );
-    }
+    let now = crate::engine_runs::utc_now_unix_ms();
+    note_write(
+        "subagent_tool_intent_finish",
+        storage.transition_tool_execution_intent(sub_id.to_owned(), call_id.to_owned(), state, now),
+    );
 }

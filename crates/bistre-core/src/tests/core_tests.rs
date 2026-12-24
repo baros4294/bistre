@@ -464,7 +464,11 @@ async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> Tes
     // Queue a steering message WHILE turn 0 is streaming!
     assert!(
         engine
-            .enqueue_steering(thread.id.clone(), "Also make it concise".to_owned())
+            .enqueue_steering(
+                thread.id.clone(),
+                "Also make it concise".to_owned(),
+                SteeringLane::FollowUp,
+            )
             .await
             .is_ok()
     );

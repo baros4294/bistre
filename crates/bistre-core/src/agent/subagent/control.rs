@@ -10,16 +10,19 @@ use std::{
 use bistre_protocol::{
     AgentRunRecord, BackgroundTaskStatus, BistreError, BistreResult, DiagnosticKey, EngineEvent,
     NodeRecord, NodeRole, RunStatus, SubagentControlAction, SubagentControlRequest,
-    SubagentControlResult, lock_or_recover,
+    SubagentControlResult, ToolRiskTier, lock_or_recover,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, broadcast};
 
 use crate::{
-    agent::subagent::runtime::{SubagentResumeEnv, spawn_resumed_subagent},
+    agent::subagent::runtime::{SubagentResumeEnv, spawn_resumed_subagent, subagent_wakeup},
     bg_tasks::BackgroundTaskManager,
+    engine::run_machine::transitions::transition_agent_run,
     events::emit,
+    tool_spill::{err_internal, err_invalid},
+    tools::ToolExecutionOutput,
 };
 
 pub(crate) use super::transcript::list_subagent_transcript;
@@ -140,6 +143,12 @@ pub(crate) fn reconcile_stopped_transcript(
     if let Some(partial) = partial_tool_output {
         let bounded: String = partial.chars().take(MAX_TOMBSTONE_OUTPUT_CHARS).collect();
         let tid = last.thread_id.clone();
+        let content = if bounded.is_empty() {
+            "[stopped_by_user]".to_owned()
+        } else {
+            format!("[stopped_by_user]\n{bounded}")
+        };
+        let now = crate::engine_runs::utc_now_unix_ms();
         for call in calls {
             let cid = call
                 .get("call_id")
@@ -147,17 +156,11 @@ pub(crate) fn reconcile_stopped_transcript(
                 .unwrap_or("stopped_call");
             let cname = call.get("name").and_then(Value::as_str).unwrap_or("tool");
             let rmeta = json!({ "tool_result": { "call_id": cid, "name": cname, "is_error": true, "status": "stopped_by_user", "media_attachments": [] } });
-            let content = if bounded.is_empty() {
-                "[stopped_by_user]".to_owned()
-            } else {
-                format!("[stopped_by_user]\n{bounded}")
-            };
             let ids = (uuid::Uuid::now_v7().to_string(), tid.as_str(), None);
-            let now = crate::engine_runs::utc_now_unix_ms();
             history.push(crate::events::make_node(
                 ids,
                 NodeRole::Tool,
-                content,
+                content.clone(),
                 Some(rmeta.to_string()),
                 now,
             ));
@@ -304,11 +307,7 @@ impl ControlCtx<'_> {
     }
 
     fn update_run(&self, id: &str, update: AgentRunUpdate) -> BistreResult<AgentRunRecord> {
-        let run = crate::engine::run_machine::transitions::transition_agent_run(
-            self.storage,
-            id,
-            update,
-        )?;
+        let run = transition_agent_run(self.storage, id, update)?;
         emit(
             self.events_tx,
             EngineEvent::RunStateChanged { run: run.clone() },
@@ -329,7 +328,7 @@ impl ControlCtx<'_> {
             },
         )?;
         if matches!(self.actor, ControlActor::User) {
-            let w = super::runtime::subagent_wakeup(
+            let w = subagent_wakeup(
                 updated.id.clone(),
                 "subagent_control".to_owned(),
                 BackgroundTaskStatus::Killed,
@@ -377,7 +376,7 @@ impl ControlCtx<'_> {
         let env = self
             .resume_env
             .clone()
-            .ok_or_else(|| crate::tool_spill::err_internal("subagent_resume_unavailable"))?;
+            .ok_or_else(|| err_internal("subagent_resume_unavailable"))?;
         let updated = self.update_run(
             &req.sub_run_id,
             AgentRunUpdate {
@@ -396,8 +395,7 @@ impl ControlCtx<'_> {
         run: AgentRunRecord,
         req: &SubagentControlRequest,
     ) -> BistreResult<SubagentControlResult> {
-        let content =
-            trimmed_message(req).ok_or_else(|| crate::tool_spill::err_invalid("steer_empty"))?;
+        let content = trimmed_message(req).ok_or_else(|| err_invalid("steer_empty"))?;
         let mode = if req.interrupt {
             "interrupt"
         } else {
@@ -437,9 +435,9 @@ pub(crate) fn dispatch_subagent_control_tool(
     thread_id: &str,
     run_id: &str,
     args: &Value,
-) -> BistreResult<crate::tools::ToolExecutionOutput> {
+) -> BistreResult<ToolExecutionOutput> {
     let req: SubagentControlRequest = serde_json::from_value(args.clone())
-        .map_err(|_| crate::tool_spill::err_invalid("invalid_subagent_control"))?;
+        .map_err(|_| err_invalid("invalid_subagent_control"))?;
     let resume_env = (req.action == SubagentControlAction::Continue).then(|| SubagentResumeEnv {
         storage: Arc::clone(storage),
         services: services.clone(),
@@ -459,12 +457,12 @@ pub(crate) fn dispatch_subagent_control_tool(
         ControlActor::Parent { thread_id, run_id },
         &req,
     )?;
-    let output_text = serde_json::to_string_pretty(&res).unwrap_or_else(|_| res.message.clone());
-    Ok(crate::tools::ToolExecutionOutput::simple(
+    let out = serde_json::to_string_pretty(&res).unwrap_or_else(|_| res.message.clone());
+    Ok(ToolExecutionOutput::simple(
         "subagent_control",
-        bistre_protocol::ToolRiskTier::Tier1ReversibleEdit,
+        ToolRiskTier::Tier1ReversibleEdit,
         res.ok,
         res.message,
-        output_text,
+        out,
     ))
 }

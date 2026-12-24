@@ -4154,6 +4154,27 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "composer.steer_lane_follow_up": {
+      "message": "متابعة",
+      "context": "Badge label for a queued message delivered after the current assistant reply completes",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.steer_lane_steer": {
+      "message": "توجيه",
+      "context": "Badge label for a queued message injected at the next tool boundary",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.steer_next_action": {
+      "message": "توجيه تالٍ",
+      "context": "Button promoting a queued follow-up message to the steer lane for next tool-boundary injection",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "composer.steer_now_action": {
       "message": "إرسال الآن",
       "context": "Button interrupting the current stream to redirect it immediately",

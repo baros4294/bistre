@@ -9,9 +9,9 @@ use crate::schema::add_column_if_missing;
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, now_unix_ms, query_all, query_one, query_opt};
 
-/// Applies the backward-compatible `v22 -> v23` Expand migration adding nullable subagent
+/// Applies the backward-compatible `v23 -> v24` Expand migration adding nullable subagent
 /// worktree and profile columns to `agent_runs`.
-pub(crate) fn apply_v22_to_v23_tx(tx: &Transaction<'_>) -> BistreResult<()> {
+pub(crate) fn apply_v23_to_v24_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     for col in ["base_commit_sha", "conflict_diff", "profile_name"] {
         add_column_if_missing(tx, "agent_runs", col, "TEXT")?;
     }

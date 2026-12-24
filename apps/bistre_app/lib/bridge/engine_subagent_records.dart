@@ -1,4 +1,5 @@
 import 'engine_settings_record.dart';
+import 'engine_thread_records.dart' show EngineSteeringMessage, frbRpcOpt;
 
 String normalizeApprovalDecision(String raw) =>
     switch (raw.trim().toLowerCase()) {
@@ -40,6 +41,12 @@ abstract interface class EngineSubagentGateway {
 
 /// FRB JSON-RPC implementations for Phase 4 subagent, worktree, and skill-state methods.
 mixin FrbSubagentRpcMixin {
+  static const _steer = EngineSteeringMessage.fromJson;
+  static const _worktree = EngineWorktreeConflictResult.fromJson;
+  static const _ctrl = EngineSubagentControlResult.fromJson;
+  static const _prev = EngineWorktreePreviewResult.fromJson;
+  static const _skill = EngineSkillStateEntry.fromJson;
+
   Future<bool> respondToolApprovalScoped({
     required String threadId,
     required String runId,
@@ -71,34 +78,42 @@ mixin FrbSubagentRpcMixin {
       subRunId,
       cursor,
       mode,
-      stepRange == null ? null : <int>[stepRange.$1, stepRange.$2],
+      stepRange == null ? null : [stepRange.$1, stepRange.$2],
       maxChars,
     ],
   );
 
   Future<EngineSubagentControlResult> controlSubagent(
-    EngineSubagentControlRequest request,
-  ) => frbRpcObj('control_subagent', EngineSubagentControlResult.fromJson, [
-    request.toJson(),
-  ]);
-  Future<EngineWorktreePreviewResult> previewSubagentWorktree(
-    String subRunId,
-  ) => frbRpcObj(
-    'preview_subagent_worktree',
-    EngineWorktreePreviewResult.fromJson,
-    [subRunId],
-  );
+    EngineSubagentControlRequest req,
+  ) => frbRpcObj('control_subagent', _ctrl, [req.toJson()]);
 
-  Future<EngineWorktreeConflictResult> _worktreeConflict(
-    String method,
-    String id,
-  ) => frbRpcObj(method, EngineWorktreeConflictResult.fromJson, [id]);
+  Future<EngineWorktreePreviewResult> previewSubagentWorktree(String id) =>
+      frbRpcObj('preview_subagent_worktree', _prev, [id]);
+
+  Future<EngineSteeringMessage> enqueueSteering({
+    required String threadId,
+    required String content,
+    String lane = 'steer',
+  }) => frbRpcObj('enqueue_steering', _steer, [threadId, content, lane]);
+
+  Future<List<EngineSteeringMessage>> listPendingSteering(String id) =>
+      frbRpcList('list_pending_steering', _steer, [id]);
+
+  Future<void> deleteSteering(String id) => frbRpcJson('delete_steering', [id]);
+
+  Future<EngineSteeringMessage?> promoteSteering(String id) =>
+      frbRpcOpt('promote_steering', _steer, [id]);
+
+  Future<EngineSteeringMessage?> takeSteeringMessage(
+    String threadId, {
+    String? steeringId,
+  }) => frbRpcOpt('take_steering_message', _steer, [threadId, steeringId]);
 
   Future<EngineWorktreeConflictResult> applySubagentWorktree(String id) =>
-      _worktreeConflict('apply_subagent_worktree', id);
+      frbRpcObj('apply_subagent_worktree', _worktree, [id]);
 
   Future<EngineWorktreeConflictResult> discardSubagentWorktree(String id) =>
-      _worktreeConflict('discard_subagent_worktree', id);
+      frbRpcObj('discard_subagent_worktree', _worktree, [id]);
 
   Future<String> getSubagentConflictDiff(String id) async =>
       await frbRpcJson('get_subagent_conflict_diff', [id]) as String? ?? '';
@@ -106,19 +121,13 @@ mixin FrbSubagentRpcMixin {
   Future<int> gcSubagentWorktrees() => frbRpcInt('gc_subagent_worktrees');
 
   Future<List<EngineSkillStateEntry>> listSkillsState({String? threadId}) =>
-      frbRpcList('list_skills_state', EngineSkillStateEntry.fromJson, [
-        threadId,
-      ]);
+      frbRpcList('list_skills_state', _skill, [threadId]);
 
   Future<EngineSkillStateEntry> setSkillEnabled({
     required String slug,
     required bool enabled,
     String? threadId,
-  }) => frbRpcObj('set_skill_enabled', EngineSkillStateEntry.fromJson, [
-    slug,
-    enabled,
-    threadId,
-  ]);
+  }) => frbRpcObj('set_skill_enabled', _skill, [slug, enabled, threadId]);
 }
 
 /// Compact metadata row returned by `list_subagent_transcript(mode: "index")`
@@ -197,18 +206,21 @@ class EngineSubagentTranscriptSlice {
   final List<EngineSubagentTranscriptIndexRow> indexRows;
   final List<EngineSubagentTranscriptEntry> entries;
 
-  static EngineSubagentTranscriptSlice fromJson(Map<String, Object?> m) {
-    const idx = EngineSubagentTranscriptIndexRow.fromJson;
-    const ent = EngineSubagentTranscriptEntry.fromJson;
-    return EngineSubagentTranscriptSlice(
-      subRunId: jsonStr(m, 'sub_run_id'),
-      mode: jsonStr(m, 'mode', 'index'),
-      totalEntries: jsonInt(m, 'total_entries'),
-      nextCursor: jsonOptInt(m, 'next_cursor'),
-      indexRows: jsonMapList(m['index_rows'], idx),
-      entries: jsonMapList(m['entries'], ent),
-    );
-  }
+  static EngineSubagentTranscriptSlice fromJson(Map<String, Object?> m) =>
+      EngineSubagentTranscriptSlice(
+        subRunId: jsonStr(m, 'sub_run_id'),
+        mode: jsonStr(m, 'mode', 'index'),
+        totalEntries: jsonInt(m, 'total_entries'),
+        nextCursor: jsonOptInt(m, 'next_cursor'),
+        indexRows: jsonMapList(
+          m['index_rows'],
+          EngineSubagentTranscriptIndexRow.fromJson,
+        ),
+        entries: jsonMapList(
+          m['entries'],
+          EngineSubagentTranscriptEntry.fromJson,
+        ),
+      );
 }
 
 /// Dual-actor control request (`stop`, `continue`, `steer`, `inspect`).

@@ -17,6 +17,7 @@ use tokio::sync::broadcast;
 use super::*;
 use crate::agent::agent_tools::{ActiveToolCatalog, ToolPermission};
 use crate::agent::subagent::control::{ControlActor, SubagentRuntimeRegistry, control_subagent};
+use crate::agent::subagent::journal::{HelperFinishMeta, finish_helper_run_record};
 use crate::agent::subagent::profiles::{attenuate_capabilities, load_subagent_profile};
 use crate::agent::subagent::runtime::SubagentResumeEnv;
 use crate::tests::test_support::{MockServer, Scripted, provider as test_provider_profile};

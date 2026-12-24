@@ -1,12 +1,13 @@
 use std::time::{Duration, Instant};
 
 use bistre_protocol::{
-    AppSettings, AssistantRecord, DiagnosticKey, EngineEvent, MoneyMicros, NodeRole, RunStepKind,
-    SpendPurpose, ThreadMode, ToolRiskTier, UnattendedPolicy,
+    AppSettings, AssistantRecord, CursorEventRecord, DiagnosticKey, EngineEvent, MoneyMicros,
+    NodeRole, RunStepKind, SpendPurpose, ThreadMode, ToolRiskTier, UnattendedPolicy,
 };
 use tempfile::tempdir;
 
 use crate::harness::MAX_RETAINED_EVENT_LOG_ROWS;
+use crate::harness_recovery::EventReplayRing;
 use crate::tool_commit::append_event_log_on;
 use crate::{
     AtomicToolPostDispatch, AtomicToolPreDispatch, CreateAgentRunParams, SettingsBundleTxInput,
@@ -469,5 +470,171 @@ fn import_settings_bundle_rejects_assistant_with_empty_id_or_name() -> TestRes {
             Some(DiagnosticKey::InvalidInput)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn event_replay_ring_purge_clear_boundaries() {
+    let ring = EventReplayRing::default();
+    let make_record = |cursor: u64, thread_id: Option<&str>| CursorEventRecord {
+        cursor,
+        thread_id: thread_id.map(str::to_owned),
+        event: EngineEvent::DiagnosticRaised {
+            key: DiagnosticKey::RunInterrupted,
+            detail_code: None,
+        },
+        created_at_ms: 1,
+    };
+    ring.push(make_record(10, Some("thread-a")));
+    ring.push(make_record(11, Some("thread-b")));
+    ring.push(make_record(12, None));
+
+    // Gap before ring front (8 + 1 < 10) must fall back to SQLite (`None`).
+    assert!(ring.read_after(8, 10).is_none());
+    // Exact boundary (9 + 1 == 10) returns all buffered entries.
+    let from_nine: Vec<u64> = ring
+        .read_after(9, 10)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| r.cursor)
+        .collect();
+    assert_eq!(from_nine, vec![10, 11, 12]);
+    // Strictly newer filter (`r.cursor > after_cursor`) excludes cursor 10.
+    let from_ten: Vec<u64> = ring
+        .read_after(10, 10)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| r.cursor)
+        .collect();
+    assert_eq!(from_ten, vec![11, 12]);
+
+    // Purging `thread-a` drops cursor 10 while retaining `thread-b` and `None`.
+    ring.purge_thread("thread-a");
+    let after_purge: Vec<(u64, Option<String>)> = ring
+        .read_after(10, 10)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| (r.cursor, r.thread_id))
+        .collect();
+    assert_eq!(
+        after_purge,
+        vec![(11, Some("thread-b".to_owned())), (12, None)]
+    );
+
+    // Clearing the ring empties it so subsequent `read_after` returns `None`.
+    ring.clear();
+    assert!(ring.read_after(10, 10).is_none());
+}
+
+#[test]
+fn recover_interrupted_runs_prunes_above_cap() -> TestRes {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("recovery_prune.sqlite"))?;
+    let seed = |conn: &rusqlite::Connection, cursor: i64| -> rusqlite::Result<()> {
+        conn.execute(
+            "INSERT INTO engine_events_log (cursor, thread_id, event_json, created_at_ms)
+             VALUES (?1, NULL, '{}', 1)",
+            [cursor],
+        )?;
+        Ok(())
+    };
+    let exists = |storage: &StorageHandle, cursor: i64| -> TestRes<bool> {
+        let conn = storage.open_reader()?;
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM engine_events_log WHERE cursor = ?1",
+            [cursor],
+            |row| row.get(0),
+        )?;
+        Ok(count == 1)
+    };
+
+    // At cursor == MAX_RETAINED_EVENT_LOG_ROWS (4096), recovery must NOT prune cursor 0.
+    setup_thread_and_run(&storage)?;
+    storage.write(move |conn| {
+        seed(conn, 0).map_err(crate::durability::map_sqlite_err)?;
+        seed(conn, MAX_RETAINED_EVENT_LOG_ROWS - 1).map_err(crate::durability::map_sqlite_err)?;
+        Ok(())
+    })?;
+    let batch_at_cap = storage.recover_interrupted_runs_atomic(&[])?;
+    assert_eq!(batch_at_cap.recovered_runs.len(), 1);
+    assert_eq!(
+        storage.latest_event_cursor()?,
+        u64::try_from(MAX_RETAINED_EVENT_LOG_ROWS)?
+    );
+    assert!(exists(&storage, 0)?);
+
+    // At cursor == MAX_RETAINED_EVENT_LOG_ROWS + 128 (4224, on 128 cadence), recovery prunes <= 128 only.
+    setup_thread_and_run(&storage)?;
+    storage.write(move |conn| {
+        seed(conn, 128).map_err(crate::durability::map_sqlite_err)?;
+        seed(conn, 129).map_err(crate::durability::map_sqlite_err)?;
+        seed(conn, MAX_RETAINED_EVENT_LOG_ROWS + 127).map_err(crate::durability::map_sqlite_err)?;
+        Ok(())
+    })?;
+    let batch_above_cap = storage.recover_interrupted_runs_atomic(&[])?;
+    assert_eq!(batch_above_cap.recovered_runs.len(), 1);
+    assert_eq!(
+        storage.latest_event_cursor()?,
+        u64::try_from(MAX_RETAINED_EVENT_LOG_ROWS + 128)?
+    );
+    assert!(!exists(&storage, 128)?);
+    assert!(exists(&storage, 129)?);
+    Ok(())
+}
+
+#[test]
+fn replay_live_events_sqlite_fallback_resync() -> TestRes {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("replay_fallback.sqlite"))?;
+
+    // Empty SQLite fallback (`skipped_max == 0`): must NOT emit `events_resync_required`.
+    assert_eq!(storage.replay_live_events_after(0, 10)?, []);
+
+    // Unstripped audit event only (`skipped_max == 0`): replayed verbatim with no resync.
+    let audit_event = EngineEvent::RunStarted {
+        thread_id: "thread_audit".to_owned(),
+        node_id: "node_audit".to_owned(),
+    };
+    let audit_cursor =
+        storage.append_engine_event_log(Some("thread_audit".to_owned()), &audit_event)?;
+    storage.event_ring.clear();
+    let unstripped_only = storage.replay_live_events_after(0, 10)?;
+    assert_eq!(unstripped_only.len(), 1);
+    assert_eq!(
+        unstripped_only.first().map(|r| r.cursor),
+        Some(audit_cursor)
+    );
+    assert_eq!(
+        unstripped_only.first().map(|r| &r.event),
+        Some(&audit_event)
+    );
+
+    // Stripped content-bearing event (`skipped_max > 0`): omitted and replaced by a single
+    // `events_resync_required` diagnostic pinned at `skipped_max`.
+    let stripped_event = EngineEvent::ThinkingDelta {
+        thread_id: "thread_audit".to_owned(),
+        node_id: "node_audit".to_owned(),
+        delta: "sensitive reasoning".to_owned(),
+    };
+    let stripped_cursor =
+        storage.append_engine_event_log(Some("thread_audit".to_owned()), &stripped_event)?;
+    assert!(stripped_cursor > audit_cursor);
+    storage.event_ring.clear();
+    let with_resync = storage.replay_live_events_after(0, 10)?;
+    assert_eq!(with_resync.len(), 2);
+    assert_eq!(with_resync.first().map(|r| r.cursor), Some(audit_cursor));
+    assert_eq!(
+        with_resync
+            .get(1)
+            .map(|r| (r.cursor, &r.thread_id, &r.event)),
+        Some((
+            stripped_cursor,
+            &None,
+            &EngineEvent::DiagnosticRaised {
+                key: DiagnosticKey::RunInterrupted,
+                detail_code: Some("events_resync_required".to_owned()),
+            },
+        ))
+    );
     Ok(())
 }

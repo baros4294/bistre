@@ -191,27 +191,6 @@ impl InProcessEngine {
         Ok(user_node)
     }
 
-    pub(crate) async fn steer_active_run_now_inner(
-        &self,
-        thread_id: String,
-        content: &str,
-    ) -> BistreResult<NodeRecord> {
-        let clean = content.trim();
-        if clean.is_empty() {
-            return Err(crate::tool_spill::err_invalid("empty_steer"));
-        }
-        // Cancel and await the current in-flight run so it commits before we read active_head.
-        self.stop_previous_run(&thread_id).await;
-
-        // Attach the steering prompt directly at the thread's active head and start streaming now.
-        let thread = self
-            .storage
-            .get_thread(&thread_id)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let parent_id = thread.active_head_node_id;
-        self.send_with_attachments_inner(thread_id, parent_id, clean, &[])
-    }
-
     super::engine_impl::async_methods! {
         self.reset_user_settings() -> AppSettings => {
             let (storage, data_dir) = (Arc::clone(&self.storage), self.data_dir.clone());

@@ -105,9 +105,10 @@ pub(crate) fn apply_migration_step(tx: &Transaction<'_>, from_version: u32) -> B
         19 => step("v19_to_v20", crate::schema_v20::apply_v19_to_v20_tx(tx)),
         20 => step("v20_to_v21", crate::schema_v21::apply_v20_to_v21_tx(tx)),
         21 => step("v21_to_v22", crate::schema_v22::apply_v21_to_v22_tx(tx)),
-        22 => step(
-            "v22_to_v23",
-            crate::migrations::subagent_repo::apply_v22_to_v23_tx(tx),
+        22 => step("v22_to_v23", crate::schema_v23::apply_v22_to_v23_tx(tx)),
+        23 => step(
+            "v23_to_v24",
+            crate::migrations::subagent_repo::apply_v23_to_v24_tx(tx),
         ),
         _ => Ok(()),
     }

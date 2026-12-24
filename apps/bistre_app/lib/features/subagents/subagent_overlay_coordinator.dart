@@ -46,7 +46,7 @@ class SubagentActionsScope extends StatelessWidget {
   final FolioController controller;
   final Widget child;
 
-  static FolioController? maybeOf(BuildContext context) => context
+  static FolioController? maybeOf(BuildContext c) => c
       .dependOnInheritedWidgetOfExactType<_SubagentActionsInherited>()
       ?.controller;
 
@@ -209,8 +209,7 @@ Widget? buildSubagentWakeupNote(
 ) {
   final run = resolveSubagentRunForWakeup(ctrl, node);
   if (run == null) return null;
-  final l10n = BistreLocalizations.of(context);
-  final theme = BistreTheme.of(context);
+  final l10n = BistreLocalizations.of(context), theme = BistreTheme.of(context);
   return BistreSpacing.symV(BistreSpacing.s8).pad(
     Wrap(
       spacing: BistreSpacing.s8,
@@ -326,9 +325,6 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
     if (mounted) setState(clear);
   }
 
-  void _closeDrawer() => _close(_drawerCtrl, () => _drawerRun = null);
-  void _closeConflict() => _close(_conflictCtrl, () => _conflictState = null);
-
   void openDrawer(EngineAgentRun run) {
     setState(() => _drawerRun = run);
     if (!_drawerCtrl.isShowing) _drawerCtrl.show();
@@ -379,7 +375,7 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
     final run? => SubagentLiveDrawer(
       controller: widget.controller,
       run: run,
-      onClose: _closeDrawer,
+      onClose: () => _close(_drawerCtrl, () => _drawerRun = null),
       onOpenConflict: run.hasPendingWorktreeReview
           ? () => unawaited(openConflictSheet(run))
           : null,
@@ -388,39 +384,37 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
   };
 
   Widget _buildConflictOverlay(BuildContext _) {
-    final state = _conflictState;
-    if (state == null) return const SizedBox.shrink();
-    final ctrl = widget.controller, id = state.details.subRunId;
-    Future<void> thenRefresh(Future<void> Function() fn) async {
-      await fn();
-      await ctrl.refreshAgentRuns();
+    final s = _conflictState;
+    if (s == null) return const SizedBox.shrink();
+    final c = widget.controller, id = s.details.subRunId;
+    void close() => _close(_conflictCtrl, () => _conflictState = null);
+    Future<T> refresh<T>(Future<T> Function() fn) async {
+      final r = await fn();
+      await c.refreshAgentRuns();
+      return r;
     }
 
     return SubagentConflictSheet(
-      details: state.details,
-      onApply: () async {
-        final res = await ctrl.gateway.applySubagentWorktree(id);
-        await ctrl.refreshAgentRuns();
-        return res;
-      },
+      details: s.details,
+      onApply: () => refresh(() => c.gateway.applySubagentWorktree(id)),
       onInspect: () {
-        _closeConflict();
-        openDrawer(state.run);
+        close();
+        openDrawer(s.run);
       },
-      onContinueToResolve: () => thenRefresh(
-        () => ctrl.gateway.controlSubagent(
+      onContinueToResolve: () => refresh(
+        () => c.gateway.controlSubagent(
           EngineSubagentControlRequest(
             subRunId: id,
             action: 'continue',
-            message: state.resolvePrompt,
+            message: s.resolvePrompt,
           ),
         ),
       ),
-      onDiscardAndGc: () => thenRefresh(() async {
-        await ctrl.gateway.discardSubagentWorktree(id);
-        await ctrl.gateway.gcSubagentWorktrees();
+      onDiscardAndGc: () => refresh(() async {
+        await c.gateway.discardSubagentWorktree(id);
+        await c.gateway.gcSubagentWorktrees();
       }),
-      onClose: _closeConflict,
+      onClose: close,
     );
   }
 
@@ -441,11 +435,10 @@ abstract final class SubagentOverlayCoordinator {
   static _SubagentOverlayHostState? _host(BuildContext ctx) =>
       ctx.findAncestorStateOfType<_SubagentOverlayHostState>();
 
-  static void openDrawer(BuildContext ctx, EngineAgentRun r) =>
-      _host(ctx)?.openDrawer(r);
-
+  static void openDrawer(BuildContext c, EngineAgentRun r) =>
+      _host(c)?.openDrawer(r);
   static Future<void> openConflictSheet(
-    BuildContext ctx,
+    BuildContext c,
     EngineAgentRun r,
-  ) async => _host(ctx)?.openConflictSheet(r);
+  ) async => _host(c)?.openConflictSheet(r);
 }

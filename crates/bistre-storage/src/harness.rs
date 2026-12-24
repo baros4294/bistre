@@ -4,20 +4,22 @@
 use bistre_protocol::{
     AgentRunRecord, BistreError, BistreResult, CronJobRecord, CursorEventRecord, DiagnosticKey,
     EngineEvent, MemoryEntryRecord, MoneyMicros, RunStatus, RunStepKind, RunStepRecord,
-    SteeringMessage, ThreadMode, ToolRiskTier, UnattendedPolicy, WorkspaceCheckpointRecord,
+    SteeringLane, SteeringMessage, ThreadMode, ToolRiskTier, UnattendedPolicy,
+    WorkspaceCheckpointRecord,
 };
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 
 pub(crate) use crate::harness_recovery::map_agent_run_row;
-use crate::{StorageHandle, map_sqlite_err, now_unix_ms, thread_repo::exec_cached};
+use crate::{StorageHandle, now_unix_ms, thread_repo::exec_cached};
 
 pub(crate) const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
 
 pub(crate) const AGENT_RUN_SELECT: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs";
-const ACTIVE_RUN_STATUS_SQL: &str = "status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')";
+pub(crate) const ACTIVE_RUN_STATUS_SQL: &str = "status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')";
 
 /// Step output above this size is spilled to `run_steps.result_overflow`; `output_json` keeps a
 /// small JSON preview so lists never load large tool results.
@@ -33,12 +35,9 @@ pub fn spill_step_output(output_json: String) -> (String, Option<Vec<u8>>) {
         .chars()
         .take(STEP_OUTPUT_PREVIEW_CHARS)
         .collect();
-    let inline = serde_json::json!({
-        "overflow": true,
-        "bytes": output_json.len(),
-        "preview": preview,
-    })
-    .to_string();
+    let inline =
+        serde_json::json!({"overflow": true, "bytes": output_json.len(), "preview": preview})
+            .to_string();
     (inline, Some(output_json.into_bytes()))
 }
 
@@ -128,9 +127,8 @@ impl StorageHandle {
         if batch.is_empty() {
             return Ok(true);
         }
-        let now = now_unix_ms();
-        self.try_write_queued("agent_run_chunks", move |conn| {
-            crate::wal_maintenance::write_staged_chunks(conn, &batch, now)
+        self.try_write_queued("agent_run_chunks", move |c| {
+            crate::wal_maintenance::write_staged_chunks(c, &batch, now_unix_ms())
         })
     }
 
@@ -142,8 +140,7 @@ impl StorageHandle {
         if batch.is_empty() {
             return Ok(());
         }
-        let now = now_unix_ms();
-        self.write(move |conn| crate::wal_maintenance::write_staged_chunks(conn, &batch, now))
+        self.write(move |c| crate::wal_maintenance::write_staged_chunks(c, &batch, now_unix_ms()))
     }
 
     pub fn update_agent_run(
@@ -236,11 +233,9 @@ impl StorageHandle {
         duration_ms: i64,
         completed_at_ms: Option<i64>,
     ) -> BistreResult<RunStepRecord> {
-        let id = Uuid::now_v7().to_string();
-        let now = now_unix_ms();
         let (output_json, overflow) = spill_step_output(output_json);
         let rec = RunStepRecord {
-            id,
+            id: Uuid::now_v7().to_string(),
             run_id,
             step_index,
             kind,
@@ -251,7 +246,7 @@ impl StorageHandle {
             input_json,
             output_json,
             duration_ms,
-            created_at_ms: now,
+            created_at_ms: now_unix_ms(),
             completed_at_ms,
         };
         self.write(move |conn| {
@@ -268,10 +263,10 @@ impl StorageHandle {
         output_json: String,
         duration_ms: i64,
     ) -> BistreResult<()> {
-        let now = now_unix_ms();
-        self.write(move |conn| {
+        self.write(move |c| {
+            let now = now_unix_ms();
             crate::tool_commit::complete_run_step_on(
-                conn,
+                c,
                 &step_id,
                 &status,
                 output_json,
@@ -287,13 +282,14 @@ impl StorageHandle {
         crate::query_all(&*self.open_reader()?, sql, [run_id], map_run_step_row)
     }
 
-    /// Enqueues a mid-stream user steering message persisted in SQLite WAL.
+    /// Enqueues a mid-stream user steering or follow-up message persisted in SQLite WAL.
     pub fn enqueue_steering_message(
         &self,
         thread_id: String,
         run_id: Option<String>,
         content: &str,
         attachments_json: String,
+        lane: SteeringLane,
     ) -> BistreResult<SteeringMessage> {
         let clean = content.trim().to_owned();
         if clean.is_empty() {
@@ -310,13 +306,14 @@ impl StorageHandle {
             content: clean,
             attachments_json,
             status: "pending".to_owned(),
+            lane,
             created_at_ms: now,
         };
         self.write(move |conn| {
             exec_cached(
                 conn,
-                "INSERT INTO steering_queue (id, thread_id, run_id, content, attachments_json, status, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)",
-                params![msg.id, msg.thread_id, msg.run_id, msg.content, msg.attachments_json, now],
+                "INSERT INTO steering_queue (id, thread_id, run_id, content, attachments_json, status, lane, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?7)",
+                params![msg.id, msg.thread_id, msg.run_id, msg.content, msg.attachments_json, msg.lane.as_str(), now],
             )?;
             Ok(msg)
         })
@@ -324,31 +321,18 @@ impl StorageHandle {
 
     /// Lists pending steering messages for a thread in FIFO order.
     pub fn list_pending_steering(&self, thread_id: &str) -> BistreResult<Vec<SteeringMessage>> {
-        list_pending_steering_on(&*self.open_reader()?, thread_id)
+        crate::schema_v23::pending_steering_on(&*self.open_reader()?, thread_id, None)
     }
 
     /// Atomically pops all pending steering messages for a thread and marks them `injected`.
     pub fn drain_pending_steering(&self, thread_id: String) -> BistreResult<Vec<SteeringMessage>> {
-        self.write_tx(move |tx| {
-            let mut items = list_pending_steering_on(tx, &thread_id)?;
-            if !items.is_empty() {
-                exec_cached(
-                    tx,
-                    "UPDATE steering_queue SET status = 'injected' WHERE thread_id = ?1 AND status = 'pending'",
-                    [&thread_id],
-                )?;
-                for item in &mut items {
-                    "injected".clone_into(&mut item.status);
-                }
-            }
-            Ok(items)
-        })
+        self.write_tx(move |tx| crate::schema_v23::drain_steering_on(tx, &thread_id, None))
     }
 
     /// Cancels and removes a pending steering message before it is injected.
     pub fn delete_steering_message(&self, steering_id: String) -> BistreResult<()> {
         let sql = "UPDATE steering_queue SET status = 'cancelled' WHERE id = ?1";
-        self.write(move |conn| exec_cached(conn, sql, [&steering_id]).map(|_| ()))
+        self.write(move |c| exec_cached(c, sql, [&steering_id]).map(|_| ()))
     }
 
     /// Appends an `EngineEvent` into the bounded monotonic `engine_events_log` table and returns its cursor.
@@ -362,21 +346,23 @@ impl StorageHandle {
         let full_event = event.clone();
         let ring_thread = thread_id.clone();
         let now = now_unix_ms();
-        let latest_cursor = std::sync::Arc::clone(&self.latest_cursor);
-        let event_ring = std::sync::Arc::clone(&self.event_ring);
+        let (latest_cursor, event_ring) = (
+            Arc::clone(&self.latest_cursor),
+            Arc::clone(&self.event_ring),
+        );
         self.write(move |conn| {
-            let cursor_u64 = crate::run_tx(conn, |tx| {
+            let cur = crate::run_tx(conn, |tx| {
                 crate::tool_commit::append_event_log_on(tx, thread_id.as_deref(), &event_json, now)
             })?;
             crate::tool_commit::publish_cursor_event(
                 &latest_cursor,
                 &event_ring,
-                cursor_u64,
+                cur,
                 ring_thread,
                 full_event,
                 now,
             );
-            Ok(cursor_u64)
+            Ok(cur)
         })
     }
 
@@ -391,36 +377,32 @@ impl StorageHandle {
         let capped = usize::try_from(limit.clamp(1, 500)).unwrap_or(500);
         let batch_size = i64::try_from(capped).unwrap_or(500);
         let mut scan_after = i64::try_from(after_cursor).unwrap_or(i64::MAX);
-        let mut stmt = conn
-            .prepare_cached("SELECT cursor, thread_id, event_json, created_at_ms FROM engine_events_log WHERE cursor > ?1 ORDER BY cursor ASC LIMIT ?2")
-            .map_err(map_sqlite_err)?;
-
         let mut out = Vec::with_capacity(capped);
         while out.len() < capped {
-            let rows = stmt
-                .query_map(params![scan_after, batch_size], |row| {
+            let rows = crate::query_all(
+                &conn,
+                "SELECT cursor, thread_id, event_json, created_at_ms FROM engine_events_log WHERE cursor > ?1 ORDER BY cursor ASC LIMIT ?2",
+                params![scan_after, batch_size],
+                |r| {
                     Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, Option<String>>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, i64>(3)?,
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, i64>(3)?,
                     ))
-                })
-                .map_err(map_sqlite_err)?;
-
-            let mut scanned = 0_usize;
-            for item in rows {
-                let (cursor_raw, thread_id, event_json, created_at_ms) =
-                    item.map_err(map_sqlite_err)?;
-                scanned += 1;
+                },
+            )?;
+            let scanned = rows.len();
+            for (cursor_raw, thread_id, event_json, created_at_ms) in rows {
                 scan_after = cursor_raw;
                 match serde_json::from_str::<EngineEvent>(&event_json) {
                     Ok(EngineEvent::Unknown) => {
                         tracing::debug!(cursor = cursor_raw, "skip unknown engine_events_log row");
                     }
                     Ok(event) => {
+                        let cursor = u64::try_from(cursor_raw).unwrap_or(0);
                         out.push(CursorEventRecord {
-                            cursor: u64::try_from(cursor_raw).unwrap_or(0),
+                            cursor,
                             thread_id,
                             event,
                             created_at_ms,
@@ -470,15 +452,7 @@ fn map_run_step_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunStepRecord> 
     })
 }
 
-pub(crate) fn list_pending_steering_on(
-    conn: &Connection,
-    thread_id: &str,
-) -> BistreResult<Vec<SteeringMessage>> {
-    let sql = "SELECT id, thread_id, run_id, content, attachments_json, status, created_at_ms FROM steering_queue WHERE thread_id = ?1 AND status = 'pending' ORDER BY created_at_ms ASC";
-    crate::query_all(conn, sql, [thread_id], map_steering_row)
-}
-
-fn map_steering_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteeringMessage> {
+pub(crate) fn map_steering_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteeringMessage> {
     Ok(SteeringMessage {
         id: row.get(0)?,
         thread_id: row.get(1)?,
@@ -486,7 +460,8 @@ fn map_steering_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteeringMessage
         content: row.get(3)?,
         attachments_json: row.get(4)?,
         status: row.get(5)?,
-        created_at_ms: row.get(6)?,
+        lane: SteeringLane::parse(&row.get::<_, String>(6)?),
+        created_at_ms: row.get(7)?,
     })
 }
 

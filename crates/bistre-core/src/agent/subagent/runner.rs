@@ -21,18 +21,18 @@ use crate::agent::subagent::journal::{
     journal_subagent_tool_finish, journal_subagent_tool_start, new_subagent_machine,
     step_subagent_stream_completed, step_subagent_tool_batch,
 };
-use crate::agent::subagent::tool_exec::{
-    execute_subagent_tool_call, settle_helper_reservation, stream_with_combined_cancel,
-};
+use crate::agent::subagent::runtime::persist_run_state;
 use crate::engine::run_machine::{AgentRunMachine, RunEvent};
 use crate::{
     agent_tools::ActiveToolCatalog,
     compaction::{compact_subagent_history_summary, format_subagent_task_prompt},
-    engine_runs::StreamServices,
+    engine_runs::{StreamServices, reserve_paid_request},
     events::{emit, note_write},
     provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides},
     providers::StreamRequestOptions,
     replay_policy::{ReplayContext, StoredToolCall, StoredToolResult},
+    tool_spill::{err_step_limit, err_stream, spill_off_worker},
+    turn_context::PromptBudget,
 };
 
 const HELPER_WALL_CLOCK_DEADLINE: Duration = Duration::from_mins(10);
@@ -46,7 +46,7 @@ pub(crate) struct ChildStopScope<'a> {
 }
 
 pub(crate) fn cancelled() -> BistreError {
-    crate::tool_spill::err_stream("cancelled")
+    err_stream("cancelled")
 }
 
 /// Immutable execution context for one subagent step loop.
@@ -88,8 +88,10 @@ impl Helper<'_> {
         start_step: u32,
     ) -> HelperRunOutcome {
         let child_scope = self.sub_run_id.unwrap_or(&self.child_run_id).to_owned();
-        let reg = &self.services.subagent_registry;
-        let (stop, notify, _guard) = reg.register_guarded(&child_scope);
+        let (stop, notify, _guard) = self
+            .services
+            .subagent_registry
+            .register_guarded(&child_scope);
         let stop_scope = ChildStopScope {
             scope: &child_scope,
             stop: &stop,
@@ -222,13 +224,7 @@ impl Helper<'_> {
                 cost_micros: Some(cost),
                 ..AgentRunUpdate::default()
             };
-            crate::agent::subagent::runtime::persist_run_state(
-                self.storage,
-                self.events_tx,
-                sub_id,
-                p,
-                "helper_step_progress",
-            );
+            persist_run_state(self.storage, self.events_tx, sub_id, p, "helper_step");
         }
     }
 
@@ -248,8 +244,9 @@ impl Helper<'_> {
         let (reservation, est_in) = if *is_local {
             (None, 0)
         } else {
-            let prompt = crate::turn_context::PromptBudget::Prompt(&self.cfg.system_prompt);
-            let (r, e) = crate::engine_runs::reserve_paid_request(
+            let prompt = PromptBudget::Prompt(&self.cfg.system_prompt);
+            let purpose = bistre_protocol::SpendPurpose::Helper;
+            let (r, e) = reserve_paid_request(
                 st,
                 svc,
                 self.thread_id,
@@ -258,7 +255,7 @@ impl Helper<'_> {
                 model,
                 prompt,
                 history,
-                bistre_protocol::SpendPurpose::Helper,
+                purpose,
             )
             .await?;
             (Some(r), e)
@@ -294,12 +291,12 @@ impl Helper<'_> {
             reasoning_effort: bistre_protocol::ReasoningEffort::Low,
             ..GenerationParams::default()
         };
-        let res =
-            stream_with_combined_cancel(self, history, gen_p, &options, stop_scope, remaining)
-                .await?;
+        let res = self
+            .stream_with_combined_cancel(history, gen_p, &options, stop_scope, remaining)
+            .await?;
         let step_cost = match reservation {
             Some(r) => {
-                settle_helper_reservation(self, r, adv, &res, (stop_scope.scope, est_in, step))?
+                self.settle_helper_reservation(r, adv, &res, (stop_scope.scope, est_in, step))?
             }
             None => MoneyMicros::ZERO,
         };
@@ -342,24 +339,20 @@ impl Helper<'_> {
             }
             let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
                 self.persist_reconciled_stop(history, None, step);
-                return Err(crate::tool_spill::err_step_limit("helper_deadline"));
+                return Err(err_step_limit("helper_deadline"));
             };
             let next = step.saturating_add(1);
+            let sb = (step, max_steps, rem);
             let (res, step_cost) = self
-                .stream_one_step(
-                    &step_env,
-                    stop_scope,
-                    history,
-                    (step, max_steps, rem),
-                    total_cost,
-                )
+                .stream_one_step(&step_env, stop_scope, history, sb, total_cost)
                 .await?;
             let is_stopped = res.cancelled || self.is_cancelled(stop_scope);
+            let calls = res.tool_calls.clone();
             machine = step_subagent_stream_completed(
                 machine,
                 stop_scope.scope,
                 step,
-                res.tool_calls.clone(),
+                calls,
                 is_stopped,
                 step_cost,
             );
@@ -387,7 +380,7 @@ impl Helper<'_> {
                 return Err(cancelled());
             }
         }
-        Err(crate::tool_spill::err_step_limit("helper"))
+        Err(err_step_limit("helper"))
     }
 
     fn record_assistant_tool_turn(
@@ -423,7 +416,7 @@ impl Helper<'_> {
             }
             journal_subagent_tool_start(self.storage, self.sub_run_id, step_index, &call);
             let (raw_text, is_error) =
-                match execute_subagent_tool_call(self, &call, stop_scope).await {
+                match self.execute_subagent_tool_call(&call, stop_scope).await {
                     Ok(out) => (out.output_text, !out.ok),
                     Err(err) => (format!("Error: {}", err.key.as_key()), true),
                 };
@@ -434,13 +427,7 @@ impl Helper<'_> {
             }
             journal_subagent_tool_finish(self.storage, self.sub_run_id, &call.call_id, is_error);
             let dir = &self.services.data_dir;
-            let text = crate::tools::tool_spill::spill_off_worker(
-                dir,
-                self.thread_id,
-                &call.call_id,
-                &raw_text,
-            )
-            .await;
+            let text = spill_off_worker(dir, self.thread_id, &call.call_id, &raw_text).await;
             let result = StoredToolResult {
                 call_id: call.call_id,
                 name: call.name,

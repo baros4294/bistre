@@ -668,9 +668,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             if (source == null) return;
             final ok = await ctrl.duplicateAssistant(
               source.id,
-              l10n.t(L10nKey.settingsAssistantsCopyName, <String, Object?>{
-                'name': source.name,
-              }),
+              l10n.t(L10nKey.settingsAssistantsCopyName, {'name': source.name}),
             );
             final copy = ctrl.activeAssistant;
             if (ok && mounted && copy != null) {

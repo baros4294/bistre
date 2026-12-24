@@ -384,16 +384,13 @@ fn schema_v6_durable_runs_and_steering_queue() -> TestResult {
         Some(RunStatus::SleepPaused)
     );
 
-    assert!(
-        storage
-            .enqueue_steering_message(
-                thread.id.clone(),
-                Some(run.id),
-                "Also add edge-case tests",
-                "[]".to_owned(),
-            )
-            .is_ok()
-    );
+    storage.enqueue_steering_message(
+        thread.id.clone(),
+        Some(run.id),
+        "Also add edge-case tests",
+        "[]".to_owned(),
+        bistre_protocol::SteeringLane::FollowUp,
+    )?;
     assert_eq!(storage.list_pending_steering(&thread.id)?.len(), 1);
     assert_eq!(storage.drain_pending_steering(thread.id.clone())?.len(), 1);
     assert_eq!(storage.list_pending_steering(&thread.id)?.len(), 0);

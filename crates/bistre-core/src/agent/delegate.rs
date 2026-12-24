@@ -15,10 +15,10 @@ use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
-use crate::agent::subagent::journal::{HelperFinishMeta, finish_helper_run_record};
 use crate::agent::subagent::profiles::ChildCapabilities;
 use crate::agent::subagent::runtime::{
-    ResolvedSubagentSpec, SubagentResumeEnv, resolve_subagent_spec, run_worktree_helper_task,
+    ResolvedSubagentSpec, SubagentResumeEnv, finish_helper_outcome, resolve_subagent_spec,
+    run_worktree_helper_task, subagent_wakeup,
 };
 use crate::engine::run_machine::transitions::apply_run_metadata_update;
 use crate::{
@@ -82,6 +82,7 @@ pub(crate) fn build_child_catalog(
 }
 
 /// What a helper borrows from the run that started it.
+#[derive(Clone, Copy)]
 pub(crate) struct HelperContext<'a> {
     pub(crate) provider: &'a ProviderProfile,
     pub(crate) keys: &'a crate::credentials::KeyRing,
@@ -167,88 +168,76 @@ pub(crate) async fn run_helpers(
         ));
     }
 
+    let lim = (
+        spec.caps.max_steps,
+        spec.caps.spawn_depth,
+        Some(spec.profile.name.as_str()),
+    );
     let sub_run_ids: Vec<Option<String>> = spec
         .tasks
         .iter()
-        .map(|t| {
-            start_helper_run_record(
-                storage,
-                events_tx,
-                (thread_id, run_id, t),
-                (
-                    spec.caps.max_steps,
-                    spec.caps.spawn_depth,
-                    Some(spec.profile.name.as_str()),
-                ),
-                None,
-            )
-        })
+        .map(|t| start_helper_run_record(storage, events_tx, (thread_id, run_id, t), lim, None))
         .collect();
-    let writer_semaphore = spec
+    let writer_sem = spec
         .use_worktree
         .then(|| Arc::new(tokio::sync::Semaphore::new(spec.writer_cap.max(1))));
-    let runs =
-        spec.tasks
-            .iter()
-            .zip(sub_run_ids.iter())
-            .enumerate()
-            .map(|(index, (task, sub_rid))| {
-                let tools_base = spec.tools.clone();
-                let cfg = spec.cfg.clone();
-                let model_ref = spec.effective_model.as_str();
-                let writer_sem = writer_semaphore.clone();
-                let use_wt = spec.use_worktree;
-                async move {
-                    let (outcome, status_override) =
-                        match acquire_writer_permit(writer_sem, ctx.cancel_flag).await {
-                            Ok(_permit) => {
-                                let child_ctx = HelperContext {
-                                    provider: ctx.provider,
-                                    keys: ctx.keys,
-                                    model: model_ref,
-                                    cancel_flag: ctx.cancel_flag,
-                                };
-                                run_worktree_helper_task(
-                                    storage,
-                                    services,
-                                    events_tx,
-                                    &child_ctx,
-                                    (tools_base, cfg),
-                                    (
-                                        thread_id,
-                                        run_id,
-                                        sub_rid.as_deref(),
-                                        index + 1,
-                                        use_wt,
-                                        task,
-                                    ),
-                                )
-                                .await
-                            }
-                            Err(err) => (
-                                HelperRunOutcome {
-                                    result: Err(err),
-                                    child_stopped: false,
-                                    total_cost: MoneyMicros::ZERO,
-                                },
-                                None,
-                            ),
-                        };
-                    finish_helper_run_record(
-                        storage,
-                        events_tx,
-                        sub_rid.as_deref(),
-                        &outcome.result,
-                        HelperFinishMeta {
-                            cancelled: ctx.cancel_flag.load(Ordering::SeqCst),
-                            child_stopped: outcome.child_stopped,
-                            status_override,
-                            cost_micros: outcome.total_cost,
+    let child_ctx = HelperContext {
+        model: &spec.effective_model,
+        ..*ctx
+    };
+    let runs = spec
+        .tasks
+        .iter()
+        .zip(sub_run_ids.iter())
+        .enumerate()
+        .map(|(i, (task, sub_rid))| {
+            let (tools_base, cfg, sem, use_wt) = (
+                spec.tools.clone(),
+                spec.cfg.clone(),
+                writer_sem.clone(),
+                spec.use_worktree,
+            );
+            async move {
+                let (out, ov) = match acquire_writer_permit(sem, ctx.cancel_flag).await {
+                    Ok(_permit) => {
+                        let ids = (
+                            thread_id,
+                            run_id,
+                            sub_rid.as_deref(),
+                            i + 1,
+                            use_wt,
+                            task.as_str(),
+                        );
+                        run_worktree_helper_task(
+                            storage,
+                            services,
+                            events_tx,
+                            &child_ctx,
+                            (tools_base, cfg),
+                            ids,
+                        )
+                        .await
+                    }
+                    Err(err) => (
+                        HelperRunOutcome {
+                            result: Err(err),
+                            child_stopped: false,
+                            total_cost: MoneyMicros::ZERO,
                         },
-                    );
-                    outcome.result
-                }
-            });
+                        None,
+                    ),
+                };
+                finish_helper_outcome(
+                    storage,
+                    events_tx,
+                    sub_rid.as_deref(),
+                    ctx.cancel_flag,
+                    &out,
+                    ov,
+                );
+                out.result
+            }
+        });
     let results = join_all_ordered(runs).await;
     services.workspace_env.clear_parent(run_id);
     let (any_ok, text) =
@@ -275,41 +264,6 @@ fn delegate_tool_output(
         output_text,
     )
     .with_duration(started)
-}
-
-async fn execute_background_helper(
-    env: &SubagentResumeEnv,
-    cfg: HelperConfig,
-    ids: (&str, &str, Option<&str>, usize, bool, &str),
-) -> (bistre_protocol::BackgroundTaskStatus, String) {
-    let h_ctx = HelperContext {
-        provider: &env.provider,
-        keys: &env.keys,
-        model: &env.model,
-        cancel_flag: &env.parent_cancel_flag,
-    };
-    let (out, ov) = run_worktree_helper_task(
-        &env.storage,
-        &env.services,
-        &env.events_tx,
-        &h_ctx,
-        (env.catalog.clone(), cfg),
-        ids,
-    )
-    .await;
-    let p_cancel = env.parent_cancel_flag.load(Ordering::SeqCst);
-    finish_helper_run_record(
-        &env.storage,
-        &env.events_tx,
-        ids.2,
-        &out.result,
-        HelperFinishMeta {
-            cancelled: p_cancel,
-            child_stopped: out.child_stopped,
-            status_override: ov,
-            cost_micros: out.total_cost,
-        },
-    )
 }
 
 fn launch_background_helpers(
@@ -359,11 +313,27 @@ fn launch_background_helpers(
                 use_wt,
                 task.as_str(),
             );
-            let (st, summary) = execute_background_helper(&env, cfg, ids).await;
+            let h_ctx = env.helper_ctx(&env.model);
+            let tc = (env.catalog.clone(), cfg);
+            let (out, ov) = run_worktree_helper_task(
+                &env.storage,
+                &env.services,
+                &env.events_tx,
+                &h_ctx,
+                tc,
+                ids,
+            )
+            .await;
+            let (st, summary) = finish_helper_outcome(
+                &env.storage,
+                &env.events_tx,
+                ids.2,
+                &env.parent_cancel_flag,
+                &out,
+                ov,
+            );
             let wid = sub_id.unwrap_or_else(|| format!("helper_{}", index + 1));
-            guard.finish_with_wakeup(crate::agent::subagent::runtime::subagent_wakeup(
-                wid, label, st, h_started, summary,
-            ));
+            guard.finish_with_wakeup(subagent_wakeup(wid, label, st, h_started, summary));
         });
     }
     delegate_tool_output(

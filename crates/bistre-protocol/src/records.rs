@@ -523,18 +523,6 @@ pub struct RunStepRecord {
     pub completed_at_ms: Option<i64>,
 }
 
-/// Queued mid-stream user steering message injected cleanly at the next step boundary without cancelling the run.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SteeringMessage {
-    pub id: String,
-    pub thread_id: String,
-    pub run_id: Option<String>,
-    pub content: String,
-    pub attachments_json: String,
-    pub status: String,
-    pub created_at_ms: i64,
-}
-
 /// Pre-edit workspace file snapshot enabling instant 1-click Rewind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceCheckpointRecord {

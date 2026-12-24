@@ -1,6 +1,6 @@
 //! Prompt cache hit percentage computation across provider dialects.
 
-use bistre_protocol::NodeRecord;
+use bistre_protocol::{NodeRecord, ProviderDialect, UsageMetrics};
 use serde_json::Value;
 
 use crate::catalog::registry::ModelRates;
@@ -72,6 +72,27 @@ pub(crate) fn latest_prompt_cache_hit_pct(history: &[NodeRecord]) -> Option<u8> 
     }
 }
 
+/// Computes total prompt tokens for `dialect` without double-counting Anthropic 1h cache writes
+/// or OpenAI/Gemini cached tokens.
+#[must_use]
+pub(crate) fn total_prompt_tokens_for_dialect(
+    dialect: ProviderDialect,
+    usage: &UsageMetrics,
+) -> u64 {
+    if dialect == ProviderDialect::Anthropic {
+        usage
+            .input_tokens
+            .saturating_add(usage.cached_input_tokens)
+            .saturating_add(
+                usage
+                    .cache_creation_input_tokens
+                    .max(usage.cache_creation_1h_input_tokens),
+            )
+    } else {
+        usage.input_tokens.max(usage.cached_input_tokens)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -79,7 +100,10 @@ mod tests {
     use bistre_protocol::{GenerationParams, NodeRecord, NodeRole, ProviderDialect, UsageMetrics};
     use serde_json::{Value, json};
 
-    use super::{effective_cache_ratio_permille, latest_prompt_cache_hit_pct};
+    use super::{
+        effective_cache_ratio_permille, latest_prompt_cache_hit_pct,
+        total_prompt_tokens_for_dialect,
+    };
     use crate::catalog::registry::ModelRates;
     use crate::compaction::{
         TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
@@ -88,7 +112,6 @@ mod tests {
         ReplayContext, TurnOriginMeta, can_replay_opaque_reasoning,
     };
     use crate::context::turn_context::scaled_keep_recent_tokens;
-    use crate::engine::engine_runs_outcome::total_prompt_tokens_for_dialect;
 
     const TEST_CHAT_MODEL: &str = "test-chat-model";
     const TEST_REASONING_MODEL: &str = "test-reasoning-model";

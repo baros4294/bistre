@@ -7,8 +7,8 @@ use crate::off_worker::{in_place, off_worker};
 use crate::{
     AgentRunRecord, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord, Path, PowerGuardStatus,
-    ProviderProfile, RunStepRecord, SteeringMessage, SystemPowerEvent, ThreadSummary, agent,
-    broadcast, compaction, cron, hooks, mcp, skills,
+    ProviderProfile, RunStepRecord, SteeringLane, SteeringMessage, SystemPowerEvent, ThreadSummary,
+    agent, broadcast, compaction, cron, hooks, mcp, skills,
 };
 use bistre_protocol::lock_or_recover;
 
@@ -18,6 +18,9 @@ impl InProcessEngine {
         self.list_run_steps(run_id: String) -> Vec<RunStepRecord> => off_worker(&self.storage, move |s| s.list_run_steps(&run_id)).await;
         self.list_pending_steering(thread_id: String) -> Vec<SteeringMessage> => self.storage.list_pending_steering(&thread_id);
         self.delete_steering(steering_id: String) -> () => self.storage.delete_steering_message(steering_id);
+        self.enqueue_steering(thread_id: String, content: String, lane: SteeringLane) -> SteeringMessage => { let run_id = self.storage.list_agent_runs(Some(&thread_id), true, 1)?.into_iter().next().map(|r| r.id); let msg = self.storage.enqueue_steering_message(thread_id.clone(), run_id, &content, "[]".to_owned(), lane)?; self.emit_steering_queue_changed(&thread_id, lane == SteeringLane::Steer)?; Ok(msg) };
+        self.promote_steering(steering_id: String) -> Option<SteeringMessage> => { let p = self.storage.promote_steering_lane(steering_id, SteeringLane::Steer)?; if let Some(ref m) = p { self.emit_steering_queue_changed(&m.thread_id, true)?; } Ok(p) };
+        self.take_steering_message(thread_id: String, steering_id: Option<String>) -> Option<SteeringMessage> => { let p = self.storage.take_pending_steering_message(thread_id.clone(), steering_id)?; if p.is_some() { self.emit_steering_queue_changed(&thread_id, false)?; } Ok(p) };
         self.power_guard_status() -> PowerGuardStatus => Ok(self.power.status());
         self.resolve_indeterminate_run(run_id: String, confirm_completed: bool) -> AgentRunRecord => agent::resolve_indeterminate_run(&self.storage, &self.events_tx, &run_id, confirm_completed);
         self.replay_events_after(after_cursor: u64, limit: u32) -> Vec<CursorEventRecord> => match self.storage.try_replay_live_events_from_ring(after_cursor, limit) { Some(records) => Ok(records), None => off_worker(&self.storage, move |s| s.replay_persisted_events_after(after_cursor, limit)).await };
@@ -62,42 +65,55 @@ impl InProcessEngine {
         self.has_mcp_token(server_id: String) -> bool => { let v = std::sync::Arc::clone(&self.vault); crate::off_worker::blocking(move || Ok(v.contains(&mcp::bearer_vault_key(&server_id))? || v.contains(&mcp::mcp_vault::oauth_vault_key(&server_id))?)).await };
         self.set_mcp_env_var(server_id: String, key: String, value: String) -> Vec<String> => { let (s, v) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault)); crate::off_worker::blocking(move || mcp::mcp_engine::set_mcp_env_var(&s, &v, &server_id, &key, &value)).await };
         self.list_mcp_env_keys(server_id: String) -> Vec<String> => { let s = std::sync::Arc::clone(&self.storage); crate::off_worker::blocking(move || Ok(mcp::mcp_engine::list_mcp_env_keys(&s, &server_id))).await };
+        self.discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport => { let r = mcp::discover_mcp_server_with_vault(&self.mcp_http, &server, &self.vault).await?; let sb = self.load_mcp_bearer(&server.id); let eff = crate::mcp_refresh::effective_bearer_token(&self.vault, &server.id, sb.as_deref()); crate::mcp_refresh::store_tools(&self.storage, &server.id, &r.tools, utc_now_unix_ms(), &crate::mcp_refresh::auth_context(eff.as_deref())); Ok(r) };
+        self.set_kv_meta(key: String, value: String) -> () => { self.revoke_approvals_for_key(&key); let v = if key == "agent.mcp_servers" { mcp::mcp_engine::prepare_mcp_servers_kv_write(&self.storage, &self.vault, &self.mcp_http, value)? } else { value }; let tray = matches!(key.as_str(), "settings.ui_prefs" | "settings.tray_labels"); self.storage.set_kv_meta(key, v)?; if tray { self.tray_config_changed.notify_waiters(); } Ok(()) };
         self.shutdown() -> () => self.shutdown_inner().await;
         self.notify_power_event(event: SystemPowerEvent) -> u32 => {
             let (power, storage, events_tx) = (std::sync::Arc::clone(&self.power), std::sync::Arc::clone(&self.storage), self.events_tx.clone());
             let actions = crate::off_worker::blocking(move || reconcile_power_event_parts(&power, &storage, &events_tx, event)).await?;
             Ok(self.finish_power_reconcile(&actions))
         };
-        self.enqueue_steering(thread_id: String, content: String) -> SteeringMessage => {
-            let active_run_id = self.storage.list_agent_runs(Some(&thread_id), true, 1)?.into_iter().next().map(|r| r.id);
-            let msg = self.storage.enqueue_steering_message(thread_id.clone(), active_run_id, &content, "[]".to_owned())?;
-            let pending = self.storage.list_pending_steering(&thread_id)?.len();
-            let ev = EngineEvent::SteeringQueueChanged { thread_id: thread_id.clone(), pending_count: u32::try_from(pending).unwrap_or(u32::MAX) };
-            emit_logged(&self.storage, &self.events_tx, Some(thread_id), ev);
-            Ok(msg)
-        };
-        self.discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport => {
-            let report = mcp::discover_mcp_server_with_vault(&self.mcp_http, &server, &self.vault).await?;
-            let static_bearer = self.load_mcp_bearer(&server.id);
-            let eff = crate::mcp_refresh::effective_bearer_token(&self.vault, &server.id, static_bearer.as_deref());
-            let auth = crate::mcp_refresh::auth_context(eff.as_deref());
-            crate::mcp_refresh::store_tools(&self.storage, &server.id, &report.tools, utc_now_unix_ms(), &auth);
-            Ok(report)
-        };
-        self.set_kv_meta(key: String, value: String) -> () => {
-            self.revoke_approvals_for_key(&key);
-            let value = if key == "agent.mcp_servers" {
-                mcp::mcp_engine::prepare_mcp_servers_kv_write(&self.storage, &self.vault, &self.mcp_http, value)?
-            } else {
-                value
-            };
-            let affects_tray = matches!(key.as_str(), "settings.ui_prefs" | "settings.tray_labels");
-            self.storage.set_kv_meta(key, value)?;
-            if affects_tray {
-                self.tray_config_changed.notify_waiters();
+    }
+
+    fn emit_steering_queue_changed(&self, thread_id: &str, wake: bool) -> BistreResult<()> {
+        let pending_count =
+            u32::try_from(self.storage.list_pending_steering(thread_id)?.len()).unwrap_or(u32::MAX);
+        emit_logged(
+            &self.storage,
+            &self.events_tx,
+            Some(thread_id.to_owned()),
+            EngineEvent::SteeringQueueChanged {
+                thread_id: thread_id.to_owned(),
+                pending_count,
+            },
+        );
+        if wake && self.wake_run(thread_id) {
+            tracing::debug!(thread_id, "woke suspended run for steer message");
+        }
+        Ok(())
+    }
+
+    /// Reconciles durable runs and publishes `PowerStatusChanged` without re-broadcasting to
+    /// `PowerCoordinator::subscribe()` so OS watcher tasks never feed back into themselves.
+    pub fn reconcile_power_event(&self, event: SystemPowerEvent) -> BistreResult<u32> {
+        let actions =
+            reconcile_power_event_parts(&self.power, &self.storage, &self.events_tx, event)?;
+        Ok(self.finish_power_reconcile(&actions))
+    }
+
+    fn finish_power_reconcile(&self, actions: &[agent::RecoveryAction]) -> u32 {
+        for action in actions {
+            if let agent::RecoveryAction::AutoResume { run_id, thread_id } = action {
+                self.resume_auto_resumed_run(run_id, thread_id);
             }
-            Ok(())
-        };
+        }
+        emit(
+            &self.events_tx,
+            EngineEvent::PowerStatusChanged {
+                status: self.power.status(),
+            },
+        );
+        u32::try_from(actions.len()).unwrap_or(u32::MAX)
     }
 
     pub fn context_breakdown(
@@ -143,29 +159,6 @@ impl InProcessEngine {
         };
         let s = crate::ok_opt(String::from_utf8(raw?.to_vec()))?;
         (!s.trim().is_empty()).then_some(s)
-    }
-
-    /// Reconciles durable runs and publishes `PowerStatusChanged` without re-broadcasting to
-    /// `PowerCoordinator::subscribe()` so OS watcher tasks never feed back into themselves.
-    pub fn reconcile_power_event(&self, event: SystemPowerEvent) -> BistreResult<u32> {
-        let actions =
-            reconcile_power_event_parts(&self.power, &self.storage, &self.events_tx, event)?;
-        Ok(self.finish_power_reconcile(&actions))
-    }
-
-    fn finish_power_reconcile(&self, actions: &[agent::RecoveryAction]) -> u32 {
-        for action in actions {
-            if let agent::RecoveryAction::AutoResume { run_id, thread_id } = action {
-                self.resume_auto_resumed_run(run_id, thread_id);
-            }
-        }
-        emit(
-            &self.events_tx,
-            EngineEvent::PowerStatusChanged {
-                status: self.power.status(),
-            },
-        );
-        u32::try_from(actions.len()).unwrap_or(u32::MAX)
     }
 
     pub fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {

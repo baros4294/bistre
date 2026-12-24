@@ -190,20 +190,20 @@ impl InProcessEngine {
         action: &str,
         sub_run_id: Option<String>,
     ) -> BistreResult<WorktreeConflictResult> {
-        let need_id =
+        let need =
             || sub_run_id.ok_or_else(|| crate::tool_spill::err_invalid("missing_sub_run_id"));
         match action.trim().to_ascii_lowercase().as_str() {
-            "apply" => self.apply_subagent_worktree_inner(need_id()?).await,
-            "discard" => self.discard_subagent_worktree_inner(need_id()?).await,
-            "diff" => self.get_subagent_conflict_diff_inner(need_id()?).await,
+            "apply" => self.apply_subagent_worktree_inner(need()?).await,
+            "discard" => self.discard_subagent_worktree_inner(need()?).await,
+            "diff" => self.get_subagent_conflict_diff_inner(need()?).await,
             "gc" => {
-                let count = self.gc_subagent_worktrees().await?.to_string();
+                let n = self.gc_subagent_worktrees().await?.to_string();
                 Ok(wt_result(
                     String::new(),
                     S::Completed,
                     (false, true),
                     None,
-                    count,
+                    n,
                 ))
             }
             _ => Err(crate::tool_spill::err_invalid("unknown_worktree_action")),
@@ -235,16 +235,20 @@ impl InProcessEngine {
             }
             Outcome::NoChanges => (None, "No changes to apply."),
             Outcome::ConflictPreserved {
-                unified_diff,
+                unified_diff: d,
                 reason,
             } => {
-                let saved = Some(Some(unified_diff.clone()));
-                self.emit_subagent_status(&sub_run_id, S::ConflictPreserved, None, saved)?;
+                self.emit_subagent_status(
+                    &sub_run_id,
+                    S::ConflictPreserved,
+                    None,
+                    Some(Some(d.clone())),
+                )?;
                 return Ok(wt_result(
                     sub_run_id,
                     S::ConflictPreserved,
                     (false, false),
-                    Some(unified_diff),
+                    Some(d),
                     reason,
                 ));
             }
@@ -266,12 +270,8 @@ impl InProcessEngine {
     ) -> BistreResult<WorktreeConflictResult> {
         let (_, state) = self.resolve_subagent_worktree(&sub_run_id, true)?;
         cleanup_wt(&state).await?;
-        self.emit_subagent_status(
-            &sub_run_id,
-            S::Cancelled,
-            Some("worktree_discarded"),
-            Some(None),
-        )?;
+        let r = Some("worktree_discarded");
+        self.emit_subagent_status(&sub_run_id, S::Cancelled, r, Some(None))?;
         let msg = "Discarded subagent worktree.";
         Ok(wt_result(
             sub_run_id,
