@@ -8,11 +8,13 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Bundle
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.ListenableWorker
+import androidx.work.WorkManager
 import androidx.work.testing.TestListenableWorkerBuilder
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
@@ -407,5 +409,33 @@ class TermuxServiceTest {
         assertNotNull(completionChannel)
         assertEquals(NotificationManager.IMPORTANCE_LOW, agentChannel.importance)
         assertEquals(NotificationManager.IMPORTANCE_DEFAULT, completionChannel.importance)
+    }
+
+    @Test
+    fun workManagerAutoInitIsDisabledAndScheduleRecoveryWorkerInitializesLazily() {
+        val providerInfo = app.packageManager.getProviderInfo(
+            ComponentName(app, "androidx.startup.InitializationProvider"),
+            PackageManager.GET_META_DATA,
+        )
+        val hasWorkManagerInit = providerInfo.metaData
+            ?.containsKey("androidx.work.WorkManagerInitializer") == true
+        assertFalse(
+            "WorkManagerInitializer must be removed from androidx.startup.InitializationProvider",
+            hasWorkManagerInit,
+        )
+        assertFalse(
+            "WorkManager must not auto-initialize before scheduleRecoveryWorker",
+            WorkManager.isInitialized(),
+        )
+
+        BistreAgentService.scheduleRecoveryWorker(app)
+        assertTrue(
+            "scheduleRecoveryWorker must lazily initialize WorkManager",
+            WorkManager.isInitialized(),
+        )
+        val workInfos = WorkManager.getInstance(app)
+            .getWorkInfosForUniqueWork("bistre_agent_recovery")
+            .get(5, TimeUnit.SECONDS)
+        assertTrue("Expected bistre_agent_recovery work to be enqueued", workInfos.isNotEmpty())
     }
 }
