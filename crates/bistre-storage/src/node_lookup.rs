@@ -33,7 +33,11 @@ pub(crate) fn with_deferred_snapshot<T>(
     conn.execute_batch("BEGIN DEFERRED;")
         .map_err(map_sqlite_err)?;
     let result = f(&conn);
-    if let Err(err) = conn.execute_batch("COMMIT;") {
+    let end_sql = match (cfg!(target_os = "android"), label) {
+        (true, "boot_snapshot") => "COMMIT; PRAGMA shrink_memory;",
+        _ => "COMMIT;",
+    };
+    if let Err(err) = conn.execute_batch(end_sql) {
         tracing::warn!(error = %err, snapshot = label, "failed to end read snapshot");
     }
     result

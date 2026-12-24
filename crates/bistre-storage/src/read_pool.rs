@@ -18,11 +18,11 @@ use rusqlite::Connection;
 use crate::durability::open_readonly_connection;
 
 /// Readers pre-warmed when [`crate::StorageHandle::open`] initializes the pool.
-pub(crate) const INITIAL_READ_POOL_SIZE: usize = 2;
+pub(crate) const INITIAL_READ_POOL_SIZE: usize = if cfg!(target_os = "android") { 1 } else { 2 };
 /// Hard ceiling on simultaneously open read-only connections in the pool.
 pub(crate) const MAX_READ_POOL_SIZE: usize = 4;
 /// Cached prepared statements retained per pooled reader connection.
-const PREPARED_STMT_CACHE_CAP: usize = 64;
+const PREPARED_STMT_CACHE_CAP: usize = if cfg!(target_os = "android") { 32 } else { 64 };
 
 #[derive(Debug)]
 struct PoolState {
@@ -177,7 +177,7 @@ impl ReadPool {
         }
         let mut state = lock_state(&self.inner);
         if state.quiescing == 0 {
-            let take = MAX_READ_POOL_SIZE
+            let take = INITIAL_READ_POOL_SIZE
                 .saturating_sub(state.idle.len().saturating_add(state.checked_out))
                 .min(fresh.len());
             state.idle.extend(fresh.drain(..take));

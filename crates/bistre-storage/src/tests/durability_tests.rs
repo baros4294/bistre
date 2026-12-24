@@ -6,7 +6,7 @@ use tempfile::tempdir;
 
 use crate::durability::{
     StorageErrorKind, checkpoint_truncate_checked_with_pool, classify_storage_error,
-    map_sqlite_err, open_writer_connection,
+    map_sqlite_err, open_writer_connection, sqlite_cache_size,
 };
 use crate::schema::{SCHEMA_V1_SQL, SCHEMA_V2_EXPAND_SQL, SCHEMA_V3_EXPAND_SQL};
 use crate::{
@@ -210,6 +210,11 @@ fn role_aware_pragmas_enforce_durability_and_readonly_isolation() -> TestResult 
     let db_path = dir.path().join("roles.sqlite");
     let storage = StorageHandle::open(&db_path)?;
 
+    assert_eq!(sqlite_cache_size(ConnectionRole::ReadWrite, true), -2000);
+    assert_eq!(sqlite_cache_size(ConnectionRole::ReadWrite, false), -8000);
+    assert_eq!(sqlite_cache_size(ConnectionRole::ReadOnly, true), -512);
+    assert_eq!(sqlite_cache_size(ConnectionRole::ReadOnly, false), -2000);
+
     let rw = open_writer_connection(&db_path, false)?;
     configure_sqlite_connection(&rw, ConnectionRole::ReadWrite)?;
     let sync_mode: i64 = rw.pragma_query_value(None, "synchronous", |r| r.get(0))?;
@@ -221,7 +226,13 @@ fn role_aware_pragmas_enforce_durability_and_readonly_isolation() -> TestResult 
     assert_eq!(busy_ms, 5000);
     assert_eq!(secure_del, 1);
     assert!(journal.eq_ignore_ascii_case("wal"));
-    assert_eq!(writer_cache_size, -8000);
+    assert_eq!(
+        writer_cache_size,
+        i64::from(sqlite_cache_size(
+            ConnectionRole::ReadWrite,
+            cfg!(target_os = "android")
+        ))
+    );
     drop(rw);
 
     let ro = Connection::open_with_flags(
@@ -232,7 +243,13 @@ fn role_aware_pragmas_enforce_durability_and_readonly_isolation() -> TestResult 
     let query_only: i64 = ro.pragma_query_value(None, "query_only", |r| r.get(0))?;
     let reader_cache_size: i64 = ro.pragma_query_value(None, "cache_size", |r| r.get(0))?;
     assert_eq!(query_only, 1);
-    assert_eq!(reader_cache_size, -2000);
+    assert_eq!(
+        reader_cache_size,
+        i64::from(sqlite_cache_size(
+            ConnectionRole::ReadOnly,
+            cfg!(target_os = "android")
+        ))
+    );
     let write_attempt = ro.execute("CREATE TABLE forbidden (x INTEGER)", []);
     assert!(write_attempt.is_err());
     if let Err(err) = write_attempt {
@@ -724,6 +741,59 @@ fn prune_pre_migration_backups_enforces_numeric_order_and_isolation() -> TestRes
     assert!(exists("mig.sqlite.pre-v-1.bak") && exists("mig.sqlite.pre-restore-100.bak"));
     crate::backup::prune_pre_migration_backups(&db_path, 0);
     assert!(!exists("mig.sqlite.pre-v10.bak") && exists("mig.sqlite.pre-restore-100.bak"));
+    Ok(())
+}
+
+#[test]
+fn android_sqlite_tuning_shrinks_readonly_memory() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("shrink.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    assert_eq!(storage.read_pool.counts(), (0, 0));
+    let _snap = storage.load_boot_snapshot(60)?;
+    storage.read_pool.rewarm();
+    assert_eq!(
+        storage.read_pool.counts(),
+        (crate::read_pool::INITIAL_READ_POOL_SIZE, 0)
+    );
+    let reader = storage.open_reader()?;
+    reader.execute_batch("PRAGMA shrink_memory;")?;
+    let query_only: i64 = reader.pragma_query_value(None, "query_only", |r| r.get(0))?;
+    assert_eq!(query_only, 1);
+    drop(reader);
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn concurrent_rewarm_caps_idle_pool() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("rewarm_race.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    for _ in 0..8 {
+        storage.read_pool.drain_idle();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
+        let mut handles = Vec::with_capacity(4);
+        for _ in 0..4 {
+            let pool = storage.read_pool.clone();
+            let b = std::sync::Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                pool.rewarm();
+            }));
+        }
+        for handle in handles {
+            if handle.join().is_err() {
+                return Err("rewarm worker panicked".into());
+            }
+        }
+        assert_eq!(
+            storage.read_pool.counts(),
+            (crate::read_pool::INITIAL_READ_POOL_SIZE, 0),
+            "concurrent rewarm must not overshoot INITIAL_READ_POOL_SIZE"
+        );
+    }
+    storage.shutdown()?;
     Ok(())
 }
 

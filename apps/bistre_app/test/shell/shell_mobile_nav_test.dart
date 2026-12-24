@@ -591,6 +591,7 @@ void main() {
         t.view.physicalSize = const Size(844, 390);
         t.view.viewInsets = FakeViewPadding.zero;
         addTearDown(t.view.resetViewInsets);
+        await t.pump(SessionStore.kDeferredOtaCheckDelay);
         await t.pumpAndSettle();
 
         final availText = s.t(L10nKey.settingsUpdatesAvailable, const {
