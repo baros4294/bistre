@@ -6,8 +6,8 @@ import 'package:bistre_app/design/primitives/folio_async_panel.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/subagents/chat_inline_helper_strip.dart';
 import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
-import 'package:bistre_app/features/subagents/subagent_inspector_section.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer_parts.dart';
 import 'package:bistre_app/features/subagents/subagent_models.dart';
@@ -255,9 +255,7 @@ void main() {
 
         final l10n = await pumpThemed(
           tester,
-          SingleChildScrollView(
-            child: SubagentInspectorSection(controller: ctrl, subagents: [run]),
-          ),
+          SingleChildScrollView(child: ChatInlineHelperStrip(controller: ctrl)),
           size: const Size(520, 760),
         );
         await pumpFrames(tester, 4);
@@ -266,7 +264,7 @@ void main() {
           'name': l10n.t(L10nKey.subagentProfileWorker),
           'tool': bidiIsolateLtr('exec'),
         });
-        final announcer = _announcerIn(SubagentInspectorSection);
+        final announcer = _announcerIn(ChatInlineHelperStrip);
         expect(announcer, findsOneWidget);
         _live(tester, announcer, expectedBanner);
 
