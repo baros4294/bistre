@@ -61,19 +61,20 @@ impl OtaTarget {
     }
 
     fn windows_install() -> Option<Self> {
-        if crate::ota::detect_ownership_mode() != "self_managed" {
-            return None;
-        }
         // An unreadable executable path means the install cannot be verified: fail closed.
-        match std::env::current_exe() {
-            Ok(exe) => exe.parent().and_then(Self::windows_install_in),
-            Err(_) => None,
-        }
+        let Ok(exe) = std::env::current_exe() else {
+            return None;
+        };
+        Self::windows_install_in(exe.parent()?, crate::ota::detect_ownership_mode())
     }
 
-    /// Detects an Inno Setup Windows installation from the running executable's directory.
-    /// Returns `Some(Self::WindowsX64)` only when `unins000.exe` is a regular non-symlink file.
-    pub(crate) fn windows_install_in(exe_dir: &Path) -> Option<Self> {
+    /// Detects an Inno Setup Windows installation from the running executable's directory
+    /// and ownership mode. Returns `Some(Self::WindowsX64)` only when `ownership_mode` is
+    /// `"self_managed"` and `unins000.exe` is a regular non-symlink file.
+    pub(crate) fn windows_install_in(exe_dir: &Path, ownership_mode: &str) -> Option<Self> {
+        if ownership_mode != "self_managed" {
+            return None;
+        }
         std::fs::symlink_metadata(exe_dir.join(WINDOWS_UNINSTALLER_NAME))
             .is_ok_and(|meta| meta.is_file())
             .then_some(Self::WindowsX64)
