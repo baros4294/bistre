@@ -148,32 +148,33 @@ fn fts_corrupt(detail: String) -> BistreError {
 }
 
 /// Read-only FTS5 manifest check: verifies virtual table existence, all sync triggers in
-/// `sqlite_master`, and row-count parity against each backing table via `{table}_docsize`.
+/// `sqlite_master`, and row-count parity against each backing table via `{table}_docsize`
+/// inside a single deferred read transaction snapshot.
 pub(crate) fn verify_fts5_read_only(conn: &Connection) -> BistreResult<()> {
     const TRIGGER_SQL: &str =
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?1)";
+    let tx = conn
+        .is_autocommit()
+        .then(|| conn.unchecked_transaction().map_err(map_sqlite_err))
+        .transpose()?;
+    let read_conn: &Connection = tx.as_deref().unwrap_or(conn);
+    let q = |sql: &str| crate::query_one(read_conn, sql, [], |r| r.get::<_, i64>(0));
     for entry in &FTS5_MANIFEST {
-        if !fts_table_exists(conn, entry.backing_table)? {
+        if !fts_table_exists(read_conn, entry.backing_table)? {
             continue;
         }
-        if !fts_table_exists(conn, entry.table)? {
+        if !fts_table_exists(read_conn, entry.table)? {
             return Err(fts_corrupt(format!("fts5_missing_table:{}", entry.table)));
         }
         for trigger in entry.trigger_names {
-            if !query_exists(conn, TRIGGER_SQL, trigger)? {
+            if !query_exists(read_conn, TRIGGER_SQL, trigger)? {
                 return Err(fts_corrupt(format!("fts5_missing_trigger:{trigger}")));
             }
         }
-        let q = |sql: &str| crate::query_one(conn, sql, [], |r| r.get::<_, i64>(0));
         let backing_count = q(&format!("SELECT COUNT(*) FROM {}", entry.backing_table))?;
         let fts_count = q(&format!("SELECT COUNT(*) FROM {}_docsize", entry.table))
             .map_err(|_| fts_corrupt(format!("fts5_docsize_unreadable:{}", entry.table)))?;
-        let drifted = if entry.external_content {
-            backing_count != fts_count
-        } else {
-            fts_count > backing_count
-        };
-        if drifted {
+        if (entry.external_content && backing_count != fts_count) || fts_count > backing_count {
             return Err(fts_corrupt(format!("fts5_row_count_drift:{}", entry.table)));
         }
     }
