@@ -81,9 +81,7 @@ fn validate_single_attachment_rel_path(data_dir: Option<&Path>, raw_rel: &str) -
         return Err(denied());
     }
     let normalized = raw_rel.replace('\\', "/");
-    let file_name = normalized
-        .strip_prefix("attachments/")
-        .ok_or_else(|| denied())?;
+    let file_name = normalized.strip_prefix("attachments/").ok_or_else(denied)?;
     if file_name.is_empty()
         || file_name == "."
         || file_name == ".."

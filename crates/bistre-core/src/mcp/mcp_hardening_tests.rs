@@ -122,27 +122,28 @@ fn oauth_token_resp(access: &str, refresh: &str) -> Scripted {
     )
 }
 
-fn save_test_oauth(
-    vault: &LocalSecretVault,
-    id: &str,
-    access: &str,
-    refresh: &str,
-    resource: &str,
-    base: &str,
+struct TestOAuthSeed<'a> {
+    id: &'a str,
+    access: &'a str,
+    refresh: &'a str,
+    resource: &'a str,
+    base: &'a str,
     expires_at_unix_ms: i64,
-) -> TestResult {
+}
+
+fn save_test_oauth(vault: &LocalSecretVault, seed: &TestOAuthSeed<'_>) -> TestResult {
     save_oauth_tokens(
         vault,
-        id,
+        seed.id,
         &OAuthTokenSet {
-            access_token: access.to_owned(),
-            refresh_token: Some(refresh.to_owned()),
+            access_token: seed.access.to_owned(),
+            refresh_token: Some(seed.refresh.to_owned()),
             token_type: "Bearer".to_owned(),
-            expires_at_unix_ms: Some(expires_at_unix_ms),
+            expires_at_unix_ms: Some(seed.expires_at_unix_ms),
             scope: None,
-            resource: resource.to_owned(),
-            issuer: base.to_owned(),
-            token_endpoint: format!("{base}/token"),
+            resource: seed.resource.to_owned(),
+            issuer: seed.base.to_owned(),
+            token_endpoint: format!("{}/token", seed.base),
             client_id: "https://client.example.test/meta.json".to_owned(),
         },
     )?;
@@ -337,12 +338,14 @@ async fn http_401_refreshes_oauth_retries_calls() -> TestResult {
     let now = crate::engine_runs::utc_now_unix_ms();
     save_test_oauth(
         &vault,
-        &cfg.id,
-        "tok-stale-1",
-        "ref-1",
-        &cfg.url,
-        auth_mock.base(),
-        now + 300_000,
+        &TestOAuthSeed {
+            id: &cfg.id,
+            access: "tok-stale-1",
+            refresh: "ref-1",
+            resource: &cfg.url,
+            base: auth_mock.base(),
+            expires_at_unix_ms: now + 300_000,
+        },
     )?;
     let empty = json!({});
     let req = call_req("build", &empty, CancellationToken::new());
@@ -369,12 +372,14 @@ async fn force_refresh_none_bearer_dedups_callers() -> TestResult {
     let server_url = format!("{}/mcp", auth_mock.base());
     save_test_oauth(
         &vault,
-        "oauth-none-dedup",
-        "tok-old",
-        "ref-old",
-        &server_url,
-        auth_mock.base(),
-        9_000_000_000_000,
+        &TestOAuthSeed {
+            id: "oauth-none-dedup",
+            access: "tok-old",
+            refresh: "ref-old",
+            resource: &server_url,
+            base: auth_mock.base(),
+            expires_at_unix_ms: 9_000_000_000_000,
+        },
     )?;
     let transport = McpHttpTransport::new();
     let (a, b) = tokio::join!(

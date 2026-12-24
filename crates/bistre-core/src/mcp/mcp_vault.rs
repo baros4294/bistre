@@ -156,16 +156,11 @@ pub(crate) fn read_vault_utf8(
     server_id: &str,
     label: &str,
 ) -> Option<String> {
-    let bytes = match vault.get(vault_key) {
-        Ok(val) => val?,
-        Err(err) => {
-            tracing::warn!(key = err.key.as_key(), server = %server_id, label, "mcp vault read failed");
-            return None;
-        }
-    };
-    String::from_utf8(bytes.to_vec()).ok().or_else(|| {
+    let bytes = crate::events::ok_or_log(vault.get(vault_key), |err| {
+        tracing::warn!(key = err.key.as_key(), server = %server_id, label, "mcp vault read failed");
+    })??;
+    crate::events::ok_or_log(String::from_utf8(bytes.to_vec()), |_| {
         tracing::warn!(server = %server_id, label, "mcp vault utf8 decode failed");
-        None
     })
 }
 
@@ -216,7 +211,10 @@ pub(crate) fn seal_mcp_server_envs(
         let mut keys: BTreeSet<String> = srv
             .env_secret_keys
             .iter()
-            .filter_map(|k| validate_env_key(k).ok().map(str::to_owned))
+            .filter_map(|k| match validate_env_key(k) {
+                Ok(valid) => Some(valid.to_owned()),
+                Err(_) => None,
+            })
             .take(MAX_ENV_KEYS_PER_SERVER)
             .collect();
         let inline = std::mem::take(&mut srv.env);

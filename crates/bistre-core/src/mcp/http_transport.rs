@@ -233,7 +233,10 @@ pub(super) fn mcp_headers(
 }
 
 pub(super) fn header_str<'h>(headers: &'h HeaderMap, name: &str) -> Option<&'h str> {
-    headers.get(name)?.to_str().ok()
+    match headers.get(name)?.to_str() {
+        Ok(val) => Some(val),
+        Err(_) => None,
+    }
 }
 
 pub(super) fn is_content_type(headers: &HeaderMap, expected_mime: &str) -> bool {

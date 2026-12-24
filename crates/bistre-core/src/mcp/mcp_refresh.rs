@@ -70,18 +70,18 @@ pub(crate) fn effective_bearer_token(
     server_id: &str,
     static_bearer: Option<&str>,
 ) -> Option<String> {
-    match crate::mcp::oauth::load_oauth_tokens(vault, server_id) {
-        Ok(Some(tokens)) if !tokens.access_token.trim().is_empty() => {
-            return Some(tokens.access_token);
-        }
-        Ok(_) => {}
-        Err(err) => {
+    if let Some(Some(tokens)) = crate::events::ok_or_log(
+        crate::mcp::oauth::load_oauth_tokens(vault, server_id),
+        |err| {
             tracing::warn!(
                 key = err.key.as_key(),
                 server = %server_id,
                 "failed to read mcp oauth token for auth context"
             );
-        }
+        },
+    ) && !tokens.access_token.trim().is_empty()
+    {
+        return Some(tokens.access_token);
     }
     static_bearer
         .map(str::trim)
@@ -113,12 +113,10 @@ pub(crate) fn store_tools(
     now_ms: i64,
     auth: &str,
 ) {
-    let json = match serde_json::to_string(tools) {
-        Ok(json) => json,
-        Err(err) => {
-            tracing::warn!(%err, "failed to encode mcp tools for the cache");
-            return;
-        }
+    let Some(json) = crate::events::ok_or_log(serde_json::to_string(tools), |err| {
+        tracing::warn!(%err, "failed to encode mcp tools for the cache");
+    }) else {
+        return;
     };
     let written = storage
         .set_kv_meta(format!("mcp.tools_cache:{server_id}"), json)
@@ -131,11 +129,8 @@ pub(crate) fn store_tools(
         .and_then(|()| {
             storage.set_kv_meta(format!("{AUTH_KEY_PREFIX}{server_id}"), auth.to_owned())
         });
-    match written {
-        Ok(()) => {
-            lock_or_recover(&CHANGED, "mcp_changed").remove(server_id);
-        }
-        Err(err) => tracing::warn!(key = err.key.as_key(), "failed to cache mcp tools"),
+    if crate::events::ok_or_warn(written, "failed to cache mcp tools").is_some() {
+        lock_or_recover(&CHANGED, "mcp_changed").remove(server_id);
     }
 }
 
@@ -159,26 +154,20 @@ fn listed_for_another_token(
     if !tools.iter().any(|t| t.cache_private) {
         return false;
     }
-    match storage.get_kv_meta(&format!("{AUTH_KEY_PREFIX}{server_id}")) {
-        Ok(stored) => stored.as_deref() != Some(auth),
-        Err(err) => {
-            crate::events::warn_err(&err, "mcp list token unreadable; relisting");
-            true
-        }
-    }
+    crate::events::ok_or_warn(
+        storage.get_kv_meta(&format!("{AUTH_KEY_PREFIX}{server_id}")),
+        "mcp list token unreadable; relisting",
+    )
+    .is_none_or(|stored| stored.as_deref() != Some(auth))
 }
 
 fn fetched_ms(storage: &StorageHandle, server_id: &str) -> Option<i64> {
-    let raw = match storage.get_kv_meta(&format!("{FETCHED_KEY_PREFIX}{server_id}")) {
-        Ok(val) => val?,
-        Err(err) => {
-            crate::events::warn_err(&err, "mcp list time unreadable; treated as old");
-            return None;
-        }
-    };
-    raw.parse().ok().or_else(|| {
+    let raw = crate::events::ok_or_warn(
+        storage.get_kv_meta(&format!("{FETCHED_KEY_PREFIX}{server_id}")),
+        "mcp list time unreadable; treated as old",
+    )??;
+    crate::events::ok_or_log(raw.parse(), |_| {
         tracing::warn!("mcp list time malformed; treated as old");
-        None
     })
 }
 

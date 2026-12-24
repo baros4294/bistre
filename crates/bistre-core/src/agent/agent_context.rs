@@ -486,9 +486,9 @@ pub(crate) fn run_workspace_file_tool(
 /// Reads an optional non-negative integer JSON argument as `usize`, logging overflow.
 pub(crate) fn opt_usize(args: &Value, key: &str) -> Option<usize> {
     let raw = args.get(key).and_then(Value::as_u64)?;
-    (usize::try_from(raw))
-        .map_err(|err| tracing::debug!(key, %err, "integer argument out of usize range"))
-        .ok()
+    crate::events::ok_or_log(usize::try_from(raw), |err| {
+        tracing::debug!(key, %err, "integer argument out of usize range");
+    })
 }
 
 #[cfg(test)]

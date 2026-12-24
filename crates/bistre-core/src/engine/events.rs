@@ -132,12 +132,23 @@ pub(crate) fn debug_err(err: &BistreError, msg: &str) {
     );
 }
 
+/// Converts a `Result` to `Option`, invoking `on_err` on failure.
+pub(crate) fn ok_or_log<T, E>(res: Result<T, E>, on_err: impl FnOnce(E)) -> Option<T> {
+    match res {
+        Ok(val) => Some(val),
+        Err(err) => {
+            on_err(err);
+            None
+        }
+    }
+}
+
 /// Converts a `BistreResult` to `Option`, logging non-fatal failures at `WARN` level.
 pub(crate) fn ok_or_warn<T>(res: BistreResult<T>, msg: &str) -> Option<T> {
-    res.map_err(|err| warn_err(&err, msg)).ok()
+    ok_or_log(res, |err| warn_err(&err, msg))
 }
 
 /// Converts a `BistreResult` to `Option`, logging non-fatal failures at `DEBUG` level.
 pub(crate) fn ok_or_debug<T>(res: BistreResult<T>, msg: &str) -> Option<T> {
-    res.map_err(|err| debug_err(&err, msg)).ok()
+    ok_or_log(res, |err| debug_err(&err, msg))
 }

@@ -154,9 +154,10 @@ pub(crate) fn read_confined_task_log(data_dir: &Path, raw_path: &str) -> Option<
     let Ok((file, _)) = open_confined(&canon_dir, rel, ConfinedOpen::Read) else {
         return None;
     };
-    (crate::tools::secret_paths::read_open_file_bounded(file, MAX_LOG_FILE_BYTES as u64))
-        .map_err(|err| tracing::debug!(%err, "skipped oversized or unreadable background task log"))
-        .ok()
+    crate::events::ok_or_log(
+        crate::tools::secret_paths::read_open_file_bounded(file, MAX_LOG_FILE_BYTES as u64),
+        |err| tracing::debug!(%err, "skipped oversized or unreadable background task log"),
+    )
 }
 
 pub(crate) fn tail_utf8(text: &str, max_bytes: usize) -> String {

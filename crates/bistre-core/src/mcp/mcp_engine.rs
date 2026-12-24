@@ -49,7 +49,9 @@ fn scrub_url_arg(raw: &str) -> Option<String> {
     if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
         return None;
     }
-    let mut parsed = reqwest::Url::parse(trimmed).ok()?;
+    let Ok(mut parsed) = reqwest::Url::parse(trimmed) else {
+        return None;
+    };
     let mut changed = false;
     if !parsed.username().is_empty() || parsed.password().is_some() {
         if parsed.set_username("redacted").is_err() || parsed.set_password(None).is_err() {
@@ -211,7 +213,9 @@ pub(crate) fn rotate_mcp_token(
 }
 
 fn url_origin(url: &str) -> Option<(String, String, Option<u16>)> {
-    let parsed = reqwest::Url::parse(url.trim()).ok()?;
+    let Ok(parsed) = reqwest::Url::parse(url.trim()) else {
+        return None;
+    };
     let host = parsed.host_str()?.to_ascii_lowercase();
     Some((
         parsed.scheme().to_ascii_lowercase(),

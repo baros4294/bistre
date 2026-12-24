@@ -163,9 +163,9 @@ fn bounded_searchable_text(node: &NodeRecord) -> String {
     // Index/recall strictly bounded tool names, file paths, and summaries; never raw write/edit bodies.
     if node.role == NodeRole::Tool
         && let Some(raw) = node.provider_meta_json.as_deref()
-        && let Some(meta) = (serde_json::from_str::<Value>(raw))
-            .map_err(|err| tracing::trace!(error = %err, "ignoring malformed tool_result metadata"))
-            .ok()
+        && let Some(meta) = crate::events::ok_or_log(serde_json::from_str::<Value>(raw), |err| {
+            tracing::trace!(error = %err, "ignoring malformed tool_result metadata");
+        })
         && let Some(name) = meta.pointer("/tool_result/name").and_then(Value::as_str)
         && matches!(name, "write" | "edit" | "write_file" | "edit_file")
     {
