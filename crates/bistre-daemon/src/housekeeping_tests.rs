@@ -244,3 +244,128 @@ async fn tray_active_change_wakes_housekeeping_for_idle_reevaluation()
     assert!(ctx.is_idle_async().await);
     Ok(())
 }
+
+fn env_from<'a>(
+    pairs: &'a [(&'a str, &'a str)],
+) -> impl Fn(&str) -> Option<std::ffi::OsString> + 'a {
+    move |key| {
+        pairs
+            .iter()
+            .find(|(candidate, _)| *candidate == key)
+            .map(|(_, value)| std::ffi::OsString::from(*value))
+    }
+}
+
+#[test]
+fn resolve_default_data_dir_platform_paths() -> Result<(), Box<dyn std::error::Error>> {
+    let win_override = resolve_default_data_dir_with(
+        true,
+        env_from(&[
+            ("BISTRE_DATA_DIR", "  /custom/bistre-win  "),
+            ("LOCALAPPDATA", r"C:\Users\alice\AppData\Local"),
+            ("USERPROFILE", r"C:\Users\alice"),
+        ]),
+    )?;
+    assert_eq!(win_override, PathBuf::from("/custom/bistre-win"));
+
+    let linux_override = resolve_default_data_dir_with(
+        false,
+        env_from(&[
+            ("BISTRE_DATA_DIR", "\t/custom/bistre-linux\n"),
+            ("XDG_DATA_HOME", "/home/alice/.local/share"),
+            ("HOME", "/home/alice"),
+        ]),
+    )?;
+    assert_eq!(linux_override, PathBuf::from("/custom/bistre-linux"));
+
+    let win_local = resolve_default_data_dir_with(
+        true,
+        env_from(&[
+            ("LOCALAPPDATA", r"C:\Users\alice\AppData\Local"),
+            ("USERPROFILE", r"C:\Users\alice"),
+        ]),
+    )?;
+    assert_eq!(
+        win_local,
+        PathBuf::from(r"C:\Users\alice\AppData\Local").join("Bistre")
+    );
+
+    let win_profile =
+        resolve_default_data_dir_with(true, env_from(&[("USERPROFILE", r"C:\Users\alice")]))?;
+    assert_eq!(
+        win_profile,
+        PathBuf::from(r"C:\Users\alice")
+            .join(r"AppData\Local")
+            .join("Bistre")
+    );
+
+    let linux_xdg = resolve_default_data_dir_with(
+        false,
+        env_from(&[("XDG_DATA_HOME", "/srv/xdg-data"), ("HOME", "/home/alice")]),
+    )?;
+    assert_eq!(
+        linux_xdg,
+        PathBuf::from("/srv/xdg-data").join("dev.bistre.bistre_app/bistre_data")
+    );
+
+    let linux_home = resolve_default_data_dir_with(false, env_from(&[("HOME", "/home/alice")]))?;
+    assert_eq!(
+        linux_home,
+        PathBuf::from("/home/alice").join(".local/share/dev.bistre.bistre_app/bistre_data")
+    );
+    Ok(())
+}
+
+#[test]
+fn default_data_dir_blank_fallback_error() -> Result<(), Box<dyn std::error::Error>> {
+    let win_fallback = resolve_default_data_dir_with(
+        true,
+        env_from(&[
+            ("BISTRE_DATA_DIR", "   \t "),
+            ("LOCALAPPDATA", ""),
+            ("USERPROFILE", "  C:\\Users\\bob  "),
+        ]),
+    )?;
+    assert_eq!(
+        win_fallback,
+        PathBuf::from(r"C:\Users\bob")
+            .join(r"AppData\Local")
+            .join("Bistre")
+    );
+
+    let linux_fallback = resolve_default_data_dir_with(
+        false,
+        env_from(&[
+            ("BISTRE_DATA_DIR", ""),
+            ("XDG_DATA_HOME", "   "),
+            ("HOME", " /home/bob "),
+        ]),
+    )?;
+    assert_eq!(
+        linux_fallback,
+        PathBuf::from("/home/bob").join(".local/share/dev.bistre.bistre_app/bistre_data")
+    );
+
+    let expected_err =
+        BistreError::with_detail(DiagnosticKey::InvalidInput, "daemon_data_dir_unresolved");
+    let win_err = resolve_default_data_dir_with(
+        true,
+        env_from(&[
+            ("BISTRE_DATA_DIR", "  "),
+            ("LOCALAPPDATA", "\t"),
+            ("USERPROFILE", ""),
+        ]),
+    );
+    assert_eq!(win_err, Err(expected_err.clone()));
+
+    let linux_err = resolve_default_data_dir_with(
+        false,
+        env_from(&[
+            ("BISTRE_DATA_DIR", ""),
+            ("XDG_DATA_HOME", " "),
+            ("HOME", ""),
+        ]),
+    );
+    assert_eq!(linux_err, Err(expected_err));
+    Ok(())
+}
