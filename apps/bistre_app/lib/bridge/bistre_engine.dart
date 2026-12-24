@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
 
+import '../platform/vault_key_host.dart';
 import 'api.dart' as frb;
 import 'bistre_engine_gateway.dart';
 import 'engine_catalog_rpc.dart';
@@ -87,11 +88,22 @@ class FrbBistreEngineGateway
 
   @override
   Future<EngineHealth> init(String dataDir) async {
+    Future<AndroidVaultKeyResult>? preloadedKey;
     if (!_libInitialized) {
-      await BistreRustLib.init(externalLibrary: _externalLibrary);
+      preloadedKey = obtainAndroidVaultKey();
+      try {
+        await BistreRustLib.init(externalLibrary: _externalLibrary);
+      } catch (_) {
+        unawaited(
+          preloadedKey.then((r) {
+            if (r is AndroidVaultKeyReady) wipeVaultKeyBytes(r.bytes);
+          }, onError: (Object _) {}),
+        );
+        rethrow;
+      }
       _libInitialized = true;
     }
-    return initRuntimeWithVaultKey(dataDir);
+    return initRuntimeWithVaultKey(dataDir, preloadedKey: preloadedKey);
   }
 
   @override
