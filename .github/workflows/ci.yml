@@ -2089,7 +2089,13 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write # prune superseded GitHub Actions caches after main CI finishes
+      contents: read # sparse checkout .github/scripts/prune_caches.py
     steps:
+      - name: Checkout CI scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
       - name: Prune superseded and legacy CI caches (target <= 7.5 GiB)
         shell: bash
         env:
@@ -2099,91 +2105,7 @@ jobs:
           set -euo pipefail
           caches_json="$(gh api "repos/${REPO}/actions/caches?per_page=100" --paginate --jq '.actions_caches')"
           export CACHES_JSON="$caches_json"
-          plan_json="$(python3 - <<'PY'
-          import json, os, re
-          from datetime import datetime, timezone, timedelta
-
-          raw = os.environ.get("CACHES_JSON", "[]").strip()
-          caches = []
-          for line in raw.splitlines():
-              line = line.strip()
-              if not line:
-                  continue
-              chunk = json.loads(line)
-              if isinstance(chunk, list):
-                  caches.extend(chunk)
-
-          total_before = sum(int(c.get("size_in_bytes", 0)) for c in caches)
-          now = datetime.now(timezone.utc)
-          pr_cutoff = now - timedelta(days=3)
-
-          def family_for(key: str) -> str:
-              m = re.match(r"^(v\d+-rust-.+?)-[0-9a-f]{8}-[0-9a-f]{8}$", key)
-              if m:
-                  return re.sub(r"-v\d+", "", m.group(1))
-              m = re.match(r"^(setup-java-[^-]+-[^-]+-gradle)-", key)
-              if m:
-                  return m.group(1)
-              m = re.match(r"^(flutter-pub-[^-]+)-", key)
-              if m:
-                  return m.group(1)
-              m = re.match(r"^(flutter-(?:Linux|Windows|macOS)-[^-]+)-", key)
-              if m:
-                  return m.group(1)
-              m = re.match(r"^(android-sdk-v\d+-[^-]+)-", key)
-              if m:
-                  return m.group(1)
-              m = re.match(r"^(bistre-lint-ast-bin-v\d+-[^-]+)-", key)
-              if m:
-                  return re.sub(r"-v\d+", "", m.group(1))
-              if key.startswith("noto-arabic-font-"):
-                  return "noto-arabic-font"
-              return ""
-
-          to_delete = {}
-          by_family = {}
-          for c in caches:
-              cid = c.get("id")
-              if cid is None:
-                  continue
-              key = c.get("key", "")
-              ref = c.get("ref", "")
-              if ref.startswith("refs/pull/"):
-                  created = datetime.fromisoformat(c.get("created_at", "1970-01-01T00:00:00Z").replace("Z", "+00:00"))
-                  if created < pr_cutoff:
-                      to_delete[cid] = c
-                  continue
-              fam = family_for(key)
-              if fam:
-                  by_family.setdefault((ref, fam), []).append(c)
-
-          for _, group in by_family.items():
-              group.sort(key=lambda c: c.get("created_at", ""), reverse=True)
-              for stale in group[1:]:
-                  to_delete[stale["id"]] = stale
-
-          kept = [c for c in caches if c.get("id") not in to_delete]
-          total_after = sum(int(c.get("size_in_bytes", 0)) for c in kept)
-          cap_bytes = int(7.5 * 1024 * 1024 * 1024)
-          if total_after > cap_bytes:
-              pr_kept = sorted(
-                  [c for c in kept if c.get("ref", "").startswith("refs/pull/")],
-                  key=lambda c: c.get("last_accessed_at", c.get("created_at", "")),
-              )
-              for c in pr_kept:
-                  if total_after <= cap_bytes:
-                      break
-                  to_delete[c["id"]] = c
-                  total_after -= int(c.get("size_in_bytes", 0))
-
-          print(json.dumps({
-              "delete_ids": sorted(to_delete.keys()),
-              "total_before": total_before,
-              "total_after": total_after,
-              "deleted_count": len(to_delete),
-          }))
-          PY
-          )"
+          plan_json="$(python3 .github/scripts/prune_caches.py)"
           export PLAN_JSON="$plan_json"
           delete_ids="$(jq -r '.delete_ids[]' <<<"$PLAN_JSON")"
           deleted=0
