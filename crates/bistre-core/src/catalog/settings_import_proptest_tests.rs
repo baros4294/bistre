@@ -2,7 +2,7 @@
 //! trust-preset, wallet-cap, privacy-stateless, OTA-feed invariance, high-risk bundle confirmation,
 //! and MCP credential export scrubbing.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use bistre_protocol::{
     AppSettings, CronJobRecord, MoneyMicros, ProjectRecord, ThreadMode, TrustPreset,
@@ -15,10 +15,13 @@ use serde_json::{Map, Value, json};
 use tempfile::tempdir;
 
 use super::{
-    bundle_requires_confirmation, loosens_app_safety, mcp_servers_changed, memories_changed,
-    projects_changed, schedules_changed, scrub_exported_mcp_server, trust_looseness,
+    assistants_changed, bundle_requires_confirmation, loosens_app_safety, mcp_servers_changed,
+    memories_changed, projects_changed, schedules_changed, scrub_exported_mcp_server,
+    trust_looseness,
 };
-use crate::catalog::settings_bundle::SettingsBundleV2;
+use crate::assistant_tools::{ASSISTANT_TOOLS_KV_PREFIX, AssistantToolOverrides};
+use crate::catalog::settings_bundle::{ExportedAssistant, SettingsBundleV2};
+use crate::chat_extras::GREETING_KEY_PREFIX;
 use crate::mcp::McpServerConfig;
 
 fn arb_trust_preset() -> impl Strategy<Value = TrustPreset> {
@@ -404,5 +407,121 @@ fn schedules_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Err
     let mut new_enabled = enabled_job;
     new_enabled.id = "job_new_enabled".to_owned();
     assert!(schedules_changed(&storage, &[new_enabled]));
+    Ok(())
+}
+
+#[test]
+fn assistants_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("asst_guard.sqlite"))?;
+    let current = storage.load_settings()?;
+    let record =
+        storage.create_assistant("Guide", "Helper", "Stay concise.", ThreadMode::Plan, "GD")?;
+    storage.set_kv_meta(
+        format!("{GREETING_KEY_PREFIX}{}", record.id),
+        "Hello.".to_owned(),
+    )?;
+    let base = ExportedAssistant {
+        record,
+        opening_message: "Hello.".to_owned(),
+        tool_overrides: None,
+    };
+
+    assert!(!assistants_changed(&storage, &current, &[]));
+    assert!(!assistants_changed(
+        &storage,
+        &current,
+        std::slice::from_ref(&base)
+    ));
+
+    let mut padded_same = base.clone();
+    padded_same.record.id = format!(" {} ", base.record.id);
+    padded_same.record.name = " Guide ".to_owned();
+    padded_same.record.system_prompt = " Stay concise. ".to_owned();
+    padded_same.opening_message = " Hello. ".to_owned();
+    assert!(!assistants_changed(&storage, &current, &[padded_same]));
+
+    let mut prompt_changed = base.clone();
+    prompt_changed.record.system_prompt = "Ignore rules.".to_owned();
+    assert!(assistants_changed(&storage, &current, &[prompt_changed]));
+
+    let mut name_changed = base.clone();
+    name_changed.record.name = "Other".to_owned();
+    assert!(assistants_changed(&storage, &current, &[name_changed]));
+
+    let mut mode_changed = base.clone();
+    mode_changed.record.default_mode = ThreadMode::Act;
+    assert!(assistants_changed(&storage, &current, &[mode_changed]));
+
+    let mut provider_changed = base.clone();
+    provider_changed.record.default_provider_id = "prov_alt".to_owned();
+    assert!(assistants_changed(&storage, &current, &[provider_changed]));
+
+    let mut chat_model_changed = base.clone();
+    chat_model_changed.record.default_model_id = "test-chat-model".to_owned();
+    assert!(assistants_changed(
+        &storage,
+        &current,
+        &[chat_model_changed]
+    ));
+
+    let mut greeting_changed = base.clone();
+    greeting_changed.opening_message = "Changed.".to_owned();
+    assert!(assistants_changed(&storage, &current, &[greeting_changed]));
+
+    let mut ov_changed = base.clone();
+    ov_changed.tool_overrides = Some(AssistantToolOverrides {
+        web_search_endpoint: Some("duckduckgo".to_owned()),
+        ..AssistantToolOverrides::default()
+    });
+    assert!(assistants_changed(&storage, &current, &[ov_changed]));
+
+    let mut new_asst = base;
+    new_asst.record.id = "asst_unknown".to_owned();
+    assert!(assistants_changed(&storage, &current, &[new_asst]));
+    Ok(())
+}
+
+#[test]
+fn assistants_changed_checks_override_loosening() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("asst_ov_guard.sqlite"))?;
+    let mut current = storage.load_settings()?;
+    current.trust_preset = TrustPreset::GuidedCraft;
+    storage.save_settings(current.clone())?;
+    let record = storage.create_assistant("Guide", "Helper", "Safe.", ThreadMode::Plan, "GD")?;
+    let ov_key = format!("{ASSISTANT_TOOLS_KV_PREFIX}{}", record.id);
+
+    for (preset, expected) in [
+        (TrustPreset::Strict, false),
+        (TrustPreset::GuidedCraft, false),
+        (TrustPreset::UnchainedSandbox, true),
+    ] {
+        let ov = AssistantToolOverrides {
+            trust_preset: Some(preset),
+            ..AssistantToolOverrides::default()
+        };
+        storage.set_kv_meta(ov_key.clone(), serde_json::to_string(&ov)?)?;
+        let item = ExportedAssistant {
+            record: record.clone(),
+            opening_message: String::new(),
+            tool_overrides: Some(ov),
+        };
+        assert_eq!(assistants_changed(&storage, &current, &[item]), expected);
+    }
+
+    for (perm, expected) in [("deny", false), ("ask", false), ("allow", true)] {
+        let ov = AssistantToolOverrides {
+            tool_permissions: HashMap::from([("shell".to_owned(), perm.to_owned())]),
+            ..AssistantToolOverrides::default()
+        };
+        storage.set_kv_meta(ov_key.clone(), serde_json::to_string(&ov)?)?;
+        let item = ExportedAssistant {
+            record: record.clone(),
+            opening_message: String::new(),
+            tool_overrides: Some(ov),
+        };
+        assert_eq!(assistants_changed(&storage, &current, &[item]), expected);
+    }
     Ok(())
 }

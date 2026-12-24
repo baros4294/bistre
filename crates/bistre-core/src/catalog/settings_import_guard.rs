@@ -164,8 +164,11 @@ fn assistants_changed(
     current: &AppSettings,
     incoming: &[ExportedAssistant],
 ) -> bool {
+    if incoming.is_empty() {
+        return false;
+    }
     let Ok(current_perms_val) = read_json_kv(storage, "agent.tool_permissions") else {
-        return !incoming.is_empty();
+        return true;
     };
     let current_perms = parse_perm_map(current_perms_val.as_ref());
     collection_changed(
@@ -181,13 +184,10 @@ fn assistants_changed(
                         perm_looseness(v) > current_perms.get(k).copied().unwrap_or(1)
                     })
             });
-            let Ok(greeting) = storage.get_kv_meta(&format!("{GREETING_KEY_PREFIX}{}", cur.id))
-            else {
-                return true;
-            };
-            let Ok(cur_ov) =
-                crate::assistant_tools::load_assistant_tool_overrides(storage, &cur.id)
-            else {
+            let (Ok(greeting), Ok(cur_ov)) = (
+                storage.get_kv_meta(&format!("{GREETING_KEY_PREFIX}{}", cur.id)),
+                crate::assistant_tools::load_assistant_tool_overrides(storage, &cur.id),
+            ) else {
                 return true;
             };
             loosens_ov
