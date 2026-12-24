@@ -13,8 +13,6 @@ use crate::tool_spill::{err_invalid, err_not_found, err_tier};
 use bistre_crypto::fs_confinement::{is_path_reparse_or_symlink, normalize_windows_verbatim};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use bistre_storage::StorageHandle;
-use cap_std::ambient_authority;
-use cap_std::fs::Dir;
 use globset::Glob;
 use ignore::WalkBuilder;
 use imara_diff::{Algorithm, BasicLineDiffPrinter, Diff, InternedInput, UnifiedDiffConfig};
@@ -242,7 +240,14 @@ pub(crate) fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
     .collect();
 
     if include_write_tools {
-        tools.extend(write_tool_schemas());
+        tools.extend(
+            [
+                r#"{"name":"edit","description":"Replace text in a workspace file (single or batch `edits`) with automatic rewind checkpoint.","parameters":{"type":"object","properties":{"path":{"type":"string"},"target":{"type":"string"},"replacement":{"type":"string"},"replace_all":{"type":"boolean"},"edits":{"type":"array","items":{"type":"object","properties":{"target":{"type":"string"},"replacement":{"type":"string"}},"required":["target","replacement"]}}},"required":["path"]}}"#,
+                r#"{"name":"shell","description":"Run a shell command in the workspace. Pass `timeout_secs` (1-3600) to wait synchronously, or `background: true` for async wakeup.","parameters":{"type":"object","properties":{"command":{"type":"string"},"timeout_secs":{"type":"integer"},"background":{"type":"boolean"},"is_daemon":{"type":"boolean"}},"required":["command"]}}"#,
+            ]
+            .into_iter()
+            .map(parse_schema),
+        );
     }
 
     tools.extend(crate::fs_tools::schemas(include_write_tools));
@@ -252,16 +257,6 @@ pub(crate) fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
         an.cmp(bn)
     });
     tools
-}
-
-fn write_tool_schemas() -> Vec<Value> {
-    [
-        r#"{"name":"edit","description":"Replace text in a workspace file (single or batch `edits`) with automatic rewind checkpoint.","parameters":{"type":"object","properties":{"path":{"type":"string"},"target":{"type":"string"},"replacement":{"type":"string"},"replace_all":{"type":"boolean"},"edits":{"type":"array","items":{"type":"object","properties":{"target":{"type":"string"},"replacement":{"type":"string"}},"required":["target","replacement"]}}},"required":["path"]}}"#,
-        r#"{"name":"shell","description":"Run a shell command in the workspace. Pass `timeout_secs` (1-3600) to wait synchronously, or `background: true` for async wakeup.","parameters":{"type":"object","properties":{"command":{"type":"string"},"timeout_secs":{"type":"integer"},"background":{"type":"boolean"},"is_daemon":{"type":"boolean"}},"required":["command"]}}"#,
-    ]
-    .into_iter()
-    .map(parse_schema)
-    .collect()
 }
 
 /// Conditional `task_control` schema offered only when the chat has background tasks.
@@ -304,8 +299,7 @@ pub fn tool_read_with_media(
         return crate::fs_tools::list_dir_at(workspace_root, "");
     }
     let _canon = verify_no_reparse_ancestors(workspace_root, trimmed)?;
-    let dir = Dir::open_ambient_dir(workspace_root, ambient_authority())
-        .map_err(|_| err_not_found("workspace_open"))?;
+    let dir = crate::fs_tools::open_root(workspace_root)?;
     let meta = dir
         .symlink_metadata(trimmed)
         .map_err(|_| err_not_found("read_not_found"))?;
@@ -328,7 +322,7 @@ pub fn tool_read_with_media(
         "<untrusted_workspace_file path=\"{trimmed}\">\n{out}\n</untrusted_workspace_file>"
     );
     let summary = format!("read {trimmed} L{from}-{to} ({total} lines)");
-    Ok(read_only_output("read", summary, wrapped, started))
+    Ok(ToolExecutionOutput::readonly("read", summary, wrapped).with_duration(started))
 }
 
 enum ReadTarget {
@@ -353,25 +347,39 @@ fn read_confined_or_image(
             .filter(|m| m.starts_with("image/"))
             .map(|mime| (dir, mime))
     });
-    if u64::try_from(raw.len()).unwrap_or(u64::MAX) > MAX_READ_FILE_BYTES {
-        if let Some((store_dir, mime)) = image_target {
-            let rem = crate::attachments::MAX_ATTACHMENT_BYTES
-                .saturating_sub(u64::try_from(raw.len()).unwrap_or(u64::MAX));
+    if let Some((store_dir, mime)) = image_target {
+        let len = u64::try_from(raw.len()).unwrap_or(u64::MAX);
+        if len > MAX_READ_FILE_BYTES {
+            let rem = crate::attachments::MAX_ATTACHMENT_BYTES.saturating_sub(len);
             file.take(rem.saturating_add(1))
                 .read_to_end(&mut raw)
                 .map_err(|_| err_not_found("read_io"))?;
             if u64::try_from(raw.len()).unwrap_or(u64::MAX)
-                <= crate::attachments::MAX_ATTACHMENT_BYTES
+                > crate::attachments::MAX_ATTACHMENT_BYTES
             {
-                return build_image_read_output(store_dir, trimmed, mime, &raw, started)
-                    .map(ReadTarget::Image);
+                return Err(err_invalid("file_too_large"));
             }
         }
-        return Err(err_invalid("file_too_large"));
+        let file_name = Path::new(trimmed)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(trimmed)
+            .to_owned();
+        let att = crate::attachments::store_attachment_bytes(
+            store_dir,
+            file_name,
+            mime.to_owned(),
+            &raw,
+        )?;
+        let len = raw.len();
+        let summary = format!("read {trimmed} ({mime}, {len} bytes)");
+        let text = format!("# {trimmed} ({mime}, {len} bytes)\nImage loaded for inspection.");
+        let mut out = ToolExecutionOutput::readonly("read", summary, text).with_duration(started);
+        out.media_attachments = vec![att];
+        return Ok(ReadTarget::Image(out));
     }
-    if let Some((store_dir, mime)) = image_target {
-        return build_image_read_output(store_dir, trimmed, mime, &raw, started)
-            .map(ReadTarget::Image);
+    if u64::try_from(raw.len()).unwrap_or(u64::MAX) > MAX_READ_FILE_BYTES {
+        return Err(err_invalid("file_too_large"));
     }
     Ok(ReadTarget::Bytes(raw))
 }
@@ -432,24 +440,6 @@ fn format_numbered_read(
     (out, from, to, total)
 }
 
-fn build_image_read_output(
-    data_dir: &Path,
-    rel_path: &str,
-    mime: &str,
-    raw: &[u8],
-    started: Instant,
-) -> BistreResult<ToolExecutionOutput> {
-    let file = Path::new(rel_path).file_name().and_then(|n| n.to_str());
-    let name = file.unwrap_or(rel_path).to_owned();
-    let att = crate::attachments::store_attachment_bytes(data_dir, name, mime.to_owned(), raw)?;
-    let len = raw.len();
-    let summary = format!("read {rel_path} ({mime}, {len} bytes)");
-    let text = format!("# {rel_path} ({mime}, {len} bytes)\nImage loaded for inspection.");
-    let mut out = read_only_output("read", summary, text, started);
-    out.media_attachments = vec![att];
-    Ok(out)
-}
-
 /// Capability-scoped hash-anchored workspace file edit with pre-image SQLite checkpoint & unified diff.
 #[cfg(test)]
 #[expect(
@@ -502,8 +492,7 @@ pub(crate) fn tool_edit_with_mode(
         return Err(err_tier("tier3_secret_path_blocked"));
     }
 
-    let dir = Dir::open_ambient_dir(workspace_root, ambient_authority())
-        .map_err(|_| err_not_found("workspace_open"))?;
+    let dir = crate::fs_tools::open_root(workspace_root)?;
     let pre_bytes = read_workspace_file_confined(
         workspace_root,
         rel_path,
@@ -605,14 +594,6 @@ pub(crate) fn run_workspace_edit(
 
 /// Replaces the first (or all, when `replace_all`) `target_text` in `before_text`, keeping a
 /// CRLF file CRLF. A missing target names the nearest line.
-pub(crate) fn apply_replacement(
-    before_text: &str,
-    target_text: &str,
-    replacement_text: &str,
-) -> BistreResult<String> {
-    apply_replacement_with_mode(before_text, target_text, replacement_text, false)
-}
-
 pub(crate) fn apply_replacement_with_mode(
     before_text: &str,
     target_text: &str,
@@ -645,16 +626,7 @@ pub(crate) fn apply_replacement_with_mode(
     }
 }
 
-/// Restores a workspace file from a saved `workspace_checkpoints` pre-image snapshot (1-click Rewind).
-/// Allows cascading across subsequent agent checkpoints while refusing to silently clobber
-/// uncheckpointed external edits (`DiagnosticKey::ToolStaleRead`).
-pub(crate) fn tool_rewind_checkpoint(
-    storage: &StorageHandle,
-    workspace_root: &Path,
-    checkpoint_id: &str,
-) -> BistreResult<String> {
-    crate::tools::rewind::rewind_single_checkpoint(storage, workspace_root, checkpoint_id)
-}
+pub(crate) use crate::tools::rewind::rewind_single_checkpoint as tool_rewind_checkpoint;
 
 fn canonical_workspace_subpath(
     workspace_root: &Path,
@@ -736,13 +708,46 @@ fn grep_file_lines(
     Ok(())
 }
 
-fn read_only_output(
-    tool_name: &str,
-    summary: String,
-    output_text: String,
+fn walk_workspace_files(
+    search_root: &Path,
+    canon_root: &Path,
+    workspace_root: &Path,
     started: Instant,
-) -> ToolExecutionOutput {
-    ToolExecutionOutput::readonly(tool_name, summary, output_text).with_duration(started)
+    mut on_file: impl FnMut(String) -> std::ops::ControlFlow<()>,
+) -> bool {
+    let mut visited_entries: usize = 0;
+    for entry in WalkBuilder::new(search_root)
+        .follow_links(false)
+        .hidden(true)
+        .build()
+        .flatten()
+    {
+        visited_entries = visited_entries.saturating_add(1);
+        if visited_entries > MAX_WALK_ENTRIES || started.elapsed() >= MAX_WALK_DURATION {
+            return true;
+        }
+        let path = entry.path();
+        if !entry
+            .file_type()
+            .is_some_and(|ft| !ft.is_dir() && !ft.is_symlink())
+            || !matches!(is_path_reparse_or_symlink(path), Ok(false))
+        {
+            continue;
+        }
+        let rel = path
+            .strip_prefix(canon_root)
+            .or_else(|_| path.strip_prefix(workspace_root))
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if is_forbidden_secret_path(&rel) {
+            continue;
+        }
+        if on_file(rel).is_break() {
+            return false;
+        }
+    }
+    false
 }
 
 /// Zero-fork in-process workspace search honoring `.gitignore`.
@@ -763,75 +768,33 @@ pub fn tool_grep(
 
     let mut hits = Vec::new();
     let mut total_bytes: usize = 0;
-    let mut visited_entries: usize = 0;
-    let mut timed_out = false;
     let mut capped = false;
-
-    for entry in WalkBuilder::new(&search_root)
-        .follow_links(false)
-        .hidden(true)
-        .build()
-        .flatten()
-    {
-        visited_entries = visited_entries.saturating_add(1);
-        if visited_entries > MAX_WALK_ENTRIES || started.elapsed() >= MAX_WALK_DURATION {
-            timed_out = true;
-            break;
-        }
-        if hits.len() >= MAX_GREP_MATCHES || total_bytes >= MAX_TOOL_OUTPUT_BYTES {
-            capped = true;
-            break;
-        }
-        if !entry
-            .file_type()
-            .is_some_and(|ft| !ft.is_dir() && !ft.is_symlink())
-        {
-            continue;
-        }
-        let path = entry.path();
-        if !matches!(is_path_reparse_or_symlink(path), Ok(false)) {
-            continue;
-        }
-        let rel = path
-            .strip_prefix(&canon_root)
-            .or_else(|_| path.strip_prefix(workspace_root))
-            .unwrap_or(path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if is_forbidden_secret_path(&rel) {
-            continue;
-        }
-        if let Err(err) = grep_file_lines(
-            &canon_root,
-            &rel,
-            &matcher,
-            &mut hits,
-            &mut total_bytes,
-            &mut capped,
-        ) {
-            tracing::debug!(%err, path = %rel, "grep skipped an unreadable or blocked file");
-        }
-    }
+    let timed_out =
+        walk_workspace_files(&search_root, &canon_root, workspace_root, started, |rel| {
+            if hits.len() >= MAX_GREP_MATCHES || total_bytes >= MAX_TOOL_OUTPUT_BYTES {
+                capped = true;
+                return std::ops::ControlFlow::Break(());
+            }
+            if let Err(err) = grep_file_lines(
+                &canon_root,
+                &rel,
+                &matcher,
+                &mut hits,
+                &mut total_bytes,
+                &mut capped,
+            ) {
+                tracing::debug!(%err, path = %rel, "grep skipped an unreadable or blocked file");
+            }
+            std::ops::ControlFlow::Continue(())
+        });
 
     let count = hits.len();
-    let output_text = format_grep_output(&hits, total_bytes, capped, timed_out);
-    let summary = format!("grep `{pattern}` ({count} matches)");
-    Ok(read_only_output("grep", summary, output_text, started))
-}
-
-fn format_grep_output(
-    hits: &[String],
-    total_bytes: usize,
-    capped: bool,
-    timed_out: bool,
-) -> String {
     let mut output_text = if hits.is_empty() {
         "No matches found.".to_owned()
     } else {
         hits.join("\n")
     };
     if capped {
-        let count = hits.len();
         push_line(
             &mut output_text,
             format_args!(
@@ -843,7 +806,8 @@ fn format_grep_output(
         output_text
             .push_str("\n[search bounded by workspace walk limit; narrow the path or pattern]");
     }
-    output_text
+    let summary = format!("grep `{pattern}` ({count} matches)");
+    Ok(ToolExecutionOutput::readonly("grep", summary, output_text).with_duration(started))
 }
 
 /// Zero-fork in-process workspace glob matcher honoring `.gitignore`.
@@ -855,58 +819,30 @@ pub fn tool_glob(workspace_root: &Path, pattern: &str) -> BistreResult<ToolExecu
 
     let canon_root = canonical_workspace_subpath(workspace_root, None)?;
     let mut files = Vec::new();
-    let mut visited_entries: usize = 0;
-    let mut bounded = false;
-    for entry in WalkBuilder::new(&canon_root)
-        .follow_links(false)
-        .hidden(true)
-        .build()
-        .flatten()
-    {
-        visited_entries = visited_entries.saturating_add(1);
-        if visited_entries > MAX_WALK_ENTRIES || started.elapsed() >= MAX_WALK_DURATION {
-            bounded = true;
-            break;
-        }
-        if !matches!(is_path_reparse_or_symlink(entry.path()), Ok(false)) {
-            continue;
-        }
-        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
-            continue;
-        };
-        if !meta.is_file() || meta.file_type().is_symlink() {
-            continue;
-        }
-        let rel = entry
-            .path()
-            .strip_prefix(&canon_root)
-            .or_else(|_| entry.path().strip_prefix(workspace_root))
-            .unwrap_or_else(|_| entry.path())
-            .to_string_lossy()
-            .replace('\\', "/");
-        if is_forbidden_secret_path(&rel) {
-            continue;
-        }
-        if matcher.is_match(&rel) {
-            files.push(rel);
-            if files.len() >= MAX_GLOB_RESULTS {
-                bounded = true;
-                break;
+    let mut hit_cap = false;
+    let timed_out =
+        walk_workspace_files(&canon_root, &canon_root, workspace_root, started, |rel| {
+            if matcher.is_match(&rel) {
+                files.push(rel);
+                if files.len() >= MAX_GLOB_RESULTS {
+                    hit_cap = true;
+                    return std::ops::ControlFlow::Break(());
+                }
             }
-        }
-    }
+            std::ops::ControlFlow::Continue(())
+        });
     files.sort();
 
     let count = files.len();
     let mut output_text = files.join("\n");
-    if bounded {
+    if timed_out || hit_cap {
         if !output_text.is_empty() {
             output_text.push('\n');
         }
         output_text.push_str("[glob bounded by workspace walk limit; narrow the pattern]");
     }
     let summary = format!("glob `{pattern}` ({count} files)");
-    Ok(read_only_output("glob", summary, output_text, started))
+    Ok(ToolExecutionOutput::readonly("glob", summary, output_text).with_duration(started))
 }
 
 /// Computes a pure-Rust unified diff via `imara-diff 0.2`.

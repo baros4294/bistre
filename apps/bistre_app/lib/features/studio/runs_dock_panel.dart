@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../design/controls/bistre_controls.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/bistre_live_status.dart';
@@ -13,18 +14,17 @@ import '../../platform/power_guard_host.dart';
 import '../settings/shell/settings_helpers.dart'
     show SettingsControllerListenerMixin;
 import '../shell/controller/folio_controller.dart';
-import '../subagents/subagent_overlay_coordinator.dart'
-    show buildStudioSubagentSections;
 import 'chat_files_tab.dart';
+import 'chat_inspector_drawer.dart';
 import 'studio_overview_sections.dart';
 import 'studio_run_card.dart';
 import 'studio_section_header.dart';
 
 export 'studio_run_card.dart' show buildGroundingSourceRow;
 
-/// Single-column collapsible Studio workbench (`328 px` wide, docked at >= 960 dp or overlay
-/// below; ADR-0022). Surfaces Goal, Subagents, Background tasks, Queued messages, Files,
-/// Sources, Other chats running, lazy Next request, and a conditional 1-line keep-awake footer.
+/// Unified right-side Workbench (`320 px` wide, docked at >= 960 dp or overlay below).
+/// Switches between `Work` (background tasks, sources, runs, next request), `Files`
+/// (grouped changesets and chat files), and `Chat` (per-chat parameters and spend limit).
 class RunsDockPanel extends StatefulWidget {
   const RunsDockPanel({super.key, required this.controller});
 
@@ -39,28 +39,15 @@ class _RunsDockPanelState extends State<RunsDockPanel>
   final Map<String, bool> _sectionOverrides = <String, bool>{};
   bool _nextRequestOpen = false;
   String? _loadedRequestThreadId;
-  int _lastFilesRevealVersion = 0;
 
   @override
   Listenable get listenedController => widget.controller;
   @override
-  void onListenedControllerChanged() {
-    _syncNextRequestForActiveThread();
-    _syncFilesReveal();
-  }
-
-  void _syncFilesReveal() {
-    final ver = widget.controller.studioFilesRevealVersion;
-    if (ver != _lastFilesRevealVersion) {
-      _lastFilesRevealVersion = ver;
-      _sectionOverrides['files'] = true;
-    }
-  }
+  void onListenedControllerChanged() => _syncNextRequestForActiveThread();
 
   @override
   void initState() {
     super.initState();
-    _syncFilesReveal();
     unawaited(widget.controller.ensureAgentRunsLoaded());
     unawaited(widget.controller.refreshThreadSummary());
   }
@@ -106,33 +93,18 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    final power = ctrl.powerStatus;
-    final allRuns = ctrl.agentRuns;
-    final subagents = [
-      for (final r in allRuns)
-        if (r.isSubagent) r,
-    ];
+  Widget _buildWorkTab(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+  ) {
     final runs = [
-      for (final r in allRuns)
+      for (final r in ctrl.agentRuns)
         if (!r.isSubagent) r,
     ];
-    final steering = ctrl.pendingSteering;
-    final goal = ctrl.threadGoal;
     final bgTasks = ctrl.backgroundTasks;
-    final filesCount = ctrl.chatFiles.length + ctrl.checkpoints.length;
     final sources = ctrl.threadGrounding;
-    final isAwake = power.keepAwakeActive || power.androidFgsActive;
-    final needsBatteryAction =
-        BistrePowerGuardHost.isAndroid && !power.androidBatteryUnrestricted;
-    final showFooter = isAwake || needsBatteryAction;
 
-    // Map nodeId -> 1-based assistant turn index for Sources rows, offsetting by
-    // unloaded earlier turns when the lightweight thread summary reports more.
     final turnByNode = <String, int>{};
     if (sources.isNotEmpty) {
       final visibleAssistants = ctrl.visibleBranchNodes
@@ -154,7 +126,6 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       }
     }
 
-    Widget padded(Widget child) => BistreSpacing.xy(14, 12).pad(child);
     Widget section(
       String id,
       String title,
@@ -181,66 +152,25 @@ class _RunsDockPanelState extends State<RunsDockPanel>
             spacing: BistreSpacing.s8,
             children: [for (var i = 0; i < count; i++) row(i)],
           );
+
     final sections = <Widget>[
-      if (goal != null)
-        padded(
-          StudioGoalSection(
-            goal: goal,
-            onClear: () => unawaited(ctrl.setThreadGoal('')),
-            onSave: (objective, maxChecks) =>
-                unawaited(ctrl.setThreadGoal(objective, maxChecks: maxChecks)),
-          ),
-        ),
       if (bgTasks.isNotEmpty)
-        padded(
+        BistreSpacing.xy(14, 12).pad(
           StudioBackgroundTasksSection(
             tasks: bgTasks,
             onKillTask: ctrl.killBackgroundTask,
           ),
         ),
-      if (subagents.isNotEmpty)
-        ...buildStudioSubagentSections(
-          ctrl,
-          subagents,
-          padded: padded,
-          section: section,
-          l10n: l10n,
-        ),
-      if (steering.isNotEmpty)
-        section(
-          'queued',
-          l10n.t(L10nKey.composerSteerQueued, {'count': steering.length}),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 6,
-            children: [
-              for (final s in steering)
-                Row(
-                  children: [
-                    InkText.compact(
-                      s.content,
-                      color: theme.inkPrimary,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                    ).exp,
-                    bistreCloseButton(
-                      l10n.t(L10nKey.shellRemove),
-                      () => unawaited(ctrl.removeSteeringMessage(s.id)),
-                      size: 12,
-                    ),
-                  ],
-                ),
-            ],
-          ),
-          count: steering.length,
-          defaultOpen: true,
-        ),
       section(
-        'files',
-        l10n.t(L10nKey.studioTabFiles),
-        ChatFilesTab(controller: ctrl, embedded: true),
-        count: filesCount,
-        defaultOpen: filesCount > 0,
+        'runs',
+        l10n.t(L10nKey.studioTabRuns),
+        listOrEmpty(
+          runs.length,
+          L10nKey.studioRunsEmpty,
+          (i) => buildStudioRunCard(theme, l10n, runs[i], ctrl),
+        ),
+        count: runs.length,
+        defaultOpen: runs.isNotEmpty,
       ),
       section(
         'sources',
@@ -261,17 +191,6 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         count: sources.length,
         defaultOpen: sources.isNotEmpty,
       ),
-      section(
-        'runs',
-        l10n.t(L10nKey.studioTabRuns),
-        listOrEmpty(
-          runs.length,
-          L10nKey.studioRunsEmpty,
-          (i) => buildStudioRunCard(theme, l10n, runs[i], ctrl),
-        ),
-        count: runs.length,
-        defaultOpen: runs.isNotEmpty,
-      ),
       buildCollapsibleStudioSection(
         theme,
         title: l10n.t(L10nKey.studioTabPrompt),
@@ -280,6 +199,43 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         child: _nextRequestSectionBody(theme, l10n, ctrl),
       ),
     ];
+
+    return ScrollEdgeFade.singleChild(
+      fadeColor: theme.bgSurface,
+      padding: BistreSpacing.only(b: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < sections.length; i++) ...[
+            if (i > 0) const FolioDivider(),
+            sections[i],
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller;
+    final power = ctrl.powerStatus;
+    final isAwake = power.keepAwakeActive || power.androidFgsActive;
+    final needsBatteryAction =
+        BistrePowerGuardHost.isAndroid && !power.androidBatteryUnrestricted;
+    final showFooter =
+        ctrl.workbenchTab == WorkbenchTab.work &&
+        (isAwake || needsBatteryAction);
+
+    final body = switch (ctrl.workbenchTab) {
+      WorkbenchTab.work => _buildWorkTab(theme, l10n, ctrl),
+      WorkbenchTab.files => ChatFilesTab(controller: ctrl),
+      WorkbenchTab.chat => ChatInspectorDrawer(
+        controller: ctrl,
+        embedded: true,
+      ),
+    };
 
     return ColoredBox(
       color: theme.bgSurface,
@@ -293,26 +249,37 @@ class _RunsDockPanelState extends State<RunsDockPanel>
               leading: const BistreIcon.accent(BistreUiIcon.server, size: 15),
               trailing: bistreCloseButton(
                 l10n.t(L10nKey.shellClose),
-                ctrl.toggleStudioPane,
+                ctrl.closeWorkbench,
                 size: 14,
                 dimension: 30,
               ),
             ),
           ),
           const FolioDivider(),
-          ScrollEdgeFade.singleChild(
-            fadeColor: theme.bgSurface,
-            padding: BistreSpacing.only(b: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < sections.length; i++) ...[
-                  if (i > 0) const FolioDivider(),
-                  sections[i],
-                ],
+          BistreSpacing.steb(12, 10, 12, 10).pad(
+            BistreSegmentedControl<WorkbenchTab>(
+              key: const ValueKey<String>('workbench_tab_switcher'),
+              expand: true,
+              selected: ctrl.workbenchTab,
+              onSelected: ctrl.setWorkbenchTab,
+              options: <BistreSegmentedOption<WorkbenchTab>>[
+                BistreSegmentedOption<WorkbenchTab>(
+                  value: WorkbenchTab.work,
+                  label: l10n.t(L10nKey.studioTabWork),
+                ),
+                BistreSegmentedOption<WorkbenchTab>(
+                  value: WorkbenchTab.files,
+                  label: l10n.t(L10nKey.studioTabFiles),
+                ),
+                BistreSegmentedOption<WorkbenchTab>(
+                  value: WorkbenchTab.chat,
+                  label: l10n.t(L10nKey.sidebarTabChat),
+                ),
               ],
             ),
-          ).exp,
+          ),
+          const FolioDivider(),
+          body.exp,
           if (showFooter) ...[
             const FolioDivider(),
             _keepAwakeFooter(theme, l10n, isAwake, needsBatteryAction, ctrl),
@@ -320,7 +287,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         ],
       ),
     ).constrain(
-      maxWidth: (MediaQuery.sizeOf(context).width - 32.0).clamp(240.0, 328.0),
+      maxWidth: (MediaQuery.sizeOf(context).width - 32.0).clamp(240.0, 320.0),
     );
   }
 }

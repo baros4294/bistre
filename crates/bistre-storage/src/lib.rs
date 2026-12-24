@@ -48,8 +48,8 @@ pub(crate) use durability::immediate_tx;
 #[cfg(test)]
 use durability::open_writer_connection;
 use durability::{
-    StorageErrorKind, append_os_suffix, classify_storage_error, enable_fts5_secure_delete,
-    harden_sqlite_sidecars, map_sqlite_err, open_configured_writer, reopen_writer,
+    StorageErrorKind, append_os_suffix, classify_storage_error, harden_sqlite_sidecars,
+    map_sqlite_err, open_configured_writer, reopen_writer,
 };
 #[cfg(test)]
 use maintenance::restore;
@@ -59,10 +59,9 @@ use migrations::{
     schema_v16, schema_v17, schema_v18, schema_v19, schema_v20, schema_v21, schema_v22, schema_v23,
 };
 use read_pool::{PooledReader, ReadPool};
-use schema::{
-    ensure_default_assistant_if_empty, ensure_default_workspace, run_migrations,
-    seed_builtin_providers_once,
-};
+#[cfg(test)]
+use schema::ensure_default_workspace;
+use schema::run_migrations;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -73,8 +72,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use bistre_protocol::{
     AppSettings, AssistantPatch, AssistantRecord, BistreError, BistreResult, DiagnosticKey,
     DraftRecord, MoneyMicros, NodeRecord, NodeRole, ProjectRecord, ProviderDialect, ProviderPatch,
-    ProviderProfile, ThreadMode, ThreadPatch, ThreadSummary, ensure_private_dir,
-    rewrite_relocatable_kv,
+    ProviderProfile, ThreadMode, ThreadPatch, ThreadSummary, rewrite_relocatable_kv,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
@@ -200,12 +198,6 @@ impl StorageHandle {
 
     fn open_with_sync(db_path: &Path, fast_test_sync: bool) -> BistreResult<Arc<Self>> {
         let db_path = db_path.to_path_buf();
-        if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            ensure_private_dir(parent).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "create_storage_dir")
-            })?;
-        }
-
         let wal_clean_before_open = post_boot::is_wal_absent_or_empty(&db_path);
         let mut writer_conn = open_configured_writer(&db_path, true)?;
         if fast_test_sync {
@@ -213,53 +205,47 @@ impl StorageHandle {
                 .execute_batch("PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY;")
                 .map_err(map_sqlite_err)?;
         }
-        let migrated = run_migrations(&mut writer_conn, &db_path)?;
+        let migrated = run_migrations(&mut writer_conn, &db_path, false)?;
+        let startup_meta = boot_snapshot::load_startup_meta(&writer_conn)?;
         let startup = post_boot::evaluate_startup_integrity(
             &writer_conn,
             &db_path,
             migrated,
             wal_clean_before_open,
+            &startup_meta,
         )?;
-        ensure_default_workspace(&writer_conn)?;
-        ensure_default_assistant_if_empty(&writer_conn)?;
-        seed_builtin_providers_once(&writer_conn)?;
-        schema_v21::purge_legacy_builtin_prompts(&writer_conn)?;
-        // Rebuild any stale FTS5 index BEFORE enabling `secure-delete = 1` so the rebuild never
-        // resets `secure-delete` back to default.
-        let fts_is_stale = search::rebuild_stale_search_index(&mut writer_conn);
-        let fts_secure_delete = enable_fts5_secure_delete(&writer_conn)?;
-        let fts_repair =
-            maintenance::fts_repair::FtsRepairContext::new(fts_is_stale, fts_secure_delete);
+        let (fts_repair, ran_bootstrap) =
+            boot_snapshot::resolve_startup_bootstrap(&mut writer_conn, migrated, &startup_meta)?;
         // Start armed so the first forensic delete prunes any `.pre-v*.bak` on disk, then clears
         // the flag so steady-state deletes skip `read_dir` walks.
         let has_pre_migration_backups = Arc::new(AtomicBool::new(true));
-        forensic_scrub::run_pending_forensic_scrub_with_quiesce(
-            &writer_conn,
-            &db_path,
-            fts_secure_delete,
-            Some(&fts_repair),
-            None,
-            Some(&has_pre_migration_backups),
-        )?;
-        let seed_cursor = harness_recovery::seed_latest_cursor(&writer_conn)?;
-        harden_sqlite_sidecars(&db_path);
-        let read_pool = ReadPool::new(db_path.clone())?;
-
+        if startup_meta.forensic_scrub_pending {
+            forensic_scrub::run_pending_forensic_scrub_with_quiesce(
+                &writer_conn,
+                &db_path,
+                fts_repair.secure_delete_status(),
+                Some(&fts_repair),
+                None,
+                Some(&has_pre_migration_backups),
+            )?;
+        }
+        if ran_bootstrap {
+            harden_sqlite_sidecars(&db_path);
+        }
+        let read_pool = ReadPool::new(db_path.clone());
         let forensic_scrub_deadline = Arc::new(Mutex::new(None));
-        let loop_flags = forensic_scrub::WriterLoopFlags {
-            fts_repair: fts_repair.clone(),
-            clean_shutdown_active: startup.clean_shutdown_active,
-        };
         let (writer_tx, handle) = forensic_scrub::spawn_writer_thread(
             writer_conn,
             db_path.clone(),
             read_pool.clone(),
             Arc::clone(&forensic_scrub_deadline),
             Arc::clone(&has_pre_migration_backups),
-            loop_flags,
+            forensic_scrub::WriterLoopFlags {
+                fts_repair: fts_repair.clone(),
+                clean_shutdown_active: startup.clean_shutdown_active,
+            },
         )?;
-
-        let latest_cursor = Arc::new(AtomicU64::new(seed_cursor));
+        let latest_cursor = Arc::new(AtomicU64::new(startup_meta.latest_cursor));
         let event_ring = Arc::new(harness_recovery::EventReplayRing::default());
         let post_boot = post_boot::PostBootState::spawn(
             post_boot::PostBootContext {
@@ -269,6 +255,7 @@ impl StorageHandle {
                 fts_repair: fts_repair.clone(),
             },
             &startup,
+            !ran_bootstrap,
             Arc::clone(&event_ring),
             Arc::clone(&latest_cursor),
         );
@@ -494,9 +481,10 @@ impl StorageHandle {
         }
         let _quiesce = self.read_pool.quiesce();
         self.read_pool.drain_idle();
-        let stats = self.send_shutdown(clean).recv();
-        let stats =
-            stats.unwrap_or_else(|_| Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized)));
+        let stats = self
+            .send_shutdown(clean)
+            .recv()
+            .unwrap_or_else(|_| Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized)));
         if let Some(handle) = lock_or_recover(&self.writer_thread, "writer_thread").take() {
             join_writer(handle);
         }
@@ -538,10 +526,10 @@ fn clean_opt_string(opt: Option<String>) -> Option<String> {
     opt.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
 }
 
-pub(crate) fn run_tx<T, F>(conn: &mut Connection, op: F) -> BistreResult<T>
-where
-    F: FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<T>,
-{
+pub(crate) fn run_tx<T>(
+    conn: &mut Connection,
+    op: impl FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<T>,
+) -> BistreResult<T> {
     let tx = immediate_tx(conn)?;
     let out = op(&tx)?;
     tx.commit().map_err(map_sqlite_err)?;
@@ -554,21 +542,24 @@ pub(crate) fn query_all<T, P: rusqlite::Params>(
     p: P,
     f: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
 ) -> BistreResult<Vec<T>> {
-    let mut stmt = conn.prepare_cached(sql).map_err(map_sqlite_err)?;
-    let rows = stmt.query_map(p, f).map_err(map_sqlite_err)?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+    conn.prepare_cached(sql)
+        .map_err(map_sqlite_err)?
+        .query_map(p, f)
+        .map_err(map_sqlite_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(map_sqlite_err)
 }
 
-pub(crate) fn query_opt<T, P, F>(
+pub(crate) fn query_opt<
+    T,
+    P: rusqlite::Params,
+    F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+>(
     conn: &Connection,
     sql: &str,
     p: P,
     f: F,
-) -> BistreResult<Option<T>>
-where
-    P: rusqlite::Params,
-    F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
-{
+) -> BistreResult<Option<T>> {
     conn.prepare_cached(sql)
         .map_err(map_sqlite_err)?
         .query_row(p, f)
@@ -576,11 +567,16 @@ where
         .map_err(map_sqlite_err)
 }
 
-pub(crate) fn query_one<T, P, F>(conn: &Connection, sql: &str, p: P, f: F) -> BistreResult<T>
-where
+pub(crate) fn query_one<
+    T,
     P: rusqlite::Params,
     F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
-{
+>(
+    conn: &Connection,
+    sql: &str,
+    p: P,
+    f: F,
+) -> BistreResult<T> {
     conn.prepare_cached(sql)
         .map_err(map_sqlite_err)?
         .query_row(p, f)
@@ -588,10 +584,10 @@ where
 }
 
 fn opt_i64_to_u32(val: Option<i64>) -> Option<u32> {
-    let Ok(v) = u32::try_from(val?) else {
-        return None;
-    };
-    Some(v)
+    match u32::try_from(val?) {
+        Ok(n) => Some(n),
+        Err(_) => None,
+    }
 }
 
 fn map_thread_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ThreadSummary> {
