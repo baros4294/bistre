@@ -699,17 +699,20 @@ class ScriptHygieneTests(unittest.TestCase):
                 forbidden = (0x2600 <= cp <= 0x27BF) or (0x1F300 <= cp <= 0x1FAFF)
                 self.assertFalse(forbidden, f"{script_name} contains forbidden rune U+{cp:04X}")
 
-    def test_windows_unzip_shim_matches_unconditional_flutter_setup_in_rust_and_ffi(self) -> None:
+    def test_windows_unzip_shim_matches_flutter_setup_in_rust_jobs(self) -> None:
         ci_yml = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        marker = "  rust-and-ffi:\n"
-        self.assertIn(marker, ci_yml)
-        rust_job = ci_yml.split(marker, 1)[1].split("\n  flutter-test:\n", 1)[0]
-        shim_idx = rust_job.index("bash .github/scripts/ensure-windows-unzip.sh")
-        flutter_idx = rust_job.index("uses: subosito/flutter-action@")
-        self.assertLess(shim_idx, flutter_idx)
-        shim_block = rust_job[rust_job.rfind("- name: Ensure unzip shim", 0, shim_idx) : shim_idx]
-        self.assertIn("if: runner.os == 'Windows'\n", shim_block)
-        self.assertNotIn("ffi_roundtrip", shim_block)
+        for marker, next_marker in (
+            ("  rust-lint:\n", "\n  rust-test:\n"),
+            ("  rust-test:\n", "\n  flutter-test:\n"),
+        ):
+            self.assertIn(marker, ci_yml)
+            rust_job = ci_yml.split(marker, 1)[1].split(next_marker, 1)[0]
+            shim_idx = rust_job.index("bash .github/scripts/ensure-windows-unzip.sh")
+            flutter_idx = rust_job.index("uses: subosito/flutter-action@")
+            self.assertLess(shim_idx, flutter_idx)
+            shim_block = rust_job[rust_job.rfind("- name: Ensure unzip shim", 0, shim_idx) : shim_idx]
+            self.assertIn("if: runner.os == 'Windows'\n", shim_block)
+            self.assertNotIn("ffi_roundtrip", shim_block)
 
 
 class PolicyGateWorkflowContractTests(unittest.TestCase):
@@ -2974,15 +2977,18 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertIn("buildscript.repositories", init_script)
 
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        marker = "  android-arm64-16kb:\n"
-        self.assertIn(marker, ci_yml)
-        android_job = ci_yml.split(marker, 1)[1].split("\n  packaging-validate:\n", 1)[0]
         install_cmd = (
             'cp .github/scripts/gradle-maven-mirror.init.gradle.kts '
             '"${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"'
         )
-        self.assertIn(install_cmd, android_job)
-        self.assertLess(android_job.index(install_cmd), android_job.index("flutter build apk"))
+        for marker, next_marker in (
+            ("  android-apk-verify:\n", "\n  android-emulator-perf:\n"),
+            ("  android-emulator-perf:\n", "\n  packaging-validate:\n"),
+        ):
+            self.assertIn(marker, ci_yml)
+            android_job = ci_yml.split(marker, 1)[1].split(next_marker, 1)[0]
+            self.assertIn(install_cmd, android_job)
+            self.assertLess(android_job.index(install_cmd), android_job.index("flutter build apk"))
 
 
 class ReleaseOtaManifestVerifyTests(unittest.TestCase):
@@ -3307,9 +3313,16 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         cfg_plan = ci_planner.plan_single_pr(
             ["crates/bistre-core/src/platform/vault_key.rs"], empty_flags
         )
-        self.assertIn("rust-windows", cfg_plan["selected_jobs"])
-        self.assertIn("flutter-desktop-windows", cfg_plan["selected_jobs"])
-        self.assertIn("android-arm64-16kb", cfg_plan["selected_jobs"])
+        self.assertEqual(cfg_plan["selected_jobs"], ["guard-and-lint", "rust-linux"])
+        self.assertNotIn("rust-windows", cfg_plan["selected_jobs"])
+        self.assertNotIn("flutter-desktop-windows", cfg_plan["selected_jobs"])
+        self.assertNotIn("android-arm64-16kb", cfg_plan["selected_jobs"])
+
+        ffi_plan = ci_planner.plan_single_pr(
+            ["crates/bistre-ffi/src/lib.rs"], {**empty_flags, "touches_ffi_abi": True}
+        )
+        for job in ("rust-linux", "rust-windows", "ffi-roundtrip", "flutter-desktop-windows", "android-arm64-16kb"):
+            self.assertIn(job, ffi_plan["selected_jobs"])
 
         cargo_plan = ci_planner.plan_single_pr(["Cargo.toml"], {**empty_flags, "touches_lockfile": True})
         for job in ("rust-linux", "rust-windows", "flutter-desktop-linux", "flutter-desktop-windows", "android-arm64-16kb"):
@@ -3318,10 +3331,40 @@ class CiTieringAndPlannerTests(unittest.TestCase):
     def test_ci_workflow_tiers_callgrind_enables_flutter_cache_and_raises_prune_cap(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("schedule:\n    - cron:", ci_yml)
+        self.assertIn("format('{0}-{1}', github.event_name, github.ref)", ci_yml)
+        self.assertIn("cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}", ci_yml)
 
-        rust_job = ci_yml.split("  rust-and-ffi:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
-        self.assertNotIn("valgrind --tool=callgrind", rust_job)
-        self.assertNotIn("Bounded-Memory Stress", rust_job)
+        plan_job = ci_yml.split("  plan:\n", 1)[1].split("\n  guard-and-lint:\n", 1)[0]
+        self.assertIn("fetch-depth: 1", plan_job)
+        self.assertNotIn("fetch-depth: 0", plan_job)
+
+        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  rust-lint:\n", 1)[0]
+        self.assertIn("fetch-depth: 1", guard_job)
+        self.assertNotIn("fetch-depth: 0", guard_job)
+        self.assertIn("bistre-lint-ast-bin-v1-", guard_job)
+        self.assertIn("hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock')", guard_job)
+
+        rust_lint_job = ci_yml.split("  rust-lint:\n", 1)[1].split("\n  rust-test:\n", 1)[0]
+        self.assertIn("cache-workspace-crates: true", rust_lint_job)
+        self.assertIn("cargo fmt --all -- --check", rust_lint_job)
+        self.assertIn("ffi-isolation", rust_lint_job)
+        self.assertNotIn("valgrind --tool=callgrind", rust_lint_job)
+
+        rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
+        self.assertIn("cache-workspace-crates: true", rust_test_job)
+        self.assertIn("if: needs.plan.outputs.ffi_roundtrip == 'true'", rust_test_job)
+        self.assertNotIn("valgrind --tool=callgrind", rust_test_job)
+        self.assertNotIn("Bounded-Memory Stress", rust_test_job)
+
+        android_apk_job = ci_yml.split("  android-apk-verify:\n", 1)[1].split("\n  android-emulator-perf:\n", 1)[0]
+        self.assertIn("verify-android-apk.sh", android_apk_job)
+        self.assertIn("Run Android Kotlin unit tests", android_apk_job)
+        self.assertNotIn("run-android-emulator-perf.sh", android_apk_job)
+
+        android_perf_job = ci_yml.split("  android-emulator-perf:\n", 1)[1].split("\n  packaging-validate:\n", 1)[0]
+        self.assertIn("--target-platform android-x64", android_perf_job)
+        self.assertIn("run-android-emulator-perf.sh", android_perf_job)
+        self.assertNotIn("verify-android-apk.sh", android_perf_job)
 
         bench_job = ci_yml.split("  rust-bench-stress:\n", 1)[1].split("\n  ci-gate:\n", 1)[0]
         self.assertIn("github.event_name == 'push'", bench_job)
@@ -3332,21 +3375,27 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn("Bounded-Memory Stress", bench_job)
 
         gate_job = ci_yml.split("  ci-gate:\n", 1)[1].split("\n  prune-caches:\n", 1)[0]
-        self.assertIn("- rust-bench-stress", gate_job)
+        for needed in ("- rust-lint", "- rust-test", "- rust-bench-stress", "- android-apk-verify", "- android-emulator-perf"):
+            self.assertIn(needed, gate_job)
+        self.assertIn('optional rust-lint "$PLAN_RUST" "$RES_RUST_LINT"', gate_job)
+        self.assertIn('optional rust-test "$PLAN_RUST" "$RES_RUST_TEST"', gate_job)
         self.assertIn('optional rust-bench-stress "$PLAN_BENCH_STRESS" "$RES_BENCH_STRESS"', gate_job)
+        self.assertIn('optional android-apk-verify "$PLAN_ANDROID" "$RES_ANDROID_APK"', gate_job)
+        self.assertIn('optional android-emulator-perf "$PLAN_ANDROID" "$RES_ANDROID_PERF"', gate_job)
 
         flutter_action_blocks = re.findall(
             r"uses: subosito/flutter-action@[0-9a-f]{40}.*?(?=\n      - name:|\Z)",
             ci_yml,
             flags=re.DOTALL,
         )
-        self.assertEqual(len(flutter_action_blocks), 5)
+        self.assertEqual(len(flutter_action_blocks), 7)
         for block in flutter_action_blocks:
             self.assertIn("cache: true", block)
             self.assertNotIn("cache: false", block)
 
         prune_job = ci_yml.split("  prune-caches:\n", 1)[1].split("\n  trigger-release-tag:\n", 1)[0]
         self.assertNotIn("is_legacy_flutter_sdk", prune_job)
+        self.assertIn("bistre-lint-ast-bin-v", prune_job)
         self.assertIn("7.5 * 1024 * 1024 * 1024", prune_job)
         self.assertIn("7.50 GiB", prune_job)
         self.assertNotIn("2.2 * 1024 * 1024 * 1024", prune_job)
