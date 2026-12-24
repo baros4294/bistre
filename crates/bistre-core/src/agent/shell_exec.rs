@@ -181,8 +181,7 @@ fn validate_safe_subcommand_and_flags(exe: &str, argv: &[&str]) -> Option<String
         "git" => validate_git_args(argv),
         "cargo" => validate_cargo_args(argv),
         "go" => validate_go_args(argv),
-        "make" => validate_make_args(argv),
-        "just" => validate_just_args(argv),
+        "make" | "just" | "gradle" | "gradlew" => validate_build_runner_args(exe, argv),
         "cmake" => validate_cmake_args(argv),
         "pytest" => validate_pytest_args(argv),
         _ => validate_other_scoped_tool(exe, argv),
@@ -249,48 +248,56 @@ fn validate_go_args(argv: &[&str]) -> Option<String> {
     Some(format!("go {sub}"))
 }
 
-fn validate_build_runner_flags(
-    exe: &str,
-    argv: &[&str],
-    blocked_long: &str,
-    blocked_short: &[char],
-) -> Option<String> {
-    let sub = argv.first().copied().filter(|s| !s.starts_with('-'))?;
-    let bad = argv.iter().any(|a| {
-        a.contains('=')
-            || has_long_flag_or_abbrev(a, blocked_long, &[])
-            || has_short_flag(a, blocked_short)
-    });
-    (!bad).then(|| format!("{exe} {sub}"))
+fn in_words(list: &str, token: &str) -> bool {
+    list.split_ascii_whitespace().any(|w| w == token)
 }
 
-fn validate_make_args(argv: &[&str]) -> Option<String> {
-    const BLOCKED_LONG: &str = "--makefile --file --eval --include-dir --directory \
-        --environment-overrides --old-file --assume-old --what-if --new-file --assume-new";
-    validate_build_runner_flags(
-        "make",
-        argv,
-        BLOCKED_LONG,
-        &['f', 'e', 'E', 'C', 'I', 'o', 'W'],
-    )
-}
-
-fn validate_just_args(argv: &[&str]) -> Option<String> {
-    const BLOCKED_LONG: &str = "--justfile --working-directory --directory --shell --shell-arg \
-        --shell-command --command --set --dotenv-path --dotenv-filename --dotenv-load \
-        --global-justfile --search-directory --evaluate --chooser --tempdir";
-    validate_build_runner_flags("just", argv, BLOCKED_LONG, &['f', 'd', 'c', 'e', 'g', 's'])
+fn validate_build_runner_args(exe: &str, argv: &[&str]) -> Option<String> {
+    const MAKE_LONG: &str = "--silent --quiet --keep-going --dry-run --just-print --always-make \
+        --ignore-errors --no-print-directory --print-directory --no-builtin-rules";
+    const GRADLE_LONG: &str = "--info --debug --quiet --warn --stacktrace --full-stacktrace \
+        --rerun-tasks --offline --no-daemon --continue --parallel --build-cache --dry-run";
+    let (long, short) = match exe {
+        "make" => (MAKE_LONG, "sknBirRw"),
+        "just" => ("--dry-run --quiet --verbose", "nqv"),
+        _ => (GRADLE_LONG, "idqwsSm"),
+    };
+    let (&target, rest) = argv
+        .split_first()
+        .filter(|(t, _)| !t.starts_with('-') && !t.contains('='))?;
+    let is_num =
+        |s: &str| s.bytes().all(|b| b.is_ascii_digit()) && s.parse::<u32>().is_ok_and(|n| n > 0);
+    let is_con = |v| matches!(v, "plain" | "auto" | "rich" | "verbose");
+    let mut it = rest.iter().copied();
+    while let Some(arg) = it.next() {
+        let is_val = match (exe, arg) {
+            ("make", "--jobs" | "-j") => it.next().is_some_and(is_num),
+            ("make", a) if a.starts_with("--jobs=") => is_num(&a[7..]),
+            ("make", a) if a.starts_with("-j") => is_num(&a[2..]),
+            ("gradle" | "gradlew", "--console") => it.next().is_some_and(is_con),
+            ("gradle" | "gradlew", a) => a.strip_prefix("--console=").is_some_and(is_con),
+            _ => false,
+        };
+        let is_short = arg
+            .strip_prefix('-')
+            .is_some_and(|r| !r.is_empty() && r.chars().all(|c| short.contains(c)));
+        if !in_words(long, arg) && !is_short && !is_val {
+            return None;
+        }
+    }
+    Some(format!("{exe} {target}"))
 }
 
 fn validate_cmake_args(argv: &[&str]) -> Option<String> {
     const BLOCKED_LONG: &str = "--toolchain --build --install --open --preset --install-prefix \
         --trace-redirect --profiling-output --profiling-format --graphviz --fresh --file";
-    validate_build_runner_flags(
-        "cmake",
-        argv,
-        BLOCKED_LONG,
-        &['P', 'S', 'B', 'C', 'D', 'U', 'G', 'T', 'A', 'E'],
-    )
+    let sub = argv.first().copied().filter(|s| !s.starts_with('-'))?;
+    let bad = argv.iter().any(|a| {
+        a.contains('=')
+            || has_long_flag_or_abbrev(a, BLOCKED_LONG, &[])
+            || has_short_flag(a, &['P', 'S', 'B', 'C', 'D', 'U', 'G', 'T', 'A', 'E'])
+    });
+    (!bad).then(|| format!("cmake {sub}"))
 }
 
 fn validate_pytest_args(argv: &[&str]) -> Option<String> {
@@ -304,18 +311,14 @@ fn validate_pytest_args(argv: &[&str]) -> Option<String> {
 }
 
 fn has_dangerous_dotnet_arg(argv: &[&str]) -> bool {
-    let is_long = |s: &str| {
-        "property target logger filelogger dl output artifacts-path"
-            .split_ascii_whitespace()
-            .any(|f| f == s)
-    };
+    const LONG: &str = "property target logger filelogger dl output artifacts-path";
     argv.iter().any(|arg| {
         let lower = arg.to_ascii_lowercase();
         if let Some(r) = lower.strip_prefix("--") {
-            is_long(r.split([':', '=']).next().unwrap_or(r))
+            in_words(LONG, r.split([':', '=']).next().unwrap_or(r))
         } else if let Some(r) = lower.strip_prefix('-').or_else(|| lower.strip_prefix('/')) {
             let n = r.split([':', '=']).next().unwrap_or(r);
-            is_long(n)
+            in_words(LONG, n)
                 || matches!(n, "p" | "t" | "l" | "fl" | "flp" | "o")
                 || (lower.starts_with('-') && n.contains(['p', 't', 'o']))
         } else {
@@ -327,7 +330,6 @@ fn has_dangerous_dotnet_arg(argv: &[&str]) -> bool {
 fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
     const BLOCKED_NPM: &str = "--script-shell --scripts-prepend-node-path --userconfig \
         --globalconfig --registry --prefix --dir --cwd --cache";
-    const BLOCKED_GRADLE: &str = "--init-script --build-file --project-dir --gradle-user-home --settings-file --include-build";
     const BLOCKED_RUSTC: &str =
         "--out-dir --extern --emit --dep-info --sysroot --remap-path-prefix --codegen --target";
     let sub = argv.first().copied().filter(|s| !s.starts_with('-'))?;
@@ -340,9 +342,6 @@ fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
             !matches!(sub, "test" | "build" | "restore" | "format" | "list")
                 || has_dangerous_dotnet_arg(argv)
         }
-        "gradle" | "gradlew" => {
-            has_blocked_flag(argv, BLOCKED_GRADLE, &['I', 'b', 'D', 'p', 'g', 'c'])
-        }
         "rustc" => has_blocked_flag(argv, BLOCKED_RUSTC, &['o', 'Z', 'C', 'L']),
         "rustup" => match sub {
             "show" | "which" | "check" => false,
@@ -350,14 +349,11 @@ fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
             _ => true,
         },
         "flutter" | "dart" => {
-            let bad_sub = match sub {
-                "test" | "analyze" | "format" | "doctor" => false,
-                "pub" => !matches!(
-                    argv.get(1).copied(),
-                    Some("get" | "deps" | "outdated" | "upgrade")
-                ),
-                _ => true,
-            };
+            let bad_sub = !in_words("test analyze format doctor", sub)
+                && (sub != "pub"
+                    || !argv
+                        .get(1)
+                        .is_some_and(|s| in_words("get deps outdated upgrade", s)));
             bad_sub || has_blocked_flag(argv, "--directory --working-directory", &['C', 'd'])
         }
         _ => true,
