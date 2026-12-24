@@ -106,88 +106,89 @@ fn is_work_rpc(method: &str) -> bool {
     )
 }
 
+const IDEMPOTENT_RPCS: &[&str] = &[
+    "health",
+    "daemon_version_probe",
+    "boot_snapshot",
+    "list_projects",
+    "list_prompt_templates",
+    "list_providers",
+    "get_provider_api_keys",
+    "lookup_model_catalog_info",
+    "resolve_provider_model_catalog",
+    "fetch_provider_models",
+    "list_assistants",
+    "list_threads",
+    "export_settings_json",
+    "list_storage_files",
+    "list_excluded_nodes",
+    "get_thread_goal",
+    "raw_exchange",
+    "diagnostic_log",
+    "list_chat_files",
+    "list_app_skills",
+    "data_wipe_pending",
+    "export_thread",
+    "storage_stats",
+    "get_sync_config",
+    "test_sync_connection",
+    "wallet_daily_spend_micros",
+    "search_mcp_registry",
+    "thread_spend_micros",
+    "wallet_usage_by_purpose",
+    "wallet_spend_breakdown",
+    "export_wallet_ledger",
+    "check_for_updates",
+    "pending_update_version",
+    "list_nodes",
+    "load_draft",
+    "load_settings",
+    "wallet_spend_micros",
+    "search_nodes",
+    "search_nodes_filtered",
+    "list_agent_runs",
+    "list_background_tasks",
+    "get_background_task_output",
+    "list_run_steps",
+    "list_pending_steering",
+    "power_guard_status",
+    "replay_events_after",
+    "latest_event_cursor",
+    "model_context_tokens",
+    "context_breakdown",
+    "pending_tool_approvals",
+    "list_checkpoints",
+    "preview_rewind",
+    "get_checkpoint_diff",
+    "get_checkpoint_blob",
+    "get_context_start_pin",
+    "discover_mcp_server",
+    "has_mcp_token",
+    "get_kv_meta",
+    "list_memory_entries",
+    "discover_workspace_skills",
+    "load_skill_body",
+    "list_thread_grounding",
+    "workspace_hooks_status",
+    "list_cron_jobs",
+    "inspect_next_request",
+    "export_provider_share_code",
+    "list_nodes_window",
+    "list_nodes_window_around",
+    "list_thread_summary",
+    "list_pinned_nodes",
+    "list_tree_outline",
+    "get_subagent_conflict_diff",
+    "list_unread_done_summary",
+    "thread_history_rev",
+    "list_subagent_transcript",
+    "preview_subagent_worktree",
+    "list_skills_state",
+    "_host_linux_clipboard",
+];
+
 fn is_idempotent_rpc(method: &str) -> bool {
-    matches!(
-        method,
-        "health"
-            | "daemon_version_probe"
-            | "boot_snapshot"
-            | "list_projects"
-            | "list_prompt_templates"
-            | "list_providers"
-            | "get_provider_api_keys"
-            | "lookup_model_catalog_info"
-            | "resolve_provider_model_catalog"
-            | "fetch_provider_models"
-            | "list_assistants"
-            | "list_threads"
-            | "export_settings_json"
-            | "list_storage_files"
-            | "list_excluded_nodes"
-            | "get_thread_goal"
-            | "raw_exchange"
-            | "diagnostic_log"
-            | "list_chat_files"
-            | "list_app_skills"
-            | "data_wipe_pending"
-            | "export_thread"
-            | "storage_stats"
-            | "get_sync_config"
-            | "test_sync_connection"
-            | "wallet_daily_spend_micros"
-            | "search_mcp_registry"
-            | "thread_spend_micros"
-            | "wallet_usage_by_purpose"
-            | "wallet_spend_breakdown"
-            | "export_wallet_ledger"
-            | "check_for_updates"
-            | "pending_update_version"
-            | "list_nodes"
-            | "load_draft"
-            | "load_settings"
-            | "wallet_spend_micros"
-            | "search_nodes"
-            | "search_nodes_filtered"
-            | "list_agent_runs"
-            | "list_background_tasks"
-            | "get_background_task_output"
-            | "list_run_steps"
-            | "list_pending_steering"
-            | "power_guard_status"
-            | "replay_events_after"
-            | "latest_event_cursor"
-            | "model_context_tokens"
-            | "context_breakdown"
-            | "pending_tool_approvals"
-            | "list_checkpoints"
-            | "preview_rewind"
-            | "get_checkpoint_diff"
-            | "get_checkpoint_blob"
-            | "get_context_start_pin"
-            | "discover_mcp_server"
-            | "has_mcp_token"
-            | "get_kv_meta"
-            | "list_memory_entries"
-            | "discover_workspace_skills"
-            | "load_skill_body"
-            | "list_thread_grounding"
-            | "workspace_hooks_status"
-            | "list_cron_jobs"
-            | "inspect_next_request"
-            | "export_provider_share_code"
-            | "list_nodes_window"
-            | "list_nodes_window_around"
-            | "list_thread_summary"
-            | "list_pinned_nodes"
-            | "list_tree_outline"
-            | "get_subagent_conflict_diff"
-            | "list_unread_done_summary"
-            | "thread_history_rev"
-            | "list_subagent_transcript"
-            | "preview_subagent_worktree"
-            | "list_skills_state"
-            | "_host_linux_clipboard"
-    )
+    IDEMPOTENT_RPCS.contains(&method)
 }
 
 #[cfg(test)]

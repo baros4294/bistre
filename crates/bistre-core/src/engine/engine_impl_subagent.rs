@@ -217,7 +217,8 @@ impl InProcessEngine {
         let (run, state) = self.resolve_subagent_worktree(&sub_run_id, true)?;
         let diff = match run.conflict_diff.filter(|d| !d.trim().is_empty()) {
             Some(saved) => Some(saved),
-            None => worktree::compute_worktree_diff(&state).await?,
+            None => Some(worktree::preview_worktree_diff(&state).await?.unified_diff)
+                .filter(|d| !d.trim().is_empty()),
         };
         let msg = "Loaded subagent conflict diff.";
         Ok(wt_result(sub_run_id, run.status, (false, false), diff, msg))

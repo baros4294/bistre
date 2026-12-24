@@ -218,14 +218,6 @@ fn remove_patch_file_for_worktree_sync(worktree_path: &Path) {
     }
 }
 
-/// Computes the worker-only unified diff against `state.base_commit_sha` (or `HEAD`).
-pub(crate) async fn compute_worktree_diff(
-    state: &SubagentWorktreeState,
-) -> BistreResult<Option<String>> {
-    let preview = preview_worktree_diff(state).await?;
-    Ok((!preview.unified_diff.trim().is_empty()).then_some(preview.unified_diff))
-}
-
 async fn capture_worktree_diff(
     git_exe: &Path,
     wt: &Path,

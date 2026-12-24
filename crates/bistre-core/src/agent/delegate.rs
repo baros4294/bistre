@@ -17,7 +17,7 @@ use tokio::sync::broadcast;
 
 use crate::agent::subagent::profiles::ChildCapabilities;
 use crate::agent::subagent::runtime::{
-    ResolvedSubagentSpec, SubagentResumeEnv, finish_helper_outcome, resolve_subagent_spec,
+    Infra, ResolvedSubagentSpec, SubagentResumeEnv, finish_helper_outcome, resolve_subagent_spec,
     run_worktree_helper_task, subagent_wakeup,
 };
 use crate::engine::run_machine::transitions::apply_run_metadata_update;
@@ -52,6 +52,16 @@ pub(crate) struct HelperRunOutcome {
     pub(crate) result: BistreResult<String>,
     pub(crate) child_stopped: bool,
     pub(crate) total_cost: MoneyMicros,
+}
+
+impl HelperRunOutcome {
+    pub(crate) const fn err(err: bistre_protocol::BistreError, total_cost: MoneyMicros) -> Self {
+        Self {
+            result: Err(err),
+            child_stopped: false,
+            total_cost,
+        }
+    }
 }
 
 /// Builds an attenuated child `ActiveToolCatalog` preserving parent permissions and trust preset.
@@ -157,11 +167,10 @@ pub(crate) async fn run_helpers(
         (args, tasks),
     )?;
 
+    let infra = (storage, services, events_tx);
     if background {
         return Ok(launch_background_helpers(
-            storage,
-            services,
-            events_tx,
+            infra,
             ctx,
             spec,
             (thread_id, run_id, started),
@@ -208,24 +217,9 @@ pub(crate) async fn run_helpers(
                             use_wt,
                             task.as_str(),
                         );
-                        run_worktree_helper_task(
-                            storage,
-                            services,
-                            events_tx,
-                            &child_ctx,
-                            (tools_base, cfg),
-                            ids,
-                        )
-                        .await
+                        run_worktree_helper_task(infra, &child_ctx, (tools_base, cfg), ids).await
                     }
-                    Err(err) => (
-                        HelperRunOutcome {
-                            result: Err(err),
-                            child_stopped: false,
-                            total_cost: MoneyMicros::ZERO,
-                        },
-                        None,
-                    ),
+                    Err(err) => (HelperRunOutcome::err(err, MoneyMicros::ZERO), None),
                 };
                 finish_helper_outcome(
                     storage,
@@ -267,14 +261,16 @@ fn delegate_tool_output(
 }
 
 fn launch_background_helpers(
-    storage: &Arc<StorageHandle>,
-    services: &StreamServices,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    (storage, services, events_tx): Infra<'_>,
     ctx: &HelperContext<'_>,
     spec: ResolvedSubagentSpec,
-    scope: (&str, &str, Instant),
+    (thread_id, run_id, started): (&str, &str, Instant),
 ) -> ToolExecutionOutput {
-    let (thread_id, run_id, started) = scope;
+    let lim = (
+        spec.caps.max_steps,
+        spec.caps.spawn_depth,
+        Some(spec.profile.name.as_str()),
+    );
     let base_env = SubagentResumeEnv {
         storage: Arc::clone(storage),
         services: services.clone(),
@@ -285,11 +281,6 @@ fn launch_background_helpers(
         catalog: spec.tools,
         parent_cancel_flag: Arc::clone(ctx.cancel_flag),
     };
-    let lim = (
-        spec.caps.max_steps,
-        spec.caps.spawn_depth,
-        Some(spec.profile.name.as_str()),
-    );
     let mut lines = Vec::with_capacity(spec.tasks.len());
     for (index, task) in spec.tasks.into_iter().enumerate() {
         // register notifier & RAII active_subagents guard BEFORE persisting or spawning.
@@ -314,16 +305,9 @@ fn launch_background_helpers(
                 task.as_str(),
             );
             let h_ctx = env.helper_ctx(&env.model);
-            let tc = (env.catalog.clone(), cfg);
-            let (out, ov) = run_worktree_helper_task(
-                &env.storage,
-                &env.services,
-                &env.events_tx,
-                &h_ctx,
-                tc,
-                ids,
-            )
-            .await;
+            let env_infra = (&env.storage, &env.services, &env.events_tx);
+            let (out, ov) =
+                run_worktree_helper_task(env_infra, &h_ctx, (env.catalog.clone(), cfg), ids).await;
             let (st, summary) = finish_helper_outcome(
                 &env.storage,
                 &env.events_tx,
@@ -332,8 +316,7 @@ fn launch_background_helpers(
                 &out,
                 ov,
             );
-            let wid = sub_id.unwrap_or_else(|| format!("helper_{}", index + 1));
-            guard.finish_with_wakeup(subagent_wakeup(wid, label, st, h_started, summary));
+            guard.finish_with_wakeup(subagent_wakeup(display_id, label, st, h_started, summary));
         });
     }
     delegate_tool_output(
