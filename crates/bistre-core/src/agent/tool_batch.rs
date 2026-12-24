@@ -455,7 +455,7 @@ pub(crate) async fn execute_tool_batch(
                     tool_name: &call.name,
                     risk_tier: risk,
                     arguments_json: &call.arguments_json,
-                    now_ms: crate::turn_context::utc_now_unix_ms(),
+                    now_ms: services.now_unix_ms(),
                 },
             ) {
                 Ok(outcome) => outcome,

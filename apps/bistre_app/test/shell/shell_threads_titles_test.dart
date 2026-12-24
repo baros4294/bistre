@@ -456,7 +456,7 @@ void main() {
       await withShell(t, (s) async {
         final c = s.controller;
         final searchLabel = s.t(L10nKey.shellHeaderSearchMessages);
-        final inspectorLabel = s.t(L10nKey.chatInspectorTitle);
+        final studioLabel = s.t(L10nKey.studioTitle);
         final splitLabel = s.t(L10nKey.paletteSplitView);
         final actionsLabel = s.t(L10nKey.shellHeaderChatActions);
         final searchTooltip = formatHeaderTooltip(
@@ -465,7 +465,8 @@ void main() {
           c.shortcutFor('search'),
         );
         expect(_headerSem(searchLabel), findsOneWidget);
-        expect(_headerSem(inspectorLabel), findsOneWidget);
+        expect(_headerSem(studioLabel), findsOneWidget);
+        expect(_headerSem(s.t(L10nKey.chatInspectorTitle)), findsNothing);
         expect(_headerSem(splitLabel), findsOneWidget);
         expect(_headerSem(actionsLabel), findsOneWidget);
         expect(_headerIconBtn(t, searchLabel).tooltip, searchTooltip);
@@ -487,11 +488,11 @@ void main() {
         await tapSettled(t, _headerSem(searchLabel));
         expect(c.searchPanelOpen, isFalse);
 
-        await tapSettled(t, _headerSem(inspectorLabel));
-        expect(c.inspectorOpen, isTrue);
-        expect(_headerIconBtn(t, inspectorLabel).active, isTrue);
-        await tapSettled(t, _headerSem(inspectorLabel));
-        expect(c.inspectorOpen, isFalse);
+        await tapSettled(t, _headerSem(studioLabel));
+        expect(c.workbenchOpen, isTrue);
+        expect(_headerIconBtn(t, studioLabel).active, isTrue);
+        await tapSettled(t, _headerSem(studioLabel));
+        expect(c.workbenchOpen, isFalse);
 
         await tapSettled(t, _headerSem(splitLabel));
         expect(c.splitViewOpen, isTrue);
@@ -512,13 +513,13 @@ void main() {
         await t.pumpAndSettle();
 
         final searchLabel = s.t(L10nKey.shellHeaderSearchMessages);
-        final inspectorLabel = s.t(L10nKey.chatInspectorTitle);
+        final studioLabel = s.t(L10nKey.studioTitle);
         expect(_headerSem(s.t(L10nKey.paletteSplitView)), findsNothing);
         expect(_headerSem(searchLabel), findsOneWidget);
-        expect(_headerSem(inspectorLabel), findsOneWidget);
+        expect(_headerSem(studioLabel), findsOneWidget);
 
-        await tapSettled(t, _headerSem(inspectorLabel));
-        expect(c.inspectorOpen, isTrue);
+        await tapSettled(t, _headerSem(studioLabel));
+        expect(c.workbenchOpen, isTrue);
         expect(t.takeException(), isNull);
       });
     },
@@ -543,7 +544,7 @@ void main() {
           find.text(s.t(L10nKey.shellHeaderSearchMessages)),
           findsOneWidget,
         );
-        expect(find.text(s.t(L10nKey.chatInspectorTitle)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.studioTitle)), findsOneWidget);
         expect(find.text(s.t(L10nKey.shortcutPalette)), findsOneWidget);
         expect(find.text(s.t(L10nKey.threadRegenerateTitle)), findsNothing);
 
@@ -563,8 +564,8 @@ void main() {
 
         await tapSettled(t, _headerSem(actionsLabel));
         expect(find.text(s.t(L10nKey.threadUnpin)), findsOneWidget);
-        await tapSettled(t, find.text(s.t(L10nKey.chatInspectorTitle)));
-        expect(c.inspectorOpen, isTrue);
+        await tapSettled(t, find.text(s.t(L10nKey.studioTitle)));
+        expect(c.workbenchOpen, isTrue);
       });
     },
   );

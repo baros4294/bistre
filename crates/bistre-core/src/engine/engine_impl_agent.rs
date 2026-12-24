@@ -230,6 +230,46 @@ impl InProcessEngine {
             }
         }
     }
+
+    /// Cancels a run still going in `thread_id` and waits, at most
+    /// [`crate::PREVIOUS_RUN_STOP_TIMEOUT`], until it has finished and committed, so a new run
+    /// (send, edit, regenerate) never overlaps it or commits after it.
+    pub(crate) async fn stop_previous_run(&self, thread_id: &str) {
+        self.bg_tasks.kill_thread_tasks(thread_id);
+        self.subagent_registry.signal_thread(thread_id);
+        let done = lock_or_recover(&self.run_done, "run_done")
+            .get(thread_id)
+            .cloned();
+        if let Some(mut done) = done
+            && !*done.borrow()
+        {
+            if let Some(flag) = lock_or_recover(&self.cancellations, "cancellations").get(thread_id)
+            {
+                crate::providers::trigger_cancel(flag);
+            }
+            self.wake_run(thread_id);
+            // Finished, or its task is gone (the sender dropped): either way it is over.
+            if tokio::time::timeout(crate::PREVIOUS_RUN_STOP_TIMEOUT, done.wait_for(|d| *d))
+                .await
+                .is_err()
+            {
+                tracing::warn!(
+                    thread_id,
+                    "previous run did not stop in time; starting the new run anyway"
+                );
+            }
+        }
+        if !self
+            .subagent_registry
+            .drain_thread(thread_id, crate::PREVIOUS_RUN_STOP_TIMEOUT)
+            .await
+        {
+            tracing::warn!(
+                thread_id,
+                "active subagents did not drain in time; aborted stragglers"
+            );
+        }
+    }
 }
 
 fn fail_auto_resume_with(

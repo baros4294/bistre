@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' show Tristate;
 
-import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -19,7 +18,6 @@ import 'package:bistre_app/features/chat/markdown/math_fraction_layout.dart';
 import 'package:bistre_app/features/chat/markdown/math_spoken_semantics.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/runs_dock_panel.dart';
-import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/rendering.dart';
@@ -690,29 +688,6 @@ void main() {
         expect(expanded.flagsCollection.isHeader, isTrue);
         expect(expanded.flagsCollection.isExpanded, Tristate.isTrue);
         expect(expanded.label, nextReqTitle);
-
-        await pumpFresh(
-          tester,
-          StudioGoalSection(
-            goal: const EngineThreadGoal(
-              objective: 'Ship heading semantics',
-              completed: false,
-              checkCount: 1,
-              updatedAtMs: 1000,
-            ),
-            onClear: () {},
-          ),
-          size: const Size(360, 400),
-          settle: true,
-        );
-        expect(
-          tester
-              .getSemantics(ink(l10n.t(L10nKey.studioSectionGoals)))
-              .getSemanticsData()
-              .flagsCollection
-              .isHeader,
-          isTrue,
-        );
       } finally {
         handle.dispose();
       }

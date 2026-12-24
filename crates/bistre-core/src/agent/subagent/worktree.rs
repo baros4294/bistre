@@ -304,7 +304,9 @@ async fn run_git_apply_step(
     let out = run_bounded(cmd, GIT_WORKTREE_TIMEOUT)
         .await
         .map_err(|_| wt_err(detail))?;
-    Ok((!out.status.success()).then(|| String::from_utf8_lossy(&out.stderr).trim().to_owned()))
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+    let conflicted = !out.status.success() || (check_only && stderr.contains("with conflicts"));
+    Ok(conflicted.then_some(stderr))
 }
 
 async fn apply_or_check_worktree_diff(

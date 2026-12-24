@@ -222,6 +222,8 @@ pub struct InProcessEngine {
     tray_config_changed: Arc<Notify>,
     /// Bounded TTL cache for draft-invariant composer context breakdowns.
     breakdown_cache: context_breakdown::InvariantBreakdownCache,
+    /// Optional deterministic replay seams (`None` in production builds).
+    replay: run_machine::replay::ReplayConfig,
 }
 
 impl std::fmt::Debug for InProcessEngine {
@@ -254,7 +256,23 @@ impl InProcessEngine {
         power_backend: Arc<dyn PowerGuardBackend>,
         vault_key: Option<VaultKey>,
     ) -> BistreResult<Arc<Self>> {
-        Self::open_with_http(data_dir, power_backend, vault_key, None, false)
+        Self::open_with_http(
+            data_dir,
+            power_backend,
+            vault_key,
+            None,
+            false,
+            run_machine::replay::ReplayConfig::default(),
+        )
+    }
+
+    pub(crate) fn open_with_replay(
+        data_dir: impl AsRef<Path>,
+        power_backend: Arc<dyn PowerGuardBackend>,
+        vault_key: Option<VaultKey>,
+        replay: run_machine::replay::ReplayConfig,
+    ) -> BistreResult<Arc<Self>> {
+        Self::open_with_http(data_dir, power_backend, vault_key, None, true, replay)
     }
 
     /// Opens the engine over a test provider client (`http_clients::provider_client_resolving`).
@@ -269,6 +287,7 @@ impl InProcessEngine {
             Some(VaultKey::generate()?),
             Some(http),
             true,
+            run_machine::replay::ReplayConfig::default(),
         )?;
         // Tests are hermetic: never fetch live price lists from the internet.
         let mut settings = engine.storage.load_settings()?;
@@ -283,6 +302,7 @@ impl InProcessEngine {
         vault_key: Option<VaultKey>,
         preseeded_http: Option<reqwest::Client>,
         fast_test_sync: bool,
+        replay: run_machine::replay::ReplayConfig,
     ) -> BistreResult<Arc<Self>> {
         let started = std::time::Instant::now();
         let dir = data_dir.as_ref().to_path_buf();
@@ -351,6 +371,7 @@ impl InProcessEngine {
             workspace_env: agent::subagent::WorkspaceEnvRegistry::default(),
             tray_config_changed: Arc::new(Notify::new()),
             breakdown_cache: context_breakdown::InvariantBreakdownCache::default(),
+            replay,
         }))
     }
 
@@ -595,46 +616,6 @@ impl InProcessEngine {
                     .and_then(|r| r.max_output_tokens)
             })
             .flatten()
-    }
-
-    /// Cancels a run still going in `thread_id` and waits, at most
-    /// [`PREVIOUS_RUN_STOP_TIMEOUT`], until it has finished and committed, so a new run (send,
-    /// edit, regenerate) never overlaps it or commits after it.
-    pub(crate) async fn stop_previous_run(&self, thread_id: &str) {
-        self.bg_tasks.kill_thread_tasks(thread_id);
-        self.subagent_registry.signal_thread(thread_id);
-        let done = lock_or_recover(&self.run_done, "run_done")
-            .get(thread_id)
-            .cloned();
-        if let Some(mut done) = done
-            && !*done.borrow()
-        {
-            if let Some(flag) = lock_or_recover(&self.cancellations, "cancellations").get(thread_id)
-            {
-                providers::trigger_cancel(flag);
-            }
-            self.wake_run(thread_id);
-            // Finished, or its task is gone (the sender dropped): either way it is over.
-            if tokio::time::timeout(PREVIOUS_RUN_STOP_TIMEOUT, done.wait_for(|d| *d))
-                .await
-                .is_err()
-            {
-                tracing::warn!(
-                    thread_id,
-                    "previous run did not stop in time; starting the new run anyway"
-                );
-            }
-        }
-        if !self
-            .subagent_registry
-            .drain_thread(thread_id, PREVIOUS_RUN_STOP_TIMEOUT)
-            .await
-        {
-            tracing::warn!(
-                thread_id,
-                "active subagents did not drain in time; aborted stragglers"
-            );
-        }
     }
 
     fn register_run_handles(

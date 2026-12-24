@@ -105,20 +105,35 @@ impl Helper<'_> {
         stop_scope: &ChildStopScope<'_>,
         remaining: Duration,
     ) -> BistreResult<crate::wire_stream::StreamOutcome> {
-        let stream_fut = crate::providers::stream_completion_with_options(
-            &self.services.http,
-            self.ctx.provider,
-            self.ctx.keys,
-            self.ctx.model,
-            &self.cfg.system_prompt,
-            history,
-            helper_gen,
-            Some(&self.services.data_dir),
-            options,
-            &stop_scope.combined,
-            |_| {},
-            |_| {},
-        );
+        let replay_req = self.services.stream_transport.as_ref().map(|_| {
+            crate::run_machine::replay::build_subagent_request(
+                (stop_scope.scope, self.thread_id),
+                (self.ctx.provider, self.ctx.model),
+                &self.cfg.system_prompt,
+                history,
+                options,
+            )
+        });
+        let stream_fut = async {
+            if let (Some(transport), Some(req)) = (&self.services.stream_transport, &replay_req) {
+                return transport.stream_turn(req).await;
+            }
+            crate::providers::stream_completion_with_options(
+                &self.services.http,
+                self.ctx.provider,
+                self.ctx.keys,
+                self.ctx.model,
+                &self.cfg.system_prompt,
+                history,
+                helper_gen,
+                Some(&self.services.data_dir),
+                options,
+                &stop_scope.combined,
+                |_| {},
+                |_| {},
+            )
+            .await
+        };
         tokio::select! {
             res = stream_fut => res,
             () = self.wait_stop_or_interrupt(stop_scope) => {

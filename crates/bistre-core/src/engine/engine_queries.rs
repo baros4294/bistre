@@ -230,6 +230,8 @@ impl InProcessEngine {
             subagent_registry: self.subagent_registry.clone(),
             subagent_scheduler: self.subagent_scheduler.clone(),
             workspace_env: self.workspace_env.clone(),
+            clock: self.replay.clock.clone(),
+            stream_transport: self.replay.transport.clone(),
         })
     }
 
