@@ -249,39 +249,27 @@ pub(crate) fn clear_frontier_on(conn: &Connection, thread_id: &str) -> BistreRes
 
 fn walk_branch_until_on(
     conn: &Connection,
-    thread_id: &str,
-    start_id: &str,
+    tid: &str,
+    start: &str,
     stop_a: Option<&str>,
     stop_b: Option<&str>,
     stop_role: Option<&str>,
 ) -> BistreResult<Vec<NodeRecord>> {
-    let args = params![
-        thread_id,
-        start_id,
-        MAX_BRANCH_DEPTH,
-        stop_a,
-        stop_b,
-        stop_role
-    ];
     let mut nodes = crate::query_all(
         conn,
         "WITH RECURSIVE suffix(id, parent_id, role, depth) AS ( SELECT id, parent_id, role, 0 FROM nodes WHERE id = ?2 AND thread_id = ?1 UNION ALL SELECT n.id, n.parent_id, n.role, s.depth + 1 FROM suffix s JOIN nodes n ON n.id = s.parent_id AND n.thread_id = ?1 WHERE s.parent_id IS NOT NULL AND s.depth < ?3 AND (?4 IS NULL OR s.id != ?4) AND (?5 IS NULL OR s.id != ?5) AND (?6 IS NULL OR s.role != ?6) ) SELECT n.id, n.thread_id, n.parent_id, n.role, n.content, n.provider_meta_json, n.created_at_ms FROM suffix s CROSS JOIN nodes n ON n.id = s.id AND n.thread_id = ?1",
-        args,
+        params![tid, start, MAX_BRANCH_DEPTH, stop_a, stop_b, stop_role],
         map_node_row,
     )?;
     nodes.reverse();
     Ok(nodes)
 }
 
-fn node_parent_on(
-    conn: &Connection,
-    thread_id: &str,
-    node_id: &str,
-) -> BistreResult<Option<String>> {
+fn node_parent_on(conn: &Connection, tid: &str, node_id: &str) -> BistreResult<Option<String>> {
     crate::query_opt(
         conn,
         "SELECT COALESCE(parent_id, '') FROM nodes WHERE id = ?1 AND thread_id = ?2",
-        params![node_id, thread_id],
+        params![node_id, tid],
         |row| row.get(0),
     )
 }
@@ -291,50 +279,41 @@ fn node_parent_on(
 /// is byte-identical to `project_effective_history`.
 pub(crate) fn list_effective_branch_on(
     conn: &Connection,
-    thread_id: &str,
+    tid: &str,
     leaf_id: &str,
     pin: Option<&str>,
 ) -> BistreResult<Vec<NodeRecord>> {
-    let summary_role = NodeRole::CompactionSummary.as_str();
-    let mut suffix = walk_branch_until_on(conn, thread_id, leaf_id, pin, None, Some(summary_role))?;
-    if suffix
-        .first()
-        .is_none_or(|n| n.role != NodeRole::CompactionSummary)
-    {
+    let is_sum = |n: &NodeRecord| n.role == NodeRole::CompactionSummary;
+    let role = Some(NodeRole::CompactionSummary.as_str());
+    let mut suffix = walk_branch_until_on(conn, tid, leaf_id, pin, None, role)?;
+    if !suffix.first().is_some_and(is_sum) {
         return Ok(suffix);
     }
     let summary = suffix.remove(0);
-    let (first_kept_id, cover_first_id) =
+    let (first_kept, cover_first) =
         bistre_protocol::compaction::summary_meta_bounds(summary.provider_meta_json.as_deref());
     let (mut kept_before, mut after) = (Vec::new(), suffix);
-    if let Some(kid) = first_kept_id.as_deref().filter(|&k| k != summary.id) {
+    if let Some(kid) = first_kept.as_deref().filter(|&k| k != summary.id) {
         if let Some(pos) = after.iter().position(|n| n.id == kid) {
             after = after.split_off(pos);
         } else if let Some(sp) = summary.parent_id.as_deref()
-            && node_parent_on(conn, thread_id, kid)?.is_some()
+            && node_parent_on(conn, tid, kid)?.is_some()
         {
-            let pre = walk_branch_until_on(conn, thread_id, sp, Some(kid), pin, None)?;
+            let pre = walk_branch_until_on(conn, tid, sp, Some(kid), pin, None)?;
             if pre.first().is_some_and(|n| n.id == kid) {
-                kept_before.extend(
-                    pre.into_iter()
-                        .filter(|n| n.role != NodeRole::CompactionSummary),
-                );
+                kept_before.extend(pre.into_iter().filter(|n| !is_sum(n)));
             }
         }
     }
     let mut effective = Vec::with_capacity(1 + kept_before.len() + after.len());
-    if let Some(cf) = cover_first_id.as_deref()
+    if let Some(cf) = cover_first.as_deref()
         && cf != summary.id
         && pin != Some(cf)
         && !kept_before.iter().chain(&after).any(|n| n.id == cf)
-        && let Some(cf_parent) = node_parent_on(conn, thread_id, cf)?.filter(|p| !p.is_empty())
+        && let Some(cf_parent) = node_parent_on(conn, tid, cf)?.filter(|p| !p.is_empty())
     {
-        let prefix = walk_branch_until_on(conn, thread_id, &cf_parent, pin, None, None)?;
-        effective.extend(
-            prefix
-                .into_iter()
-                .filter(|n| n.role != NodeRole::CompactionSummary),
-        );
+        let prefix = walk_branch_until_on(conn, tid, &cf_parent, pin, None, None)?;
+        effective.extend(prefix.into_iter().filter(|n| !is_sum(n)));
     }
     effective.push(summary);
     effective.extend(kept_before);

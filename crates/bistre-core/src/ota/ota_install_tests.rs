@@ -6,12 +6,14 @@ use super::*;
 use crate::ota::StagedUpdateReceipt;
 use crate::ota::linux_pkg::{
     BootRollbackAction, DnfFlavor, ROLLBACK_RECEIPT_FILE, RollbackReceipt, RollbackState,
-    build_appimage_handover_args, build_package_relaunch_handover_args, detect_dnf_flavor,
-    detect_dpkg_installed_in, evaluate_rollback_on_boot, is_bistre_dpkg_list_filename,
-    package_command_for, stage_deb_for_apt,
+    detect_dnf_flavor, detect_dpkg_installed_in, evaluate_rollback_on_boot,
+    is_bistre_dpkg_list_filename, package_command_for, stage_deb_for_apt,
 };
 use crate::ota::ota_verify::RECEIPT_FILE;
 use crate::ota::tests::FIXTURE_PK;
+use bistre_protocol::ota_handover::{
+    build_appimage_handover_args, build_package_install_handover_args,
+};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -342,6 +344,17 @@ fn deb_staging_verifies_digest_and_cleans_up_on_drop() -> TestResult {
 
     drop(staged);
     assert!(std::fs::symlink_metadata(&staged_dir).is_err());
+
+    // Disarming transfers cleanup ownership to the detached handover helper.
+    let disarmed = stage_deb_for_apt(
+        &mut src,
+        &expected_sha,
+        INSTALL_PAYLOAD.len() as u64,
+        dir.path(),
+    )?;
+    let disarmed_dir = disarmed.dir_path().to_path_buf();
+    disarmed.disarm_cleanup();
+    assert!(std::fs::symlink_metadata(&disarmed_dir)?.is_dir());
     Ok(())
 }
 
@@ -362,12 +375,36 @@ fn handover_scripts_pass_paths_strictly_as_positional_args() {
             .and_then(|s| s.to_str())
             .is_some_and(|script| script.contains("kill -TERM") && script.contains("\"$backup\""))
     );
-    let pkg_args =
-        build_package_relaunch_handover_args(&[303], Path::new("/opt/bistre/bistre_app"));
+    let cmd = vec![
+        std::ffi::OsString::from("/usr/bin/pkexec"),
+        std::ffi::OsString::from("apt-get"),
+        std::ffi::OsString::from("install"),
+        std::ffi::OsString::from("-y"),
+        std::ffi::OsString::from("/tmp/bistre-apt-123/bistre.deb"),
+    ];
+    let pkg_args = build_package_install_handover_args(
+        &[303],
+        Path::new("/tmp/bistre-apt-123"),
+        Path::new("/data/ota_staging/staged.json"),
+        Path::new("/opt/bistre/bistre_app"),
+        &cmd,
+    );
     assert_eq!(pkg_args.get(3).and_then(|s| s.to_str()), Some("303"));
     assert_eq!(
         pkg_args.get(4).and_then(|s| s.to_str()),
+        Some("/tmp/bistre-apt-123")
+    );
+    assert_eq!(
+        pkg_args.get(5).and_then(|s| s.to_str()),
+        Some("/data/ota_staging/staged.json")
+    );
+    assert_eq!(
+        pkg_args.get(6).and_then(|s| s.to_str()),
         Some("/opt/bistre/bistre_app")
+    );
+    assert_eq!(
+        pkg_args.get(7).and_then(|s| s.to_str()),
+        Some("/usr/bin/pkexec")
     );
 }
 

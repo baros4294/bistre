@@ -26,6 +26,7 @@ pub mod compaction;
 pub mod dialect;
 pub mod failpoints;
 pub mod mime_sniff;
+pub mod ota_handover;
 #[cfg(windows)]
 pub mod win32_acl;
 pub use dialect::{
