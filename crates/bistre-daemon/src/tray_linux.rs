@@ -7,7 +7,7 @@
 #![cfg(target_os = "linux")]
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
 
 use bistre_core::{InProcessEngine, daemon_serve::AttachedApps};
@@ -17,6 +17,7 @@ use tokio::sync::watch;
 const WATCHER_UNREGISTERED: u8 = 0;
 const WATCHER_ONLINE: u8 = 1;
 const WATCHER_OFFLINE: u8 = 2;
+const TRAY_QUIT_DETACH_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn set_tray_active(tx: &watch::Sender<bool>, active: bool) {
     tx.send_if_modified(|cur| std::mem::replace(cur, active) != active);
@@ -50,11 +51,31 @@ impl BistreTray {
     }
 
     fn trigger_quit(&self) {
-        self.runtime
-            .engine
-            .emit_window_action("quit".to_owned(), None);
-        if self.runtime.shutdown.send(true).is_err() {
-            tracing::debug!("shutdown receiver already dropped");
+        let rt = Arc::clone(&self.runtime);
+        if !rt.apps.any() {
+            if rt.shutdown.send(true).is_err() {
+                tracing::debug!("shutdown receiver already dropped");
+            }
+        } else if !rt.quit_in_progress.swap(true, Ordering::AcqRel) {
+            rt.engine.emit_window_action("quit".to_owned(), None);
+            tokio::spawn(async move {
+                let deadline = tokio::time::Instant::now() + rt.quit_detach_timeout;
+                loop {
+                    let notified = rt.apps.changed().notified();
+                    tokio::pin!(notified);
+                    notified.as_mut().enable();
+                    if !rt.apps.any() || tokio::time::timeout_at(deadline, notified).await.is_err()
+                    {
+                        break;
+                    }
+                }
+                if rt.apps.any() {
+                    tracing::warn!("attached UI did not detach before tray quit timeout");
+                }
+                if rt.shutdown.send(true).is_err() {
+                    tracing::debug!("shutdown receiver already dropped");
+                }
+            });
         }
     }
 }
@@ -150,25 +171,20 @@ fn launch_sibling_ui(args: &[&str], activation_token: Option<&str>) {
     let Some(candidate) =
         std::env::current_exe().map_or(None, |exe| exe.parent().map(|dir| dir.join("bistre_app")))
     else {
-        tracing::warn!("could not resolve bistre-daemon executable path for tray open");
-        return;
+        return tracing::warn!("could not resolve bistre-daemon executable path for tray open");
     };
-    if !std::fs::File::open(&candidate)
-        .and_then(|f| f.metadata())
-        .is_ok_and(|m| m.is_file())
-    {
-        tracing::warn!(path = %candidate.display(), "sibling bistre_app binary not found");
-        return;
+    if !std::fs::metadata(&candidate).is_ok_and(|m| m.is_file()) {
+        return tracing::warn!(path = %candidate.display(), "sibling bistre_app binary not found");
     }
-    let extra_env: Vec<_> = activation_token
+    let extra_env = activation_token
         .filter(|t| !t.trim().is_empty())
-        .map(|t| ("XDG_ACTIVATION_TOKEN", t))
-        .into_iter()
-        .collect();
+        .map(|t| [("XDG_ACTIVATION_TOKEN", t)]);
     let os_args: Vec<_> = args.iter().map(std::ffi::OsStr::new).collect();
-    if let Err(err) =
-        bistre_core::process_util::spawn_detached_with_env(&candidate, &os_args, &extra_env)
-    {
+    if let Err(err) = bistre_core::process_util::spawn_detached_with_env(
+        &candidate,
+        &os_args,
+        extra_env.as_ref().map_or(&[], <[_; 1]>::as_slice),
+    ) {
         tracing::warn!(error = %err, "failed to launch bistre_app from Linux tray");
     }
 }
@@ -185,6 +201,8 @@ struct TrayRuntime {
     apps: Arc<AttachedApps>,
     shutdown: Arc<watch::Sender<bool>>,
     tray_active: Arc<watch::Sender<bool>>,
+    quit_in_progress: AtomicBool,
+    quit_detach_timeout: Duration,
 }
 
 /// Spawns the event-driven Linux tray lifecycle manager. Reacts immediately whenever Flutter
@@ -204,6 +222,8 @@ pub(crate) fn spawn_linux_tray_task(
         apps,
         shutdown,
         tray_active,
+        quit_in_progress: AtomicBool::new(false),
+        quit_detach_timeout: TRAY_QUIT_DETACH_TIMEOUT,
     });
     tokio::spawn(async move {
         let changed = rt.engine.tray_config_changed();
@@ -211,25 +231,21 @@ pub(crate) fn spawn_linux_tray_task(
         while !*stop.borrow() {
             let eng = Arc::clone(&rt.engine);
             let read = tokio::task::spawn_blocking(move || {
-                (tray_enabled_in_storage(&eng), tray_labels_in_storage(&eng))
+                tray_enabled_in_storage(&eng).then(|| tray_labels_in_storage(&eng))
             });
             let Some(res) = crate::race_stop(&mut stop, read).await else {
                 break;
             };
-            let (want, labels) = res.unwrap_or_else(|e| {
+            let labels = res.unwrap_or_else(|e| {
                 tracing::warn!(error = %e, "tray config blocking read failed");
-                (false, TrayLabels::default())
+                None
             });
-            reconcile_tray_with(&backend, active, want, labels, &mut handle, &mut stop).await;
-            if crate::race_stop(&mut stop, changed.notified())
-                .await
-                .is_none()
-            {
+            reconcile_tray_with(&backend, active, labels, &mut handle, &mut stop).await;
+            let Some(()) = crate::race_stop(&mut stop, changed.notified()).await else {
                 break;
-            }
+            };
         }
-        let off = TrayLabels::default();
-        reconcile_tray_with(&backend, active, false, off, &mut handle, &mut stop).await;
+        reconcile_tray_with(&backend, active, None, &mut handle, &mut stop).await;
     })
 }
 
@@ -254,16 +270,16 @@ impl TrayBackend for KsniBackend {
         labels: TrayLabels,
         watcher_state: Arc<AtomicU8>,
     ) -> Result<Self::Handle, String> {
-        let tray = BistreTray {
+        BistreTray {
             runtime: Arc::clone(&self.0),
             labels,
             watcher_state,
-        };
-        tray.disable_dbus_name(is_sandboxed())
-            .assume_sni_available(true)
-            .spawn()
-            .await
-            .map_err(|e| e.to_string())
+        }
+        .disable_dbus_name(is_sandboxed())
+        .assume_sni_available(true)
+        .spawn()
+        .await
+        .map_err(|e| e.to_string())
     }
     fn is_open(&self, h: &Self::Handle) -> bool {
         !h.is_closed()
@@ -290,17 +306,16 @@ fn mark_initial_online_if_not_offline(ws: &AtomicU8, tray_active: &watch::Sender
 async fn reconcile_tray_with<B: TrayBackend>(
     backend: &B,
     active: &watch::Sender<bool>,
-    want: bool,
-    labels: TrayLabels,
+    labels: Option<TrayLabels>,
     handle: &mut Option<B::Handle>,
     stop: &mut watch::Receiver<bool>,
 ) {
-    if !want {
+    let Some(labels) = labels else {
         if let Some(h) = handle.take() {
             backend.shutdown_handle(h).await;
         }
         return set_tray_active(active, false);
-    }
+    };
     if let Some(existing) = handle.as_ref() {
         if backend.is_open(existing) {
             let _updated = crate::race_stop(stop, backend.update_labels(existing, labels)).await;
@@ -310,19 +325,16 @@ async fn reconcile_tray_with<B: TrayBackend>(
         set_tray_active(active, false);
     }
     let ws = Arc::new(AtomicU8::new(WATCHER_UNREGISTERED));
-    let fut = backend.spawn_tray(labels, Arc::clone(&ws));
-    let Some(spawned) = crate::race_stop(stop, fut).await else {
-        return;
-    };
-    match spawned {
-        Ok(h) => {
+    match crate::race_stop(stop, backend.spawn_tray(labels, Arc::clone(&ws))).await {
+        Some(Ok(h)) => {
             *handle = Some(h);
             mark_initial_online_if_not_offline(&ws, active);
         }
-        Err(err) => {
+        Some(Err(err)) => {
             tracing::warn!(error = %err, "Linux system tray unavailable on this session");
             set_tray_active(active, false);
         }
+        None => {}
     }
 }
 

@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "scenario": "subagent_concurrent_worktree_conflict",
+  "model": "test-chat-model",
+  "provider_id": "test-provider",
+  "initial_clock_ms": 1700010000000,
+  "base_file_path": "shared.txt",
+  "base_file_content": "line 1: base\nline 2: shared\n",
+  "user_prompt": "Run two worker subagents that edit shared.txt concurrently.",
+  "parent_turns": [
+    {
+      "kind": "ok",
+      "text": "Delegating concurrent worker edits.",
+      "finish_kind": "tool_use",
+      "tool_calls": [
+        {
+          "call_id": "call-workers-1",
+          "name": "agent_delegate",
+          "arguments_json": "{\"tasks\":[\"Update shared.txt for worker A\",\"Update shared.txt for worker B\"],\"profile\":\"worker\"}"
+        }
+      ]
+    },
+    {
+      "kind": "ok",
+      "text": "Concurrent worker runs completed; conflicts ready for review.",
+      "finish_kind": "stop",
+      "tool_calls": []
+    }
+  ],
+  "worker_a_turns": [
+    {
+      "kind": "ok",
+      "text": "Worker A reading shared.txt.",
+      "finish_kind": "tool_use",
+      "tool_calls": [
+        {
+          "call_id": "wt-a-read",
+          "name": "read",
+          "arguments_json": "{\"path\":\"shared.txt\"}"
+        }
+      ]
+    },
+    {
+      "kind": "ok",
+      "text": "Worker A writing shared.txt.",
+      "finish_kind": "tool_use",
+      "tool_calls": [
+        {
+          "call_id": "wt-a-write",
+          "name": "write",
+          "arguments_json": "{\"path\":\"shared.txt\",\"content\":\"line 1: worker-a\\nline 2: shared\\n\"}"
+        }
+      ]
+    },
+    {
+      "kind": "ok",
+      "text": "Worker A finished editing shared.txt.",
+      "finish_kind": "stop",
+      "tool_calls": []
+    }
+  ],
+  "worker_b_turns": [
+    {
+      "kind": "ok",
+      "text": "Worker B reading shared.txt.",
+      "finish_kind": "tool_use",
+      "tool_calls": [
+        {
+          "call_id": "wt-b-read",
+          "name": "read",
+          "arguments_json": "{\"path\":\"shared.txt\"}"
+        }
+      ]
+    },
+    {
+      "kind": "ok",
+      "text": "Worker B writing shared.txt.",
+      "finish_kind": "tool_use",
+      "tool_calls": [
+        {
+          "call_id": "wt-b-write",
+          "name": "write",
+          "arguments_json": "{\"path\":\"shared.txt\",\"content\":\"line 1: worker-b\\nline 2: shared\\n\"}"
+        }
+      ]
+    },
+    {
+      "kind": "ok",
+      "text": "Worker B finished editing shared.txt.",
+      "finish_kind": "stop",
+      "tool_calls": []
+    }
+  ],
+  "expected": {
+    "final_status": "completed",
+    "expected_worker_count": 2,
+    "expected_conflict_on_second_apply": true
+  }
+}
