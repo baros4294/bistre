@@ -119,22 +119,16 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
         tone: FolioTone.elevated,
         padding: const EdgeInsetsDirectional.all(18),
         boxShadow: theme.cardShadow,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 10,
-          children: [
+        child: bistreColumn(
+          [
             LabelControlLayout(
-              label: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 8,
-                children: [
-                  const BistreIcon.accent(BistreUiIcon.globe),
-                  SettingsPageHeader(
-                    title: l10n.t(L10nKey.settingsAgentWebSearch),
-                    role: InkTextRole.titleMedium,
-                  ).flexible,
-                ],
-              ),
+              label: bistreRow([
+                const BistreIcon.accent(BistreUiIcon.globe),
+                SettingsPageHeader(
+                  title: l10n.t(L10nKey.settingsAgentWebSearch),
+                  role: InkTextRole.titleMedium,
+                ).flexible,
+              ], spacing: 8),
               control: BistreDropdown(
                 key: const ValueKey('web_search_provider_dropdown'),
                 semanticsLabel: l10n.t(L10nKey.settingsAgentWebSearch),
@@ -167,6 +161,8 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                 onSubmit: () => unawaited(_saveCurrentUrl()),
               ),
           ],
+          spacing: 10,
+          start: true,
         ),
       ),
     );

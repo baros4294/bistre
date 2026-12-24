@@ -8,12 +8,13 @@ import 'private_file_permissions.dart';
 class CrashRecorder {
   CrashRecorder._();
 
-  static const int maxReportBytes = 16 * 1024, safeModeCrashThreshold = 3;
+  static const int maxReportBytes = 16 * 1024,
+      safeModeCrashThreshold = 3,
+      _kMaxStartupCrashEntries = 16;
   static const Duration safeModeWindow = Duration(seconds: 60);
-  static const int _kMaxStartupCrashEntries = 16;
-  static const String _kFileName = 'last_crash_report.txt';
-  static const String _kStartupCrashesFile = '.startup_crashes';
-  static const String _kTruncatedSuffix = '\n...[truncated]';
+  static const String _kFileName = 'last_crash_report.txt',
+      _kStartupCrashesFile = '.startup_crashes',
+      _kTruncatedSuffix = '\n...[truncated]';
   static int _tmpSeq = 0;
 
   static final List<RegExp> _secretPatterns = [
@@ -211,15 +212,13 @@ class CrashRecorder {
   /// protected owner-only DACL on Windows; refuses symlinks).
   static void recordSync(String dataDir, Object error, StackTrace? stack) {
     if (_isEphemeralDir(dataDir)) return;
-    final raw = StringBuffer()
-      ..writeln('Bistre local crash report')
-      ..writeln(error.toString());
-    if (stack != null) raw.writeln(stack.toString());
+    final raw =
+        'Bistre local crash report\n$error\n${stack != null ? '$stack\n' : ''}';
     _writeAtomicPrivateSync(
       dataDir,
       _file(dataDir, _kFileName),
       _kFileName,
-      _encodeBoundedUtf8(redactSecrets(raw.toString()), maxReportBytes),
+      _encodeBoundedUtf8(redactSecrets(raw), maxReportBytes),
     );
   }
 
@@ -232,8 +231,9 @@ class CrashRecorder {
       _file(dataDir, _kFileName),
       maxReportBytes,
     );
-    if (bytes == null) return null;
-    final text = utf8.decode(bytes, allowMalformed: true).trim();
+    final text = bytes == null
+        ? ''
+        : utf8.decode(bytes, allowMalformed: true).trim();
     return text.isEmpty ? null : text;
   }
 
@@ -247,8 +247,7 @@ class CrashRecorder {
   /// until UI display completes.
   static String? readAndClearPending(String dataDir) {
     final report = peekCrashReport(dataDir);
-    if (report == null) return null;
-    acknowledgeCrashReport(dataDir);
+    if (report != null) acknowledgeCrashReport(dataDir);
     return report;
   }
 }

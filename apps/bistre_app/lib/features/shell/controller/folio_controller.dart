@@ -24,6 +24,7 @@ import 'folio_controller_session.dart';
 import 'folio_controller_studio.dart';
 import 'folio_controller_threads.dart';
 import 'session_store.dart';
+import 'stores/folio_controller_memory.dart';
 import 'stores/folio_controller_workbench.dart';
 import 'thread_store.dart';
 import 'ui_prefs_store.dart';
@@ -57,6 +58,7 @@ class FolioController extends FolioControllerBase
         FolioLibraryMixin,
         FolioModelCatalogMixin,
         FolioMediaMixin,
+        FolioMemoryMixin,
         FolioNavigationMixin,
         FolioRunsMixin,
         FolioSearchMixin,
@@ -198,17 +200,14 @@ class FolioController extends FolioControllerBase
   }
 
   void dismissCrashReport() {
-    if (session.pendingCrashReport == null) return;
-    session.pendingCrashReport = null;
-    notify(StoreMask.session);
+    if (session.pendingCrashReport != null) setPendingCrashReport(null);
   }
 
   Future<void> copyCrashReport() async {
     final report = session.pendingCrashReport;
     if (report == null) return;
     await copyText(report);
-    session.pendingCrashReport = null;
-    notify(StoreMask.session);
+    setPendingCrashReport(null);
   }
 
   @override
@@ -384,7 +383,9 @@ class FolioController extends FolioControllerBase
   Future<void> deleteProject(String projectId) => guardVoid(() async {
     await gateway.deleteProject(projectId);
     if (catalog.editingProjectId == projectId) catalog.editingProjectId = null;
-    await _reloadProjectsAndChats();
+    final closedHub = prefs.activeProjectWorkspaceId == projectId;
+    if (closedHub) prefs.activeProjectWorkspaceId = null;
+    await _reloadProjectsAndChats(extraMask: closedHub ? StoreMask.prefs : 0);
     showToast(L10nKey.toastDeleted);
   });
 
@@ -399,21 +400,10 @@ class FolioController extends FolioControllerBase
     _ => null,
   };
 
-  Future<EngineWorkspaceHooksStatus?> projectHooks(String folder) async =>
-      folder.trim().isEmpty
-      ? null
-      : guardNullable(() => gateway.workspaceHooksStatus(folder.trim()));
-
-  Future<void> approveProjectHooks(String folder, String digest) =>
-      guardVoid(() async {
-        await gateway.approveWorkspaceHooks(folder.trim(), digest);
-        showToast(L10nKey.toastSettingsSaved);
-      });
-
   Future<void> createChatInProject(String projectId) =>
       createNewFolio(projectId: projectId);
 
-  Future<void> _reloadProjectsAndChats() async {
+  Future<void> _reloadProjectsAndChats({int extraMask = 0}) async {
     final (projects, threads) = await (
       gateway.listProjects(),
       gateway.listThreads(),
@@ -423,7 +413,7 @@ class FolioController extends FolioControllerBase
       ..threads = withoutPendingDeletes(threads)
       ..syncActiveThreadFromList();
     syncChatFolder();
-    notify(StoreMask.thread | StoreMask.catalog);
+    notify(StoreMask.thread | StoreMask.catalog | extraMask);
   }
 
   @override

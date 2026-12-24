@@ -177,7 +177,7 @@ pub(crate) fn delete_thread_kv_meta_batched(
     let keys = crate::thread_repo::THREAD_KV_PREFIXES.map(|prefix| format!("{prefix}{thread_id}"));
     crate::thread_repo::exec_cached(
         tx,
-        "DELETE FROM kv_meta WHERE key IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "DELETE FROM kv_meta WHERE key IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         rusqlite::params_from_iter(&keys),
     )
     .map(|_| ())

@@ -434,82 +434,74 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
           BistreSettingRow(
             anchorKey: 'appearance.accent',
             label: tr(L10nKey.settingsAppearanceAccent),
-            bottom: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final opt in BistreAccentOption.presets)
-                      AccentSwatchPill(
-                        label: appearanceAccentLabel(l10n, opt.id),
-                        swatch: theme.isDark
-                            ? opt.nightPrimary
-                            : opt.dayPrimary,
-                        selected: s.accentPreset == opt.id,
-                        onTap: () =>
-                            _patchSettings(s.copyWith(accentPreset: opt.id)),
-                      ),
-                  ],
-                ),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: _hexInvalid
-                      ? WrapCrossAlignment.start
-                      : WrapCrossAlignment.center,
-                  children: [
-                    BistreColorPickerButton(
-                      key: const ValueKey('appearance_accent_picker_toggle'),
-                      color:
-                          BistreAccentOption.tryParseHex(
-                            _fields.ctrls[0].text,
-                          ) ??
-                          theme.accentWax,
-                      semanticsLabel: tr(L10nKey.settingsAppearancePickColor),
-                      contrastAgainst: theme.bgCanvas,
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                      onChanged: (hex) {
-                        _clearHexInvalid();
-                        if (!_fields.focus[0].hasFocus &&
-                            !isImeComposing(_fields.ctrls[0].value)) {
-                          _fields.ctrls[0].text = hex;
-                        }
-                        _patchSettings(
-                          s.copyWith(
-                            accentPreset: 'custom',
-                            customAccentHex: hex,
-                          ),
-                        );
-                      },
+            bottom: bistreColumn([
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final opt in BistreAccentOption.presets)
+                    AccentSwatchPill(
+                      label: appearanceAccentLabel(l10n, opt.id),
+                      swatch: theme.isDark ? opt.nightPrimary : opt.dayPrimary,
+                      selected: s.accentPreset == opt.id,
+                      onTap: () =>
+                          _patchSettings(s.copyWith(accentPreset: opt.id)),
                     ),
-                    QuillInput(
-                      controller: _fields.ctrls[0],
-                      focusNode: _fields.focus[0],
-                      placeholder: tr(L10nKey.placeholderHexColor),
-                      semanticsLabel: tr(
-                        L10nKey.settingsAppearanceCustomAccentHex,
-                      ),
-                      errorText: _hexInvalid
-                          ? tr(L10nKey.settingsAppearanceInvalidHexColor)
-                          : null,
-                      maxLines: 1,
-                      submitOnEnter: false,
-                      textDirection: TextDirection.ltr,
-                      onChanged: (_) => _clearHexInvalid(),
-                      onSubmitted: _applyCustomHex,
-                    ).constrain(maxWidth: textScaledWidth(context, 148)),
-                    EngravedButton(
-                      label: tr(L10nKey.settingsBudgetApplyAmount),
-                      compact: true,
-                      onPressed: _applyCustomHex,
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: _hexInvalid
+                    ? WrapCrossAlignment.start
+                    : WrapCrossAlignment.center,
+                children: [
+                  BistreColorPickerButton(
+                    key: const ValueKey('appearance_accent_picker_toggle'),
+                    color:
+                        BistreAccentOption.tryParseHex(_fields.ctrls[0].text) ??
+                        theme.accentWax,
+                    semanticsLabel: tr(L10nKey.settingsAppearancePickColor),
+                    contrastAgainst: theme.bgCanvas,
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    onChanged: (hex) {
+                      _clearHexInvalid();
+                      if (!_fields.focus[0].hasFocus &&
+                          !isImeComposing(_fields.ctrls[0].value)) {
+                        _fields.ctrls[0].text = hex;
+                      }
+                      _patchSettings(
+                        s.copyWith(
+                          accentPreset: 'custom',
+                          customAccentHex: hex,
+                        ),
+                      );
+                    },
+                  ),
+                  QuillInput(
+                    controller: _fields.ctrls[0],
+                    focusNode: _fields.focus[0],
+                    placeholder: tr(L10nKey.placeholderHexColor),
+                    semanticsLabel: tr(
+                      L10nKey.settingsAppearanceCustomAccentHex,
                     ),
-                  ],
-                ),
-              ],
-            ),
+                    errorText: _hexInvalid
+                        ? tr(L10nKey.settingsAppearanceInvalidHexColor)
+                        : null,
+                    maxLines: 1,
+                    submitOnEnter: false,
+                    textDirection: TextDirection.ltr,
+                    onChanged: (_) => _clearHexInvalid(),
+                    onSubmitted: _applyCustomHex,
+                  ).constrain(maxWidth: textScaledWidth(context, 148)),
+                  EngravedButton(
+                    label: tr(L10nKey.settingsBudgetApplyAmount),
+                    compact: true,
+                    onPressed: _applyCustomHex,
+                  ),
+                ],
+              ),
+            ], spacing: 12),
           ),
           AppearanceThemeCustomizer(controller: ctrl),
           settingsDropdownRow<String>(

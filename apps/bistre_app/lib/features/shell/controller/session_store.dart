@@ -181,7 +181,7 @@ class SessionStore extends ChangeNotifier {
   static final RegExp _reAttempt = RegExp(r'(?:^|;)attempt=(\d+)');
 
   BootState bootState = BootState.loading;
-  String? bootDataDir, activeThreadId, pendingCrashReport, pendingSharedText;
+  String? bootDataDir, activeThreadId, pendingCrashReport;
   EngineHealth? health;
   bool lowMemoryMode = false, safeMode = false, postBootDeferred = false;
   bool contextUsageDeferred = false;
@@ -199,6 +199,11 @@ class SessionStore extends ChangeNotifier {
   int lastAppliedEventSeq = -1;
   final Set<String> resolvedApprovalKeys = <String>{};
 
+  final pendingHostHandoffs = <HostHandoff>[];
+  final seenHostHandoffIds = <String>{};
+  int localHostHandoffSeq = 0;
+  bool workspaceConfigHydrated = false;
+  void Function()? onFocusComposerRequested;
   AndroidPendingPickerResult? lastRecoveredPickerResult;
   int lastAndroidVoiceFlags = 0;
   ThreadDiagnosticState? globalDiagnostic, settingsDiagnostic;
@@ -207,12 +212,11 @@ class SessionStore extends ChangeNotifier {
   final pendingSteeringByThread = <String, List<EngineSteeringMessage>>{};
 
   final liveRuns = <String, String>{}, parentRunIdByRunId = <String, String>{};
-  final Map<String, LiveRunRecord> liveRunsByRunId = <String, LiveRunRecord>{};
-  final Set<String> startingRuns = <String>{};
+  final liveRunsByRunId = <String, LiveRunRecord>{};
+  final startingRuns = <String>{}, unreadDone = <String>{};
   final backgroundTurns = <String, BackgroundTurnBuffer>{};
-  final Set<String> unreadDone = <String>{};
   final toolActivitiesByThread = <String, List<ToolActivityEntry>>{};
-  final Set<String> dismissedInterruptions = <String>{};
+  final dismissedInterruptions = <String>{};
 
   List<EngineAgentRun> agentRuns = const <EngineAgentRun>[];
   bool fullAgentRunsLoaded = false;

@@ -424,34 +424,31 @@ class _FolioSidebarState extends State<FolioSidebar> {
     FolioController ctrl,
   ) {
     final canDelete = ctrl.assistants.length > 1;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final assistant in ctrl.assistants)
-          AssistantListTile(
-            assistant: assistant,
-            isSelected: ctrl.activeAssistantId == assistant.id,
-            canDelete: canDelete,
-            onTap: () {
-              unawaited(ctrl.selectAssistant(assistant.id));
-              widget.onSelectThreadComplete();
-            },
-            onEdit: () =>
-                _closeThen(() => ctrl.openAssistantEditor(assistant.id)),
-            onDelete: canDelete
-                ? () => unawaited(ctrl.deleteAssistant(assistant.id))
-                : null,
-          ),
-        const SizedBox(height: 10),
-        EngravedButton(
-          label: l10n.t(L10nKey.sidebarAssistantNew),
-          compact: true,
-          icon: BistreUiIcon.plus,
-          iconColor: theme.accentBrass,
-          onPressed: () => _closeThen(ctrl.openAssistantEditor),
+    return bistreColumn([
+      for (final assistant in ctrl.assistants)
+        AssistantListTile(
+          assistant: assistant,
+          isSelected: ctrl.activeAssistantId == assistant.id,
+          canDelete: canDelete,
+          onTap: () {
+            unawaited(ctrl.selectAssistant(assistant.id));
+            widget.onSelectThreadComplete();
+          },
+          onEdit: () =>
+              _closeThen(() => ctrl.openAssistantEditor(assistant.id)),
+          onDelete: canDelete
+              ? () => unawaited(ctrl.deleteAssistant(assistant.id))
+              : null,
         ),
-      ],
-    );
+      const SizedBox(height: 10),
+      EngravedButton(
+        label: l10n.t(L10nKey.sidebarAssistantNew),
+        compact: true,
+        icon: BistreUiIcon.plus,
+        iconColor: theme.accentBrass,
+        onPressed: () => _closeThen(ctrl.openAssistantEditor),
+      ),
+    ]);
   }
 
   Widget _buildGroupedChatsList(
@@ -509,6 +506,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
             ProjectHeaderRow(
               project: project,
               isCollapsed: isCollapsed,
+              isSelected: ctrl.activeProjectWorkspaceId == project.id,
+              onSelect: () =>
+                  _closeThen(() => ctrl.openProjectWorkspace(project.id)),
               onToggle: () => setState(() {
                 if (!_collapsedProjects.remove(project.id)) {
                   _collapsedProjects.add(project.id);
@@ -543,11 +543,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
     EngineThread thread, {
     String? subtitle,
   }) {
-    final isSelected = ctrl.activeThread?.id == thread.id;
-    final isRenaming = _renamingThreadId == thread.id;
-    final isConfirmingDelete = _pendingDeleteThreadId == thread.id;
-
-    if (isRenaming) {
+    final isSelected =
+        ctrl.activeProjectWorkspaceId == null &&
+        ctrl.activeThread?.id == thread.id;
+    if (_renamingThreadId == thread.id) {
       return BistreSpacing.only(b: 4).pad(
         Row(
           children: [
@@ -579,6 +578,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
       );
     }
 
+    final isConfirmingDelete = _pendingDeleteThreadId == thread.id;
     return ThreadListTile(
       thread: thread,
       focusNode: _threadFocusNodes.nodeFor(thread.id),

@@ -16,14 +16,34 @@ use crate::tools::ReadLedger;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-#[tokio::test]
-async fn subagent_crash_leaked_worktree_prunes_while_conflict_preserved_survives() -> TestResult {
-    let dir = tempdir()?;
-    let data_dir = dir.path().join("data");
-    let workspace = dir.path().join("workspace");
+async fn init_git_workspace(
+    root: &std::path::Path,
+) -> Result<(std::path::PathBuf, std::path::PathBuf), Box<dyn std::error::Error>> {
+    let (data_dir, workspace) = (root.join("data"), root.join("workspace"));
     std::fs::create_dir_all(&data_dir)?;
     std::fs::create_dir_all(&workspace)?;
     bistre_protocol::atomic_write_bytes_private(&workspace.join("README.md"), b"hello")?;
+    let git_exe = crate::process_util::resolve_trusted_system_exe("git")
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "git"))?;
+    for args in [
+        &["init"][..],
+        &["config", "user.name", "bistre-test"],
+        &["config", "user.email", "test@bistre.local"],
+        &["add", "-A"],
+        &["commit", "--no-verify", "-m", "init"],
+    ] {
+        let mut cmd = crate::agent::subagent::worktree::git_cmd(&git_exe, &workspace);
+        cmd.args(args);
+        let out = crate::process_util::run_bounded(cmd, Duration::from_secs(15)).await?;
+        assert!(out.status.success(), "git {args:?} failed");
+    }
+    Ok((data_dir, workspace))
+}
+
+#[tokio::test]
+async fn subagent_crash_leaked_worktree_prunes_while_conflict_preserved_survives() -> TestResult {
+    let dir = tempdir()?;
+    let (data_dir, workspace) = init_git_workspace(dir.path()).await?;
 
     let storage = StorageHandle::open(data_dir.join("bistre.sqlite"))?;
     let thread = storage.create_thread(None, "Subagent GC", ThreadMode::Act, None, None)?;

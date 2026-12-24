@@ -2,7 +2,7 @@
 //! [`ToolReplaySafety`].
 
 use bistre_protocol::{
-    BistreResult, DiagnosticKey, EngineEvent, RunStepKind, RunStepRecord, ToolRiskTier,
+    BistreResult, DiagnosticKey, EngineEvent, RunStatus, RunStepKind, RunStepRecord, ToolRiskTier,
 };
 use bistre_storage::{StorageHandle, ToolExecutionIntent, ToolIntentState};
 use tokio::sync::broadcast;
@@ -89,27 +89,38 @@ pub(crate) fn collect_replayable_intents(
         .collect()
 }
 
-/// Consumes a boot [`RecoveryReport`], executing/settling `replayable_tool_intents` and
-/// surfacing diagnostics for `indeterminate_tool_intents` so boot recovery never discards the
-/// report.
+/// Consumes a boot [`RecoveryReport`], closing replayable intents for terminal/failed runs as
+/// [`ToolIntentState::Failed`] (never [`ToolIntentState::Completed`] without execution), leaving
+/// intents for resumable interrupted runs in [`ToolIntentState::Pending`], and surfacing
+/// diagnostics for `indeterminate_tool_intents`.
 pub fn consume_boot_recovery_report(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     report: RecoveryReport,
     now_ms: i64,
 ) -> BistreResult<BootRecoveryOutcome> {
-    let mut replayed_safe_intents = Vec::with_capacity(report.replayable_tool_intents.len());
-    for intent in report.replayable_tool_intents {
-        if !intent.replay_safe {
-            continue;
+    let terminal = |s: RunStatus| {
+        matches!(
+            s,
+            RunStatus::Failed | RunStatus::Completed | RunStatus::Cancelled | RunStatus::Incomplete
+        )
+    };
+    for intent in report
+        .replayable_tool_intents
+        .into_iter()
+        .filter(|i| i.replay_safe)
+    {
+        if storage
+            .get_agent_run(&intent.run_id)?
+            .is_none_or(|r| terminal(r.status))
+        {
+            storage.transition_tool_execution_intent(
+                intent.run_id,
+                intent.tool_call_id,
+                ToolIntentState::Failed,
+                now_ms,
+            )?;
         }
-        storage.transition_tool_execution_intent(
-            intent.run_id.clone(),
-            intent.tool_call_id.clone(),
-            ToolIntentState::Completed,
-            now_ms,
-        )?;
-        replayed_safe_intents.push(intent.idempotency_key);
     }
     if report.indeterminate_tool_intents > 0 {
         crate::events::emit_diag(
@@ -124,6 +135,6 @@ pub fn consume_boot_recovery_report(
     Ok(BootRecoveryOutcome {
         interrupted_runs: report.interrupted_run_ids.len(),
         indeterminate_intents: report.indeterminate_tool_intents,
-        replayed_safe_intents,
+        replayed_safe_intents: Vec::new(),
     })
 }

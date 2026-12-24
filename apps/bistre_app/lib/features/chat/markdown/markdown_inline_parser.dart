@@ -124,45 +124,60 @@ List<MdInline> parseMarkdownInlines(
     }
   }
 
+  void emitNode(MdInline node, int nextI) {
+    flushText();
+    chain.addNode(node);
+    i = nextI;
+  }
+
+  bool tryDelimitedMath(
+    String closeDelim,
+    bool noClose,
+    void Function() markNoClose,
+  ) {
+    if (noClose) return false;
+    final closeIdx = findUnescapedClose(text, i + 2, closeDelim, work: counter);
+    if (closeIdx < 0) {
+      markNoClose();
+      return false;
+    }
+    final inner = closeIdx > i + 2
+        ? text.substring(i + 2, closeIdx).trim()
+        : '';
+    if (inner.isEmpty) return false;
+    emitNode(
+      MdInlineMath(latex: inner, raw: text.substring(i, closeIdx + 2)),
+      closeIdx + 2,
+    );
+    return true;
+  }
+
   while (i < len) {
     counter.steps++;
     final cu = text.codeUnitAt(i);
 
     // 1. Hard newline (produced by block parser for `  \n`, `\\\n`, or `<br>`).
     if (cu == 0x0A) {
-      flushText();
-      chain.addNode(const MdLineBreak());
-      i++;
+      emitNode(const MdLineBreak(), i + 1);
       continue;
     }
 
     // 2. Backslash escape or inline `\(...\)` TeX math.
     if (cu == 0x5C /* \ */ ) {
       if (renderMath &&
-          !memo.noCloseParenMath &&
           i + 1 < len &&
-          text.codeUnitAt(i + 1) == 0x28 /* ( */ ) {
-        final closeIdx = findUnescapedClose(text, i + 2, r'\)', work: counter);
-        if (closeIdx < 0) {
-          memo.noCloseParenMath = true;
-        } else if (closeIdx > i + 2) {
-          final inner = text.substring(i + 2, closeIdx).trim();
-          if (inner.isNotEmpty) {
-            flushText();
-            chain.addNode(
-              MdInlineMath(latex: inner, raw: text.substring(i, closeIdx + 2)),
-            );
-            i = closeIdx + 2;
-            continue;
-          }
-        }
+          text.codeUnitAt(i + 1) == 0x28 /* ( */ &&
+          tryDelimitedMath(
+            r'\)',
+            memo.noCloseParenMath,
+            () => memo.noCloseParenMath = true,
+          )) {
+        continue;
       }
       if (i + 1 < len) {
         final next = text.codeUnitAt(i + 1);
         if (next == 0x0A) {
-          flushText();
-          chain.addNode(const MdLineBreak());
-          i += 2;
+          emitNode(const MdLineBreak(), i + 2);
           continue;
         }
         if (isAsciiPunctuation(next)) {
@@ -190,7 +205,6 @@ List<MdInline> parseMarkdownInlines(
         work: counter,
       );
       if (closeStart >= 0) {
-        flushText();
         var code = text.substring(i + ticks, closeStart).replaceAll('\n', ' ');
         if (code.length >= 2 &&
             code.startsWith(' ') &&
@@ -198,8 +212,7 @@ List<MdInline> parseMarkdownInlines(
             code.trim().isNotEmpty) {
           code = code.substring(1, code.length - 1);
         }
-        chain.addNode(MdCodeSpan(code));
-        i = closeStart + ticks;
+        emitNode(MdCodeSpan(code), closeStart + ticks);
         continue;
       }
       textBuf.write(text.substring(i, i + ticks));
@@ -211,39 +224,23 @@ List<MdInline> parseMarkdownInlines(
     if (cu == 0x24 /* $ */ && renderMath) {
       final isDouble = i + 1 < len && text.codeUnitAt(i + 1) == 0x24;
       if (isDouble) {
-        if (!memo.noDoubleDollarClose) {
-          final closeIdx = findUnescapedClose(
-            text,
-            i + 2,
-            r'$$',
-            work: counter,
-          );
-          if (closeIdx < 0) {
-            memo.noDoubleDollarClose = true;
-          } else if (closeIdx > i + 2) {
-            final inner = text.substring(i + 2, closeIdx).trim();
-            if (inner.isNotEmpty) {
-              flushText();
-              chain.addNode(
-                MdInlineMath(
-                  latex: inner,
-                  raw: text.substring(i, closeIdx + 2),
-                ),
-              );
-              i = closeIdx + 2;
-              continue;
-            }
-          }
+        if (tryDelimitedMath(
+          r'$$',
+          memo.noDoubleDollarClose,
+          () => memo.noDoubleDollarClose = true,
+        )) {
+          continue;
         }
       } else {
         final mathEnd = matchSingleDollarMath(text, i, work: counter);
         if (mathEnd > i + 1) {
-          flushText();
-          final inner = text.substring(i + 1, mathEnd);
-          chain.addNode(
-            MdInlineMath(latex: inner, raw: text.substring(i, mathEnd + 1)),
+          emitNode(
+            MdInlineMath(
+              latex: text.substring(i + 1, mathEnd),
+              raw: text.substring(i, mathEnd + 1),
+            ),
+            mathEnd + 1,
           );
-          i = mathEnd + 1;
           continue;
         }
       }
@@ -263,9 +260,10 @@ List<MdInline> parseMarkdownInlines(
         work: counter,
       );
       if (parsed != null) {
-        flushText();
-        chain.addNode(MdImage(alt: parsed.rawLabel, url: parsed.url));
-        i = parsed.nextIndex;
+        emitNode(
+          MdImage(alt: parsed.rawLabel, url: parsed.url),
+          parsed.nextIndex,
+        );
         continue;
       }
     }
@@ -281,7 +279,6 @@ List<MdInline> parseMarkdownInlines(
         work: counter,
       );
       if (parsed != null) {
-        flushText();
         final children = parseMarkdownInlines(
           parsed.rawLabel,
           refs: refs,
@@ -289,15 +286,15 @@ List<MdInline> parseMarkdownInlines(
           depth: depth + 1,
           work: counter,
         );
-        chain.addNode(
+        emitNode(
           MdLink(
             children: children,
             url: parsed.url,
             raw: text.substring(i, parsed.nextIndex),
             title: parsed.title,
           ),
+          parsed.nextIndex,
         );
-        i = parsed.nextIndex;
         continue;
       }
     }
@@ -339,10 +336,8 @@ List<MdInline> parseMarkdownInlines(
         canStartBareUrl(text, i)) {
       final urlEnd = scanBareUrlEnd(text, i, work: counter);
       if (urlEnd > i + 8) {
-        flushText();
         final url = text.substring(i, urlEnd);
-        chain.addNode(MdLink(children: [MdText(url)], url: url, raw: url));
-        i = urlEnd;
+        emitNode(MdLink(children: [MdText(url)], url: url, raw: url), urlEnd);
         continue;
       }
     }

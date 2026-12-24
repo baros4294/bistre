@@ -56,22 +56,18 @@ Widget _promptDialogFrame(
               key: const Key('prompt_dialog_keyboard_hint'),
               color: theme.inkMuted,
             ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: BistreSpacing.s8,
-            children: [
-              EngravedButton(
-                label: l10n.t(L10nKey.threadCancel),
-                onPressed: onCancel,
-              ),
-              EngravedButton(
-                key: primaryKey,
-                label: primaryLabel,
-                primary: true,
-                onPressed: onPrimary,
-              ),
-            ],
-          ),
+          bistreRow([
+            EngravedButton(
+              label: l10n.t(L10nKey.threadCancel),
+              onPressed: onCancel,
+            ),
+            EngravedButton(
+              key: primaryKey,
+              label: primaryLabel,
+              primary: true,
+              onPressed: onPrimary,
+            ),
+          ], spacing: BistreSpacing.s8),
         ],
       ),
     ], spacing: BistreSpacing.s16),

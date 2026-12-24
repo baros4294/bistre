@@ -119,6 +119,7 @@ fn test_catalog(ws: &Path, read_only: bool, trust_preset: TrustPreset) -> Active
         read_only,
         workspace_root: Some(ws.to_path_buf()),
         workspace_roots: vec![ws.to_path_buf()],
+        hook_roots: Vec::new(),
         mcp_dispatch: HashMap::new(),
         deferred_mcp_schemas: HashMap::new(),
         disabled_mcp_tools: Vec::new(),
@@ -727,5 +728,260 @@ async fn writer_permit_aborts_immediately_when_cancelled() -> BistreResult<()> {
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "join"))?;
     assert!(outcome.is_err());
     assert!(!started_work.load(Ordering::SeqCst));
+    Ok(())
+}
+
+fn worker_write_catalog(ws: &Path) -> ActiveToolCatalog {
+    let mut cat = test_catalog(ws, false, TrustPreset::UnchainedSandbox);
+    cat.permissions
+        .insert("write".to_owned(), ToolPermission::Allow);
+    cat
+}
+
+async fn run_failing_wt_helper(
+    h: &WorkerHarness,
+    scripts: Vec<Scripted>,
+) -> Result<(String, BistreError), Box<dyn std::error::Error>> {
+    let child = h
+        .engine
+        .storage
+        .create_agent_run(new_run_params(&h.thread_id, 4, None))?;
+    let srv = MockServer::start(scripts).await?;
+    let prov = test_provider(srv.base());
+    let (keys, cancel) = (
+        crate::credentials::KeyRing::default(),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let ctx = HelperContext {
+        provider: &prov,
+        keys: &keys,
+        model: "test-chat-model",
+        cancel_flag: &cancel,
+    };
+    let cfg = HelperConfig {
+        system_prompt: "Worker".to_owned(),
+        max_steps: 4,
+        build_env: None,
+        handoff_ledgers: StageHandoffLedgers::default(),
+        initial_cost: MoneyMicros::ZERO,
+        deadline: None,
+    };
+    let infra = (&h.engine.storage, &h.services, &h.events_tx);
+    let ids = (
+        h.thread_id.as_str(),
+        h.parent_id.as_str(),
+        Some(child.id.as_str()),
+        1,
+        true,
+        "Edit hello.txt",
+    );
+    let (out, ov) =
+        run_worktree_helper_task(infra, &ctx, (worker_write_catalog(&h.repo), cfg), ids).await;
+    assert!(ov.is_none());
+    let err = out.result.clone().err().ok_or("expected error")?;
+    finish_helper_outcome(
+        &h.engine.storage,
+        &h.events_tx,
+        Some(&child.id),
+        &cancel,
+        &out,
+        ov,
+    );
+    assert_eq!(srv.finish().await.len(), 0);
+    assert_eq!(
+        std::fs::read_to_string(h.repo.join("hello.txt"))?,
+        "base line\n"
+    );
+    Ok((child.id, err))
+}
+
+#[tokio::test]
+async fn non_git_worker_fails_closed() -> TestRes {
+    let h = setup_worker_harness("NonGit").await?;
+    std::fs::remove_dir_all(h.repo.join(".git"))?;
+    let scripts = vec![Scripted::sse(sse_tool_call(
+        "c1",
+        "write",
+        &json!({ "path": "hello.txt", "content": "corrupted\n" }),
+    ))];
+    let (child_id, err) = run_failing_wt_helper(&h, scripts).await?;
+    assert_eq!(err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(err.detail_code.as_deref(), Some("worktree_not_git_repo"));
+    let persisted = h
+        .engine
+        .storage
+        .get_agent_run(&child_id)?
+        .ok_or("missing child")?;
+    assert_eq!(persisted.status, RunStatus::Failed);
+    h.engine.storage.shutdown()?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn unwritable_worktree_parent_fails_closed() -> TestRes {
+    let h = setup_worker_harness("UnwritableParent").await?;
+    let blocker = h
+        .services
+        .data_dir
+        .join(crate::agent::subagent::worktree::SUBAGENT_WORKTREES_DIR);
+    write_test_file(&blocker, "blocker")?;
+    let (_, err) = run_failing_wt_helper(&h, Vec::new()).await?;
+    assert_eq!(err.key, DiagnosticKey::InternalError);
+    assert_eq!(err.detail_code.as_deref(), Some("worktree_parent_dir"));
+    h.engine.storage.shutdown()?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn missing_base_sha_fails_closed() -> TestRes {
+    let h = setup_worker_harness("MissingBaseSha").await?;
+    let wt = h
+        .services
+        .data_dir
+        .join(crate::agent::subagent::worktree::SUBAGENT_WORKTREES_DIR)
+        .join("wt-legacy");
+    std::fs::create_dir_all(&wt)?;
+    let child = h.engine.storage.create_agent_run(new_run_params(
+        &h.thread_id,
+        4,
+        Some(wt.display().to_string()),
+    ))?;
+    let run = h
+        .engine
+        .storage
+        .get_agent_run(&child.id)?
+        .ok_or("missing child")?;
+    let cat = worker_write_catalog(&h.repo);
+    let mut spec = resolve_subagent_spec(
+        &h.engine.storage,
+        &h.services,
+        &cat,
+        (&h.thread_id, &h.parent_id, "test-chat-model"),
+        ("worker", 0, None, MoneyMicros::ZERO),
+        (&Value::Null, Vec::new()),
+    )?;
+    let env = SubagentResumeEnv {
+        storage: Arc::clone(&h.engine.storage),
+        services: h.services.clone(),
+        events_tx: h.events_tx.clone(),
+        provider: test_provider("http://127.0.0.1:9"),
+        keys: crate::credentials::KeyRing::default(),
+        model: "test-chat-model".to_owned(),
+        catalog: cat,
+        parent_cancel_flag: Arc::new(AtomicBool::new(false)),
+    };
+    let attach_err = crate::agent::subagent::runtime::attach_or_prepare_resume_worktree(
+        &env,
+        &run,
+        &h.parent_id,
+        &mut spec,
+    )
+    .await
+    .err()
+    .ok_or("expected attach error")?;
+    assert_eq!(attach_err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(
+        attach_err.detail_code.as_deref(),
+        Some("worktree_base_commit_missing")
+    );
+    let resolve_err = h
+        .engine
+        .preview_subagent_worktree(child.id)
+        .await
+        .err()
+        .ok_or("expected resolve error")?;
+    assert_eq!(resolve_err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(
+        resolve_err.detail_code.as_deref(),
+        Some("worktree_base_commit_missing")
+    );
+    h.engine.storage.shutdown()?;
+    Ok(())
+}
+
+async fn run_two_workers(
+    h: &WorkerHarness,
+    srv: MockServer,
+    expect_ok: bool,
+    expect_status: RunStatus,
+    expect_reqs: usize,
+) -> TestRes {
+    let (keys, cancel) = (
+        crate::credentials::KeyRing::default(),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let prov = test_provider(srv.base());
+    let ctx = HelperContext {
+        provider: &prov,
+        keys: &keys,
+        model: "test-chat-model",
+        cancel_flag: &cancel,
+    };
+    let out = run_helpers(
+        &h.engine.storage,
+        &h.services,
+        &h.events_tx,
+        &worker_write_catalog(&h.repo),
+        &ctx,
+        &h.thread_id,
+        &h.parent_id,
+        &json!({ "profile": "worker", "tasks": ["Write w1.txt", "Write w2.txt"] }),
+    )
+    .await?;
+    assert_eq!(out.ok, expect_ok);
+    let runs: Vec<_> = h
+        .engine
+        .storage
+        .list_agent_runs(Some(&h.thread_id), false, 16)?
+        .into_iter()
+        .filter(|r| r.parent_run_id.as_deref() == Some(h.parent_id.as_str()))
+        .collect();
+    assert_eq!(runs.len(), 2);
+    assert!(
+        runs.iter().all(|r| r.status == expect_status),
+        "expected {expect_status:?}, got: {:?}",
+        runs.iter().map(|r| r.status).collect::<Vec<_>>()
+    );
+    assert_eq!(srv.finish().await.len(), expect_reqs);
+    Ok(())
+}
+
+#[tokio::test]
+async fn parallel_workers_isolate_or_fail_closed() -> TestRes {
+    let ok_h = setup_worker_harness("ParOk").await?;
+    let ok_srv = MockServer::start_with_handler(4, |req| {
+        let body = String::from_utf8_lossy(&req.body);
+        if body.contains("\"role\":\"tool\"") {
+            return Scripted::sse(sse_text("done"));
+        }
+        if body.contains("Write w1.txt") {
+            Scripted::sse(sse_tool_call(
+                "c1",
+                "write",
+                &json!({ "path": "w1.txt", "content": "one\n" }),
+            ))
+        } else {
+            Scripted::sse(sse_tool_call(
+                "c2",
+                "write",
+                &json!({ "path": "w2.txt", "content": "two\n" }),
+            ))
+        }
+    })
+    .await?;
+    run_two_workers(&ok_h, ok_srv, true, RunStatus::ReviewPending, 4).await?;
+    assert!(std::fs::symlink_metadata(ok_h.repo.join("w1.txt")).is_err());
+    assert!(std::fs::symlink_metadata(ok_h.repo.join("w2.txt")).is_err());
+    ok_h.engine.storage.shutdown()?;
+
+    let fail_h = setup_worker_harness("ParFail").await?;
+    std::fs::remove_dir_all(fail_h.repo.join(".git"))?;
+    let fail_srv = MockServer::start(Vec::new()).await?;
+    run_two_workers(&fail_h, fail_srv, false, RunStatus::Failed, 0).await?;
+    assert_eq!(
+        std::fs::read_to_string(fail_h.repo.join("hello.txt"))?,
+        "base line\n"
+    );
+    fail_h.engine.storage.shutdown()?;
     Ok(())
 }

@@ -101,65 +101,60 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
       108.0,
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            for (final (keyName, delta) in _presetDeltas)
-              EngravedButton(
-                key: ValueKey(keyName),
-                label: l10n.t(L10nKey.chatFixBumpPlusAmount, {
-                  'amount': formatMicrosUsd(delta, isolateLtr: rtl),
-                }),
-                compact: true,
-                onPressed: _busy
-                    ? null
-                    : () => unawaited(_applyMicros(baseline + delta)),
-              ),
-            SizedBox(
-              width: inputWidth,
-              child: QuillInput(
-                key: const ValueKey('wallet_bump_custom_input'),
-                controller: _amountCtrl,
-                focusNode: _amountFocus,
-                placeholder: l10n.t(L10nKey.placeholderAmountUsd),
-                semanticsLabel: l10n.t(L10nKey.settingsBudgetCustomAmount),
-                maxLines: 1,
-                compact: true,
-                submitOnEnter: false,
-                onChanged: (_) {
-                  if (_invalid) setState(() => _invalid = false);
-                },
-                onSubmitted: _submitCustom,
-              ),
-            ),
+    return bistreColumn([
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final (keyName, delta) in _presetDeltas)
             EngravedButton(
-              key: const ValueKey('wallet_bump_apply'),
-              label: l10n.t(L10nKey.chatFixRaiseAndRetry),
-              primary: true,
+              key: ValueKey(keyName),
+              label: l10n.t(L10nKey.chatFixBumpPlusAmount, {
+                'amount': formatMicrosUsd(delta, isolateLtr: rtl),
+              }),
               compact: true,
-              onPressed: _busy ? null : _submitCustom,
+              onPressed: _busy
+                  ? null
+                  : () => unawaited(_applyMicros(baseline + delta)),
             ),
-            EngravedButton(
-              key: const ValueKey('wallet_bump_open_settings'),
-              label: l10n.t(L10nKey.chatFixSpendingLimit),
+          SizedBox(
+            width: inputWidth,
+            child: QuillInput(
+              key: const ValueKey('wallet_bump_custom_input'),
+              controller: _amountCtrl,
+              focusNode: _amountFocus,
+              placeholder: l10n.t(L10nKey.placeholderAmountUsd),
+              semanticsLabel: l10n.t(L10nKey.settingsBudgetCustomAmount),
+              maxLines: 1,
               compact: true,
-              onPressed: () =>
-                  widget.controller.openSettings(SettingsTab.trust),
+              submitOnEnter: false,
+              onChanged: (_) {
+                if (_invalid) setState(() => _invalid = false);
+              },
+              onSubmitted: _submitCustom,
             ),
-          ],
-        ),
-        BistreLiveStatus.text(
-          _invalid ? l10n.t(L10nKey.settingsBudgetInvalidAmount) : '',
-          color: theme.statusErr,
-          padding: const EdgeInsetsDirectional.only(top: 4),
-        ),
-      ],
-    );
+          ),
+          EngravedButton(
+            key: const ValueKey('wallet_bump_apply'),
+            label: l10n.t(L10nKey.chatFixRaiseAndRetry),
+            primary: true,
+            compact: true,
+            onPressed: _busy ? null : _submitCustom,
+          ),
+          EngravedButton(
+            key: const ValueKey('wallet_bump_open_settings'),
+            label: l10n.t(L10nKey.chatFixSpendingLimit),
+            compact: true,
+            onPressed: () => widget.controller.openSettings(SettingsTab.trust),
+          ),
+        ],
+      ),
+      BistreLiveStatus.text(
+        _invalid ? l10n.t(L10nKey.settingsBudgetInvalidAmount) : '',
+        color: theme.statusErr,
+        padding: const EdgeInsetsDirectional.only(top: 4),
+      ),
+    ], start: true);
   }
 }

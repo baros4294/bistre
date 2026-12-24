@@ -128,131 +128,122 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         ? l10n.t(L10nKey.chatActivityResultsCount, {'count': searchHits.length})
         : null;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Semantics(
-          container: true,
-          child: BistreSpacing.symV(2).pad(
-            Row(
-              spacing: 6,
-              children: [
-                ActivityRowTap(
-                  semanticsLabel: target.isEmpty ? label : '$label $target',
-                  expanded: canExpand ? _expanded : null,
-                  onPressed: rowTap,
-                  child: Row(
-                    spacing: 6,
-                    children: [
-                      rowIcon.glyph(12, iconColor),
-                      if (mcpNs != null) _pill(theme, mcpNs),
-                      Row(
-                        spacing: 6,
-                        children: [
-                          InkText.caption(
-                            label,
-                            color: failed ? theme.statusErr : theme.inkPrimary,
-                            singleLine: true,
-                          ).flexible,
-                          if (target.isNotEmpty)
-                            Expanded(
-                              flex: 3,
-                              child: InkText.caption(
-                                target,
-                                color: isWebFetch && !failed
-                                    ? theme.accentBrass
-                                    : theme.inkMuted,
-                                singleLine: true,
-                                textDirection: TextDirection.ltr,
-                              ),
-                            ),
-                        ],
-                      ).exp,
-                      if (countPill != null) _pill(theme, countPill),
-                      if (diffCounts != null &&
-                          (diffCounts.added > 0 || diffCounts.removed > 0))
-                        _diffBadges(l10n, theme, diffCounts),
-                      if (e.durationMs > 0)
+    return bistreColumn([
+      Semantics(
+        container: true,
+        child: BistreSpacing.symV(2).pad(
+          Row(
+            spacing: 6,
+            children: [
+              ActivityRowTap(
+                semanticsLabel: target.isEmpty ? label : '$label $target',
+                expanded: canExpand ? _expanded : null,
+                onPressed: rowTap,
+                child: Row(
+                  spacing: 6,
+                  children: [
+                    rowIcon.glyph(12, iconColor),
+                    if (mcpNs != null) _pill(theme, mcpNs),
+                    Row(
+                      spacing: 6,
+                      children: [
                         InkText.caption(
-                          l10n.formatDuration(
-                            e.durationMs,
-                            subSecondDecimals: true,
+                          label,
+                          color: failed ? theme.statusErr : theme.inkPrimary,
+                          singleLine: true,
+                        ).flexible,
+                        if (target.isNotEmpty)
+                          Expanded(
+                            flex: 3,
+                            child: InkText.caption(
+                              target,
+                              color: isWebFetch && !failed
+                                  ? theme.accentBrass
+                                  : theme.inkMuted,
+                              singleLine: true,
+                              textDirection: TextDirection.ltr,
+                            ),
                           ),
-                          color: theme.inkMuted,
+                      ],
+                    ).exp,
+                    if (countPill != null) _pill(theme, countPill),
+                    if (diffCounts != null &&
+                        (diffCounts.added > 0 || diffCounts.removed > 0))
+                      _diffBadges(l10n, theme, diffCounts),
+                    if (e.durationMs > 0)
+                      InkText.caption(
+                        l10n.formatDuration(
+                          e.durationMs,
+                          subSecondDecimals: true,
                         ),
-                      if (canExpand && (!running || fullShellCmd.isNotEmpty))
-                        (_expanded
-                                ? BistreUiIcon.chevronDown
-                                : BistreUiIcon.chevronEnd)
-                            .glyph(11, theme.inkMuted),
-                    ],
-                  ),
-                ).exp,
-                if (widget.subagentActions ??
-                        SubagentActionsScope.actionsFor(context, e)
-                    case final actions?)
-                  ...buildSubagentInspectButtons(
-                    l10n,
-                    actions.onInspect,
-                    onReviewConflict: actions.onReviewConflict,
-                  ),
-                if (e.checkpointId case final cpId?
-                    when widget.onRewindCheckpoint != null)
-                  EngravedButton(
-                    label: l10n.t(L10nKey.toolRewind),
-                    compact: true,
-                    onPressed: () => widget.onRewindCheckpoint!(cpId),
-                  ),
-              ],
-            ),
+                        color: theme.inkMuted,
+                      ),
+                    if (canExpand && (!running || fullShellCmd.isNotEmpty))
+                      (_expanded
+                              ? BistreUiIcon.chevronDown
+                              : BistreUiIcon.chevronEnd)
+                          .glyph(11, theme.inkMuted),
+                  ],
+                ),
+              ).exp,
+              if (widget.subagentActions ??
+                      SubagentActionsScope.actionsFor(context, e)
+                  case final actions?)
+                ...buildSubagentInspectButtons(
+                  l10n,
+                  actions.onInspect,
+                  onReviewConflict: actions.onReviewConflict,
+                ),
+              if (e.checkpointId case final cpId?
+                  when widget.onRewindCheckpoint != null)
+                EngravedButton(
+                  label: l10n.t(L10nKey.toolRewind),
+                  compact: true,
+                  onPressed: () => widget.onRewindCheckpoint!(cpId),
+                ),
+            ],
           ),
         ),
-        if (awaiting) ...[
-          const SizedBox(height: 6),
-          BistreLiveStatus(
-            announcement:
-                '${l10n.t(L10nKey.subagentStatusAwaitingApproval)}: $label',
-            excludeSemantics: false,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              spacing: 8,
-              children: [
-                ToolApprovalPreview(entry: e),
-                ToolApprovalControls(
-                  entry: e,
-                  isActiveApproval: widget.isActiveApproval,
-                  onToolApproval: widget.onToolApproval,
-                  onApproveOnce: widget.onApproveOnce,
-                  onApproveChat: widget.onApproveChat,
-                  onDeny: widget.onDeny,
-                  onStop: widget.onStop,
-                ),
-              ],
+      ),
+      if (awaiting) ...[
+        const SizedBox(height: 6),
+        BistreLiveStatus(
+          announcement:
+              '${l10n.t(L10nKey.subagentStatusAwaitingApproval)}: $label',
+          excludeSemantics: false,
+          child: bistreColumn([
+            ToolApprovalPreview(entry: e),
+            ToolApprovalControls(
+              entry: e,
+              isActiveApproval: widget.isActiveApproval,
+              onToolApproval: widget.onToolApproval,
+              onApproveOnce: widget.onApproveOnce,
+              onApproveChat: widget.onApproveChat,
+              onDeny: widget.onDeny,
+              onStop: widget.onStop,
             ),
-          ),
-        ] else if (_expanded && canExpand) ...[
-          const SizedBox(height: 4),
-          if (isWebSearch && searchHits.isNotEmpty)
-            _buildWebSearchDropdown(theme, l10n, searchHits)
-          else ...[
-            if (fullShellCmd.isNotEmpty) ...[
-              toolShellCommandBox(theme, l10n, fullShellCmd),
-              if (hasDiff || cleanOutput.isNotEmpty) const SizedBox(height: 6),
-            ],
-            if (hasDiff)
-              ToolDiffViewer(
-                diffText: effectiveDiff,
-                callId: e.id,
-                maxHeight: 220,
-              )
-            else if (cleanOutput.isNotEmpty)
-              toolMonoScrollBox(theme, clipText(cleanOutput, 2400)),
+          ], spacing: 8),
+        ),
+      ] else if (_expanded && canExpand) ...[
+        const SizedBox(height: 4),
+        if (isWebSearch && searchHits.isNotEmpty)
+          _buildWebSearchDropdown(theme, l10n, searchHits)
+        else ...[
+          if (fullShellCmd.isNotEmpty) ...[
+            toolShellCommandBox(theme, l10n, fullShellCmd),
+            if (hasDiff || cleanOutput.isNotEmpty) const SizedBox(height: 6),
           ],
+          if (hasDiff)
+            ToolDiffViewer(
+              diffText: effectiveDiff,
+              callId: e.id,
+              maxHeight: 220,
+            )
+          else if (cleanOutput.isNotEmpty)
+            toolMonoScrollBox(theme, clipText(cleanOutput, 2400)),
         ],
       ],
-    );
+    ]);
   }
 
   Widget _buildWebSearchDropdown(
@@ -265,44 +256,40 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         : hits.sublist(0, 10);
     final remaining = hits.length - shown.length;
     return BistreSpacing.only(s: 16, t: 2, b: 2).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 4,
-        children: [
-          for (final hit in shown)
-            PressableArea(
-              label: joinSemanticsLabel(hit.title, hit.host),
-              onPressed: () => widget.onOpenLink?.call(hit.url),
-              child: BistreSpacing.xy(6, 3).pad(
-                Row(
-                  spacing: 6,
-                  children: [
-                    BistreUiIcon.globe.glyph(11, theme.inkMuted),
-                    OwnDirection(
-                      text: hit.title,
-                      child: InkText.caption(
-                        hit.title,
-                        color: theme.inkPrimary,
-                        singleLine: true,
-                      ),
-                    ).exp,
-                    InkText.caption(
-                      hit.host,
+      bistreColumn([
+        for (final hit in shown)
+          PressableArea(
+            label: joinSemanticsLabel(hit.title, hit.host),
+            onPressed: () => widget.onOpenLink?.call(hit.url),
+            child: BistreSpacing.xy(6, 3).pad(
+              Row(
+                spacing: 6,
+                children: [
+                  BistreUiIcon.globe.glyph(11, theme.inkMuted),
+                  OwnDirection(
+                    text: hit.title,
+                    child: InkText.caption(
+                      hit.title,
+                      color: theme.inkPrimary,
                       singleLine: true,
-                      textDirection: TextDirection.ltr,
                     ),
-                  ],
-                ),
+                  ).exp,
+                  InkText.caption(
+                    hit.host,
+                    singleLine: true,
+                    textDirection: TextDirection.ltr,
+                  ),
+                ],
               ),
             ),
-          if (remaining > 0)
-            EngravedButton(
-              label: l10n.t(L10nKey.chatActivityShowMore, {'count': remaining}),
-              compact: true,
-              onPressed: () => setState(() => _showAllSearchHits = true),
-            ).align(AlignmentDirectional.centerStart),
-        ],
-      ),
+          ),
+        if (remaining > 0)
+          EngravedButton(
+            label: l10n.t(L10nKey.chatActivityShowMore, {'count': remaining}),
+            compact: true,
+            onPressed: () => setState(() => _showAllSearchHits = true),
+          ).align(AlignmentDirectional.centerStart),
+      ], spacing: 4),
     );
   }
 
@@ -313,14 +300,10 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
   ) {
     Widget b(int n, L10nKey k, Color c) =>
         InkText.caption(l.t(k, {'count': n}), color: c, singleLine: true);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 4,
-      children: [
-        if (d.added > 0) b(d.added, L10nKey.toolDiffAdded, t.statusOk),
-        if (d.removed > 0) b(d.removed, L10nKey.toolDiffRemoved, t.statusErr),
-      ],
-    );
+    return bistreRow([
+      if (d.added > 0) b(d.added, L10nKey.toolDiffAdded, t.statusOk),
+      if (d.removed > 0) b(d.removed, L10nKey.toolDiffRemoved, t.statusErr),
+    ], spacing: 4);
   }
 
   Widget _pill(BistreThemeData theme, String text) => Container(

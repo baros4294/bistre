@@ -37,52 +37,49 @@ Widget buildProviderModelConfigRow(
     compact: true,
     onPressed: loadingModels ? null : onLoadModels,
   ),
-  bottom: Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Row(
-        spacing: 6,
-        children: [
-          QuillInput(
-            controller: modelCtrl,
-            focusNode: modelFocus,
-            placeholder: l10n.t(L10nKey.providerFieldModelPlaceholder),
-            semanticsLabel: l10n.t(L10nKey.providerFieldModel),
-            maxLines: 1,
-            submitOnEnter: false,
-            textDirection: TextDirection.ltr,
-            onChanged: (_) => onChanged(),
-            onSubmitted: onSubmitted,
-          ).exp,
-          ValueListenableBuilder(
-            valueListenable: modelCtrl,
-            builder: (context, value, _) {
-              final activeModel = value.text.trim();
-              return BistreIconButton(
-                icon: BistreUiIcon.settings,
-                semanticsLabel: l10n.t(L10nKey.providerModelSettings),
-                onPressed: activeModel.isEmpty
-                    ? null
-                    : () => onConfigureModel(activeModel),
-              );
-            },
-          ),
-        ],
-      ),
-      if (loadedModels.isNotEmpty)
-        ProviderModelsList(
-          providerId: providerId,
-          selectedModelId: modelCtrl.text.trim(),
-          models: filteredModels,
-          filterCtrl: modelFilterCtrl,
-          filterFocus: modelFilterFocus,
-          onFilterChanged: onFilterChanged,
-          onSelectModel: onSelectModel,
-          onConfigureModel: onConfigureModel,
-          onHideModel: onHideModel,
+  bottom: bistreColumn([
+    Row(
+      spacing: 6,
+      children: [
+        QuillInput(
+          controller: modelCtrl,
+          focusNode: modelFocus,
+          placeholder: l10n.t(L10nKey.providerFieldModelPlaceholder),
+          semanticsLabel: l10n.t(L10nKey.providerFieldModel),
+          maxLines: 1,
+          submitOnEnter: false,
+          textDirection: TextDirection.ltr,
+          onChanged: (_) => onChanged(),
+          onSubmitted: onSubmitted,
+        ).exp,
+        ValueListenableBuilder(
+          valueListenable: modelCtrl,
+          builder: (context, value, _) {
+            final activeModel = value.text.trim();
+            return BistreIconButton(
+              icon: BistreUiIcon.settings,
+              semanticsLabel: l10n.t(L10nKey.providerModelSettings),
+              onPressed: activeModel.isEmpty
+                  ? null
+                  : () => onConfigureModel(activeModel),
+            );
+          },
         ),
-    ],
-  ),
+      ],
+    ),
+    if (loadedModels.isNotEmpty)
+      ProviderModelsList(
+        providerId: providerId,
+        selectedModelId: modelCtrl.text.trim(),
+        models: filteredModels,
+        filterCtrl: modelFilterCtrl,
+        filterFocus: modelFilterFocus,
+        onFilterChanged: onFilterChanged,
+        onSelectModel: onSelectModel,
+        onConfigureModel: onConfigureModel,
+        onHideModel: onHideModel,
+      ),
+  ]),
 );
 
 /// Compact "Reset" trailing button for the provider Base URL input row.

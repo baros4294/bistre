@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use super::*;
-use bistre_protocol::{MoneyMicros, ThreadMode, TrustPreset};
+use bistre_protocol::{MoneyMicros, ThreadMode, TrustPreset, UnattendedPolicy};
 
 fn seed_full_source_storage(
     src: &StorageHandle,
@@ -311,5 +311,235 @@ fn v2_bundle_preserves_favorite_models() -> Result<(), Box<dyn std::error::Error
         .ok_or("missing favorite_models after import")?;
     let restored: Value = serde_json::from_str(&restored_raw)?;
     assert_eq!(restored, favs);
+    Ok(())
+}
+
+type BundleMutation = (&'static str, fn(&mut SettingsBundleV2));
+
+fn assert_bundle_mutations_guarded(
+    storage: &StorageHandle,
+    exported: &str,
+    mutations: &[BundleMutation],
+) -> Result<(), Box<dyn std::error::Error>> {
+    assert!(import_settings_json(storage, exported, false).is_ok());
+    let base: SettingsBundleV2 = serde_json::from_str(exported)?;
+    for (label, mutate) in mutations {
+        let mut mutated = base.clone();
+        mutate(&mut mutated);
+        let raw = serde_json::to_string(&mutated)?;
+        let err = import_settings_json(storage, &raw, false)
+            .err()
+            .ok_or_else(|| format!("expected ImportLoosensSafety for {label}"))?;
+        assert_eq!(err.key, DiagnosticKey::ImportLoosensSafety, "{label}");
+    }
+    let mut all_mutated = base;
+    for (_, mutate) in mutations {
+        mutate(&mut all_mutated);
+    }
+    assert!(import_settings_json(storage, &serde_json::to_string(&all_mutated)?, true).is_ok());
+    Ok(())
+}
+
+#[test]
+fn v2_import_guards_schedule_memory_fields() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+    let _job = storage.upsert_cron_job(CronJobRecord {
+        id: "job_guard".to_owned(),
+        name: "Nightly".to_owned(),
+        workspace_id: "ws_1".to_owned(),
+        assistant_id: "asst_1".to_owned(),
+        schedule_expr: "0 2 * * *".to_owned(),
+        prompt: "Check repo".to_owned(),
+        mode: ThreadMode::Plan,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        use_worktree: true,
+        enabled: true,
+        next_run_ms: 0,
+        last_run_id: None,
+        last_status: String::new(),
+    })?;
+    let _mem = storage.upsert_memory_entry(
+        Some("mem_guard".to_owned()),
+        "project".to_owned(),
+        "proj-alpha".to_owned(),
+        "notes".to_owned(),
+        "Keep isolated".to_owned(),
+        None,
+        false,
+    )?;
+    let exported = export_settings_json(&storage)?;
+    let mutations: [BundleMutation; 6] = [
+        ("use_worktree", |b| {
+            if let Some(j) = b.schedules.first_mut() {
+                j.use_worktree = false;
+            }
+        }),
+        ("unattended_policy", |b| {
+            if let Some(j) = b.schedules.first_mut() {
+                j.unattended_policy = UnattendedPolicy::SandboxWorktreeAuto;
+            }
+        }),
+        ("mode", |b| {
+            if let Some(j) = b.schedules.first_mut() {
+                j.mode = ThreadMode::Act;
+            }
+        }),
+        ("assistant_id", |b| {
+            if let Some(j) = b.schedules.first_mut() {
+                j.assistant_id = "escalated_assistant".to_owned();
+            }
+        }),
+        ("scope_id", |b| {
+            if let Some(m) = b.memories.first_mut() {
+                m.scope_id = "proj-beta".to_owned();
+            }
+        }),
+        ("pinned", |b| {
+            if let Some(m) = b.memories.first_mut() {
+                m.pinned = true;
+            }
+        }),
+    ];
+    assert_bundle_mutations_guarded(&storage, &exported, &mutations)
+}
+
+#[test]
+fn v2_import_guards_assistant_mcp_fields() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+    let _asst = storage.create_assistant("Guide", "Helper", "Be safe.", ThreadMode::Plan, "GD")?;
+    let srv = McpServerConfig {
+        id: "mcp_guard".to_owned(),
+        name: "Local".to_owned(),
+        enabled: true,
+        transport: "stdio".to_owned(),
+        command: "bistre-mcp".to_owned(),
+        args: vec!["--ro".to_owned()],
+        url: String::new(),
+        env: std::collections::BTreeMap::new(),
+        env_secret_keys: vec!["TOKEN_A".to_owned()],
+        auth_mode: "none".to_owned(),
+    };
+    storage.set_kv_meta(
+        "agent.mcp_servers".to_owned(),
+        serde_json::to_string(&[srv])?,
+    )?;
+    let exported = export_settings_json(&storage)?;
+    let mutations: [BundleMutation; 5] = [
+        ("default_mode", |b| {
+            if let Some(a) = b.assistants.iter_mut().find(|a| a.record.name == "Guide") {
+                a.record.default_mode = ThreadMode::Act;
+            }
+        }),
+        ("default_provider_id", |b| {
+            if let Some(a) = b.assistants.iter_mut().find(|a| a.record.name == "Guide") {
+                a.record.default_provider_id = "prov_alt".to_owned();
+            }
+        }),
+        ("default_model_id", |b| {
+            if let Some(a) = b.assistants.iter_mut().find(|a| a.record.name == "Guide") {
+                a.record.default_model_id = "test-chat-model".to_owned();
+            }
+        }),
+        ("env_secret_keys", |b| {
+            if let Some(s) = b.agent.mcp_servers.first_mut() {
+                s.env_secret_keys.push("TOKEN_B".to_owned());
+            }
+        }),
+        ("auth_mode", |b| {
+            if let Some(s) = b.agent.mcp_servers.first_mut() {
+                s.auth_mode = "bearer".to_owned();
+            }
+        }),
+    ];
+    assert_bundle_mutations_guarded(&storage, &exported, &mutations)
+}
+
+#[test]
+fn v2_bundle_unknown_enums_fail_closed() -> Result<(), Box<dyn std::error::Error>> {
+    let dst_dir = tempfile::tempdir()?;
+    let dst = StorageHandle::open(dst_dir.path().join("bistre.sqlite"))?;
+    let mut bundle: Value = serde_json::from_str(&export_settings_json(&dst)?)?;
+    if let Some(settings) = bundle.get_mut("settings").and_then(Value::as_object_mut) {
+        settings.insert(
+            "trust_preset".to_owned(),
+            Value::String("future_trust".to_owned()),
+        );
+        settings.insert(
+            "unattended_policy".to_owned(),
+            Value::String("future_policy".to_owned()),
+        );
+    }
+    if let Some(obj) = bundle.as_object_mut() {
+        obj.insert(
+            "assistants".to_owned(),
+            serde_json::json!([{
+                "id": "asst-future",
+                "name": "Future Assistant",
+                "role_subtitle": "desc",
+                "system_prompt": "Be safe.",
+                "default_mode": "future_mode",
+                "badge_code": "FA",
+                "icon_slug": "assistant",
+                "default_provider_id": "",
+                "default_model_id": "",
+                "temperature_milli": null,
+                "max_output_tokens": null,
+                "top_p_milli": null,
+                "is_builtin": false,
+                "created_at_ms": 1,
+                "tool_overrides": {
+                    "trust_preset": "future_override_trust"
+                }
+            }]),
+        );
+        obj.insert(
+            "schedules".to_owned(),
+            serde_json::json!([{
+                "id": "cron-future",
+                "name": "Nightly",
+                "workspace_id": "",
+                "assistant_id": "asst-future",
+                "schedule_expr": "0 3 * * *",
+                "prompt": "Check status",
+                "mode": "future_cron_mode",
+                "unattended_policy": "future_cron_policy",
+                "use_worktree": false,
+                "enabled": false,
+                "next_run_ms": 0,
+                "last_run_id": null,
+                "last_status": "idle"
+            }]),
+        );
+    }
+
+    let raw = bundle.to_string();
+    let blocked = import_settings_json(&dst, &raw, false)
+        .err()
+        .ok_or("expected confirmation guard when bundle introduces assistants/schedules")?;
+    assert_eq!(blocked.key, DiagnosticKey::ImportLoosensSafety);
+
+    let imported = import_settings_json(&dst, &raw, true)?;
+    assert_eq!(imported.trust_preset, TrustPreset::Strict);
+    assert_eq!(imported.unattended_policy, UnattendedPolicy::PauseAndNotify);
+
+    let assts = dst.list_assistants()?;
+    let asst = assts
+        .iter()
+        .find(|a| a.id == "asst-future")
+        .ok_or("missing imported assistant")?;
+    assert_eq!(asst.default_mode, ThreadMode::Act);
+    let ov = crate::assistant_tools::load_assistant_tool_overrides(&dst, "asst-future")?
+        .ok_or("missing assistant overrides")?;
+    assert_eq!(ov.trust_preset, Some(TrustPreset::Strict));
+
+    let crons = dst.list_cron_jobs()?;
+    let cron = crons
+        .iter()
+        .find(|c| c.id == "cron-future")
+        .ok_or("missing imported cron job")?;
+    assert_eq!(cron.mode, ThreadMode::Act);
+    assert_eq!(cron.unattended_policy, UnattendedPolicy::PauseAndNotify);
     Ok(())
 }

@@ -275,7 +275,7 @@ pub(crate) async fn synthesize_speech_with_privacy(
             )
             .await
         }
-        ProviderDialect::Anthropic => {
+        ProviderDialect::Anthropic | ProviderDialect::Unknown => {
             Err(crate::tool_spill::err_provider("tts_unsupported_dialect"))
         }
     }

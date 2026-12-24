@@ -4,7 +4,8 @@
 pub(crate) mod cache_metrics;
 mod history_projection;
 
-use crate::engine::run_machine::transitions::{apply_run_metadata_update, transition_agent_run};
+#[cfg(test)]
+pub(crate) use crate::compaction::scaled_keep_recent_tokens;
 use crate::events::{emit, emit_logged, note_write};
 use crate::wallet;
 use crate::{
@@ -13,15 +14,15 @@ use crate::{
     ToolRiskTier, UNIX_EPOCH, Uuid, broadcast, compaction, providers,
 };
 use bistre_protocol::{BistreResult, UsageMetrics};
+#[cfg(test)]
+pub(crate) use history_projection::project_turn_history_with_options;
 pub(crate) use history_projection::{
     TurnHistoryOptions, append_ephemeral_goal_reminder, append_ephemeral_trailing_context,
-    build_frozen_system_prompt, compact_before_send, has_goal_chain_drift,
-    history_has_client_filter, history_open_permitted, is_ephemeral_trailing_context,
-    is_human_user_turn, load_thread_mode, load_turn_context, project_turn_history,
-    project_turn_history_with_mode, resolve_turn_tool_catalog_strict, tools_wire_has_tool,
+    build_frozen_system_prompt, has_goal_chain_drift, history_has_client_filter,
+    history_open_permitted, is_ephemeral_trailing_context, is_human_user_turn, load_thread_mode,
+    load_turn_context, project_turn_history, project_turn_history_with_frontier,
+    resolve_turn_tool_catalog_strict, tools_wire_has_tool,
 };
-#[cfg(test)]
-pub(crate) use history_projection::{project_turn_history_with_options, scaled_keep_recent_tokens};
 
 /// System prompt input for [`reserve_paid_request`]: either raw text to count or a precomputed
 /// branch token estimate (system prompt plus active branch history).
@@ -487,45 +488,6 @@ mod steering;
 
 pub(crate) use steering::{format_turn_meter, has_pending_steer_lane, take_steering};
 
-/// Injects one or more completed background shell/subagent wakeups into the branch and starts
-/// the next model turn without burning tokens on polling.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Matches take_steering signature for turn-handoff commit and step advance."
-)]
-pub(crate) fn continue_with_bg_wakeups(
-    storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    thread_id: &str,
-    run_id: &str,
-    parent_id: String,
-    step_index: &mut u32,
-    total_cost: MoneyMicros,
-    wakeups: &[crate::bg_tasks::CompletedWakeup],
-) -> Steering {
-    let text = wakeups
-        .iter()
-        .map(crate::bg_tasks::CompletedWakeup::format_prompt_block)
-        .collect::<Vec<_>>()
-        .join("\n");
-    let ids: Vec<&str> = wakeups.iter().map(|w| w.id.as_str()).collect();
-    let meta = serde_json::json!({
-        "bg_task_wakeup": true,
-        crate::goal::TURN_ORIGIN_KEY: "bg_task_wakeup",
-        "task_ids": ids,
-        "run_id": run_id,
-    })
-    .to_string();
-    RunTurn {
-        storage,
-        events_tx,
-        thread_id,
-        run_id,
-        total_cost,
-    }
-    .continue_with(parent_id, &text, meta, "bg_task_wakeup", step_index)
-}
-
 /// The run that goes on with a user turn it adds itself (queued steering or a work check).
 pub(crate) struct RunTurn<'a> {
     pub(crate) storage: &'a StorageHandle,
@@ -538,7 +500,7 @@ pub(crate) struct RunTurn<'a> {
 impl RunTurn<'_> {
     /// Saves `text` as the next user turn under `parent_id` (its step named `step_name`) and
     /// starts the next streamed turn.
-    fn continue_with(
+    pub(crate) fn continue_with(
         &self,
         parent_id: String,
         text: &str,
@@ -599,15 +561,14 @@ impl RunTurn<'_> {
             node_id: stream_node_id.clone(),
         };
         emit_logged(storage, events_tx, Some(thread_id.to_owned()), next_start);
-        let patch = AgentRunUpdate {
-            step_index: Some(*step_index),
-            partial_text_buffer: Some(String::new()),
-            cost_micros: Some(total_cost),
-            ..AgentRunUpdate::default()
-        };
         note_write(
             "agent_run_update",
-            apply_run_metadata_update(storage, run_id, patch),
+            crate::engine::run_machine::transitions::record_step_advance_metadata(
+                storage,
+                run_id,
+                *step_index,
+                total_cost,
+            ),
         );
         Steering::Continue {
             parent_id,
@@ -640,68 +601,24 @@ pub(crate) fn finish_run(
             error_key.as_deref().unwrap_or("none")
         ),
     );
-    let final_update = transition_agent_run(
-        storage,
-        run_id,
-        AgentRunUpdate {
-            status: Some(final_status),
-            step_index: Some(step_index),
-            partial_text_buffer: Some(String::new()),
-            cost_micros: Some(total_cost),
-            error_key: Some(error_key),
-            ..AgentRunUpdate::default()
-        },
-    );
-    match final_update {
-        Ok(final_run) => {
-            let ev = EngineEvent::RunStateChanged { run: final_run };
-            emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
-        }
-        Err(err) => {
-            tracing::error!(key = err.key.as_key(), "final run state write failed");
-            emit_diag(events_tx, err.key, "run_final_state_write_failed");
-        }
-    }
-}
-
-/// Runs the single-turn media generation route when `model_rates` indicates a non-text output model.
-/// Returns `Some(cancelled)` if handled, or `None` to proceed with normal chat streaming.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Forwards the active run context directly into `media_gen::run`."
-)]
-pub(crate) async fn try_run_media_route(
-    storage: &Arc<StorageHandle>,
-    services: &StreamServices,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    cancel_flag: &Arc<std::sync::atomic::AtomicBool>,
-    thread_id: &str,
-    run_id: &str,
-    parent_id: &str,
-    provider: &ProviderProfile,
-    keys: &crate::KeyRing,
-    model: &str,
-    model_rates: Option<crate::registry::ModelRates>,
-) -> Option<(bool, bool)> {
-    let rates = model_rates?;
-    let route = crate::media_gen::MediaRoute::of(provider.dialect, Some(&rates))?;
-    let turn = crate::media_gen::MediaTurn {
-        storage,
-        services,
-        events_tx,
-        cancel_flag,
-        thread_id,
-        run_id,
-        parent_id,
-        provider,
-        keys,
-        model,
-        rates,
+    let patch = AgentRunUpdate {
+        status: Some(final_status),
+        step_index: Some(step_index),
+        partial_text_buffer: Some(String::new()),
+        cost_micros: Some(total_cost),
+        error_key: Some(error_key),
+        ..AgentRunUpdate::default()
     };
-    let (cancelled, failed_key, cost) = crate::media_gen::run(&turn, route).await;
-    let disposition = crate::continuation::RunDisposition::classify(cancelled, failed_key, None);
-    finish_run(storage, events_tx, thread_id, run_id, &disposition, 0, cost);
-    Some((cancelled, disposition.is_failed()))
+    if let Err(err) = crate::engine::run_machine::transitions::transition_agent_run_emitting(
+        storage,
+        events_tx,
+        Some(thread_id.to_owned()),
+        run_id,
+        patch,
+        true,
+    ) {
+        tracing::error!(key = err.key.as_key(), "final run state write failed");
+    }
 }
 
 #[cfg(test)]

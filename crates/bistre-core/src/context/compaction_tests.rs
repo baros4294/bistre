@@ -1,3 +1,5 @@
+use serde_json::json;
+
 use super::*;
 use bistre_protocol::ThreadMode;
 use tempfile::tempdir;
@@ -119,7 +121,17 @@ fn context_usage_follows_what_the_next_request_sends() -> TestResult {
     assert!(full >= 5 * 400, "five 400-word turns: {full}");
 
     // A compaction keeping two turns lowers the gauge the way it lowers the real request.
-    let summary = create_reversible_compaction(&storage, &thread.id, &created, 2, None)?;
+    let summary = CompactionService::compact(
+        &storage,
+        CompactionRequest {
+            thread_id: &thread.id,
+            leaf_id: created.last().map(|n| n.id.as_str()),
+            budget: CompactionBudget::RecentTurns(2),
+            custom_summary_text: None,
+            extra_ledgers: None,
+            events_tx: None,
+        },
+    )?;
     // The summary becomes the branch's newest node.
     let compacted = usage(&summary.id)?;
     assert!(compacted < full / 2, "compacted {compacted} vs full {full}");
@@ -266,7 +278,17 @@ fn reversible_compaction_and_fixed_context_start_pin_preserve_original_dag() -> 
     assert_eq!(pinned.first().map(|n| n.id.as_str()), Some(pin_id.as_str()));
 
     // Compact keeping 2 recent turns.
-    let summary = create_reversible_compaction(&storage, &thread.id, &created, 2, None)?;
+    let summary = CompactionService::compact(
+        &storage,
+        CompactionRequest {
+            thread_id: &thread.id,
+            leaf_id: created.last().map(|n| n.id.as_str()),
+            budget: CompactionBudget::RecentTurns(2),
+            custom_summary_text: None,
+            extra_ledgers: None,
+            events_tx: None,
+        },
+    )?;
 
     let all_after = storage.list_nodes(&thread.id)?;
     assert_eq!(all_after.len(), 7);
@@ -486,12 +508,21 @@ fn compaction_preserves_tool_pairs_fixed_start_pin_and_cache_suffix_floor() -> T
             > high_cache_policy.effective_turn_group_floor()
     );
 
-    let summary = create_hierarchical_compaction_with_policy(
+    let summary = CompactionService::compact(
         &storage,
-        &thread_id,
-        &branch,
-        low_cache_policy,
-        None,
+        CompactionRequest {
+            thread_id: &thread_id,
+            leaf_id: branch.last().map(|n| n.id.as_str()),
+            budget: CompactionBudget::Tokens {
+                keep_recent_tokens: low_cache_policy.keep_recent_tokens,
+                min_recent_turn_groups: low_cache_policy.min_recent_turn_groups,
+                cache_ratio_permille: low_cache_policy.cache_ratio_permille,
+                fallback_keep_turns: None,
+            },
+            custom_summary_text: None,
+            extra_ledgers: None,
+            events_tx: None,
+        },
     )?;
     let with_summary = storage.list_nodes(&thread_id)?;
     let projected = project_effective_history(&with_summary, Some(&pinned.id));
@@ -671,14 +702,24 @@ fn history_recall_ranks_snippets_by_signal_density() -> TestResult {
         parent = Some(a.id);
     }
     let branch = storage.list_nodes(&thread.id)?;
-    create_reversible_compaction(&storage, &thread.id, &branch, 4, None)?;
+    CompactionService::compact(
+        &storage,
+        CompactionRequest {
+            thread_id: &thread.id,
+            leaf_id: branch.last().map(|n| n.id.as_str()),
+            budget: CompactionBudget::RecentTurns(4),
+            custom_summary_text: None,
+            extra_ledgers: None,
+            events_tx: None,
+        },
+    )?;
     let res = crate::history_recall::dispatch(
         &storage,
         &thread.id,
         crate::history_recall::SEARCH,
         &json!({ "query": "ledger" }),
     )?;
-    let payload: Value = serde_json::from_str(&res.output_text)?;
+    let payload: serde_json::Value = serde_json::from_str(&res.output_text)?;
     assert_eq!(payload.pointer("/matches/0/id"), Some(&json!(n2.id)));
     Ok(())
 }

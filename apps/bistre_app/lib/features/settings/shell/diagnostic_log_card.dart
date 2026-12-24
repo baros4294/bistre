@@ -78,10 +78,8 @@ class MobileSettingsCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: BistreSpacing.s12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 2,
-                      children: [
+                    bistreColumn(
+                      [
                         InkText.label(label),
                         InkText.caption(
                           summary,
@@ -90,6 +88,8 @@ class MobileSettingsCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ],
+                      spacing: 2,
+                      start: true,
                     ).exp,
                     const SizedBox(width: 10),
                     BistreUiIcon.chevronEnd.glyph(16, theme.inkMuted),

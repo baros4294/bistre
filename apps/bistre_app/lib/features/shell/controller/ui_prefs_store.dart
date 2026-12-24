@@ -43,6 +43,7 @@ class UiPrefsStore extends ChangeNotifier {
   bool searchPanelOpen = false, globalSearchOpen = false, settingsOpen = false;
   bool settingsOpenedExplicitly = false;
   SettingsTab settingsTab = SettingsTab.providers;
+  String? activeProjectWorkspaceId;
   bool projectEditorOpen = false, assistantEditorOpen = false;
   bool Function()? projectEditorCloseGuard, assistantEditorCloseGuard;
 

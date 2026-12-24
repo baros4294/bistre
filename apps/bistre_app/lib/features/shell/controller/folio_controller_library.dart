@@ -13,6 +13,7 @@ import '../../chat/composer/prompt_library_ops.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
+import 'stores/thread_workspace_helpers.dart';
 
 mixin FolioLibraryMixin on FolioControllerBase {
   /// The open chat's files, newest first (loaded by [refreshChatFiles]).
@@ -81,6 +82,45 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }
 
   bool get dataWipePending => catalog.library.wipePending;
+  String? get activeProjectWorkspaceId => prefs.activeProjectWorkspaceId;
+  EngineProject? get activeProjectWorkspace =>
+      prefs.activeProjectWorkspaceId == null
+      ? null
+      : catalog.projects
+            .where((p) => p.id == prefs.activeProjectWorkspaceId)
+            .firstOrNull;
+
+  void openProjectWorkspace(String projectId) {
+    final target = catalog.projects.where((p) => p.id == projectId).firstOrNull;
+    if (target == null) return;
+    prefs
+      ..activeProjectWorkspaceId = projectId
+      ..commandPaletteOpen = false
+      ..settingsOpen = false
+      ..projectEditorOpen = false
+      ..assistantEditorOpen = false;
+    notify(StoreMask.prefs);
+    unawaited(
+      refreshAgentWorkspace(this, workspaceRootPath: target.folderPath),
+    );
+  }
+
+  void closeProjectWorkspace() {
+    if (prefs.activeProjectWorkspaceId == null) return;
+    prefs.activeProjectWorkspaceId = null;
+    notify(StoreMask.prefs);
+  }
+
+  Future<EngineWorkspaceHooksStatus?> projectHooks(String folder) async =>
+      folder.trim().isEmpty
+      ? null
+      : guardNullable(() => gateway.workspaceHooksStatus(folder.trim()));
+
+  Future<void> approveProjectHooks(String folder, String digest) =>
+      guardVoid(() async {
+        await gateway.approveWorkspaceHooks(folder.trim(), digest);
+        showToast(L10nKey.toastSettingsSaved);
+      });
 
   void openProjectEditor(String projectId) {
     catalog.editingProjectId = projectId;

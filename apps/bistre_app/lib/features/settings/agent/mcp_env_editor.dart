@@ -184,41 +184,38 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
         ],
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        InkText.label(l10n.t(L10nKey.settingsAgentMcpEnvEdit)),
-        const SizedBox(height: 2),
-        InkText.caption(
-          l10n.t(L10nKey.settingsAgentMcpEnvHint),
-          color: theme.inkMuted,
-        ),
-        if (keys.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          for (final key in keys) _buildKeyRow(l10n, key),
-        ],
+    return bistreColumn([
+      InkText.label(l10n.t(L10nKey.settingsAgentMcpEnvEdit)),
+      const SizedBox(height: 2),
+      InkText.caption(
+        l10n.t(L10nKey.settingsAgentMcpEnvHint),
+        color: theme.inkMuted,
+      ),
+      if (keys.isNotEmpty) ...[
         const SizedBox(height: 6),
-        _buildInputs(l10n),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          children: [
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsAgentMcpEnvAdd),
-              primary: true,
-              onPressed: () => unawaited(_addVariable()),
-            ),
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsAgentMcpEnvDone),
-              onPressed: () {
-                _fields.clear();
-                setState(() => _editing = _keyInvalid = _valInvalid = false);
-              },
-            ),
-          ],
-        ),
+        for (final key in keys) _buildKeyRow(l10n, key),
       ],
-    );
+      const SizedBox(height: 6),
+      _buildInputs(l10n),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          EngravedButton(
+            label: l10n.t(L10nKey.settingsAgentMcpEnvAdd),
+            primary: true,
+            onPressed: () => unawaited(_addVariable()),
+          ),
+          EngravedButton(
+            label: l10n.t(L10nKey.settingsAgentMcpEnvDone),
+            onPressed: () {
+              _fields.clear();
+              setState(() => _editing = _keyInvalid = _valInvalid = false);
+            },
+          ),
+        ],
+      ),
+    ]);
   }
 }

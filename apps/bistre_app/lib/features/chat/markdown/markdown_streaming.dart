@@ -108,15 +108,21 @@ MdBlock _reconcileBlock(MdBlock a, MdBlock b) {
   return b;
 }
 
-/// Structural equality across two parsed block lists (used for reconciliation and AST tests).
-bool mdBlockListStructEqual(List<MdBlock> a, List<MdBlock> b) {
+bool _listEq<T>(List<T> a, List<T> b, bool Function(T, T) eq) {
   if (identical(a, b)) return true;
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {
-    if (!mdBlockStructEqual(a[i], b[i])) return false;
+    if (!eq(a[i], b[i])) return false;
   }
   return true;
 }
+
+bool _strListEq(List<String> a, List<String> b) =>
+    _listEq(a, b, (x, y) => x == y);
+
+/// Structural equality across two parsed block lists (used for reconciliation and AST tests).
+bool mdBlockListStructEqual(List<MdBlock> a, List<MdBlock> b) =>
+    _listEq(a, b, mdBlockStructEqual);
 
 bool mdBlockStructEqual(MdBlock a, MdBlock b) {
   if (identical(a, b)) return true;
@@ -138,43 +144,21 @@ bool mdBlockStructEqual(MdBlock a, MdBlock b) {
     (MdTable x, MdTable y) =>
       _strListEq(x.headers, y.headers) &&
           x.rawMarkdown == y.rawMarkdown &&
-          x.rows.length == y.rows.length &&
-          _rowsEq(x.rows, y.rows),
+          _listEq(x.rows, y.rows, _strListEq),
     (MdList x, MdList y) =>
       x.ordered == y.ordered &&
           x.start == y.start &&
           x.tight == y.tight &&
-          x.items.length == y.items.length &&
-          _listItemsEq(x.items, y.items),
+          _listEq(
+            x.items,
+            y.items,
+            (u, v) =>
+                u.marker == v.marker &&
+                u.checked == v.checked &&
+                mdBlockListStructEqual(u.blocks, v.blocks),
+          ),
     _ => false,
   };
-}
-
-bool _strListEq(List<String> a, List<String> b) {
-  if (identical(a, b)) return true;
-  if (a.length != b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    if (a[i] != b[i]) return false;
-  }
-  return true;
-}
-
-bool _rowsEq(List<List<String>> a, List<List<String>> b) {
-  for (var i = 0; i < a.length; i++) {
-    if (!_strListEq(a[i], b[i])) return false;
-  }
-  return true;
-}
-
-bool _listItemsEq(List<MdListItem> a, List<MdListItem> b) {
-  for (var i = 0; i < a.length; i++) {
-    if (a[i].marker != b[i].marker ||
-        a[i].checked != b[i].checked ||
-        !mdBlockListStructEqual(a[i].blocks, b[i].blocks)) {
-      return false;
-    }
-  }
-  return true;
 }
 
 /// Stabilizes unclosed inline syntax at the tail of an actively streaming message so
@@ -245,20 +229,18 @@ String stabilizeStreamingTailImpl(String text) {
       i++;
       continue;
     }
-    var matchedTwo = false;
-    for (final marker in const <String>['**', '__', '~~']) {
-      if (out.startsWith(marker, i)) {
-        if (emphStack.isNotEmpty && emphStack.last == marker) {
-          emphStack.removeLast();
-        } else {
-          emphStack.add(marker);
-        }
-        i += 2;
-        matchedTwo = true;
-        break;
-      }
+    if (const [
+          '**',
+          '__',
+          '~~',
+        ].firstWhere((m) => out.startsWith(m, i), orElse: () => '')
+        case final marker when marker.isNotEmpty) {
+      emphStack.isNotEmpty && emphStack.last == marker
+          ? emphStack.removeLast()
+          : emphStack.add(marker);
+      i += 2;
+      continue;
     }
-    if (matchedTwo) continue;
     if ((cu == 0x2A || cu == 0x5F) &&
         !(i + 1 < out.length && out.codeUnitAt(i + 1) == cu)) {
       final m = out[i];
@@ -272,29 +254,14 @@ String stabilizeStreamingTailImpl(String text) {
     }
     i++;
   }
-  if (openTicks > 0) {
-    out = out + ('`' * openTicks);
-  } else if (openMath != null) {
+  if (openTicks > 0) return '$out${'`' * openTicks}';
+  if (openMath != null) {
     final inner = out.substring(mathStart + openMath.length).trim();
-    if (inner.isEmpty) {
-      out = out.substring(0, mathStart);
-    } else {
-      const closeMap = <String, String>{
-        r'$': r'$',
-        r'$$': r'$$',
-        r'\(': r'\)',
-        r'\[': r'\]',
-      };
-      out = out + closeMap[openMath]!;
-    }
-  } else {
-    final buf = StringBuffer(out);
-    for (var k = emphStack.length - 1; k >= 0; k--) {
-      buf.write(emphStack[k]);
-    }
-    out = buf.toString();
+    if (inner.isEmpty) return out.substring(0, mathStart);
+    const closeMap = {r'$': r'$', r'$$': r'$$', r'\(': r'\)', r'\[': r'\]'};
+    return '$out${closeMap[openMath]!}';
   }
-  return out;
+  return emphStack.isEmpty ? out : '$out${emphStack.reversed.join()}';
 }
 
 String _stripTrailingIncompleteLink(String text) {

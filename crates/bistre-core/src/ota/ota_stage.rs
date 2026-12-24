@@ -14,16 +14,9 @@ use super::semver_util::{
     rename_with_sharing_retry_sync,
 };
 use super::updater::{VerifiedManifest, normalize_sha256, require_secure_url};
-use crate::tool_spill::err_internal;
-use crate::tool_spill::{err_ota_check, err_ota_integrity};
-
-fn ota_integrity(detail: &'static str) -> BistreError {
-    err_ota_integrity(detail)
-}
-
-fn ota_check(detail: impl Into<String>) -> BistreError {
-    err_ota_check(detail)
-}
+use crate::tool_spill::{
+    err_internal, err_ota_check as ota_check, err_ota_integrity as ota_integrity,
+};
 
 /// Hard cap on a staged OTA payload.
 pub(crate) const MAX_OTA_PAYLOAD_BYTES: u64 = 256 * 1024 * 1024;
@@ -137,13 +130,6 @@ fn prepare_partial_file(data_dir: &Path, version: &str) -> BistreResult<(PathBuf
         .open(&partial_path)
         .map_err(|_| err_internal("ota_staging_write"))?;
     Ok((artifact_path, partial_path, file))
-}
-
-fn sync_and_close_partial(file: File) -> BistreResult<()> {
-    file.sync_all()
-        .map_err(|_| err_internal("ota_staging_write"))?;
-    drop(file);
-    Ok(())
 }
 
 fn cleanup_partial_file(path: &Path) {
@@ -300,10 +286,14 @@ where
             Ok(parts) => parts,
             Err(err) => return Err((0, err)),
         };
-    let synced = tokio::task::spawn_blocking(move || sync_and_close_partial(open_file))
-        .await
-        .map_err(|_| err_internal("ota_staging_write"))
-        .and_then(|res| res);
+    let synced = tokio::task::spawn_blocking(move || {
+        open_file
+            .sync_all()
+            .map_err(|_| err_internal("ota_staging_write"))
+    })
+    .await
+    .map_err(|_| err_internal("ota_staging_write"))
+    .and_then(|res| res);
     if let Err(err) = synced {
         return Err((written, err));
     }

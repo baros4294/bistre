@@ -252,19 +252,15 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
             radius: BistreRadius.control,
             border: focused ? theme.accentBrass : theme.borderControl,
             child: BistreSpacing.xy(8, 5).pad(
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 4,
-                children: [
-                  InkText.caption(
-                    modelLabel,
-                    color: theme.inkPrimary,
-                    fontWeight: FontWeight.w500,
-                    singleLine: true,
-                  ).flexible,
-                  BistreUiIcon.chevronDown.glyph(13, theme.inkMuted),
-                ],
-              ),
+              bistreRow([
+                InkText.caption(
+                  modelLabel,
+                  color: theme.inkPrimary,
+                  fontWeight: FontWeight.w500,
+                  singleLine: true,
+                ).flexible,
+                BistreUiIcon.chevronDown.glyph(13, theme.inkMuted),
+              ], spacing: 4),
             ),
           ),
         ),
@@ -420,65 +416,58 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
         color: theme.bgSurface,
         border: Border(top: BorderSide(color: theme.borderHairline)),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          if (attachments.isNotEmpty)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                spacing: 6,
-                children: [
-                  for (final att in attachments)
-                    buildComposerAttachmentChip(theme, l10n, ctrl, att),
-                ],
-              ),
+      child: bistreColumn([
+        if (attachments.isNotEmpty)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              spacing: 6,
+              children: [
+                for (final att in attachments)
+                  buildComposerAttachmentChip(theme, l10n, ctrl, att),
+              ],
             ),
-          QuillInput(
-            controller: _textController,
-            focusNode: _composerFocus,
-            placeholder: l10n.t(L10nKey.quickAskPlaceholder),
-            semanticsLabel: l10n.t(L10nKey.quickAskTitle),
-            maxLines: 4,
-            compact: true,
-            submitOnEnter: ctrl.sendOnEnter,
-            onSubmitted: () => unawaited(_submit()),
           ),
-          Row(
-            spacing: 6,
-            children: [
-              guardedBtn(
-                BistreUiIcon.paperclip,
-                L10nKey.composerAttachFile,
-                () => _pickLocalFile(attachLabel),
+        QuillInput(
+          controller: _textController,
+          focusNode: _composerFocus,
+          placeholder: l10n.t(L10nKey.quickAskPlaceholder),
+          semanticsLabel: l10n.t(L10nKey.quickAskTitle),
+          maxLines: 4,
+          compact: true,
+          submitOnEnter: ctrl.sendOnEnter,
+          onSubmitted: () => unawaited(_submit()),
+        ),
+        Row(
+          spacing: 6,
+          children: [
+            guardedBtn(
+              BistreUiIcon.paperclip,
+              L10nKey.composerAttachFile,
+              () => _pickLocalFile(attachLabel),
+            ),
+            guardedBtn(
+              BistreUiIcon.copy,
+              L10nKey.quickAskAttachClipboard,
+              _attachFromClipboard,
+            ),
+            guardedBtn(
+              BistreUiIcon.eye,
+              L10nKey.quickAskTakeScreenshot,
+              _captureScreenshot,
+            ),
+            const Spacer(),
+            _iconButton(
+              streaming ? BistreUiIcon.stop : BistreUiIcon.send,
+              l10n.t(
+                streaming ? L10nKey.chatActionStop : L10nKey.shellComposerSend,
               ),
-              guardedBtn(
-                BistreUiIcon.copy,
-                L10nKey.quickAskAttachClipboard,
-                _attachFromClipboard,
-              ),
-              guardedBtn(
-                BistreUiIcon.eye,
-                L10nKey.quickAskTakeScreenshot,
-                _captureScreenshot,
-              ),
-              const Spacer(),
-              _iconButton(
-                streaming ? BistreUiIcon.stop : BistreUiIcon.send,
-                l10n.t(
-                  streaming
-                      ? L10nKey.chatActionStop
-                      : L10nKey.shellComposerSend,
-                ),
-                () => unawaited(_submit()),
-                color: streaming ? theme.statusErr : theme.accentWax,
-              ),
-            ],
-          ),
-        ],
-      ),
+              () => unawaited(_submit()),
+              color: streaming ? theme.statusErr : theme.accentWax,
+            ),
+          ],
+        ),
+      ], spacing: 8),
     );
   }
 }

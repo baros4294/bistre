@@ -40,11 +40,7 @@ class BistrePanelHeader extends StatelessWidget {
     );
     final Widget heading = subtitle == null
         ? t
-        : Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [t, InkText.caption(subtitle!)],
-          );
+        : bistreColumn([t, InkText.caption(subtitle!)], start: true);
     if (leading == null && badge == null && trailing == null) return heading;
     return Row(
       children: [

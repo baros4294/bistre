@@ -16,10 +16,11 @@ pub enum ToolApprovalDecision {
     /// Run this exact call, and allow the same call again in this chat (any arguments only for
     /// Tier-0 read tools).
     ApproveForThread,
-    /// Refuse this call; the same call is refused again without asking for the rest of the run.
-    Deny,
     /// Refuse this call and stop the whole run.
     Stop,
+    /// Refuse this call; the same call is refused again without asking for the rest of the run.
+    #[serde(other)]
+    Deny,
 }
 
 impl ToolApprovalDecision {
@@ -76,12 +77,13 @@ impl From<ToolApprovalDecision> for ToolApprovalResponse {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GoalStatus {
-    #[default]
-    Active,
     WaitingTasks,
     Checking,
     Completed,
     Stopped,
+    #[default]
+    #[serde(other)]
+    Active,
 }
 
 impl GoalStatus {
@@ -113,9 +115,10 @@ pub enum BackgroundTaskStatus {
     #[default]
     Running,
     Completed,
-    Failed,
     Killed,
     Interrupted,
+    #[serde(other)]
+    Failed,
 }
 
 impl BackgroundTaskStatus {

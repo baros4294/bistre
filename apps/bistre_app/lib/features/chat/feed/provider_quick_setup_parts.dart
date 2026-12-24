@@ -51,31 +51,27 @@ Widget buildQuickSetupPresetSelector(
   required List<EngineProviderPreset> presets,
   required String? activeSlug,
   required ValueChanged<EngineProviderPreset> onSelected,
-}) => Column(
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  spacing: BistreSpacing.s8,
-  children: [
-    InkText.caption(
-      l10n.t(L10nKey.providerSetupServerPreset),
-      color: theme.inkMuted,
-    ),
-    Wrap(
-      spacing: BistreSpacing.s8,
-      runSpacing: BistreSpacing.s8,
-      children: [
-        for (final preset in presets)
-          InkChip(
-            key: ValueKey(
-              'quick_setup_preset_${preset.iconSlug == 'server' ? 'custom' : preset.iconSlug}',
-            ),
-            label: preset.name,
-            selected: activeSlug == preset.iconSlug,
-            onSelected: () => onSelected(preset),
+}) => bistreColumn([
+  InkText.caption(
+    l10n.t(L10nKey.providerSetupServerPreset),
+    color: theme.inkMuted,
+  ),
+  Wrap(
+    spacing: BistreSpacing.s8,
+    runSpacing: BistreSpacing.s8,
+    children: [
+      for (final preset in presets)
+        InkChip(
+          key: ValueKey(
+            'quick_setup_preset_${preset.iconSlug == 'server' ? 'custom' : preset.iconSlug}',
           ),
-      ],
-    ),
-  ],
-);
+          label: preset.name,
+          selected: activeSlug == preset.iconSlug,
+          onSelected: () => onSelected(preset),
+        ),
+    ],
+  ),
+], spacing: BistreSpacing.s8);
 
 /// Spatially stable inline error slot for [ProviderQuickSetupCard].
 Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) =>

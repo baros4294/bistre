@@ -32,28 +32,23 @@ Widget buildFolioWelcomeDesk(
       ),
       child:
           ReadingColumn(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: BistreSpacing.s24,
-                  children: [
-                    RubricMark(
-                      padding: BistreSpacing.steb(
-                        BistreSpacing.s12,
-                        BistreSpacing.s4,
-                        BistreSpacing.s8,
-                        BistreSpacing.s4,
-                      ),
-                      child: InkText.title(l10n.t(L10nKey.chatEmptyIntro)),
+                child: bistreColumn([
+                  RubricMark(
+                    padding: BistreSpacing.steb(
+                      BistreSpacing.s12,
+                      BistreSpacing.s4,
+                      BistreSpacing.s8,
+                      BistreSpacing.s4,
                     ),
-                    if (needsSetup)
-                      ProviderQuickSetupCard(
-                        controller: controller,
-                        onOpenProviders: () =>
-                            controller.openSettings(SettingsTab.providers),
-                      ),
-                  ],
-                ),
+                    child: InkText.title(l10n.t(L10nKey.chatEmptyIntro)),
+                  ),
+                  if (needsSetup)
+                    ProviderQuickSetupCard(
+                      controller: controller,
+                      onOpenProviders: () =>
+                          controller.openSettings(SettingsTab.providers),
+                    ),
+                ], spacing: BistreSpacing.s24),
               )
               .align(
                 needsSetup

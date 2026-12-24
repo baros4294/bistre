@@ -35,10 +35,7 @@ final class MdInlineFlags {
 
 /// Scans [raw] once for inline delimiter characters (`\``, `$`, `[`, `\`).
 MdInlineFlags scanInlineFlags(String raw) {
-  var hasCode = false;
-  var hasMath = false;
-  var hasLink = false;
-  var hasEscape = false;
+  var hasCode = false, hasMath = false, hasLink = false, hasEscape = false;
   for (var i = 0; i < raw.length; i++) {
     switch (raw.codeUnitAt(i)) {
       case 0x60:
@@ -51,15 +48,14 @@ MdInlineFlags scanInlineFlags(String raw) {
         hasEscape = true;
     }
   }
-  if (!hasCode && !hasMath && !hasLink && !hasEscape) {
-    return MdInlineFlags.plain;
-  }
-  return MdInlineFlags(
-    hasCode: hasCode,
-    hasMath: hasMath,
-    hasLink: hasLink,
-    hasEscape: hasEscape,
-  );
+  return !hasCode && !hasMath && !hasLink && !hasEscape
+      ? MdInlineFlags.plain
+      : MdInlineFlags(
+          hasCode: hasCode,
+          hasMath: hasMath,
+          hasLink: hasLink,
+          hasEscape: hasEscape,
+        );
 }
 
 /// Immutable line slice plus precomputed O(1) leading-column and first-character classification.
@@ -198,15 +194,28 @@ final class MdFenceOpenInfo {
   final String fenceChar, info, lang;
 }
 
+bool _isSpaceOrTab(int cu) => cu == 0x20 || cu == 0x09;
+
+int _skipCharRun(String s, int idx, int ch) {
+  while (idx < s.length && s.codeUnitAt(idx) == ch) {
+    idx++;
+  }
+  return idx;
+}
+
+bool _isRestSpaces(String s, int idx) {
+  for (var i = idx; i < s.length; i++) {
+    if (!_isSpaceOrTab(s.codeUnitAt(i))) return false;
+  }
+  return true;
+}
+
 /// Matches a CommonMark fenced code opener (`>= 3` backticks or tildes at `cols <= 3`).
 MdFenceOpenInfo? matchFenceOpen(MdScannedLine line) {
   final ch = line.firstNonSpaceChar;
   if (line.leadingCols > 3 || (ch != 0x60 && ch != 0x7E)) return null;
   final s = line.text;
-  var end = line.firstNonSpaceIdx;
-  while (end < s.length && s.codeUnitAt(end) == ch) {
-    end++;
-  }
+  final end = _skipCharRun(s, line.firstNonSpaceIdx, ch);
   final fenceLen = end - line.firstNonSpaceIdx;
   if (fenceLen < 3) return null;
   final rawInfo = s.substring(end);
@@ -223,10 +232,8 @@ MdFenceOpenInfo? matchFenceOpen(MdScannedLine line) {
 }
 
 String _firstWord(String info) {
-  if (info.isEmpty) return '';
   for (var i = 0; i < info.length; i++) {
-    final cu = info.codeUnitAt(i);
-    if (cu == 0x20 || cu == 0x09) return info.substring(0, i);
+    if (_isSpaceOrTab(info.codeUnitAt(i))) return info.substring(0, i);
   }
   return info;
 }
@@ -240,34 +247,19 @@ bool isClosingFenceScanned(
   if (line.leadingCols > 3 || line.firstNonSpaceChar != fenceCodeUnit) {
     return false;
   }
-  final s = line.text;
-  var idx = line.firstNonSpaceIdx;
-  while (idx < s.length && s.codeUnitAt(idx) == fenceCodeUnit) {
-    idx++;
-  }
-  if (idx - line.firstNonSpaceIdx < fenceLen) return false;
-  while (idx < s.length) {
-    final cu = s.codeUnitAt(idx);
-    if (cu != 0x20 && cu != 0x09) return false;
-    idx++;
-  }
-  return true;
+  final idx = _skipCharRun(line.text, line.firstNonSpaceIdx, fenceCodeUnit);
+  return idx - line.firstNonSpaceIdx >= fenceLen &&
+      _isRestSpaces(line.text, idx);
 }
 
 /// Matches an ATX heading (`1..6` `#` followed by space/tab/EOL) and strips closing `#` runs.
 ({int level, String text})? matchAtxHeadingScanned(MdScannedLine line) {
   if (line.leadingCols > 3 || line.firstNonSpaceChar != 0x23) return null;
   final s = line.text;
-  var idx = line.firstNonSpaceIdx;
-  while (idx < s.length && s.codeUnitAt(idx) == 0x23) {
-    idx++;
-  }
+  final idx = _skipCharRun(s, line.firstNonSpaceIdx, 0x23);
   final level = idx - line.firstNonSpaceIdx;
   if (level < 1 || level > 6) return null;
-  if (idx < s.length) {
-    final next = s.codeUnitAt(idx);
-    if (next != 0x20 && next != 0x09) return null;
-  }
+  if (idx < s.length && !_isSpaceOrTab(s.codeUnitAt(idx))) return null;
   return (level: level, text: _stripClosingHashes(s.substring(idx).trim()));
 }
 
@@ -278,9 +270,9 @@ String _stripClosingHashes(String raw) {
     end--;
   }
   if (end == 0) return '';
-  final before = raw.codeUnitAt(end - 1);
-  if (before != 0x20 && before != 0x09) return raw;
-  return raw.substring(0, end).trimRight();
+  return _isSpaceOrTab(raw.codeUnitAt(end - 1))
+      ? raw.substring(0, end).trimRight()
+      : raw;
 }
 
 /// Matches a thematic break (`>= 3` matching `-`/`*`/`_` ignoring spaces/tabs at `cols <= 3`).
@@ -295,7 +287,7 @@ bool isThematicBreakScanned(MdScannedLine line) {
     final cu = s.codeUnitAt(i);
     if (cu == ch) {
       count++;
-    } else if (cu != 0x20 && cu != 0x09) {
+    } else if (!_isSpaceOrTab(cu)) {
       return false;
     }
   }
@@ -306,17 +298,8 @@ bool isThematicBreakScanned(MdScannedLine line) {
 int matchSetextUnderlineScanned(MdScannedLine line) {
   final ch = line.firstNonSpaceChar;
   if (line.leadingCols > 3 || (ch != 0x3D && ch != 0x2D)) return 0;
-  final s = line.text;
-  var i = line.firstNonSpaceIdx;
-  while (i < s.length && s.codeUnitAt(i) == ch) {
-    i++;
-  }
-  while (i < s.length) {
-    final cu = s.codeUnitAt(i);
-    if (cu != 0x20 && cu != 0x09) return 0;
-    i++;
-  }
-  return ch == 0x3D ? 1 : 2;
+  final idx = _skipCharRun(line.text, line.firstNonSpaceIdx, ch);
+  return _isRestSpaces(line.text, idx) ? (ch == 0x3D ? 1 : 2) : 0;
 }
 
 /// Parsed list marker with exact CommonMark `contentCol` clamping (`> 4` spaces after marker).
@@ -384,40 +367,30 @@ MdListMarkerInfo? _finishListMarker(
   final s = line.text;
   final markerEndCol =
       line.leadingCols + (markerEndIdx - line.firstNonSpaceIdx);
-  if (markerEndIdx >= s.length) {
-    return MdListMarkerInfo(
-      leadingCols: line.leadingCols,
-      contentCol: markerEndCol + 1,
-      ordered: ordered,
-      markerChar: markerChar,
-      displayMarker: displayMarker,
-      orderNumber: orderNumber,
-      rest: '',
-    );
-  }
-  final next = s.codeUnitAt(markerEndIdx);
-  if (next != 0x20 && next != 0x09) return null;
-  var col = markerEndCol;
-  var idx = markerEndIdx;
-  while (idx < s.length) {
-    final cu = s.codeUnitAt(idx);
-    if (cu == 0x20) {
-      col++;
-    } else if (cu == 0x09) {
-      col += 4 - (col & 3);
-    } else {
-      break;
+  var contentCol = markerEndCol + 1;
+  var rest = '';
+  if (markerEndIdx < s.length) {
+    if (!_isSpaceOrTab(s.codeUnitAt(markerEndIdx))) return null;
+    var col = markerEndCol, idx = markerEndIdx;
+    while (idx < s.length) {
+      final cu = s.codeUnitAt(idx);
+      if (cu == 0x20) {
+        col++;
+      } else if (cu == 0x09) {
+        col += 4 - (col & 3);
+      } else {
+        break;
+      }
+      idx++;
     }
-    idx++;
+    final spacesAfter = col - markerEndCol;
+    if (idx < s.length) {
+      if (spacesAfter <= 4) contentCol = col;
+      rest = spacesAfter > 4
+          ? '${' ' * (spacesAfter - 1)}${s.substring(idx)}'
+          : s.substring(idx);
+    }
   }
-  final spacesAfter = col - markerEndCol;
-  final useClamped = idx >= s.length || spacesAfter > 4;
-  final contentCol = useClamped ? markerEndCol + 1 : col;
-  final rest = idx >= s.length
-      ? ''
-      : (spacesAfter > 4
-            ? '${' ' * (spacesAfter - 1)}${s.substring(idx)}'
-            : s.substring(idx));
   return MdListMarkerInfo(
     leadingCols: line.leadingCols,
     contentCol: contentCol,

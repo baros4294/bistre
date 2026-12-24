@@ -37,39 +37,31 @@ const MAX_EXPORT_THREADS: usize = 2_000;
 /// Maximum messages per thread emitted by a single JSON chat export.
 const MAX_EXPORT_NODES_PER_THREAD: usize = 10_000;
 
-pub(super) fn is_protected_file(rel_path: &str) -> bool {
-    let lower = rel_path.to_ascii_lowercase();
-    let file_name = Path::new(&lower)
+fn is_vault_or_db_file(lower: &str) -> bool {
+    let name = Path::new(lower)
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or(&lower);
-    matches!(
-        lower.as_str(),
-        "bistre.sqlite"
-            | "bistre.sqlite-wal"
-            | "bistre.sqlite-shm"
-            | "bistre.sqlite-journal"
-            | "bistre.db"
-            | "bistre.db-wal"
-            | "bistre.db-shm"
-    ) || file_name.starts_with("vault")
-        || file_name.starts_with("bistre_vault")
-        || Path::new(&lower)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("lock"))
+        .unwrap_or(lower);
+    lower.starts_with("bistre.sqlite")
+        || lower.starts_with("bistre.db")
+        || name.starts_with("vault")
+        || name.starts_with("bistre_vault")
+}
+
+pub(super) fn has_ext_ci(path: &str, ext: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+}
+
+pub(super) fn is_protected_file(rel_path: &str) -> bool {
+    let lower = rel_path.to_ascii_lowercase();
+    is_vault_or_db_file(&lower) || has_ext_ci(&lower, "lock")
 }
 
 pub(super) fn categorize_rel_path(rel_path: &str) -> &'static str {
     let lower = rel_path.to_ascii_lowercase();
-    let file_name = Path::new(&lower)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or(&lower);
-    if lower.starts_with("bistre.sqlite")
-        || lower.starts_with("bistre.db")
-        || file_name.starts_with("vault")
-        || file_name.starts_with("bistre_vault")
-    {
+    if is_vault_or_db_file(&lower) {
         "database"
     } else if lower.starts_with("attachments/") {
         "attachments"
@@ -77,71 +69,77 @@ pub(super) fn categorize_rel_path(rel_path: &str) -> &'static str {
         "media"
     } else if lower.starts_with("updates/") || lower.starts_with("ota") {
         "updates"
-    } else if lower.contains("cache")
-        || lower.starts_with("tmp")
-        || Path::new(&lower)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("tmp"))
-    {
+    } else if lower.contains("cache") || lower.starts_with("tmp") || has_ext_ci(&lower, "tmp") {
         "cache"
     } else {
         "other"
     }
 }
 
+pub(super) fn walk_confined_files(
+    root: &Path,
+    max_depth: u8,
+    max_files: usize,
+    mut on_file: impl FnMut(String, &std::fs::Metadata),
+) {
+    let mut stack = vec![(root.to_path_buf(), 0_u8)];
+    let mut visited = 0_usize;
+    while let Some((dir, depth)) = stack.pop() {
+        if depth > max_depth || visited >= max_files {
+            continue;
+        }
+        let Ok(read_dir) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for item in read_dir.flatten() {
+            if visited >= max_files {
+                break;
+            }
+            let path = item.path();
+            if bistre_crypto::fs_confinement::is_path_reparse_or_symlink(&path).unwrap_or(true) {
+                continue;
+            }
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.is_dir() {
+                stack.push((path, depth + 1));
+                continue;
+            }
+            if !meta.is_file() {
+                continue;
+            }
+            visited += 1;
+            let Ok(rel) = path.strip_prefix(root) else {
+                continue;
+            };
+            on_file(rel.to_string_lossy().replace('\\', "/"), &meta);
+        }
+    }
+}
+
 /// Walks `data_dir` (bounded depth <= 3, <= 512 entries) and returns file entries sorted by size desc.
 pub(crate) fn list_storage_files(data_dir: &Path) -> Vec<StorageFileEntry> {
     let mut entries = Vec::new();
-    walk_bounded(data_dir, data_dir, 0, &mut entries);
-    entries.sort_by(|a, b| {
-        b.size_bytes
-            .cmp(&a.size_bytes)
-            .then_with(|| a.rel_path.cmp(&b.rel_path))
-    });
-    entries
-}
-
-fn walk_bounded(root: &Path, dir: &Path, depth: u8, out: &mut Vec<StorageFileEntry>) {
-    if depth > 3 || out.len() >= MAX_LISTED_FILES {
-        return;
-    }
-    let Ok(read_dir) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for item in read_dir.flatten() {
-        if out.len() >= MAX_LISTED_FILES {
-            break;
-        }
-        let path = item.path();
-        if bistre_crypto::fs_confinement::is_path_reparse_or_symlink(&path).unwrap_or(true) {
-            continue;
-        }
-        let Ok(meta) = std::fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if meta.is_dir() {
-            walk_bounded(root, &path, depth + 1, out);
-            continue;
-        }
-        if !meta.is_file() {
-            continue;
-        }
-        let Ok(rel) = path.strip_prefix(root) else {
-            continue;
-        };
-        let rel_str = rel.to_string_lossy().replace('\\', "/");
+    walk_confined_files(data_dir, 3, MAX_LISTED_FILES, |rel_str, meta| {
         let modified_ms = meta
             .modified()
             .and_then(|t| t.duration_since(UNIX_EPOCH).map_err(std::io::Error::other))
             .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
-        out.push(StorageFileEntry {
+        entries.push(StorageFileEntry {
             category: categorize_rel_path(&rel_str).to_owned(),
             deletable: !is_protected_file(&rel_str),
             rel_path: rel_str,
             size_bytes: meta.len(),
             modified_ms,
         });
-    }
+    });
+    entries.sort_by(|a, b| {
+        b.size_bytes
+            .cmp(&a.size_bytes)
+            .then_with(|| a.rel_path.cmp(&b.rel_path))
+    });
+    entries
 }
 
 /// Deletes a single non-protected file strictly inside `data_dir`.
@@ -151,34 +149,29 @@ pub(crate) fn delete_storage_file(data_dir: &Path, rel_path: &str) -> BistreResu
     if raw.is_empty() || raw.starts_with('/') || raw.contains(':') || is_windows_unc_path(&raw) {
         return Err(protected());
     }
-    let mut parts = Vec::new();
-    for comp in Path::new(&raw).components() {
-        match comp {
-            std::path::Component::Normal(seg) => {
-                let s = seg.to_str().ok_or_else(protected)?;
-                if s.is_empty() {
-                    return Err(protected());
-                }
-                parts.push(s);
-            }
-            _ => return Err(protected()),
-        }
-    }
+    let parts = Path::new(&raw)
+        .components()
+        .map(|c| match c {
+            std::path::Component::Normal(seg) => seg.to_str().filter(|s| !s.is_empty()),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(protected)?;
     let clean = parts.join("/");
     if clean.is_empty() || is_protected_file(&clean) {
         return Err(protected());
     }
     match bistre_crypto::fs_confinement::unlink_confined_file(data_dir, Path::new(&clean)) {
         Ok(()) => Ok(true),
-        Err(err)
+        Err(e)
             if matches!(
-                err.kind(),
+                e.kind(),
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidInput
             ) =>
         {
             Ok(false)
         }
-        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => Err(protected()),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Err(protected()),
         Err(_) => Err(internal_err("storage_delete_file")),
     }
 }
@@ -278,12 +271,9 @@ pub(crate) fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<S
                 .collect(),
         });
     }
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
     let bundle = ChatArchiveBundle {
         format_version: SUPPORTED_CHAT_ARCHIVE_MAX_VERSION,
-        exported_at_ms: now_ms,
+        exported_at_ms: crate::engine_runs::utc_now_unix_ms(),
         threads: exported,
     };
     serde_json::to_string_pretty(&bundle).map_err(|_| internal_err("export_threads_json"))

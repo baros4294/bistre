@@ -72,39 +72,35 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
       'count': widget.sources.length,
     });
     return const EdgeInsetsDirectional.only(top: 8).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          EngravedButton(
-            label: label,
-            semanticsLabel: label,
-            expanded: _open,
-            compact: true,
-            icon: BistreUiIcon.globe,
-            iconSize: 12,
-            iconColor: theme.accentBrass,
-            onPressed: () => setState(() => _open = !_open),
+      bistreColumn([
+        EngravedButton(
+          label: label,
+          semanticsLabel: label,
+          expanded: _open,
+          compact: true,
+          icon: BistreUiIcon.globe,
+          iconSize: 12,
+          iconColor: theme.accentBrass,
+          onPressed: () => setState(() => _open = !_open),
+        ),
+        DisclosureReveal(
+          open: _open,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          child: const EdgeInsetsDirectional.only(top: 8).pad(
+            bistreColumn([
+              for (var i = 0; i < widget.sources.length; i++)
+                buildGroundingSourceRow(
+                  theme,
+                  l10n,
+                  source: widget.sources[i],
+                  citationIndex: i + 1,
+                  onOpenLink: () => widget.onOpenLink(widget.sources[i].url),
+                  onCopyLink: () => widget.onCopyLink(widget.sources[i].url),
+                ),
+            ], spacing: 6),
           ),
-          DisclosureReveal(
-            open: _open,
-            reduceMotionOverride: widget.reduceMotionOverride,
-            child: const EdgeInsetsDirectional.only(top: 8).pad(
-              bistreColumn([
-                for (var i = 0; i < widget.sources.length; i++)
-                  buildGroundingSourceRow(
-                    theme,
-                    l10n,
-                    source: widget.sources[i],
-                    citationIndex: i + 1,
-                    onOpenLink: () => widget.onOpenLink(widget.sources[i].url),
-                    onCopyLink: () => widget.onCopyLink(widget.sources[i].url),
-                  ),
-              ], spacing: 6),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ], start: true),
     );
   }
 }

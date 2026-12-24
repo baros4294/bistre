@@ -142,7 +142,10 @@ class BistreDesktopHost {
         method,
         fallback,
         args: args,
-        onPlatformError: (e) => _logNonFatal(method, e),
+        onPlatformError: (e) => _logNonFatal(
+          method,
+          'code=${e.code} message=${e.message} details=${e.details}',
+        ),
       );
 
   static Future<bool> _invokeBool(String method, [Object? args]) =>
@@ -203,6 +206,7 @@ class BistreDesktopHost {
   /// `xclip`); empty on error or unsupported hosts.
   static Future<({List<String> files, Uint8List? png})>
   clipboardAttachments() async {
+    const empty = (files: <String>[], png: null);
     if (Platform.isLinux) {
       try {
         final got = await core.linuxClipboardAttachments();
@@ -213,31 +217,20 @@ class BistreDesktopHost {
         );
       } on Object catch (e) {
         _logNonFatal('linux_clipboard', e);
-        return (files: const <String>[], png: null);
+        return empty;
       }
     }
-    if (!_isWinOrAndroid) return (files: const <String>[], png: null);
+    if (!_isWinOrAndroid) return empty;
     final raw = await _invoke<Object?>('clipboardAttachments', null);
-    if (raw is! Map<Object?, Object?>) {
-      return (files: const <String>[], png: null);
-    }
+    if (raw is! Map<Object?, Object?>) return empty;
     final files = [
       if (raw['files'] case final List<Object?> listed)
         ...listed.whereType<String>().where((p) => p.isNotEmpty),
     ];
-    Uint8List? png;
-    final b64 = raw['png'];
-    // Base64 holds 3 bytes in every 4 characters.
-    if (b64 is String &&
-        b64.isNotEmpty &&
-        b64.length ~/ 4 * 3 <= kMaxPastedImageBytes) {
-      try {
-        png = base64Decode(b64);
-      } on FormatException catch (e) {
-        _logNonFatal('clipboard_base64', e.message);
-      }
-    }
-    return (files: files, png: png);
+    return (
+      files: files,
+      png: BistreQuickAskHost.decodeScreenshotPayload(raw['png']),
+    );
   }
 
   static VoidCallback attachSystemThemeListener(VoidCallback callback) =>
@@ -656,49 +649,53 @@ class BistreDesktopHost {
   }
 
   /// Plays Bistre's custom calm notification chime immediately (Settings → Preview sound
-  /// and completion alerts). Never falls back to the harsh OS system alert beep.
-  static Future<void> playNotificationSound() async {
+  /// and completion alerts). Returns whether playback started cleanly; never falls back to
+  /// the harsh OS system alert beep.
+  static Future<bool> playNotificationSound() async {
     final wav = CalmChime.wavBytes();
     if (_isWinOrAndroid) {
-      await playWavBytes(wav);
-    } else if (Platform.isLinux) {
-      try {
-        if (await core.linuxPlayWavBytes(wavBytes: wav)) return;
-      } on Object catch (e) {
-        _logNonFatal('linux_play_wav_bytes', e);
+      return playWavBytes(wav);
+    }
+    if (!Platform.isLinux) return false;
+    try {
+      if (await playLinuxWavBytesImpl(wav, waitForCompletion: true)) {
+        return true;
       }
-      // Fallback to in-process GStreamer playbin if no CLI audio player is installed.
-      try {
-        var chimeFile = _chimeTempFile;
-        if (chimeFile != null &&
-            (await FileStat.stat(chimeFile.path)).type !=
-                FileSystemEntityType.file) {
-          await cleanupChimeTempFiles();
-          chimeFile = null;
-        }
-        if (chimeFile == null) {
-          final sysTemp = Directory.systemTemp;
-          await _runChimeIo(
-            'chime_sweep',
-            () => _sweepStaleChimeDirsSync(sysTemp.path),
-          );
-          final chimeDir = await sysTemp.createTemp(_kChimeTempPrefix);
-          chimeFile = File('${chimeDir.path}/bistre_calm_chime.wav');
-          await chimeFile.writeAsBytes(wav, flush: true);
-          _chimeTempFile = chimeFile;
-        }
-        await _invokeBool('playMediaFile', {
-          'path': chimeFile.path,
-          'title': 'Bistre',
-          'video': false,
-        });
-      } on Object catch (e) {
-        _logNonFatal('linux_chime_fallback', e);
+    } on Object catch (e) {
+      _logNonFatal('linux_play_wav_bytes', e);
+    }
+    // Fallback to in-process GStreamer playbin if no CLI audio player is installed.
+    try {
+      var chimeFile = _chimeTempFile;
+      if (chimeFile != null &&
+          (await FileStat.stat(chimeFile.path)).type !=
+              FileSystemEntityType.file) {
+        await cleanupChimeTempFiles();
+        chimeFile = null;
       }
+      if (chimeFile == null) {
+        final sysTemp = Directory.systemTemp;
+        await _runChimeIo(
+          'chime_sweep',
+          () => _sweepStaleChimeDirsSync(sysTemp.path),
+        );
+        final chimeDir = await sysTemp.createTemp(_kChimeTempPrefix);
+        chimeFile = File('${chimeDir.path}/bistre_calm_chime.wav');
+        await chimeFile.writeAsBytes(wav, flush: true);
+        _chimeTempFile = chimeFile;
+      }
+      return await _invokeBool('playMediaFile', {
+        'path': chimeFile.path,
+        'title': 'Bistre',
+        'video': false,
+      });
+    } on Object catch (e) {
+      _logNonFatal('linux_chime_fallback', e);
+      return false;
     }
   }
 
-  /// Plays WAV audio bytes natively (Win32 `waveOut`, Android `MediaPlayer`, Linux audio CLI).
+  /// Plays WAV audio bytes natively (Windows WASAPI, Android `MediaPlayer`, Linux audio CLI).
   static Future<bool> playWavBytes(
     List<int> wavBytes, {
     bool waitForCompletion = false,
@@ -725,8 +722,9 @@ class BistreDesktopHost {
   /// Live Voice and dictation fallback need the host's microphone stream (Windows, Linux, Android).
   static bool get canCaptureMic => _isSupportedHost;
 
-  /// Whether the host platform implements OS speech-to-text dictation.
-  static bool get canDictate => _isWinOrAndroid;
+  /// Whether the host platform implements OS speech-to-text dictation (Android `SpeechRecognizer`).
+  /// Desktop (Windows and Linux) routes dictation through shared mic capture + STT transcription.
+  static bool get canDictate => Platform.isAndroid;
 
   static Future<bool> startMicCapture() async =>
       canCaptureMic && await _invokeBool('startMicCapture');

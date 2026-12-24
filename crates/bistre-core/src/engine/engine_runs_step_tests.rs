@@ -1,21 +1,21 @@
 //! Unit tests and multi-step preparation benchmarks for [`super::engine_runs_step`].
 
 use std::cell::Cell;
-use std::collections::VecDeque;
 use std::io::Write;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use bistre_protocol::{
-    AppSettings, GenerationParams, MoneyMicros, NodeRole, ProviderDialect, ProviderProfile,
-    ThreadMode, ThreadPatch, TrustPreset,
+    AppSettings, GenerationParams, NodeRole, ProviderDialect, ProviderProfile, ThreadMode,
+    ThreadPatch, TrustPreset,
 };
 use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
 use serde_json::json;
 use tempfile::{TempDir, tempdir};
 
 use super::engine_runs::{DurableRun, PreparedStep, StepPrep};
+use super::run_machine::{RunKind, RunMachineConfig, RunMachineState};
 use crate::agent::RunApprovalPolicy;
 use crate::credentials::KeyRing;
 use crate::registry::{CatalogScope, ModalitySet};
@@ -159,7 +159,6 @@ impl StepTestHarness {
             system_prompt: "You are a helpful coding assistant.",
             gen_params: GenerationParams::default(),
             stateless_default: false,
-            max_steps: 20,
             is_local: false,
             scope: CatalogScope::of(&self.provider),
             model_rates: None,
@@ -172,10 +171,7 @@ impl StepTestHarness {
             run_started: Instant::now(),
             current_parent_id: self.leaf_id.clone(),
             current_stream_node_id: "stream-node".to_owned(),
-            step_index: 0,
-            pending_continuation_plan: None,
-            run_step_seq: 0,
-            total_cost: MoneyMicros::ZERO,
+            last_ui_step_index: 0,
             cum_in_tokens: 0,
             cum_cached_tokens: 0,
             cum_out_tokens: 0,
@@ -183,28 +179,35 @@ impl StepTestHarness {
             any_cost_known: false,
             task_control_offered: false,
             prune_offered: false,
-            cancelled: false,
-            failed_key: None,
-            retry_attempt: 0,
             retry_started: None,
+            pending_retry_err: None,
             compaction_count: 0,
             last_compaction_step: None,
-            consecutive_tool_failures: 0,
             reactive_wakeups: 0,
-            auto_continue_count: 0,
-            short_retry_count: 0,
             accumulated_res: None,
-            incomplete_reason: None,
             manual_continue_source_id: None,
             disable_chain_next_step: false,
             resume_paused: false,
             last_workspace_root: None,
             frozen_prefix: super::prefix::FrozenPrefixState::default(),
-            tool_batch_history: VecDeque::new(),
+            compaction_frontier: None,
             wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
             last_wal_backpressure_warn: Mutex::new(None),
             run_finalized_in_commit: false,
+            pending_tool_ctx: None,
+            pending_steering: None,
         }
+    }
+
+    fn machine_state(&self) -> RunMachineState {
+        RunMachineState::new(RunMachineConfig {
+            run_id: "run-step-bench".to_owned(),
+            thread_id: self.thread_id.clone(),
+            kind: RunKind::Primary,
+            max_steps: 20,
+            max_transport_retries: 6,
+            max_consecutive_tool_failures: 5,
+        })
     }
 }
 
@@ -275,13 +278,28 @@ fn seed_history(
     Ok(parent.ok_or("missing history leaf")?)
 }
 
-async fn prepare_ready(
+async fn prepare_ready_with_state(
     run: &mut DurableRun<'_>,
+    state: &RunMachineState,
 ) -> Result<Box<PreparedStep>, Box<dyn std::error::Error>> {
-    match run.prepare_step().await {
+    match run.prepare_step(state, None).await {
         StepPrep::Ready(p) => Ok(p),
         _ => Err("prepare_step did not return Ready".into()),
     }
+}
+
+async fn prepare_ready(
+    run: &mut DurableRun<'_>,
+) -> Result<Box<PreparedStep>, Box<dyn std::error::Error>> {
+    let state = RunMachineState::new(RunMachineConfig {
+        run_id: run.run_id.to_owned(),
+        thread_id: run.thread_id.to_owned(),
+        kind: RunKind::Primary,
+        max_steps: 20,
+        max_transport_retries: 6,
+        max_consecutive_tool_failures: 5,
+    });
+    prepare_ready_with_state(run, &state).await
 }
 
 fn fresh_total_tokens(step: &PreparedStep) -> u64 {
@@ -460,15 +478,16 @@ async fn step_token_estimate_matches_fresh_bpe_across_goal_dynamic_tools_and_con
         fresh_total_tokens(&step_normal)
     );
 
-    run.auto_continue_count = 1;
-    run.incomplete_reason = Some(crate::continuation::IncompleteReason::StreamInterrupted);
+    let mut state = harness.machine_state();
+    state.auto_continue_count = 1;
+    state.incomplete_reason = Some(crate::continuation::IncompleteReason::StreamInterrupted);
     run.accumulated_res = Some(crate::providers::StreamOutcome {
         full_text: "Partial answer that stopped mid-sentence while explaining step prep."
             .to_owned(),
         ..crate::providers::StreamOutcome::default()
     });
     reset_counters();
-    let step_cont = prepare_ready(&mut run).await?;
+    let step_cont = prepare_ready_with_state(&mut run, &state).await?;
     assert_eq!(read_counters().full_branch_tokens, 0);
     assert_eq!(read_counters().schema_tokens, 1);
     assert!(step_cont.hop_is_continuation);
@@ -485,7 +504,7 @@ fn maybe_precompact_counts_success_resets_ctx() -> Result<(), Box<dyn std::error
     let small = StepTestHarness::new(2, 0)?;
     let mut run_small = small.durable_run();
     run_small.last_ctx_tokens = 120_000;
-    assert!(!run_small.maybe_precompact(Some(128_000), 120_000));
+    assert!(!run_small.maybe_precompact(0, Some(128_000), 120_000));
     assert_eq!(run_small.compaction_count, 0);
     assert_eq!(run_small.last_compaction_step, None);
     assert_eq!(run_small.last_ctx_tokens, 120_000);
@@ -522,9 +541,83 @@ fn maybe_precompact_counts_success_resets_ctx() -> Result<(), Box<dyn std::error
         .and_then(|t| t.active_head_node_id)
         .ok_or("missing head")?;
     run_large.last_ctx_tokens = 120_000;
-    assert!(run_large.maybe_precompact(Some(32_000), 30_000));
+    assert!(run_large.maybe_precompact(0, Some(32_000), 30_000));
     assert_eq!(run_large.compaction_count, 1);
     assert_eq!(run_large.last_compaction_step, Some(0));
     assert_eq!(run_large.last_ctx_tokens, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn prepare_step_reuses_frontier_cache() -> Result<(), Box<dyn std::error::Error>> {
+    let harness = StepTestHarness::new(2, 0)?;
+    let mut parent = harness.leaf_id.clone();
+    for idx in 0..20_usize {
+        let a = harness.storage.append_node(
+            harness.thread_id.clone(),
+            Some(parent),
+            NodeRole::Assistant,
+            format!("Calling tool {idx}"),
+            Some(
+                json!({ "tool_calls": [{ "id": format!("call-{idx}"), "name": "read", "arguments": r#"{"path":"src/lib.rs"}"# }] })
+                    .to_string(),
+            ),
+        )?;
+        let t = harness.storage.append_node(
+            harness.thread_id.clone(),
+            Some(a.id),
+            NodeRole::Tool,
+            format!("# src/lib.rs (lines 1..80)\n{}", "line content ".repeat(180)),
+            Some(json!({ "tool_result": { "call_id": format!("call-{idx}"), "name": "read", "is_error": false } }).to_string()),
+        )?;
+        parent = t.id;
+    }
+    let tail_asst = harness.storage.append_node(
+        harness.thread_id.clone(),
+        Some(parent),
+        NodeRole::Assistant,
+        "Analyzed reads.".to_owned(),
+        None,
+    )?;
+    let u_next = harness.storage.append_node(
+        harness.thread_id.clone(),
+        Some(tail_asst.id),
+        NodeRole::User,
+        "Continue step 1.".to_owned(),
+        None,
+    )?;
+    harness.storage.set_kv_meta(
+        format!("provider.adv:{}", harness.provider.id),
+        json!({ "modelOverrides": { TEST_CHAT_MODEL: { "contextLimit": 8_000 } } }).to_string(),
+    )?;
+    let mut run = harness.durable_run();
+    run.current_parent_id = u_next.id;
+
+    crate::compaction::reset_read_index_full_build_count();
+    let _step1 = prepare_ready(&mut run).await?;
+    let frontier1 = run.compaction_frontier.as_ref().ok_or("frontier1")?;
+    let frozen_upto = frontier1.compact_upto_idx().ok_or("frozen_upto")?;
+    let frozen_arcs: Vec<Arc<bistre_protocol::NodeRecord>> = frontier1
+        .nodes()
+        .get(..=frozen_upto)
+        .ok_or("frozen_arcs")?
+        .to_vec();
+    assert_eq!(crate::compaction::read_index_full_build_count(), 0);
+
+    let u_step2 = harness.storage.append_node(
+        harness.thread_id.clone(),
+        Some(run.current_parent_id.clone()),
+        NodeRole::User,
+        "Continue step 2.".to_owned(),
+        None,
+    )?;
+    run.current_parent_id = u_step2.id;
+    let _step2 = prepare_ready(&mut run).await?;
+    assert_eq!(crate::compaction::read_index_full_build_count(), 0);
+    let frontier2 = run.compaction_frontier.as_ref().ok_or("frontier2")?;
+    for (idx, prev) in frozen_arcs.iter().enumerate() {
+        let cur = frontier2.nodes().get(idx).ok_or("cur node")?;
+        assert!(Arc::ptr_eq(prev, cur));
+    }
     Ok(())
 }

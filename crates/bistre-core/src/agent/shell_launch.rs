@@ -68,6 +68,7 @@ pub fn resolve_exe_in_path_dirs(
         if !dir.is_absolute() || path_is_inside_any(dir, &excluded_norm, windows) {
             continue;
         }
+        let mut candidates = vec![dir.join(exe_raw)];
         if windows {
             let lower_raw = exe_raw.to_ascii_lowercase();
             let has_pathext_suffix = Path::new(exe_raw)
@@ -76,7 +77,6 @@ pub fn resolve_exe_in_path_dirs(
                 || pathext
                     .iter()
                     .any(|ext| lower_raw.ends_with(&ext.trim().to_ascii_lowercase()));
-            let mut candidates = vec![dir.join(exe_raw)];
             if !has_pathext_suffix {
                 for ext in pathext {
                     let clean_ext = ext.trim();
@@ -85,24 +85,15 @@ pub fn resolve_exe_in_path_dirs(
                     }
                 }
             }
-            for cand in candidates {
-                if !is_runnable_regular_file(&cand, true) {
-                    continue;
-                }
-                if is_script_shim_path(&cand)
-                    || path_is_inside_any(&cand, &excluded_norm, true)
-                    || is_windows_app_exec_alias(&cand)
-                {
-                    return None;
-                }
-                return Some(cand);
-            }
-        } else {
-            let cand = dir.join(exe_raw);
-            if !is_runnable_regular_file(&cand, false) {
+        }
+        for cand in candidates {
+            if !is_runnable_regular_file(&cand, windows) {
                 continue;
             }
-            if is_script_shim_path(&cand) || path_is_inside_any(&cand, &excluded_norm, false) {
+            if is_script_shim_path(&cand)
+                || path_is_inside_any(&cand, &excluded_norm, windows)
+                || (windows && is_windows_app_exec_alias(&cand))
+            {
                 return None;
             }
             return Some(cand);

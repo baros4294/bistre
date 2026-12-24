@@ -228,11 +228,10 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
             );
             final inner = widget.compactMetaOnly
                 ? label
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 6,
-                    children: [bistreDot(dotColor, 6), label.flexible],
-                  );
+                : bistreRow([
+                    bistreDot(dotColor, 6),
+                    label.flexible,
+                  ], spacing: 6);
             return _cachedBody = BistreLiveStatus(
               announcement: phaseAnnouncement,
               debounce: immediateAnnounce

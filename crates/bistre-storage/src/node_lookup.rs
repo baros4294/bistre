@@ -13,16 +13,7 @@ use crate::durability::map_sqlite_err;
 use crate::schema_v20;
 use crate::thread_repo::map_node_row;
 
-/// Maximum node IDs accepted in a single [`StorageHandle::get_node_roles`] lookup.
-pub const MAX_NODE_ROLE_LOOKUP_IDS: usize = 64;
-
-/// Live attachment references across `attachments` and attachment-bearing `nodes` inside one
-/// consistent SQLite read snapshot, used by forensic cleanup to preserve shared fallback caches.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct LiveAttachmentRefs {
-    pub attachment_rel_paths: HashSet<String>,
-    pub node_meta_jsons: Vec<String>,
-}
+pub use bistre_protocol::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS};
 
 /// Builds the indexed `IN (?2, ...)` SQL used by [`StorageHandle::get_node_roles`].
 pub(crate) fn node_roles_lookup_sql(id_count: usize) -> String {
