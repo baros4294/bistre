@@ -1,5 +1,6 @@
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/layout/formatters.dart';
+import 'package:bistre_app/design/motion/folio_toast_banner.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -295,4 +296,125 @@ void registerResponsivePrimitivesCases() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'FolioToastBanner clears desktop and phone header heights at 100%, 200%, and RTL',
+    (tester) async {
+      const cases = <(Size, double, String, double)>[
+        (Size(1280, 800), 1.0, 'en', 64.0),
+        (Size(1280, 800), 2.0, 'en', 108.0),
+        (Size(390, 844), 2.0, 'ar', 164.0),
+        (Size(320, 640), 2.0, 'en', 164.0),
+      ];
+      for (final (size, scale, locale, minTop) in cases) {
+        await pumpThemed(
+          tester,
+          const FolioToastBanner(
+            message: 'Settings saved',
+            reduceMotionOverride: true,
+          ),
+          size: size,
+          textScale: scale,
+          locale: locale,
+          withOverlay: false,
+          settle: true,
+        );
+        final pillTop = tester.getRect(find.byType(FolioSurface)).top;
+        expect(pillTop, greaterThanOrEqualTo(minTop));
+      }
+    },
+  );
+
+  testWidgets(
+    'BistreSegmentedControl fits expanded sidebar tabs at 200% across en, vi, and ar',
+    (tester) async {
+      final l10n = loadShellCatalogs();
+      for (final locale in const <String>['en', 'vi', 'ar']) {
+        l10n.setLocale(locale);
+        final labels = <String>[
+          l10n.t(L10nKey.sidebarTabAssistant),
+          l10n.t(L10nKey.sidebarTabChat),
+          l10n.t(L10nKey.sidebarTabPinned),
+        ];
+        await pumpThemed(
+          tester,
+          Align(
+            alignment: AlignmentDirectional.topStart,
+            child: SizedBox(
+              width: 284,
+              child: BistreSegmentedControl<int>(
+                expand: true,
+                selected: 1,
+                onSelected: (_) {},
+                options: [
+                  for (var i = 0; i < labels.length; i++)
+                    BistreSegmentedOption<int>(value: i, label: labels[i]),
+                ],
+              ),
+            ),
+          ),
+          size: const Size(390, 844),
+          textScale: 2.0,
+          locale: locale,
+          withOverlay: false,
+          settle: true,
+        );
+        expect(find.byType(SingleChildScrollView), findsNothing);
+        final track = tester.getRect(find.byType(BistreSegmentedControl<int>));
+        for (final label in labels) {
+          final r = tester.getRect(find.text(label));
+          expect(r.left, greaterThanOrEqualTo(track.left));
+          expect(r.right, lessThanOrEqualTo(track.right));
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    'QuillInput placeholderMaxLines clamps empty placeholder while keeping multiline editing',
+    (tester) async {
+      final ctrl = TextEditingController();
+      final focus = FocusNode();
+      addTearDown(ctrl.dispose);
+      addTearDown(focus.dispose);
+      await pumpThemed(
+        tester,
+        SizedBox(
+          width: 140,
+          child: QuillInput(
+            controller: ctrl,
+            focusNode: focus,
+            placeholder: 'Message Rust Architect...',
+            semanticsLabel: 'Message Rust Architect...',
+            placeholderMaxLines: 1,
+            onSubmitted: () {},
+          ),
+        ),
+        size: const Size(320, 640),
+        textScale: 2.0,
+        withOverlay: false,
+        settle: true,
+      );
+      final hint = tester.widget<Text>(find.text('Message Rust Architect...'));
+      final editor = tester.widget<EditableText>(find.byType(EditableText));
+      expect(hint.maxLines, 1);
+      expect(hint.overflow, TextOverflow.ellipsis);
+      expect(editor.maxLines, 5);
+    },
+  );
+
+  test('prompt vars_badge pluralizes across en, vi, and ar and default_models uses sentence case', () {
+    final l10n = loadShellCatalogs();
+    l10n.setLocale('en');
+    expect(l10n.t(L10nKey.composerPromptsVarsBadge, {'count': 1}), '1 field');
+    expect(l10n.t(L10nKey.composerPromptsVarsBadge, {'count': 3}), '3 fields');
+    expect(l10n.t(L10nKey.settingsTabDefaultModels), 'Default models');
+    l10n.setLocale('vi');
+    expect(l10n.t(L10nKey.composerPromptsVarsBadge, {'count': 1}), '1 trường');
+    expect(l10n.t(L10nKey.composerPromptsVarsBadge, {'count': 3}), '3 trường');
+    l10n.setLocale('ar');
+    expect(l10n.t(L10nKey.composerPromptsVarsBadge, {'count': 1}), 'حقل واحد');
+    expect(l10n.t(L10nKey.composerPromptsVarsBadge, {'count': 2}), 'حقلان');
+    expect(l10n.t(L10nKey.composerPromptsVarsBadge, {'count': 3}), '3 حقول');
+  });
 }

@@ -4062,7 +4062,7 @@
       "placeholders": {}
     },
     "composer.prompts.vars_badge": {
-      "message": "{count} حقول",
+      "message": "{count, plural, zero{0 حقول} one{حقل واحد} two{حقلان} few{{count} حقول} many{{count} حقلًا} other{{count} حقل}}",
       "context": "Badge showing how many template variables a prompt contains",
       "tone": "concise_action",
       "max_chars": 20,

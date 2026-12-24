@@ -446,6 +446,7 @@ class QuillInput extends StatefulWidget {
     this.onChanged,
     this.maxLines = 5,
     this.minLines = 1,
+    this.placeholderMaxLines,
     this.submitOnEnter = true,
     this.obscureText = false,
     this.frameless = false,
@@ -470,6 +471,7 @@ class QuillInput extends StatefulWidget {
   final VoidCallback onSubmitted;
   final ValueChanged<String>? onChanged;
   final int maxLines, minLines;
+  final int? placeholderMaxLines;
   final bool submitOnEnter, obscureText, frameless, compact, hasError;
   final bool showFocusBorder, technical;
   final TapRegionCallback? onTapOutside;
@@ -594,7 +596,9 @@ class _QuillInputState extends State<QuillInput>
         if (isEmpty)
           QuillPlaceholder(
             text: widget.placeholder,
-            maxLines: widget.obscureText ? 1 : widget.maxLines,
+            maxLines: widget.obscureText
+                ? 1
+                : (widget.placeholderMaxLines ?? widget.maxLines),
           ),
         Semantics(
           label: widget.semanticsLabel,

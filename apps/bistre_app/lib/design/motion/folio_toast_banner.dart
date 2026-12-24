@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../layout/bistre_safe_area.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_motion_widgets.dart';
 
@@ -131,13 +132,21 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
     final theme = BistreTheme.of(context);
     final hasExtend = widget.extendLabel != null && widget.onExtend != null;
     final safe = bistreDirectionalSafePadding(context, bottom: false);
-    final phone = isPhoneWidth(context);
+    final scale = textScaleOf(context).clamp(1.0, 2.0);
+    final stackedHeader =
+        scale >= kHeaderStackTextScale &&
+        MediaQuery.sizeOf(context).width / scale < 600;
+    final headerClearance =
+        16.0 +
+        44.0 * scale +
+        (stackedHeader ? 4.0 + 36.0 * iconScaleOf(context) : 0.0) +
+        BistreSpacing.s8;
     final warningLabel =
         widget.expiryWarning && widget.expiryWarningLabel != null
         ? '${widget.message}. ${widget.expiryWarningLabel!}'
         : null;
     return BistreSpacing.only(
-          t: safe.top + (phone ? 56.0 : BistreSpacing.s12),
+          t: safe.top + headerClearance,
           s: safe.start + BistreSpacing.s16,
           e: safe.end + BistreSpacing.s16,
         )
