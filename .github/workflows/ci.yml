@@ -304,8 +304,21 @@ jobs:
         run: |
           set -euo pipefail
           echo "::group::flutter pub get --enforce-lockfile"
-          bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          if ! flutter pub get --enforce-lockfile --offline; then
+            bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          fi
           echo "::endgroup::"
+      - name: Restore cached Dart analyzer driver
+        id: dart-analyzer-cache
+        if: needs.plan.outputs.dart_guard == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.dartServer/.analysis-driver
+            ~/.dartServer/.plugin_manager
+          key: dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'analysis_options.yaml', 'tools/bistre_lints/**') }}
+          restore-keys: |
+            dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
       - name: Run guards, AST checks, dead-code, analysis, and tool tests
         shell: bash
         env:
@@ -315,6 +328,7 @@ jobs:
           PR_LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
           AST_BIN_CACHE_HIT: ${{ steps.ast-bin-cache.outputs.cache-hit }}
           GUARD_BIN_CACHE_HIT: ${{ steps.guard-bin-cache.outputs.cache-hit }}
+          DART_ANALYZER_CACHE_HIT: ${{ steps.dart-analyzer-cache.outputs.cache-hit }}
           DART_GUARD: ${{ needs.plan.outputs.dart_guard }}
         run: |
           set -euo pipefail
@@ -460,6 +474,10 @@ jobs:
 
           # 4. Dart format, static analysis, and tooling unit tests (Dart/Flutter/tools/docs/full runs)
           if [ "$DART_GUARD" = "true" ]; then
+            if [ "${DART_ANALYZER_CACHE_HIT:-}" != "true" ]; then
+              # Drop stale bistre_lints plugin snapshot on partial cache restore while keeping .analysis-driver.
+              rm -rf "${HOME}/.dartServer/.plugin_manager"
+            fi
             run_par_gate "dart_fmt" "Dart Format" "dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints tools/bistre_i18n tools/bistre_guard" \
               dart format --output=none --set-exit-if-changed \
                 apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook \
@@ -535,6 +553,14 @@ jobs:
         with:
           path: .dart_tool/bistre_tools
           key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
+      - name: Save cached Dart analyzer driver on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.dart_guard == 'true' && steps.dart-analyzer-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.dartServer/.analysis-driver
+            ~/.dartServer/.plugin_manager
+          key: dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'analysis_options.yaml', 'tools/bistre_lints/**') }}
       - name: Install zizmor workflow auditor
         if: needs.plan.outputs.security == 'true'
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
@@ -722,7 +748,9 @@ jobs:
         run: |
           set -euo pipefail
           echo "::group::flutter pub get --enforce-lockfile"
-          bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          if ! flutter pub get --enforce-lockfile --offline; then
+            bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          fi
           echo "::endgroup::"
       - name: Install pinned Rust toolchain
         shell: bash
@@ -997,7 +1025,9 @@ jobs:
         run: |
           set -euo pipefail
           echo "::group::flutter pub get --enforce-lockfile"
-          bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          if ! flutter pub get --enforce-lockfile --offline; then
+            bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          fi
           echo "::endgroup::"
       - name: Install pinned Rust toolchain
         shell: bash
@@ -1258,7 +1288,9 @@ jobs:
           : > "$fail_log"
 
           echo "::group::Resolve Dart workspace dependencies"
-          bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          if ! flutter pub get --enforce-lockfile --offline; then
+            bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          fi
           echo "::endgroup::"
 
           printf '{"skip_native":true}\n' > .dart_tool/bistre_hook_mode.json
@@ -1427,7 +1459,9 @@ jobs:
           : > "$fail_log"
 
           echo "::group::Resolve Dart workspace dependencies"
-          bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          if ! flutter pub get --enforce-lockfile --offline; then
+            bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          fi
           echo "::endgroup::"
 
           printf '{"skip_native":true}\n' > .dart_tool/bistre_hook_mode.json
@@ -1520,7 +1554,9 @@ jobs:
         run: |
           set -euo pipefail
           echo "::group::flutter pub get --enforce-lockfile"
-          bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          if ! flutter pub get --enforce-lockfile --offline; then
+            bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          fi
           echo "::endgroup::"
       - name: Restore cached desktop release Rust binaries
         id: desktop-rust-bin-cache
@@ -1807,9 +1843,9 @@ jobs:
             ~/.gradle/wrapper
             !~/.gradle/caches/**/*.lock
             !~/.gradle/caches/**/gc.properties
-          key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+          key: setup-java-${{ runner.os }}-x64-gradle-v2-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
           restore-keys: |
-            setup-java-${{ runner.os }}-x64-gradle-
+            setup-java-${{ runner.os }}-x64-gradle-v2-
       - name: Install Gradle Maven Central mirror init script
         shell: bash
         run: |
@@ -1861,7 +1897,9 @@ jobs:
         run: |
           set -euo pipefail
           echo "::group::flutter pub get --enforce-lockfile"
-          bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          if ! flutter pub get --enforce-lockfile --offline; then
+            bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          fi
           echo "::endgroup::"
       - name: Run Clippy for Android code paths
         shell: bash
@@ -2046,6 +2084,24 @@ jobs:
             rm -f "$log_tmp"
             exit "$rc"
           fi
+      - name: Trim ephemeral Gradle caches before save
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd apps/bistre_app/android && ./gradlew --stop) || true
+          rm -rf \
+            "${HOME}/.gradle/caches/build-cache-"* \
+            "${HOME}/.gradle/caches/transforms-"* \
+            "${HOME}/.gradle/caches/"*/transforms \
+            "${HOME}/.gradle/caches/"*/executionHistory \
+            "${HOME}/.gradle/caches/"*/fileHashes \
+            "${HOME}/.gradle/caches/"*/fileChanges \
+            "${HOME}/.gradle/caches/journal-"* \
+            "${HOME}/.gradle/caches/jars-"* \
+            "${HOME}/.gradle/caches/modules-2/modules-2.lock" \
+            "${HOME}/.gradle/daemon"
+          find "${HOME}/.gradle/wrapper/dists" -type f \( -name '*.zip' -o -name '*.lck' -o -name '*.part' \) -delete 2>/dev/null || true
       - name: Save Gradle cache on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -2055,7 +2111,7 @@ jobs:
             ~/.gradle/wrapper
             !~/.gradle/caches/**/*.lock
             !~/.gradle/caches/**/gc.properties
-          key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+          key: setup-java-${{ runner.os }}-x64-gradle-v2-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
       - name: Publish Android arm64 APK & 16 KiB summary
         if: always()
         shell: bash
@@ -2100,9 +2156,9 @@ jobs:
             ~/.gradle/wrapper
             !~/.gradle/caches/**/*.lock
             !~/.gradle/caches/**/gc.properties
-          key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+          key: setup-java-${{ runner.os }}-x64-gradle-v2-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
           restore-keys: |
-            setup-java-${{ runner.os }}-x64-gradle-
+            setup-java-${{ runner.os }}-x64-gradle-v2-
       - name: Install Gradle Maven Central mirror init script
         shell: bash
         run: |
@@ -2154,7 +2210,9 @@ jobs:
         run: |
           set -euo pipefail
           echo "::group::flutter pub get --enforce-lockfile"
-          bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          if ! flutter pub get --enforce-lockfile --offline; then
+            bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          fi
           echo "::endgroup::"
       - name: Build Android x86_64 emulator release APK
         working-directory: apps/bistre_app
@@ -2441,36 +2499,42 @@ jobs:
           fi
 
           t0="$(date +%s)"
-          echo "::group::Build bistre-daemon for bounded-memory stress check"
+          stress_archive="${ci_dir}/stress-tests.tar.zst"
+          echo "::group::Build bistre-daemon and archive stress test binaries outside cgroup"
           cargo build --locked -p bistre-daemon
+          cargo nextest archive --locked -p bistre-core --test stress_contention --test office_text_alloc \
+            --archive-file "$stress_archive"
           echo "::endgroup::"
-          printf 'Build Daemon (Debug)\tpass\t%s\tcargo build --locked -p bistre-daemon\tok\n' "$(($(date +%s) - t0))" >> "$gates_tsv"
+          printf 'Build Daemon & Stress Tests (Debug)\tpass\t%s\tcargo build --locked -p bistre-daemon && cargo nextest archive --locked -p bistre-core --test stress_contention --test office_text_alloc\tok\n' "$(($(date +%s) - t0))" >> "$gates_tsv"
 
-          # Bounded-memory stress check: prefer systemd-run cgroup v2 scope when bus is active,
-          # otherwise enforce hard virtual/data limits via prlimit so stress assertions always execute.
+          # Bounded-memory stress check: run pre-archived binaries inside systemd-run cgroup v2 scope
+          # (or prlimit fallback) so cargo/rustc never compiles inside the 256M/1-vCPU cgroup and
+          # sudo env_reset cannot invalidate the restored rust-fortress cache.
           t0="$(date +%s)"
           echo "::group::Bounded-memory stress check (cgroup v2 / prlimit)"
           tmp_stress="${RUNNER_TEMP}/bistre-cgroup-stress"
           rm -rf "$tmp_stress"
           mkdir -p "$tmp_stress"
-          trap 'rm -rf "$tmp_stress"' EXIT
+          trap 'rm -rf "$tmp_stress" "$stress_archive"' EXIT
+          nextest_bin="$(command -v cargo-nextest)"
           stress_mode="prlimit"
           if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --scope -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- true >/dev/null 2>&1; then
             stress_mode="systemd-run --user"
             systemd-run --user --scope -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- \
               ./target/debug/bistre-daemon --health-check --data-dir "$tmp_stress" | grep -q '"status_key":"diag.ok"'
             BISTRE_STRESS_RUN=1 systemd-run --user --scope -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- \
-              cargo nextest run --locked --profile ci -p bistre-core --test stress_contention --test office_text_alloc
-          elif command -v systemd-run >/dev/null 2>&1 && sudo -n systemd-run --scope -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- true >/dev/null 2>&1; then
+              "$nextest_bin" nextest run --archive-file "$stress_archive" --workspace-remap . --profile ci
+          elif command -v systemd-run >/dev/null 2>&1 && sudo -n systemd-run --scope --uid="$(id -u)" --gid="$(id -g)" -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- true >/dev/null 2>&1; then
             stress_mode="systemd-run --system"
-            sudo -n systemd-run --scope -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- \
+            sudo -n systemd-run --scope --uid="$(id -u)" --gid="$(id -g)" -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- \
               ./target/debug/bistre-daemon --health-check --data-dir "$tmp_stress" | grep -q '"status_key":"diag.ok"'
-            sudo -n env BISTRE_STRESS_RUN=1 systemd-run --scope -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- \
-              cargo nextest run --locked --profile ci -p bistre-core --test stress_contention --test office_text_alloc
+            sudo -n systemd-run --scope --uid="$(id -u)" --gid="$(id -g)" -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- \
+              env BISTRE_STRESS_RUN=1 HOME="$HOME" \
+              "$nextest_bin" nextest run --archive-file "$stress_archive" --workspace-remap . --profile ci
           else
             prlimit --data=402653184 -- \
               ./target/debug/bistre-daemon --health-check --data-dir "$tmp_stress" | grep -q '"status_key":"diag.ok"'
-            BISTRE_STRESS_RUN=1 cargo nextest run --locked --profile ci -p bistre-core --test stress_contention --test office_text_alloc
+            BISTRE_STRESS_RUN=1 "$nextest_bin" nextest run --archive-file "$stress_archive" --workspace-remap . --profile ci
           fi
           echo "::endgroup::"
           dur=$(($(date +%s) - t0))

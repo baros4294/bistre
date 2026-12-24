@@ -13,6 +13,7 @@ use std::sync::atomic::Ordering;
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 
+use crate::durability::err_detail;
 pub(crate) use crate::harness_recovery::map_agent_run_row;
 use crate::{StorageHandle, now_unix_ms, thread_repo::exec_cached};
 
@@ -191,13 +192,10 @@ impl StorageHandle {
     ) -> BistreResult<Vec<AgentRunRecord>> {
         let conn = self.open_reader()?;
         let capped = i64::from(limit.clamp(1, 200));
-        let active_clause = if only_active {
-            format!(" AND {ACTIVE_RUN_STATUS_SQL}")
-        } else {
-            String::new()
-        };
+        let extra = only_active.then(|| format!(" AND {ACTIVE_RUN_STATUS_SQL}"));
         let sql = format!(
-            "{AGENT_RUN_SELECT} WHERE (?1 IS NULL OR thread_id = ?1){active_clause} ORDER BY updated_at_ms DESC LIMIT ?2"
+            "{AGENT_RUN_SELECT} WHERE (?1 IS NULL OR thread_id = ?1){} ORDER BY updated_at_ms DESC LIMIT ?2",
+            extra.as_deref().unwrap_or("")
         );
         let mut runs =
             crate::query_all(&conn, &sql, params![thread_id, capped], map_agent_run_row)?;
@@ -207,11 +205,8 @@ impl StorageHandle {
 
     /// Marks all `running` or `backoff_wait` runs as `sleep_paused` prior to OS suspend/timeout.
     pub fn mark_active_runs_sleep_paused(&self) -> BistreResult<u32> {
-        let now = now_unix_ms();
         let sql = "UPDATE agent_runs SET status = 'sleep_paused', last_heartbeat_ms = ?1, updated_at_ms = ?1 WHERE status IN ('running', 'backoff_wait')";
-        self.write(
-            move |conn| Ok(u32::try_from(exec_cached(conn, sql, [now])?).unwrap_or(u32::MAX)),
-        )
+        Ok(u32::try_from(self.write_exec(sql, [now_unix_ms()])?).unwrap_or(u32::MAX))
     }
 
     /// Records a journaled execution step with deterministic idempotency key.
@@ -258,21 +253,14 @@ impl StorageHandle {
     /// Updates a `run_steps` row once a tool or LLM step settles.
     pub fn complete_run_step(
         &self,
-        step_id: String,
+        id: String,
         status: String,
-        output_json: String,
-        duration_ms: i64,
+        out: String,
+        dur: i64,
     ) -> BistreResult<()> {
+        let now = now_unix_ms();
         self.write(move |c| {
-            let now = now_unix_ms();
-            crate::tool_commit::complete_run_step_on(
-                c,
-                &step_id,
-                &status,
-                output_json,
-                duration_ms,
-                now,
-            )
+            crate::tool_commit::complete_run_step_on(c, &id, &status, out, dur, now)
         })
     }
 
@@ -293,7 +281,7 @@ impl StorageHandle {
     ) -> BistreResult<SteeringMessage> {
         let clean = content.trim().to_owned();
         if clean.is_empty() {
-            return Err(BistreError::with_detail(
+            return Err(err_detail(
                 DiagnosticKey::InvalidInput,
                 "empty_steering_message",
             ));
@@ -332,7 +320,7 @@ impl StorageHandle {
     /// Cancels and removes a pending steering message before it is injected.
     pub fn delete_steering_message(&self, steering_id: String) -> BistreResult<()> {
         let sql = "UPDATE steering_queue SET status = 'cancelled' WHERE id = ?1";
-        self.write(move |c| exec_cached(c, sql, [&steering_id]).map(|_| ()))
+        self.write_exec(sql, [steering_id]).map(|_| ())
     }
 
     /// Appends an `EngineEvent` into the bounded monotonic `engine_events_log` table and returns its cursor.
@@ -343,10 +331,8 @@ impl StorageHandle {
     ) -> BistreResult<u64> {
         // The disk log keeps ids and states only; full frames live only in the bounded RAM ring.
         let event_json = crate::tool_commit::serialize_stripped_event(event)?;
-        let full_event = event.clone();
-        let ring_thread = thread_id.clone();
-        let now = now_unix_ms();
-        let (latest_cursor, event_ring) = (
+        let (full, ring_tid, now) = (event.clone(), thread_id.clone(), now_unix_ms());
+        let (lc, ring) = (
             Arc::clone(&self.latest_cursor),
             Arc::clone(&self.event_ring),
         );
@@ -354,14 +340,7 @@ impl StorageHandle {
             let cur = crate::run_tx(conn, |tx| {
                 crate::tool_commit::append_event_log_on(tx, thread_id.as_deref(), &event_json, now)
             })?;
-            crate::tool_commit::publish_cursor_event(
-                &latest_cursor,
-                &event_ring,
-                cur,
-                ring_thread,
-                full_event,
-                now,
-            );
+            crate::tool_commit::publish_cursor_event(&lc, &ring, cur, ring_tid, full, now);
             Ok(cur)
         })
     }
@@ -379,28 +358,21 @@ impl StorageHandle {
         let mut scan_after = i64::try_from(after_cursor).unwrap_or(i64::MAX);
         let mut out = Vec::with_capacity(capped);
         while out.len() < capped {
-            let rows = crate::query_all(
+            let rows: Vec<(i64, Option<String>, String, i64)> = crate::query_all(
                 &conn,
                 "SELECT cursor, thread_id, event_json, created_at_ms FROM engine_events_log WHERE cursor > ?1 ORDER BY cursor ASC LIMIT ?2",
                 params![scan_after, batch_size],
-                |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, Option<String>>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, i64>(3)?,
-                    ))
-                },
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )?;
             let scanned = rows.len();
-            for (cursor_raw, thread_id, event_json, created_at_ms) in rows {
-                scan_after = cursor_raw;
+            for (raw_cur, thread_id, event_json, created_at_ms) in rows {
+                scan_after = raw_cur;
                 match serde_json::from_str::<EngineEvent>(&event_json) {
                     Ok(EngineEvent::Unknown) => {
-                        tracing::debug!(cursor = cursor_raw, "skip unknown engine_events_log row");
+                        tracing::debug!(cursor = raw_cur, "skip unknown engine_events_log row");
                     }
                     Ok(event) => {
-                        let cursor = u64::try_from(cursor_raw).unwrap_or(0);
+                        let cursor = u64::try_from(raw_cur).unwrap_or(0);
                         out.push(CursorEventRecord {
                             cursor,
                             thread_id,
@@ -411,9 +383,7 @@ impl StorageHandle {
                             break;
                         }
                     }
-                    Err(err) => {
-                        tracing::warn!(cursor = cursor_raw, error = %err, "skip corrupt log row");
-                    }
+                    Err(err) => tracing::warn!(cursor = raw_cur, error = %err, "skip corrupt row"),
                 }
             }
             if scanned < capped {
