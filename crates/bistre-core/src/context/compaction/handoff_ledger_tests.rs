@@ -6,7 +6,8 @@ use tempfile::tempdir;
 
 use super::*;
 use crate::compaction::{
-    create_hierarchical_compaction, create_reversible_compaction, project_effective_history,
+    CompactionBudget, CompactionRequest, CompactionService, DEFAULT_MIN_RECENT_TURN_GROUPS,
+    project_effective_history,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -46,8 +47,17 @@ fn legacy_summary_without_ledgers_stays_clean_and_backward_compatible() -> TestR
         parent = Some(n.id.clone());
         branch.push(n);
     }
-    let summary =
-        create_reversible_compaction(&storage, &thread.id, &branch, 2, Some("Plain recap."))?;
+    let summary = CompactionService::compact(
+        &storage,
+        CompactionRequest {
+            thread_id: &thread.id,
+            leaf_id: branch.last().map(|n| n.id.as_str()),
+            budget: CompactionBudget::RecentTurns(2),
+            custom_summary_text: Some("Plain recap."),
+            extra_ledgers: None,
+            events_tx: None,
+        },
+    )?;
     assert!(!summary.content.contains(SOLVED_LOCKED_HEADING));
     assert!(!summary.content.contains(DISMISSED_HEADING));
     let meta: Value = serde_json::from_str(
@@ -90,7 +100,17 @@ Stage 1 recap.
 
 ## Dismissed / Working-as-Intended
 - Caching raw HTTP 400 responses (working as intended to fail closed)";
-    let s1 = create_reversible_compaction(&storage, &thread.id, &branch1, 2, Some(first_custom))?;
+    let s1 = CompactionService::compact(
+        &storage,
+        CompactionRequest {
+            thread_id: &thread.id,
+            leaf_id: branch1.last().map(|n| n.id.as_str()),
+            budget: CompactionBudget::RecentTurns(2),
+            custom_summary_text: Some(first_custom),
+            extra_ledgers: None,
+            events_tx: None,
+        },
+    )?;
     assert!(
         s1.content
             .contains("Keep API wire format backward-compatible")
@@ -120,12 +140,21 @@ Stage 1 recap.
     }
     let branch2 = storage.list_branch(&thread.id, parent.as_deref().ok_or("head2")?)?;
     // Second compaction with a summary that omits prior ledgers must still carry them forward.
-    let s2 = create_hierarchical_compaction(
+    let s2 = CompactionService::compact(
         &storage,
-        &thread.id,
-        &branch2,
-        10,
-        Some("Stage 2 concise recap."),
+        CompactionRequest {
+            thread_id: &thread.id,
+            leaf_id: branch2.last().map(|n| n.id.as_str()),
+            budget: CompactionBudget::Tokens {
+                keep_recent_tokens: 10,
+                min_recent_turn_groups: DEFAULT_MIN_RECENT_TURN_GROUPS,
+                cache_ratio_permille: 100,
+                fallback_keep_turns: None,
+            },
+            custom_summary_text: Some("Stage 2 concise recap."),
+            extra_ledgers: None,
+            events_tx: None,
+        },
     )?;
     assert_eq!(s2.content.matches(SOLVED_LOCKED_HEADING).count(), 1);
     assert_eq!(s2.content.matches(DISMISSED_HEADING).count(), 1);

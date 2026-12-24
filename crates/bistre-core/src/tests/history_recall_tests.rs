@@ -28,7 +28,17 @@ fn compacted_chat(
         parent = Some(a.id);
     }
     let branch = storage.list_nodes(&thread.id)?;
-    crate::compaction::create_reversible_compaction(storage, &thread.id, &branch, 4, None)?;
+    crate::compaction::CompactionService::compact(
+        storage,
+        crate::compaction::CompactionRequest {
+            thread_id: &thread.id,
+            leaf_id: branch.last().map(|n| n.id.as_str()),
+            budget: crate::compaction::CompactionBudget::RecentTurns(4),
+            custom_summary_text: None,
+            extra_ledgers: None,
+            events_tx: None,
+        },
+    )?;
     Ok((thread.id, branch))
 }
 

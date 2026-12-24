@@ -47,12 +47,7 @@ pub(crate) fn upsert_cron_job_on(conn: &Connection, job: &CronJobRecord) -> Bist
     .map(|_| ())
 }
 
-/// Lightweight attachment hash and storage path reference without `extracted_text`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AttachmentRef {
-    pub sha256: String,
-    pub storage_rel_path: String,
-}
+pub use bistre_protocol::AttachmentRef;
 
 impl StorageHandle {
     /// Stores a pre-edit workspace file snapshot (`workspace_checkpoints`) for instant 1-click Rewind.
