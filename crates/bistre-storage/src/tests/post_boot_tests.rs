@@ -390,11 +390,13 @@ fn clean_fast_path_rejects_truncated_database_file() -> TestResult {
 fn shutdown_with_clean_false_clears_marker_and_forces_unclean_recovery() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("unclean_explicit.sqlite");
+    let stamp = crate::maintenance::clean_boot::stamp_path(&db_path);
     {
         let storage = StorageHandle::open(&db_path)?;
         storage.create_thread(None, "Seed", ThreadMode::Act, None, None)?;
         storage.shutdown()?;
     }
+    assert!(std::fs::symlink_metadata(&stamp).is_ok());
     {
         let storage = StorageHandle::open(&db_path)?;
         assert_eq!(
@@ -407,6 +409,10 @@ fn shutdown_with_clean_false_clears_marker_and_forces_unclean_recovery() -> Test
         );
         storage.shutdown_with_clean(false)?;
     }
+    assert!(
+        std::fs::symlink_metadata(&stamp).is_err(),
+        "shutdown_with_clean(false) must remove the clean-boot stamp"
+    );
 
     let reopened = StorageHandle::open(&db_path)?;
     assert_eq!(
@@ -697,5 +703,14 @@ fn clean_boot_stamp_rejects_tamper() -> TestResult {
         StartupIntegrityMode::UncleanQuickCheck
     );
     reopened.shutdown()?;
+    assert!(std::fs::symlink_metadata(&stamp).is_ok());
+    assert!(
+        reopened.shutdown().is_err(),
+        "second shutdown after writer exit must return an error"
+    );
+    assert!(
+        std::fs::symlink_metadata(&stamp).is_err(),
+        "failed shutdown must remove any existing clean-boot stamp"
+    );
     Ok(())
 }
