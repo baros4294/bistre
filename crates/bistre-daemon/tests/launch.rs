@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use bistre_core::daemon_launch::{DesktopEngine, open_desktop_engine};
 use bistre_core::ipc_client::{daemon_ipc_endpoint, probe_daemon_alive};
-use bistre_core::process_util::{desktop_host_command, spawn_contained};
+use bistre_core::process_util::{
+    ContainedStdioConfig, desktop_host_command, spawn_contained, spawn_contained_with_stdio,
+};
 use bistre_protocol::ThreadMode;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -288,6 +290,171 @@ async fn linux_stalled_secret_service_binds_ipc_before_start_wait() -> TestResul
     assert!(
         stdout_buf.contains("secret_service_timeout"),
         "expected secret_service_timeout detail in stdout: {stdout_buf}"
+    );
+    Ok(())
+}
+
+fn production_layout_paths(root: &std::path::Path) -> (PathBuf, PathBuf, &'static str) {
+    #[cfg(windows)]
+    {
+        (
+            root.join("Bistre"),
+            root.join("Bistre").join("data"),
+            "LOCALAPPDATA",
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        (
+            root.join("dev.bistre.bistre_app").join("bistre_data"),
+            root.join("bistre"),
+            "XDG_DATA_HOME",
+        )
+    }
+}
+
+/// Bare `bistre-daemon --stop` and `--health-check` (without `--data-dir`) must resolve the
+/// desktop app's production data directory layout on both Unix and Windows without creating
+/// stray legacy `bistre` or `Bistre\data` directories.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bare_cli_targets_production_data_dir() -> TestResult {
+    use tokio::io::AsyncReadExt;
+
+    let root = tempfile::tempdir()?;
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
+    let (prod_dir, stray_dir, env_key) = production_layout_paths(root.path());
+    let endpoint = daemon_ipc_endpoint(&prod_dir);
+
+    let mut daemon_cmd = desktop_host_command(&exe);
+    daemon_cmd
+        .arg("--data-dir")
+        .arg(&prod_dir)
+        .env_remove("BISTRE_DATA_DIR");
+    let (mut child, _daemon_guard) = spawn_contained(&mut daemon_cmd)?;
+    assert!(
+        wait_for(true, &endpoint).await,
+        "daemon did not start in production layout"
+    );
+
+    let desktop = open_desktop_engine(&prod_dir, None).await?;
+    assert!(matches!(desktop, DesktopEngine::Daemon(_)));
+    let (app, _) = desktop.into_parts();
+    app.create_thread(
+        None,
+        "Default data dir check".to_owned(),
+        ThreadMode::Act,
+        None,
+        None,
+    )
+    .await?;
+    app.shutdown().await?;
+    drop(app);
+
+    let mut stop_cmd = desktop_host_command(&exe);
+    stop_cmd
+        .arg("--stop")
+        .env_remove("BISTRE_DATA_DIR")
+        .env(env_key, root.path());
+    let (mut stop_child, _stop_guard) = spawn_contained(&mut stop_cmd)?;
+    assert!(
+        stop_child.wait().await?.success(),
+        "bare --stop must exit 0"
+    );
+    assert!(
+        child.wait().await?.success(),
+        "daemon must exit cleanly after bare --stop"
+    );
+    let wal_len = std::fs::metadata(prod_dir.join("bistre.sqlite-wal")).map_or(0, |m| m.len());
+    assert_eq!(wal_len, 0, "bare --stop must truncate -wal");
+
+    let mut health_cmd = desktop_host_command(&exe);
+    health_cmd
+        .arg("--health-check")
+        .env_remove("BISTRE_DATA_DIR")
+        .env(env_key, root.path());
+    let (mut health_child, _health_guard) =
+        spawn_contained_with_stdio(&mut health_cmd, ContainedStdioConfig([false, true, false]))?;
+    let mut stdout_buf = String::new();
+    health_child
+        .stdout
+        .take()
+        .ok_or("missing health-check stdout pipe")?
+        .read_to_string(&mut stdout_buf)
+        .await?;
+    assert!(
+        health_child.wait().await?.success(),
+        "bare --health-check must exit 0"
+    );
+    assert!(
+        stdout_buf.contains("\"status_key\":\"diag.ok\""),
+        "expected diag.ok in health output: {stdout_buf}"
+    );
+    assert!(
+        stdout_buf.contains("\"thread_count\":1"),
+        "expected thread_count 1 in health output: {stdout_buf}"
+    );
+    assert!(
+        std::fs::symlink_metadata(&stray_dir).is_err(),
+        "bare commands must not create stray legacy data dir at {}",
+        stray_dir.display()
+    );
+    Ok(())
+}
+
+/// Unix IPC bind failure when `d.sock` is occupied by a regular file must fail fast with a
+/// non-zero exit code, never log `bistre-daemon ready`, preserve the blocking file, and release
+/// `daemon.lock`.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unix_blocked_socket_exits_nonzero() -> TestResult {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    use tokio::io::AsyncReadExt as _;
+
+    let dir = tempfile::tempdir()?;
+    let blocking_path = dir.path().join("d.sock");
+    let mut blocker = std::fs::File::create(&blocking_path)?;
+    blocker.write_all(b"keep-me")?;
+    drop(blocker);
+
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
+    let mut daemon_cmd = desktop_host_command(&exe);
+    daemon_cmd
+        .arg("--data-dir")
+        .arg(dir.path())
+        .env_remove("XDG_RUNTIME_DIR")
+        .env("RUST_LOG", "info")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let (mut child, _daemon_guard) = spawn_contained(&mut daemon_cmd)?;
+    let mut stdout_pipe = child.stdout.take().ok_or("missing daemon stdout pipe")?;
+    let mut stderr_pipe = child.stderr.take().ok_or("missing daemon stderr pipe")?;
+    let status = tokio::time::timeout(Duration::from_secs(10), child.wait()).await??;
+    let mut stdout_buf = String::new();
+    let mut stderr_buf = String::new();
+    stdout_pipe.read_to_string(&mut stdout_buf).await?;
+    stderr_pipe.read_to_string(&mut stderr_buf).await?;
+    let combined = format!("{stdout_buf}{stderr_buf}");
+
+    assert!(
+        !status.success(),
+        "daemon must exit non-zero when IPC socket path is blocked; logs: {combined}"
+    );
+    assert!(
+        !combined.contains("bistre-daemon ready"),
+        "daemon must not log ready after IPC bind failure; logs: {combined}"
+    );
+    assert!(
+        combined.contains("ipc_path_not_socket"),
+        "expected ipc_path_not_socket diagnostic in logs: {combined}"
+    );
+    let meta = std::fs::symlink_metadata(&blocking_path)?;
+    assert!(meta.is_file(), "blocking regular file must remain intact");
+    assert_eq!(std::fs::read(&blocking_path)?, b"keep-me");
+    let lock = bistre_core::daemon_launch::WriterLock::try_acquire(dir.path())?;
+    assert!(
+        lock.is_some(),
+        "daemon.lock must be released after startup IPC bind failure"
     );
     Ok(())
 }

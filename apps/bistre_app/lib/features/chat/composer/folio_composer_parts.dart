@@ -284,7 +284,6 @@ const _idleSpecs = [
 const _mentionSpecs = [
   ('@mount', L10nKey.composerMentionMountDesc, BistreUiIcon.folder),
   ('@file ', L10nKey.composerMentionFileDesc, BistreUiIcon.document),
-  ('@diff ', L10nKey.composerMentionDiffDesc, BistreUiIcon.code),
   ('@memory ', L10nKey.composerMentionMemoryDesc, BistreUiIcon.memory),
   ('@thread ', L10nKey.composerMentionThreadDesc, BistreUiIcon.chat),
   ('@mcp ', L10nKey.composerMentionMcpDesc, BistreUiIcon.server),
@@ -309,8 +308,6 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
   final items = prefix == '/'
       ? <ComposerTriggerItem>[
           for (final (t, d, i) in [
-            ('/plan', L10nKey.composerSlashPlanDesc, BistreUiIcon.document),
-            ('/act', L10nKey.composerSlashBuildDesc, BistreUiIcon.code),
             ('/compact', L10nKey.composerSlashCompactDesc, BistreUiIcon.think),
             ('/tree', L10nKey.composerSlashTreeDesc, BistreUiIcon.branchTree),
             ('/diff', L10nKey.composerSlashDiffDesc, BistreUiIcon.code),
