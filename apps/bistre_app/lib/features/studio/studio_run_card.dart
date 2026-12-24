@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/controls/press_feedback.dart';
 import '../../design/layout/formatters.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -72,7 +73,8 @@ Widget buildStudioRunCard(
       controller.resolveIndeterminateRun(run.id, confirmCompleted: confirm),
     ),
   ).exp;
-  return FolioSurface(
+  final canOpen = run.threadId.isNotEmpty;
+  final card = FolioSurface(
     tone: FolioTone.elevated,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -107,6 +109,13 @@ Widget buildStudioRunCard(
           ),
       ],
     ),
+  );
+  if (!canOpen) return card;
+  return PressableArea(
+    key: ValueKey<String>('studio_run_card_${run.id}'),
+    label: '$runTitle, ${l10n.t(statusKey)}',
+    onPressed: () => unawaited(controller.selectThread(run.threadId)),
+    child: card,
   );
 }
 

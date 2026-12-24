@@ -17,6 +17,46 @@ enum FolioLayoutMode { bubbles, openFolio }
 
 enum SidebarTab { assistant, chat, pinned }
 
+/// Active tab inside the unified right-side Workbench dock.
+enum WorkbenchTab { work, files, chat }
+
+/// Active file diff shown full-height inside `SplitSecondaryPane`.
+@immutable
+class SplitDiffTarget {
+  const SplitDiffTarget({
+    required this.filePath,
+    required this.diffText,
+    this.callId = '',
+    this.checkpointId,
+    this.addedLines = 0,
+    this.removedLines = 0,
+  });
+
+  final String filePath, diffText, callId;
+  final String? checkpointId;
+  final int addedLines, removedLines;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SplitDiffTarget &&
+      other.filePath == filePath &&
+      other.diffText == diffText &&
+      other.callId == callId &&
+      other.checkpointId == checkpointId &&
+      other.addedLines == addedLines &&
+      other.removedLines == removedLines;
+
+  @override
+  int get hashCode => Object.hash(
+    filePath,
+    diffText,
+    callId,
+    checkpointId,
+    addedLines,
+    removedLines,
+  );
+}
+
 enum SettingsTab {
   providers,
   assistants,

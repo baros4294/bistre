@@ -335,6 +335,9 @@ mixin FolioSessionMixin on FolioControllerBase {
     required bool deferExtras,
     required VoidCallback commitStore,
   }) {
+    if (threadStore.activeThread?.id != thread.id) {
+      prefs.splitDiffTarget = null;
+    }
     swapLiveTurnFor(threadStore.activeThread?.id, thread.id);
     session.unreadDone.remove(thread.id);
     session.activeThreadId = thread.id;
@@ -368,8 +371,7 @@ mixin FolioSessionMixin on FolioControllerBase {
       refreshChatActionState(notifyOnComplete: false, generation: generation),
       refreshChatFiles(notifyOnComplete: false, generation: generation),
       refreshBackgroundTasks(notifyOnComplete: false, generation: generation),
-      if (prefs.inspectorOpen || prefs.studioPaneOpen)
-        refreshThreadSummary(notifyOnComplete: false),
+      if (prefs.workbenchOpen) refreshThreadSummary(notifyOnComplete: false),
       if (prefs.sessionTreeOpen) refreshTreeOutline(notifyOnComplete: false),
     ]);
     if (!isStillOn(threadId, generation)) return;
