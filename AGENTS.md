@@ -8,11 +8,12 @@ Agent voice and writing rules live in `SOUL.md`, stack conventions in `docs/STAC
 - Build / Check: `cargo check -p <crate>` (use PowerShell on Windows; Git Bash `link` shadows MSVC `link.exe`), `just codegen-frb` after FFI edits
 - Test: `cargo nextest run -p <crate> <name>`, `flutter test <file> --plain-name <name>`, `just test-android`
 - Lint / Guard: `just guard`, `just lint-rust`, `just lint-dart`, `just i18n-check`, `just dead-code --strict`, `appstreamcli validate --no-net packaging/linux/dev.bistre.bistre_app.metainfo.xml`
+- Mutants: `python3 .github/scripts/mutants_manifest.py validate`, `python3 .github/scripts/mutants_manifest.py list --platform <linux|windows>`
 - Policy Lock: `just policy-rehash` (deterministic lockfile update) and `just policy-verify`
 - Deterministic Gates: `just check-fast` (static/lint/guard/dead-code) and `just check-all` (full suite + `dead-code --strict`)
 - UI / Perf: `just ui-gallery` (inspect phone, desktop, light, dark, 200% text, RTL PNGs), `just perf`
 - CI Tiers: PRs run fast Linux gates (`guard-and-lint` with cached `bistre-lint-ast`, parallel Linux `rust-lint` and `rust-test` without Callgrind/cgroup stress, `flutter-test`, and `packaging-validate` on packaging edits) plus matching platform jobs only on explicit platform directories, FFI boundaries, or root Cargo manifests (not routine `#[cfg(...)]` edits); `main`, `merge_group`, and nightly runs execute `rust-bench-stress` (Callgrind + cgroup stress), Windows `rust-lint`/`rust-test`, desktop LTO/perf, and parallel `android-apk-verify` + `android-emulator-perf` under `ci-gate`
-- Merge / Goldens: `stitch-automerge.yml` batches up to 5 disjoint `behind_by == 0` merges and refreshes in parallel (solo-only paths isolated); sync goldens via `sync-goldens.yml` `workflow_dispatch`
+- Merge / Goldens: `stitch-automerge.yml` merges up to 20 disjoint `behind_by == 0` PRs immediately (no sibling coalesce wait) and refreshes up to 10 disjoint stale PRs in parallel (solo-only paths isolated); sync goldens via `sync-goldens.yml` `workflow_dispatch`
 - Stack Extension: `docs/STACK.md` (load when editing Rust, FFI, Flutter, CI, or docs)
 
 ## Core Invariants

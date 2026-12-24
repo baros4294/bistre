@@ -71,16 +71,17 @@ class MdDisplay extends InheritedWidget {
   final Map<String, MdLinkDef> refs;
   final ValueChanged<String>? onOpenLink;
 
+  static MdDisplay? _of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<MdDisplay>();
+
   static bool rendersMath(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<MdDisplay>()?.renderMath ??
-      true;
+      _of(context)?.renderMath ?? true;
 
   static ValueChanged<String>? linkOpener(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<MdDisplay>()?.onOpenLink;
+      _of(context)?.onOpenLink;
 
   static Map<String, MdLinkDef> refsOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<MdDisplay>()?.refs ??
-      const <String, MdLinkDef>{};
+      _of(context)?.refs ?? const <String, MdLinkDef>{};
 
   @override
   bool updateShouldNotify(MdDisplay oldWidget) =>
@@ -291,9 +292,6 @@ class _CompletedCodeChunksState extends State<_CompletedCodeChunks> {
     if (completed.isEmpty) return const SizedBox.shrink();
 
     final fullBuckets = completed.length ~/ _kChunksPerRepaintBucket;
-    if (_frozenBuckets.length > fullBuckets) {
-      _frozenBuckets.removeRange(fullBuckets, _frozenBuckets.length);
-    }
     while (_frozenBuckets.length < fullBuckets) {
       final start = _frozenBuckets.length * _kChunksPerRepaintBucket;
       _frozenBuckets.add(
@@ -420,19 +418,11 @@ class _RenderCodeChunkStack extends BistreMultiChildRenderBox {
         _cachedPrefixCount <= _completedCount &&
         _lastPrefixChild != null &&
         _lastPrefixChild!.parent == this;
-    RenderBox? child;
-    var index = 0;
-    var y = 0.0;
-    var maxW = 0.0;
-    if (canResume) {
-      child = childAfter(_lastPrefixChild!);
-      index = _cachedPrefixCount;
-      y = _cachedPrefixHeight;
-      maxW = _cachedPrefixMaxWidth;
-    } else {
-      _invalidatePrefix();
-      child = firstChild;
-    }
+    if (!canResume) _invalidatePrefix();
+    var child = canResume ? childAfter(_lastPrefixChild!) : firstChild;
+    var index = _cachedPrefixCount;
+    var y = _cachedPrefixHeight;
+    var maxW = _cachedPrefixMaxWidth;
     while (child != null) {
       child.layout(childConstraints, parentUsesSize: true);
       (child.parentData! as MultiChildBoxParentData).offset = Offset(0, y);
