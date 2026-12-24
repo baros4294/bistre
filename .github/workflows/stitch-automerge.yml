@@ -1022,8 +1022,11 @@ jobs:
               exit "$wave_a_rc"
             fi
 
-            head_sha="$(jq -r '.head.sha // ""' "$pr_file")"
-            head_ref="$(jq -r '.head.ref // ""' "$pr_file")"
+            mapfile -t pr_meta < <(jq -r '(.head.sha // ""), (.head.ref // ""), (.mergeable | tostring), (.mergeable_state // "unknown")' "$pr_file")
+            head_sha="${pr_meta[0]:-}"
+            head_ref="${pr_meta[1]:-}"
+            mergeable="${pr_meta[2]:-null}"
+            mergeable_state="${pr_meta[3]:-unknown}"
             if ! [[ "$head_sha" =~ $valid_sha ]]; then
               echo "PR #${number} has invalid head SHA '${head_sha}'; skipping."
               exit 0
@@ -1420,14 +1423,13 @@ jobs:
               fi
             fi
 
-            mergeable="$(jq -r '.mergeable' "$pr_file")"
-            mergeable_state="$(jq -r '.mergeable_state // "unknown"' "$pr_file")"
             if [ "$mergeable" = "null" ]; then
               for _ in 1 2 3 4; do
                 sleep 2
                 gh api "repos/${REPO}/pulls/${number}" > "$pr_file"
-                mergeable="$(jq -r '.mergeable' "$pr_file")"
-                mergeable_state="$(jq -r '.mergeable_state // "unknown"' "$pr_file")"
+                mapfile -t pr_meta < <(jq -r '(.mergeable | tostring), (.mergeable_state // "unknown")' "$pr_file")
+                mergeable="${pr_meta[0]:-null}"
+                mergeable_state="${pr_meta[1]:-unknown}"
                 if [ "$mergeable" != "null" ]; then
                   break
                 fi
@@ -1561,108 +1563,141 @@ jobs:
           PY
           }
 
-          fold_eval_result() {
-            local number="$1"
-            local mode="${2:-merge}"
-            local eval_file="${work_dir}/eval-${number}.json"
-            [ -s "$eval_file" ] || return 0
-            local decision
-            decision="$(python3 - "$eval_file" "$mode" "$batch_plan_file" "$batch_files_file" "$solo_batch_flag" "$deferred_prs_file" "$stale_plan_file" "$stale_files_file" "$solo_stale_flag" "$MAX_BATCH_MERGES" "$MAX_REFRESH_BATCH" <<'PY'
+          fold_wave_results() {
+            local mode="$1"
+            local overflow_file="$2"
+            shift 2
+            [ "$#" -gt 0 ] || return 0
+            python3 - "$work_dir" "$mode" "$overflow_file" "$batch_plan_file" "$batch_files_file" "$solo_batch_flag" "$deferred_prs_file" "$stale_plan_file" "$stale_files_file" "$solo_stale_flag" "$MAX_BATCH_MERGES" "$MAX_REFRESH_BATCH" "$@" <<'PY'
           import json, pathlib, sys
 
-          eval_path = pathlib.Path(sys.argv[1])
+          work_dir = pathlib.Path(sys.argv[1])
           mode = sys.argv[2]
-          batch_plan_path = pathlib.Path(sys.argv[3])
-          batch_files_path = pathlib.Path(sys.argv[4])
-          solo_batch_path = pathlib.Path(sys.argv[5])
-          deferred_path = pathlib.Path(sys.argv[6])
-          stale_plan_path = pathlib.Path(sys.argv[7])
-          stale_files_path = pathlib.Path(sys.argv[8])
-          solo_stale_path = pathlib.Path(sys.argv[9])
-          max_batch = int(sys.argv[10])
-          max_refresh = int(sys.argv[11])
-
-          data = json.loads(eval_path.read_text(encoding="utf-8"))
-          kind = data["kind"]
-          pr_number = str(data["number"])
-          head_sha = str(data["head_sha"])
-          head_ref = str(data["head_ref"])
-          mutants_required = str(data["mutants_required"])
-          is_golden_sync = str(data["is_golden_sync"])
-          solo_reason = str(data["solo_reason"] or "")
-          pr_paths = set(data["pr_paths"] or [])
+          overflow_path = pathlib.Path(sys.argv[3]) if sys.argv[3] else None
+          batch_plan_path = pathlib.Path(sys.argv[4])
+          batch_files_path = pathlib.Path(sys.argv[5])
+          solo_batch_path = pathlib.Path(sys.argv[6])
+          deferred_path = pathlib.Path(sys.argv[7])
+          stale_plan_path = pathlib.Path(sys.argv[8])
+          stale_files_path = pathlib.Path(sys.argv[9])
+          solo_stale_path = pathlib.Path(sys.argv[10])
+          max_batch = int(sys.argv[11])
+          max_refresh = int(sys.argv[12])
+          pr_nums = sys.argv[13:]
 
           def load_lines(p: pathlib.Path) -> list[str]:
               if not p.exists():
                   return []
               return [ln.strip() for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
 
-          if kind == "clean" and mode == "merge":
-              batch_lines = load_lines(batch_plan_path)
-              if solo_batch_path.exists() or len(batch_lines) >= max_batch:
-                  print("SKIP:batch_full")
-                  sys.exit(0)
-              existing_files = set(load_lines(batch_files_path))
-              if solo_reason:
-                  if batch_lines:
-                      with deferred_path.open("a", encoding="utf-8") as df:
-                          df.write(f"{pr_number}\n")
-                      print(f"DEFER:solo:{solo_reason}")
-                  else:
-                      with batch_plan_path.open("a", encoding="utf-8") as bf:
-                          bf.write(f"{pr_number}\t{head_sha}\ttrue\n")
-                      solo_batch_path.write_text(f"{pr_number}\n", encoding="utf-8")
-                      print(f"SELECT:solo:{solo_reason}")
-                  sys.exit(0)
-              overlap = sorted(pr_paths & existing_files)
-              if batch_lines and overlap:
-                  with deferred_path.open("a", encoding="utf-8") as df:
-                      df.write(f"{pr_number}\n")
-                  print(f"DEFER:overlap:{overlap[0]}")
-                  sys.exit(0)
-              with batch_plan_path.open("a", encoding="utf-8") as bf:
-                  bf.write(f"{pr_number}\t{head_sha}\tfalse\n")
-              with batch_files_path.open("a", encoding="utf-8") as ff:
-                  for path in sorted(pr_paths):
-                      ff.write(f"{path}\n")
-              print(f"SELECT:batch:{len(pr_paths)} file(s)")
-              sys.exit(0)
+          batch_lines = load_lines(batch_plan_path)
+          batch_files = set(load_lines(batch_files_path))
+          solo_batch = solo_batch_path.exists()
+          stale_lines = load_lines(stale_plan_path)
+          stale_nums = {ln.split("\t", 1)[0] for ln in stale_lines}
+          stale_files = set(load_lines(stale_files_path))
+          solo_stale = solo_stale_path.exists()
+          overflow_nums: list[str] = []
 
-          if kind == "stale":
-              stale_lines = load_lines(stale_plan_path)
-              existing_stale_nums = {ln.split("\t", 1)[0] for ln in stale_lines}
-              if pr_number in existing_stale_nums:
-                  print("STALE:already_selected")
-                  sys.exit(0)
-              if solo_stale_path.exists() or len(stale_lines) >= max_refresh:
-                  print("STALE:skip:refresh_full")
-                  sys.exit(0)
-              existing_files = set(load_lines(stale_files_path))
-              if solo_reason:
-                  if stale_lines:
-                      print(f"STALE:skip:solo:{solo_reason}")
+          for num_arg in pr_nums:
+              if mode == "merge" and (solo_batch or len(batch_lines) >= max_batch):
+                  overflow_nums.append(num_arg)
+                  continue
+              eval_path = work_dir / f"eval-{num_arg}.json"
+              if not eval_path.is_file() or eval_path.stat().st_size == 0:
+                  continue
+              data = json.loads(eval_path.read_text(encoding="utf-8"))
+              kind = data["kind"]
+              pr_number = str(data["number"])
+              head_sha = str(data["head_sha"])
+              head_ref = str(data["head_ref"])
+              mutants_required = str(data["mutants_required"])
+              is_golden_sync = str(data["is_golden_sync"])
+              solo_reason = str(data["solo_reason"] or "")
+              pr_paths = set(data["pr_paths"] or [])
+
+              decision = ""
+              if kind == "clean" and mode == "merge":
+                  if solo_batch or len(batch_lines) >= max_batch:
+                      decision = "SKIP:batch_full"
+                  elif solo_reason:
+                      if batch_lines:
+                          with deferred_path.open("a", encoding="utf-8") as df:
+                              df.write(f"{pr_number}\n")
+                          decision = f"DEFER:solo:{solo_reason}"
+                      else:
+                          line = f"{pr_number}\t{head_sha}\ttrue"
+                          with batch_plan_path.open("a", encoding="utf-8") as bf:
+                              bf.write(f"{line}\n")
+                          batch_lines.append(line)
+                          solo_batch_path.write_text(f"{pr_number}\n", encoding="utf-8")
+                          solo_batch = True
+                          decision = f"SELECT:solo:{solo_reason}"
                   else:
-                      with stale_plan_path.open("a", encoding="utf-8") as sf:
-                          sf.write(f"{pr_number}\t{head_sha}\t{head_ref}\t{mutants_required}\t{is_golden_sync}\ttrue\n")
-                      solo_stale_path.write_text(f"{pr_number}\n", encoding="utf-8")
-                      print(f"STALE:select:solo:{solo_reason}")
-                  sys.exit(0)
-              overlap = sorted(pr_paths & existing_files)
-              if stale_lines and overlap:
-                  print(f"STALE:skip:overlap:{overlap[0]}")
-                  sys.exit(0)
-              with stale_plan_path.open("a", encoding="utf-8") as sf:
-                  sf.write(f"{pr_number}\t{head_sha}\t{head_ref}\t{mutants_required}\t{is_golden_sync}\tfalse\n")
-              with stale_files_path.open("a", encoding="utf-8") as ff:
-                  for path in sorted(pr_paths):
-                      ff.write(f"{path}\n")
-              print(f"STALE:select:batch:{len(pr_paths)} file(s)")
-              sys.exit(0)
+                      overlap = sorted(pr_paths & batch_files)
+                      if batch_lines and overlap:
+                          with deferred_path.open("a", encoding="utf-8") as df:
+                              df.write(f"{pr_number}\n")
+                          decision = f"DEFER:overlap:{overlap[0]}"
+                      else:
+                          line = f"{pr_number}\t{head_sha}\tfalse"
+                          with batch_plan_path.open("a", encoding="utf-8") as bf:
+                              bf.write(f"{line}\n")
+                          batch_lines.append(line)
+                          sorted_paths = sorted(pr_paths)
+                          with batch_files_path.open("a", encoding="utf-8") as ff:
+                              for path in sorted_paths:
+                                  ff.write(f"{path}\n")
+                          batch_files.update(sorted_paths)
+                          decision = f"SELECT:batch:{len(pr_paths)} file(s)"
+                  if decision:
+                      print(f"PR #{pr_number} batch decision: {decision}")
+                  if solo_batch:
+                      print("Solo-only PR selected; stopping batch selection for this sweep.")
+                  elif len(batch_lines) >= max_batch:
+                      print(f"Disjoint batch limit reached ({max_batch} PRs selected); stopping batch selection.")
+              elif kind == "stale":
+                  if pr_number in stale_nums:
+                      decision = "STALE:already_selected"
+                  elif solo_stale or len(stale_lines) >= max_refresh:
+                      decision = "STALE:skip:refresh_full"
+                  elif solo_reason:
+                      if stale_lines:
+                          decision = f"STALE:skip:solo:{solo_reason}"
+                      else:
+                          line = f"{pr_number}\t{head_sha}\t{head_ref}\t{mutants_required}\t{is_golden_sync}\ttrue"
+                          with stale_plan_path.open("a", encoding="utf-8") as sf:
+                              sf.write(f"{line}\n")
+                          stale_lines.append(line)
+                          stale_nums.add(pr_number)
+                          solo_stale_path.write_text(f"{pr_number}\n", encoding="utf-8")
+                          solo_stale = True
+                          decision = f"STALE:select:solo:{solo_reason}"
+                  else:
+                      overlap = sorted(pr_paths & stale_files)
+                      if stale_lines and overlap:
+                          decision = f"STALE:skip:overlap:{overlap[0]}"
+                      else:
+                          line = f"{pr_number}\t{head_sha}\t{head_ref}\t{mutants_required}\t{is_golden_sync}\tfalse"
+                          with stale_plan_path.open("a", encoding="utf-8") as sf:
+                              sf.write(f"{line}\n")
+                          stale_lines.append(line)
+                          stale_nums.add(pr_number)
+                          sorted_paths = sorted(pr_paths)
+                          with stale_files_path.open("a", encoding="utf-8") as ff:
+                              for path in sorted_paths:
+                                  ff.write(f"{path}\n")
+                          stale_files.update(sorted_paths)
+                          decision = f"STALE:select:batch:{len(pr_paths)} file(s)"
+                  if decision:
+                      print(f"PR #{pr_number} batch decision: {decision}")
+
+          if overflow_path is not None:
+              overflow_path.write_text(
+                  "\n".join(overflow_nums) + ("\n" if overflow_nums else ""),
+                  encoding="utf-8",
+              )
           PY
-            )"
-            if [ -n "$decision" ]; then
-              echo "PR #${number} batch decision: ${decision}"
-            fi
           }
 
           refresh_one_stale_candidate() {
@@ -1811,6 +1846,7 @@ jobs:
               w=$((w + 1))
             done
 
+            wave_ok_nums=()
             for wi in "${!wave_nums[@]}"; do
               number="${wave_nums[$wi]}"
               pid="${wave_pids[$wi]}"
@@ -1825,21 +1861,16 @@ jobs:
                 echo "::warning::PR #${number} evaluation failed (exit ${rc}); continuing sweep." >&2
                 continue
               fi
-              batch_count=0
-              [ -f "$batch_plan_file" ] && batch_count="$(wc -l < "$batch_plan_file" | tr -d '[:space:]')"
-              if [ -f "$solo_batch_flag" ] || [ "$batch_count" -ge "$MAX_BATCH_MERGES" ]; then
-                remaining_pr_numbers+="${number}"$'\n'
-                continue
-              fi
-              fold_eval_result "$number" "merge"
-              batch_count=0
-              [ -f "$batch_plan_file" ] && batch_count="$(wc -l < "$batch_plan_file" | tr -d '[:space:]')"
-              if [ -f "$solo_batch_flag" ]; then
-                echo "Solo-only PR selected; stopping batch selection for this sweep."
-              elif [ "$batch_count" -ge "$MAX_BATCH_MERGES" ]; then
-                echo "Disjoint batch limit reached (${MAX_BATCH_MERGES} PRs selected); stopping batch selection."
-              fi
+              wave_ok_nums+=("$number")
             done
+            wave_overflow_file="${work_dir}/wave-overflow.txt"
+            rm -f "$wave_overflow_file"
+            if [ "${#wave_ok_nums[@]}" -gt 0 ]; then
+              fold_wave_results "merge" "$wave_overflow_file" "${wave_ok_nums[@]}"
+              if [ -s "$wave_overflow_file" ]; then
+                remaining_pr_numbers+="$(cat "$wave_overflow_file")"$'\n'
+              fi
+            fi
           done
 
           # On workflow_run, coalesce partial non-solo batches while recent active behind_by == 0
@@ -1943,6 +1974,7 @@ jobs:
                       h_wave_pids+=($!)
                       hw=$((hw + 1))
                     done
+                    h_wave_ok_nums=()
                     for wi in "${!h_wave_nums[@]}"; do
                       next_number="${h_wave_nums[$wi]}"
                       pid="${h_wave_pids[$wi]}"
@@ -1957,8 +1989,11 @@ jobs:
                         echo "::warning::Post-merge handoff evaluation for PR #${next_number} failed (exit ${rc}); continuing scan." >&2
                         continue
                       fi
-                      fold_eval_result "$next_number" "stale_only"
+                      h_wave_ok_nums+=("$next_number")
                     done
+                    if [ "${#h_wave_ok_nums[@]}" -gt 0 ]; then
+                      fold_wave_results "stale_only" "" "${h_wave_ok_nums[@]}"
+                    fi
                   done
                 fi
               fi
