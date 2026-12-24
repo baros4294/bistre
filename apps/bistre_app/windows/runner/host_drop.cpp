@@ -1,7 +1,9 @@
 #include "host_drop.h"
 
-#include <ole2.h>
+#include <commctrl.h>
 #include <shellapi.h>
+
+#pragma comment(lib, "comctl32.lib")
 
 #include <utility>
 
@@ -12,6 +14,11 @@ namespace {
 
 // Longest path DragQueryFileW can return, in UTF-16 units (the extended-length limit).
 constexpr UINT kMaxPathUnits = 32767;
+constexpr UINT_PTR kFileDropSubclassId = 4202;
+
+struct FileDropState {
+  std::function<void(std::vector<std::string>)> on_drop;
+};
 
 bool IsPlainLocalFile(const std::wstring& path) {
   const bool is_unc = path.size() > 1 && (path[0] == L'\\' || path[0] == L'/') &&
@@ -35,66 +42,28 @@ std::vector<std::string> PathsFromHDrop(HDROP drop) {
   return paths;
 }
 
-class FileDropTarget : public IDropTarget {
- public:
-  explicit FileDropTarget(std::function<void(std::vector<std::string>)> on_drop)
-      : on_drop_(std::move(on_drop)) {}
-
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override {
-    if (out == nullptr) return E_POINTER;
-    if (riid == IID_IUnknown || riid == IID_IDropTarget) {
-      *out = static_cast<IDropTarget*>(this);
-      AddRef();
-      return S_OK;
+LRESULT CALLBACK FileDropSubclassProc(HWND hwnd,
+                                      UINT message,
+                                      WPARAM wparam,
+                                      LPARAM lparam,
+                                      UINT_PTR subclass_id,
+                                      DWORD_PTR ref_data) noexcept {
+  auto* state = reinterpret_cast<FileDropState*>(ref_data);
+  if (message == WM_DROPFILES) {
+    auto drop = reinterpret_cast<HDROP>(wparam);
+    std::vector<std::string> paths = PathsFromHDrop(drop);
+    DragFinish(drop);
+    if (!paths.empty() && state != nullptr && state->on_drop) {
+      state->on_drop(std::move(paths));
     }
-    *out = nullptr;
-    return E_NOINTERFACE;
+    return 0;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override {
-    return static_cast<ULONG>(InterlockedIncrement(&refs_));
+  if (message == WM_NCDESTROY) {
+    RemoveWindowSubclass(hwnd, FileDropSubclassProc, subclass_id);
+    delete state;
   }
-  ULONG STDMETHODCALLTYPE Release() override {
-    const LONG left = InterlockedDecrement(&refs_);
-    if (left == 0) delete this;
-    return static_cast<ULONG>(left);
-  }
-
-  HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* data, DWORD, POINTL, DWORD* effect) override {
-    FORMATETC fmt{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
-    accepts_ = data != nullptr && data->QueryGetData(&fmt) == S_OK;
-    *effect = accepts_ ? DROPEFFECT_COPY : DROPEFFECT_NONE;
-    return S_OK;
-  }
-  HRESULT STDMETHODCALLTYPE DragOver(DWORD, POINTL, DWORD* effect) override {
-    *effect = accepts_ ? DROPEFFECT_COPY : DROPEFFECT_NONE;
-    return S_OK;
-  }
-  HRESULT STDMETHODCALLTYPE DragLeave() override {
-    accepts_ = false;
-    return S_OK;
-  }
-  HRESULT STDMETHODCALLTYPE Drop(IDataObject* data, DWORD, POINTL, DWORD* effect) override {
-    *effect = DROPEFFECT_NONE;
-    accepts_ = false;
-    FORMATETC fmt{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
-    STGMEDIUM medium{};
-    if (data == nullptr || FAILED(data->GetData(&fmt, &medium))) return S_OK;
-    std::vector<std::string> paths = PathsFromHDrop(static_cast<HDROP>(medium.hGlobal));
-    ReleaseStgMedium(&medium);
-    if (!paths.empty()) {
-      *effect = DROPEFFECT_COPY;
-      on_drop_(std::move(paths));
-    }
-    return S_OK;
-  }
-
- private:
-  virtual ~FileDropTarget() = default;
-
-  LONG refs_ = 1;
-  bool accepts_ = false;
-  std::function<void(std::vector<std::string>)> on_drop_;
-};
+  return DefSubclassProc(hwnd, message, wparam, lparam);
+}
 
 }  // namespace
 
@@ -118,19 +87,24 @@ std::string ClipboardImagePngBase64(HWND owner) {
 }
 
 bool RegisterFileDrop(HWND hwnd, std::function<void(std::vector<std::string>)> on_drop) {
-  if (hwnd == nullptr || FAILED(OleInitialize(nullptr))) return false;
-  auto* target = new FileDropTarget(std::move(on_drop));
-  const HRESULT hr = RegisterDragDrop(hwnd, target);
-  // On success the system holds its own reference until `RevokeDragDrop`.
-  target->Release();
-  if (FAILED(hr)) {
-    OleUninitialize();
+  if (hwnd == nullptr) return false;
+  RevokeFileDrop(hwnd);
+  auto* state = new FileDropState{std::move(on_drop)};
+  if (!SetWindowSubclass(hwnd, FileDropSubclassProc, kFileDropSubclassId,
+                         reinterpret_cast<DWORD_PTR>(state))) {
+    delete state;
     return false;
   }
+  DragAcceptFiles(hwnd, TRUE);
   return true;
 }
 
 void RevokeFileDrop(HWND hwnd) {
-  RevokeDragDrop(hwnd);
-  OleUninitialize();
+  if (hwnd == nullptr) return;
+  DWORD_PTR ref_data = 0;
+  if (GetWindowSubclass(hwnd, FileDropSubclassProc, kFileDropSubclassId, &ref_data)) {
+    RemoveWindowSubclass(hwnd, FileDropSubclassProc, kFileDropSubclassId);
+    delete reinterpret_cast<FileDropState*>(ref_data);
+  }
+  DragAcceptFiles(hwnd, FALSE);
 }

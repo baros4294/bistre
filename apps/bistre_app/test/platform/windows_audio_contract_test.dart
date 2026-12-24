@@ -194,6 +194,34 @@ void main() {
       expect(audioChannel, contains(method));
     }
   });
+
+  test('Desktop runners defer media/audio/OLE overhead out of startup and cap glibc arenas', () {
+    final flutterWindow = File('windows/runner/flutter_window.cpp')
+        .readAsStringSync();
+    final hostDrop = File('windows/runner/host_drop.cpp').readAsStringSync();
+    final winCmake = File('windows/runner/CMakeLists.txt').readAsStringSync();
+    final linuxMain = File('linux/runner/main.cc').readAsStringSync();
+
+    // FlutterWindow::OnCreate must not eagerly instantiate HostMedia or HostAudioChannel.
+    final onCreateStart = flutterWindow.indexOf('bool FlutterWindow::OnCreate()');
+    final onCreateEnd = flutterWindow.indexOf('void FlutterWindow::OnDestroy()');
+    expect(onCreateStart, isNonNegative);
+    expect(onCreateEnd, greaterThan(onCreateStart));
+    final onCreateBody = flutterWindow.substring(onCreateStart, onCreateEnd);
+    expect(onCreateBody, isNot(contains('std::make_unique<HostMedia>')));
+    expect(onCreateBody, isNot(contains('std::make_unique<HostAudioChannel>')));
+
+    // File drop uses native Win32 DragAcceptFiles instead of OleInitialize.
+    expect(hostDrop, contains('DragAcceptFiles'));
+    expect(hostDrop, isNot(contains('OleInitialize')));
+
+    // Media Foundation and OLE Automation are delay-loaded under MSVC.
+    expect(winCmake, contains('/DELAYLOAD:mfplat.dll'));
+    expect(winCmake, contains('/DELAYLOAD:oleaut32.dll'));
+
+    // Linux runner caps glibc malloc arenas to limit idle RSS fragmentation.
+    expect(linuxMain, contains('mallopt(M_ARENA_MAX, 2)'));
+  });
 }
 
 Future<FolioController> pumpAppearancePreview(

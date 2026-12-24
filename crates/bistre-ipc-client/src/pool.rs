@@ -196,6 +196,14 @@ impl IpcMuxPool {
         }
     }
 
+    /// Pre-opens the persistent multiplexed stream so the first RPC avoids a sequential
+    /// handshake on the startup critical path. Best-effort: failures defer to `call()`.
+    pub(crate) async fn prewarm(&self, coordinator: &RelaunchCoordinator) {
+        if let Err(err) = self.get_or_connect(coordinator, None, None).await {
+            tracing::debug!(?err, "IPC mux prewarm deferred until first RPC");
+        }
+    }
+
     /// Sends one RPC over the persistent multiplexed connection, lazily opening or reconnecting
     /// if no live connection exists, and waits up to `limit` for the matching `request_id`.
     pub async fn call(

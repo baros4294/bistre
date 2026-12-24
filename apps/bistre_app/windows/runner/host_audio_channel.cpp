@@ -60,18 +60,45 @@ void RegisterDispatchClassOnce(WNDPROC proc) {
 }  // namespace
 
 HostAudioChannel::HostAudioChannel(std::function<void()> on_stop_extra)
-    : on_stop_extra_(std::move(on_stop_extra)) {
+    : on_stop_extra_(std::move(on_stop_extra)) {}
+
+HostAudioChannel::~HostAudioChannel() {
+  Shutdown();
+}
+
+bool HostAudioChannel::HandlesMethod(const std::string& method) {
+  return method == "playWavBytes" || method == "startMicCapture" ||
+         method == "stopMicCapture" || method == "speakTextAloud" ||
+         method == "stopAudioPlayback";
+}
+
+bool HostAudioChannel::EnsureDispatchWindow() {
+  if (shutting_down_.load(std::memory_order_acquire)) return false;
+  if (msg_hwnd_ != nullptr) return true;
   RegisterDispatchClassOnce(MessageWndProc);
   msg_hwnd_ = CreateWindowExW(0, kAudioDispatchClass, L"", 0, 0, 0, 0, 0,
                               HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr),
                               this);
-  audio_ = std::make_unique<HostAudio>();
-  speech_ = std::make_unique<HostSpeech>(
-      [this](uint32_t gen, bool ok) { EnqueueSpeechDone(gen, ok); });
+  return msg_hwnd_ != nullptr;
 }
 
-HostAudioChannel::~HostAudioChannel() {
-  Shutdown();
+HostAudio* HostAudioChannel::EnsureAudio() {
+  if (shutting_down_.load(std::memory_order_acquire)) return nullptr;
+  if (!EnsureDispatchWindow()) return nullptr;
+  if (!audio_) {
+    audio_ = std::make_unique<HostAudio>();
+  }
+  return audio_.get();
+}
+
+HostSpeech* HostAudioChannel::EnsureSpeech() {
+  if (shutting_down_.load(std::memory_order_acquire)) return nullptr;
+  if (!EnsureDispatchWindow()) return nullptr;
+  if (!speech_) {
+    speech_ = std::make_unique<HostSpeech>(
+        [this](uint32_t gen, bool ok) { EnqueueSpeechDone(gen, ok); });
+  }
+  return speech_.get();
 }
 
 LRESULT CALLBACK HostAudioChannel::MessageWndProc(HWND hwnd,
@@ -208,7 +235,8 @@ bool HostAudioChannel::TryHandleMethodCall(
   const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
 
   if (method == "playWavBytes") {
-    if (shutting_down_.load(std::memory_order_acquire) || !audio_ ||
+    HostAudio* audio = EnsureAudio();
+    if (shutting_down_.load(std::memory_order_acquire) || audio == nullptr ||
         args == nullptr) {
       CompleteMethodWithAudioResult(
           std::move(result),
@@ -232,15 +260,16 @@ bool HostAudioChannel::TryHandleMethodCall(
       return true;
     }
     const uint64_t id = RegisterPending(channel, std::move(result));
-    audio_->PlayWavBytes(*bytes, wait_for_completion,
-                         [this, id](const AudioResult& res) {
-                           EnqueueCompletion(id, res);
-                         });
+    audio->PlayWavBytes(*bytes, wait_for_completion,
+                        [this, id](const AudioResult& res) {
+                          EnqueueCompletion(id, res);
+                        });
     return true;
   }
 
   if (method == "startMicCapture") {
-    if (shutting_down_.load(std::memory_order_acquire) || !audio_ ||
+    HostAudio* audio = EnsureAudio();
+    if (shutting_down_.load(std::memory_order_acquire) || audio == nullptr ||
         channel == nullptr) {
       CompleteMethodWithAudioResult(
           std::move(result),
@@ -253,7 +282,7 @@ bool HostAudioChannel::TryHandleMethodCall(
       mic_chunks_.clear();
     }
     const uint64_t id = RegisterPending(channel, std::move(result));
-    audio_->StartMicCapture(
+    audio->StartMicCapture(
         [this, id](const AudioResult& res) { EnqueueCompletion(id, res); },
         [this](std::vector<uint8_t> pcm) { EnqueueMicChunk(std::move(pcm)); });
     return true;
@@ -280,11 +309,12 @@ bool HostAudioChannel::TryHandleMethodCall(
       result->Success(flutter::EncodableValue(true));
       return true;
     }
-    if (shutting_down_.load(std::memory_order_acquire) || !speech_) {
+    HostSpeech* speech = EnsureSpeech();
+    if (shutting_down_.load(std::memory_order_acquire) || speech == nullptr) {
       result->Success(flutter::EncodableValue(false));
       return true;
     }
-    const uint32_t gen = speech_->Speak(text);
+    const uint32_t gen = speech->Speak(text);
     if (gen == 0) {
       result->Success(flutter::EncodableValue(false));
       return true;
