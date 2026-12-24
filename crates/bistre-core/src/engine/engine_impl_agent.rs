@@ -160,6 +160,7 @@ impl InProcessEngine {
         let s = crate::ok_opt(String::from_utf8(raw?.to_vec()))?;
         (!s.trim().is_empty()).then_some(s)
     }
+
     pub fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
         self.events_tx.subscribe()
     }
@@ -240,10 +241,7 @@ impl InProcessEngine {
                     .last()
                     .map(|n| n.id.clone())
                     .ok_or_else(|| {
-                        crate::BistreError::with_detail(
-                            crate::DiagnosticKey::StorageNotFound,
-                            "missing_root_node_for_auto_resume",
-                        )
+                        crate::tool_spill::err_not_found("missing_root_node_for_auto_resume")
                     })?,
             };
             Ok((turn, durable_run, parent_node_id))

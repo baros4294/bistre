@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-use crate::tool_spill::err_internal;
 use bistre_protocol::BistreResult;
 use bistre_storage::StorageHandle;
 
@@ -40,7 +39,7 @@ where
 {
     tokio::task::spawn_blocking(f)
         .await
-        .map_err(|err| err_internal(format!("blocking_task:{err}")))?
+        .map_err(|err| crate::tool_spill::err_internal(format!("blocking_task:{err}")))?
 }
 
 #[cfg(test)]

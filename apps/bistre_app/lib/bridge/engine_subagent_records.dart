@@ -35,6 +35,7 @@ abstract interface class EngineSubagentGateway {
   Future<EngineWorktreePreviewResult> previewSubagentWorktree(String subRunId);
   Future<EngineWorktreeConflictResult> applySubagentWorktree(String subRunId);
   Future<EngineWorktreeConflictResult> discardSubagentWorktree(String subRunId);
+  Future<String> getSubagentConflictDiff(String subRunId);
   Future<int> gcSubagentWorktrees();
 }
 
@@ -42,6 +43,9 @@ abstract interface class EngineSubagentGateway {
 mixin FrbSubagentRpcMixin {
   static const _steer = EngineSteeringMessage.fromJson;
   static const _worktree = EngineWorktreeConflictResult.fromJson;
+  static const _ctrl = EngineSubagentControlResult.fromJson;
+  static const _prev = EngineWorktreePreviewResult.fromJson;
+  static const _skill = EngineSkillStateEntry.fromJson;
 
   Future<bool> respondToolApprovalScoped({
     required String threadId,
@@ -74,23 +78,17 @@ mixin FrbSubagentRpcMixin {
       subRunId,
       cursor,
       mode,
-      stepRange == null ? null : <int>[stepRange.$1, stepRange.$2],
+      stepRange == null ? null : [stepRange.$1, stepRange.$2],
       maxChars,
     ],
   );
 
   Future<EngineSubagentControlResult> controlSubagent(
-    EngineSubagentControlRequest request,
-  ) => frbRpcObj('control_subagent', EngineSubagentControlResult.fromJson, [
-    request.toJson(),
-  ]);
-  Future<EngineWorktreePreviewResult> previewSubagentWorktree(
-    String subRunId,
-  ) => frbRpcObj(
-    'preview_subagent_worktree',
-    EngineWorktreePreviewResult.fromJson,
-    [subRunId],
-  );
+    EngineSubagentControlRequest req,
+  ) => frbRpcObj('control_subagent', _ctrl, [req.toJson()]);
+
+  Future<EngineWorktreePreviewResult> previewSubagentWorktree(String id) =>
+      frbRpcObj('preview_subagent_worktree', _prev, [id]);
 
   Future<EngineSteeringMessage> enqueueSteering({
     required String threadId,
@@ -117,22 +115,19 @@ mixin FrbSubagentRpcMixin {
   Future<EngineWorktreeConflictResult> discardSubagentWorktree(String id) =>
       frbRpcObj('discard_subagent_worktree', _worktree, [id]);
 
+  Future<String> getSubagentConflictDiff(String id) async =>
+      await frbRpcJson('get_subagent_conflict_diff', [id]) as String? ?? '';
+
   Future<int> gcSubagentWorktrees() => frbRpcInt('gc_subagent_worktrees');
 
   Future<List<EngineSkillStateEntry>> listSkillsState({String? threadId}) =>
-      frbRpcList('list_skills_state', EngineSkillStateEntry.fromJson, [
-        threadId,
-      ]);
+      frbRpcList('list_skills_state', _skill, [threadId]);
 
   Future<EngineSkillStateEntry> setSkillEnabled({
     required String slug,
     required bool enabled,
     String? threadId,
-  }) => frbRpcObj('set_skill_enabled', EngineSkillStateEntry.fromJson, [
-    slug,
-    enabled,
-    threadId,
-  ]);
+  }) => frbRpcObj('set_skill_enabled', _skill, [slug, enabled, threadId]);
 }
 
 /// Compact metadata row returned by `list_subagent_transcript(mode: "index")`
@@ -211,18 +206,21 @@ class EngineSubagentTranscriptSlice {
   final List<EngineSubagentTranscriptIndexRow> indexRows;
   final List<EngineSubagentTranscriptEntry> entries;
 
-  static EngineSubagentTranscriptSlice fromJson(Map<String, Object?> m) {
-    const idx = EngineSubagentTranscriptIndexRow.fromJson;
-    const ent = EngineSubagentTranscriptEntry.fromJson;
-    return EngineSubagentTranscriptSlice(
-      subRunId: jsonStr(m, 'sub_run_id'),
-      mode: jsonStr(m, 'mode', 'index'),
-      totalEntries: jsonInt(m, 'total_entries'),
-      nextCursor: jsonOptInt(m, 'next_cursor'),
-      indexRows: jsonMapList(m['index_rows'], idx),
-      entries: jsonMapList(m['entries'], ent),
-    );
-  }
+  static EngineSubagentTranscriptSlice fromJson(Map<String, Object?> m) =>
+      EngineSubagentTranscriptSlice(
+        subRunId: jsonStr(m, 'sub_run_id'),
+        mode: jsonStr(m, 'mode', 'index'),
+        totalEntries: jsonInt(m, 'total_entries'),
+        nextCursor: jsonOptInt(m, 'next_cursor'),
+        indexRows: jsonMapList(
+          m['index_rows'],
+          EngineSubagentTranscriptIndexRow.fromJson,
+        ),
+        entries: jsonMapList(
+          m['entries'],
+          EngineSubagentTranscriptEntry.fromJson,
+        ),
+      );
 }
 
 /// Dual-actor control request (`stop`, `continue`, `steer`, `inspect`).

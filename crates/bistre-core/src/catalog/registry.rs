@@ -17,11 +17,13 @@
 //! - Catalog GETs carry no identifiers and go through `PublicWebTransport`.
 
 use bistre_protocol::lock_or_recover;
-use std::collections::{BTreeSet, HashMap};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::{
+    collections::{BTreeSet, HashMap},
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use bistre_protocol::{MoneyMicros, ProviderDialect, ProviderProfile};
 use tokio::sync::watch;
@@ -152,6 +154,12 @@ pub(crate) struct TierRates {
     pub long_context_cache_write_per_mtok: Option<i64>,
 }
 
+macro_rules! fill_opt {
+    ($dst:expr, $src:expr, $($field:ident),+ $(,)?) => {
+        $($dst.$field = $dst.$field.or($src.$field);)+
+    };
+}
+
 impl TierRates {
     #[must_use]
     pub(crate) fn into_boxed_non_empty(self) -> Option<Box<Self>> {
@@ -159,30 +167,20 @@ impl TierRates {
     }
 
     fn fill_gaps(&mut self, other: &Self) {
-        self.priority_input_per_mtok = self
-            .priority_input_per_mtok
-            .or(other.priority_input_per_mtok);
-        self.priority_output_per_mtok = self
-            .priority_output_per_mtok
-            .or(other.priority_output_per_mtok);
-        self.flex_input_per_mtok = self.flex_input_per_mtok.or(other.flex_input_per_mtok);
-        self.flex_output_per_mtok = self.flex_output_per_mtok.or(other.flex_output_per_mtok);
-        self.fast_speed_bps = self.fast_speed_bps.or(other.fast_speed_bps);
-        self.long_context_threshold_tokens = self
-            .long_context_threshold_tokens
-            .or(other.long_context_threshold_tokens);
-        self.long_context_input_per_mtok = self
-            .long_context_input_per_mtok
-            .or(other.long_context_input_per_mtok);
-        self.long_context_output_per_mtok = self
-            .long_context_output_per_mtok
-            .or(other.long_context_output_per_mtok);
-        self.long_context_cached_input_per_mtok = self
-            .long_context_cached_input_per_mtok
-            .or(other.long_context_cached_input_per_mtok);
-        self.long_context_cache_write_per_mtok = self
-            .long_context_cache_write_per_mtok
-            .or(other.long_context_cache_write_per_mtok);
+        fill_opt!(
+            self,
+            other,
+            priority_input_per_mtok,
+            priority_output_per_mtok,
+            flex_input_per_mtok,
+            flex_output_per_mtok,
+            fast_speed_bps,
+            long_context_threshold_tokens,
+            long_context_input_per_mtok,
+            long_context_output_per_mtok,
+            long_context_cached_input_per_mtok,
+            long_context_cache_write_per_mtok,
+        );
     }
 }
 
@@ -240,30 +238,28 @@ pub(crate) use crate::context::turn_context::cache_metrics::effective_cache_rati
 impl ModelRates {
     /// Fills fields this entry lacks from `other` (a later source or a prefix-less id).
     fn fill_gaps(&mut self, other: &Self) {
-        self.cached_input_per_mtok = self.cached_input_per_mtok.or(other.cached_input_per_mtok);
-        self.cache_write_per_mtok = self.cache_write_per_mtok.or(other.cache_write_per_mtok);
-        self.cache_write_1h_per_mtok = self
-            .cache_write_1h_per_mtok
-            .or(other.cache_write_1h_per_mtok);
-        self.reasoning_per_mtok = self.reasoning_per_mtok.or(other.reasoning_per_mtok);
-        self.context_tokens = self.context_tokens.or(other.context_tokens);
-        self.max_output_tokens = self.max_output_tokens.or(other.max_output_tokens);
-        self.reasoning = self.reasoning.or(other.reasoning);
-        self.effort_levels = self.effort_levels.or(other.effort_levels);
-        self.input_modalities = self.input_modalities.or(other.input_modalities);
-        self.output_modalities = self.output_modalities.or(other.output_modalities);
-        self.per_image_micros = self.per_image_micros.or(other.per_image_micros);
-        self.per_video_second_micros = self
-            .per_video_second_micros
-            .or(other.per_video_second_micros);
-        self.max_video_seconds = self.max_video_seconds.or(other.max_video_seconds);
-        self.per_mchar_micros = self.per_mchar_micros.or(other.per_mchar_micros);
-        self.per_search_micros = self.per_search_micros.or(other.per_search_micros);
-        self.image_output_per_mtok = self.image_output_per_mtok.or(other.image_output_per_mtok);
-        self.audio_output_per_mtok = self.audio_output_per_mtok.or(other.audio_output_per_mtok);
-        self.per_code_session_micros = self
-            .per_code_session_micros
-            .or(other.per_code_session_micros);
+        fill_opt!(
+            self,
+            other,
+            cached_input_per_mtok,
+            cache_write_per_mtok,
+            cache_write_1h_per_mtok,
+            reasoning_per_mtok,
+            context_tokens,
+            max_output_tokens,
+            reasoning,
+            effort_levels,
+            input_modalities,
+            output_modalities,
+            per_image_micros,
+            per_video_second_micros,
+            max_video_seconds,
+            per_mchar_micros,
+            per_search_micros,
+            image_output_per_mtok,
+            audio_output_per_mtok,
+            per_code_session_micros,
+        );
         if let Some(other_tiers) = other.tiers.as_deref() {
             if let Some(own_tiers) = self.tiers.as_deref_mut() {
                 own_tiers.fill_gaps(other_tiers);

@@ -11,10 +11,12 @@
 //! - Screenshots returned by the host stay strictly in memory for the immediate next model step
 //!   and are never persisted to SQLite or disk.
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::{
+    collections::HashMap,
+    sync::atomic::{AtomicBool, Ordering},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, ToolRiskTier, lock_or_recover,
@@ -25,9 +27,7 @@ use serde_json::{Value, json};
 use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
-use crate::events::emit;
-use crate::tool_spill::{err_invalid, err_stream};
-use crate::tools::ToolExecutionOutput;
+use crate::{events::emit, tools::ToolExecutionOutput};
 
 /// Maximum characters accepted by the `type` action.
 pub(crate) const MAX_TYPE_CHARS: usize = 4_000;
@@ -83,9 +83,9 @@ fn bounded_coord(args: &Value, field: &str) -> BistreResult<i64> {
     let v = args
         .get(field)
         .and_then(Value::as_i64)
-        .ok_or_else(|| err_invalid("invalid_coord"))?;
+        .ok_or_else(|| crate::tool_spill::err_invalid("invalid_coord"))?;
     if !(0..=MAX_COORD).contains(&v) {
-        return Err(err_invalid("coord_out_of_bounds"));
+        return Err(crate::tool_spill::err_invalid("coord_out_of_bounds"));
     }
     Ok(v)
 }
@@ -93,7 +93,7 @@ fn bounded_coord(args: &Value, field: &str) -> BistreResult<i64> {
 fn bounded_scroll(args: &Value, field: &str) -> BistreResult<i64> {
     let v = args.get(field).and_then(Value::as_i64).unwrap_or(0);
     if !(-MAX_SCROLL_DELTA..=MAX_SCROLL_DELTA).contains(&v) {
-        return Err(err_invalid("scroll_out_of_bounds"));
+        return Err(crate::tool_spill::err_invalid("scroll_out_of_bounds"));
     }
     Ok(v)
 }
@@ -104,7 +104,7 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
         .get("action")
         .and_then(Value::as_str)
         .map(str::trim)
-        .ok_or_else(|| err_invalid("missing_action"))?;
+        .ok_or_else(|| crate::tool_spill::err_invalid("missing_action"))?;
     let xy = || -> BistreResult<(i64, i64)> {
         Ok((bounded_coord(args, "x")?, bounded_coord(args, "y")?))
     };
@@ -118,15 +118,15 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
             let text = args
                 .get("text")
                 .and_then(Value::as_str)
-                .ok_or_else(|| err_invalid("missing_text"))?;
+                .ok_or_else(|| crate::tool_spill::err_invalid("missing_text"))?;
             if text.is_empty() || text.chars().count() > MAX_TYPE_CHARS {
-                return Err(err_invalid("text_out_of_bounds"));
+                return Err(crate::tool_spill::err_invalid("text_out_of_bounds"));
             }
             if text
                 .chars()
                 .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
             {
-                return Err(err_invalid("control_chars_forbidden"));
+                return Err(crate::tool_spill::err_invalid("control_chars_forbidden"));
             }
             Ok(ComputerUseAction::Type {
                 text: text.to_owned(),
@@ -138,9 +138,9 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .ok_or_else(|| err_invalid("missing_key"))?;
+                .ok_or_else(|| crate::tool_spill::err_invalid("missing_key"))?;
             if key.len() > MAX_KEY_LEN || !key.bytes().all(|b| b.is_ascii_graphic()) {
-                return Err(err_invalid("key_out_of_bounds"));
+                return Err(crate::tool_spill::err_invalid("key_out_of_bounds"));
             }
             Ok(ComputerUseAction::Key {
                 key: key.to_owned(),
@@ -152,7 +152,7 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
             delta_x: bounded_scroll(args, "delta_x")?,
             delta_y: bounded_scroll(args, "delta_y")?,
         }),
-        _ => Err(err_invalid("unknown_computer_action")),
+        _ => Err(crate::tool_spill::err_invalid("unknown_computer_action")),
     }
 }
 
@@ -186,13 +186,10 @@ pub(crate) fn computer_use_schema(is_android: bool) -> Value {
     } else {
         "Computer use: inspect or interact with the desktop screen (screenshot, click, double_click, right_click, move, type, key chords, scroll). Every call requires explicit user approval."
     };
-    json!({
-        "name": "computer_use",
-        "description": description,
-        "parameters": crate::tools::dispatch::parse_schema(&format!(
-            r#"{{"type":"object","properties":{{"action":{{"type":"string","enum":["screenshot","click","double_click","right_click","move","type","key","scroll"]}},"x":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"y":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"text":{{"type":"string","maxLength":{MAX_TYPE_CHARS}}},"key":{{"type":"string","maxLength":{MAX_KEY_LEN}}},"delta_x":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}},"delta_y":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}}}},"required":["action"]}}"#
-        ))
-    })
+    let schema = format!(
+        r#"{{"type":"object","properties":{{"action":{{"type":"string","enum":["screenshot","click","double_click","right_click","move","type","key","scroll"]}},"x":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"y":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"text":{{"type":"string","maxLength":{MAX_TYPE_CHARS}}},"key":{{"type":"string","maxLength":{MAX_KEY_LEN}}},"delta_x":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}},"delta_y":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}}}},"required":["action"]}}"#
+    );
+    json!({ "name": "computer_use", "description": description, "parameters": crate::tools::dispatch::parse_schema(&schema) })
 }
 
 /// Result returned by the native platform host bridge over FFI (`respond_host_action`).
@@ -269,7 +266,7 @@ impl HostActionBroker {
             biased;
             () = crate::providers::until_cancelled(cancel_flag) => {
                 lock_or_recover(&self.pending, "host_actions").remove(&request_id);
-                return Err(err_stream("cancelled"));
+                return Err(crate::tool_spill::err_stream("cancelled"));
             }
             res = tokio::time::timeout(timeout, rx) => res,
         };
@@ -286,7 +283,7 @@ impl HostActionBroker {
         };
 
         if cancel_flag.load(Ordering::SeqCst) {
-            return Err(err_stream("cancelled"));
+            return Err(crate::tool_spill::err_stream("cancelled"));
         }
 
         Ok(response)
@@ -310,16 +307,11 @@ impl HostActionBroker {
     ) -> BistreResult<ToolExecutionOutput> {
         let cmd = command.trim();
         if cmd.is_empty() || cmd.chars().count() > 16_384 {
-            return Err(err_invalid("invalid_shell_command"));
+            return Err(crate::tool_spill::err_invalid("invalid_shell_command"));
         }
         let clamped_secs = timeout_secs.clamp(1, 300);
-        let action_json = json!({
-            "action": "termux_shell",
-            "command": cmd,
-            "work_dir": work_dir.map(|p| p.to_string_lossy().into_owned()),
-            "timeout_secs": clamped_secs,
-        })
-        .to_string();
+        let wd = work_dir.map(|p| p.to_string_lossy().into_owned());
+        let action_json = json!({ "action": "termux_shell", "command": cmd, "work_dir": wd, "timeout_secs": clamped_secs }).to_string();
         let response = self
             .send_host_action(
                 events_tx,
@@ -382,15 +374,16 @@ impl HostActionBroker {
             }
         }
 
-        let action_name = args
-            .get("action")
-            .and_then(Value::as_str)
-            .unwrap_or("action");
         Ok(ToolExecutionOutput::simple(
             "computer_use",
             ToolRiskTier::Tier2ExternalSideEffect,
             response.ok,
-            format!("computer_use {action_name:?}"),
+            format!(
+                "computer_use {:?}",
+                args.get("action")
+                    .and_then(Value::as_str)
+                    .unwrap_or("action")
+            ),
             note,
         ))
     }
@@ -414,34 +407,21 @@ pub(crate) fn append_transient_images(
             let mut parts =
                 vec![json!({ "type": "input_text", "text": TRANSIENT_SCREENSHOT_LABEL })];
             for b64 in shots {
-                parts.push(json!({
-                    "type": "input_image",
-                    "image_url": format!("data:image/png;base64,{b64}"),
-                }));
+                parts.push(json!({ "type": "input_image", "image_url": format!("data:image/png;base64,{b64}") }));
             }
             items.push(json!({ "role": "user", "content": parts }));
         }
         bistre_protocol::ProviderDialect::CustomOpenAi => {
             let mut parts = vec![json!({ "type": "text", "text": TRANSIENT_SCREENSHOT_LABEL })];
             for b64 in shots {
-                parts.push(json!({
-                    "type": "image_url",
-                    "image_url": { "url": format!("data:image/png;base64,{b64}") },
-                }));
+                parts.push(json!({ "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{b64}") } }));
             }
             items.push(json!({ "role": "user", "content": parts }));
         }
         bistre_protocol::ProviderDialect::Anthropic => {
             let mut blocks = vec![json!({ "type": "text", "text": TRANSIENT_SCREENSHOT_LABEL })];
             for b64 in shots {
-                blocks.push(json!({
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "image/png",
-                        "data": b64,
-                    },
-                }));
+                blocks.push(json!({ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": b64 } }));
             }
             if let Some(last) = items.last_mut()
                 && last.get("role").and_then(Value::as_str) == Some("user")
@@ -455,11 +435,7 @@ pub(crate) fn append_transient_images(
         bistre_protocol::ProviderDialect::GoogleGemini => {
             let mut parts = vec![json!({ "type": "text", "text": TRANSIENT_SCREENSHOT_LABEL })];
             for b64 in shots {
-                parts.push(json!({
-                    "type": "image",
-                    "data": b64,
-                    "mime_type": "image/png",
-                }));
+                parts.push(json!({ "type": "image", "data": b64, "mime_type": "image/png" }));
             }
             if let Some(last) = items.last_mut()
                 && last.get("type").and_then(Value::as_str) == Some("user_input")
@@ -485,9 +461,7 @@ pub(crate) fn append_transient_images_gemini_gc(contents: &mut Vec<Value>, shots
     }
     let mut parts = vec![json!({ "text": TRANSIENT_SCREENSHOT_LABEL })];
     for b64 in shots {
-        parts.push(json!({
-            "inlineData": { "mimeType": "image/png", "data": b64 },
-        }));
+        parts.push(json!({ "inlineData": { "mimeType": "image/png", "data": b64 } }));
     }
     if let Some(last) = contents.last_mut()
         && last.get("role").and_then(Value::as_str) == Some("user")

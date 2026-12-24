@@ -1,20 +1,23 @@
 //! Engine calls beside the chat runs: the files of a chat, Bistre's own skills, a drafted next
 //! message, an assistant's opening message, and every chat as a zip with its files.
 
-use std::io::{Read, Write};
-use std::path::Path;
+use std::{
+    io::{Read, Write},
+    path::Path,
+};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRole, ThreadSummary};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
-use crate::attachments::MAX_ATTACHMENT_BYTES;
-use crate::off_worker::{blocking, off_worker};
-use crate::skills::SkillIndexEntry;
-use crate::tool_spill::{err_internal, err_invalid};
-use crate::utility::{UtilitySlot, clip_chars};
-use crate::utility_chat::latest_transcript;
-use crate::{BoxFuture, InProcessEngine, chat_files, skill_install};
+use crate::{
+    attachments::MAX_ATTACHMENT_BYTES,
+    off_worker::{blocking, off_worker},
+    skills::SkillIndexEntry,
+    utility::{UtilitySlot, clip_chars},
+    utility_chat::latest_transcript,
+    {BoxFuture, InProcessEngine, chat_files, skill_install},
+};
 
 /// `kv_meta` key prefix of an assistant's opening message (`<prefix><assistant id>`).
 pub(crate) const GREETING_KEY_PREFIX: &str = "assistant_greeting:";
@@ -32,13 +35,13 @@ const CHATS_FILE: &str = "chats.json";
 const DRAFT_MESSAGE_PROMPT: &str = "Write the user's next message in the conversation below, in the user's voice and language, as the user would send it. When the user left a note, the message does what the note says. Return only the message text.";
 
 fn invalid(detail: &str) -> BistreError {
-    err_invalid(detail)
+    crate::tool_spill::err_invalid(detail)
 }
 
 fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
     move |err| {
         tracing::warn!(error = %err, detail, "file operation failed");
-        err_internal(detail)
+        crate::tool_spill::err_internal(detail)
     }
 }
 
@@ -256,54 +259,18 @@ impl InProcessEngine {
         self.remove_app_skill(skill_path: String) -> () => { let dir = self.data_dir.clone(); blocking(move || skill_install::remove(&dir, Path::new(&skill_path))).await };
         self.export_chats_zip(dest_path: String) -> u32 => { let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| export_chats_zip(s, &dir, Path::new(&dest_path))).await };
         self.import_chats_zip(src_path: String) -> u32 => { let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| import_chats_zip(s, &dir, Path::new(&src_path))).await };
-    }
-
-    /// Drafts the user's next message (to edit before sending), following `note` when given.
-    /// Nothing is saved to the chat; the spend is booked on it.
-    pub fn draft_next_message(
-        &self,
-        thread_id: String,
-        note: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
+        self.draft_next_message(thread_id: String, note: String) -> String => {
             let note = note.trim();
-            if note.chars().count() > MAX_DRAFT_NOTE_CHARS {
-                return Err(invalid("draft_note_length"));
-            }
-            // A chat with no messages yet gets an opening message.
-            let has_messages = self
-                .storage
-                .get_thread(&thread_id)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?
-                .active_head_node_id
-                .is_some();
-            let history = if has_messages {
-                self.active_history(&thread_id)?
-            } else {
-                Vec::new()
-            };
+            if note.chars().count() > MAX_DRAFT_NOTE_CHARS { return Err(invalid("draft_note_length")); }
+            let has_messages = self.storage.get_thread(&thread_id)?.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?.active_head_node_id.is_some();
+            let history = if has_messages { self.active_history(&thread_id)? } else { Vec::new() };
             let mut prompt = latest_transcript(&history);
-            if prompt.is_empty() {
-                prompt.push_str("[The conversation has no messages yet]");
-            }
-            if !note.is_empty() {
-                prompt.push_str("\n\n[The user's note for the message]\n");
-                prompt.push_str(note);
-            }
-            let out = self
-                .run_utility_completion(
-                    UtilitySlot::SideQuestion,
-                    Some(&thread_id),
-                    DRAFT_MESSAGE_PROMPT,
-                    &prompt,
-                    2048,
-                )
-                .await?;
-            if out.text.is_empty() {
-                return Err(crate::tool_spill::err_provider("empty_draft"));
-            }
+            if prompt.is_empty() { prompt.push_str("[The conversation has no messages yet]"); }
+            if !note.is_empty() { prompt.push_str("\n\n[The user's note for the message]\n"); prompt.push_str(note); }
+            let out = self.run_utility_completion(UtilitySlot::SideQuestion, Some(&thread_id), DRAFT_MESSAGE_PROMPT, &prompt, 2048).await?;
+            if out.text.is_empty() { return Err(crate::tool_spill::err_provider("empty_draft")); }
             Ok(clip_chars(&out.text, MAX_DRAFT_CHARS))
-        })
+        };
     }
 }
 

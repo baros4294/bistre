@@ -272,19 +272,12 @@ pub(crate) fn attenuate_capabilities(
 /// defect/security claim and target file paths.
 #[must_use]
 pub(crate) fn sanitize_blind_verifier_prompt(claim: &str, target_paths: &[String]) -> String {
-    const HINTS: [&str; 6] = [
-        "proposed fix:",
-        "solution:",
-        "patch:",
-        "diff --git",
-        "```diff",
-        "payload:",
-    ];
+    const HINTS: &str = "proposed fix:|solution:|patch:|diff --git|```diff|payload:";
     let claim_body = claim
         .lines()
         .take_while(|line| {
             let lower = line.trim().to_ascii_lowercase();
-            !HINTS.iter().any(|p| lower.starts_with(p))
+            !HINTS.split('|').any(|p| lower.starts_with(p))
         })
         .map(str::trim_end)
         .collect::<Vec<_>>()

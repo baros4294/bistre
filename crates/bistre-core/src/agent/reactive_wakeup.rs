@@ -1,7 +1,9 @@
 //! `task_control` tool dispatch and reactive end-of-turn wakeup / goal-check coordination.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    sync::Arc,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, GoalStatus, MoneyMicros, RunStatus,
@@ -11,11 +13,13 @@ use bistre_storage::{AgentRunUpdate, StorageHandle};
 use serde_json::Value;
 use tokio::sync::broadcast;
 
-use crate::bg_tasks::{BackgroundTaskManager, MAX_REACTIVE_WAKEUPS};
-use crate::events::{emit, emit_logged, note_write};
-use crate::providers::until_cancelled;
-use crate::tools::ToolExecutionOutput;
-use crate::turn_context::{Steering, StreamServices, continue_with_bg_wakeups, take_steering};
+use crate::{
+    bg_tasks::{BackgroundTaskManager, MAX_REACTIVE_WAKEUPS},
+    events::{emit, emit_logged, note_write},
+    providers::until_cancelled,
+    tools::ToolExecutionOutput,
+    turn_context::{Steering, StreamServices, continue_with_bg_wakeups, take_steering},
+};
 
 /// Dispatches the `task_control` tool (`list`, `status`, `send_input`, `kill`).
 pub async fn dispatch_task_control(

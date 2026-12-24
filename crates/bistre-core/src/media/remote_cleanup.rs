@@ -13,13 +13,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::{BistreError, BistreResult, ProviderDialect};
+use bistre_protocol::{BistreResult, ProviderDialect};
 use bistre_storage::StorageHandle;
 use zeroize::Zeroizing;
-
-fn warn_cleanup(err: &BistreError, file_id: &str, msg: &'static str) {
-    tracing::warn!(key = err.key.as_key(), file_id, "{msg}");
-}
 
 use crate::credentials::KeyRing;
 
@@ -154,7 +150,11 @@ pub(crate) async fn attempt_delete_remote_file_with_options(
         match super::chat_files::build_remote_delete_request(target, auth_mode, custom_headers) {
             Ok(req) => req,
             Err(err) => {
-                warn_cleanup(&err, target.file_id, "ephemeral remote delete rejected");
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    file_id = target.file_id,
+                    "ephemeral remote delete request rejected"
+                );
                 return DeleteOutcome::Unrecoverable;
             }
         };
@@ -170,7 +170,11 @@ pub(crate) async fn attempt_delete_remote_file_with_options(
         }
         Ok(resp) => {
             let status = resp.status().as_u16();
-            tracing::warn!(status, file_id = target.file_id, "ephemeral delete non-2xx");
+            tracing::warn!(
+                status,
+                file_id = target.file_id,
+                "ephemeral remote file delete returned non-success status"
+            );
             DeleteOutcome::Retryable(status)
         }
         Err(err) => {
@@ -209,11 +213,10 @@ pub(crate) fn enqueue_ephemeral_file(
         return;
     }
     let now = crate::turn_context::utc_now_unix_ms();
-    if let Err(err) =
-        store.enqueue_pending_remote_deletion(provider_id.to_owned(), file_id.to_owned(), now)
-    {
-        warn_cleanup(&err, file_id, "enqueue pending remote deletion failed");
-    }
+    crate::events::note_write(
+        "enqueue_pending_remote_deletion",
+        store.enqueue_pending_remote_deletion(provider_id.to_owned(), file_id.to_owned(), now),
+    );
 }
 
 /// Owned payload for a detached bounded-retry ephemeral file deletion task.
@@ -251,17 +254,14 @@ pub(crate) fn spawn_bounded_delete_retry(task: DetachedDeleteTask) {
     handle.spawn(async move {
         let row_id = task.storage.as_ref().and_then(|store| {
             let now = crate::turn_context::utc_now_unix_ms();
-            match store.enqueue_pending_remote_deletion(
-                task.provider_id.clone(),
-                task.file_id.clone(),
-                now,
-            ) {
-                Ok(id) => Some(id),
-                Err(err) => {
-                    warn_cleanup(&err, &task.file_id, "resolve queued deletion row id failed");
-                    None
-                }
-            }
+            crate::events::note_write(
+                "enqueue_pending_remote_deletion",
+                store.enqueue_pending_remote_deletion(
+                    task.provider_id.clone(),
+                    task.file_id.clone(),
+                    now,
+                ),
+            )
         });
         for attempt in 0..MAX_DELETE_ATTEMPTS {
             let target = RemoteDeleteTarget {
@@ -281,15 +281,10 @@ pub(crate) fn spawn_bounded_delete_retry(task: DetachedDeleteTask) {
                     if let (Some(store), Some(id)) = (task.storage.as_ref(), row_id.as_ref()) {
                         let next_at =
                             crate::turn_context::utc_now_unix_ms().saturating_add(delay_ms);
-                        if let Err(err) =
-                            store.mark_pending_remote_deletion_attempt(id.clone(), next_at)
-                        {
-                            warn_cleanup(
-                                &err,
-                                &task.file_id,
-                                "mark pending deletion attempt failed",
-                            );
-                        }
+                        crate::events::note_write(
+                            "mark_pending_remote_deletion_attempt",
+                            store.mark_pending_remote_deletion_attempt(id.clone(), next_at),
+                        );
                     }
                     if attempt + 1 < MAX_DELETE_ATTEMPTS {
                         let sleep_ms = u64::try_from(delay_ms.max(100)).unwrap_or(5_000);
@@ -302,13 +297,12 @@ pub(crate) fn spawn_bounded_delete_retry(task: DetachedDeleteTask) {
 }
 
 fn remove_queued_by_file(storage: Option<&Arc<StorageHandle>>, provider_id: &str, file_id: &str) {
-    let Some(store) = storage else {
-        return;
-    };
-    if let Err(err) =
-        store.remove_pending_remote_deletion_by_file(provider_id.to_owned(), file_id.to_owned())
-    {
-        warn_cleanup(&err, file_id, "remove pending remote deletion failed");
+    if let Some(store) = storage {
+        crate::events::note_write(
+            "remove_pending_remote_deletion",
+            store
+                .remove_pending_remote_deletion_by_file(provider_id.to_owned(), file_id.to_owned()),
+        );
     }
 }
 
@@ -444,7 +438,11 @@ fn load_primary_vault_key(
         },
         Ok(None) => Ok(Zeroizing::new(String::new())),
         Err(err) => {
-            warn_cleanup(&err, provider_id, "vault key unreadable; deferring drain");
+            tracing::warn!(
+                key = err.key.as_key(),
+                provider_id,
+                "vault key unreadable while draining pending remote deletions; deferring"
+            );
             Err(())
         }
     }
@@ -464,10 +462,15 @@ pub(crate) fn spawn_startup_drain(
         let now = crate::turn_context::utc_now_unix_ms();
         match drain_pending_remote_deletions(&storage, &vault, preseeded_http, now).await {
             Ok(count) if count > 0 => {
-                tracing::info!(count, "drained pending remote ephemeral deletions");
+                tracing::info!(
+                    count,
+                    "drained pending remote ephemeral deletions on startup"
+                );
             }
             Ok(_) => {}
-            Err(err) => warn_cleanup(&err, "", "startup drain of pending remote deletions failed"),
+            Err(err) => {
+                crate::events::warn_err(&err, "startup drain of pending remote deletions failed");
+            }
         }
     });
 }

@@ -4,15 +4,12 @@ use bistre_protocol::BistreResult;
 use reqwest::header::CONTENT_TYPE;
 use zeroize::Zeroizing;
 
-use crate::BoxFuture;
-use crate::http_clients::sync_client;
 use crate::sync::backend::{
     SyncBackend, append_path_segments, check_sync_put_response, join_remote_key,
     map_sync_http_status, normalize_remote_prefix, read_sync_get_response, validate_sync_endpoint,
 };
 use crate::sync::s3_sigv4::sign_s3_headers;
-use crate::tool_spill::err_auth;
-use crate::tool_spill::err_sync;
+use crate::{BoxFuture, http_clients::sync_client};
 
 /// Path-style S3-compatible object storage adapter (AWS S3, `MinIO`, Cloudflare R2, Backblaze B2).
 #[derive(Clone)]
@@ -57,7 +54,7 @@ impl S3Backend {
         }
         let clean_access = access_key.trim();
         if clean_access.is_empty() || secret_key.trim().is_empty() {
-            return Err(err_auth("sync_s3_credentials_missing"));
+            return Err(crate::tool_spill::err_auth("sync_s3_credentials_missing"));
         }
         let clean_region = region.trim();
         let region = if clean_region.is_empty() {
@@ -107,7 +104,7 @@ impl SyncBackend for S3Backend {
                 .headers(headers)
                 .send()
                 .await
-                .map_err(|_| err_sync("s3_connect_failed"))?;
+                .map_err(|_| crate::tool_spill::err_sync("s3_connect_failed"))?;
             let status = resp.status();
             if status.is_success() {
                 return Ok(());
@@ -138,7 +135,7 @@ impl SyncBackend for S3Backend {
                 .headers(headers)
                 .send()
                 .await
-                .map_err(|_| err_sync("s3_get_network"))?;
+                .map_err(|_| crate::tool_spill::err_sync("s3_get_network"))?;
             read_sync_get_response(resp, max_bytes, "s3_get", "s3_get_read").await
         })
     }
@@ -168,7 +165,7 @@ impl SyncBackend for S3Backend {
                 .body(bytes)
                 .send()
                 .await
-                .map_err(|_| err_sync("s3_put_network"))?;
+                .map_err(|_| crate::tool_spill::err_sync("s3_put_network"))?;
             check_sync_put_response(resp.status(), "s3_put")
         })
     }

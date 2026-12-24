@@ -6,8 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRecord, ProviderDialect, ThreadMode,
-    ToolRiskTier, TrustPreset,
+    BistreResult, EngineEvent, NodeRecord, ProviderDialect, ThreadMode, ToolRiskTier, TrustPreset,
 };
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
@@ -17,13 +16,12 @@ pub(crate) use crate::agent_approvals::{
     ApprovalKey, ApprovalMemory, PendingApprovalMap, ThreadAutoApprovals, deliver_tool_approval,
     pre_tool_hook_verdict, run_post_tool_hooks, wait_for_decision,
 };
-use crate::context_breakdown::schema_name;
-use crate::engine_runs::StreamServices;
 use crate::mcp::{McpDiscoveredTool, McpServerConfig};
 use crate::replay_policy::StoredToolCall;
 pub(crate) use crate::tool_batch::execute_tool_batch;
 use crate::tool_spill::{err_invalid, err_not_found};
 use crate::tools::{ReadLedger, ToolExecutionOutput, tool_web_fetch};
+use crate::{context_breakdown::schema_name, engine_runs::StreamServices};
 
 /// Spill threshold for persisted tool outputs (`32 KiB`).
 pub(crate) const TOOL_OUTPUT_SPILL_BYTES: usize = 32 * 1024;
@@ -206,8 +204,7 @@ pub(crate) fn load_tool_permissions(
         return Ok(out);
     }
     let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&raw) else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolApprovalRequired,
+        return Err(crate::tool_spill::err_approval(
             "tool_permissions_unreadable",
         ));
     };
@@ -310,10 +307,9 @@ pub(crate) fn resolve_active_tool_catalog(
     let (mut permissions, mut policy_unreadable) = match load_tool_permissions(storage) {
         Ok(map) => (map, false),
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                detail = err.detail_code.as_deref().unwrap_or_default(),
-                "tool permissions unreadable; only read-only tools run"
+            crate::events::warn_err(
+                &err,
+                "tool permissions unreadable; only read-only tools run",
             );
             (HashMap::new(), true)
         }
@@ -419,26 +415,9 @@ pub(crate) async fn dispatch_with_progress(
         .await;
     }
     if call.name == "subagent_control" {
-        use crate::agent::subagent::control::{ControlActor, control_subagent};
-        let req: bistre_protocol::SubagentControlRequest = serde_json::from_value(args.clone())
-            .map_err(|_| err_invalid("invalid_subagent_control"))?;
-        let actor = ControlActor::Parent { thread_id, run_id };
-        let res = control_subagent(
-            storage,
-            events_tx,
-            &services.subagent_registry,
-            &services.bg_tasks,
-            actor,
-            &req,
-        )?;
-        let out = serde_json::to_string_pretty(&res).unwrap_or_else(|_| res.message.clone());
-        return Ok(ToolExecutionOutput::simple(
-            "subagent_control",
-            ToolRiskTier::Tier1ReversibleEdit,
-            res.ok,
-            res.message,
-            out,
-        ));
+        return crate::agent::subagent::control::dispatch_subagent_control_tool(
+            storage, services, events_tx, helper, catalog, thread_id, run_id, args,
+        );
     }
     if call.name == "task_control" {
         return crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args)

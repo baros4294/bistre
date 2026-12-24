@@ -17,14 +17,10 @@ use crate::process_util::{
     ChildContainment, ContainedChild, desktop_host_command, find_on_path, run_bounded,
     spawn_contained,
 };
-use crate::tool_spill::err_internal;
+use crate::tool_spill::err_internal as internal_err;
 
 fn helper_err(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
     BistreError::with_detail(key, detail)
-}
-
-fn internal_err(detail: impl Into<String>) -> BistreError {
-    err_internal(detail)
 }
 
 fn owned(args: &[&str]) -> Vec<String> {

@@ -186,9 +186,7 @@ fn note_video_job_end(turn: &MediaTurn<'_>, outcome: &Result<Produced, Failure>)
     } else {
         crate::media_jobs::mark_booked(turn.storage, turn.parent_id)
     };
-    if let Err(err) = noted {
-        tracing::warn!(key = err.key.as_key(), "video job record not updated");
-    }
+    note_write("video_job_record", noted);
 }
 
 async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Failure> {
@@ -527,6 +525,10 @@ async fn generate(
     Ok((media, None))
 }
 
+fn req_err(detail: impl Into<String>) -> BistreError {
+    fail(DiagnosticKey::ProviderRequestFailed, detail)
+}
+
 /// Starts a video job and keeps it (`media_jobs`) until its turn resolves it.
 async fn submit_video_job(
     turn: &MediaTurn<'_>,
@@ -578,14 +580,8 @@ async fn submit_video_job(
             Err(err) => return Err(err),
         }
     }
-    let (api, reply) = started.ok_or_else(|| {
-        fail(
-            DiagnosticKey::ProviderRequestFailed,
-            "media_video_api_missing",
-        )
-    })?;
-    let job = crate::media_wire::job_id(&reply)
-        .ok_or_else(|| fail(DiagnosticKey::ProviderRequestFailed, "media_job_id_missing"))?;
+    let (api, reply) = started.ok_or_else(|| req_err("media_video_api_missing"))?;
+    let job = crate::media_wire::job_id(&reply).ok_or_else(|| req_err("media_job_id_missing"))?;
     let kept = crate::media_jobs::keep(
         turn.storage,
         crate::media_jobs::VideoJob {
@@ -621,10 +617,7 @@ async fn await_video_job(
     let deadline = tokio::time::Instant::now() + VIDEO_JOB_DEADLINE;
     while state == JobState::Pending {
         if tokio::time::Instant::now() >= deadline {
-            return Err(fail(
-                DiagnosticKey::ProviderRequestFailed,
-                "media_job_timeout",
-            ));
+            return Err(req_err("media_job_timeout"));
         }
         tokio::time::sleep(VIDEO_POLL_INTERVAL).await;
         let status = send_json(
@@ -652,14 +645,8 @@ async fn await_video_job(
             let files = download_all(turn, base, media).await?;
             Ok((files, cost_micros.map(MoneyMicros::from_micros)))
         }
-        JobState::Failed(reason) => Err(fail(
-            DiagnosticKey::ProviderRequestFailed,
-            format!("media_job_failed;reason={reason}"),
-        )),
-        JobState::Pending => Err(fail(
-            DiagnosticKey::ProviderRequestFailed,
-            "media_job_timeout",
-        )),
+        JobState::Failed(reason) => Err(req_err(format!("media_job_failed;reason={reason}"))),
+        JobState::Pending => Err(req_err("media_job_timeout")),
     }
 }
 
@@ -695,18 +682,8 @@ fn commit_reply(
         system_hash: String::new(),
         tools_hash: String::new(),
     };
-    let meta = json!({
-        "provider_id": turn.provider.id,
-        "provider_name": turn.provider.name,
-        "icon_slug": turn.provider.icon_slug,
-        "model_id": turn.model,
-        "cost_micros": cost.as_micros(),
-        "cost_known": cost_known,
-        "request_id": format!("{}:media:0", turn.run_id),
-        "run_id": turn.run_id,
-        "origin": origin,
-        "attachments": attachments,
-    });
+    let req_id = format!("{}:media:0", turn.run_id);
+    let meta = json!({ "provider_id": turn.provider.id, "provider_name": turn.provider.name, "icon_slug": turn.provider.icon_slug, "model_id": turn.model, "cost_micros": cost.as_micros(), "cost_known": cost_known, "request_id": req_id, "run_id": turn.run_id, "origin": origin, "attachments": attachments });
     let node = turn.storage.append_node(
         turn.thread_id.to_owned(),
         Some(turn.parent_id.to_owned()),

@@ -62,6 +62,7 @@ Object? dispatchSubagentStubDefault(
         unifiedDiff: '',
       ),
     ),
+    'getSubagentConflictDiff' => g(() => ''),
     'applySubagentWorktree' => wt('applied', true),
     'discardSubagentWorktree' => wt('discarded', false),
     _ => null,

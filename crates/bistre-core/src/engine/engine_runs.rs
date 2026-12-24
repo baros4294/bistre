@@ -1,9 +1,6 @@
 //! Durable streaming run loop coordinator for `InProcessEngine`.
 
-use std::collections::VecDeque;
-use std::path::PathBuf;
-use std::sync::Mutex;
-use std::time::Instant;
+use std::{collections::VecDeque, path::PathBuf, sync::Mutex, time::Instant};
 
 use bistre_protocol::{BistreError, NodeRecord, lock_or_recover};
 use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
@@ -322,7 +319,7 @@ impl DurableRun<'_> {
         }
         if self.consecutive_tool_failures >= crate::agent_tools::MAX_CONSECUTIVE_TOOL_FAILURES {
             self.emit_fatal(
-                BistreError::with_detail(DiagnosticKey::InternalError, "tool_failure_breaker"),
+                crate::tool_spill::err_internal("tool_failure_breaker"),
                 None,
             );
             return false;

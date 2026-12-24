@@ -717,11 +717,7 @@ where
                     if can_retry(&state.out) {
                         return Err(err);
                     }
-                    tracing::warn!(
-                        key = err.key.as_key(),
-                        detail = err.detail_code.as_deref().unwrap_or_default(),
-                        "stream stopped after output; reply kept as interrupted"
-                    );
+                    crate::events::warn_err(&err, "stream stopped after output; reply kept as interrupted");
                     state.out.interrupted = true;
                     break;
                 }

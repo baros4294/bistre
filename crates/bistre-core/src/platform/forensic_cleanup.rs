@@ -366,7 +366,7 @@ fn prune_provider_model_refs(
     storage: &StorageHandle,
     provider_id: &str,
 ) -> bistre_protocol::BistreResult<()> {
-    use bistre_protocol::{BistreError, DiagnosticKey};
+    use bistre_protocol::DiagnosticKey;
     for key in ["settings.favorite_models", "settings.recent_models"] {
         let Some(raw) = storage.get_kv_meta(key)?.filter(|s| !s.trim().is_empty()) else {
             continue;
@@ -383,9 +383,8 @@ fn prune_provider_model_refs(
             e.get("provider_id").and_then(serde_json::Value::as_str) != Some(provider_id)
         });
         if items.len() != before {
-            let encoded = serde_json::to_string(&items).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "serialize_model_refs")
-            })?;
+            let encoded = serde_json::to_string(&items)
+                .map_err(|_| crate::tool_spill::err_internal("serialize_model_refs"))?;
             storage.set_kv_meta(key.to_owned(), encoded)?;
         }
     }

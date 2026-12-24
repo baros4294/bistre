@@ -3,16 +3,17 @@
 //! metadata-first 50/50 head + tail preview (`8 KiB` + `8 KiB`) plus a thread-scoped
 //! `blob:<filename>` handle readable via `read`.
 
-use std::io::{BufRead as _, BufReader, Read as _};
-use std::path::Path;
+use std::{
+    io::{BufRead as _, BufReader, Read as _},
+    path::Path,
+};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use uuid::Uuid;
 
-use crate::agent_tools::TOOL_OUTPUT_SPILL_BYTES;
-use crate::tools::ToolExecutionOutput;
+use crate::{agent_tools::TOOL_OUTPUT_SPILL_BYTES, tools::ToolExecutionOutput};
 
 const SPILL_HALF_PREVIEW_BYTES: usize = 2 * 1024;
 const MAX_BLOB_READ_BYTES: usize = 32 * 1024;
@@ -194,69 +195,36 @@ impl ToolExecutionOutput {
     }
 }
 
-pub(crate) fn err_invalid(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+macro_rules! def_err {
+    ($($name:ident => $key:ident),+ $(,)?) => {
+        $(pub(crate) fn $name(detail: impl Into<String>) -> BistreError {
+            BistreError::with_detail(DiagnosticKey::$key, detail)
+        })+
+    };
 }
-
-pub(crate) fn err_tier(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ToolTierBlocked, detail)
-}
-
-pub(crate) fn err_provider(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, detail)
-}
-
-pub(crate) fn err_internal(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InternalError, detail)
-}
-
-pub(crate) fn err_mcp(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
-}
-
-pub(crate) fn err_not_found(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::StorageNotFound, detail)
-}
-
-pub(crate) fn err_stream(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, detail)
-}
-
-pub(crate) fn err_io(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::StorageIoError, detail)
-}
-
-pub(crate) fn err_sync(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::SyncFailed, detail)
-}
-
-pub(crate) fn err_path_denied(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ToolPathDenied, detail)
-}
-
-pub(crate) fn err_ota_check(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::OtaCheckFailed, detail)
-}
-
-pub(crate) fn err_ota_integrity(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::OtaIntegrityFailed, detail)
-}
-
-pub(crate) fn err_wallet(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, detail)
-}
-
-pub(crate) fn err_auth(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ProviderAuthFailed, detail)
-}
-
-pub(crate) fn err_running(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::RuntimeAlreadyRunning, detail)
-}
-
-pub(crate) fn err_net_blocked(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::NetworkDestinationBlocked, detail)
-}
+def_err!(
+    err_invalid => InvalidInput,
+    err_tier => ToolTierBlocked,
+    err_provider => ProviderRequestFailed,
+    err_internal => InternalError,
+    err_mcp => McpRequestFailed,
+    err_not_found => StorageNotFound,
+    err_stream => ProviderStreamInterrupted,
+    err_running => RuntimeAlreadyRunning,
+    err_sync => SyncFailed,
+    err_path_denied => ToolPathDenied,
+    err_blocked => NetworkDestinationBlocked,
+    err_approval => ToolApprovalRequired,
+    err_wallet => WalletCheckUnavailable,
+    err_step_limit => RunStepLimitReached,
+    err_io => StorageIoError,
+    err_ota_check => OtaCheckFailed,
+    err_ota_integrity => OtaIntegrityFailed,
+    err_auth => ProviderAuthFailed,
+    err_price_unknown => WalletPriceUnknown,
+    err_export => ExportFailed,
+    err_stale_read => ToolStaleRead,
+);
 
 /// Streams a bounded line window from a spilled tool blob using a fixed 64 KiB `BufReader`
 /// without buffering the entire file in RAM.

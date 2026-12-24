@@ -39,6 +39,34 @@ pub(crate) fn build_gemini_generate_contents_with_ctx<S: std::hash::BuildHasher>
     build_gemini_generate_contents_with_opts(history, data_dir, gemini_uris, replay_ctx, None, true)
 }
 
+pub(crate) fn build_openai_responses_input_with_ctx(
+    history: &[NodeRecord],
+    data_dir: Option<&Path>,
+    replay_ctx: Option<&ReplayContext>,
+) -> Vec<Value> {
+    let empty: HashMap<String, String> = HashMap::new();
+    build_openai_responses_input_with_opts(history, data_dir, &empty, replay_ctx, 0, None, true)
+}
+
+pub(crate) fn build_anthropic_messages_with_ctx(
+    history: &[NodeRecord],
+    data_dir: Option<&Path>,
+    replay_ctx: Option<&ReplayContext>,
+) -> Vec<Value> {
+    let empty: HashMap<String, String> = HashMap::new();
+    build_anthropic_messages_with_opts(history, data_dir, &empty, replay_ctx, None, true)
+}
+
+pub(crate) fn build_openai_compat_messages_with_ctx(
+    history: &[NodeRecord],
+    data_dir: Option<&Path>,
+    replay_ctx: Option<&ReplayContext>,
+    openrouter: bool,
+    reads: Option<crate::registry::ModalitySet>,
+) -> Vec<Value> {
+    build_openai_compat_messages_with_opts(history, data_dir, replay_ctx, openrouter, reads, true)
+}
+
 fn rec(id: &str, role: NodeRole, content: &str, meta: Option<Value>, at: i64) -> NodeRecord {
     NodeRecord {
         id: id.to_owned(),

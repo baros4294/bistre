@@ -9,7 +9,6 @@ use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 
 use crate::media_wire::VideoApi;
-use crate::tool_spill::err_io;
 
 const JOBS_KEY: &str = "media.video_jobs";
 
@@ -42,14 +41,15 @@ fn load(storage: &StorageHandle) -> BistreResult<Vec<VideoJob>> {
     let Some(raw) = storage.get_kv_meta(JOBS_KEY)? else {
         return Ok(Vec::new());
     };
-    serde_json::from_str(&raw).map_err(|_| err_io("video_jobs_parse"))
+    serde_json::from_str(&raw).map_err(|_| crate::tool_spill::err_io("video_jobs_parse"))
 }
 
 fn save(storage: &StorageHandle, jobs: &[VideoJob]) -> BistreResult<()> {
     if jobs.is_empty() {
         return storage.delete_kv_meta(JOBS_KEY.to_owned());
     }
-    let raw = serde_json::to_string(jobs).map_err(|_| err_io("video_jobs_write"))?;
+    let raw =
+        serde_json::to_string(jobs).map_err(|_| crate::tool_spill::err_io("video_jobs_write"))?;
     storage.set_kv_meta(JOBS_KEY.to_owned(), raw)
 }
 

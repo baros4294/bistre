@@ -5,8 +5,10 @@
 //! handle-confined to the target directory, refuses symlinks/junctions/hardlinks, enforces
 //! `is_forbidden_secret_path`, and bounds bytes with `Read::take` (`3D-P0-1` / `D1-01`).
 
-use std::io::Read as _;
-use std::path::{Path, PathBuf};
+use std::{
+    io::Read as _,
+    path::{Path, PathBuf},
+};
 
 use bistre_crypto::fs_confinement::{
     ConfinedOpen, file_link_count, is_path_reparse_or_symlink, normalize_windows_verbatim,
@@ -17,7 +19,6 @@ use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
 
-use crate::tool_spill::{err_not_found, err_path_denied};
 use crate::tools::secret_paths::is_forbidden_secret_path;
 
 const MAX_SKILL_BODY_BYTES: usize = 128 * 1024;
@@ -253,10 +254,10 @@ pub(crate) fn format_untrusted_instruction(file_name: &str, text: &str) -> Strin
 }
 
 pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult<String> {
-    let denied = || err_path_denied("skill_outside_workspace");
+    let denied = || crate::tool_spill::err_path_denied("skill_outside_workspace");
     let canon_root = std::fs::canonicalize(workspace_root)
         .map(normalize_windows_verbatim)
-        .map_err(|_| err_not_found("workspace_canon"))?;
+        .map_err(|_| crate::tool_spill::err_not_found("workspace_canon"))?;
     let rel = relative_skill_path(workspace_root, &canon_root, skill_path).ok_or_else(denied)?;
     let rel_str = rel.to_string_lossy().replace('\\', "/");
     if is_forbidden_secret_path(&rel_str) || rel.file_name().is_none_or(|n| n != "SKILL.md") {
@@ -265,7 +266,7 @@ pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult
     let (file, verified_rel) =
         open_confined(&canon_root, &rel, ConfinedOpen::Read).map_err(|err| {
             if err.kind() == std::io::ErrorKind::NotFound {
-                err_not_found("skill_not_found")
+                crate::tool_spill::err_not_found("skill_not_found")
             } else {
                 denied()
             }
@@ -284,7 +285,7 @@ pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult
     let mut raw = Vec::new();
     file.take(cap.saturating_add(1))
         .read_to_end(&mut raw)
-        .map_err(|_| err_not_found("skill_read"))?;
+        .map_err(|_| crate::tool_spill::err_not_found("skill_read"))?;
     let truncated = raw.len() > MAX_SKILL_BODY_BYTES;
     if truncated {
         raw.truncate(MAX_SKILL_BODY_BYTES);
@@ -296,11 +297,12 @@ pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult
             let bytes = err.into_bytes();
             let slice = bytes
                 .get(..valid)
-                .ok_or_else(|| err_not_found("skill_read"))?;
-            String::from_utf8(slice.to_vec()).map_err(|_| err_not_found("skill_read"))?
+                .ok_or_else(|| crate::tool_spill::err_not_found("skill_read"))?;
+            String::from_utf8(slice.to_vec())
+                .map_err(|_| crate::tool_spill::err_not_found("skill_read"))?
         }
         Err(_) => {
-            return Err(err_not_found("skill_read"));
+            return Err(crate::tool_spill::err_not_found("skill_read"));
         }
     };
     if truncated {

@@ -2,7 +2,6 @@
 //! allowing IPC-only desktop `bistre-ffi` builds to forward desktop helper actions
 //! to `bistre-daemon` without linking `bistre-core` or spawning subprocesses directly.
 
-use crate::tool_spill::err_invalid;
 use base64::Engine as _;
 use bistre_protocol::BistreResult;
 use serde_json::{Value, json};
@@ -23,10 +22,10 @@ pub(crate) async fn try_dispatch_host_rpc(
 
 async fn dispatch_linux_play_wav(params: Value) -> BistreResult<Value> {
     let (wav_b64,): (String,) =
-        serde_json::from_value(params).map_err(|_| err_invalid("rpc_params"))?;
+        serde_json::from_value(params).map_err(|_| crate::tool_spill::err_invalid("rpc_params"))?;
     let wav = base64::engine::general_purpose::STANDARD
         .decode(wav_b64)
-        .map_err(|_| err_invalid("rpc_base64"))?;
+        .map_err(|_| crate::tool_spill::err_invalid("rpc_base64"))?;
     let played = crate::desktop_helpers::play_wav_bytes(&wav).await?;
     Ok(Value::Bool(played))
 }
@@ -41,7 +40,7 @@ async fn dispatch_linux_clipboard() -> BistreResult<Value> {
 
 async fn dispatch_linux_host_call(params: Value) -> BistreResult<Value> {
     let (action, args): (String, Value) =
-        serde_json::from_value(params).map_err(|_| err_invalid("rpc_params"))?;
+        serde_json::from_value(params).map_err(|_| crate::tool_spill::err_invalid("rpc_params"))?;
     let str_arg = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or_default();
     match action.as_str() {
         "pick_folder" => Ok(json!(
@@ -75,6 +74,6 @@ async fn dispatch_linux_host_call(params: Value) -> BistreResult<Value> {
             crate::desktop_helpers::stop_speaking();
             Ok(Value::Null)
         }
-        _ => Err(err_invalid("unknown_linux_action")),
+        _ => Err(crate::tool_spill::err_invalid("unknown_linux_action")),
     }
 }

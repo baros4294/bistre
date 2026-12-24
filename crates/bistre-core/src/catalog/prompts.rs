@@ -3,12 +3,10 @@
 
 use std::collections::HashSet;
 
-use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, PromptScope, PromptTemplateRecord,
-};
+use bistre_protocol::{BistreResult, PromptScope, PromptTemplateRecord};
 use serde::{Deserialize, Serialize};
 
-use crate::tool_spill::{err_internal, err_invalid};
+use crate::tool_spill::err_invalid;
 use crate::{BoxFuture, InProcessEngine};
 
 /// Maximum number of stored prompt templates in one local library.
@@ -107,7 +105,7 @@ pub(crate) async fn dispatch_prompt_rpc(
     method: &str,
     params: serde_json::Value,
 ) -> BistreResult<serde_json::Value> {
-    let enc = |_| err_internal("rpc_encode");
+    let enc = |_| crate::tool_spill::err_internal("rpc_encode");
     match method {
         "list_prompt_templates" => {
             let (scope, include_hidden) =
@@ -175,7 +173,7 @@ impl InProcessEngine {
                         .collect(),
                 })
                 .map(|json| Res::Exported { json })
-                .map_err(|_| BistreError::with_detail(DiagnosticKey::ExportFailed, "prompts_json")),
+                .map_err(|_| crate::tool_spill::err_export("prompts_json")),
                 Cmd::ImportJson { raw_json } => import_prompts_json_sync(storage, &raw_json)
                     .map(|count| Res::Imported { count }),
             },

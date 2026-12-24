@@ -49,13 +49,9 @@ pub(crate) enum MediaRef {
 }
 
 fn decode_b64(data: &str) -> Option<Vec<u8>> {
-    match base64::engine::general_purpose::STANDARD.decode(data.trim()) {
-        Ok(bytes) => Some(bytes),
-        Err(err) => {
-            tracing::debug!(%err, "media part is not base64");
-            None
-        }
-    }
+    (base64::engine::general_purpose::STANDARD.decode(data.trim()))
+        .map_err(|err| tracing::debug!(%err, "media part is not base64"))
+        .ok()
 }
 
 /// A `data:<mime>;base64,<data>` URL as a file; any other URL is left to download.
@@ -429,13 +425,7 @@ impl VideoApi {
             frames
                 .iter()
                 .zip(["first_frame", "last_frame"])
-                .map(|(url, role)| {
-                    json!({
-                        "type": "image_url",
-                        "image_url": { "url": url },
-                        role_key: role,
-                    })
-                })
+                .map(|(url, role)| json!({ "type": "image_url", "image_url": { "url": url }, role_key: role }))
                 .collect()
         };
         match self {

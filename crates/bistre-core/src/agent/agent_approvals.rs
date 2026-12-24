@@ -14,7 +14,6 @@ use bistre_storage::StorageHandle;
 use serde_json::Value;
 use tokio::sync::{broadcast, oneshot};
 
-use crate::events::emit;
 use crate::hooks::HookEventKind;
 
 /// Pending live tool-approval waiters. Keyed by thread, run, and call id: the same provider
@@ -33,16 +32,10 @@ pub(crate) struct PendingApproval {
 /// Returns `true` when `key` affects trust preset, tool permissions, workspace roots, or MCP
 /// configuration so cached permits and chat grants must be invalidated.
 pub(crate) fn is_policy_meta_key(key: &str) -> bool {
-    const KEYS: &[&str] = &[
-        "agent.workspace_root",
-        "agent.workspace_folders",
-        "agent.web_search",
-        "agent.tool_permissions",
-        "agent.shell_prefix_allowlist",
-        "agent.mcp_servers",
-        "settings.ui_prefs",
-    ];
-    KEYS.contains(&key) || key.starts_with("assistant.tools:")
+    "agent.workspace_root agent.workspace_folders agent.web_search agent.tool_permissions agent.shell_prefix_allowlist agent.mcp_servers settings.ui_prefs"
+        .split_ascii_whitespace()
+        .any(|k| k == key)
+        || key.starts_with("assistant.tools:")
 }
 
 /// Invalidates both active permits and remembered chat grants when policy or workspace roots
@@ -348,13 +341,7 @@ pub(crate) async fn pre_tool_hook_verdict(
     {
         Ok(crate::hooks::HookRun::None) => None,
         Ok(crate::hooks::HookRun::NotApproved) => {
-            emit(
-                events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::HooksApprovalRequired,
-                    detail_code: None,
-                },
-            );
+            crate::events::emit_diag(events_tx, DiagnosticKey::HooksApprovalRequired, None);
             Some(
                 "Workspace hooks in .bistre/hooks.json are not approved yet, so this call was not run."
                     .to_owned(),
@@ -384,10 +371,7 @@ pub(crate) async fn run_post_tool_hooks(
     let approved = match approved_hooks_digest(storage, ws) {
         Ok(d) => d,
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "post-tool hooks skipped: approval unreadable"
-            );
+            crate::events::warn_err(&err, "post-tool hooks skipped: approval unreadable");
             return;
         }
     };
@@ -403,11 +387,7 @@ pub(crate) async fn run_post_tool_hooks(
             }
         }
         Ok(crate::hooks::HookRun::None | crate::hooks::HookRun::NotApproved) => {}
-        Err(err) => tracing::warn!(
-            key = err.key.as_key(),
-            detail = err.detail_code.as_deref().unwrap_or_default(),
-            "post-tool hook could not run"
-        ),
+        Err(err) => crate::events::warn_err(&err, "post-tool hook could not run"),
     }
 }
 
@@ -424,10 +404,7 @@ pub(crate) async fn run_end_hooks_for_thread(
         None => match crate::projects::workspace_roots_for(storage, Some(thread_id)) {
             Ok(roots) => roots.into_iter().next(),
             Err(err) => {
-                tracing::debug!(
-                    key = err.key.as_key(),
-                    "end-hook workspace roots unreadable"
-                );
+                crate::events::debug_err(&err, "end-hook workspace roots unreadable");
                 None
             }
         },
@@ -454,13 +431,7 @@ pub(crate) async fn run_end_hooks_for_thread(
     match crate::hooks::run_lifecycle_hooks(ws, event, None, approved.as_deref()).await {
         Ok(crate::hooks::HookRun::None) => {}
         Ok(crate::hooks::HookRun::NotApproved) => {
-            emit(
-                events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::HooksApprovalRequired,
-                    detail_code: None,
-                },
-            );
+            crate::events::emit_diag(events_tx, DiagnosticKey::HooksApprovalRequired, None);
         }
         Ok(crate::hooks::HookRun::Ran(results)) => {
             for r in results.iter().filter(|r| !r.ok) {

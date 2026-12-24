@@ -170,12 +170,7 @@ pub fn apply_auth_header(
     if clean.is_empty() {
         return Ok(());
     }
-    let invalid = |_| {
-        bistre_protocol::BistreError::with_detail(
-            bistre_protocol::DiagnosticKey::InvalidInput,
-            "api_key_header",
-        )
-    };
+    let invalid = |_| crate::tool_spill::err_invalid("api_key_header");
     match dialect {
         bistre_protocol::ProviderDialect::GoogleGemini => {
             headers.insert(

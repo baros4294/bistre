@@ -308,10 +308,7 @@ fn commit_compaction_summary(
     let recall_on = match storage.load_settings() {
         Ok(s) => s.trust_preset != bistre_protocol::TrustPreset::Off,
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "settings unreadable; omitting recall hint"
-            );
+            crate::events::warn_err(&err, "settings unreadable; omitting recall hint");
             false
         }
     };
@@ -500,10 +497,7 @@ pub(crate) fn recover_overflow_compaction(
             Ok(Some(id))
         }
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "overflow compaction could not shrink branch"
-            );
+            crate::events::warn_err(&err, "overflow compaction could not shrink branch");
             Ok(None)
         }
     }

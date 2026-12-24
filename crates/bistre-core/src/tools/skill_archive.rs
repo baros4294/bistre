@@ -1,15 +1,18 @@
 //! Hardened skill archive parser, slug validator, and atomic staging/promotion helpers
 //! (`D2-08`).
 
-use std::io::Read as _;
-use std::path::{Component, Path, PathBuf};
+use std::{
+    io::Read as _,
+    path::{Component, Path, PathBuf},
+};
 
 use bistre_protocol::{BistreError, BistreResult};
 use uuid::Uuid;
 
-use crate::skills;
-use crate::tool_spill::{err_internal, err_invalid};
-use crate::tools::secret_paths::{is_forbidden_secret_path, is_windows_reserved_device_name};
+use crate::{
+    skills,
+    tools::secret_paths::{is_forbidden_secret_path, is_windows_reserved_device_name},
+};
 
 /// Maximum ZIP central-directory entries accepted in a skill archive (`D2-08`).
 pub const MAX_SKILL_ZIP_ENTRIES: usize = 256;
@@ -23,13 +26,13 @@ pub const MAX_SKILL_NAME_CHARS: usize = 64;
 pub const SKILL_FILE: &str = "SKILL.md";
 
 fn invalid(detail: &str) -> BistreError {
-    err_invalid(detail)
+    crate::tool_spill::err_invalid(detail)
 }
 
 fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
     move |err| {
         tracing::warn!(error = %err, detail, "skill staging operation failed");
-        err_internal(detail)
+        crate::tool_spill::err_internal(detail)
     }
 }
 
@@ -214,15 +217,13 @@ fn extract_skill_zip_entries(
         if !entry.is_file() {
             continue;
         }
-        let Some(path) = entry.enclosed_name() else {
-            return Err(invalid("skill_zip_unsafe_path"));
-        };
+        let path = entry
+            .enclosed_name()
+            .ok_or_else(|| invalid("skill_zip_unsafe_path"))?;
         let Ok(stripped) = path.strip_prefix(root) else {
             continue;
         };
-        let Some(rel) = plain_relative(stripped) else {
-            return Err(invalid("skill_zip_unsafe_path"));
-        };
+        let rel = plain_relative(stripped).ok_or_else(|| invalid("skill_zip_unsafe_path"))?;
         if is_git_or_secret_rel(&rel) {
             return Err(invalid("skill_zip_secret_blocked"));
         }

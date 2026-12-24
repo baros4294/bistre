@@ -31,17 +31,8 @@ const MAX_MCP_MEDIA_B64_BYTES: usize = (MAX_MCP_MEDIA_BLOB_BYTES / 3 + 2) * 4;
 
 /// JSON Schema keywords kept verbatim (when value shape is valid) across `OpenAI`, Anthropic, and
 /// Google Gemini function-calling dialects.
-const ALLOWED_SCALAR_KEYWORDS: &[&str] = &[
-    "description",
-    "format",
-    "pattern",
-    "minimum",
-    "maximum",
-    "minLength",
-    "maxLength",
-    "minItems",
-    "maxItems",
-];
+const ALLOWED_SCALAR_KEYWORDS: &str =
+    "description format pattern minimum maximum minLength maxLength minItems maxItems";
 
 struct SchemaBudget {
     nodes_left: usize,
@@ -117,7 +108,7 @@ fn copy_scalar_keywords(node: &Map<String, Value>, out: &mut Map<String, Value>)
     if let Some(ty) = node.get("type").and_then(normalize_schema_type) {
         out.insert("type".to_owned(), Value::String(ty));
     }
-    for &key in ALLOWED_SCALAR_KEYWORDS {
+    for key in ALLOWED_SCALAR_KEYWORDS.split_ascii_whitespace() {
         if let Some(val) = node.get(key)
             && let Some(clean) = sanitize_scalar_value(key, val)
         {
@@ -408,13 +399,10 @@ fn persist_mcp_media_blob(
         ext => ext,
     };
     let name = format!("mcp_{kind}.{ext}");
-    match crate::attachments::store_attachment_bytes(data_dir, name, sniffed.to_owned(), &bytes) {
-        Ok(stored) => Some(stored),
-        Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "mcp media result not saved");
-            None
-        }
-    }
+    crate::events::ok_or_warn(
+        crate::attachments::store_attachment_bytes(data_dir, name, sniffed.to_owned(), &bytes),
+        "mcp media result not saved",
+    )
 }
 
 #[cfg(test)]

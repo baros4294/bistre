@@ -9,9 +9,10 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, MoneyMicros, Rea
 use bistre_storage::StorageHandle;
 use serde_json::{Map, Value};
 
-use crate::providers::AuthMode;
-use crate::registry::{Modality, ModalitySet, ModelRates, parse_decimal_scaled};
-use crate::tool_spill::err_wallet;
+use crate::{
+    providers::AuthMode,
+    registry::{Modality, ModalitySet, ModelRates, parse_decimal_scaled},
+};
 
 /// Per-model limits, output modality, and USD/1M price overrides saved under `provider.adv:<id>`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -500,7 +501,7 @@ pub(crate) fn load_thread_spend_limit(
     let key = format!("thread_spend_limit:{thread_id}");
     let raw = storage
         .get_kv_meta(&key)
-        .map_err(|err| err_wallet(err.key.as_key()))?;
+        .map_err(|err| crate::tool_spill::err_wallet(err.key.as_key()))?;
     let Some(raw) = raw else { return Ok(None) };
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -508,7 +509,9 @@ pub(crate) fn load_thread_spend_limit(
     }
     match trimmed.parse::<i64>() {
         Ok(micros) if micros >= 0 => Ok(Some(MoneyMicros(micros))),
-        _ => Err(err_wallet("thread_spend_limit_malformed")),
+        _ => Err(crate::tool_spill::err_wallet(
+            "thread_spend_limit_malformed",
+        )),
     }
 }
 /// Loads optional per-thread assistant reply prefill (`kv_meta["thread_reply_prefill:<thread_id>"]`).

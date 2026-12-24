@@ -5,19 +5,23 @@
 //! the agent can end its turn immediately (zero polling, 0.0% idle CPU); the OS child-exit
 //! future pushes a structured wakeup payload and wakes the thread's run loop reactively.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use bistre_protocol::{
     BackgroundTaskRecord, BackgroundTaskStatus, BistreError, BistreResult, DiagnosticKey,
     EngineEvent, lock_or_recover,
 };
 use bistre_storage::StorageHandle;
-use tokio::io::AsyncWriteExt as _;
-use tokio::sync::{Notify, broadcast, mpsc, oneshot, watch};
+use tokio::{
+    io::AsyncWriteExt as _,
+    sync::{Notify, broadcast, mpsc, oneshot, watch},
+};
 use uuid::Uuid;
 
 use crate::agent::bg_task_io::{
@@ -25,15 +29,16 @@ use crate::agent::bg_task_io::{
     format_background_handle_output, format_sync_shell_output, pump_pipe, read_confined_task_log,
     spill_overflow_log, tail_utf8,
 };
-use crate::events::{emit, note_write};
-use crate::process_util::{
-    ChildContainment, ContainedChild, ContainedStderr, ContainedStdin, ContainedStdioConfig,
-    ContainedStdout, spawn_contained_with_stdio,
+use crate::{
+    events::{emit, note_write},
+    process_util::{
+        ChildContainment, ContainedChild, ContainedStderr, ContainedStdin, ContainedStdioConfig,
+        ContainedStdout, spawn_contained_with_stdio,
+    },
+    providers::until_cancelled,
+    tools::ToolExecutionOutput,
+    turn_context::utc_now_unix_ms,
 };
-use crate::providers::until_cancelled;
-use crate::tool_spill::{err_internal, err_not_found};
-use crate::tools::ToolExecutionOutput;
-use crate::turn_context::utc_now_unix_ms;
 
 /// Maximum concurrent running background tasks per chat thread.
 pub(crate) const MAX_ACTIVE_TASKS_PER_THREAD: usize = 8;
@@ -115,6 +120,32 @@ struct ManagerState {
     active_subagents: HashMap<String, usize>,
 }
 
+impl ManagerState {
+    fn ensure_notifier(&mut self, thread_id: &str) -> Arc<Notify> {
+        Arc::clone(
+            self.notifiers
+                .entry(thread_id.to_owned())
+                .or_insert_with(|| Arc::new(Notify::new())),
+        )
+    }
+
+    fn push_wakeup(&mut self, thread_id: &str, wakeup: CompletedWakeup) -> Option<Arc<Notify>> {
+        self.wakeups
+            .entry(thread_id.to_owned())
+            .or_default()
+            .push(wakeup);
+        self.notifiers.get(thread_id).cloned()
+    }
+}
+
+fn thread_mismatch_err() -> BistreError {
+    crate::tool_spill::err_tier("task_thread_mismatch")
+}
+
+fn task_not_running_err() -> BistreError {
+    crate::tool_spill::err_not_found("task_not_running")
+}
+
 /// RAII guard for one active async subagent on `thread_id`.
 /// Decrements `active_subagents` automatically on drop even if the spawned task panics or is aborted.
 pub(crate) struct AsyncSubagentGuard {
@@ -136,14 +167,10 @@ impl AsyncSubagentGuard {
         let notify = {
             let mut guard = lock_or_recover(&self.state, tag);
             decrement_subagent_count(&mut guard, &self.thread_id);
-            if let Some(w) = wakeup {
-                guard
-                    .wakeups
-                    .entry(self.thread_id.clone())
-                    .or_default()
-                    .push(w);
+            match wakeup {
+                Some(w) => guard.push_wakeup(&self.thread_id, w),
+                None => guard.notifiers.get(&self.thread_id).cloned(),
             }
-            guard.notifiers.get(&self.thread_id).cloned()
         };
         if let Some(n) = notify {
             n.notify_one();
@@ -223,13 +250,7 @@ impl BackgroundTaskManager {
 
     /// Returns the thread-scoped wakeup notifier (created lazily).
     pub(crate) fn wakeup_notifier(&self, thread_id: &str) -> Arc<Notify> {
-        let mut guard = lock_or_recover(&self.state, "bg_tasks_notifier");
-        Arc::clone(
-            guard
-                .notifiers
-                .entry(thread_id.to_owned())
-                .or_insert_with(|| Arc::new(Notify::new())),
-        )
+        lock_or_recover(&self.state, "bg_tasks_notifier").ensure_notifier(thread_id)
     }
 
     /// Whether `thread_id` has any running non-daemon shell tasks or async subagents.
@@ -273,10 +294,7 @@ impl BackgroundTaskManager {
     pub(crate) fn track_async_subagent_start(&self, thread_id: &str) -> AsyncSubagentGuard {
         {
             let mut guard = lock_or_recover(&self.state, "bg_subagent_start");
-            guard
-                .notifiers
-                .entry(thread_id.to_owned())
-                .or_insert_with(|| Arc::new(Notify::new()));
+            guard.ensure_notifier(thread_id);
             let count = guard
                 .active_subagents
                 .entry(thread_id.to_owned())
@@ -293,15 +311,8 @@ impl BackgroundTaskManager {
     /// Enqueues a structured reactive wakeup for `thread_id` (e.g., user subagent control event)
     /// and notifies any waiting parent run immediately.
     pub(crate) fn enqueue_external_wakeup(&self, thread_id: &str, wakeup: CompletedWakeup) {
-        let notify = {
-            let mut guard = lock_or_recover(&self.state, "bg_external_wakeup");
-            guard
-                .wakeups
-                .entry(thread_id.to_owned())
-                .or_default()
-                .push(wakeup);
-            guard.notifiers.get(thread_id).cloned()
-        };
+        let notify =
+            lock_or_recover(&self.state, "bg_external_wakeup").push_wakeup(thread_id, wakeup);
         if let Some(n) = notify {
             n.notify_waiters();
         }
@@ -454,10 +465,7 @@ impl BackgroundTaskManager {
         {
             let mut guard = lock_or_recover(&self.state, "bg_tasks_insert");
             // register wakeup notifier BEFORE persisting task state or spawning supervisor.
-            guard
-                .notifiers
-                .entry(thread_id.to_owned())
-                .or_insert_with(|| Arc::new(Notify::new()));
+            guard.ensure_notifier(thread_id);
             guard.tasks.insert(
                 task_id.to_owned(),
                 LiveTaskEntry {
@@ -546,19 +554,16 @@ impl BackgroundTaskManager {
     ) -> BistreResult<()> {
         let tx = {
             let guard = lock_or_recover(&self.state, "bg_task_stdin_owned");
-            let entry = guard
-                .tasks
-                .get(task_id)
-                .ok_or_else(|| err_not_found("task_not_running"))?;
+            let entry = guard.tasks.get(task_id).ok_or_else(task_not_running_err)?;
             if entry.thread_id != thread_id {
-                return Err(crate::tool_spill::err_tier("task_thread_mismatch"));
+                return Err(thread_mismatch_err());
             }
             entry.stdin_tx.clone()
         }
-        .ok_or_else(|| err_not_found("task_not_running"))?;
+        .ok_or_else(task_not_running_err)?;
         tx.send(input.as_bytes().to_vec())
             .await
-            .map_err(|_| err_internal("task_stdin_closed"))
+            .map_err(|_| crate::tool_spill::err_internal("task_stdin_closed"))
     }
 
     /// Terminates one running background task and its entire process tree.
@@ -578,7 +583,7 @@ impl BackgroundTaskManager {
                 return Ok(false);
             };
             if entry.thread_id != thread_id {
-                return Err(crate::tool_spill::err_tier("task_thread_mismatch"));
+                return Err(thread_mismatch_err());
             }
             entry.kill_tx.take()
         };
@@ -684,7 +689,7 @@ impl BackgroundTaskManager {
             return Ok(None);
         };
         if rec.thread_id != thread_id {
-            return Err(crate::tool_spill::err_tier("task_thread_mismatch"));
+            return Err(thread_mismatch_err());
         }
         Ok(Some(rec))
     }
@@ -709,7 +714,7 @@ fn spawn_piped_shell_child(
     let (mut cmd, _shell) =
         crate::agent::shell_exec::build_shell_or_direct_command(command, root_path);
     spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::ALL_PIPED)
-        .map_err(|_| err_internal("bg_shell_spawn"))
+        .map_err(|_| crate::tool_spill::err_internal("bg_shell_spawn"))
 }
 
 struct SupervisedResult {
@@ -751,25 +756,23 @@ fn finalize_supervised_task(ctx: &SupervisorContext, result: SupervisedResult) {
         };
         let was_promoted = ctx.promoted.load(Ordering::SeqCst);
         guard.tasks.remove(&ctx.task_id);
-        let notify = if was_promoted && !ctx.is_daemon {
-            guard
-                .wakeups
-                .entry(ctx.thread_id.clone())
-                .or_default()
-                .push(CompletedWakeup {
-                    kind: WakeupKind::Shell,
-                    id: final_record.id.clone(),
-                    label: final_record.label.clone(),
-                    status: final_record.status,
-                    exit_code: final_record.exit_code,
-                    duration_ms,
-                    output_tail: final_record.output_tail.clone(),
-                    overflow_path: final_record.output_overflow_path.clone(),
-                });
-            guard.notifiers.get(&ctx.thread_id).cloned()
-        } else {
-            None
-        };
+        let notify = (was_promoted && !ctx.is_daemon)
+            .then(|| {
+                guard.push_wakeup(
+                    &ctx.thread_id,
+                    CompletedWakeup {
+                        kind: WakeupKind::Shell,
+                        id: final_record.id.clone(),
+                        label: final_record.label.clone(),
+                        status: final_record.status,
+                        exit_code: final_record.exit_code,
+                        duration_ms,
+                        output_tail: final_record.output_tail.clone(),
+                        overflow_path: final_record.output_overflow_path.clone(),
+                    },
+                )
+            })
+            .flatten();
         (final_record, was_promoted, notify)
     };
 

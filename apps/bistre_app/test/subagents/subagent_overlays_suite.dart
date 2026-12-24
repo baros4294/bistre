@@ -23,6 +23,7 @@ EngineAgentRun _overlaySubRun({
   required String id,
   String threadId = 'thread-1',
   String status = 'running',
+  String? worktreePath,
   String? heldBy,
 }) => EngineAgentRun(
   id: id,
@@ -38,6 +39,7 @@ EngineAgentRun _overlaySubRun({
   lastHeartbeatMs: 16000,
   costMicros: 250000,
   spawnDepth: 1,
+  worktreePath: worktreePath,
   heldBy: heldBy,
   createdAtMs: 1000,
   updatedAtMs: 16000,
@@ -315,6 +317,48 @@ void registerSubagentOverlayTests() {
       await mouse.moveTo(const Offset(52, 36));
       await t.pump(const Duration(milliseconds: 600));
       expect(find.text('Background hint'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'SubagentInspectorSection loads conflict diff from getSubagentConflictDiff without scraping transcript',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Conflict RPC', updatedAtMs: 2000);
+      final run = _overlaySubRun(
+        id: 'sub-conflict-rpc',
+        threadId: thread.id,
+        status: 'conflict_preserved',
+        worktreePath: '/tmp/wt-rpc',
+      );
+      const expectedDiff =
+          'diff --git a/src/direct.rs b/src/direct.rs\n'
+          '--- a/src/direct.rs\n'
+          '+++ b/src/direct.rs\n'
+          '@@ -1 +1 @@\n-old\n+new\n';
+      gw.on<String>('getSubagentConflictDiff', (_) => expectedDiff);
+      final ctrl = await _bootOverlayController(gw, [run]);
+      addTearDown(ctrl.dispose);
+
+      final l10n = await pumpThemed(
+        t,
+        SingleChildScrollView(
+          child: SubagentInspectorSection(controller: ctrl, subagents: [run]),
+        ),
+        size: const Size(760, 760),
+      );
+      await pumpFrames(t, 4);
+
+      await t.tap(find.text(l10n.t(L10nKey.subagentConflictOpen)));
+      await pumpFrames(t, 6);
+
+      expect(gw.callsTo('getSubagentConflictDiff').length, 1);
+      expect(
+        gw.callsTo('getSubagentConflictDiff').single.arg(0),
+        'sub-conflict-rpc',
+      );
+      expect(gw.callsTo('listSubagentTranscript'), isEmpty);
+      expect(find.textContaining('src/direct.rs'), findsWidgets);
     },
   );
 

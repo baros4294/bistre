@@ -387,10 +387,7 @@ pub(crate) fn compact_before_send(
     let branch = match storage.list_branch(thread_id, parent_id) {
         Ok(b) => b,
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "proactive compaction list_nodes failed"
-            );
+            crate::events::warn_err(&err, "proactive compaction list_nodes failed");
             return None;
         }
     };

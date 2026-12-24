@@ -8,7 +8,6 @@ use crate::engine::run_machine::recovery::{
 };
 use crate::engine::run_machine::transitions::transition_agent_run;
 use crate::events::emit_logged;
-use crate::tool_spill::err_wallet;
 use bistre_protocol::{
     AgentRunRecord, AppSettings, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, RunStatus,
     SystemPowerEvent, UnattendedPolicy,
@@ -391,10 +390,10 @@ pub(crate) fn resolve_indeterminate_run(
     }
     let settings = storage
         .load_settings()
-        .map_err(|err| err_wallet(err.key.as_key()))?;
+        .map_err(|err| crate::tool_spill::err_wallet(err.key.as_key()))?;
     let spent_today = storage
         .sum_wallet_spend_since_micros(crate::turn_context::utc_day_start_unix_ms())
-        .map_err(|err| err_wallet(err.key.as_key()))?;
+        .map_err(|err| crate::tool_spill::err_wallet(err.key.as_key()))?;
     if settings
         .wallet_daily_ceiling_micros
         .is_some_and(|cap| spent_today >= cap)

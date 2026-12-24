@@ -265,6 +265,8 @@ pub(crate) fn clear_remote_file_cache(data_dir: &Path) {
 /// leading bytes (`head`): a signature, or `text/plain` only when the bytes read as text,
 /// else `application/octet-stream` (binary is never sent as text).
 pub fn infer_mime_type(file_name: &str, supplied: &str, head: &[u8]) -> String {
+    const EXT_MIMES: &str = "png=image/png jpg=image/jpeg jpeg=image/jpeg webp=image/webp gif=image/gif pdf=application/pdf docx=application/vnd.openxmlformats-officedocument.wordprocessingml.document dotx=application/vnd.openxmlformats-officedocument.wordprocessingml.template doc=application/msword xlsx=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet xls=application/vnd.ms-excel pptx=application/vnd.openxmlformats-officedocument.presentationml.presentation ppt=application/vnd.ms-powerpoint odt=application/vnd.oasis.opendocument.text ods=application/vnd.oasis.opendocument.spreadsheet odp=application/vnd.oasis.opendocument.presentation mp3=audio/mpeg wav=audio/wav ogg=audio/ogg m4a=audio/mp4 flac=audio/flac aac=audio/aac mp4=video/mp4 webm=video/webm mov=video/quicktime csv=text/csv tsv=text/tab-separated-values md=text/markdown markdown=text/markdown json=application/json xml=application/xml html=text/html htm=text/html css=text/css yaml=text/yaml yml=text/yaml zip=application/zip heic=image/heic heif=image/heif avif=image/avif";
+    const TEXT_EXTS: &str = "txt log ini toml rs py js ts dart sh";
     let clean_supplied = supplied.trim().to_ascii_lowercase();
     if !clean_supplied.is_empty() && clean_supplied != "application/octet-stream" {
         return clean_supplied;
@@ -273,57 +275,27 @@ pub fn infer_mime_type(file_name: &str, supplied: &str, head: &[u8]) -> String {
         .extension()
         .and_then(|e| e.to_str())
         .map_or_default(str::to_ascii_lowercase);
-    match ext.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "webp" => "image/webp",
-        "gif" => "image/gif",
-        "pdf" => "application/pdf",
-        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "dotx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
-        "doc" => "application/msword",
-        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "xls" => "application/vnd.ms-excel",
-        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "ppt" => "application/vnd.ms-powerpoint",
-        "odt" => "application/vnd.oasis.opendocument.text",
-        "ods" => "application/vnd.oasis.opendocument.spreadsheet",
-        "odp" => "application/vnd.oasis.opendocument.presentation",
-        "mp3" => "audio/mpeg",
-        "wav" => "audio/wav",
-        "ogg" => "audio/ogg",
-        "m4a" => "audio/mp4",
-        "flac" => "audio/flac",
-        "aac" => "audio/aac",
-        "mp4" => "video/mp4",
-        "webm" => "video/webm",
-        "mov" => "video/quicktime",
-        "csv" => "text/csv",
-        "tsv" => "text/tab-separated-values",
-        "md" | "markdown" => "text/markdown",
-        "json" => "application/json",
-        "xml" => "application/xml",
-        "html" | "htm" => "text/html",
-        "css" => "text/css",
-        "yaml" | "yml" => "text/yaml",
-        "txt" | "log" | "ini" | "toml" | "rs" | "py" | "js" | "ts" | "dart" | "sh" => "text/plain",
-        "zip" => "application/zip",
-        "heic" => "image/heic",
-        "heif" => "image/heif",
-        "avif" => "image/avif",
-        _ => {
-            let head = head.get(..crate::mime_sniff::SNIFF_BYTES).unwrap_or(head);
-            let fallback = if crate::mime_sniff::looks_like_text(head) {
-                "text/plain"
-            } else {
-                "application/octet-stream"
-            };
-            return crate::mime_sniff::sniff(head)
-                .unwrap_or(fallback)
-                .to_owned();
-        }
+    if let Some(mime) = EXT_MIMES
+        .split_ascii_whitespace()
+        .find_map(|p| p.split_once('=').filter(|(k, _)| *k == ext).map(|(_, v)| v))
+        .or_else(|| {
+            TEXT_EXTS
+                .split_ascii_whitespace()
+                .any(|k| k == ext)
+                .then_some("text/plain")
+        })
+    {
+        return mime.to_owned();
     }
-    .to_owned()
+    let head = head.get(..crate::mime_sniff::SNIFF_BYTES).unwrap_or(head);
+    let fallback = if crate::mime_sniff::looks_like_text(head) {
+        "text/plain"
+    } else {
+        "application/octet-stream"
+    };
+    crate::mime_sniff::sniff(head)
+        .unwrap_or(fallback)
+        .to_owned()
 }
 
 /// The note sent to the model in place of an attachment it cannot get (never a silent

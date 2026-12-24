@@ -7,9 +7,10 @@ use bistre_protocol::BistreResult;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::provider_prefs::{CUSTOM_DIALECTS, ProviderAdvancedPrefs};
-use crate::providers::AuthMode;
-use crate::tool_spill::err_invalid;
+use crate::{
+    provider_prefs::{CUSTOM_DIALECTS, ProviderAdvancedPrefs},
+    providers::AuthMode,
+};
 
 /// Prefix for portable provider share codes (`ai-provider:v1:<base64url JSON>`).
 pub(crate) const PROVIDER_SHARE_PREFIX: &str = "ai-provider:v1:";
@@ -113,7 +114,8 @@ pub(crate) fn export_provider_share_code(
             .filter(|s| !s.is_empty())
             .map(|s| Zeroizing::new(s.to_owned())),
     };
-    let json_bytes = serde_json::to_vec(&payload).map_err(|_| err_invalid("share_encode"))?;
+    let json_bytes =
+        serde_json::to_vec(&payload).map_err(|_| crate::tool_spill::err_invalid("share_encode"))?;
     let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(json_bytes);
     Ok(format!("{PROVIDER_SHARE_PREFIX}{b64}"))
 }
@@ -124,19 +126,19 @@ pub(crate) fn import_provider_share_code(raw: &str) -> BistreResult<ProviderShar
     use base64::Engine as _;
     let clean = raw.trim();
     if clean.len() > MAX_PROVIDER_SHARE_BYTES {
-        return Err(err_invalid("share_code_too_large"));
+        return Err(crate::tool_spill::err_invalid("share_code_too_large"));
     }
     let body = clean
         .strip_prefix(PROVIDER_SHARE_PREFIX)
-        .ok_or_else(|| err_invalid("invalid_share_prefix"))?;
+        .ok_or_else(|| crate::tool_spill::err_invalid("invalid_share_prefix"))?;
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(body)
-        .map_err(|_| err_invalid("invalid_share_b64"))?;
-    let payload: ProviderSharePayload =
-        serde_json::from_slice(&bytes).map_err(|_| err_invalid("invalid_share_json"))?;
+        .map_err(|_| crate::tool_spill::err_invalid("invalid_share_b64"))?;
+    let payload: ProviderSharePayload = serde_json::from_slice(&bytes)
+        .map_err(|_| crate::tool_spill::err_invalid("invalid_share_json"))?;
     crate::privacy_policy::require_secure_provider_url(payload.base_url.trim(), false)?;
     if payload.name.trim().is_empty() {
-        return Err(err_invalid("invalid_share_name"));
+        return Err(crate::tool_spill::err_invalid("invalid_share_name"));
     }
     Ok(payload)
 }

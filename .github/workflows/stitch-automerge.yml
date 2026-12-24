@@ -1,7 +1,7 @@
 name: Stitch auto-merge
 
-# Zero-checkout Stitch Loop auto-merge driven by workflow_run (CI, Mutation Testing (Diff-Scoped)),
-# periodic schedule fallback, and manual workflow_dispatch:
+# Zero-checkout Stitch Loop auto-merge driven by workflow_run (CI, CodeQL, Mutation Testing
+# (Diff-Scoped)), periodic schedule fallback, and manual workflow_dispatch:
 # Inspects PR metadata, commit authors, labels, and changed files strictly via the GitHub API,
 # refusing forks, drafts, unauthorized PR authors, third-party commits, and do-not-merge/hold/wip
 # labels fail-closed. Accepts same-repo `google-labs-stitch[bot]` PRs, plus `github-actions[bot]`
@@ -9,16 +9,20 @@ name: Stitch auto-merge
 # `apps/bistre_app/test/goldens/linux/*.png`. Version bumps in Cargo.toml or
 # apps/bistre_app/pubspec.yaml are allowed only for metadata-only Stitch release PRs touching the
 # strict release allowlist with matching, strictly increasing SemVer 2.0.0 versions in both
-# manifests and a matching `## v<version>` section in CHANGELOG.md. Requires `ci.yml`, `codeql.yml`,
-# and applicable `mutants.yml` to succeed on the exact head SHA, plus strict base freshness
-# (`mergeable == true`, `mergeable_state == "clean"`, `behind_by == 0`), before squash-merging at
-# most one PR per sweep, deleting its branch, and coalescing post-merge CI on `main`. When no
-# eligible PR is up to date with `main`, refreshes at most one green stale candidate via the
-# `update-branch` API using `STITCH_AUTOMERGE_TOKEN` so fresh `pull_request` checks trigger.
+# manifests and a matching `## v<version>` section in CHANGELOG.md. Requires `ci.yml`, `codeql.yml`
+# (for Stitch PRs; PNG-only golden-sync PRs dispatch only `ci.yml`), and applicable `mutants.yml` to
+# succeed on the exact head SHA (via `pull_request` or `workflow_dispatch`), plus strict base
+# freshness (`mergeable == true`, `mergeable_state == "clean"`, `behind_by == 0`), before
+# squash-merging at most one PR per sweep, deleting its branch, and coalescing post-merge CI on
+# `main`. When no eligible PR is up to date with `main` or actively refreshing on a refreshed head,
+# refreshes at most one green stale candidate via the `update-branch` API using
+# `STITCH_AUTOMERGE_TOKEN` (if configured) or `GITHUB_TOKEN` followed by `workflow_dispatch` on the
+# PR head branch.
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI-tested Stitch PR SHAs
-    workflows: ["CI", "Mutation Testing (Diff-Scoped)"]
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL/mutants-tested Stitch PR SHAs
+    workflows: ["CI", "CodeQL", "Mutation Testing (Diff-Scoped)"]
     types: [completed]
+    branches: ["stitch/**", "chore/sync-linux-goldens-*"]
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
@@ -47,13 +51,22 @@ jobs:
         github.event_name == 'workflow_run' &&
         github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.head_repository.full_name == github.repository &&
-        github.event.workflow_run.event == 'pull_request' &&
+        (
+          github.event.workflow_run.event == 'pull_request' ||
+          github.event.workflow_run.event == 'workflow_dispatch'
+        ) &&
         (
           github.event.workflow_run.actor.login == 'google-labs-stitch[bot]' ||
           github.event.workflow_run.actor.login == github.repository_owner ||
           (
             github.event.workflow_run.actor.login == 'github-actions[bot]' &&
-            startsWith(github.event.workflow_run.head_branch, 'chore/sync-linux-goldens-')
+            (
+              startsWith(github.event.workflow_run.head_branch, 'chore/sync-linux-goldens-') ||
+              (
+                github.event.workflow_run.event == 'workflow_dispatch' &&
+                startsWith(github.event.workflow_run.head_branch, 'stitch/')
+              )
+            )
           )
         )
       )
@@ -85,10 +98,14 @@ jobs:
           merged_flag="${work_dir}/merged"
           stale_candidate_file="${work_dir}/stale-candidate"
 
-          list_ready_stitch_prs_graphql() {
+          gql_file="${work_dir}/open-prs-graphql.json"
+
+          fetch_open_prs_graphql() {
+            if [ -s "$gql_file" ]; then
+              return 0
+            fi
             local owner="${REPO%%/*}"
             local name="${REPO#*/}"
-            local gql_file="${work_dir}/open-prs-graphql.json"
             local gql_query
             gql_query="$(cat <<'GRAPHQL'
           query($owner: String!, $name: String!, $endCursor: String) {
@@ -172,6 +189,10 @@ jobs:
               -f owner="$owner" \
               -f name="$name" \
               -f query="$gql_query" > "$gql_file"
+          }
+
+          list_ready_stitch_prs_graphql() {
+            fetch_open_prs_graphql
 
             python3 - "$gql_file" <<'PY'
           import json, os, pathlib, re, sys
@@ -259,7 +280,7 @@ jobs:
                   if wf_name != workflow_name:
                       continue
                   event = str(wf_run.get("event") or "")
-                  if event and event != "pull_request":
+                  if event and event not in {"pull_request", "workflow_dispatch"}:
                       continue
                   job_name = str(ctx.get("name") or "")
                   status = str(ctx.get("status") or "").upper()
@@ -316,7 +337,7 @@ jobs:
               contexts = [c for c in contexts if isinstance(c, dict)]
               if not workflow_checks_pass(contexts, "CI", required=True):
                   continue
-              if not workflow_checks_pass(contexts, "CodeQL", required=True):
+              if not workflow_checks_pass(contexts, "CodeQL", required=(pr_kind != "golden_sync")):
                   continue
               if not workflow_checks_pass(contexts, "Mutation Testing (Diff-Scoped)", required=False):
                   continue
@@ -325,6 +346,175 @@ jobs:
           for num in sorted(set(ready_numbers)):
               print(num)
           PY
+          }
+
+          queue_has_fresh_or_active_pr() {
+            local skip_number="$1"
+            local candidates
+            local other_num other_sha other_state other_active other_behind wf active_run
+            fetch_open_prs_graphql
+            candidates="$(python3 - "$gql_file" "$skip_number" <<'PY'
+          import json, os, pathlib, re, sys
+
+          repo = os.environ.get("REPO", "").strip()
+          owner = repo.split("/", 1)[0] if "/" in repo else ""
+          skip_num = int(sys.argv[2])
+          try:
+              raw = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          except (OSError, json.JSONDecodeError) as exc:
+              print(f"ERROR: malformed GraphQL response: {exc}", file=sys.stderr)
+              sys.exit(1)
+
+          pages = raw if isinstance(raw, list) else [raw]
+          prs = []
+          for page in pages:
+              if not isinstance(page, dict):
+                  continue
+              if page.get("errors"):
+                  print(f"ERROR: GraphQL returned errors: {page['errors']}", file=sys.stderr)
+                  sys.exit(1)
+              nodes = (((page.get("data") or {}).get("repository") or {}).get("pullRequests") or {}).get("nodes") or []
+              prs.extend(n for n in nodes if isinstance(n, dict))
+
+          blocked_labels = {"do-not-merge", "hold", "wip"}
+          golden_sync_branch_re = re.compile(r"^chore/sync-linux-goldens-[0-9a-f]{7}$")
+          stitch_bot_email_re = re.compile(
+              r"^(?:\d+\+)?google-labs-stitch\[bot\]@users\.noreply\.github\.com$", re.IGNORECASE
+          )
+          actions_bot_email_re = re.compile(
+              r"^(?:\d+\+)?github-actions\[bot\]@users\.noreply\.github\.com$", re.IGNORECASE
+          )
+          stitch_allowed_users = {"google-labs-stitch[bot]", "google-labs-stitch"}
+          golden_sync_allowed_users = {"github-actions[bot]", "github-actions"}
+          if owner:
+              stitch_allowed_users.add(owner)
+              golden_sync_allowed_users.add(owner)
+          tracked_workflows = {"CI", "CodeQL", "Mutation Testing (Diff-Scoped)"}
+
+          def is_stitch_pr_author(author: dict) -> bool:
+              login = str((author or {}).get("login") or "")
+              typename = str((author or {}).get("__typename") or "")
+              if login == "google-labs-stitch[bot]":
+                  return True
+              return login == "google-labs-stitch" and (typename == "Bot" or not typename)
+
+          def is_golden_sync_pr_author(author: dict) -> bool:
+              login = str((author or {}).get("login") or "")
+              typename = str((author or {}).get("__typename") or "")
+              if login == "github-actions[bot]":
+                  return True
+              return login == "github-actions" and (typename == "Bot" or not typename)
+
+          def commits_pass_prefilter(commits_conn: dict, pr_kind: str) -> bool:
+              nodes = (commits_conn or {}).get("nodes") or []
+              if not nodes:
+                  return False
+              if pr_kind == "golden_sync":
+                  allowed_users = golden_sync_allowed_users
+                  bot_name = "github-actions[bot]"
+                  bot_email_re = actions_bot_email_re
+              else:
+                  allowed_users = stitch_allowed_users
+                  bot_name = "google-labs-stitch[bot]"
+                  bot_email_re = stitch_bot_email_re
+              for item in nodes:
+                  author = ((item or {}).get("commit") or {}).get("author") or {}
+                  user_login = str(((author.get("user") or {}).get("login")) or "").strip()
+                  if user_login:
+                      if user_login not in allowed_users:
+                          return False
+                  else:
+                      name = str(author.get("name") or "").strip()
+                      email = str(author.get("email") or "").strip()
+                      if name != bot_name and not bot_email_re.match(email):
+                          return False
+              return True
+
+          def has_active_tracked_check(contexts: list[dict]) -> bool:
+              for ctx in contexts:
+                  if ctx.get("__typename") != "CheckRun":
+                      continue
+                  wf_run = ((ctx.get("checkSuite") or {}).get("workflowRun")) or {}
+                  wf_name = str(((wf_run.get("workflow") or {}).get("name")) or "")
+                  if wf_name not in tracked_workflows:
+                      continue
+                  event = str(wf_run.get("event") or "")
+                  if event and event not in {"pull_request", "workflow_dispatch"}:
+                      continue
+                  status = str(ctx.get("status") or "").upper()
+                  if status != "COMPLETED":
+                      return True
+              return False
+
+          for pr in prs:
+              num = pr.get("number")
+              if not isinstance(num, int) or num == skip_num:
+                  continue
+              if str(pr.get("state") or "").upper() != "OPEN":
+                  continue
+              if str(pr.get("baseRefName") or "") != "main":
+                  continue
+              if pr.get("isDraft") is True:
+                  continue
+              head_repo = str(((pr.get("headRepository") or {}).get("nameWithOwner")) or "")
+              if not repo or head_repo != repo:
+                  continue
+              author = pr.get("author") or {}
+              head_ref = str(pr.get("headRefName") or "")
+              if is_stitch_pr_author(author):
+                  pr_kind = "stitch"
+              elif is_golden_sync_pr_author(author) and golden_sync_branch_re.fullmatch(head_ref):
+                  pr_kind = "golden_sync"
+              else:
+                  continue
+              labels = {
+                  str((lbl or {}).get("name") or "").strip().lower()
+                  for lbl in ((pr.get("labels") or {}).get("nodes") or [])
+              }
+              if labels & blocked_labels:
+                  continue
+              if str(pr.get("mergeable") or "").upper() == "CONFLICTING":
+                  continue
+              if not commits_pass_prefilter(pr.get("commits") or {}, pr_kind):
+                  continue
+              merge_state = str(pr.get("mergeStateStatus") or "UNKNOWN").upper()
+              if merge_state == "BEHIND":
+                  continue
+              head_sha = str(pr.get("headRefOid") or "")
+              if not re.fullmatch(r"[0-9a-f]{40}", head_sha):
+                  continue
+              head_nodes = ((pr.get("headCommit") or {}).get("nodes")) or []
+              rollup = ((head_nodes[0].get("commit") or {}).get("statusCheckRollup")) if head_nodes else None
+              contexts = ((rollup or {}).get("contexts") or {}).get("nodes") or []
+              contexts = [c for c in contexts if isinstance(c, dict)]
+              active_flag = "true" if has_active_tracked_check(contexts) else "false"
+              print(f"{num}\t{head_sha}\t{merge_state}\t{active_flag}")
+          PY
+            )"
+            while IFS=$'\t' read -r other_num other_sha other_state other_active; do
+              [ -z "$other_num" ] && continue
+              other_behind="$(gh api "repos/${REPO}/compare/main...${other_sha}" --jq '.behind_by // -1')"
+              if ! [[ "$other_behind" =~ ^[0-9]+$ ]] || [ "$other_behind" -ne 0 ]; then
+                continue
+              fi
+              if [ "$other_state" = "CLEAN" ]; then
+                echo "Queue serialization: PR #${other_num} (${other_sha}) is already up to date with main (state=CLEAN); skipping update-branch for PR #${skip_number}."
+                return 0
+              fi
+              if [ "$other_active" = "true" ]; then
+                echo "Queue serialization: PR #${other_num} (${other_sha}) already has active checks on a refreshed head; skipping update-branch for PR #${skip_number}."
+                return 0
+              fi
+              for wf in ci.yml codeql.yml mutants.yml; do
+                active_run="$(gh api "repos/${REPO}/actions/workflows/${wf}/runs?head_sha=${other_sha}&per_page=10" \
+                  --jq '[.workflow_runs[] | select((.event == "pull_request" or .event == "workflow_dispatch") and (.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending" or .status == "requested"))] | first | .id // empty')"
+                if [ -n "$active_run" ]; then
+                  echo "Queue serialization: PR #${other_num} (${other_sha}) already has active ${wf} run ${active_run} on a refreshed head; skipping update-branch for PR #${skip_number}."
+                  return 0
+                fi
+              done
+            done <<<"$candidates"
+            return 1
           }
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
@@ -412,6 +602,7 @@ jobs:
 
               gh api "repos/${REPO}/pulls/${number}" > "$pr_file"
               head_sha="$(jq -r '.head.sha // ""' "$pr_file")"
+              head_ref="$(jq -r '.head.ref // ""' "$pr_file")"
               if ! [[ "$head_sha" =~ $valid_sha ]]; then
                 echo "PR #${number} has invalid head SHA '${head_sha}'; skipping."
                 exit 0
@@ -677,15 +868,26 @@ jobs:
                 exit 0
               fi
 
+              is_golden_sync=false
+              if [[ "$verdict" == "ALLOW:verified golden-sync PR "* ]]; then
+                is_golden_sync=true
+              fi
+
               ready=true
               for wf in ci.yml codeql.yml; do
-                conclusion="$(gh api "repos/${REPO}/actions/workflows/${wf}/runs?head_sha=${head_sha}&event=pull_request&per_page=10" \
-                  --jq '.workflow_runs | sort_by(.created_at) | reverse | first | if . == null then "missing" elif .status != "completed" then "pending" else (.conclusion // "unknown") end')"
-                echo "PR #${number} workflow ${wf} on ${head_sha}: ${conclusion}"
-                if [ "$conclusion" != "success" ]; then
-                  echo "Waiting for ${wf} to succeed on PR #${number} (${head_sha}); skipping for now."
-                  ready=false
-                  break
+                wf_required=true
+                if [ "$wf" = "codeql.yml" ] && [ "$is_golden_sync" = "true" ]; then
+                  wf_required=false
+                fi
+                conclusion="$(gh api "repos/${REPO}/actions/workflows/${wf}/runs?head_sha=${head_sha}&per_page=20" \
+                  --jq '[.workflow_runs[] | select(.event == "pull_request" or .event == "workflow_dispatch")] | sort_by(.created_at) | reverse | first | if . == null then "missing" elif .status != "completed" then "pending" else (.conclusion // "unknown") end')"
+                echo "PR #${number} workflow ${wf} on ${head_sha}: ${conclusion} (required=${wf_required})"
+                if [ "$wf_required" = "true" ] || [ "$conclusion" != "missing" ]; then
+                  if [ "$conclusion" != "success" ]; then
+                    echo "Waiting for ${wf} to succeed on PR #${number} (${head_sha}); skipping for now."
+                    ready=false
+                    break
+                  fi
                 fi
               done
               if [ "$ready" != "true" ]; then
@@ -725,8 +927,8 @@ jobs:
           print("true" if matched else "false")
           PY
               )"
-              mutants_conclusion="$(gh api "repos/${REPO}/actions/workflows/mutants.yml/runs?head_sha=${head_sha}&event=pull_request&per_page=10" \
-                --jq '.workflow_runs | sort_by(.created_at) | reverse | first | if . == null then "missing" elif .status != "completed" then "pending" else (.conclusion // "unknown") end')"
+              mutants_conclusion="$(gh api "repos/${REPO}/actions/workflows/mutants.yml/runs?head_sha=${head_sha}&per_page=20" \
+                --jq '[.workflow_runs[] | select(.event == "pull_request" or .event == "workflow_dispatch")] | sort_by(.created_at) | reverse | first | if . == null then "missing" elif .status != "completed" then "pending" else (.conclusion // "unknown") end')"
               echo "PR #${number} workflow mutants.yml on ${head_sha}: ${mutants_conclusion} (required=${mutants_required})"
               if [ "$mutants_required" = "true" ] || [ "$mutants_conclusion" != "missing" ]; then
                 if [ "$mutants_conclusion" != "success" ]; then
@@ -760,7 +962,7 @@ jobs:
               elif [ "$mergeable" = "true" ] && { [ "$mergeable_state" = "behind" ] || [ "$mergeable_state" = "clean" ]; } && [[ "$behind_by" =~ ^[0-9]+$ ]] && [ "$behind_by" -gt 0 ]; then
                 echo "PR #${number} is behind main by ${behind_by} commit(s) (state=${mergeable_state}); refusing stale-base merge."
                 if [ ! -f "$stale_candidate_file" ]; then
-                  printf '%s\t%s\n' "$number" "$head_sha" > "$stale_candidate_file"
+                  printf '%s\t%s\t%s\t%s\t%s\n' "$number" "$head_sha" "$head_ref" "$mutants_required" "$is_golden_sync" > "$stale_candidate_file"
                 fi
               else
                 echo "PR #${number} is not clean/up-to-date (mergeable=${mergeable}, state=${mergeable_state}, behind_by=${behind_by}); leaving open for Stitch Loop."
@@ -794,8 +996,10 @@ jobs:
               gh workflow run ci.yml --repo "$REPO" --ref main
             fi
           elif [ -f "$stale_candidate_file" ]; then
-            IFS=$'\t' read -r stale_number stale_head_sha < "$stale_candidate_file"
-            if [ -n "${UPDATE_BRANCH_TOKEN:-}" ]; then
+            IFS=$'\t' read -r stale_number stale_head_sha stale_head_ref stale_mutants_required stale_is_golden_sync < "$stale_candidate_file"
+            if queue_has_fresh_or_active_pr "$stale_number"; then
+              echo "Skipping stale branch refresh for PR #${stale_number}; another eligible PR is already up to date or actively testing."
+            elif [ -n "${UPDATE_BRANCH_TOKEN:-}" ]; then
               echo "Refreshing single next-to-merge stale candidate PR #${stale_number} (${stale_head_sha}) against main."
               if GH_TOKEN="$UPDATE_BRANCH_TOKEN" gh api -X PUT "repos/${REPO}/pulls/${stale_number}/update-branch" \
                 -f expected_head_sha="${stale_head_sha}" --silent; then
@@ -804,6 +1008,34 @@ jobs:
                 echo "::warning::Failed to update PR #${stale_number} branch against main (likely conflict or updated head)." >&2
               fi
             else
-              echo "::warning::PR #${stale_number} is behind main, but STITCH_AUTOMERGE_TOKEN is not configured; skipping update-branch so GITHUB_TOKEN does not suppress pull_request triggers." >&2
+              echo "Refreshing single next-to-merge stale candidate PR #${stale_number} (${stale_head_sha}) against main with GITHUB_TOKEN fallback."
+              if gh api -X PUT "repos/${REPO}/pulls/${stale_number}/update-branch" \
+                -f expected_head_sha="${stale_head_sha}" --silent; then
+                new_head_sha=""
+                for _ in 1 2 3 4; do
+                  new_head_sha="$(gh api "repos/${REPO}/pulls/${stale_number}" --jq '.head.sha // ""')"
+                  if [[ "$new_head_sha" =~ $valid_sha ]] && [ "$new_head_sha" != "$stale_head_sha" ]; then
+                    break
+                  fi
+                  sleep 2
+                done
+                if [[ "$new_head_sha" =~ $valid_sha ]] && [ "$new_head_sha" != "$stale_head_sha" ] && [ -n "$stale_head_ref" ]; then
+                  echo "Updated PR #${stale_number} branch (${stale_head_ref}) to ${new_head_sha}; dispatching workflow_dispatch checks."
+                  dispatch_workflows=(ci.yml)
+                  if [ "$stale_is_golden_sync" != "true" ]; then
+                    dispatch_workflows+=(codeql.yml)
+                  fi
+                  if [ "$stale_mutants_required" = "true" ]; then
+                    dispatch_workflows+=(mutants.yml)
+                  fi
+                  for wf in "${dispatch_workflows[@]}"; do
+                    gh workflow run "$wf" --repo "$REPO" --ref "$stale_head_ref"
+                  done
+                else
+                  echo "::warning::Updated PR #${stale_number} branch with GITHUB_TOKEN, but head SHA did not advance from ${stale_head_sha} (got '${new_head_sha}'); skipping workflow_dispatch." >&2
+                fi
+              else
+                echo "::warning::Failed to update PR #${stale_number} branch against main with GITHUB_TOKEN (likely conflict or updated head)." >&2
+              fi
             fi
           fi

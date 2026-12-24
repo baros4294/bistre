@@ -1,8 +1,7 @@
 //! Orchestration for snapshot sync configuration, vault credential storage, conflict detection,
 //! encrypted push, and verified pull/restore.
 
-use std::path::Path;
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use bistre_crypto::LocalSecretVault;
 use bistre_crypto::snapshot_cipher::{decrypt_snapshot, encrypt_snapshot};
@@ -15,12 +14,13 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::sync::archive::{package_sync_archive, unpack_sync_archive};
-use crate::sync::backend::{SyncBackend, normalize_remote_prefix, validate_sync_endpoint};
-use crate::sync::s3::S3Backend;
-use crate::sync::webdav::WebDavBackend;
-use crate::sync::{MAX_SNAPSHOT_BYTES, SYNC_FORMAT_VERSION};
-use crate::tool_spill::{err_internal, err_invalid, err_not_found, err_sync};
+use crate::{
+    sync::archive::{package_sync_archive, unpack_sync_archive},
+    sync::backend::{SyncBackend, normalize_remote_prefix, validate_sync_endpoint},
+    sync::s3::S3Backend,
+    sync::webdav::WebDavBackend,
+    sync::{MAX_SNAPSHOT_BYTES, SYNC_FORMAT_VERSION},
+};
 
 const KV_SYNC_CONFIG_KEY: &str = "sync.snapshot_config_v1";
 const VAULT_SYNC_SECRET_KEY: &str = "sync:backend_secret";
@@ -46,7 +46,7 @@ struct StoredSyncConfig {
 fn load_stored_config(storage: &StorageHandle) -> BistreResult<StoredSyncConfig> {
     let mut cfg = match storage.get_kv_meta(KV_SYNC_CONFIG_KEY)? {
         Some(raw) if !raw.trim().is_empty() => serde_json::from_str::<StoredSyncConfig>(&raw)
-            .map_err(|_| err_internal("sync_cfg_decode"))?,
+            .map_err(|_| crate::tool_spill::err_internal("sync_cfg_decode"))?,
         _ => StoredSyncConfig::default(),
     };
     if cfg.device_id.trim().is_empty() {
@@ -57,7 +57,8 @@ fn load_stored_config(storage: &StorageHandle) -> BistreResult<StoredSyncConfig>
 }
 
 fn save_stored_config(storage: &StorageHandle, cfg: &StoredSyncConfig) -> BistreResult<()> {
-    let encoded = serde_json::to_string(cfg).map_err(|_| err_internal("sync_cfg_encode"))?;
+    let encoded = serde_json::to_string(cfg)
+        .map_err(|_| crate::tool_spill::err_internal("sync_cfg_encode"))?;
     storage.set_kv_meta(KV_SYNC_CONFIG_KEY.to_owned(), encoded)
 }
 
@@ -160,7 +161,7 @@ fn resolve_passphrase(
         return Ok(Zeroizing::new(raw));
     }
     read_vault_string(vault, VAULT_SYNC_PASSPHRASE_KEY)?
-        .ok_or_else(|| err_invalid("sync_passphrase_required"))
+        .ok_or_else(|| crate::tool_spill::err_invalid("sync_passphrase_required"))
 }
 
 fn build_backend(
@@ -169,7 +170,7 @@ fn build_backend(
 ) -> BistreResult<Box<dyn SyncBackend>> {
     let secret = read_vault_string(vault, VAULT_SYNC_SECRET_KEY)?;
     match cfg.backend {
-        SyncBackendKind::Disabled => Err(err_invalid("sync_backend_disabled")),
+        SyncBackendKind::Disabled => Err(crate::tool_spill::err_invalid("sync_backend_disabled")),
         SyncBackendKind::WebDav => {
             let backend = WebDavBackend::new(
                 &cfg.endpoint,
@@ -344,17 +345,19 @@ async fn pull_with_backend(
     let manifest = backend
         .get_manifest()
         .await?
-        .ok_or_else(|| err_not_found("sync_remote_empty"))?;
+        .ok_or_else(|| crate::tool_spill::err_not_found("sync_remote_empty"))?;
     if manifest.format_version > SYNC_FORMAT_VERSION {
-        return Err(err_sync("sync_manifest_unsupported_version"));
+        return Err(crate::tool_spill::err_sync(
+            "sync_manifest_unsupported_version",
+        ));
     }
     let ciphertext = backend
         .get_object(&manifest.snapshot_object, MAX_SNAPSHOT_BYTES)
         .await?
-        .ok_or_else(|| err_not_found("sync_snapshot_missing"))?;
+        .ok_or_else(|| crate::tool_spill::err_not_found("sync_snapshot_missing"))?;
     let actual_hash = blake3::hash(&ciphertext).to_hex().to_string();
     if actual_hash != manifest.content_hash {
-        return Err(err_sync("sync_ciphertext_hash_mismatch"));
+        return Err(crate::tool_spill::err_sync("sync_ciphertext_hash_mismatch"));
     }
     let plaintext = decrypt_snapshot(passphrase, &ciphertext)?;
     let restore = unpack_sync_archive(

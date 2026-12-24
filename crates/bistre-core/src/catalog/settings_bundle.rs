@@ -197,9 +197,7 @@ pub fn import_settings_json(
     }
     let invalid = || err_invalid("import_settings_invalid_json");
     let mut value: Value = serde_json::from_str(raw_json).map_err(|_| invalid())?;
-    let Some(obj) = value.as_object_mut() else {
-        return Err(invalid());
-    };
+    let obj = value.as_object_mut().ok_or_else(|| invalid())?;
     if obj.contains_key("version") {
         // Older v2 bundles may carry removed worldbook/card or legacy agent keys; ignore them cleanly.
         obj.remove("worldbook_and_cards");

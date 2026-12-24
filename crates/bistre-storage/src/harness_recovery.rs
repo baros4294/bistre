@@ -11,12 +11,12 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use bistre_protocol::{
-    AgentRunRecord, BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent, RunStatus,
-    lock_or_recover,
+    AgentRunRecord, BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent, MoneyMicros,
+    RunStatus, ThreadMode, UnattendedPolicy, lock_or_recover,
 };
 use rusqlite::params;
 
-use crate::harness::{ACTIVE_RUN_STATUS_SQL, AGENT_RUN_SELECT, AgentRunUpdate, map_agent_run_row};
+use crate::harness::{ACTIVE_RUN_STATUS_SQL, AGENT_RUN_SELECT, AgentRunUpdate};
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, ToolExecutionIntent, now_unix_ms};
 
@@ -52,6 +52,9 @@ pub(crate) fn apply_agent_run_patch(
         worktree_owner: patch.worktree_owner.unwrap_or(existing.worktree_owner),
         held_by: patch.held_by.unwrap_or(existing.held_by),
         stop_reason: patch.stop_reason.unwrap_or(existing.stop_reason),
+        base_commit_sha: patch.base_commit_sha.unwrap_or(existing.base_commit_sha),
+        conflict_diff: patch.conflict_diff.unwrap_or(existing.conflict_diff),
+        profile_name: patch.profile_name.unwrap_or(existing.profile_name),
         ..existing
     }
 }
@@ -64,7 +67,7 @@ pub(crate) fn write_agent_run_update(
 ) -> BistreResult<()> {
     exec_cached(
         tx,
-        "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = CASE WHEN ?16 != 0 THEN ?5 ELSE partial_text_buffer END, partial_thinking_buffer = CASE WHEN ?16 != 0 THEN ?6 ELSE partial_thinking_buffer END, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14 WHERE id = ?15",
+        "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = CASE WHEN ?18 != 0 THEN ?5 ELSE partial_text_buffer END, partial_thinking_buffer = CASE WHEN ?18 != 0 THEN ?6 ELSE partial_thinking_buffer END, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14, base_commit_sha = ?15, conflict_diff = ?16, profile_name = ?17 WHERE id = ?19",
         params![
             updated.status.as_str(),
             i64::from(updated.step_index),
@@ -80,16 +83,16 @@ pub(crate) fn write_agent_run_update(
             &updated.worktree_owner,
             &updated.held_by,
             &updated.stop_reason,
-            &updated.id,
+            &updated.base_commit_sha,
+            &updated.conflict_diff,
+            &updated.profile_name,
             i64::from(touch_buffers),
+            &updated.id
         ],
     )?;
     if clear_chunks {
-        exec_cached(
-            tx,
-            "DELETE FROM agent_run_chunks WHERE run_id = ?1",
-            [&updated.id],
-        )?;
+        let sql = "DELETE FROM agent_run_chunks WHERE run_id = ?1";
+        exec_cached(tx, sql, [&updated.id])?;
     }
     Ok(())
 }
@@ -225,11 +228,8 @@ impl StorageHandle {
                 let (indeterminate_tool_intents, replayable_tool_intents) =
                     crate::schema_v18::recover_tool_intents_in_tx(tx, now)?;
 
-                let recovered_cron = exec_cached(
-                    tx,
-                    "UPDATE cron_jobs SET last_status = 'interrupted' WHERE last_status IN ('started', 'triggered')",
-                    [],
-                )?;
+                let cron_sql = "UPDATE cron_jobs SET last_status = 'interrupted' WHERE last_status IN ('started', 'triggered')";
+                let recovered_cron = exec_cached(tx, cron_sql, [])?;
 
                 Ok((
                     InterruptedRecoveryBatch {
@@ -317,6 +317,37 @@ impl StorageHandle {
     }
 }
 
+pub(crate) fn map_agent_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentRunRecord> {
+    Ok(AgentRunRecord {
+        id: row.get(0)?,
+        thread_id: row.get(1)?,
+        parent_run_id: row.get(2)?,
+        root_node_id: row.get(3)?,
+        mode: ThreadMode::parse(&row.get::<_, String>(4)?),
+        status: RunStatus::parse(&row.get::<_, String>(5)?),
+        step_index: u32::try_from(row.get::<_, i64>(6)?).unwrap_or(0),
+        max_steps: u32::try_from(row.get::<_, i64>(7)?).unwrap_or(40),
+        unattended_policy: UnattendedPolicy::parse(&row.get::<_, String>(8)?),
+        worktree_path: row.get(9)?,
+        retry_after_ms: row.get(10)?,
+        last_heartbeat_ms: row.get(11)?,
+        partial_text_buffer: row.get(12)?,
+        partial_thinking_buffer: row.get(13)?,
+        cost_micros: MoneyMicros::from_micros(row.get::<_, i64>(14)?),
+        error_key: row.get(15)?,
+        created_at_ms: row.get(16)?,
+        updated_at_ms: row.get(17)?,
+        spawn_depth: u32::try_from(row.get::<_, i64>(18).unwrap_or(0)).unwrap_or(0),
+        sub_run_id: row.get(19)?,
+        worktree_owner: row.get(20)?,
+        held_by: row.get(21)?,
+        stop_reason: row.get(22)?,
+        base_commit_sha: row.get(23)?,
+        conflict_diff: row.get(24)?,
+        profile_name: row.get(25)?,
+    })
+}
+
 fn interrupt_running_tool_steps(
     tx: &rusqlite::Transaction<'_>,
     replay_safe: &HashSet<String>,
@@ -378,6 +409,9 @@ pub(crate) fn hydrate_runs_chunks_batch(
     conn: &rusqlite::Connection,
     runs: &mut [AgentRunRecord],
 ) -> BistreResult<()> {
+    if runs.is_empty() {
+        return Ok(());
+    }
     let ids: Vec<String> = runs.iter().map(|r| r.id.clone()).collect();
     let by_id: HashMap<&str, usize> = ids
         .iter()

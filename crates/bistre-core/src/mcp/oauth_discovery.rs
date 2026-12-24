@@ -2,7 +2,6 @@
 //! - RFC 8707 canonical Resource Indicator normalization
 //! - RFC 9728 `WWW-Authenticate: Bearer` challenge hint parsing
 
-use crate::tool_spill::{err_invalid, err_mcp};
 use bistre_protocol::{BistreError, BistreResult};
 use reqwest::Url;
 
@@ -10,11 +9,11 @@ use reqwest::Url;
 pub(crate) const MAX_OAUTH_HTTP_BYTES: usize = 256 * 1024;
 
 pub(super) fn oauth_err(detail: &str) -> BistreError {
-    err_mcp(detail)
+    crate::tool_spill::err_mcp(detail)
 }
 
 pub(super) fn oauth_invalid(detail: &str) -> BistreError {
-    err_invalid(detail)
+    crate::tool_spill::err_invalid(detail)
 }
 
 /// Parsed RFC 9728 `WWW-Authenticate: Bearer` challenge hints.

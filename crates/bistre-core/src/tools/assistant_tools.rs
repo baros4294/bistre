@@ -3,10 +3,9 @@
 //! When an assistant has no override entry (or a field is `None`), global settings apply.
 //! Corrupt JSON fails closed so callers restrict execution to Tier-0 read-only tools.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::{collections::HashMap, path::PathBuf};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, TrustPreset};
+use bistre_protocol::{BistreResult, TrustPreset};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 
@@ -69,17 +68,12 @@ pub(crate) fn load_assistant_tool_overrides(
         return Ok(None);
     }
     if raw.len() > MAX_ASSISTANT_TOOLS_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolApprovalRequired,
+        return Err(crate::tool_spill::err_approval(
             "assistant_tool_overrides_too_large",
         ));
     }
-    let parsed = serde_json::from_str::<AssistantToolOverrides>(&raw).map_err(|_| {
-        BistreError::with_detail(
-            DiagnosticKey::ToolApprovalRequired,
-            "assistant_tool_overrides_unreadable",
-        )
-    })?;
+    let parsed = serde_json::from_str::<AssistantToolOverrides>(&raw)
+        .map_err(|_| crate::tool_spill::err_approval("assistant_tool_overrides_unreadable"))?;
     Ok((!parsed.is_empty()).then_some(parsed))
 }
 
@@ -100,6 +94,7 @@ pub(crate) fn load_thread_assistant_overrides(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bistre_protocol::DiagnosticKey;
     use bistre_storage::StorageHandle;
 
     #[test]

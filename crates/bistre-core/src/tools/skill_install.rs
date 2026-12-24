@@ -9,12 +9,13 @@ use bistre_protocol::{BistreError, BistreResult};
 use bistre_storage::StorageHandle;
 use uuid::Uuid;
 
-use crate::skills::{self, SkillIndexEntry};
-use crate::tool_spill::{err_internal, err_invalid, err_path_denied};
-use crate::tools::secret_paths::{is_forbidden_secret_path, read_open_file_bounded};
 use crate::tools::skill_archive::{
     MAX_SKILL_BYTES, MAX_SKILL_FILES, MAX_SKILL_NAME_CHARS, SKILL_FILE, SkillFiles,
     parse_skill_zip, validate_skill_slug,
+};
+use crate::{
+    skills::{self, SkillIndexEntry},
+    tools::secret_paths::{is_forbidden_secret_path, read_open_file_bounded},
 };
 
 /// Largest zip (a file or a GitHub download) read for a skill.
@@ -25,13 +26,13 @@ const MAX_SAVED_DESCRIPTION_CHARS: usize = 200;
 const MAX_NAME_SUFFIX: u32 = 99;
 
 fn invalid(detail: &str) -> BistreError {
-    err_invalid(detail)
+    crate::tool_spill::err_invalid(detail)
 }
 
 fn io_err(detail: &str) -> impl Fn(std::io::Error) -> BistreError + '_ {
     move |err| {
         tracing::warn!(error = %err, detail, "skill file operation failed");
-        err_internal(detail)
+        crate::tool_spill::err_internal(detail)
     }
 }
 
@@ -438,7 +439,7 @@ fn is_installed_skill_read_only(skill_dir: &Path) -> bool {
 /// Removes the installed skill whose `SKILL.md` is at `skill_path` (inside Bistre's folder).
 pub(crate) fn remove(data_dir: &Path, skill_path: &Path) -> BistreResult<()> {
     if !matches!(is_path_reparse_or_symlink(skill_path), Ok(false)) {
-        return Err(err_path_denied("skill_symlink"));
+        return Err(crate::tool_spill::err_path_denied("skill_symlink"));
     }
     let root = std::fs::canonicalize(skills_dir(data_dir)).map_err(io_err("skills_dir"))?;
     let file = std::fs::canonicalize(skill_path).map_err(io_err("skill_not_found"))?;
@@ -446,7 +447,7 @@ pub(crate) fn remove(data_dir: &Path, skill_path: &Path) -> BistreResult<()> {
         .parent()
         .filter(|f| f.parent() == Some(root.as_path()))
         .filter(|_| file.file_name().is_some_and(|n| n == SKILL_FILE))
-        .ok_or_else(|| err_path_denied("skill_outside"))?;
+        .ok_or_else(|| crate::tool_spill::err_path_denied("skill_outside"))?;
     if is_installed_skill_read_only(folder) {
         return Err(crate::tool_spill::err_tier("skill_read_only"));
     }

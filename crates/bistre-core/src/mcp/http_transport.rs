@@ -14,8 +14,7 @@ use serde_json::Value;
 use crate::mcp::client::{MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, json_rpc_result};
 use crate::mcp::mcp_support::{CancellationToken, mcp_err};
 use crate::ssrf::{PublicBody, PublicWebTransport};
-use crate::tool_spill::err_net_blocked;
-use crate::tool_spill::{err_internal, err_invalid};
+use crate::tool_spill::{err_blocked, err_internal, err_invalid};
 
 const MCP_SESSION_HEADER: &str = "Mcp-Session-Id";
 
@@ -223,7 +222,7 @@ pub(super) fn mcp_headers(
                 || (parsed.scheme() == "http" && crate::net::is_loopback_url(parsed.as_str()))
         });
         if !safe_scheme {
-            return Err(err_net_blocked("mcp_bearer_requires_https_or_loopback"));
+            return Err(err_blocked("mcp_bearer_requires_https_or_loopback"));
         }
         let clean: String = tok.chars().filter(|c| !c.is_control()).collect();
         let val = HeaderValue::from_str(&format!("Bearer {clean}"))
@@ -411,7 +410,7 @@ pub(crate) fn validate_remote_mcp_url(raw: &str, allow_loopback: bool) -> Bistre
         if allow_loopback {
             return Ok(parsed);
         }
-        return Err(err_net_blocked("mcp_loopback_requires_confirmation"));
+        return Err(err_blocked("mcp_loopback_requires_confirmation"));
     }
     crate::ssrf::validate_public_url(parsed.as_str())
 }

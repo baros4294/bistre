@@ -3,10 +3,42 @@
 //! `let _ =` is banned (`AGENTS.md` §2, `just guard`); these helpers name *why* an outcome may be
 //! ignored and make every non-fatal failure visible in the trace log.
 
-use crate::tool_spill::{err_internal, err_invalid};
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, EngineEvent};
+use bistre_protocol::{
+    BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRecord, NodeRole,
+};
 use bistre_storage::StorageHandle;
 use tokio::sync::broadcast;
+
+/// Broadcasts `EngineEvent::DiagnosticRaised`.
+pub(crate) fn emit_diag(
+    events_tx: &broadcast::Sender<EngineEvent>,
+    key: DiagnosticKey,
+    detail_code: Option<String>,
+) {
+    emit(
+        events_tx,
+        EngineEvent::DiagnosticRaised { key, detail_code },
+    );
+}
+
+/// Constructs a `NodeRecord` from explicit fields.
+pub(crate) fn make_node(
+    ids: (String, &str, Option<String>),
+    role: NodeRole,
+    content: String,
+    provider_meta_json: Option<String>,
+    created_at_ms: i64,
+) -> NodeRecord {
+    NodeRecord {
+        id: ids.0,
+        thread_id: ids.1.to_owned(),
+        parent_id: ids.2,
+        role,
+        content,
+        provider_meta_json,
+        created_at_ms,
+    }
+}
 
 /// Broadcasts `ev`. A broadcast send fails only when no UI is subscribed, which is not an error.
 pub(crate) fn emit(events_tx: &broadcast::Sender<EngineEvent>, ev: EngineEvent) {
@@ -66,18 +98,6 @@ pub(crate) fn ok_opt<T, E>(res: Result<T, E>) -> Option<T> {
     }
 }
 
-/// Broadcasts a `DiagnosticRaised` event.
-pub(crate) fn emit_diag(
-    events_tx: &broadcast::Sender<EngineEvent>,
-    key: DiagnosticKey,
-    detail_code: Option<String>,
-) {
-    emit(
-        events_tx,
-        EngineEvent::DiagnosticRaised { key, detail_code },
-    );
-}
-
 /// Appends and broadcasts a `DiagnosticRaised` event for an optional thread.
 pub(crate) fn emit_diag_logged(
     storage: &StorageHandle,
@@ -112,12 +132,12 @@ pub(crate) fn debug_err(err: &BistreError, msg: &str) {
     );
 }
 
-/// Constructs an `InvalidInput` error with a detail message.
-pub(crate) fn invalid_input(detail: impl Into<String>) -> BistreError {
-    err_invalid(detail)
+/// Converts a `BistreResult` to `Option`, logging non-fatal failures at `WARN` level.
+pub(crate) fn ok_or_warn<T>(res: BistreResult<T>, msg: &str) -> Option<T> {
+    res.map_err(|err| warn_err(&err, msg)).ok()
 }
 
-/// Constructs an `InternalError` error with a detail message.
-pub(crate) fn internal_err(detail: impl Into<String>) -> BistreError {
-    err_internal(detail)
+/// Converts a `BistreResult` to `Option`, logging non-fatal failures at `DEBUG` level.
+pub(crate) fn ok_or_debug<T>(res: BistreResult<T>, msg: &str) -> Option<T> {
+    res.map_err(|err| debug_err(&err, msg)).ok()
 }

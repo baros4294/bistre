@@ -2,25 +2,28 @@
 //! -> public `SearXNG` pool -> paced `DuckDuckGo` HTML, plus self-hosted `SearXNG`, Custom URL,
 //! and legacy `DuckDuckGo` compatibility with bot-challenge detection).
 
-use std::collections::{HashMap, VecDeque};
-use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{LazyLock, Mutex},
+    time::{Duration, Instant},
+};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier, lock_or_recover};
 use reqwest::Method;
 use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
 use serde_json::json;
 
-use crate::http_clients::loopback_client;
-use crate::net::is_loopback_url;
-use crate::ssrf::{PublicFetch, PublicWebTransport};
-use crate::tool_spill::{err_invalid, err_provider};
-use crate::tools::ToolExecutionOutput;
 use crate::web_search_parse::{
     ExaParseResult, format_hits, is_bot_challenge, parse_custom_json, parse_ddg_html,
     parse_exa_mcp_response, parse_searx_directory, parse_searxng_json, parse_tavily_json,
 };
 use crate::web_tools::strip_html_tags;
+use crate::{
+    http_clients::loopback_client,
+    net::is_loopback_url,
+    ssrf::{PublicFetch, PublicWebTransport},
+    tools::ToolExecutionOutput,
+};
 
 const EXA_MCP_URL: &str = "https://mcp.exa.ai/mcp";
 const TAVILY_SEARCH_URL: &str = "https://api.tavily.com/search";
@@ -86,7 +89,7 @@ impl WebSearchBackend {
 }
 
 fn validate_search_url(raw: &str) -> BistreResult<()> {
-    let invalid = || err_invalid("invalid_search_endpoint");
+    let invalid = || crate::tool_spill::err_invalid("invalid_search_endpoint");
     let parsed = reqwest::Url::parse(raw.trim()).map_err(|_| invalid())?;
     matches!(parsed.scheme(), "http" | "https")
         .then_some(())
@@ -222,7 +225,7 @@ pub(crate) async fn execute_search(
     let started = Instant::now();
     let clean_query = query.trim();
     if clean_query.is_empty() {
-        return Err(err_invalid("empty_search_query"));
+        return Err(crate::tool_spill::err_invalid("empty_search_query"));
     }
     let limit = max_results.clamp(1, 10);
     let encoded = encode_query_component(clean_query);
@@ -296,7 +299,7 @@ fn check_endpoint_status(status: u16, body: &str) -> BistreResult<()> {
         ));
     }
     if !(200..300).contains(&status) {
-        return Err(err_provider("web_search_http_error"));
+        return Err(crate::tool_spill::err_provider("web_search_http_error"));
     }
     Ok(())
 }
@@ -556,7 +559,7 @@ async fn fetch_public_or_loopback(
         .headers(headers.clone())
         .send()
         .await
-        .map_err(|_| err_provider("web_search"))?;
+        .map_err(|_| crate::tool_spill::err_provider("web_search"))?;
     crate::ssrf::read_capped_mode(resp, &final_url, SEARCH_RESPONSE_MAX_BYTES, true).await
 }
 

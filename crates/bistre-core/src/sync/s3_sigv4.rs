@@ -11,7 +11,6 @@ use bistre_protocol::BistreResult;
 use reqwest::header::{AUTHORIZATION, HOST, HeaderMap, HeaderName, HeaderValue};
 
 use crate::platform::civil_date::civil_from_days;
-use crate::tool_spill::err_invalid;
 
 /// Signed AWS `SigV4` request headers (`host`, `x-amz-content-sha256`, `x-amz-date`, `authorization`).
 pub(crate) fn sign_s3_headers(
@@ -84,7 +83,7 @@ pub(crate) fn sign_s3_headers_at(
     );
 
     let mut headers = HeaderMap::new();
-    let header_err = || err_invalid("s3_sigv4_header_invalid");
+    let header_err = || crate::tool_spill::err_invalid("s3_sigv4_header_invalid");
     headers.insert(
         HOST,
         HeaderValue::from_str(&host).map_err(|_| header_err())?,
@@ -107,7 +106,7 @@ pub(crate) fn sign_s3_headers_at(
 fn format_host_header(url: &reqwest::Url) -> BistreResult<String> {
     let host = url
         .host_str()
-        .ok_or_else(|| err_invalid("sync_endpoint_invalid"))?;
+        .ok_or_else(|| crate::tool_spill::err_invalid("sync_endpoint_invalid"))?;
     Ok(match url.port() {
         Some(port) => format!("{host}:{port}"),
         None => host.to_owned(),

@@ -148,18 +148,8 @@ fn build_assistant_meta_json(
         && res.tool_calls.is_empty()
         && res.media.is_empty()
         && !res.thinking_text.trim().is_empty();
-    let mut meta_obj = serde_json::json!({
-        "provider_id": args.provider.id,
-        "provider_name": args.provider.name,
-        "icon_slug": args.provider.icon_slug,
-        "model_id": args.model,
-        "request_id": args.request_id,
-        "cancelled": res.cancelled,
-        "interrupted": res.interrupted || thinking_only_stop,
-        "truncated": truncated,
-        "run_id": args.run_id,
-        "origin": args.origin,
-    });
+    let interrupted = res.interrupted || thinking_only_stop;
+    let mut meta_obj = serde_json::json!({ "provider_id": args.provider.id, "provider_name": args.provider.name, "icon_slug": args.provider.icon_slug, "model_id": args.model, "request_id": args.request_id, "cancelled": res.cancelled, "interrupted": interrupted, "truncated": truncated, "run_id": args.run_id, "origin": args.origin });
     let mut written_media = Vec::new();
     if let Some(map) = meta_obj.as_object_mut() {
         providers::insert_stream_usage_meta(
@@ -213,8 +203,7 @@ fn insert_optional_meta_fields(
                 map.insert("attachments".to_owned(), serde_json::json!(atts));
                 if bistre_storage::fail_point_hit!("turn_commit_after_media_write") {
                     cleanup_orphan_media(&written_media);
-                    return Err(BistreError::with_detail(
-                        bistre_protocol::DiagnosticKey::InternalError,
+                    return Err(crate::tool_spill::err_internal(
                         "failpoint:turn_commit_after_media_write",
                     ));
                 }
@@ -243,13 +232,7 @@ fn insert_optional_meta_fields(
 }
 
 fn emit_err_diag(events_tx: &broadcast::Sender<EngineEvent>, err: BistreError) {
-    emit(
-        events_tx,
-        EngineEvent::DiagnosticRaised {
-            key: err.key,
-            detail_code: err.detail_code,
-        },
-    );
+    crate::events::emit_diag(events_tx, err.key, err.detail_code);
 }
 
 fn record_commit_error(

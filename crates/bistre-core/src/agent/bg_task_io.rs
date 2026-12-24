@@ -1,10 +1,12 @@
 //! Stream capture, bounded ring-buffer accumulation, overflow-log spilling, and confined log
 //! reads for background shell tasks.
 
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::{
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use bistre_crypto::fs_confinement::{ConfinedOpen, normalize_windows_verbatim, open_confined};
 use bistre_protocol::{
@@ -12,11 +14,15 @@ use bistre_protocol::{
     ToolRiskTier, lock_or_recover,
 };
 use bistre_storage::StorageHandle;
-use tokio::io::AsyncReadExt as _;
-use tokio::sync::{broadcast, mpsc};
+use tokio::{
+    io::AsyncReadExt as _,
+    sync::{broadcast, mpsc},
+};
 
-use crate::events::{emit, note_write};
-use crate::tools::ToolExecutionOutput;
+use crate::{
+    events::{emit, note_write},
+    tools::ToolExecutionOutput,
+};
 
 /// Maximum UTF-8 bytes kept in the live `output_tail` column and event payload.
 pub(crate) const MAX_TAIL_BYTES: usize = 16 * 1024;
@@ -93,13 +99,7 @@ pub(crate) async fn spill_overflow_log(
         Ok(path_owned.to_string_lossy().into_owned())
     })
     .await;
-    match written {
-        Ok(p) => Some(p),
-        Err(err) => {
-            tracing::debug!(key = err.key.as_key(), "overflow log spill skipped");
-            None
-        }
-    }
+    crate::events::ok_or_debug(written, "overflow log spill skipped")
 }
 
 /// Captures up to [`MAX_LOG_FILE_BYTES`] from a child pipe and then drains remaining output to
@@ -154,13 +154,9 @@ pub(crate) fn read_confined_task_log(data_dir: &Path, raw_path: &str) -> Option<
     let Ok((file, _)) = open_confined(&canon_dir, rel, ConfinedOpen::Read) else {
         return None;
     };
-    match crate::tools::secret_paths::read_open_file_bounded(file, MAX_LOG_FILE_BYTES as u64) {
-        Ok(bytes) => Some(bytes),
-        Err(err) => {
-            tracing::debug!(%err, "skipped oversized or unreadable background task log");
-            None
-        }
-    }
+    (crate::tools::secret_paths::read_open_file_bounded(file, MAX_LOG_FILE_BYTES as u64))
+        .map_err(|err| tracing::debug!(%err, "skipped oversized or unreadable background task log"))
+        .ok()
 }
 
 pub(crate) fn tail_utf8(text: &str, max_bytes: usize) -> String {

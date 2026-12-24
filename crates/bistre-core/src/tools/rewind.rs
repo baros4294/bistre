@@ -2,8 +2,10 @@
 //! external-edit conflict detection, reverse chronological restore, and pre-rewind safety
 //! snapshots).
 
-use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 use bistre_crypto::fs_confinement::unlink_confined_file;
 use bistre_protocol::{
@@ -13,12 +15,13 @@ use bistre_protocol::{
 use bistre_storage::StorageHandle;
 use cap_std::{ambient_authority, fs::Dir};
 
-use crate::fs_tools::ABSENT_FILE_DIGEST;
-use crate::tool_spill::{err_internal, err_not_found};
-use crate::tools::dispatch::{MAX_READ_FILE_BYTES, bytes_blake3, compute_unified_diff};
 use crate::tools::secret_paths::{
     atomic_write_in_workspace, is_forbidden_secret_path, read_workspace_file_confined,
     verify_no_reparse_ancestors,
+};
+use crate::{
+    fs_tools::ABSENT_FILE_DIGEST,
+    tools::dispatch::{MAX_READ_FILE_BYTES, bytes_blake3, compute_unified_diff},
 };
 
 const MAX_REWIND_CHECKPOINTS: u32 = 500;
@@ -111,7 +114,7 @@ pub(crate) fn execute_workspace_rewind(
     }
     let (plans, _) = build_file_plans(storage, thread_id, target)?;
     let dir = Dir::open_ambient_dir(workspace_root, ambient_authority())
-        .map_err(|_| err_not_found("workspace_open"))?;
+        .map_err(|_| crate::tool_spill::err_not_found("workspace_open"))?;
     let mut res = RewindExecutionResult::default();
     for plan in &plans {
         if skip_paths.contains(&plan.file_path) {
@@ -120,10 +123,7 @@ pub(crate) fn execute_workspace_rewind(
         }
         let (disk_bytes, digest) = read_disk_state(workspace_root, &plan.file_path)?;
         if has_external_conflict(&digest, plan) && !overwrite_conflicts.contains(&plan.file_path) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolStaleRead,
-                "file_changed_since_tool",
-            ));
+            return Err(crate::tool_spill::err_stale_read("file_changed_since_tool"));
         }
         if digest == plan.earliest.before_blake3 {
             continue;
@@ -384,7 +384,7 @@ fn apply_single_file_restore(
     if target_absent {
         if disk_bytes.is_some() {
             unlink_confined_file(workspace_root, Path::new(&plan.file_path))
-                .map_err(|_| err_internal("rewind_remove_failed"))?;
+                .map_err(|_| crate::tool_spill::err_internal("rewind_remove_failed"))?;
         }
         return Ok(safety.id);
     }
@@ -394,7 +394,7 @@ fn apply_single_file_restore(
         .filter(|p| !p.as_os_str().is_empty())
     {
         dir.create_dir_all(parent)
-            .map_err(|_| err_internal("rewind_parent_create"))?;
+            .map_err(|_| crate::tool_spill::err_internal("rewind_parent_create"))?;
     }
     atomic_write_in_workspace(workspace_root, dir, &plan.file_path, &pre_bytes)?;
     Ok(safety.id)

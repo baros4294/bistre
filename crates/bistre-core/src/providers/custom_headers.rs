@@ -19,25 +19,7 @@ pub(crate) const MAX_CUSTOM_HEADER_VALUE: usize = 4096;
 pub(crate) const MAX_CUSTOM_BODY: usize = 64 * 1024;
 
 /// Headers Bistre sets itself, that carry credentials, or that control the connection.
-const RESERVED: [&str; 17] = [
-    "accept",
-    "anthropic-beta",
-    "anthropic-version",
-    "api-key",
-    "authorization",
-    "connection",
-    "content-length",
-    "content-type",
-    "cookie",
-    "host",
-    "keep-alive",
-    "proxy-authorization",
-    "te",
-    "transfer-encoding",
-    "upgrade",
-    "x-api-key",
-    "x-goog-api-key",
-];
+const RESERVED: &str = "accept anthropic-beta anthropic-version api-key authorization connection content-length content-type cookie host keep-alive proxy-authorization te transfer-encoding upgrade x-api-key x-goog-api-key";
 
 /// One validated custom header.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,7 +66,7 @@ pub(crate) fn parse_custom_headers(raw: &str) -> BistreResult<Vec<CustomHeader>>
             if name.is_empty() || !name.bytes().all(is_token_char) {
                 return Err(invalid("header_name_invalid"));
             }
-            if RESERVED.contains(&name.as_str()) {
+            if RESERVED.split_ascii_whitespace().any(|r| r == name) {
                 return Err(invalid(&format!("header_reserved:{name}")));
             }
             let Value::String(value) = value else {

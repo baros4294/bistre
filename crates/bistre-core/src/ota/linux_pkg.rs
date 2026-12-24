@@ -197,34 +197,22 @@ pub(crate) fn package_command_for(
     dnf_flavor: Option<DnfFlavor>,
 ) -> Option<Vec<OsString>> {
     use super::ota_manifest::OtaTarget;
-    let tool: &[&str] = match target {
-        OtaTarget::LinuxX64Deb if has_tool("apt-get") => &["apt-get", "install", "-y"],
-        OtaTarget::LinuxX64Rpm if has_tool("dnf5") => &[
-            "dnf5",
-            "install",
-            "-y",
-            "--no-gpgchecks",
-            "--setopt=gpgcheck=0",
-        ],
+    let tool: &str = match target {
+        OtaTarget::LinuxX64Deb if has_tool("apt-get") => "apt-get install -y",
+        OtaTarget::LinuxX64Rpm if has_tool("dnf5") => {
+            "dnf5 install -y --no-gpgchecks --setopt=gpgcheck=0"
+        }
         OtaTarget::LinuxX64Rpm if has_tool("dnf") => match dnf_flavor {
-            Some(DnfFlavor::Dnf5) => &[
-                "dnf",
-                "install",
-                "-y",
-                "--no-gpgchecks",
-                "--setopt=gpgcheck=0",
-            ],
-            Some(DnfFlavor::Dnf4) | None => &["dnf", "install", "-y", "--nogpgcheck"],
+            Some(DnfFlavor::Dnf5) => "dnf install -y --no-gpgchecks --setopt=gpgcheck=0",
+            Some(DnfFlavor::Dnf4) | None => "dnf install -y --nogpgcheck",
         },
         OtaTarget::LinuxX64Rpm if has_tool("zypper") => {
-            &["zypper", "--non-interactive", "--no-gpg-checks", "install"]
+            "zypper --non-interactive --no-gpg-checks install"
         }
-        OtaTarget::LinuxX64Rpm if has_tool("rpm") => {
-            &["rpm", "-U", "--nosignature", "--replacepkgs"]
-        }
+        OtaTarget::LinuxX64Rpm if has_tool("rpm") => "rpm -U --nosignature --replacepkgs",
         _ => return None,
     };
-    let mut args: Vec<OsString> = tool.iter().map(OsString::from).collect();
+    let mut args: Vec<OsString> = tool.split_ascii_whitespace().map(OsString::from).collect();
     args.push(package.as_os_str().to_owned());
     Some(args)
 }

@@ -68,7 +68,8 @@ pub(crate) use providers::{
     provider_prefs, raw_exchange, request_body, sse, wire_parse, wire_stream, wire_stream_gemini,
 };
 
-pub(crate) use events::{internal_err, invalid_input, ok_opt};
+pub(crate) use events::ok_opt;
+pub(crate) use tool_spill::{err_internal as internal_err, err_invalid as invalid_input};
 
 /// Compiles a static regex inside a `LazyLock` initializer, warning once on error instead of panicking.
 macro_rules! compile_static_regex {

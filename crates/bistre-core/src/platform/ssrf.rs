@@ -14,7 +14,7 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, OnceLock};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::{Method, StatusCode, Url};
 
@@ -59,7 +59,7 @@ impl Default for PublicWebTransport {
 }
 
 fn blocked(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::NetworkDestinationBlocked, detail)
+    crate::tool_spill::err_blocked(detail)
 }
 
 impl PublicWebTransport {
@@ -117,9 +117,7 @@ impl PublicWebTransport {
                 .headers(active_headers.clone())
                 .send()
                 .await
-                .map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "web_fetch")
-                })?;
+                .map_err(|_| crate::tool_spill::err_provider("web_fetch"))?;
             if resp.status().is_redirection() {
                 let location = resp
                     .headers()
@@ -182,9 +180,10 @@ impl PublicWebTransport {
                 )
                 .body(encode_form_urlencoded(pairs)),
         };
-        let resp = req.send().await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_connect")
-        })?;
+        let resp = req
+            .send()
+            .await
+            .map_err(|_| crate::tool_spill::err_provider("mcp_connect"))?;
         let status = resp.status();
         if status.is_redirection() {
             return Err(blocked("redirect_refused"));
@@ -209,9 +208,11 @@ impl PublicWebTransport {
             Some(b) => client.post(parsed).headers(headers).json(b),
             None => client.get(parsed).headers(headers),
         };
-        let resp = req.timeout(max_open).send().await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_connect")
-        })?;
+        let resp = req
+            .timeout(max_open)
+            .send()
+            .await
+            .map_err(|_| crate::tool_spill::err_provider("mcp_connect"))?;
         if resp.status().is_redirection() {
             return Err(blocked("redirect_refused"));
         }
@@ -250,15 +251,12 @@ pub(crate) async fn read_capped_mode(
     while let Some(chunk) = resp
         .chunk()
         .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "body_read"))?
+        .map_err(|_| crate::tool_spill::err_provider("body_read"))?
     {
         let room = cap.saturating_sub(body.len());
         if chunk.len() > room {
             if fail_on_truncate {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ProviderRequestFailed,
-                    "response_too_large",
-                ));
+                return Err(crate::tool_spill::err_provider("response_too_large"));
             }
             if let Some(head) = chunk.get(..room) {
                 body.extend_from_slice(head);
@@ -489,7 +487,7 @@ mod tests {
         let res = transport.get("http://127.0.0.1:9/", 1024).await;
         assert_eq!(
             res.err().map(|e| e.key),
-            Some(DiagnosticKey::NetworkDestinationBlocked)
+            Some(bistre_protocol::DiagnosticKey::NetworkDestinationBlocked)
         );
         assert!(transport.get("http://localhost:9/", 1024).await.is_err());
     }

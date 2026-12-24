@@ -9,9 +9,7 @@
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, NodeRole, StorageFileEntry, ThreadMode,
-};
+use bistre_protocol::{BistreResult, NodeRole, StorageFileEntry, ThreadMode};
 use bistre_storage::{
     ImportedNodeInput, ImportedThreadInput, StorageHandle, sanitize_portable_meta,
 };
@@ -252,19 +250,13 @@ use crate::platform::archive_validate::validate_imported_attachments_meta;
 pub(crate) fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<String> {
     let threads = storage.list_threads(None)?;
     if threads.len() > MAX_EXPORT_THREADS {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ExportFailed,
-            "export_thread_cap_exceeded",
-        ));
+        return Err(crate::tool_spill::err_export("export_thread_cap_exceeded"));
     }
     let mut exported = Vec::with_capacity(threads.len());
     for thread in threads {
         let nodes = storage.list_nodes(&thread.id)?;
         if nodes.len() > MAX_EXPORT_NODES_PER_THREAD {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ExportFailed,
-                "export_node_cap_exceeded",
-            ));
+            return Err(crate::tool_spill::err_export("export_node_cap_exceeded"));
         }
         exported.push(ExportedThreadBundle {
             meta: ExportedThreadMeta {
@@ -488,7 +480,7 @@ mod tests {
         let res = import_settings_json(&storage, &raw, false);
         assert_eq!(
             res.err().map(|e| e.key),
-            Some(DiagnosticKey::ImportLoosensSafety)
+            Some(bistre_protocol::DiagnosticKey::ImportLoosensSafety)
         );
         assert_eq!(storage.load_settings()?.trust_preset, P::Strict);
 

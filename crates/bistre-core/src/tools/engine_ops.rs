@@ -1,7 +1,6 @@
 //! Engine-level workspace rewind preview, execution, and active-run guards.
 
-use std::collections::HashSet;
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, RewindExecutionResult, RewindMode, RewindPreview,
@@ -112,8 +111,6 @@ impl InProcessEngine {
     fn ensure_no_active_run(&self, thread_id: &str) -> BistreResult<()> {
         (!self.has_active_run_on_thread(thread_id))
             .then_some(())
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::RuntimeAlreadyRunning, "rewind_active_run")
-            })
+            .ok_or_else(|| crate::tool_spill::err_running("rewind_active_run"))
     }
 }

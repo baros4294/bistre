@@ -1,7 +1,7 @@
 //! Network address predicates shared by Wallet Shield, providers, and MCP.
 
+use crate::tool_spill::err_blocked;
 use crate::tool_spill::err_invalid;
-use crate::tool_spill::err_net_blocked;
 pub use bistre_protocol::is_loopback_url;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
@@ -17,7 +17,7 @@ pub(crate) fn parse_http_url_without_credentials(
         return Err(BistreError::with_detail(scheme_key, scheme_detail));
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(err_net_blocked("embedded_credentials"));
+        return Err(err_blocked("embedded_credentials"));
     }
     Ok(parsed)
 }

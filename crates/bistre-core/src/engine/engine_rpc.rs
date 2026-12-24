@@ -166,10 +166,14 @@ macro_rules! rpc_dispatch {
                             .await?,
                     )
                 }
-                "apply_subagent_worktree" | "discard_subagent_worktree" => {
+                "apply_subagent_worktree" | "discard_subagent_worktree" | "get_subagent_conflict_diff" => {
                     let (sub_run_id,): (String,) = parse_params(params)?;
-                    let op = if method.starts_with("apply") { "apply" } else { "discard" };
-                    to_payload(&engine.manage_subagent_worktree(op.to_owned(), Some(sub_run_id)).await?)
+                    let action = match method {
+                        "apply_subagent_worktree" => "apply",
+                        "discard_subagent_worktree" => "discard",
+                        _ => "diff",
+                    };
+                    to_payload(&engine.manage_subagent_worktree(action.to_owned(), Some(sub_run_id)).await?)
                 }
                 "gc_subagent_worktrees" => {
                     let res = engine.manage_subagent_worktree("gc".to_owned(), None).await?;

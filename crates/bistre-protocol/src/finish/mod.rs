@@ -139,40 +139,8 @@ fn value_as_code(v: &Value) -> Option<String> {
         .or_else(|| v.as_i64().map(|n| n.to_string()))
 }
 
-const RETRYABLE_CODES: &[&str] = &[
-    "overloaded_error",
-    "api_error",
-    "timeout_error",
-    "server_error",
-    "rate_limit_exceeded",
-    "rate_limit_error",
-    "unavailable",
-    "internal",
-    "resource_exhausted",
-    "deadline_exceeded",
-    "upstream_error",
-    "service_unavailable",
-    "bad_gateway",
-    "gateway_timeout",
-    "too_many_requests",
-];
-
-const RETRYABLE_TEXT_MARKERS: &[&str] = &[
-    "429",
-    "500",
-    "502",
-    "503",
-    "504",
-    "529",
-    "rate limit",
-    "rate_limit",
-    "overloaded",
-    "temporarily",
-    "timeout",
-    "bad gateway",
-    "service unavailable",
-    "try again",
-];
+const RETRYABLE_CODES: &str = "overloaded_error|api_error|timeout_error|server_error|rate_limit_exceeded|rate_limit_error|unavailable|internal|resource_exhausted|deadline_exceeded|upstream_error|service_unavailable|bad_gateway|gateway_timeout|too_many_requests";
+const RETRYABLE_TEXT_MARKERS: &str = "429|500|502|503|504|529|rate limit|rate_limit|overloaded|temporarily|timeout|bad gateway|service unavailable|try again";
 
 fn is_retryable_error_code(code: &str) -> bool {
     let trimmed = code.trim();
@@ -180,7 +148,7 @@ fn is_retryable_error_code(code: &str) -> bool {
         return matches!(status, 408 | 409 | 425 | 429 | 500..=599);
     }
     RETRYABLE_CODES
-        .iter()
+        .split('|')
         .any(|c| trimmed.eq_ignore_ascii_case(c))
 }
 
@@ -188,8 +156,8 @@ fn is_retryable_error_code(code: &str) -> bool {
 pub fn error_from_raw_text(raw: &str) -> FinishKind {
     let clean = sanitize_reason(raw);
     let lower = raw.to_ascii_lowercase();
-    let retryable =
-        is_retryable_error_code(&lower) || RETRYABLE_TEXT_MARKERS.iter().any(|m| lower.contains(m));
+    let retryable = is_retryable_error_code(&lower)
+        || RETRYABLE_TEXT_MARKERS.split('|').any(|m| lower.contains(m));
     FinishKind::Error {
         retryable,
         code: if clean.is_empty() {
@@ -235,19 +203,12 @@ fn from_chat_reason(reason: &str) -> Option<FinishKind> {
 }
 
 fn from_gemini_reason(reason: &str) -> Option<FinishKind> {
+    const REFUSALS: &str = "SAFETY RECITATION BLOCKLIST PROHIBITED_CONTENT SPII IMAGE_SAFETY IMAGE_PROHIBITED_CONTENT IMAGE_RECITATION LANGUAGE";
     Some(match reason {
         "STOP" | "FINISH_REASON_UNSPECIFIED" => FinishKind::Stop,
         "MAX_TOKENS" => FinishKind::Length,
         "CONTINUATION" => FinishKind::Continuation,
-        "SAFETY"
-        | "RECITATION"
-        | "BLOCKLIST"
-        | "PROHIBITED_CONTENT"
-        | "SPII"
-        | "IMAGE_SAFETY"
-        | "IMAGE_PROHIBITED_CONTENT"
-        | "IMAGE_RECITATION"
-        | "LANGUAGE" => FinishKind::Refusal,
+        r if REFUSALS.split_ascii_whitespace().any(|k| k == r) => FinishKind::Refusal,
         "MALFORMED_FUNCTION_CALL" | "MALFORMED_RESPONSE" | "OTHER" => FinishKind::Error {
             retryable: true,
             code: reason.to_owned(),

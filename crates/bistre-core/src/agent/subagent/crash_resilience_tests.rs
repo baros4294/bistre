@@ -77,6 +77,7 @@ async fn subagent_crash_leaked_worktree_prunes_while_conflict_preserved_survives
     let (events_tx, _rx) = broadcast::channel::<EngineEvent>(16);
     let finish_meta = HelperFinishMeta {
         cancelled: false,
+        child_stopped: false,
         status_override: Some(RunStatus::ConflictPreserved),
         cost_micros: MoneyMicros::ZERO,
     };

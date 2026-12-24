@@ -1,16 +1,5 @@
 //! `EngineClient` implementation for `InProcessEngine` (FFI-facing operations).
 
-use crate::chat_files::ChatFile;
-use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
-use crate::engine_grounding::NodeGrounding;
-use crate::engine_runs::utc_day_start_unix_ms;
-use crate::events::emit;
-use crate::goal::ThreadGoal;
-use crate::mcp_registry::McpRegistryPage;
-use crate::off_worker::off_worker;
-use crate::raw_exchange::RawExchange;
-use crate::storage_files;
-use crate::tool_spill::err_invalid;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreError, BistreResult, BoxFuture, CORE_VERSION, CheckpointMetadata,
@@ -21,6 +10,18 @@ use crate::{
     SteeringLane, SteeringMessage, StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode,
     ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode, UnreadDoneEntry,
     UpdateCheckResult, broadcast, credentials, hooks, mcp, ota, ota_install, providers, skills,
+};
+use crate::{
+    chat_files::ChatFile,
+    context_breakdown::{ContextBreakdown, InspectedRequest},
+    engine_grounding::NodeGrounding,
+    engine_runs::utc_day_start_unix_ms,
+    events::emit,
+    goal::ThreadGoal,
+    mcp_registry::McpRegistryPage,
+    off_worker::off_worker,
+    raw_exchange::RawExchange,
+    storage_files,
 };
 use bistre_protocol::{
     BackgroundTaskRecord, BootSnapshot, PurposeUsage, SkillStateEntry, SubagentControlRequest,
@@ -162,7 +163,7 @@ impl InProcessEngine {
         };
         self.set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile => {
             self.require_hydrated_provider(&provider_id)?;
-            let updated = self.store_provider_keys(&provider_id, &api_key, true)?.ok_or_else(|| err_invalid("empty_api_key"))?;
+            let updated = self.store_provider_keys(&provider_id, &api_key, true)?.ok_or_else(|| crate::tool_spill::err_invalid("empty_api_key"))?;
             self.activate_provider_if_unset(&provider_id, &updated.default_model, true)?;
             Ok(self.hydrate_provider(updated))
         };

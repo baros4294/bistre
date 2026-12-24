@@ -36,6 +36,21 @@ pub enum CachedCapability {
 }
 
 impl CachedCapability {
+    const ALL: [Self; 12] = [
+        Self::GeminiStepList,
+        Self::GeminiTurnList,
+        Self::NoStreamOptions,
+        Self::UseMaxCompletionTokens,
+        Self::NoSamplingWithThinking,
+        Self::NoAnthropicThinkingDisplay,
+        Self::GeminiThinkingBudget,
+        Self::NoReasoning,
+        Self::NoServiceTier,
+        Self::NoAnthropicAdaptiveThinking,
+        Self::NoAnthropicTopLevelCache,
+        Self::NoGeminiApiRevision,
+    ];
+
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -57,21 +72,21 @@ impl CachedCapability {
     /// Maps an applied `Http400Heal` code to the capability quirk worth caching for 24 h.
     #[must_use]
     pub(crate) fn from_heal_code(code: &str) -> Option<Self> {
-        match code {
-            "heal_gemini_step_list" => Some(Self::GeminiStepList),
-            "heal_gemini_turn_list" => Some(Self::GeminiTurnList),
-            "heal_strip_stream_options" => Some(Self::NoStreamOptions),
-            "heal_use_max_completion_tokens" => Some(Self::UseMaxCompletionTokens),
-            "heal_strip_sampling_params" => Some(Self::NoSamplingWithThinking),
-            "heal_strip_thinking_display" => Some(Self::NoAnthropicThinkingDisplay),
-            "heal_thinking_level_to_budget" => Some(Self::GeminiThinkingBudget),
-            "heal_drop_reasoning" => Some(Self::NoReasoning),
-            "heal_strip_service_tier" => Some(Self::NoServiceTier),
-            "heal_strip_adaptive_thinking" => Some(Self::NoAnthropicAdaptiveThinking),
-            "heal_downgrade_anthropic_top_cache" => Some(Self::NoAnthropicTopLevelCache),
-            "heal_strip_gemini_api_revision" => Some(Self::NoGeminiApiRevision),
-            _ => None,
-        }
+        Some(match code {
+            "heal_gemini_step_list" => Self::GeminiStepList,
+            "heal_gemini_turn_list" => Self::GeminiTurnList,
+            "heal_strip_stream_options" => Self::NoStreamOptions,
+            "heal_use_max_completion_tokens" => Self::UseMaxCompletionTokens,
+            "heal_strip_sampling_params" => Self::NoSamplingWithThinking,
+            "heal_strip_thinking_display" => Self::NoAnthropicThinkingDisplay,
+            "heal_thinking_level_to_budget" => Self::GeminiThinkingBudget,
+            "heal_drop_reasoning" => Self::NoReasoning,
+            "heal_strip_service_tier" => Self::NoServiceTier,
+            "heal_strip_adaptive_thinking" => Self::NoAnthropicAdaptiveThinking,
+            "heal_downgrade_anthropic_top_cache" => Self::NoAnthropicTopLevelCache,
+            "heal_strip_gemini_api_revision" => Self::NoGeminiApiRevision,
+            _ => return None,
+        })
     }
 }
 
@@ -125,21 +140,8 @@ pub fn active_capabilities(
 ) -> Vec<CachedCapability> {
     let ep = endpoint_hash(dialect, base_url);
     let map = load_map(storage, now_ms);
-    let all = [
-        CachedCapability::GeminiStepList,
-        CachedCapability::GeminiTurnList,
-        CachedCapability::NoStreamOptions,
-        CachedCapability::UseMaxCompletionTokens,
-        CachedCapability::NoSamplingWithThinking,
-        CachedCapability::NoAnthropicThinkingDisplay,
-        CachedCapability::GeminiThinkingBudget,
-        CachedCapability::NoReasoning,
-        CachedCapability::NoServiceTier,
-        CachedCapability::NoAnthropicAdaptiveThinking,
-        CachedCapability::NoAnthropicTopLevelCache,
-        CachedCapability::NoGeminiApiRevision,
-    ];
-    all.into_iter()
+    CachedCapability::ALL
+        .into_iter()
         .filter(|cap| {
             map.get(&cache_key(&ep, model_id, *cap))
                 .is_some_and(|e| *e > now_ms)

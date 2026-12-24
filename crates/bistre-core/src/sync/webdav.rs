@@ -6,13 +6,11 @@ use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue};
 use reqwest::{Method, StatusCode};
 use zeroize::Zeroizing;
 
-use crate::BoxFuture;
-use crate::http_clients::sync_client;
 use crate::sync::backend::{
     SyncBackend, append_path_segments, check_sync_put_response, join_remote_key,
     map_sync_http_status, normalize_remote_prefix, read_sync_get_response, validate_sync_endpoint,
 };
-use crate::tool_spill::{err_internal, err_invalid, err_sync};
+use crate::{BoxFuture, http_clients::sync_client};
 
 /// `WebDAV` snapshot sync adapter using HTTP Basic authentication.
 #[derive(Clone)]
@@ -76,7 +74,7 @@ impl WebDavBackend {
     ) -> BistreResult<reqwest::RequestBuilder> {
         if let Some(auth) = &self.auth_header {
             let val = HeaderValue::from_str(auth.as_str())
-                .map_err(|_| err_invalid("sync_auth_header_invalid"))?;
+                .map_err(|_| crate::tool_spill::err_invalid("sync_auth_header_invalid"))?;
             Ok(builder.header(AUTHORIZATION, val))
         } else {
             Ok(builder)
@@ -89,7 +87,8 @@ impl WebDavBackend {
         if segments.len() <= 1 {
             return Ok(());
         }
-        let mkcol = Method::from_bytes(b"MKCOL").map_err(|_| err_internal("webdav_mkcol"))?;
+        let mkcol = Method::from_bytes(b"MKCOL")
+            .map_err(|_| crate::tool_spill::err_internal("webdav_mkcol"))?;
         let mut current = String::new();
         for seg in segments.iter().take(segments.len().saturating_sub(1)) {
             if !current.is_empty() {
@@ -101,7 +100,7 @@ impl WebDavBackend {
             let resp = req
                 .send()
                 .await
-                .map_err(|_| err_sync("webdav_mkcol_network"))?;
+                .map_err(|_| crate::tool_spill::err_sync("webdav_mkcol_network"))?;
             let status = resp.status();
             // 201 Created, 405 Method Not Allowed (already exists), 301/409/200 are acceptable.
             if !status.is_success()
@@ -118,14 +117,14 @@ impl WebDavBackend {
 impl SyncBackend for WebDavBackend {
     fn test_connection(&self) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move {
-            let propfind =
-                Method::from_bytes(b"PROPFIND").map_err(|_| err_internal("webdav_propfind"))?;
+            let propfind = Method::from_bytes(b"PROPFIND")
+                .map_err(|_| crate::tool_spill::err_internal("webdav_propfind"))?;
             let url = self.collection_url(&self.prefix)?;
             let req = self.apply_auth(self.client.request(propfind, url).header("Depth", "0"))?;
             let resp = req
                 .send()
                 .await
-                .map_err(|_| err_sync("webdav_connect_failed"))?;
+                .map_err(|_| crate::tool_spill::err_sync("webdav_connect_failed"))?;
             let status = resp.status();
             if status.is_success() || status == StatusCode::NOT_FOUND {
                 return Ok(());
@@ -137,7 +136,7 @@ impl SyncBackend for WebDavBackend {
                 let opt_resp = opt_req
                     .send()
                     .await
-                    .map_err(|_| err_sync("webdav_connect_failed"))?;
+                    .map_err(|_| crate::tool_spill::err_sync("webdav_connect_failed"))?;
                 if opt_resp.status().is_success() {
                     return Ok(());
                 }
@@ -159,7 +158,7 @@ impl SyncBackend for WebDavBackend {
             let resp = req
                 .send()
                 .await
-                .map_err(|_| err_sync("webdav_get_network"))?;
+                .map_err(|_| crate::tool_spill::err_sync("webdav_get_network"))?;
             read_sync_get_response(resp, max_bytes, "webdav_get", "webdav_get_read").await
         })
     }
@@ -183,7 +182,7 @@ impl SyncBackend for WebDavBackend {
             let resp = req
                 .send()
                 .await
-                .map_err(|_| err_sync("webdav_put_network"))?;
+                .map_err(|_| crate::tool_spill::err_sync("webdav_put_network"))?;
             check_sync_put_response(resp.status(), "webdav_put")
         })
     }

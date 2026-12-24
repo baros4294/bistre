@@ -91,13 +91,9 @@ async fn post_multipart_json(
             return None;
         }
     };
-    match resp.json().await {
-        Ok(v) => Some(v),
-        Err(err) => {
-            tracing::warn!(%err, label, "files api reply unreadable");
-            None
-        }
-    }
+    (resp.json().await)
+        .map_err(|err| tracing::warn!(%err, label, "files api reply unreadable"))
+        .ok()
 }
 
 /// Uploads a file via the Google Gemini Files API, polls until `ACTIVE`, and caches `file.uri`.
