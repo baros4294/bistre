@@ -105,7 +105,7 @@ impl CancellationToken {
 }
 
 /// Aborts a background task handle when dropped.
-pub(crate) struct CancelBridgeGuard(pub(super) Option<tokio::task::AbortHandle>);
+pub(crate) struct CancelBridgeGuard(pub(crate) Option<tokio::task::AbortHandle>);
 
 impl Drop for CancelBridgeGuard {
     fn drop(&mut self) {

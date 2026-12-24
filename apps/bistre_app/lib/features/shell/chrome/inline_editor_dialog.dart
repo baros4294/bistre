@@ -80,24 +80,20 @@ Widget buildProjectFolderRow({
           color: theme.inkPrimary,
         ),
       ),
-    Wrap(
-      spacing: BistreSpacing.s8,
-      runSpacing: BistreSpacing.s8,
-      children: [
+    bistreWrap([
+      EngravedButton(
+        label: l10n.t(L10nKey.settingsProjectsChooseFolder),
+        compact: true,
+        icon: BistreUiIcon.folder,
+        iconColor: theme.accentBrass,
+        onPressed: onChoose,
+      ),
+      if (folder.isNotEmpty)
         EngravedButton(
-          label: l10n.t(L10nKey.settingsProjectsChooseFolder),
+          label: l10n.t(L10nKey.settingsProjectsClearFolder),
           compact: true,
-          icon: BistreUiIcon.folder,
-          iconColor: theme.accentBrass,
-          onPressed: onChoose,
+          onPressed: onClear,
         ),
-        if (folder.isNotEmpty)
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsProjectsClearFolder),
-            compact: true,
-            onPressed: onClear,
-          ),
-      ],
-    ),
+    ], spacing: BistreSpacing.s8),
   ], spacing: BistreSpacing.s8),
 );

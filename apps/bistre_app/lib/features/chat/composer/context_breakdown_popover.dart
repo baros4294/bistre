@@ -224,9 +224,8 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           borderRadius: BistreRadius.tiny,
           child: SizedBox(
             height: 8,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+            child: bistreRow(
+              [
                 for (final r in bar)
                   if (r.$1 > 0)
                     Expanded(
@@ -234,6 +233,8 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
                       child: ColoredBox(color: r.$2),
                     ),
               ],
+              max: true,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
             ),
           ),
         ),
@@ -355,22 +356,20 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         gap: 6,
         stackGap: 2,
         forceStacked: lo.stack,
-        label: Row(
-          children: [
-            bistrePanel(
-              r.d,
-              radius: BistreRadius.tiny,
-              border: r.brd ? theme.borderControl : null,
-              child: const SizedBox.square(dimension: 8),
-            ),
-            const SizedBox(width: 8),
-            InkText.compact(r.l).exp,
-            if (lo.stack && hasDrill && r.tap != null) chevron,
-          ],
-        ),
+        label: bistreRow([
+          bistrePanel(
+            r.d,
+            radius: BistreRadius.tiny,
+            border: r.brd ? theme.borderControl : null,
+            child: const SizedBox.square(dimension: 8),
+          ),
+          const SizedBox(width: 8),
+          InkText.compact(r.l).exp,
+          if (lo.stack && hasDrill && r.tap != null) chevron,
+        ], max: true),
         control: lo.stack
             ? BistreSpacing.only(s: 16)
-                  .pad(Wrap(spacing: 8, runSpacing: 2, children: [tokW, pctW]))
+                  .pad(bistreWrap([tokW, pctW], spacing: 8, runSpacing: 2))
             : bistreRow([
                 tokW,
                 const SizedBox(width: 8),
@@ -445,7 +444,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     return [
       estimate,
       const SizedBox(height: BistreSpacing.s8),
-      Wrap(spacing: 8, runSpacing: 6, children: actions),
+      bistreWrap(actions, spacing: 8, runSpacing: 6),
     ];
   }
 }

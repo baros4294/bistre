@@ -102,11 +102,8 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
     );
 
     return bistreColumn([
-      Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
+      bistreWrap(
+        [
           for (final (keyName, delta) in _presetDeltas)
             EngravedButton(
               key: ValueKey(keyName),
@@ -149,6 +146,8 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
             onPressed: () => widget.controller.openSettings(SettingsTab.trust),
           ),
         ],
+        spacing: 6,
+        center: true,
       ),
       BistreLiveStatus.text(
         _invalid ? l10n.t(L10nKey.settingsBudgetInvalidAmount) : '',

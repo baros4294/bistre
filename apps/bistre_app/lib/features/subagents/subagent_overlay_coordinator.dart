@@ -179,11 +179,8 @@ Widget? buildSubagentWakeupNote(
   if (run == null) return null;
   final l10n = BistreLocalizations.of(context), theme = BistreTheme.of(context);
   return BistreSpacing.symV(BistreSpacing.s8).pad(
-    Wrap(
-      spacing: BistreSpacing.s8,
-      runSpacing: BistreSpacing.s4,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
+    bistreWrap(
+      [
         BistreUiIcon.check.glyph(12, theme.accentBrass),
         InkText.caption(
           l10n.t(L10nKey.subagentWakeupFinished, {
@@ -193,6 +190,9 @@ Widget? buildSubagentWakeupNote(
         ),
         ...buildSubagentRunButtons(context, ctrl, run),
       ],
+      spacing: BistreSpacing.s8,
+      runSpacing: BistreSpacing.s4,
+      center: true,
     ),
   );
 }
@@ -220,13 +220,14 @@ Widget buildSubagentApprovalCard(
         radius: BistreRadius.tiny,
         borderColor: theme.statusWarn,
         child: bistreColumn([
-          Row(
-            spacing: 6,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+          bistreRow(
+            [
               BistreUiIcon.shield.glyph(13, theme.statusWarn),
               InkText.caption(banner, color: theme.inkPrimary).exp,
             ],
+            spacing: 6,
+            max: true,
+            crossAxisAlignment: CrossAxisAlignment.start,
           ),
           ToolApprovalPreview(entry: ap, compact: true),
           ToolApprovalControls(

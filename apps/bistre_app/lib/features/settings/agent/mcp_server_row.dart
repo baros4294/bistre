@@ -108,11 +108,8 @@ class _McpServerRowState extends State<McpServerRow> {
           if (reason != null && reason.isNotEmpty)
             InkText.caption(l10n.isolate(reason), color: theme.inkSecondary),
         ], start: true),
-        control: Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
+        control: bistreWrap(
+          [
             EngravedButton(
               label: l10n.t(L10nKey.settingsAgentMcpRetry),
               compact: true,
@@ -127,6 +124,8 @@ class _McpServerRowState extends State<McpServerRow> {
               onPressed: () => unawaited(_copyFailureDetails(err)),
             ),
           ],
+          spacing: 6,
+          center: true,
         ),
       ),
     );
@@ -182,11 +181,8 @@ class _McpServerRowState extends State<McpServerRow> {
         spacing: 2,
         start: true,
       ),
-      control: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 8,
-        runSpacing: 6,
-        children: [
+      control: bistreWrap(
+        [
           BistreSwitch(
             key: ValueKey('mcp_enabled_${s.id}'),
             value: s.enabled,
@@ -209,6 +205,9 @@ class _McpServerRowState extends State<McpServerRow> {
                 unawaited(widget.controller.removeMcpServer(s.id)),
           ),
         ],
+        spacing: 8,
+        runSpacing: 6,
+        center: true,
       ),
     );
   }

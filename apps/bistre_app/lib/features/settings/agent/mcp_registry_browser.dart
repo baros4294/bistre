@@ -138,9 +138,8 @@ Widget _registryRow(
       ? s.url
       : <String>[s.command, ...s.args].join(' ');
   return FolioSurface(
-    child: Row(
-      spacing: BistreSpacing.s8,
-      children: [
+    child: bistreRow(
+      [
         bistreColumn(
           [
             InkText.label(s.name),
@@ -166,6 +165,8 @@ Widget _registryRow(
           onPressed: added ? null : onAdd,
         ),
       ],
+      spacing: BistreSpacing.s8,
+      max: true,
     ),
   );
 }

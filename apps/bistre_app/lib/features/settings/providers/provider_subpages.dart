@@ -361,10 +361,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
         ignoring: !loaded,
         child: ExcludeFocus(
           excluding: !loaded,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: sections,
-          ),
+          child: bistreColumn(sections, max: true),
         ),
       ),
     ]);

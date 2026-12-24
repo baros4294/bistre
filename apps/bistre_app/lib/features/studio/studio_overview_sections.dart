@@ -54,10 +54,8 @@ class _StudioBackgroundTasksSectionState
     final visible = _showAll || tasks.length <= _limit
         ? tasks
         : tasks.sublist(0, _limit);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 6,
-      children: [
+    return bistreColumn(
+      [
         studioSectionHeader(
           theme,
           l10n.t(L10nKey.studioSectionBgTasks),
@@ -76,6 +74,8 @@ class _StudioBackgroundTasksSectionState
             onPressed: () => setState(() => _showAll = !_showAll),
           ).align(AlignmentDirectional.centerStart),
       ],
+      spacing: 6,
+      max: true,
     );
   }
 
@@ -91,19 +91,16 @@ class _StudioBackgroundTasksSectionState
     return FolioSurface(
       tone: FolioTone.elevated,
       padding: BistreSpacing.steb(10, 8, 8, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 6,
-        children: [
+      child: bistreColumn(
+        [
           PressableArea(
             label: '$title, ${l10n.t(statusKey)}',
             expanded: expanded,
             onPressed: () => setState(() {
               if (!_expandedIds.remove(task.id)) _expandedIds.add(task.id);
             }),
-            child: Row(
-              spacing: 8,
-              children: [
+            child: bistreRow(
+              [
                 BistreUiIcon.terminal.glyph(
                   13,
                   task.isRunning ? theme.accentBrass : theme.inkMuted,
@@ -116,22 +113,22 @@ class _StudioBackgroundTasksSectionState
                 ).exp,
                 WaxSealBadge(label: l10n.t(statusKey), status: badgeStatus),
               ],
+              spacing: 8,
+              max: true,
             ),
           ),
           if (task.isDaemon || task.isRunning)
-            Row(
-              children: [
-                if (task.isDaemon)
-                  WaxSealBadge(label: l10n.t(L10nKey.studioBgTasksDaemonBadge)),
-                const Spacer(),
-                if (task.isRunning)
-                  EngravedButton(
-                    label: l10n.t(L10nKey.studioBgTasksStop),
-                    compact: true,
-                    onPressed: () => unawaited(widget.onKillTask(task.id)),
-                  ),
-              ],
-            ),
+            bistreRow([
+              if (task.isDaemon)
+                WaxSealBadge(label: l10n.t(L10nKey.studioBgTasksDaemonBadge)),
+              const Spacer(),
+              if (task.isRunning)
+                EngravedButton(
+                  label: l10n.t(L10nKey.studioBgTasksStop),
+                  compact: true,
+                  onPressed: () => unawaited(widget.onKillTask(task.id)),
+                ),
+            ], max: true),
           if (expanded) ...[
             InkText(
               task.command,
@@ -156,6 +153,8 @@ class _StudioBackgroundTasksSectionState
               ),
           ],
         ],
+        spacing: 6,
+        max: true,
       ),
     );
   }

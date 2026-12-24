@@ -129,27 +129,23 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
     final at = levels.indexWhere((s) => s.$1 == lower);
     final isAdaptive = norm == 'adaptive';
     return bistreColumn([
-      Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
+      bistreWrap([
+        InkChip(
+          label: l10n.t(L10nKey.chatEffortAdaptive),
+          tooltip: l10n.t(L10nKey.chatEffortAdaptiveHint),
+          selected: isAdaptive,
+          onSelected: () => widget.onChanged('adaptive'),
+        ),
+        if (levels.length == 1)
           InkChip(
-            label: l10n.t(L10nKey.chatEffortAdaptive),
-            tooltip: l10n.t(L10nKey.chatEffortAdaptiveHint),
-            selected: isAdaptive,
-            onSelected: () => widget.onChanged('adaptive'),
+            label: l10n.t(levels.single.$2),
+            tooltip: l10n.t(L10nKey.chatEffortFixedHint, {
+              'level': l10n.t(levels.single.$2),
+            }),
+            selected: at == 0,
+            onSelected: () => widget.onChanged(levels.single.$1),
           ),
-          if (levels.length == 1)
-            InkChip(
-              label: l10n.t(levels.single.$2),
-              tooltip: l10n.t(L10nKey.chatEffortFixedHint, {
-                'level': l10n.t(levels.single.$2),
-              }),
-              selected: at == 0,
-              onSelected: () => widget.onChanged(levels.single.$1),
-            ),
-        ],
-      ),
+      ], spacing: 6),
       if (levels.length > 1) ...[
         const SizedBox(height: BistreSpacing.s8),
         bistreColumn([
@@ -168,9 +164,8 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
               if (i != at) widget.onChanged(levels[i].$1);
             },
           ),
-          Row(
-            spacing: 8,
-            children: [
+          bistreRow(
+            [
               InkText.caption(
                 l10n.t(L10nKey.chatThinkingFaster),
                 singleLine: true,
@@ -181,15 +176,16 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
                 singleLine: true,
               ).exp,
             ],
+            spacing: 8,
+            max: true,
           ),
         ]),
       ],
       const SizedBox(height: BistreSpacing.s12),
       InkText.caption(l10n.t(L10nKey.chatThinkingCustomLabel)),
       const SizedBox(height: BistreSpacing.s4),
-      Row(
-        spacing: BistreSpacing.s8,
-        children: [
+      bistreRow(
+        [
           QuillInput(
             controller: _customCtrl,
             focusNode: _customFocus,
@@ -205,6 +201,8 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
             onPressed: _applyCustom,
           ),
         ],
+        spacing: BistreSpacing.s8,
+        max: true,
       ),
     ]);
   }

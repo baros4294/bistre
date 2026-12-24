@@ -383,6 +383,9 @@ void FlutterWindow::ShowQuickAskWindow() {
     quick_ask_window_ = std::make_unique<QuickAskWindow>(
         project_,
         [this](const std::string& thread_id) { OpenFromQuickAsk(thread_id); },
+        [this](const flutter::EncodableMap& payload) {
+          return SendToMainFromQuickAsk(payload);
+        },
         audio_channel_.get());
     Win32Window::Point origin(120, 100);
     Win32Window::Size size(460, 540);
@@ -393,6 +396,15 @@ void FlutterWindow::ShowQuickAskWindow() {
     quick_ask_window_->SetQuitOnClose(false);
   }
   quick_ask_window_->ShowOverlay();
+}
+
+bool FlutterWindow::SendToMainFromQuickAsk(
+    const flutter::EncodableMap& payload) {
+  if (!host_channel_) return false;
+  host_channel_->InvokeMethod(
+      "onCaptureFromQuickAsk",
+      std::make_unique<flutter::EncodableValue>(payload));
+  return true;
 }
 
 void FlutterWindow::OpenFromQuickAsk(const std::string& thread_id) {

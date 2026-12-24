@@ -17,32 +17,28 @@ Widget buildQuickSetupProviderChips(
   required EngineProvider? selected,
   required String customId,
   required ValueChanged<String> onSelected,
-}) => Wrap(
-  spacing: BistreSpacing.s8,
-  runSpacing: BistreSpacing.s8,
-  children: [
-    for (final p in starters)
-      InkChip(
-        key: ValueKey('quick_setup_chip_${p.id}'),
-        label: p.name,
-        tooltip: l10n.t(L10nKey.providerSetupStarterHint, {'provider': p.name}),
-        selected: selected?.id == p.id,
-        leading: providerLabIcon(p, size: 15),
-        onSelected: () => onSelected(p.id),
-      ),
+}) => bistreWrap([
+  for (final p in starters)
     InkChip(
-      key: const ValueKey('quick_setup_chip_custom'),
-      label: l10n.t(L10nKey.providerSetupLocalOption),
-      tooltip: l10n.t(L10nKey.providerSetupLocalOptionHint),
-      selected: selected == null,
-      leading: BistreUiIcon.server.glyph(
-        14,
-        selected == null ? theme.accentBrass : theme.inkSecondary,
-      ),
-      onSelected: () => onSelected(customId),
+      key: ValueKey('quick_setup_chip_${p.id}'),
+      label: p.name,
+      tooltip: l10n.t(L10nKey.providerSetupStarterHint, {'provider': p.name}),
+      selected: selected?.id == p.id,
+      leading: providerLabIcon(p, size: 15),
+      onSelected: () => onSelected(p.id),
     ),
-  ],
-);
+  InkChip(
+    key: const ValueKey('quick_setup_chip_custom'),
+    label: l10n.t(L10nKey.providerSetupLocalOption),
+    tooltip: l10n.t(L10nKey.providerSetupLocalOptionHint),
+    selected: selected == null,
+    leading: BistreUiIcon.server.glyph(
+      14,
+      selected == null ? theme.accentBrass : theme.inkSecondary,
+    ),
+    onSelected: () => onSelected(customId),
+  ),
+], spacing: BistreSpacing.s8);
 
 /// Curated local-server preset chip row (`Ollama`, `LM Studio`, `vLLM`, `Custom`).
 Widget buildQuickSetupPresetSelector(
@@ -56,35 +52,32 @@ Widget buildQuickSetupPresetSelector(
     l10n.t(L10nKey.providerSetupServerPreset),
     color: theme.inkMuted,
   ),
-  Wrap(
-    spacing: BistreSpacing.s8,
-    runSpacing: BistreSpacing.s8,
-    children: [
-      for (final preset in presets)
-        InkChip(
-          key: ValueKey(
-            'quick_setup_preset_${preset.iconSlug == 'server' ? 'custom' : preset.iconSlug}',
-          ),
-          label: preset.name,
-          selected: activeSlug == preset.iconSlug,
-          onSelected: () => onSelected(preset),
+  bistreWrap([
+    for (final preset in presets)
+      InkChip(
+        key: ValueKey(
+          'quick_setup_preset_${preset.iconSlug == 'server' ? 'custom' : preset.iconSlug}',
         ),
-    ],
-  ),
+        label: preset.name,
+        selected: activeSlug == preset.iconSlug,
+        onSelected: () => onSelected(preset),
+      ),
+  ], spacing: BistreSpacing.s8),
 ], spacing: BistreSpacing.s8);
 
 /// Spatially stable inline error slot for [ProviderQuickSetupCard].
 Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) =>
     (message == null
             ? const SizedBox.shrink()
-            : Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: BistreSpacing.s8,
-                children: [
+            : bistreRow(
+                [
                   BistreSpacing.only(t: 7)
                       .pad(BistreUiIcon.info.glyph(14, theme.statusErr)),
                   QuillInlineError(message: message).exp,
                 ],
+                spacing: BistreSpacing.s8,
+                max: true,
+                crossAxisAlignment: CrossAxisAlignment.start,
               ))
         .constrain(minHeight: 20);
 

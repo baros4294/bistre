@@ -453,6 +453,11 @@ void qa_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer user_da
     }
     g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
+  } else if (has_map && g_strcmp0(method, "sendToActiveMainChat") == 0) {
+    const gboolean sent = qa->on_send_to_main != nullptr &&
+                          qa->on_send_to_main(args, qa->user_data);
+    g_autoptr(FlValue) ok = fl_value_new_bool(sent);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
   } else if (has_map && g_strcmp0(method, "setWindowTitle") == 0) {
     const gchar* title = qa_string_arg(args, "title");
     if (title != nullptr && *title != '\0') {
@@ -565,9 +570,11 @@ void qa_first_frame_cb(QuickAskLinuxWindow* qa, FlView* view) {
 QuickAskLinuxWindow* quick_ask_linux_create(GtkApplication* app,
                                             char** base_dart_args,
                                             QuickAskOpenInMainCb on_open_in_main,
+                                            QuickAskSendToMainCb on_send_to_main,
                                             gpointer user_data) {
   auto* qa = new QuickAskLinuxWindow();
   qa->on_open_in_main = on_open_in_main;
+  qa->on_send_to_main = on_send_to_main;
   qa->user_data = user_data;
 
   GtkWindow* window = GTK_WINDOW(gtk_application_window_new(app));

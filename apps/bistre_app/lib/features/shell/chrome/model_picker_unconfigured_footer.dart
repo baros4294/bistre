@@ -53,15 +53,13 @@ Widget buildModelPickerUnconfiguredFooter(
       theme,
       label,
       onToggle,
-      Row(
-        children: [
-          InkText.caption(label, color: theme.inkMuted, singleLine: true).exp,
-          (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown).glyph(
-            11,
-            theme.inkMuted,
-          ),
-        ],
-      ),
+      bistreRow([
+        InkText.caption(label, color: theme.inkMuted, singleLine: true).exp,
+        (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown).glyph(
+          11,
+          theme.inkMuted,
+        ),
+      ], max: true),
       key: const Key('model_picker_unconfigured_toggle'),
       expanded: open,
       vPad: 7,
@@ -75,9 +73,8 @@ Widget buildModelPickerUnconfiguredFooter(
               theme,
               p.name,
               () => onSelectProvider(p),
-              Row(
-                spacing: 8,
-                children: [
+              bistreRow(
+                [
                   providerLabIcon(p, size: 14),
                   InkText.compact(
                     p.name,
@@ -86,6 +83,8 @@ Widget buildModelPickerUnconfiguredFooter(
                   ).exp,
                   BistreUiIcon.chevronEnd.glyph(12, theme.inkMuted),
                 ],
+                spacing: 8,
+                max: true,
               ),
               key: ValueKey('model_picker_unconfigured_${p.id}'),
             ),
@@ -178,12 +177,8 @@ Widget buildModelPickerOptionRow(
     theme,
     label,
     onSelect,
-    Row(
-      crossAxisAlignment: hasSecondLine
-          ? CrossAxisAlignment.start
-          : CrossAxisAlignment.center,
-      spacing: 8,
-      children: [
+    bistreRow(
+      [
         BistreSpacing.only(t: hasSecondLine ? 2.5 : 0)
             .pad(providerLabIcon(provider, modelId: modelId, size: 15)),
         bistreColumn([
@@ -203,7 +198,7 @@ Widget buildModelPickerOptionRow(
             ),
           if (badges.isNotEmpty)
             BistreSpacing.only(t: 3)
-                .pad(Wrap(spacing: 5, runSpacing: 4, children: badges)),
+                .pad(bistreWrap(badges, spacing: 5, runSpacing: 4)),
         ]).exp,
         if (selected)
           BistreSpacing.only(t: hasSecondLine ? 3.5 : 0)
@@ -222,6 +217,11 @@ Widget buildModelPickerOptionRow(
             onPressed: onToggleFavorite,
           ),
       ],
+      spacing: 8,
+      max: true,
+      crossAxisAlignment: hasSecondLine
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
     ),
     selected: selected,
     vPad: 7,

@@ -8,7 +8,10 @@ import 'package:bistre_app/features/chat/composer/composer_asides.dart'
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart'
     show ComposerBackoffNotice;
+import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
+import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
 import 'package:bistre_app/features/quick_ask/quick_ask_app.dart';
+import 'package:bistre_app/features/quick_ask/quick_ask_context_popover.dart';
 import 'package:bistre_app/features/quick_ask/quick_ask_screen.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
@@ -17,6 +20,7 @@ import 'package:bistre_app/features/shell/screen/boot_failed_page.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -731,7 +735,124 @@ void registerQuickAskTests() {
   );
 
   testWidgets(
-    'BistreQuickAskApp shows BootFailedPage on failed boot and retries without main-window bounds',
+    'QuickAskScreen opens AttachmentViewerModal, TurnDetailsModal, and focuses composer on Plan Revise',
+    (tester) async {
+      final hostCalls = _recordHostCalls();
+      final tmpDir = Directory.systemTemp.createTempSync('bistre_qa_modals_');
+      addTearDown(() => tmpDir.deleteSync(recursive: true));
+      final sentFile = File('${tmpDir.path}/notes.txt')
+        ..writeAsStringSync('Sent attachment body');
+      final (:gw, :l10n, :ctrl) = await bootQuickAskCtrl(dataDir: tmpDir.path);
+      final tid = ctrl.activeThread!.id;
+      final u = gw.seedNode(
+        threadId: tid,
+        role: 'user',
+        content: 'Check this note',
+        attachments: <EngineNodeAttachment>[
+          EngineNodeAttachment(
+            name: 'notes.txt',
+            mimeType: 'text/plain',
+            sizeBytes: 20,
+            blobRelPath: sentFile.path,
+          ),
+        ],
+      );
+      final a = gw.seedNode(
+        threadId: tid,
+        parentId: u.id,
+        role: 'assistant',
+        content: 'Here is the plan.',
+        meta: const {
+          'input_tokens': 120,
+          'output_tokens': 45,
+          'model': 'test-chat-model',
+        },
+      );
+      final call = gw.seedNode(
+        threadId: tid,
+        parentId: a.id,
+        role: 'assistant',
+        content: '',
+        meta: const {
+          'tool_calls': [
+            {
+              'call_id': 'plan-1',
+              'name': 'exit_plan_mode',
+              'arguments_json':
+                  '{"title":"WAL Plan","summary":"Enable busy timeout."}',
+            },
+          ],
+        },
+      );
+      gw.seedNode(
+        threadId: tid,
+        parentId: call.id,
+        role: 'tool',
+        content: 'Plan ready',
+        meta: const {
+          'tool_result': {'call_id': 'plan-1', 'name': 'exit_plan_mode'},
+        },
+      );
+      await ctrl.selectThread(tid);
+      await pumpQuickAsk(
+        tester,
+        l10n: l10n,
+        ctrl: ctrl,
+        size: const Size(520, 820),
+      );
+
+      final sentAtt = find.bySemanticsLabel('notes.txt');
+      await tester.ensureVisible(sentAtt);
+      await tester.tap(sentAtt);
+      await tester.pumpAndSettle();
+      expect(find.byType(AttachmentViewerModal), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(AttachmentViewerModal), findsNothing);
+      expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isFalse);
+
+      final assistantText = find.text('Here is the plan.');
+      final hover = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(hover.removePointer);
+      await hover.addPointer(location: Offset.zero);
+      await hover.moveTo(tester.getCenter(assistantText));
+      await tester.pumpAndSettle();
+
+      final moreBtn = iconButtonByLabel(l10n.t(L10nKey.chatActionMore)).last;
+      await tester.ensureVisible(moreBtn);
+      await tester.tap(moreBtn);
+      await tester.pumpAndSettle();
+      final turnDetailsBtn = iconButtonByLabel(l10n.t(L10nKey.chatTurnDetails));
+      await tester.ensureVisible(turnDetailsBtn);
+      await tester.tap(turnDetailsBtn);
+      await tester.pumpAndSettle();
+      expect(find.byType(TurnDetailsModal), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(TurnDetailsModal), findsNothing);
+      expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isFalse);
+
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      expect(find.byType(PlanApprovalCard), findsOneWidget);
+      final reviseBtn = find.text(l10n.t(L10nKey.planApprovalRevise));
+      await tester.ensureVisible(reviseBtn);
+      await tester.tap(reviseBtn);
+      await tester.pump();
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText))
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    'BistreQuickAskApp shows loading canvas, BootFailedPage on failed boot, and retries without main-window bounds',
     (tester) async {
       tester.view.physicalSize = const Size(480, 440);
       tester.view.devicePixelRatio = 1.0;
@@ -785,13 +906,18 @@ void registerQuickAskTests() {
         await gw.shutdown();
       });
 
+      await tester.pumpWidget(
+        BistreQuickAskApp(l10nController: l10n, folioController: ctrl),
+      );
+      await tester.pump();
+      expect(ctrl.bootState, BootState.loading);
+      expect(find.byType(QuickAskScreen), findsNothing);
+      expect(find.byType(BootFailedPage), findsNothing);
+
       await ctrl.bootstrap(
         'memory',
         deferPostBoot: true,
         restoreMainWindowBounds: false,
-      );
-      await tester.pumpWidget(
-        BistreQuickAskApp(l10nController: l10n, folioController: ctrl),
       );
       await tester.pumpAndSettle();
 
@@ -827,6 +953,148 @@ void registerQuickAskTests() {
       expect(find.byType(QuickAskScreen), findsOneWidget);
       expect(desktopCalls.contains('setWindowBounds'), isFalse);
       expect(quickAskCalls.any((c) => c.$1 == 'setQuickAskBounds'), isTrue);
+    },
+  );
+
+  testWidgets(
+    'QuickAskScreen queues follow-ups on Enter while streaming and cancels only on Stop',
+    (tester) async {
+      final (:gw, :l10n, :ctrl) = await bootQuickAskCtrl();
+      final tid = ctrl.activeThread!.id;
+      final steeringItems = <EngineSteeringMessage>[];
+      gw
+        ..on<EngineSteeringMessage>('enqueueSteering', (call) {
+          final msg = EngineSteeringMessage(
+            id: 'steer-${steeringItems.length + 1}',
+            threadId: call.named['threadId']! as String,
+            content: call.named['content']! as String,
+            lane: call.named['lane'] as String? ?? 'steer',
+            status: 'pending',
+            createdAtMs: ++gw.clock,
+          );
+          steeringItems.add(msg);
+          return msg;
+        })
+        ..on<List<EngineSteeringMessage>>(
+          'listPendingSteering',
+          (_) => List<EngineSteeringMessage>.of(steeringItems),
+        );
+      await pumpQuickAsk(tester, l10n: l10n, ctrl: ctrl);
+
+      gw.emit(RunStartedEvent(threadId: tid, nodeId: 'stream-1'));
+      await tester.pump();
+      expect(ctrl.isStreaming, isTrue);
+
+      await tester.enterText(find.byType(EditableText), 'Check timeout flag');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await pumpFrames(tester, 4);
+
+      expect(gw.callsTo('cancelActiveRun'), isEmpty);
+      final queued = gw.callsTo('enqueueSteering').toList();
+      expect(queued.length, 1);
+      expect(queued.single.named['lane'], 'follow_up');
+      expect(queued.single.named['content'], 'Check timeout flag');
+      expect(
+        find.text(
+          l10n.t(L10nKey.quickAskQueuedItem, {'text': 'Check timeout flag'}),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('quick_ask_stop_button')));
+      await pumpFrames(tester, 4);
+      expect(gw.callsTo('cancelActiveRun').length, 1);
+    },
+  );
+
+  testWidgets(
+    'QuickAskScreen context popover targets projects, switches Act/Plan and recent threads, and sends captures to main',
+    (tester) async {
+      final hostCalls = _recordHostCalls();
+      final tmpDir = Directory.systemTemp.createTempSync('bistre_qa_ctx_');
+      addTearDown(() => tmpDir.deleteSync(recursive: true));
+      final sampleFile = File('${tmpDir.path}/clip.txt')
+        ..writeAsStringSync('snippet');
+      final (:gw, :l10n, :ctrl) = await bootQuickAskCtrl(dataDir: tmpDir.path);
+      gw.on<List<EngineProject>>(
+        'listProjects',
+        (_) => const [EngineProject(id: 'proj-core', name: 'Bistre Core')],
+      );
+      await ctrl.loadProjects();
+      final recent = gw.seedThread(title: 'WAL timeout notes', updatedAtMs: 5);
+      await ctrl.selectThread(ctrl.activeThread!.id);
+      await pumpQuickAsk(tester, l10n: l10n, ctrl: ctrl);
+
+      await tester.tap(find.byKey(const ValueKey('quick_ask_context_pill')));
+      await tester.pumpAndSettle();
+      expect(find.byType(QuickAskContextPopover), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('quick_ask_mode_plan')));
+      await tester.pumpAndSettle();
+      expect(ctrl.activeThread?.mode, 'plan');
+
+      await tester.tap(
+        find.byKey(const ValueKey('quick_ask_project_proj-core')),
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      await tester.tap(qaIconBtn(BistreUiIcon.newChat));
+      await tester.pumpAndSettle();
+      expect(gw.callsTo('createThread').last.named['projectId'], 'proj-core');
+
+      await tester.tap(find.byKey(const ValueKey('quick_ask_context_pill')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('quick_ask_recent_${recent.id}')));
+      await tester.pumpAndSettle();
+      expect(ctrl.activeThread?.id, recent.id);
+
+      await tester.enterText(find.byType(EditableText), 'Quote for main');
+      ctrl.attachLocalFile(sampleFile.path);
+      await tester.pump();
+      await tester.tap(qaIconBtn(BistreUiIcon.reply));
+      await tester.pumpAndSettle();
+
+      final sendCall = hostCalls
+          .where((c) => c.$1 == 'sendToActiveMainChat')
+          .single;
+      expect(sendCall.$2?['text'], 'Quote for main');
+      expect(sendCall.$2?['attachmentPaths'], <String>[sampleFile.path]);
+      expect(find.text(l10n.t(L10nKey.quickAskSentToMain)), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'main shell listener receives Quick Ask capture payload without switching active thread',
+    (tester) async {
+      final tmpDir = Directory.systemTemp.createTempSync('bistre_qa_main_');
+      addTearDown(() => tmpDir.deleteSync(recursive: true));
+      final captured = File('${tmpDir.path}/quote.txt')
+        ..writeAsStringSync('body');
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final mainChat = gw.seedThread(title: 'Main Chat', updatedAtMs: 1000);
+      gw.seedThread(title: 'Other Chat', updatedAtMs: 2000);
+      await withShell(tester, gw: gw, (s) async {
+        final ctrl = s.controller;
+        await ctrl.selectThread(mainChat.id);
+        await tester.pumpAndSettle();
+        expect(ctrl.activeThread?.id, mainChat.id);
+
+        BistreQuickAskHost.handleHostCall(
+          MethodCall('onCaptureFromQuickAsk', <String, Object?>{
+            'text': '> Quoted passage',
+            'attachmentPaths': <String>[captured.path],
+          }),
+        );
+        await tester.pumpAndSettle();
+
+        expect(ctrl.activeThread?.id, mainChat.id);
+        expect(ctrl.draftInsert?.text, '> Quoted passage');
+        expect(ctrl.attachments.map((a) => a.name).toList(), <String>[
+          'quote.txt',
+        ]);
+      });
     },
   );
 }

@@ -7,6 +7,10 @@
 // Callback invoked when the floating Quick Ask window requests opening a thread in the main window.
 typedef void (*QuickAskOpenInMainCb)(const gchar* thread_id, gpointer user_data);
 
+// Callback invoked when Quick Ask forwards draft text or attachments to the active main-window
+// chat without hiding Quick Ask or stealing window focus.
+typedef gboolean (*QuickAskSendToMainCb)(FlValue* payload, gpointer user_data);
+
 struct QuickAskScreenshotState;
 
 struct QuickAskLinuxWindow {
@@ -23,6 +27,7 @@ struct QuickAskLinuxWindow {
   gboolean shutting_down = FALSE;
   gchar* pending_activation_token = nullptr;
   QuickAskOpenInMainCb on_open_in_main = nullptr;
+  QuickAskSendToMainCb on_send_to_main = nullptr;
   gpointer user_data = nullptr;
 };
 
@@ -30,6 +35,7 @@ struct QuickAskLinuxWindow {
 QuickAskLinuxWindow* quick_ask_linux_create(GtkApplication* app,
                                             char** base_dart_args,
                                             QuickAskOpenInMainCb on_open_in_main,
+                                            QuickAskSendToMainCb on_send_to_main,
                                             gpointer user_data);
 
 // Shows and focuses the floating Quick Ask window without touching the main window.

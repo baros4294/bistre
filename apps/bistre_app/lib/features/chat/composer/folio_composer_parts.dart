@@ -96,12 +96,7 @@ class _ComposerToolbarState extends State<ComposerToolbar> {
   Widget build(BuildContext context) {
     final form = _form, compact = form >= 2;
     Widget wrap(List<Widget> c, [WrapAlignment a = WrapAlignment.start]) =>
-        Wrap(
-          alignment: a,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          runSpacing: BistreSpacing.s4,
-          children: c,
-        );
+        bistreWrap(c, runSpacing: BistreSpacing.s4, alignment: a, center: true);
     return ComposerToolbarLayout(
       onMeasured: _onMeasured,
       leading: wrap(widget.leading(compact)),
@@ -184,9 +179,8 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
       radius: BistreRadius.surface,
       border: theme.statusWarn.withValues(alpha: 0.5),
       child: BistreSpacing.steb(12, 6, 6, 6).pad(
-        Row(
-          spacing: 8,
-          children: [
+        bistreRow(
+          [
             BistreUiIcon.refresh.glyph(13, theme.statusWarn),
             bistreColumn([
               InkText.caption(
@@ -207,6 +201,8 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
               onPressed: widget.onRetryNow,
             ),
           ],
+          spacing: 8,
+          max: true,
         ),
       ),
     );
@@ -276,13 +272,6 @@ const _idleSpecs = [
   ('/summarize', L10nKey.composerSlashSummarizeDesc, BistreUiIcon.newChat),
   ('/fork', L10nKey.chatActionBranchNewChat, BistreUiIcon.branchTree),
 ];
-const _mentionSpecs = [
-  ('@mount', L10nKey.composerMentionMountDesc, BistreUiIcon.folder),
-  ('@file ', L10nKey.composerMentionFileDesc, BistreUiIcon.document),
-  ('@memory ', L10nKey.composerMentionMemoryDesc, BistreUiIcon.memory),
-  ('@thread ', L10nKey.composerMentionThreadDesc, BistreUiIcon.chat),
-  ('@mcp ', L10nKey.composerMentionMcpDesc, BistreUiIcon.server),
-];
 
 /// The slash and mention suggestions the composer offers for the text typed so far.
 List<ComposerTriggerItem> buildComposerTriggerItems(
@@ -329,10 +318,14 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
               ),
         ]
       : <ComposerTriggerItem>[
-          for (final (t, d, i) in _mentionSpecs) entry(t, d, i),
+          entry(
+            '@mount',
+            L10nKey.composerMentionMountDesc,
+            BistreUiIcon.folder,
+          ),
           for (final (name, isDir) in ctrl.workspaceEntries)
             ComposerTriggerItem(
-              token: '@file $name ',
+              token: '$name ',
               label: name,
               description: ctrl.workspaceRootPath.trim(),
               icon: isDir ? BistreUiIcon.folder : BistreUiIcon.document,

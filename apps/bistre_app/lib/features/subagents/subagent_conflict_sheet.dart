@@ -149,12 +149,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
           primary: pri,
           onPressed: _busy ? null : fn,
         );
-    return Wrap(
-      spacing: 12,
-      runSpacing: 8,
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
+    return bistreWrap(
+      [
         BistreTwoPressConfirmButton.labeled(
           key: const Key('subagent_conflict_discard'),
           label: l.t(L10nKey.subagentConflictDiscard),
@@ -163,11 +159,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
           enabled: !_busy,
           onConfirmed: () => _act(widget.onDiscardAndGc, true),
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.end,
-          children: [
+        bistreWrap(
+          [
             btn(L10nKey.subagentActionInspect, widget.onInspect),
             btn(
               L10nKey.subagentConflictContinueResolve,
@@ -179,8 +172,14 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
               pri: true,
             ),
           ],
+          spacing: 8,
+          alignment: WrapAlignment.end,
         ),
       ],
+      spacing: 12,
+      runSpacing: 8,
+      alignment: WrapAlignment.spaceBetween,
+      center: true,
     );
   }
 
@@ -195,13 +194,13 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
         InkText.caption(l.t(k, {p: v}), color: t.inkSecondary);
     return bistreColumn(
       [
-        Wrap(
-          spacing: 12,
-          runSpacing: 4,
-          children: [
+        bistreWrap(
+          [
             meta(L10nKey.subagentConflictTestStatus, 'status', status),
             meta(L10nKey.subagentConflictFilesChanged, 'count', files.length),
           ],
+          spacing: 12,
+          runSpacing: 4,
         ),
         if (wt.isNotEmpty)
           InkText.caption(
@@ -209,10 +208,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
             color: t.inkMuted,
           ),
         if (files.isNotEmpty)
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: [
+          bistreWrap(
+            [
               for (final f in files)
                 subagentSurfaceBox(
                   t,
@@ -224,6 +221,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
                   ),
                 ),
             ],
+            spacing: 6,
+            runSpacing: 4,
           ),
       ],
       spacing: 6,

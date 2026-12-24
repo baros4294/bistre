@@ -179,26 +179,21 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     _ChatFilesData data,
   ) {
     final groups = _groupCheckpoints(data.checkpoints);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      spacing: BistreSpacing.s8,
-      children: [
-        for (final f in data.files)
-          buildChatFileRow(
-            BistreTheme.of(context),
-            BistreLocalizations.of(context),
-            f,
-            onOpen: () => ctrl.openSentAttachment(f.attachment),
-            onShowInChat: () {
-              if (ctrl.activeThread?.id case final threadId?) {
-                unawaited(ctrl.revealNode(threadId, f.nodeId));
-              }
-            },
-          ),
-        for (final group in groups) _buildFileGroupCard(context, group),
-      ],
-    );
+    return bistreColumn([
+      for (final f in data.files)
+        buildChatFileRow(
+          BistreTheme.of(context),
+          BistreLocalizations.of(context),
+          f,
+          onOpen: () => ctrl.openSentAttachment(f.attachment),
+          onShowInChat: () {
+            if (ctrl.activeThread?.id case final threadId?) {
+              unawaited(ctrl.revealNode(threadId, f.nodeId));
+            }
+          },
+        ),
+      for (final group in groups) _buildFileGroupCard(context, group),
+    ], spacing: BistreSpacing.s8);
   }
 
   @override
@@ -248,10 +243,8 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
       padding: const EdgeInsetsDirectional.all(14),
       child: InkText.compact(emptyLabel, color: theme.inkSecondary),
     );
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: BistreSpacing.s12,
-      children: [
+    final content = bistreColumn(
+      [
         BistreDropdown<ChatFileFilter>(
           key: const ValueKey<String>('studio_files_filter_dropdown'),
           alignStart: true,
@@ -281,6 +274,8 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               : _buildItems(ctx, ctrl, data),
         ),
       ],
+      spacing: BistreSpacing.s12,
+      max: true,
     );
     if (widget.embedded) return content;
     return ScrollEdgeFade.singleChild(
@@ -328,13 +323,10 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     );
 
     final headerContent = BistreSpacing.xy(2, 2).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 4,
-        children: [
-          Row(
-            spacing: 7,
-            children: [
+      bistreColumn(
+        [
+          bistreRow(
+            [
               (group.allCreated ? BistreUiIcon.document : BistreUiIcon.edit)
                   .glyph(13, accent),
               InkText.label(
@@ -353,12 +345,11 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 ),
               ],
             ],
+            spacing: 7,
+            max: true,
           ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 2,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
+          bistreWrap(
+            [
               InkText.caption(
                 l10n.t(
                   group.allCreated
@@ -369,8 +360,14 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               ),
               if (meta.isNotEmpty) InkText.caption(meta),
             ],
+            spacing: 8,
+            runSpacing: 2,
+            center: true,
           ),
         ],
+        spacing: 4,
+        max: true,
+        start: true,
       ),
     );
     final header = hasDiff
@@ -386,27 +383,21 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     final card = FolioSurface(
       tone: FolioTone.elevated,
       bordered: !selected,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 6,
-        children: [
+      child: bistreColumn(
+        [
           header,
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              btn(
-                L10nKey.studioCommentAdd,
-                () => ctrl.attachInlineFileComment(group.filePath, range),
-              ),
-              btn(
-                L10nKey.toolRewind,
-                () => ctrl.openRewindMenu(checkpointId: cp.id),
-                key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
-                icon: BistreUiIcon.rewind,
-              ),
-            ],
-          ),
+          bistreWrap([
+            btn(
+              L10nKey.studioCommentAdd,
+              () => ctrl.attachInlineFileComment(group.filePath, range),
+            ),
+            btn(
+              L10nKey.toolRewind,
+              () => ctrl.openRewindMenu(checkpointId: cp.id),
+              key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
+              icon: BistreUiIcon.rewind,
+            ),
+          ], spacing: 6),
           if (expanded)
             ToolDiffViewer(
               diffText: group.combinedDiff,
@@ -414,6 +405,9 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               maxHeight: 240,
             ),
         ],
+        spacing: 6,
+        max: true,
+        start: true,
       ),
     );
     if (!selected) return card;

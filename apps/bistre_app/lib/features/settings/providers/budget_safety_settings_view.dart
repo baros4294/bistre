@@ -86,13 +86,8 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
   Widget _buildDailyLimitInput(
     BuildContext context,
     BistreLocalizationController l10n,
-  ) => Wrap(
-    spacing: 8,
-    runSpacing: 6,
-    crossAxisAlignment: _customAmountInvalid
-        ? WrapCrossAlignment.start
-        : WrapCrossAlignment.center,
-    children: [
+  ) => bistreWrap(
+    [
       SizedBox(
         width: math.min(
           math.max(120.0, MediaQuery.sizeOf(context).width - 64.0),
@@ -123,6 +118,11 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
         onPressed: _applyCustomAmount,
       ),
     ],
+    spacing: 8,
+    runSpacing: 6,
+    crossAxisAlignment: _customAmountInvalid
+        ? WrapCrossAlignment.start
+        : WrapCrossAlignment.center,
   );
 
   @override
@@ -209,39 +209,30 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                   label: l10n.t(L10nKey.settingsBudgetCustomAmount),
                   bottom: bistreColumn([
                     _buildDailyLimitInput(context, l10n),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final preset in _quickCaps)
-                          InkChip(
-                            label: rtl ? l10n.isolateLtr(preset.$2) : preset.$2,
-                            tooltip: l10n.t(
-                              L10nKey.settingsBudgetQuickCapHint,
-                              {
-                                'amount': rtl
-                                    ? l10n.isolateLtr(preset.$2)
-                                    : preset.$2,
-                              },
-                            ),
-                            selected: capMicros == preset.$1,
-                            onSelected: () {
-                              setState(() => _customAmountInvalid = false);
-                              _customAmountCtrl.text = preset.$2.replaceFirst(
-                                r'$',
-                                '',
-                              );
-                              unawaited(
-                                ctrl.updateSettings(
-                                  s.copyWith(
-                                    walletDailyCeilingMicros: preset.$1,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                      ],
-                    ),
+                    bistreWrap([
+                      for (final preset in _quickCaps)
+                        InkChip(
+                          label: rtl ? l10n.isolateLtr(preset.$2) : preset.$2,
+                          tooltip: l10n.t(L10nKey.settingsBudgetQuickCapHint, {
+                            'amount': rtl
+                                ? l10n.isolateLtr(preset.$2)
+                                : preset.$2,
+                          }),
+                          selected: capMicros == preset.$1,
+                          onSelected: () {
+                            setState(() => _customAmountInvalid = false);
+                            _customAmountCtrl.text = preset.$2.replaceFirst(
+                              r'$',
+                              '',
+                            );
+                            unawaited(
+                              ctrl.updateSettings(
+                                s.copyWith(walletDailyCeilingMicros: preset.$1),
+                              ),
+                            );
+                          },
+                        ),
+                    ], spacing: 6),
                   ], spacing: 10),
                 ),
             ],

@@ -72,12 +72,8 @@ class PinnedRepliesModal extends StatelessWidget {
     EngineNode node,
   ) => FolioSurface(
     child: bistreColumn([
-      Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: BistreSpacing.s4,
-        runSpacing: BistreSpacing.s4,
-        children: [
+      bistreWrap(
+        [
           InkText.label(
             l10n.t(
               node.role == 'user'
@@ -86,31 +82,30 @@ class PinnedRepliesModal extends StatelessWidget {
             ),
             color: t.accentBrass,
           ),
-          Wrap(
-            spacing: BistreSpacing.s4,
-            runSpacing: BistreSpacing.s4,
-            children: [
-              for (final (k, fn) in [
-                (
-                  L10nKey.chatPinnedShow,
-                  () {
-                    onClose();
-                    unawaited(controller.revealNode(node.threadId, node.id));
-                  },
-                ),
-                (
-                  L10nKey.chatActionCopy,
-                  () => unawaited(controller.copyText(node.content)),
-                ),
-                (
-                  L10nKey.chatUnpinReply,
-                  () => unawaited(controller.togglePinNode(node.id)),
-                ),
-              ])
-                EngravedButton(label: l10n.t(k), compact: true, onPressed: fn),
-            ],
-          ),
+          bistreWrap([
+            for (final (k, fn) in [
+              (
+                L10nKey.chatPinnedShow,
+                () {
+                  onClose();
+                  unawaited(controller.revealNode(node.threadId, node.id));
+                },
+              ),
+              (
+                L10nKey.chatActionCopy,
+                () => unawaited(controller.copyText(node.content)),
+              ),
+              (
+                L10nKey.chatUnpinReply,
+                () => unawaited(controller.togglePinNode(node.id)),
+              ),
+            ])
+              EngravedButton(label: l10n.t(k), compact: true, onPressed: fn),
+          ], spacing: BistreSpacing.s4),
         ],
+        spacing: BistreSpacing.s4,
+        alignment: WrapAlignment.spaceBetween,
+        center: true,
       ),
       OwnDirection(
         text: node.content.trim(),
@@ -412,9 +407,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
       maxWidth: (media.width * 0.92).clamp(280.0, 720.0),
       maxHeight: media.height * 0.82,
       closeIconSize: 15,
-      footer: btns.isEmpty
-          ? null
-          : Wrap(spacing: 8, runSpacing: 8, children: btns),
+      footer: btns.isEmpty ? null : bistreWrap(btns, spacing: 8),
       child: _body(),
     );
   }

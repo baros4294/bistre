@@ -20,6 +20,7 @@ use crate::agent::subagent::control::{ControlActor, SubagentRuntimeRegistry, con
 use crate::agent::subagent::journal::{HelperFinishMeta, finish_helper_run_record};
 use crate::agent::subagent::profiles::{attenuate_capabilities, load_subagent_profile};
 use crate::agent::subagent::runtime::SubagentResumeEnv;
+use crate::agent::subagent::runtime::acquire_writer_permit;
 use crate::tests::test_support::{MockServer, Scripted, provider as test_provider_profile};
 
 type TestRes = Result<(), Box<dyn std::error::Error>>;
@@ -284,7 +285,8 @@ fn start_and_finish_helper_run_record_persist_metadata_and_preserve_statuses() -
 async fn runtime_registry_guard_cleans_on_drop() -> TestRes {
     let reg = SubagentRuntimeRegistry::default();
     {
-        let (stop, notify, _guard) = reg.register_guarded("sub-1");
+        let reg_entry = reg.register_guarded("thread-1", "sub-1");
+        let (stop, notify) = (reg_entry.stop, reg_entry.notify);
         assert!(reg.is_active("sub-1"));
         let waiter = tokio::spawn(async move {
             notify.notified().await;
@@ -775,18 +777,11 @@ async fn run_failing_wt_helper(
         true,
         "Edit hello.txt",
     );
-    let (out, ov) =
-        run_worktree_helper_task(infra, &ctx, (worker_write_catalog(&h.repo), cfg), ids).await;
-    assert!(ov.is_none());
+    let (out, bg_st, _) =
+        run_worktree_helper_task(infra, &ctx, (worker_write_catalog(&h.repo), cfg, None), ids)
+            .await;
+    assert_eq!(bg_st, bistre_protocol::BackgroundTaskStatus::Failed);
     let err = out.result.clone().err().ok_or("expected error")?;
-    finish_helper_outcome(
-        &h.engine.storage,
-        &h.events_tx,
-        Some(&child.id),
-        &cancel,
-        &out,
-        ov,
-    );
     assert_eq!(srv.finish().await.len(), 0);
     assert_eq!(
         std::fs::read_to_string(h.repo.join("hello.txt"))?,

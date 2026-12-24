@@ -24,9 +24,8 @@ Widget buildContextNotSentSkillsSection(
       isHeader: true,
     ),
     for (final sk in skipped)
-      Row(
-        spacing: 8,
-        children: [
+      bistreRow(
+        [
           InkText.compact(sk.name, color: theme.inkMuted, singleLine: true).exp,
           InkText.caption(
             l10n.t(
@@ -37,6 +36,8 @@ Widget buildContextNotSentSkillsSection(
             color: theme.inkMuted,
           ),
         ],
+        spacing: 8,
+        max: true,
       ),
   ], spacing: 6);
 }

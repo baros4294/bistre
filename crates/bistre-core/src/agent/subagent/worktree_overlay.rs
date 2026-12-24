@@ -1,4 +1,4 @@
-//! Filtered Git-dirty overlay and non-Git fallback copy for isolated subagent worktrees.
+//! Filtered Git-dirty overlay for isolated subagent worktrees and cron sandboxes.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -161,6 +161,41 @@ pub(super) fn overlay_git_dirty_paths(
     Ok(())
 }
 
+fn walk_filtered_tree<F>(dir: &Path, root: &Path, depth: u8, on_file: &mut F) -> BistreResult<()>
+where
+    F: FnMut(&Path, &Path, u64) -> BistreResult<bool>,
+{
+    if depth > MAX_OVERLAY_DEPTH {
+        return Ok(());
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if is_pruned_dir(&name) {
+            continue;
+        }
+        let path = entry.path();
+        let rel = path.strip_prefix(root).unwrap_or(&path);
+        if is_forbidden_secret_path(&rel.to_string_lossy().replace('\\', "/")) {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            walk_filtered_tree(&path, root, depth.saturating_add(1), on_file)?;
+        } else if meta.is_file() && !on_file(&path, rel, meta.len())? {
+            break;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn overlay_dirty_tree(
     src: &Path,
     dst: &Path,
@@ -172,30 +207,15 @@ pub(crate) fn overlay_dirty_tree(
         return Ok(());
     }
     bistre_protocol::ensure_private_dir(dst).map_err(|_| wt_err("overlay_mkdir"))?;
-    let Ok(entries) = std::fs::read_dir(src) else {
-        return Ok(());
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        if is_pruned_dir(&name) {
-            continue;
+    walk_filtered_tree(src, root, depth, &mut |from, rel, len| {
+        if *copied_bytes >= MAX_OVERLAY_BYTES {
+            return Ok(false);
         }
-        let from = entry.path();
-        let rel = from.strip_prefix(root).unwrap_or(&from);
-        if is_forbidden_secret_path(&rel.to_string_lossy().replace('\\', "/")) {
-            continue;
-        }
-        let Ok(meta) = std::fs::symlink_metadata(&from) else {
-            continue;
-        };
-        if !meta.is_symlink() {
-            let to = dst.join(&name);
-            if meta.is_dir() {
-                overlay_dirty_tree(&from, &to, root, copied_bytes, depth.saturating_add(1))?;
-            } else if meta.is_file() {
-                copy_regular_file(&from, &to, meta.len(), copied_bytes, true)?;
-            }
-        }
-    }
-    Ok(())
+        let to = dst.join(
+            rel.strip_prefix(src.strip_prefix(root).unwrap_or(Path::new("")))
+                .unwrap_or(rel),
+        );
+        copy_regular_file(from, &to, len, copied_bytes, true)?;
+        Ok(true)
+    })
 }

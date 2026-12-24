@@ -244,9 +244,8 @@ class _PassageItemState extends State<PassageItem>
               ),
             if (isAssistant && widget.node.isIncomplete)
               BistreSpacing.only(t: 8).pad(
-                Row(
-                  spacing: 6,
-                  children: [
+                bistreRow(
+                  [
                     BistreUiIcon.info.glyph(13, theme.statusWarn),
                     InkText.caption(
                       l10n.t(
@@ -264,6 +263,8 @@ class _PassageItemState extends State<PassageItem>
                         onPressed: onContinue,
                       ),
                   ],
+                  spacing: 6,
+                  max: true,
                 ),
               ),
             // The files sent with this message, each opening its preview. A reply's
@@ -271,10 +272,8 @@ class _PassageItemState extends State<PassageItem>
             if (widget.node.attachments.isNotEmpty &&
                 (isAssistant || widget.prefs.showSentFiles))
               BistreSpacing.only(t: 8).pad(
-                Wrap(
-                  spacing: BistreSpacing.s8,
-                  runSpacing: BistreSpacing.s4,
-                  children: [
+                bistreWrap(
+                  [
                     // A picture as a thumbnail; any other file as a type icon,
                     // the name shortened in the middle so its extension stays,
                     // and the size.
@@ -303,6 +302,8 @@ class _PassageItemState extends State<PassageItem>
                           onPressed: () => widget.onOpenAttachment(a),
                         ),
                   ],
+                  spacing: BistreSpacing.s8,
+                  runSpacing: BistreSpacing.s4,
                 ),
               ),
             if (isAssistant &&
@@ -474,11 +475,8 @@ class _PassageItemState extends State<PassageItem>
       onSubmitted: () => unawaited(_submitEdit()),
     ),
     // Wraps so a long save label at phone width or 200% text moves to its own line.
-    Wrap(
-      alignment: WrapAlignment.end,
-      spacing: 8,
-      runSpacing: 8,
-      children: [
+    bistreWrap(
+      [
         EngravedButton(
           label: l10n.t(L10nKey.threadCancel),
           compact: true,
@@ -495,6 +493,8 @@ class _PassageItemState extends State<PassageItem>
           onPressed: saving ? null : () => unawaited(_submitEdit()),
         ),
       ],
+      spacing: 8,
+      alignment: WrapAlignment.end,
     ),
   ], spacing: 8);
 
@@ -525,19 +525,17 @@ class _PassageItemState extends State<PassageItem>
       args,
     );
 
-    return Row(
-      children: [
-        UsageDetailsPill(
-          usage: usage,
-          turnUsage: widget.turnGroup?.turnUsage,
-          summaryText: summary,
-          spokenLabel: spoken,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        ).align(AlignmentDirectional.centerStart).exp,
-        if (!usage.costKnown && usage.hasTokens)
-          CostUnavailableButton(usage: usage),
-      ],
-    );
+    return bistreRow([
+      UsageDetailsPill(
+        usage: usage,
+        turnUsage: widget.turnGroup?.turnUsage,
+        summaryText: summary,
+        spokenLabel: spoken,
+        reduceMotionOverride: widget.reduceMotionOverride,
+      ).align(AlignmentDirectional.centerStart).exp,
+      if (!usage.costKnown && usage.hasTokens)
+        CostUnavailableButton(usage: usage),
+    ], max: true);
   }
 
   /// The reply's model (and provider) under Settings > Appearance, or null when hidden.
@@ -579,9 +577,8 @@ class _PassageItemState extends State<PassageItem>
     );
     const metaGap = WidgetSpan(child: SizedBox(width: BistreSpacing.s8));
     final showLeadingIcon = !isAssistant || widget.prefs.showModelIcon;
-    return Row(
-      spacing: BistreSpacing.s8,
-      children: [
+    return bistreRow(
+      [
         if (showLeadingIcon)
           if (isAssistant)
             LabIcon(
@@ -642,6 +639,8 @@ class _PassageItemState extends State<PassageItem>
           ),
         ).exp,
       ],
+      spacing: BistreSpacing.s8,
+      max: true,
     );
   }
 
@@ -720,10 +719,8 @@ class _PassageItemState extends State<PassageItem>
       },
       // The actions wrap onto a second line when they are wider than the row (a phone at
       // 200% text with every action open).
-      child: Wrap(
-        alignment: WrapAlignment.end,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
+      child: bistreWrap(
+        [
           if (branch != null && widget.onBranchDelta != null) ...[
             buildPassageBranchPager(
               theme,
@@ -803,6 +800,8 @@ class _PassageItemState extends State<PassageItem>
             expanded: _moreActionsOpen,
           ),
         ],
+        alignment: WrapAlignment.end,
+        center: true,
       ),
     );
     return BistreLiveStatus(

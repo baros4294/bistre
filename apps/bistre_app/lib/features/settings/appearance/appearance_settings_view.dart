@@ -208,25 +208,19 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
     return buildHubScrollView(
       context,
       top: 18,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: BistreSpacing.s16,
-          children: activeSubpage == true
-              ? [
-                  SettingsSubpageHeader(
-                    title: l10n.t(L10nKey.settingsAppearanceCustomizeSurfaces),
-                    onBack: closeSubpage,
-                    headingFocusNode: subpageHeadingFocus,
-                  ),
-                  AppearanceThemeCustomizer(controller: ctrl),
-                  BistreSettingsSection(
-                    children: [buildSyntaxThemeRow(context, ctrl)],
-                  ),
-                ]
-              : _buildAppearanceRoot(context, theme, l10n, ctrl),
-        ),
-      ],
+      children: activeSubpage == true
+          ? [
+              SettingsSubpageHeader(
+                title: l10n.t(L10nKey.settingsAppearanceCustomizeSurfaces),
+                onBack: closeSubpage,
+                headingFocusNode: subpageHeadingFocus,
+              ),
+              AppearanceThemeCustomizer(controller: ctrl),
+              BistreSettingsSection(
+                children: [buildSyntaxThemeRow(context, ctrl)],
+              ),
+            ]
+          : _buildAppearanceRoot(context, theme, l10n, ctrl),
     );
   }
 

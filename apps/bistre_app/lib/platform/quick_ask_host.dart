@@ -9,6 +9,9 @@ import '../l10n/l10n_keys.g.dart';
 import 'android_host_contract.dart';
 import 'desktop_host.dart';
 
+/// Draft text and local file attachment paths forwarded from Quick Ask to the active main chat.
+typedef QuickAskCapturePayload = ({String text, List<String> attachmentPaths});
+
 /// Native desktop host bridge for the dedicated floating Quick Ask mini-window
 /// and Linux global hotkey status polling (`bistre/desktop_host`).
 class BistreQuickAskHost {
@@ -38,6 +41,8 @@ class BistreQuickAskHost {
   static final _quickAskBoundsListeners =
       <void Function(QuickAskWindowBounds)>{};
   static final _openThreadHandoffListeners = <void Function(HostHandoff)>{};
+  static final _captureToMainListeners =
+      <void Function(QuickAskCapturePayload)>{};
 
   @visibleForTesting
   static Future<bool> Function(String method, Map<String, Object?>? args)?
@@ -99,6 +104,24 @@ class BistreQuickAskHost {
           );
           _notify(_openThreadHandoffListeners, (cb) => cb(handoff));
         }
+      case 'onCaptureFromQuickAsk':
+        final raw = call.arguments;
+        if (raw is Map) {
+          final text = raw['text'] as String? ?? '';
+          final rawPaths = raw['attachmentPaths'];
+          final paths = rawPaths is List
+              ? rawPaths
+                    .whereType<String>()
+                    .where((p) => p.isNotEmpty)
+                    .toList(growable: false)
+              : const <String>[];
+          if (text.isNotEmpty || paths.isNotEmpty) {
+            _notify(
+              _captureToMainListeners,
+              (cb) => cb((text: text, attachmentPaths: paths)),
+            );
+          }
+        }
       default:
         return false;
     }
@@ -116,6 +139,10 @@ class BistreQuickAskHost {
     void Function(HostHandoff) cb,
   ) => _addListener(_openThreadHandoffListeners, cb);
 
+  static VoidCallback attachCaptureToMainListener(
+    void Function(QuickAskCapturePayload) cb,
+  ) => _addListener(_captureToMainListeners, cb);
+
   static Future<bool> showQuickAskWindow({String? activationToken}) =>
       _invokeDesktop('showQuickAskWindow', _activationArgs(activationToken));
 
@@ -127,6 +154,16 @@ class BistreQuickAskHost {
 
   static Future<bool> openInMainWindow({String? threadId}) =>
       _invokeDesktop('openInMainWindow', {'threadId': threadId ?? ''});
+
+  /// Forwards draft text/quote and staged attachment paths to the active main-window
+  /// thread without stealing focus or switching the main window's active thread.
+  static Future<bool> sendToActiveMainChat({
+    String text = '',
+    List<String> attachmentPaths = const <String>[],
+  }) => _invokeDesktop('sendToActiveMainChat', <String, Object?>{
+    'text': text,
+    'attachmentPaths': attachmentPaths,
+  });
 
   /// Captures a full-screen PNG screenshot on desktop hosts, briefly hiding the
   /// Quick Ask popup so it is excluded from the capture.

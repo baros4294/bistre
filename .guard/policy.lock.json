@@ -114,7 +114,6 @@
   },
   "legacy_hygiene_allowlist": {
     "crates/bistre-core/src/agent/agent_tools_tests.rs::test-bounds": 1,
-    "crates/bistre-core/src/agent/subagents.rs::rust-async-blocking": 2,
     "crates/bistre-core/src/catalog/registry_tests.rs::test-bounds": 1,
     "crates/bistre-core/src/daemon/off_worker.rs::test-bounds": 1,
     "crates/bistre-core/src/mcp/mcp_stdio_tests.rs::test-bounds": 2,
@@ -254,7 +253,6 @@
     "crates/bistre-core/src/agent/subagent/profiles.rs": 3,
     "crates/bistre-core/src/agent/subagent/scheduler.rs": 2,
     "crates/bistre-core/src/agent/subagent/worktree_tests.rs": 5,
-    "crates/bistre-core/src/agent/subagents.rs": 2,
     "crates/bistre-core/src/agent/tool_batch_commit_tests.rs": 6,
     "crates/bistre-core/src/agent/tool_prefetch.rs": 1,
     "crates/bistre-core/src/catalog/projects_tests.rs": 3,

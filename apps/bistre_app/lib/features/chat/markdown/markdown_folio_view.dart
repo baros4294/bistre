@@ -556,9 +556,8 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
               )
               .constrain(minWidth: widget.compact ? 16 : 20);
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
+    return bistreRow(
+      [
         markerWidget,
         _buildBlockColumn(
           context,
@@ -569,6 +568,8 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
           tight: tight,
         ).exp,
       ],
+      max: true,
+      crossAxisAlignment: CrossAxisAlignment.start,
     );
   }
 
