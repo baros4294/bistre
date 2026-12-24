@@ -84,10 +84,7 @@ impl EngineRewindClient for InProcessEngine {
         };
         self.execute_rewind(thread_id: String, workspace_root: String, target: RewindTarget, mode: RewindMode, overwrite_conflict_paths: Vec<String>, skip_paths: Vec<String>) -> RewindExecutionResult => {
             if mode == RewindMode::Unknown {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "unsupported_rewind_mode",
-                ));
+                return Err(crate::tool_spill::err_invalid("unsupported_rewind_mode"));
             }
             self.ensure_no_active_run(&thread_id)?;
             let mut result = if mode == RewindMode::ConversationOnly {

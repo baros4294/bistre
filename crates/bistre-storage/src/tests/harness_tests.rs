@@ -428,7 +428,7 @@ fn replay_ring_read_excludes_cursor_boundary() {
 }
 
 #[test]
-fn boot_snapshot_decodes_unknown_settings_enums_and_rejects_corrupt_json() -> TestResult {
+fn boot_snapshot_unknown_settings_enums() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("boot_unknown.sqlite"))?;
     let mut settings_val = serde_json::to_value(AppSettings::default())?;
@@ -479,7 +479,7 @@ fn boot_snapshot_decodes_unknown_settings_enums_and_rejects_corrupt_json() -> Te
 }
 
 #[test]
-fn event_log_replay_preserves_known_events_with_unknown_nested_enums() -> TestResult {
+fn event_log_replays_unknown_nested_enums() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("nested_unknown_events.db");
     let storage = StorageHandle::open(&db_path)?;

@@ -113,7 +113,7 @@ fn collect_rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> std::io::R
     Ok(())
 }
 
-fn strip_attrs_and_comments(body: &str) -> String {
+fn strip_attr_comments(body: &str) -> String {
     let mut out = String::new();
     let mut in_attr = false;
     for line in body.lines() {
@@ -184,7 +184,7 @@ fn scan_unit_deserialize_enums(src_dir: &Path) -> Result<Vec<(String, bool)>, st
                 }
             }
             let inner = body.trim_end().trim_end_matches('}');
-            let stripped = strip_attrs_and_comments(inner);
+            let stripped = strip_attr_comments(inner);
             if !stripped.contains('(') && !stripped.contains('{') {
                 found.push((name, inner.contains("#[serde(other)]")));
             }
@@ -199,7 +199,7 @@ fn decode_unknown<T: DeserializeOwned>() -> Result<T, serde_json::Error> {
 }
 
 #[test]
-fn all_unit_deserialize_enums_declare_serde_other_and_match_inventory() -> TestResult {
+fn unit_enums_declare_serde_other() -> TestResult {
     let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let enums = scan_unit_deserialize_enums(&src_dir)?;
     let missing: Vec<&str> = enums
@@ -244,7 +244,7 @@ fn all_unit_deserialize_enums_declare_serde_other_and_match_inventory() -> TestR
 }
 
 #[test]
-fn fail_closed_default_enums_decode_unknown_variants_and_reject_non_strings() -> TestResult {
+fn default_enums_decode_unknown_safely() -> TestResult {
     assert_eq!(decode_unknown::<TrustPreset>()?, TrustPreset::Strict);
     assert_eq!(
         decode_unknown::<UnattendedPolicy>()?,
@@ -293,7 +293,7 @@ fn fail_closed_default_enums_decode_unknown_variants_and_reject_non_strings() ->
 }
 
 #[test]
-fn unknown_variant_enums_decode_unrecognized_strings_to_unknown() -> TestResult {
+fn unknown_variant_enums_decode_fallback() -> TestResult {
     assert_eq!(decode_unknown::<DiagnosticKey>()?, DiagnosticKey::Unknown);
     assert_eq!(
         decode_unknown::<ProviderDialect>()?,
@@ -321,7 +321,7 @@ fn unknown_variant_enums_decode_unrecognized_strings_to_unknown() -> TestResult 
 }
 
 #[test]
-fn nested_engine_events_decode_unknown_enum_variants() -> TestResult {
+fn nested_events_decode_unknown_enums() -> TestResult {
     let goal: EngineEvent = serde_json::from_str(
         r#"{"kind":"goal_updated","thread_id":"t1","objective":"obj","status":"future_status","completed":false,"summary":"s","verification":"v","check_count":0,"max_checks":2}"#,
     )?;

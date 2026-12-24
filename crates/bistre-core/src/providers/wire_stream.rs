@@ -291,9 +291,7 @@ impl StreamState {
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
                 .is_some_and(|ev_id| self.record_gemini_event_id(ev_id)),
-            ProviderDialect::Anthropic
-            | ProviderDialect::CustomOpenAi
-            | ProviderDialect::Unknown => false,
+            _ => false,
         }
     }
 
@@ -840,14 +838,13 @@ impl StreamState {
         {
             return;
         }
-        let idx = self.out.tool_calls.len();
         let mut seen: HashSet<String> = self
             .out
             .tool_calls
             .iter()
             .map(|c| c.call_id.clone())
             .collect();
-        let clean_id = sanitize_tool_call_id(call_id, &mut seen, idx);
+        let clean_id = sanitize_tool_call_id(call_id, &mut seen, self.out.tool_calls.len());
         let args = if arguments_json.trim().is_empty() {
             "{}".to_owned()
         } else {

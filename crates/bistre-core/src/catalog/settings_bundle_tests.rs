@@ -315,8 +315,7 @@ fn v2_bundle_preserves_favorite_models() -> Result<(), Box<dyn std::error::Error
 }
 
 #[test]
-fn v2_bundle_import_handles_unknown_enum_variants_fail_closed()
--> Result<(), Box<dyn std::error::Error>> {
+fn v2_bundle_unknown_enums_fail_closed() -> Result<(), Box<dyn std::error::Error>> {
     let dst_dir = tempfile::tempdir()?;
     let dst = StorageHandle::open(dst_dir.path().join("bistre.sqlite"))?;
     let mut bundle: Value = serde_json::from_str(&export_settings_json(&dst)?)?;

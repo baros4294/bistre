@@ -525,7 +525,7 @@ async fn read_sync_get_response_handles_not_found_errors_and_size_cap() -> TestR
 }
 
 #[test]
-fn load_stored_config_falls_back_to_disabled_on_unknown_backend() -> TestResult {
+fn sync_config_unknown_backend_disables() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = bistre_storage::StorageHandle::open(dir.path().join("sync_unknown.sqlite"))?;
     storage.set_kv_meta(
