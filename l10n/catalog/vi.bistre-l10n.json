@@ -3787,13 +3787,6 @@
       "max_chars": 16,
       "placeholders": {}
     },
-    "composer.mention.diff_desc": {
-      "message": "Đính kèm thay đổi git hiện tại",
-      "context": "Description for @diff mention",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
     "composer.mention.file_desc": {
       "message": "Đính kèm tệp trong thư mục",
       "context": "Description for @file mention",
@@ -4136,13 +4129,6 @@
       "max_chars": 80,
       "placeholders": {}
     },
-    "composer.slash.build_desc": {
-      "message": "Chuyển sang chế độ lập trình",
-      "context": "Description for /build slash command",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
     "composer.slash.clear_desc": {
       "message": "Bắt đầu cuộc trò chuyện mới",
       "context": "Description for /clear slash command",
@@ -4190,13 +4176,6 @@
       "context": "Slash command menu: /guide regenerates the last reply in the direction typed after it",
       "tone": "calm_editorial",
       "max_chars": 80,
-      "placeholders": {}
-    },
-    "composer.slash.plan_desc": {
-      "message": "Lập kế hoạch không sửa tệp",
-      "context": "Description for /plan slash command",
-      "tone": "calm_editorial",
-      "max_chars": 48,
       "placeholders": {}
     },
     "composer.slash.rewind_desc": {
