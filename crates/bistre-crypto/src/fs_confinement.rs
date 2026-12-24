@@ -41,26 +41,21 @@ pub fn random_hex(byte_len: usize) -> io::Result<String> {
 
 pub use bistre_protocol::normalize_windows_verbatim;
 
-fn is_metadata_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
+/// Returns `true` when `path` is a symlink or (on Windows) any NTFS reparse point (including
+/// directory junctions).
+pub fn is_path_reparse_or_symlink(path: &Path) -> io::Result<bool> {
+    let meta = std::fs::symlink_metadata(path)?;
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-        meta.file_type().is_symlink()
-            || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        Ok(meta.file_type().is_symlink()
+            || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
     }
     #[cfg(not(windows))]
     {
-        meta.file_type().is_symlink()
+        Ok(meta.file_type().is_symlink())
     }
-}
-
-/// Returns `true` when `path` is a symlink or (on Windows) any NTFS reparse point (including
-/// directory junctions).
-pub fn is_path_reparse_or_symlink(path: &Path) -> io::Result<bool> {
-    Ok(is_metadata_reparse_or_symlink(&std::fs::symlink_metadata(
-        path,
-    )?))
 }
 
 /// Returns the number of hard links pointing to `file`'s underlying inode / file index.
@@ -199,26 +194,21 @@ pub fn open_regular_file_nofollow(full: &Path) -> bistre_protocol::BistreResult<
             detail,
         )
     };
-    let pre_meta = std::fs::symlink_metadata(full).map_err(|e| {
+    let map_io = |e: io::Error| {
         if e.kind() == io::ErrorKind::NotFound {
             err("sync_att_missing")
         } else {
             err("sync_att_unreadable")
         }
-    })?;
-    if is_metadata_reparse_or_symlink(&pre_meta) {
+    };
+    if is_path_reparse_or_symlink(full).map_err(map_io)? {
         return Err(err("sync_att_symlink"));
     }
+    let pre_meta = std::fs::symlink_metadata(full).map_err(map_io)?;
     if !pre_meta.is_file() {
         return Err(err("sync_att_not_file"));
     }
-    let file = open_file_nofollow(full, false).map_err(|e| {
-        if e.kind() == io::ErrorKind::NotFound {
-            err("sync_att_missing")
-        } else {
-            err("sync_att_unreadable")
-        }
-    })?;
+    let file = open_file_nofollow(full, false).map_err(map_io)?;
     let meta = file.metadata().map_err(|_| err("sync_att_unreadable"))?;
     if !meta.is_file() {
         return Err(err("sync_att_not_file"));
