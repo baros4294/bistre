@@ -116,13 +116,20 @@ void main(List<String> args) async {
           '${Platform.pathSeparator}prebuilt${Platform.pathSeparator}$hostTag${Platform.pathSeparator}bin';
       final clang =
           '$llvmBin${Platform.pathSeparator}aarch64-linux-android29-clang$ext';
+      final x64Clang =
+          '$llvmBin${Platform.pathSeparator}x86_64-linux-android29-clang$ext';
       final ar = '$llvmBin${Platform.pathSeparator}llvm-ar$exeExt';
       if (File(clang).existsSync()) {
         extraEnv['CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER'] = clang;
         extraEnv['CC_aarch64_linux_android'] = clang;
       }
+      if (File(x64Clang).existsSync()) {
+        extraEnv['CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER'] = x64Clang;
+        extraEnv['CC_x86_64_linux_android'] = x64Clang;
+      }
       if (File(ar).existsSync()) {
         extraEnv['AR_aarch64_linux_android'] = ar;
+        extraEnv['AR_x86_64_linux_android'] = ar;
       }
       // Mirrors `.cargo/config.toml` (env RUSTFLAGS override config rustflags) and strips
       // host workspace paths from panic/symbol metadata for reproducible Android binaries.
@@ -131,11 +138,13 @@ void main(List<String> args) async {
         if (hasWorkspaceCargo && !repoRoot.path.contains(' '))
           '--remap-path-prefix=${repoRoot.path}=/bistre',
       ];
-      extraEnv['CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS'] = rustflags.join(
-        ' ',
-      );
+      final rustflagsStr = rustflags.join(' ');
+      final sqliteCflagsStr = androidSqliteCflags.join(' ');
+      extraEnv['CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS'] = rustflagsStr;
+      extraEnv['CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS'] = rustflagsStr;
       // Shrink bundled SQLite C objects (Spec 11 §2).
-      extraEnv['CFLAGS_aarch64_linux_android'] = androidSqliteCflags.join(' ');
+      extraEnv['CFLAGS_aarch64_linux_android'] = sqliteCflagsStr;
+      extraEnv['CFLAGS_x86_64_linux_android'] = sqliteCflagsStr;
     }
 
     // Dart's hooks_runner strips LIB/INCLUDE on Windows. Reconstruct them from portable MSVC/Windows Kits on PATH if missing.
