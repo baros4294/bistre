@@ -20,6 +20,7 @@ FLUTTER_SDK_CACHE_RE = re.compile(
     re.IGNORECASE,
 )
 ANDROID_SDK_CACHE_RE = re.compile(r"^(android-sdk-v\d+-[^-]+)-")
+BISTRE_LINT_AST_CACHE_RE = re.compile(r"^(bistre-lint-ast-bin-v\d+-[^-]+)-")
 
 
 def parse_caches_json(raw: str) -> list[dict[str, Any]]:
@@ -52,6 +53,9 @@ def family_for(key: str) -> str:
     m = ANDROID_SDK_CACHE_RE.match(key)
     if m:
         return m.group(1)
+    m = BISTRE_LINT_AST_CACHE_RE.match(key)
+    if m:
+        return re.sub(r"-v\d+", "", m.group(1))
     if key.startswith("noto-arabic-font-"):
         return "noto-arabic-font"
     return ""
