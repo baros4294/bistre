@@ -426,6 +426,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     bool notifyOnComplete = true,
   });
   Future<void> flushPendingDraft();
+  Future<void> shutdownEngine();
   Future<bool> submitPassage(String rawText);
   Future<void> regenerateFromAssistantNode(
     EngineNode assistantNode, {

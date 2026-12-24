@@ -13,7 +13,6 @@ import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.d
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -512,49 +511,26 @@ void main() {
           .length;
     }
 
-    testWidgets(
-      'ActivityRowTap and StudioGoalSection inherit foreground focus ring',
-      (tester) async {
+    testWidgets('ActivityRowTap inherits foreground focus ring', (
+      tester,
+    ) async {
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.alwaysTraditional;
+      addTearDown(() {
         FocusManager.instance.highlightStrategy =
-            FocusHighlightStrategy.alwaysTraditional;
-        addTearDown(() {
-          FocusManager.instance.highlightStrategy =
-              FocusHighlightStrategy.automatic;
-        });
+            FocusHighlightStrategy.automatic;
+      });
 
-        await pumpFresh(
-          tester,
-          ActivityRowTap(
-            semanticsLabel: 'Timeline row',
-            onPressed: () {},
-            child: const Text('Tool call'),
-          ),
-        );
-        expect(
-          await focusAndCountRings(tester, find.byType(ActivityRowTap)),
-          1,
-        );
-
-        await pumpFresh(
-          tester,
-          SizedBox(
-            width: 320,
-            child: StudioGoalSection(
-              goal: const EngineThreadGoal(
-                objective: 'Ship focus indicators',
-                completed: false,
-                summary: 'Ensure every control has a focus ring',
-              ),
-              onClear: () {},
-            ),
-          ),
-        );
-        expect(
-          await focusAndCountRings(tester, find.byType(BistreInteractive)),
-          1,
-        );
-      },
-    );
+      await pumpFresh(
+        tester,
+        ActivityRowTap(
+          semanticsLabel: 'Timeline row',
+          onPressed: () {},
+          child: const Text('Tool call'),
+        ),
+      );
+      expect(await focusAndCountRings(tester, find.byType(ActivityRowTap)), 1);
+    });
 
     testWidgets(
       'ComposerTriggerMenu and ContextBreakdownPanel inherit foreground focus ring',

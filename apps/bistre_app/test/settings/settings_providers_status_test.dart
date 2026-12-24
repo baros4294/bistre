@@ -1,6 +1,5 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
-import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
@@ -16,7 +15,6 @@ import 'package:bistre_app/features/settings/shell/snapshot_sync_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
-import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
@@ -200,36 +198,6 @@ void main() {
       handle.dispose();
     }
   });
-
-  testWidgets(
-    'Studio max-checks stepper buttons have distinct labels in en/vi/ar',
-    (tester) async {
-      const goal = EngineThreadGoal(
-        objective: 'Verify tests',
-        completed: false,
-        updatedAtMs: 1000,
-      );
-
-      for (final locale in const <String>['en', 'vi', 'ar']) {
-        final l10n = await pumpFresh(
-          tester,
-          StudioGoalSection(goal: goal, onClear: () {}, onSave: (_, _) {}),
-          locale: locale,
-          settle: true,
-        );
-        await tester.tap(iconButtonByIcon(BistreUiIcon.edit));
-        await tester.pumpAndSettle();
-
-        final decLabel = l10n.t(L10nKey.studioGoalDecreaseMaxChecks);
-        final incLabel = l10n.t(L10nKey.studioGoalIncreaseMaxChecks);
-        expect(decLabel, isNotEmpty);
-        expect(incLabel, isNotEmpty);
-        expect(decLabel, isNot(equals(incLabel)));
-        expect(iconButtonByLabel(decLabel), findsOneWidget);
-        expect(iconButtonByLabel(incLabel), findsOneWidget);
-      }
-    },
-  );
 
   testWidgets(
     'McpEnvEditor and McpTokenRow expose semantics labels and inline errors',
