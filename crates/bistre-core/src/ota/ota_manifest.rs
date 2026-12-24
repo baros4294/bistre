@@ -75,7 +75,7 @@ impl OtaTarget {
     /// Returns `Some(Self::WindowsX64)` only when `unins000.exe` is a regular non-symlink file.
     pub(crate) fn windows_install_in(exe_dir: &Path) -> Option<Self> {
         std::fs::symlink_metadata(exe_dir.join(WINDOWS_UNINSTALLER_NAME))
-            .is_ok_and(|meta| meta.file_type().is_file())
+            .is_ok_and(|meta| meta.is_file())
             .then_some(Self::WindowsX64)
     }
 
