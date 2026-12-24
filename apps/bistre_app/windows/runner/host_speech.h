@@ -9,9 +9,12 @@
 #include <string>
 #include <thread>
 
+#include "audio_pcm.h"
+
 // Listens on the default microphone with the SAPI dictation grammar until one phrase is heard,
 // `cancel` is set, or the idle/safety limit passes; returns the words heard or a
-// `__bistre_status:<code>` sentinel. Serialized so concurrent calls never overlap.
+// `__bistre_status:<code>` (optionally with `:<detail>`) sentinel. Serialized so concurrent
+// calls never overlap.
 std::wstring DictateOnce(HANDLE cancel);
 
 // Owns serialized SAPI worker threads for system TTS (`ISpVoice`) and microphone dictation
@@ -29,13 +32,13 @@ class HostSpeech {
   uint32_t Speak(const std::wstring& text);
   void StopSpeaking();
 
-  // Starts one dictation session on the serialized worker; returns false if a session is
+  // Starts one dictation session on the serialized worker; returns kBusy if a session is
   // currently active or still tearing down so overlapping recognition sessions never start.
-  bool StartDictation(uint32_t* out_generation);
+  bistre_audio::DictationStartStatus StartDictation(uint32_t* out_generation);
   void StopDictation();
   bool IsDictationBusy() const;
   // Signals any active dictation to stop and waits up to `timeout_ms` for SAPI teardown to
-  // release the audio input device before raw waveIn capture opens it.
+  // release the audio input device before raw capture opens it.
   void StopDictationAndWait(DWORD timeout_ms);
 
   void Shutdown();
@@ -66,10 +69,7 @@ class HostSpeech {
   std::thread dictation_thread_;
   bool dictation_thread_started_ = false;
   bool dictation_shutdown_ = false;
-  bool dictation_in_call_ = false;
-  bool dictation_pending_ = false;
-  uint32_t dictation_generation_ = 0;
-  uint32_t dictation_pending_gen_ = 0;
+  bistre_audio::DictationStateMachine dictation_sm_;
 };
 
 #endif  // RUNNER_HOST_SPEECH_H_

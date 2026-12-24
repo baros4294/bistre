@@ -405,6 +405,12 @@ mixin FolioMediaMixin on FolioControllerBase, FolioModelCatalogMixin {
     return null;
   }
 
+  String _parseDictateStatus(String tag, String text) {
+    final parts = text.substring(_kDictateStatusPrefix.length).split(':');
+    if (parts.length > 1) noteNonFatal(tag, parts.join(' '));
+    return parts.first;
+  }
+
   Future<String?> _readRawDictation() =>
       !BistreDesktopHost.canDictate && BistreDesktopHost.canCaptureMic
       ? Future<String?>.value('${_kDictateStatusPrefix}mic_unavailable')
@@ -426,7 +432,7 @@ mixin FolioMediaMixin on FolioControllerBase, FolioModelCatalogMixin {
       if (session.chatState.dictationSeq != seq) return null;
       final text = (raw ?? '').trim();
       if (text.startsWith(_kDictateStatusPrefix)) {
-        switch (text.substring(_kDictateStatusPrefix.length)) {
+        switch (_parseDictateStatus('dictate_voice_status', text)) {
           case 'mic_unavailable':
             if (!media.dictatingActive) return null;
             if (BistreDesktopHost.canCaptureMic)
@@ -621,13 +627,15 @@ mixin FolioMediaMixin on FolioControllerBase, FolioModelCatalogMixin {
     _notifyVoiceControls();
     var heard = (await _readRawDictation() ?? '').trim();
     if (media.liveVoiceSessionId != 'hands_free') return;
-    if (heard == '${_kDictateStatusPrefix}mic_unavailable' &&
-        BistreDesktopHost.canCaptureMic) {
+    final code = heard.startsWith(_kDictateStatusPrefix)
+        ? _parseDictateStatus('hands_free_dictate', heard)
+        : null;
+    if (code == 'mic_unavailable' && BistreDesktopHost.canCaptureMic) {
       final seq = ++session.chatState.dictationSeq;
       heard = (await _captureAndTranscribeFallback(seq) ?? '').trim();
       if (media.liveVoiceSessionId != 'hands_free' || heard.isEmpty) return;
-    } else if (heard.isEmpty || heard.startsWith(_kDictateStatusPrefix)) {
-      final micErr = heard.endsWith('mic_unavailable');
+    } else if (heard.isEmpty || code != null) {
+      final micErr = code == 'mic_unavailable';
       showToast(
         micErr
             ? L10nKey.voiceDictateMicUnavailable

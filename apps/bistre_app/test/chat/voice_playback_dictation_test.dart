@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
@@ -10,6 +11,7 @@ import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/calm_chime.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/desktop_host_helpers.dart';
 import 'package:flutter/services.dart';
@@ -157,6 +159,74 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'detailed Windows dictation mic_unavailable status triggers mic capture fallback',
+    (tester) async {
+      var micStarted = 0;
+      var callIdx = 0;
+      mockHostChannel(tester, (call) {
+        if (call.method == 'dictateVoiceOnce') {
+          return ++callIdx == 1
+              ? '__bistre_status:mic_unavailable:Sapi.LoadDictation=0x8004503A'
+              : '__bistre_status:mic_unavailable:dictation_busy';
+        }
+        if (call.method == 'startMicCapture') {
+          micStarted++;
+          return true;
+        }
+        if (call.method == 'stopMicCapture') return true;
+        return true;
+      });
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.on<String>(
+        'transcribeDictationAudio',
+        (_) async => 'windows fallback',
+      );
+      await withShell(tester, gw: gw, (shell) async {
+        final ctrl = shell.controller;
+        final dictateFuture = ctrl.dictateVoiceOnce();
+        await tester.pump();
+        expect(micStarted, 1);
+
+        final pcmChunk = base64Encode(Uint8List(16000));
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'bistre/desktop_host',
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('onMicPcmChunk', pcmChunk),
+          ),
+          (_) {},
+        );
+        await ctrl.stopDictation();
+        expect(await tester.runAsync(() => dictateFuture), 'windows fallback');
+
+        ctrl.media.liveVoiceSessionId = 'hands_free';
+        ctrl.session.chatState.liveVoiceHandsFree = true;
+        final turnFuture = ctrl.runHandsFreeVoiceTurn();
+        await tester.pump();
+        expect(micStarted, 2);
+        await ctrl.stopLiveVoice();
+        await tester.runAsync(() => turnFuture);
+      });
+    },
+  );
+
+  test('CalmChime generates a valid 44.1 kHz 16-bit mono PCM WAV payload', () {
+    final wav = CalmChime.wavBytes();
+    expect(wav.length, greaterThan(44));
+    expect(ascii.decode(wav.sublist(0, 4)), 'RIFF');
+    expect(ascii.decode(wav.sublist(8, 12)), 'WAVE');
+    expect(ascii.decode(wav.sublist(12, 16)), 'fmt ');
+    expect(ascii.decode(wav.sublist(36, 40)), 'data');
+    final bd = ByteData.sublistView(wav);
+    expect(bd.getUint16(20, Endian.little), 1); // PCM
+    expect(bd.getUint16(22, Endian.little), 1); // mono
+    expect(bd.getUint32(24, Endian.little), 44100);
+    expect(bd.getUint16(34, Endian.little), 16); // bits/sample
+    final dataBytes = bd.getUint32(40, Endian.little);
+    expect(dataBytes, wav.length - 44);
+    expect(wav.sublist(44).any((b) => b != 0), isTrue);
+  });
 
   testWidgets(
     'dual-lane steering: Enter queues steer, Alt+Enter queues follow_up, banner promotes/edits/removes',

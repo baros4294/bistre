@@ -7,8 +7,10 @@ project(runner LANGUAGES CXX)
 #
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
+  "audio_pcm.cpp"
   "computer_use.cpp"
   "flutter_window.cpp"
+  "host_audio.cpp"
   "host_clipboard.cpp"
   "host_dialogs.cpp"
   "host_drop.cpp"
@@ -23,6 +25,19 @@ add_executable(${BINARY_NAME} WIN32
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
   "runner.rc"
   "runner.exe.manifest"
+)
+
+# Native C++ unit tests for WAV parsing, PCM/float resampling, and dictation state machine.
+# Built and executed automatically on every Windows runner build without entering the release bundle.
+add_executable(bistre_audio_tests
+  "audio_pcm.cpp"
+  "audio_pcm_test.cpp"
+)
+apply_standard_settings(bistre_audio_tests)
+target_compile_definitions(bistre_audio_tests PRIVATE "NOMINMAX")
+add_custom_command(TARGET bistre_audio_tests POST_BUILD
+  COMMAND $<TARGET_FILE:bistre_audio_tests>
+  COMMENT "Running native Windows audio and dictation unit tests"
 )
 
 # Apply the standard set of build settings. This can be removed for applications
@@ -51,4 +66,4 @@ endif()
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
-add_dependencies(${BINARY_NAME} flutter_assemble)
+add_dependencies(${BINARY_NAME} flutter_assemble bistre_audio_tests)

@@ -655,12 +655,12 @@ class BistreDesktopHost {
     }
   }
 
-  /// Plays Bistre's custom calm notification chime immediately (Settings → Preview sound
+  /// Plays Bistre's custom calm notification chime immediately (Settings -> Preview sound
   /// and completion alerts). Never falls back to the harsh OS system alert beep.
   static Future<void> playNotificationSound() async {
     final wav = CalmChime.wavBytes();
     if (_isWinOrAndroid) {
-      await playWavBytes(wav);
+      await _winAudioOk('play_notification_sound', playWavBytes(wav));
     } else if (Platform.isLinux) {
       try {
         if (await core.linuxPlayWavBytes(wavBytes: wav)) return;
@@ -698,7 +698,14 @@ class BistreDesktopHost {
     }
   }
 
-  /// Plays WAV audio bytes natively (Win32 `waveOut`, Android `MediaPlayer`, Linux audio CLI).
+  static Future<bool> _winAudioOk(String tag, Future<bool> op) async {
+    if (await op) return true;
+    final e = Platform.isWindows ? await _invoke('getLastAudioError', '') : '';
+    if (e.isNotEmpty) _logNonFatal(tag, e);
+    return false;
+  }
+
+  /// Plays WAV audio bytes natively (Windows WASAPI/WinMM, Android `MediaPlayer`, Linux audio CLI).
   static Future<bool> playWavBytes(
     List<int> wavBytes, {
     bool waitForCompletion = false,
@@ -729,7 +736,7 @@ class BistreDesktopHost {
   static bool get canDictate => _isWinOrAndroid;
 
   static Future<bool> startMicCapture() async =>
-      canCaptureMic && await _invokeBool('startMicCapture');
+      canCaptureMic && await _winAudioOk('mic', _invokeBool('startMicCapture'));
 
   static Future<void> stopMicCapture() async =>
       canCaptureMic ? await _invokeBool('stopMicCapture') : null;

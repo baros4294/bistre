@@ -7,14 +7,14 @@
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 
-#include <mmsystem.h>
-
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
+#include "host_audio.h"
 #include "host_media.h"
 #include "host_speech.h"
 #include "quick_ask_window.h"
@@ -61,8 +61,7 @@ class FlutterWindow : public Win32Window {
   bool QueueWav(
       const std::vector<uint8_t>& wav,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> wait_result);
-  void ReapCompletedPlayChunks(const WAVEHDR* done_hdr, bool close_if_idle);
-  void HandleWaveOutClosed();
+  void FinishPlayChunk(WPARAM completion_id, bool ok);
   void StopPlayback();
   // The system voice (SAPI) reads text; the call completes when it finishes or is stopped.
   void SpeakText(const std::wstring& text,
@@ -86,6 +85,7 @@ class FlutterWindow : public Win32Window {
   flutter::DartProject project_;
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> host_channel_;
+  std::unique_ptr<HostAudio> audio_;
   std::unique_ptr<HostMedia> media_;
   std::unique_ptr<HostSpeech> speech_;
   bool has_shown_ = false;
@@ -118,21 +118,15 @@ class FlutterWindow : public Win32Window {
   void RestoreFromTray();
   void ShowQuickAskWindow();
   void OpenFromQuickAsk(const std::string& thread_id);
-  struct PlayChunk {
-    WAVEHDR hdr{};
-    std::vector<uint8_t> pcm;
-    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> completion;
-  };
-  HWAVEOUT wave_out_ = nullptr;
-  WAVEFORMATEX out_format_{};
-  std::vector<std::unique_ptr<PlayChunk>> play_queue_;
+  uint32_t next_play_completion_id_ = 0;
+  std::unordered_map<
+      uint32_t,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>>
+      pending_play_results_;
   uint32_t active_speech_generation_ = 0;
   std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> pending_speech_;
   std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> pending_dictation_;
   uint32_t dictation_generation_ = 0;
-  HWAVEIN wave_in_ = nullptr;
-  WAVEHDR wave_hdrs_[2]{};
-  std::vector<uint8_t> wave_bufs_[2];
   std::mutex mic_mutex_;
   std::vector<std::vector<uint8_t>> mic_queue_;
 };

@@ -5,7 +5,10 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <utility>
+
+#include "utils.h"
 
 namespace {
 
@@ -128,6 +131,15 @@ bool IsVoiceStreamDone(ISpVoice* voice, ULONG stream_num) {
          status.ulCurrentStream >= stream_num;
 }
 
+std::wstring MakeMicUnavailableStatus(const char* step, HRESULT hr) {
+  const std::string detail =
+      bistre_audio::FormatErrorCode(step, static_cast<uint32_t>(hr));
+  const std::string line = "[bistre][win-speech] " + detail + "\n";
+  ::OutputDebugStringA(line.c_str());
+  std::fprintf(stderr, "%s", line.c_str());
+  return L"__bistre_status:mic_unavailable:" + Utf8ToWide(detail);
+}
+
 }  // namespace
 
 std::wstring DictateOnce(HANDLE cancel) {
@@ -136,11 +148,13 @@ std::wstring DictateOnce(HANDLE cancel) {
   }
   ScopedDictationGuard guard;
   if (!guard.acquired) {
-    return L"__bistre_status:cancelled";
+    return L"__bistre_status:mic_unavailable:dictation_busy";
   }
-  if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
-    return L"__bistre_status:mic_unavailable";
+  const HRESULT com_hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  if (FAILED(com_hr) && com_hr != RPC_E_CHANGED_MODE) {
+    return MakeMicUnavailableStatus("Sapi.CoInitializeEx", com_hr);
   }
+  const bool should_uninit = SUCCEEDED(com_hr);
 
   ISpRecognizer* recognizer = nullptr;
   ISpObjectTokenCategory* category = nullptr;
@@ -158,40 +172,53 @@ std::wstring DictateOnce(HANDLE cancel) {
 
   // Keep the in-proc recognizer inactive while configuring audio input, context,
   // and grammar so microphone capture never races setup.
+  const char* failed_step = nullptr;
+  HRESULT hr = S_OK;
+  auto check = [&](const char* step, HRESULT call_hr) -> bool {
+    if (SUCCEEDED(call_hr)) return true;
+    failed_step = step;
+    hr = call_hr;
+    return false;
+  };
   const bool ready =
-      SUCCEEDED(CoCreateInstance(CLSID_SpInprocRecognizer, nullptr,
-                                 CLSCTX_INPROC_SERVER,
-                                 IID_PPV_ARGS(&recognizer))) &&
-      SUCCEEDED(recognizer->SetRecoState(SPRST_INACTIVE)) &&
-      SUCCEEDED(CoCreateInstance(CLSID_SpObjectTokenCategory, nullptr,
-                                 CLSCTX_ALL, IID_PPV_ARGS(&category))) &&
-      SUCCEEDED(category->SetId(SPCAT_AUDIOIN, FALSE)) &&
-      SUCCEEDED(category->GetDefaultTokenId(&mic_id)) &&
-      SUCCEEDED(CoCreateInstance(CLSID_SpObjectToken, nullptr, CLSCTX_ALL,
-                                 IID_PPV_ARGS(&mic))) &&
-      SUCCEEDED(mic->SetId(nullptr, mic_id, FALSE)) &&
-      SUCCEEDED(recognizer->SetInput(mic, TRUE)) &&
-      SUCCEEDED(recognizer->CreateRecoContext(&context)) &&
-      SUCCEEDED(context->SetNotifyWin32Event()) &&
-      SUCCEEDED(context->SetInterest(interest, interest)) &&
-      SUCCEEDED(context->CreateGrammar(1, &grammar)) &&
-      SUCCEEDED(grammar->LoadDictation(nullptr, SPLO_STATIC));
+      check("Sapi.CreateRecognizer",
+            CoCreateInstance(CLSID_SpInprocRecognizer, nullptr,
+                             CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&recognizer))) &&
+      check("Sapi.SetInactive", recognizer->SetRecoState(SPRST_INACTIVE)) &&
+      check("Sapi.CreateCategory",
+            CoCreateInstance(CLSID_SpObjectTokenCategory, nullptr, CLSCTX_ALL,
+                             IID_PPV_ARGS(&category))) &&
+      check("Sapi.SetAudioInCategory", category->SetId(SPCAT_AUDIOIN, FALSE)) &&
+      check("Sapi.GetDefaultMicId", category->GetDefaultTokenId(&mic_id)) &&
+      check("Sapi.CreateMicToken",
+            CoCreateInstance(CLSID_SpObjectToken, nullptr, CLSCTX_ALL,
+                             IID_PPV_ARGS(&mic))) &&
+      check("Sapi.SetMicId", mic->SetId(nullptr, mic_id, FALSE)) &&
+      check("Sapi.SetInput", recognizer->SetInput(mic, TRUE)) &&
+      check("Sapi.CreateContext", recognizer->CreateRecoContext(&context)) &&
+      check("Sapi.SetNotifyEvent", context->SetNotifyWin32Event()) &&
+      check("Sapi.SetInterest", context->SetInterest(interest, interest)) &&
+      check("Sapi.CreateGrammar", context->CreateGrammar(1, &grammar)) &&
+      check("Sapi.LoadDictation", grammar->LoadDictation(nullptr, SPLO_STATIC));
   if (ready) {
     dictation_loaded = true;
   }
 
   std::wstring outcome;
   if (!ready) {
-    outcome = L"__bistre_status:mic_unavailable";
+    outcome = MakeMicUnavailableStatus(
+        failed_step != nullptr ? failed_step : "Sapi.Init", hr);
   } else if (IsEventSignaled(cancel)) {
     outcome = L"__bistre_status:cancelled";
   } else {
     DrainRecoEvents(context, nullptr, nullptr, nullptr, nullptr);
     const bool started =
-        SUCCEEDED(grammar->SetDictationState(SPRS_ACTIVE)) &&
-        SUCCEEDED(recognizer->SetRecoState(SPRST_ACTIVE));
+        check("Sapi.SetDictationActive",
+              grammar->SetDictationState(SPRS_ACTIVE)) &&
+        check("Sapi.SetRecoActive", recognizer->SetRecoState(SPRST_ACTIVE));
     if (!started) {
-      outcome = L"__bistre_status:mic_unavailable";
+      outcome = MakeMicUnavailableStatus(
+          failed_step != nullptr ? failed_step : "Sapi.Start", hr);
     } else {
       dictation_active = true;
       std::wstring heard;
@@ -200,7 +227,7 @@ std::wstring DictateOnce(HANDLE cancel) {
       bool cancelled = false;
       HANDLE notify = context->GetNotifyEventHandle();
       if (notify == nullptr || notify == INVALID_HANDLE_VALUE) {
-        outcome = L"__bistre_status:mic_unavailable";
+        outcome = MakeMicUnavailableStatus("Sapi.GetNotifyEvent", E_HANDLE);
       } else {
         const ULONGLONG start_ms = GetTickCount64();
         const ULONGLONG hard_deadline = start_ms + kDictationMaxDurationMs;
@@ -282,7 +309,9 @@ std::wstring DictateOnce(HANDLE cancel) {
   if (mic_id != nullptr) CoTaskMemFree(mic_id);
   if (category != nullptr) category->Release();
   if (recognizer != nullptr) recognizer->Release();
-  CoUninitialize();
+  if (should_uninit) {
+    CoUninitialize();
+  }
   return outcome;
 }
 
@@ -337,41 +366,49 @@ void HostSpeech::StopSpeaking() {
   tts_cv_.notify_one();
 }
 
-bool HostSpeech::StartDictation(uint32_t* out_generation) {
-  if (out_generation == nullptr) return false;
+bistre_audio::DictationStartStatus HostSpeech::StartDictation(
+    uint32_t* out_generation) {
+  if (out_generation == nullptr) {
+    return bistre_audio::DictationStartStatus::kShutdown;
+  }
   uint32_t gen = 0;
   {
     std::lock_guard<std::mutex> lock(dictation_mutex_);
-    if (dictation_shutdown_ || dictation_cancel_event_ == nullptr ||
-        dictation_in_call_ || dictation_pending_) {
-      return false;
+    if (dictation_shutdown_ || dictation_cancel_event_ == nullptr) {
+      return bistre_audio::DictationStartStatus::kShutdown;
+    }
+    const auto status = dictation_sm_.BeginStart(&gen);
+    if (status != bistre_audio::DictationStartStatus::kStarted) {
+      return status;
     }
     if (!dictation_thread_started_) {
       dictation_thread_started_ = true;
       dictation_thread_ = std::thread([this]() { DictationWorkerLoop(); });
     }
-    gen = ++dictation_generation_;
-    if (gen == 0) {
-      gen = ++dictation_generation_;
-    }
     ResetEvent(dictation_cancel_event_);
-    dictation_pending_ = true;
-    dictation_pending_gen_ = gen;
   }
   *out_generation = gen;
   dictation_cv_.notify_one();
-  return true;
+  return bistre_audio::DictationStartStatus::kStarted;
 }
 
 void HostSpeech::StopDictation() {
+  bistre_audio::DictationStopResult stop_res{};
   bool idle_now = false;
   {
     std::lock_guard<std::mutex> lock(dictation_mutex_);
-    ++dictation_generation_;
-    dictation_pending_ = false;
-    idle_now = !dictation_in_call_;
+    stop_res = dictation_sm_.RequestStop();
+    idle_now = !dictation_sm_.IsBusy();
     if (dictation_cancel_event_ != nullptr) {
       SetEvent(dictation_cancel_event_);
+    }
+  }
+  if (stop_res.was_pending && notify_hwnd_ != nullptr) {
+    auto* cancelled = new std::wstring(L"__bistre_status:cancelled");
+    if (!PostMessageW(notify_hwnd_, dictation_done_msg_,
+                      static_cast<WPARAM>(stop_res.cancelled_generation),
+                      reinterpret_cast<LPARAM>(cancelled))) {
+      delete cancelled;
     }
   }
   if (idle_now) {
@@ -382,18 +419,18 @@ void HostSpeech::StopDictation() {
 
 bool HostSpeech::IsDictationBusy() const {
   std::lock_guard<std::mutex> lock(dictation_mutex_);
-  return dictation_in_call_ || dictation_pending_;
+  return dictation_sm_.IsBusy();
 }
 
 void HostSpeech::StopDictationAndWait(DWORD timeout_ms) {
   StopDictation();
   std::unique_lock<std::mutex> lock(dictation_mutex_);
-  if (!dictation_in_call_ && !dictation_pending_) {
+  if (!dictation_sm_.IsBusy()) {
     return;
   }
   dictation_idle_cv_.wait_for(
       lock, std::chrono::milliseconds(timeout_ms),
-      [this]() { return !dictation_in_call_ && !dictation_pending_; });
+      [this]() { return !dictation_sm_.IsBusy(); });
 }
 
 void HostSpeech::Shutdown() {
@@ -419,8 +456,7 @@ void HostSpeech::Shutdown() {
   {
     std::lock_guard<std::mutex> lock(dictation_mutex_);
     dictation_shutdown_ = true;
-    ++dictation_generation_;
-    dictation_pending_ = false;
+    dictation_sm_.Shutdown();
     if (dictation_cancel_event_ != nullptr) {
       SetEvent(dictation_cancel_event_);
     }
@@ -545,28 +581,27 @@ void HostSpeech::DictationWorkerLoop() {
     uint32_t gen = 0;
     {
       std::unique_lock<std::mutex> lock(dictation_mutex_);
-      dictation_cv_.wait(
-          lock, [this]() { return dictation_shutdown_ || dictation_pending_; });
+      dictation_cv_.wait(lock, [this]() {
+        return dictation_shutdown_ ||
+               dictation_sm_.State() ==
+                   bistre_audio::DictationLifecycle::kPending;
+      });
       if (dictation_shutdown_) {
-        dictation_in_call_ = false;
-        dictation_pending_ = false;
+        dictation_sm_.WorkerFinish();
         dictation_idle_cv_.notify_all();
         break;
       }
-      gen = dictation_pending_gen_;
-      dictation_pending_ = false;
-      if (gen != dictation_generation_) {
+      if (!dictation_sm_.WorkerClaim(&gen)) {
         dictation_idle_cv_.notify_all();
         continue;
       }
-      dictation_in_call_ = true;
     }
 
     auto* heard = new std::wstring(DictateOnce(dictation_cancel_event_));
 
     {
       std::lock_guard<std::mutex> lock(dictation_mutex_);
-      dictation_in_call_ = false;
+      dictation_sm_.WorkerFinish();
     }
     dictation_idle_cv_.notify_all();
 
