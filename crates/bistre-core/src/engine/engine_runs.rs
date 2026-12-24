@@ -8,14 +8,14 @@ use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
 use crate::agent_tools::ActiveToolCatalog;
 use crate::continuation::ContinuationSeed;
 use crate::engine::continuation_plan::{ContinuationPlan, stream_outcome_from_seed};
-use crate::engine::run_machine::continuation::ContinuationDispatch;
-use crate::engine::run_machine::interpreter::{
-    RunEffectAdapter, RunMachineHydration, persist_live_status, run_effect_loop, sleep_or_wake,
-    wait_persisted_backoff,
-};
-use crate::engine::run_machine::transitions::record_step_advance_metadata;
 use crate::engine::run_machine::{
     RunEffect, RunEvent, RunKind, RunMachineConfig, RunMachineState, ToolBatchResult,
+    continuation::ContinuationDispatch,
+    interpreter::{
+        RunEffectAdapter, RunMachineHydration, persist_live_status, run_effect_loop, sleep_or_wake,
+        wait_persisted_backoff,
+    },
+    transitions::record_step_advance_metadata,
 };
 use crate::events::{emit_logged, note_write};
 use crate::provider_backoff::ProviderBackoff;
@@ -261,15 +261,13 @@ impl DurableRun<'_> {
         if batch.steered {
             self.pending_steering = Some(PendingSteering::ToolSteer);
         } else if !batch.cancelled && !batch.waiting_for_user {
-            note_write(
-                "agent_run_update",
-                record_step_advance_metadata(
-                    self.storage,
-                    self.run_id,
-                    next_step,
-                    state.total_cost,
-                ),
+            let r = record_step_advance_metadata(
+                self.storage,
+                self.run_id,
+                next_step,
+                state.total_cost,
             );
+            note_write("agent_run_update", r);
         }
         RunEvent::ToolBatchCompleted(ToolBatchResult {
             any_succeeded: batch.any_succeeded,
@@ -322,6 +320,44 @@ impl DurableRun<'_> {
             }
         }
     }
+
+    async fn run_or_media(mut self, initial_state: RunMachineState) -> (String, bool, bool) {
+        if let Some(rates) = self.model_rates.clone()
+            && let Some(route) =
+                crate::media_gen::MediaRoute::of(self.provider.dialect, Some(&rates))
+        {
+            let turn = crate::media_gen::MediaTurn {
+                storage: self.storage,
+                services: self.services,
+                events_tx: self.events_tx,
+                cancel_flag: self.cancel_flag,
+                thread_id: self.thread_id,
+                run_id: self.run_id,
+                parent_id: &self.current_parent_id,
+                provider: self.provider,
+                keys: self.keys,
+                model: self.model,
+                rates,
+            };
+            let (cancelled, failed_key, cost) = crate::media_gen::run(&turn, route).await;
+            let disp = crate::continuation::RunDisposition::classify(cancelled, failed_key, None);
+            let (st, tx, tid, rid) = (self.storage, self.events_tx, self.thread_id, self.run_id);
+            crate::turn_context::finish_run(st, tx, tid, rid, &disp, 0, cost);
+            return (self.current_stream_node_id, cancelled, disp.is_failed());
+        }
+        let s = match Box::pin(run_effect_loop(initial_state, &mut self)).await {
+            Ok(state) => state,
+            Err(err) => {
+                let run_id = self.run_id;
+                tracing::error!(run_id, key = err.key.as_key(), "run interpreter error");
+                self.emit_diagnostic_logged(err.key, err.detail_code);
+                return (self.current_stream_node_id, false, true);
+            }
+        };
+        let (c, f, r) = (s.cancelled, s.failed_key, s.incomplete_reason);
+        let disp = crate::continuation::RunDisposition::classify(c, f, r);
+        (self.current_stream_node_id, c, disp.is_failed())
+    }
 }
 
 impl RunEffectAdapter for DurableRun<'_> {
@@ -367,17 +403,16 @@ impl RunEffectAdapter for DurableRun<'_> {
                 let err = self.pending_retry_err.take();
                 let target = (self.thread_id, Some(self.run_id), scope.as_str(), true);
                 let retry = (err.as_ref(), wait_ms, retry_attempt);
-                Ok(Some(
-                    wait_persisted_backoff(
-                        self.storage,
-                        self.services,
-                        self.events_tx,
-                        self.cancel_flag,
-                        target,
-                        retry,
-                    )
-                    .await,
-                ))
+                let ev = wait_persisted_backoff(
+                    self.storage,
+                    self.services,
+                    self.events_tx,
+                    self.cancel_flag,
+                    target,
+                    retry,
+                )
+                .await;
+                Ok(Some(ev))
             }
             RunEffect::EmitDiagnostic { key, detail_code } => {
                 self.emit_diagnostic_logged(key, detail_code);
@@ -420,12 +455,11 @@ pub(crate) async fn execute_durable_stream_loop(
     continuation_seed: Option<ContinuationSeed>,
     hydration: RunMachineHydration,
 ) -> (String, bool, bool) {
-    let is_local = crate::net::is_loopback_url(&provider.base_url);
     let initial_adv = crate::provider_prefs::load_provider_advanced(storage, &provider.id);
     let wired = initial_adv.speaking(provider);
     let scope = registry::CatalogScope::of(&wired);
-    let raw_rates = services.pricing.rates_for(&scope, model).await;
-    let model_rates = initial_adv.resolve_rates(model, raw_rates);
+    let model_rates =
+        initial_adv.resolve_rates(model, services.pricing.rates_for(&scope, model).await);
     let wired = crate::media_gen::chat_wire_for(wired, model_rates.as_ref());
     let (accumulated_res, manual_continue_source_id, incomplete_reason) = continuation_seed
         .map(stream_outcome_from_seed)
@@ -442,7 +476,11 @@ pub(crate) async fn execute_durable_stream_loop(
     initial_state.run_step_seq = hydration.run_step_seq;
     initial_state.total_cost = hydration.total_cost;
     initial_state.incomplete_reason = incomplete_reason;
-    let mut run = DurableRun {
+    let media_out = initial_adv
+        .output_modalities(model, model_rates.clone())
+        .unwrap_or_default();
+    let snap = services.pricing.snapshot();
+    let run = DurableRun {
         storage,
         services,
         events_tx,
@@ -455,18 +493,12 @@ pub(crate) async fn execute_durable_stream_loop(
         system_prompt,
         gen_params,
         stateless_default,
-        is_local,
+        is_local: crate::net::is_loopback_url(&provider.base_url),
         scope,
-        media_out: initial_adv
-            .output_modalities(model, model_rates.clone())
-            .unwrap_or_default(),
+        media_out,
         reads: model_rates.as_ref().and_then(|r| r.input_modalities),
         model_rates,
-        catalog_voice: services
-            .pricing
-            .snapshot()
-            .voice(model)
-            .map(ToOwned::to_owned),
+        catalog_voice: snap.voice(model).map(ToOwned::to_owned),
         media_pick: crate::media_gen::load_media_pick(storage),
         run_policy: agent::RunApprovalPolicy::load(storage, run_id),
         persistent_mode: crate::goal::is_persistent_mode(storage, thread_id),
@@ -498,39 +530,5 @@ pub(crate) async fn execute_durable_stream_loop(
         pending_tool_ctx: None,
         pending_steering: None,
     };
-    if let Some(rates) = run.model_rates.clone()
-        && let Some(route) = crate::media_gen::MediaRoute::of(wired.dialect, Some(&rates))
-    {
-        let turn = crate::media_gen::MediaTurn {
-            storage,
-            services,
-            events_tx,
-            cancel_flag,
-            thread_id,
-            run_id,
-            parent_id: &run.current_parent_id,
-            provider: &wired,
-            keys,
-            model,
-            rates,
-        };
-        let (cancelled, failed_key, cost) = crate::media_gen::run(&turn, route).await;
-        let disp = crate::continuation::RunDisposition::classify(cancelled, failed_key, None);
-        crate::turn_context::finish_run(storage, events_tx, thread_id, run_id, &disp, 0, cost);
-        return (run.current_stream_node_id, cancelled, disp.is_failed());
-    }
-    let s = match Box::pin(run_effect_loop(initial_state, &mut run)).await {
-        Ok(state) => state,
-        Err(err) => {
-            tracing::error!(run_id, key = err.key.as_key(), "run interpreter error");
-            run.emit_diagnostic_logged(err.key, err.detail_code);
-            return (run.current_stream_node_id, false, true);
-        }
-    };
-    let disp = crate::continuation::RunDisposition::classify(
-        s.cancelled,
-        s.failed_key,
-        s.incomplete_reason,
-    );
-    (run.current_stream_node_id, s.cancelled, disp.is_failed())
+    run.run_or_media(initial_state).await
 }

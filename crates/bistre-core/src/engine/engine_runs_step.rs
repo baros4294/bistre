@@ -45,24 +45,8 @@ impl DurableRun<'_> {
             Ok(v) => v,
             Err((err, run_id)) => return StepPrep::Fatal(err, run_id),
         };
-        let (tool_catalog, (mut branch_tokens, schema_tokens), tool_notices) =
-            self.build_tool_catalog(base_catalog, &loaded, ctx_window);
-        let tools_wire = tool_catalog.wire_tools_for_dialect(self.provider.dialect);
-        let tools_canonical = tool_catalog.canonical_json();
-        let delta = self.frozen_prefix.inject_trailing_context(
-            self.storage,
-            self.thread_id,
-            self.model,
-            &tool_notices,
-            &mut loaded.history,
-        );
-        branch_tokens = branch_tokens.saturating_add(delta);
-        self.inject_step_goal_reminder(
-            &mut loaded,
-            tool_catalog.trust_preset,
-            &tools_wire,
-            &mut branch_tokens,
-        );
+        let (tool_catalog, tools_wire, (mut branch_tokens, schema_tokens)) =
+            self.prepare_step_tools(base_catalog, &mut loaded, ctx_window);
         let total_tokens = branch_tokens.saturating_add(schema_tokens);
         if self.accumulated_res.is_none()
             && self.maybe_precompact(state.step_index, ctx_window, total_tokens)
@@ -72,6 +56,7 @@ impl DurableRun<'_> {
         if !self.wait_shared_provider_backoff().await {
             return StepPrep::Cancelled;
         }
+        let tools_canonical = tool_catalog.canonical_json();
         let replay_ctx = ReplayContext::new(
             self.provider.dialect,
             &self.provider.id,
@@ -126,6 +111,32 @@ impl DurableRun<'_> {
             continuation_dispatch,
             hop_is_continuation,
         }))
+    }
+
+    fn prepare_step_tools(
+        &mut self,
+        base_catalog: ActiveToolCatalog,
+        loaded: &mut LoadedStep,
+        ctx_window: Option<u64>,
+    ) -> (ActiveToolCatalog, Vec<serde_json::Value>, (u64, u64)) {
+        let (tool_catalog, (mut branch_tokens, schema_tokens), tool_notices) =
+            self.build_tool_catalog(base_catalog, loaded, ctx_window);
+        let tools_wire = tool_catalog.wire_tools_for_dialect(self.provider.dialect);
+        let delta = self.frozen_prefix.inject_trailing_context(
+            self.storage,
+            self.thread_id,
+            self.model,
+            &tool_notices,
+            &mut loaded.history,
+        );
+        branch_tokens = branch_tokens.saturating_add(delta);
+        self.inject_step_goal_reminder(
+            loaded,
+            tool_catalog.trust_preset,
+            &tools_wire,
+            &mut branch_tokens,
+        );
+        (tool_catalog, tools_wire, (branch_tokens, schema_tokens))
     }
 
     fn map_fatal<T>(
@@ -345,14 +356,12 @@ impl DurableRun<'_> {
             partial_text_buffer: Some(String::new()),
             ..AgentRunUpdate::default()
         };
-        note_write(
-            "agent_run_clear_abandoned_wal",
-            crate::engine::run_machine::transitions::apply_run_metadata_update(
-                self.storage,
-                self.run_id,
-                patch,
-            ),
+        let r = crate::engine::run_machine::transitions::apply_run_metadata_update(
+            self.storage,
+            self.run_id,
+            patch,
         );
+        note_write("agent_run_clear_abandoned_wal", r);
         self.accumulated_res = None;
     }
 
@@ -362,10 +371,7 @@ impl DurableRun<'_> {
         ctx_window: Option<u64>,
         estimated_tokens: u64,
     ) -> bool {
-        if !self.can_compact(step_index) {
-            return false;
-        }
-        let Some(ctx_limit) = ctx_window else {
+        let Some(ctx_limit) = ctx_window.filter(|_| self.can_compact(step_index)) else {
             return false;
         };
         let est = estimated_tokens.max(self.last_ctx_tokens);

@@ -405,6 +405,24 @@ impl SubagentAdapter<'_, '_> {
             }
         }
     }
+    async fn wait_backoff(&mut self, wait_ms: u64, retry_attempt: u32) -> RunEvent {
+        self.stop_scope
+            .combined
+            .store(self.is_cancelled(), Ordering::SeqCst);
+        let h = self.helper;
+        let scope =
+            ProviderBackoff::scope_key(&h.ctx.provider.id, h.ctx.model, h.ctx.keys.primary());
+        let err = self.pending_retry_err.take();
+        wait_persisted_backoff(
+            h.storage,
+            h.services,
+            h.events_tx,
+            &self.stop_scope.combined,
+            (h.thread_id, h.sub_run_id, scope.as_str(), false),
+            (err.as_ref(), wait_ms, retry_attempt),
+        )
+        .await
+    }
 }
 
 impl RunEffectAdapter for SubagentAdapter<'_, '_> {
@@ -449,28 +467,7 @@ impl RunEffectAdapter for SubagentAdapter<'_, '_> {
             RunEffect::WaitBackoff {
                 wait_ms,
                 retry_attempt,
-            } => {
-                self.stop_scope
-                    .combined
-                    .store(self.is_cancelled(), Ordering::SeqCst);
-                let h = self.helper;
-                let scope = ProviderBackoff::scope_key(
-                    &h.ctx.provider.id,
-                    h.ctx.model,
-                    h.ctx.keys.primary(),
-                );
-                let err = self.pending_retry_err.take();
-                let ev = wait_persisted_backoff(
-                    h.storage,
-                    h.services,
-                    h.events_tx,
-                    &self.stop_scope.combined,
-                    (h.thread_id, h.sub_run_id, scope.as_str(), false),
-                    (err.as_ref(), wait_ms, retry_attempt),
-                )
-                .await;
-                Ok(Some(ev))
-            }
+            } => Ok(Some(self.wait_backoff(wait_ms, retry_attempt).await)),
             RunEffect::EmitDiagnostic { key, detail_code } => {
                 crate::events::emit_diag(self.helper.events_tx, key, detail_code);
                 Ok(None)

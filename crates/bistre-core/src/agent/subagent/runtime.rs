@@ -310,10 +310,14 @@ async fn attach_or_prepare_resume_worktree(
 }
 
 fn load_resume_history(storage: &StorageHandle, sub_run_id: &str) -> Vec<NodeRecord> {
-    storage
-        .list_subagent_transcript_nodes(sub_run_id)
-        .inspect_err(|e| tracing::warn!(key = e.key.as_key(), "load subagent transcript failed"))
-        .unwrap_or_default()
+    let nodes = match storage.list_subagent_transcript_nodes(sub_run_id) {
+        Ok(nodes) => nodes,
+        Err(e) => {
+            tracing::warn!(key = e.key.as_key(), "load subagent transcript failed");
+            return Vec::new();
+        }
+    };
+    nodes
         .into_iter()
         .map(|n| {
             let ids = (n.id, n.thread_id.as_str(), None);

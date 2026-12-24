@@ -23,27 +23,7 @@ impl DurableRun<'_> {
     ) -> RunEvent {
         let (cost_known, cost_delta, pending_wallet) =
             self.record_step_usage_and_spend(step, request_id, step_rec_id, elapsed_ms, &mut res);
-        let hop_origin = crate::run_commit::fallback_origin(
-            self.provider,
-            self.model,
-            step.replay_ctx.system_hash.clone(),
-            step.replay_ctx.tools_hash.clone(),
-        );
-        let mut combined = record_hop_segment(
-            &mut self.accumulated_res,
-            res,
-            hop_origin,
-            step.store_enabled,
-            step.active_continuation_plan.as_ref(),
-            utc_now_unix_ms(),
-        );
-        if !combined.tool_calls.is_empty()
-            && combined.dropped_incomplete_tool_calls
-            && step.store_enabled
-        {
-            self.disable_chain_next_step = true;
-            combined.store_enabled = false;
-        }
+        let mut combined = self.stitch_hop_outcome(step, res);
         let step_incomplete = classify_incomplete(&combined);
         if let Some(plan) = self
             .maybe_queue_auto_continuation(state, step, &mut combined, step_incomplete)
@@ -66,20 +46,20 @@ impl DurableRun<'_> {
         };
         let effective_paused = paused_turn && !combined.cancelled;
         let will_gate = state.will_gate_tools(&pending_tool_calls, effective_paused);
-        let run_completion = (!will_gate)
-            .then(|| {
-                self.terminal_completion_for_step(
-                    state,
-                    step,
-                    &pending_tool_calls,
-                    effective_paused,
-                    abnormal_stop,
-                    combined.cancelled,
-                    step_incomplete,
-                    cost_delta,
-                )
-            })
-            .flatten();
+        let run_completion = if will_gate {
+            None
+        } else {
+            self.terminal_completion_for_step(
+                state,
+                step,
+                &pending_tool_calls,
+                effective_paused,
+                abnormal_stop,
+                combined.cancelled,
+                step_incomplete,
+                cost_delta,
+            )
+        };
         let strip = will_gate || combined.cancelled;
         let (committed_id, commit_fail) = self.commit_reply_if_nonempty(
             Some(step),
@@ -97,28 +77,15 @@ impl DurableRun<'_> {
         {
             return RunEvent::steering(false, false, Some(fail_key));
         }
-        let mut check_steering = false;
-        if !will_gate && !combined.cancelled {
-            if !pending_tool_calls.is_empty() {
-                self.pending_tool_ctx = Some((
-                    step.tool_catalog.clone(),
-                    step.estimated_input_tokens,
-                    step.ctx_window,
-                ));
-            } else if effective_paused {
-                if let Some(asst_id) = &committed_id {
-                    self.current_parent_id.clone_from(asst_id);
-                    self.resume_paused = true;
-                }
-            } else if state.failed_key.is_none() {
-                self.pending_steering = Some(PendingSteering::AfterReply {
-                    committed_assistant_id: committed_id.clone(),
-                    goal_offered: crate::goal::tools_wire_has_goal_complete(&step.tools_wire),
-                    abnormal_stop,
-                });
-                check_steering = true;
-            }
-        }
+        let check_steering = !will_gate
+            && !combined.cancelled
+            && self.queue_post_commit_work(
+                state,
+                step,
+                committed_id.as_deref(),
+                !pending_tool_calls.is_empty(),
+                (effective_paused, abnormal_stop),
+            );
         RunEvent::StreamCompleted(StreamHopResult {
             assistant_node_id: committed_id,
             pending_tool_calls,
@@ -131,14 +98,69 @@ impl DurableRun<'_> {
         })
     }
 
-    pub(super) fn emit_diagnostic_logged(&self, key: DiagnosticKey, detail_code: Option<String>) {
-        emit_diag_logged(
-            self.storage,
-            self.events_tx,
-            Some(self.thread_id.to_owned()),
-            key,
-            detail_code,
+    fn stitch_hop_outcome(
+        &mut self,
+        step: &PreparedStep,
+        res: providers::StreamOutcome,
+    ) -> providers::StreamOutcome {
+        let origin = crate::run_commit::fallback_origin(
+            self.provider,
+            self.model,
+            step.replay_ctx.system_hash.clone(),
+            step.replay_ctx.tools_hash.clone(),
         );
+        let mut combined = record_hop_segment(
+            &mut self.accumulated_res,
+            res,
+            origin,
+            step.store_enabled,
+            step.active_continuation_plan.as_ref(),
+            utc_now_unix_ms(),
+        );
+        if !combined.tool_calls.is_empty()
+            && combined.dropped_incomplete_tool_calls
+            && step.store_enabled
+        {
+            self.disable_chain_next_step = true;
+            combined.store_enabled = false;
+        }
+        combined
+    }
+
+    fn queue_post_commit_work(
+        &mut self,
+        state: &RunMachineState,
+        step: &PreparedStep,
+        committed_id: Option<&str>,
+        has_tools: bool,
+        (effective_paused, abnormal_stop): (bool, bool),
+    ) -> bool {
+        if has_tools {
+            let ctx = (
+                step.tool_catalog.clone(),
+                step.estimated_input_tokens,
+                step.ctx_window,
+            );
+            self.pending_tool_ctx = Some(ctx);
+        } else if effective_paused {
+            if let Some(asst_id) = committed_id {
+                asst_id.clone_into(&mut self.current_parent_id);
+                self.resume_paused = true;
+            }
+        } else if state.failed_key.is_none() {
+            self.pending_steering = Some(PendingSteering::AfterReply {
+                committed_assistant_id: committed_id.map(ToOwned::to_owned),
+                goal_offered: crate::goal::tools_wire_has_goal_complete(&step.tools_wire),
+                abnormal_stop,
+            });
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn emit_diagnostic_logged(&self, key: DiagnosticKey, detail_code: Option<String>) {
+        let tid = Some(self.thread_id.to_owned());
+        emit_diag_logged(self.storage, self.events_tx, tid, key, detail_code);
     }
 
     fn record_step_usage_and_spend(
@@ -207,16 +229,12 @@ impl DurableRun<'_> {
             ("completed", "settled")
         };
         if let Some(id) = step_rec_id {
-            let out = serde_json::json!({
-                "input_tokens": res.usage.input_tokens,
-                "output_tokens": res.usage.output_tokens,
-            })
-            .to_string();
-            note_write(
-                "run_step_complete",
+            let (i, o) = (res.usage.input_tokens, res.usage.output_tokens);
+            let out = format!("{{\"input_tokens\":{i},\"output_tokens\":{o}}}");
+            let r =
                 self.storage
-                    .complete_run_step(id.to_owned(), status.to_owned(), out, elapsed_ms),
-            );
+                    .complete_run_step(id.to_owned(), status.to_owned(), out, elapsed_ms);
+            note_write("run_step_complete", r);
         }
         let u = &res.usage;
         let billed = (u.input_tokens
@@ -246,13 +264,8 @@ impl DurableRun<'_> {
 
     fn settle_pending_wallet(&self, wallet: Option<crate::run_commit::PendingWalletSettlement>) {
         if let Some(w) = wallet {
-            w.settle(
-                self.storage,
-                self.events_tx,
-                self.thread_id,
-                &self.provider.id,
-                self.model,
-            );
+            let (st, tx, tid) = (self.storage, self.events_tx, self.thread_id);
+            w.settle(st, tx, tid, &self.provider.id, self.model);
         }
     }
 
@@ -310,12 +323,10 @@ impl DurableRun<'_> {
             };
             cancel_background_server_job(&bg_ctx, sid).await;
         }
+        let step_num = state.auto_continue_count.saturating_add(1);
         self.emit_diagnostic_logged(
             DiagnosticKey::ProviderAutoContinuing,
-            Some(format!(
-                "{}/{MAX_AUTO_CONTINUATIONS}",
-                state.auto_continue_count.saturating_add(1)
-            )),
+            Some(format!("{step_num}/{MAX_AUTO_CONTINUATIONS}")),
         );
         self.accumulated_res = Some(std::mem::take(combined));
         Some(plan)

@@ -393,7 +393,7 @@ async fn eval_crash_power_recovery_unified() -> EvalResult {
     assert_eq!(report.replayable_tool_intents.len(), 1);
     assert_eq!(report.indeterminate_tool_intents, 1);
     let outcome = consume_boot_recovery_report(&storage, &events_tx, report, fx.initial_clock_ms)?;
-    assert!(outcome.replayed_safe_intents.is_empty());
+    assert_eq!(outcome.replayed_safe_intents, Vec::<String>::new());
     assert_eq!(outcome.indeterminate_intents, 1);
     let intents_after = storage.list_tool_execution_intents(&boot_run.id)?;
     assert!(

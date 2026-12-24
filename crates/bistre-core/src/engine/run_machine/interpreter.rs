@@ -77,13 +77,9 @@ pub(crate) fn compute_retry_backoff(
     let hint = crate::error_policy::retry_after_from_detail(err.detail_code.as_deref())
         .map(|ms| ms.div_ceil(1000));
     let waited = started.get_or_insert_with(Instant::now).elapsed().as_secs();
-    crate::agent::compute_backoff_wait_ms(
-        attempt,
-        hint,
-        waited,
-        crate::agent::RETRY_WATCHDOG_MAX_WAIT_SECS,
-        crate::agent::jitter_seed(seed),
-    )
+    let max_wait = crate::agent::RETRY_WATCHDOG_MAX_WAIT_SECS;
+    let jitter = crate::agent::jitter_seed(seed);
+    crate::agent::compute_backoff_wait_ms(attempt, hint, waited, max_wait, jitter)
 }
 
 pub(crate) fn persist_status_patch(
@@ -120,12 +116,8 @@ pub(crate) fn persist_live_status(
         error_key: error_key.map(Some),
         ..AgentRunUpdate::default()
     };
-    persist_status_patch(
-        st,
-        tx.map(|(tx, tid)| (tx, tid, tid.is_some())),
-        run_id,
-        patch,
-    );
+    let tx = tx.map(|(tx, tid)| (tx, tid, tid.is_some()));
+    persist_status_patch(st, tx, run_id, patch);
 }
 
 /// Waits reactively until `wait` elapses, `cancel` fires, or `svc.wake` is notified.
@@ -168,10 +160,8 @@ pub(crate) async fn wait_persisted_backoff(
     if let Some(err) = err {
         let d = err.detail_code.as_deref().filter(|s| !s.trim().is_empty());
         let suffix = d.map_or_default(|s| format!(";detail={s}"));
-        let detail = format!(
-            "retry_in_ms={wait_ms};attempt={attempt};reason={}{suffix}",
-            err.key.as_key()
-        );
+        let key = err.key.as_key();
+        let detail = format!("retry_in_ms={wait_ms};attempt={attempt};reason={key}{suffix}");
         let ev = EngineEvent::DiagnosticRaised {
             key: DiagnosticKey::RunBackoffWaiting,
             detail_code: Some(detail),
