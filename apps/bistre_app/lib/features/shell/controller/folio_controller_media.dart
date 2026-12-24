@@ -97,22 +97,6 @@ mixin FolioMediaMixin on FolioControllerBase, FolioModelCatalogMixin {
 
   // --- Export / Import & Storage File Manager ---
 
-  Future<bool> exportCurrentThreadToFile(
-    String filePath, {
-    required String format,
-    bool notifySuccess = true,
-  }) async {
-    final active = threadStore.activeThread;
-    if (active == null) return false;
-    return guardControllerBoolToast(this, () async {
-      final text = await gateway.exportThread(
-        threadId: active.id,
-        format: format,
-      );
-      await File(filePath).writeAsString(text);
-    }, notifySuccess ? L10nKey.toastExported : null);
-  }
-
   Future<int> importThreadsFromFile(
     String filePath,
   ) => guardControllerToastOr<int>(this, 0, () async {

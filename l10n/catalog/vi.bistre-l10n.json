@@ -10076,34 +10076,6 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "settings.storage.export_current": {
-      "message": "Xuất đoạn chat hiện tại",
-      "context": "Save dialog title for exporting the active chat",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.storage.export_current_html": {
-      "message": "Xuất cuộc trò chuyện (HTML)",
-      "context": "Button exporting the current chat as print-ready HTML",
-      "tone": "concise_action",
-      "max_chars": 27,
-      "placeholders": {}
-    },
-    "settings.storage.export_current_json": {
-      "message": "Chat dạng tệp",
-      "context": "Button exporting the current chat as JSON",
-      "tone": "concise_action",
-      "max_chars": 31,
-      "placeholders": {}
-    },
-    "settings.storage.export_current_md": {
-      "message": "Xuất cuộc trò chuyện (MD)",
-      "context": "Button exporting the current chat as Markdown",
-      "tone": "concise_action",
-      "max_chars": 27,
-      "placeholders": {}
-    },
     "settings.storage.export_import_hint": {
       "message": "Xuất hoặc khôi phục đoạn chat và cài đặt (không gồm khóa bí mật) dưới dạng tệp cục bộ.",
       "context": "Subtitle of the Export & Import section in Updates & Storage settings",
