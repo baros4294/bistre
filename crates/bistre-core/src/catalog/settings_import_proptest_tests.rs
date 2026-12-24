@@ -16,8 +16,9 @@ use tempfile::tempdir;
 
 use super::{
     bundle_requires_confirmation, loosens_app_safety, mcp_servers_changed, memories_changed,
-    projects_changed, schedules_changed, scrub_exported_mcp_server, trust_looseness,
-    unattended_looseness,
+    projects_changed, schedules_changed, scrub_exported_mcp_server,
+    tool_permissions_changed_or_loosened, trust_looseness, unattended_looseness,
+    web_search_changed,
 };
 use crate::catalog::settings_bundle::SettingsBundleV2;
 use crate::mcp::McpServerConfig;
@@ -401,5 +402,39 @@ fn schedules_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Err
     let mut new_enabled = enabled_job;
     new_enabled.id = "job_new_enabled".to_owned();
     assert!(schedules_changed(&storage, &[new_enabled]));
+    Ok(())
+}
+
+#[test]
+fn tool_permissions_changed_detects_edits() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("tool_perms_guard.sqlite"))?;
+    let base = json!({ "read": "allow", "write": "ask" });
+    let changed = json!({ "read": "allow", "write": "allow" });
+
+    assert!(!tool_permissions_changed_or_loosened(&storage, None));
+    assert!(tool_permissions_changed_or_loosened(&storage, Some(&base)));
+
+    storage.set_kv_meta("agent.tool_permissions".to_owned(), base.to_string())?;
+    assert!(!tool_permissions_changed_or_loosened(&storage, Some(&base)));
+    assert!(tool_permissions_changed_or_loosened(
+        &storage,
+        Some(&changed)
+    ));
+    Ok(())
+}
+
+#[test]
+fn web_search_changed_detects_edits() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("web_search_guard.sqlite"))?;
+
+    assert!(!web_search_changed(&storage, None));
+    assert!(web_search_changed(&storage, Some("duckduckgo")));
+
+    storage.set_kv_meta("agent.web_search".to_owned(), " duckduckgo ".to_owned())?;
+    assert!(!web_search_changed(&storage, Some("duckduckgo")));
+    assert!(!web_search_changed(&storage, Some("  duckduckgo  ")));
+    assert!(web_search_changed(&storage, Some("brave")));
     Ok(())
 }
