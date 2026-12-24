@@ -23,6 +23,7 @@ ANDROID_SDK_CACHE_RE = re.compile(r"^(android-sdk-v\d+-[^-]+)-")
 BISTRE_LINT_AST_CACHE_RE = re.compile(r"^(bistre-lint-ast-bin-v\d+-[^-]+)-")
 BISTRE_GUARD_CACHE_RE = re.compile(r"^(bistre-guard-bin-v\d+-[^-]+)-")
 BISTRE_DESKTOP_RUST_CACHE_RE = re.compile(r"^(bistre-desktop-rust-bin-v\d+-[^-]+)-")
+DART_ANALYZER_CACHE_RE = re.compile(r"^(dart-analyzer-v\d+-[^-]+)-")
 
 
 def parse_caches_json(raw: str) -> list[dict[str, Any]]:
@@ -62,6 +63,9 @@ def family_for(key: str) -> str:
     if m:
         return re.sub(r"-v\d+", "", m.group(1))
     m = BISTRE_DESKTOP_RUST_CACHE_RE.match(key)
+    if m:
+        return re.sub(r"-v\d+", "", m.group(1))
+    m = DART_ANALYZER_CACHE_RE.match(key)
     if m:
         return re.sub(r"-v\d+", "", m.group(1))
     if key.startswith("noto-arabic-font-"):

@@ -19,6 +19,11 @@ import re
 import subprocess
 from typing import Any, Dict, List, Set
 
+try:
+    import tomllib
+except ImportError:  # pragma: no cover - Python 3.11+ provides tomllib in stdlib
+    tomllib = None  # type: ignore[assignment]
+
 DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
     "bistre-protocol": {
         "rel_dir": "crates/bistre-protocol",
@@ -176,54 +181,124 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
 }
 
 
+def _expand_member_patterns(repo_root: pathlib.Path, patterns: List[str]) -> List[pathlib.Path]:
+    matched: List[pathlib.Path] = []
+    for raw in patterns:
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        pattern = raw.strip()
+        if any(ch in pattern for ch in "*?["):
+            matched.extend(p for p in sorted(repo_root.glob(pattern)) if p.is_dir())
+        else:
+            cand = repo_root / pattern
+            if cand.is_dir():
+                matched.append(cand)
+    return matched
+
+
+def _iter_dep_tables(manifest_data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    tables: List[Dict[str, Any]] = []
+    for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+        tbl = manifest_data.get(section)
+        if isinstance(tbl, dict):
+            tables.append(tbl)
+    targets = manifest_data.get("target")
+    if isinstance(targets, dict):
+        for cfg_table in targets.values():
+            if not isinstance(cfg_table, dict):
+                continue
+            for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+                tbl = cfg_table.get(section)
+                if isinstance(tbl, dict):
+                    tables.append(tbl)
+    return tables
+
+
+def _extract_workspace_deps(
+    manifest_data: Dict[str, Any],
+    ws_deps: Dict[str, Any],
+    crate_names: Set[str],
+) -> List[str]:
+    found: Set[str] = set()
+    for table in _iter_dep_tables(manifest_data):
+        for dep_key, dep_spec in table.items():
+            if not isinstance(dep_spec, dict):
+                continue
+            target_name: str | None = None
+            if "path" in dep_spec:
+                pkg_override = dep_spec.get("package")
+                target_name = pkg_override if isinstance(pkg_override, str) else dep_key
+            elif dep_spec.get("workspace") is True:
+                ws_spec = ws_deps.get(dep_key)
+                if isinstance(ws_spec, dict) and "path" in ws_spec:
+                    pkg_override = ws_spec.get("package")
+                    target_name = pkg_override if isinstance(pkg_override, str) else dep_key
+            if target_name and target_name in crate_names:
+                found.add(target_name)
+    return sorted(found)
+
+
 def discover_workspace_crates(repo_root: pathlib.Path) -> Dict[str, Dict[str, Any]]:
-    """Derives crate membership, workspace dependencies, and platform-cfg files dynamically
-    from `cargo metadata --no-deps --format-version 1` (falling back to DEFAULT_RUST_CRATES
-    only when `cargo` is unavailable in an isolated test environment)."""
+    """Derives crate membership and workspace dependency edges from root and member
+    `Cargo.toml` manifests using stdlib `tomllib`, falling back to `DEFAULT_RUST_CRATES`
+    when manifests are absent or unparseable."""
+    if tomllib is None:
+        return DEFAULT_RUST_CRATES
+    root_manifest = repo_root / "Cargo.toml"
     try:
-        raw = subprocess.check_output(
-            ["cargo", "metadata", "--no-deps", "--format-version", "1"],
-            cwd=str(repo_root),
-            text=True,
-            stderr=subprocess.DEVNULL,
-            timeout=30,
-        )
-        meta = json.loads(raw)
-    except (subprocess.SubprocessError, OSError, json.JSONDecodeError):
+        root_data = tomllib.loads(root_manifest.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError, ValueError):
         return DEFAULT_RUST_CRATES
 
-    workspace_ids = set(meta.get("workspace_members", []))
-    crate_packages: Dict[str, Any] = {}
-    for pkg in meta.get("packages", []):
-        if pkg.get("id") not in workspace_ids:
+    workspace = root_data.get("workspace")
+    if not isinstance(workspace, dict):
+        return DEFAULT_RUST_CRATES
+    raw_members = workspace.get("members")
+    if not isinstance(raw_members, list):
+        return DEFAULT_RUST_CRATES
+
+    resolved_root = repo_root.resolve()
+    raw_exclude = workspace.get("exclude")
+    excluded_dirs = (
+        {p.resolve() for p in _expand_member_patterns(repo_root, raw_exclude)}
+        if isinstance(raw_exclude, list)
+        else set()
+    )
+    ws_deps = workspace.get("dependencies")
+    ws_deps_table = ws_deps if isinstance(ws_deps, dict) else {}
+
+    crate_manifests: Dict[str, tuple[Dict[str, Any], str]] = {}
+    for member_dir in _expand_member_patterns(repo_root, raw_members):
+        resolved_member = member_dir.resolve()
+        if resolved_member in excluded_dirs:
             continue
-        manifest = pathlib.Path(pkg["manifest_path"])
+        manifest_path = member_dir / "Cargo.toml"
+        if not manifest_path.is_file():
+            continue
         try:
-            rel_dir = manifest.parent.relative_to(repo_root).as_posix().rstrip("/")
-        except ValueError:
-            continue
+            member_data = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+            rel_dir = resolved_member.relative_to(resolved_root).as_posix().rstrip("/")
+        except (OSError, tomllib.TOMLDecodeError, ValueError):
+            return DEFAULT_RUST_CRATES
         if rel_dir in ("", "."):
             continue
-        crate_packages[pkg["name"]] = (pkg, manifest.parent, rel_dir)
+        pkg = member_data.get("package")
+        pkg_name = pkg.get("name") if isinstance(pkg, dict) else None
+        if isinstance(pkg_name, str) and pkg_name:
+            crate_manifests[pkg_name] = (member_data, rel_dir)
 
-    if not crate_packages:
+    if not crate_manifests:
         return DEFAULT_RUST_CRATES
 
-    discovered: Dict[str, Dict[str, Any]] = {}
-    for name, (pkg, _crate_dir, rel_dir) in sorted(crate_packages.items()):
-        wdeps = sorted(
-            {
-                dep["name"]
-                for dep in pkg.get("dependencies", [])
-                if dep["name"] in crate_packages and dep.get("path")
-            }
-        )
-        discovered[name] = {
+    crate_names = set(crate_manifests.keys())
+    return {
+        name: {
             "rel_dir": rel_dir,
-            "workspace_deps": wdeps,
+            "workspace_deps": _extract_workspace_deps(member_data, ws_deps_table, crate_names),
             "platform_cfg_files": [],
         }
-    return discovered
+        for name, (member_data, rel_dir) in sorted(crate_manifests.items())
+    }
 
 
 def build_reverse_crate_graph(rust_crates: Dict[str, Dict[str, Any]]) -> Dict[str, Set[str]]:
