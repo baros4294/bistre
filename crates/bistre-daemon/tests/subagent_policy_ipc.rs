@@ -2,7 +2,7 @@
 //! obey `.bistre/hooks.json` `pre_tool_use` hooks and canonical `permission_key` overrides
 //! (`edit = ask` under `TrustPreset::UnchainedSandbox`).
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -147,18 +147,22 @@ async fn git_ok(dir: &Path, args: &[&str]) -> TestResult {
 async fn wait_parent_done(
     rx: &mut broadcast::Receiver<EngineEvent>,
     thread_id: &str,
+    seen_done: &mut HashSet<String>,
 ) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     loop {
         match tokio::time::timeout_at(deadline, rx.recv()).await {
             Ok(Ok(EngineEvent::RunStateChanged { run }))
-                if run.thread_id == thread_id && run.parent_run_id.is_none() =>
+                if run.thread_id == thread_id
+                    && run.parent_run_id.is_none()
+                    && !seen_done.contains(&run.id) =>
             {
                 if matches!(
                     run.status,
                     RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled
                 ) {
                     assert_eq!(run.status, RunStatus::Completed);
+                    seen_done.insert(run.id);
                     return Ok(());
                 }
             }
@@ -273,17 +277,18 @@ async fn daemon_ipc_blocks_subagent_hooks() -> TestResult {
     std::fs::create_dir_all(&hooks_dir)?;
     bistre_protocol::atomic_write_bytes(
         &hooks_dir.join("hooks.json"),
-        br#"[{"event":"pre_tool_use","command":"exit 2"}]"#,
+        br#"[{"event":"pre_tool_use","tool_filter":"read","command":"exit 2"},{"event":"pre_tool_use","tool_filter":"write","command":"exit 2"}]"#,
     )?;
     let hooks = load_workspace_hooks(&repo_dir)?.ok_or("missing hooks")?;
     app.approve_workspace_hooks(repo_dir.to_string_lossy().into_owned(), hooks.digest)
         .await?;
 
     let mut rx = app.subscribe_events();
+    let mut seen_done = HashSet::new();
     for prompt in ["control", "test1a", "test1b"] {
         app.send_and_stream_reply(thread_id.clone(), None, prompt.to_owned())
             .await?;
-        wait_parent_done(&mut rx, &thread_id).await?;
+        wait_parent_done(&mut rx, &thread_id, &mut seen_done).await?;
     }
 
     let recorded = server.take_recorded();
@@ -371,9 +376,10 @@ async fn daemon_ipc_worker_prompts_edit_ask() -> TestResult {
         false
     });
 
+    let mut seen_done = HashSet::new();
     app.send_and_stream_reply(thread_id.clone(), None, "test2".to_owned())
         .await?;
-    wait_parent_done(&mut rx, &thread_id).await?;
+    wait_parent_done(&mut rx, &thread_id, &mut seen_done).await?;
     let saw_approval_prompt = tokio::time::timeout(Duration::from_secs(5), approver).await??;
     let file_written = std::fs::File::open(repo_dir.join("subagent_perm_bypass.txt")).is_ok();
     assert!(saw_approval_prompt);
