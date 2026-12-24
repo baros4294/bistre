@@ -31,11 +31,13 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -167,6 +169,46 @@ class MainActivityTest {
         assertEquals("tls_verifier_init_failed", err.code)
 
         assertEquals(ChannelOutcome.NotImplemented, messenger.invoke("dev.bistre.app/vault_key", "unknown"))
+    }
+
+    @Test
+    fun onCreateDefersTlsVerifierVaultKeyAndCachePruningUntilFlutterUiDisplayed() {
+        val tlsInitCalls = AtomicInteger(0)
+        MainActivity.tlsVerifierInitHook = {
+            tlsInitCalls.incrementAndGet()
+            true
+        }
+        VaultKeyStore.backendOverride = InMemoryAesKeyBackend()
+        val wrappedFile = File(app.noBackupFilesDir, VaultKeyStore.WRAPPED_FILE)
+        val pickedDir = File(app.cacheDir, SharedFiles.SAF_PICKED_DIR).apply { mkdirs() }
+        val staleFile = File(pickedDir, "stale.tmp").apply {
+            writeText("stale")
+            setLastModified(1_000L)
+        }
+
+        val ctrl = Robolectric.buildActivity(MainActivity::class.java).create()
+        controller = ctrl
+        val activity = ctrl.get()
+        val messenger = FakeBinaryMessenger()
+        activity.registerMethodChannels(messenger)
+        activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
+
+        assertEquals("TLS verifier must not init in onCreate", 0, tlsInitCalls.get())
+        assertFalse("Vault key must not be obtained in onCreate", wrappedFile.exists())
+        assertTrue("Stale cache must not be pruned in onCreate", staleFile.exists())
+
+        activity.onFlutterUiDisplayed()
+        activity.onFlutterUiDisplayed()
+        activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
+
+        assertEquals("TLS verifier must init once after onFlutterUiDisplayed", 1, tlsInitCalls.get())
+        assertTrue("Vault key must be prewarmed after onFlutterUiDisplayed", wrappedFile.exists())
+        assertFalse("Stale cache must be pruned after onFlutterUiDisplayed", staleFile.exists())
+
+        val keyOutcome = messenger.invokeAsync("dev.bistre.app/vault_key", "obtainDataKey")
+        assertTrue("Expected prewarmed vault key success, got $keyOutcome", keyOutcome is ChannelOutcome.Success)
+        val keyBytes = (keyOutcome as ChannelOutcome.Success).value as ByteArray
+        assertEquals(VaultKeyStore.DATA_KEY_LEN, keyBytes.size)
     }
 
     @Test

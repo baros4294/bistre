@@ -29,6 +29,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -44,7 +45,7 @@ class TlsVerifierInitException(
     cause: Throwable? = null,
 ) : IllegalStateException(message, cause)
 
-class MainActivity : FlutterFragmentActivity() {
+class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
     private var pendingFolderResult: MethodChannel.Result? = null
     private var pendingPickFileResult: MethodChannel.Result? = null
     private var pendingSaveFileResult: MethodChannel.Result? = null
@@ -69,6 +70,7 @@ class MainActivity : FlutterFragmentActivity() {
     internal val lifecycleCoordinator = AndroidLifecycleCoordinator()
     private lateinit var audioPlayer: AndroidAudioPlayer
     private var prewarmedVaultKey: Future<Result<ByteArray>>? = null
+    private var postFramePrewarmStarted: Boolean = false
 
     private val playVideoLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -209,21 +211,30 @@ class MainActivity : FlutterFragmentActivity() {
             mainHandler = lifecycleCoordinator.handler,
             onPlaybackFailed = { mediaPlaybackFailed() },
         )
+    }
 
+    override fun onFlutterUiDisplayed() {
+        if (postFramePrewarmStarted) return
+        postFramePrewarmStarted = true
         val appContext = applicationContext
-        // Overlap native TLS verifier init (fail-closed) and Keystore unwrap with Flutter boot.
         prewarmedVaultKey = lifecycleCoordinator.submitIo(Callable {
             runCatching {
                 ensureTlsVerifierInitialized(appContext)
+                VaultKeyStore.obtainDataKey(appContext)
+            }
+        })
+        lifecycleCoordinator.executeIo {
+            runCatching {
                 SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_PICKED_DIR))
                 SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_EXPORTS_DIR))
                 SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SHARED_PASTE_DIR))
                 pruneStaleAudioTempFiles(appContext.cacheDir)
                 SafWorkspaceMirror.pruneStaleTermuxStaging(appContext)
-                VaultKeyStore.obtainDataKey(appContext)
             }
-        })
+        }
     }
+
+    override fun onFlutterUiNoLongerDisplayed() {}
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
