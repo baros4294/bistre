@@ -161,4 +161,37 @@ void main() {
     expect(attribution, contains('os_private=+14.0MB'));
     expect(attribution, contains('non_dart_private=+10.0MB'));
   });
+
+  test('builds Android perf metrics with strict and report-only modes and formats summary', () {
+    final strictMetrics = buildAndroidPerfMetrics(
+      coldStartMs: 950,
+      totalPssKb: 98304,
+    );
+    expect(strictMetrics, hasLength(2));
+    expect(strictMetrics.first.overBudget, isTrue);
+    expect(strictMetrics.first.failed, isTrue);
+    expect(strictMetrics.last.value, 96);
+    expect(strictMetrics.last.overBudget, isFalse);
+
+    final reportOnly = buildAndroidPerfMetrics(
+      coldStartMs: 1250,
+      totalPssKb: 118784,
+      hardFail: false,
+    );
+    expect(reportOnly.first.overBudget, isTrue);
+    expect(reportOnly.first.failed, isFalse);
+    expect(reportOnly.last.value, 116);
+    expect(reportOnly.last.overBudget, isTrue);
+    expect(reportOnly.last.failed, isFalse);
+
+    final line = formatAndroidPerfSummary(
+      coldStartRunsMs: const <int>[820, 740, 760],
+      medianColdStartMs: 760,
+      totalPssKb: 98304,
+    );
+    expect(line, contains('runs_ms=[820,740,760]'));
+    expect(line, contains('median_total_time_ms=760'));
+    expect(line, contains('total_pss_kb=98304'));
+    expect(line, contains('total_pss_mib=96.00'));
+  });
 }

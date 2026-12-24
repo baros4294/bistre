@@ -94,6 +94,12 @@ if (onCi && !hasReleaseSigning && !debugSigningAllowed) {
     )
 }
 
+val requestedPlatforms = providers.gradleProperty("target-platform").orNull.orEmpty()
+    .split(",")
+    .map { it.trim() }
+    .filter { it.isNotEmpty() }
+val isEmulatorX64Build = requestedPlatforms == listOf("android-x64")
+
 android {
     namespace = "dev.bistre.bistre_app"
     compileSdk = 36
@@ -112,7 +118,7 @@ android {
         versionName = flutter.versionName
 
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += if (isEmulatorX64Build) listOf("x86_64") else listOf("arm64-v8a")
             debugSymbolLevel = "NONE"
         }
         resourceConfigurations += listOf("en", "vi", "ar")
@@ -123,8 +129,12 @@ android {
         jniLibs {
             // Required for Android 15+ 16 KB uncompressed native library alignment (ADR-0002).
             useLegacyPackaging = false
-            // Drop unused ABI shims from transitive plugins (such as libdartjni.so) in arm64 APKs.
-            excludes += listOf("lib/armeabi-v7a/**", "lib/x86/**", "lib/x86_64/**")
+            // Drop unused ABI shims from transitive plugins (such as libdartjni.so).
+            excludes += if (isEmulatorX64Build) {
+                listOf("lib/armeabi-v7a/**", "lib/x86/**", "lib/arm64-v8a/**")
+            } else {
+                listOf("lib/armeabi-v7a/**", "lib/x86/**", "lib/x86_64/**")
+            }
         }
         resources {
             excludes += listOf(

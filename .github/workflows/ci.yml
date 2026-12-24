@@ -1117,7 +1117,7 @@ jobs:
     needs: [plan]
     if: needs.plan.outputs.android == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     permissions:
       contents: read # checkout repository for Android arm64 APK build and ELF verification
     steps:
@@ -1141,12 +1141,12 @@ jobs:
           key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
           restore-keys: |
             setup-java-${{ runner.os }}-x64-gradle-
-      - name: Install pinned Rust toolchain (aarch64-linux-android)
+      - name: Install pinned Rust toolchain (aarch64-linux-android, x86_64-linux-android)
         shell: bash
         run: |
           set -euo pipefail
-          echo "::group::Install Rust toolchain (clippy, aarch64-linux-android)"
-          bash .github/scripts/install-rust.sh --component clippy --target aarch64-linux-android
+          echo "::group::Install Rust toolchain (clippy, aarch64-linux-android, x86_64-linux-android)"
+          bash .github/scripts/install-rust.sh --component clippy --target aarch64-linux-android,x86_64-linux-android
           echo "::endgroup::"
       - name: Restore Rust Android cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -1289,6 +1289,7 @@ jobs:
           t1="$(date +%s)"
           dur=$((t1 - t0))
           if [ "$rc" -eq 0 ]; then
+            cp -f apps/bistre_app/build/app/outputs/flutter-apk/app-release.apk "${ci_dir}/app-arm64-release.apk"
             printf 'APK Budgets & 16 KiB ELF\tpass\t%s\tbash .github/scripts/verify-android-apk.sh <apk>\tverified\n' "$dur" >> "$gates_tsv"
           else
             printf 'APK Budgets & 16 KiB ELF\tfail\t%s\tbash .github/scripts/verify-android-apk.sh <apk>\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
@@ -1355,6 +1356,72 @@ jobs:
             rm -f "$log_tmp"
             exit "$rc"
           fi
+      - name: Build Android x86_64 emulator release APK
+        working-directory: apps/bistre_app
+        shell: bash
+        env:
+          BISTRE_ALLOW_DEBUG_SIGNING: "1"
+        run: |
+          set -euo pipefail
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          mkdir -p "$ci_dir"
+          gates_tsv="${ci_dir}/gates.tsv"
+          fail_log="${ci_dir}/failure.log"
+          t0="$(date +%s)"
+          log_tmp="$(mktemp)"
+          echo "::group::flutter build apk --release --target-platform android-x64"
+          set +e
+          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 --split-debug-info=build/debug-info-x64 2>&1 | tee "$log_tmp"
+          rc="${PIPESTATUS[0]}"
+          set -e
+          echo "::endgroup::"
+          t1="$(date +%s)"
+          dur=$((t1 - t0))
+          if [ "$rc" -eq 0 ]; then
+            cp -f build/app/outputs/flutter-apk/app-release.apk "${ci_dir}/app-x86_64-release.apk"
+            printf 'Build x86_64 Emulator APK\tpass\t%s\tcd apps/bistre_app && flutter build apk --release --target-platform android-x64\tok\n' "$dur" >> "$gates_tsv"
+            rm -f "$log_tmp"
+          else
+            printf 'Build x86_64 Emulator APK\tfail\t%s\tcd apps/bistre_app && flutter build apk --release --target-platform android-x64\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
+            tail -n 60 "$log_tmp" > "$fail_log"
+            rm -f "$log_tmp"
+            exit "$rc"
+          fi
+      - name: Measure Android cold start and TOTAL PSS on headless x86_64 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          mkdir -p "$ci_dir"
+          gates_tsv="${ci_dir}/gates.tsv"
+          fail_log="${ci_dir}/failure.log"
+          perf_log="${ci_dir}/android-perf.log"
+          : > "$perf_log"
+          t0="$(date +%s)"
+          echo "::group::Boot x86_64 Android emulator and run bistre_guard perf --android"
+          set +e
+          bash .github/scripts/run-android-emulator-perf.sh "${ci_dir}/app-x86_64-release.apk" 2>&1 | tee "$perf_log"
+          rc="${PIPESTATUS[0]}"
+          set -e
+          echo "::endgroup::"
+          t1="$(date +%s)"
+          dur=$((t1 - t0))
+          if [ "$rc" -eq 0 ]; then
+            detail="$(grep -m1 'android_perf:' "$perf_log" | sed -E 's/.*median_total_time_ms=([0-9]+).*total_pss_mib=([0-9.]+).*/cold start \1 ms, TOTAL PSS \2 MiB/' || true)"
+            printf 'Android Emulator Perf\tpass\t%s\tdart run tools/bistre_guard/bin/bistre_guard.dart perf --strict --skip-streaming --skip-desktop --android --android-report-only\t%s\n' "$dur" "${detail:-measured}" >> "$gates_tsv"
+          else
+            printf 'Android Emulator Perf\tfail\t%s\tdart run tools/bistre_guard/bin/bistre_guard.dart perf --strict --skip-streaming --skip-desktop --android --android-report-only\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
+            tail -n 60 "$perf_log" > "$fail_log"
+            exit "$rc"
+          fi
+      - name: Upload Android emulator perf measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-perf-measurements
+          path: ${{ runner.temp }}/bistre-ci/android-perf.log
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Save Gradle cache on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1375,8 +1442,9 @@ jobs:
           ci_dir="${RUNNER_TEMP}/bistre-ci"
           python3 .github/scripts/ci_summary.py android \
             --gates "${ci_dir}/gates.tsv" \
-            --apk apps/bistre_app/build/app/outputs/flutter-apk/app-release.apk \
+            --apk "${ci_dir}/app-arm64-release.apk" \
             --verify-log "${ci_dir}/android-verify.log" \
+            --perf-log "${ci_dir}/android-perf.log" \
             --log-tail "${ci_dir}/failure.log" \
             --status "$JOB_STATUS" \
             --output "$GITHUB_STEP_SUMMARY" || true
