@@ -12,12 +12,20 @@ name: Stitch auto-merge
 # manifests and a matching `## v<version>` section in CHANGELOG.md. Requires `ci.yml`, `codeql.yml`
 # (for Stitch PRs; PNG-only golden-sync PRs dispatch only `ci.yml`), and applicable `mutants.yml` to
 # succeed on the exact head SHA (via `pull_request` or `workflow_dispatch`), plus strict base
-# freshness (`mergeable == true`, `mergeable_state == "clean"`, `behind_by == 0`), before
-# squash-merging at most one PR per sweep, deleting its branch, and coalescing post-merge CI on
-# `main`. When no eligible PR is up to date with `main` or actively refreshing on a refreshed head,
-# refreshes at most one green stale candidate via the `update-branch` API using
-# `STITCH_AUTOMERGE_TOKEN` (if configured) or `GITHUB_TOKEN` followed by `workflow_dispatch` on the
-# PR head branch.
+# freshness (`mergeable == true`, `mergeable_state == "clean"`, `behind_by == 0` against the
+# initial `main` snapshot), before squash-merging eligible PRs, deleting their branches, and
+# coalescing post-merge CI on `main`. Every surviving `workflow_run` sweep prioritizes
+# `TESTED_SHA` and then falls back across all remaining open eligible PRs from GraphQL without
+# duplicates. Within a single sweep, up to 5 green `CLEAN` PRs whose changed files (including
+# `previous_filename` on renames) have zero overlap may squash-merge sequentially; any PR touching
+# solo-only files (`.github/workflows/**`, `Cargo.toml`, `Cargo.lock`,
+# `apps/bistre_app/pubspec.yaml`, `justfile`, renamed/deleted shared config files, or an
+# incomplete/unverifiable file list) always merges solo (1 PR in that sweep). If any batch merge
+# fails, the batch stops immediately without failing post-merge steps for already-merged PRs.
+# After the batch finishes (or when no eligible PR is up to date with `main` or actively testing on
+# a refreshed head), coalesces a single post-merge `ci.yml` dispatch on `main` and refreshes at
+# most one green stale candidate via the `update-branch` API using `STITCH_AUTOMERGE_TOKEN` (if
+# configured) or `GITHUB_TOKEN` followed by `workflow_dispatch` on the PR head branch.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL/mutants-tested Stitch PR SHAs
     workflows: ["CI", "CodeQL", "Mutation Testing (Diff-Scoped)"]
@@ -93,9 +101,14 @@ jobs:
         run: |
           set -euo pipefail
           valid_sha='^[0-9a-f]{40}$'
+          MAX_BATCH_MERGES=5
           work_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/stitch-automerge-XXXXXX")"
           trap 'rm -rf "$work_dir"' EXIT
-          merged_flag="${work_dir}/merged"
+          batch_plan_file="${work_dir}/batch-plan.tsv"
+          batch_files_file="${work_dir}/batch-files.txt"
+          solo_batch_flag="${work_dir}/solo-batch"
+          deferred_prs_file="${work_dir}/deferred-prs"
+          merged_prs_file="${work_dir}/merged-prs"
           stale_candidate_file="${work_dir}/stale-candidate"
 
           gql_file="${work_dir}/open-prs-graphql.json"
@@ -384,16 +397,25 @@ jobs:
           }
 
           queue_has_fresh_or_active_pr() {
-            local skip_number="$1"
+            local skip_number="${1:-}"
+            if [ "$#" -gt 0 ]; then
+              shift
+            fi
+            local skip_label
+            if [ -n "$skip_number" ]; then
+              skip_label="for PR #${skip_number}"
+            else
+              skip_label="during post-merge handoff"
+            fi
             local candidates
             local other_num other_sha other_state other_active other_behind wf active_run
             fetch_open_prs_graphql
-            candidates="$(python3 - "$gql_file" "$skip_number" <<'PY'
+            candidates="$(python3 - "$gql_file" "$skip_number" "$@" <<'PY'
           import json, os, pathlib, re, sys
 
           repo = os.environ.get("REPO", "").strip()
           owner = repo.split("/", 1)[0] if "/" in repo else ""
-          skip_num = int(sys.argv[2])
+          skip_nums = {int(arg) for arg in sys.argv[2:] if arg}
           try:
               raw = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           except (OSError, json.JSONDecodeError) as exc:
@@ -505,7 +527,7 @@ jobs:
 
           for pr in prs:
               num = pr.get("number")
-              if not isinstance(num, int) or num == skip_num:
+              if not isinstance(num, int) or num in skip_nums:
                   continue
               if str(pr.get("state") or "").upper() != "OPEN":
                   continue
@@ -555,18 +577,18 @@ jobs:
                 continue
               fi
               if [ "$other_state" = "CLEAN" ]; then
-                echo "Queue serialization: PR #${other_num} (${other_sha}) is already up to date with main (state=CLEAN); skipping update-branch for PR #${skip_number}."
+                echo "Queue serialization: PR #${other_num} (${other_sha}) is already up to date with main (state=CLEAN); skipping update-branch ${skip_label}."
                 return 0
               fi
               if [ "$other_active" = "true" ]; then
-                echo "Queue serialization: PR #${other_num} (${other_sha}) already has active checks on a refreshed head; skipping update-branch for PR #${skip_number}."
+                echo "Queue serialization: PR #${other_num} (${other_sha}) already has active checks on a refreshed head; skipping update-branch ${skip_label}."
                 return 0
               fi
               for wf in ci.yml codeql.yml mutants.yml; do
                 active_run="$(gh api "repos/${REPO}/actions/workflows/${wf}/runs?head_sha=${other_sha}&per_page=10" \
                   --jq '[.workflow_runs[] | select((.event == "pull_request" or .event == "workflow_dispatch") and (.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending" or .status == "requested"))] | first | .id // empty')"
                 if [ -n "$active_run" ]; then
-                  echo "Queue serialization: PR #${other_num} (${other_sha}) already has active ${wf} run ${active_run} on a refreshed head; skipping update-branch for PR #${skip_number}."
+                  echo "Queue serialization: PR #${other_num} (${other_sha}) already has active ${wf} run ${active_run} on a refreshed head; skipping update-branch ${skip_label}."
                   return 0
                 fi
               done
@@ -591,9 +613,11 @@ jobs:
               echo "ERROR: invalid tested SHA '${TESTED_SHA}'" >&2
               exit 1
             fi
-            pr_numbers="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/pulls" \
+            tested_pr_numbers="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/pulls" \
               | jq -r --arg repo "$REPO" --arg sha "$TESTED_SHA" \
                 '.[] | select(.state == "open" and .base.ref == "main" and (.user.login == "google-labs-stitch[bot]" or (.user.login == "github-actions[bot]" and ((.head.ref // "") | test("^chore/sync-linux-goldens-[0-9a-f]{7}$")))) and (.head.repo.full_name // "") == $repo and .head.sha == $sha and .draft == false) | .number' || true)"
+            queued_pr_numbers="$(list_ready_stitch_prs_graphql)"
+            pr_numbers="$(printf '%s\n%s\n' "$tested_pr_numbers" "$queued_pr_numbers" | awk 'NF && !seen[$0]++')"
           fi
 
           if [ -z "$pr_numbers" ]; then
@@ -647,15 +671,14 @@ jobs:
           print(f"Loaded {len(pr_paths)} mutants.yml PR trigger path(s) from main.")
           PY
 
-          while IFS= read -r number; do
-            [ -z "$number" ] && continue
-            set +e
-            (
-              set -euo pipefail
-              pr_file="${work_dir}/pr-${number}.json"
-              commits_file="${work_dir}/commits-${number}.json"
-              files_file="${work_dir}/files-${number}.json"
-              trap 'rm -f "$pr_file" "$commits_file" "$files_file"' EXIT
+          evaluate_pr() {
+            set -euo pipefail
+            number="$1"
+            mode="${2:-merge}"
+            pr_file="${work_dir}/pr-${number}.json"
+            commits_file="${work_dir}/commits-${number}.json"
+            files_file="${work_dir}/files-${number}.json"
+            trap 'rm -f "$pr_file" "$commits_file" "$files_file"' EXIT
 
               gh api "repos/${REPO}/pulls/${number}" > "$pr_file"
               head_sha="$(jq -r '.head.sha // ""' "$pr_file")"
@@ -1055,13 +1078,143 @@ jobs:
               behind_by="$(gh api "repos/${REPO}/compare/main...${head_sha}" --jq '.behind_by // -1')"
               echo "PR #${number} freshness check: mergeable=${mergeable}, state=${mergeable_state}, behind_by=${behind_by}"
 
-              if [ "$mergeable" = "true" ] && [ "$mergeable_state" = "clean" ] && [[ "$behind_by" =~ ^[0-9]+$ ]] && [ "$behind_by" -eq 0 ]; then
-                if gh pr merge "$number" --repo "$REPO" --squash --delete-branch --match-head-commit "$head_sha"; then
-                  echo "Squash-merged PR #${number} (${head_sha})."
-                  touch "$merged_flag"
-                else
-                  echo "PR #${number} could not be merged right now (likely conflict or updated head); leaving open."
-                fi
+              if [ "$mode" = "merge" ] && [ "$mergeable" = "true" ] && [ "$mergeable_state" = "clean" ] && [[ "$behind_by" =~ ^[0-9]+$ ]] && [ "$behind_by" -eq 0 ]; then
+                batch_decision="$(python3 - "$pr_file" "$files_file" "$batch_plan_file" "$batch_files_file" "$number" "$head_sha" "$solo_batch_flag" "$deferred_prs_file" <<'PY'
+          import json, pathlib, sys
+
+          pr_path = pathlib.Path(sys.argv[1])
+          files_path = pathlib.Path(sys.argv[2])
+          batch_plan_path = pathlib.Path(sys.argv[3])
+          batch_files_path = pathlib.Path(sys.argv[4])
+          pr_number = sys.argv[5]
+          head_sha = sys.argv[6]
+          solo_flag_path = pathlib.Path(sys.argv[7])
+          deferred_path = pathlib.Path(sys.argv[8])
+
+          try:
+              pr = json.loads(pr_path.read_text(encoding="utf-8"))
+              files = json.loads(files_path.read_text(encoding="utf-8"))
+          except (OSError, json.JSONDecodeError):
+              print("DEFER:error:unreadable PR or files JSON")
+              sys.exit(0)
+
+          if not isinstance(pr, dict) or not isinstance(files, list) or not files:
+              print("DEFER:error:empty PR or files list")
+              sys.exit(0)
+
+          solo_exact = {
+              "Cargo.toml",
+              "Cargo.lock",
+              "apps/bistre_app/pubspec.yaml",
+              "pubspec.yaml",
+              "pubspec.lock",
+              "justfile",
+          }
+          shared_config_exact = solo_exact | {
+              "analysis_options.yaml",
+              "clippy.toml",
+              "deny.toml",
+              "rust-toolchain.toml",
+              ".gitignore",
+              ".gitattributes",
+          }
+          shared_config_prefixes = (
+              ".github/",
+              ".guard/",
+              ".cargo/",
+              ".config/",
+              ".githooks/",
+          )
+
+          def is_solo_path(path: str) -> bool:
+              if path.startswith(".github/workflows/"):
+                  return True
+              if path in solo_exact or path.endswith("/Cargo.toml"):
+                  return True
+              return False
+
+          def is_shared_config_path(path: str) -> bool:
+              return path in shared_config_exact or path.startswith(shared_config_prefixes)
+
+          solo_reason = ""
+          changed_files_total = pr.get("changed_files")
+          if isinstance(changed_files_total, int) and (
+              changed_files_total <= 0 or len(files) < changed_files_total
+          ):
+              solo_reason = f"incomplete file list ({len(files)}/{changed_files_total})"
+          elif len(files) >= 3000:
+              solo_reason = f"file list reached GitHub API cap ({len(files)})"
+
+          pr_paths: set[str] = set()
+          for entry in files:
+              if not isinstance(entry, dict):
+                  if not solo_reason:
+                      solo_reason = "malformed file entry"
+                  continue
+              raw_fname = entry.get("filename")
+              raw_prev = entry.get("previous_filename")
+              status = str(entry.get("status") or "").strip().lower()
+              if not isinstance(raw_fname, str) or not raw_fname.strip():
+                  if not solo_reason:
+                      solo_reason = "missing filename entry"
+                  continue
+              fname = raw_fname.strip().lstrip("/")
+              pr_paths.add(fname)
+              prev_fname = ""
+              if isinstance(raw_prev, str) and raw_prev.strip():
+                  prev_fname = raw_prev.strip().lstrip("/")
+                  pr_paths.add(prev_fname)
+              if not solo_reason:
+                  if is_solo_path(fname):
+                      solo_reason = f"solo-only file '{fname}'"
+                  elif prev_fname and is_solo_path(prev_fname):
+                      solo_reason = f"solo-only renamed file '{prev_fname}'"
+                  elif status in {"removed", "renamed"} or prev_fname:
+                      if is_shared_config_path(fname):
+                          solo_reason = f"{status or 'renamed'} shared config '{fname}'"
+                      elif prev_fname and is_shared_config_path(prev_fname):
+                          solo_reason = f"{status or 'renamed'} shared config '{prev_fname}'"
+
+          batch_has_entries = (
+              batch_plan_path.exists()
+              and bool(batch_plan_path.read_text(encoding="utf-8").strip())
+          )
+          existing_files = set()
+          if batch_files_path.exists():
+              existing_files = {
+                  ln.strip()
+                  for ln in batch_files_path.read_text(encoding="utf-8").splitlines()
+                  if ln.strip()
+              }
+
+          if solo_reason:
+              if batch_has_entries:
+                  with deferred_path.open("a", encoding="utf-8") as df:
+                      df.write(f"{pr_number}\n")
+                  print(f"DEFER:solo:{solo_reason}")
+              else:
+                  with batch_plan_path.open("a", encoding="utf-8") as bf:
+                      bf.write(f"{pr_number}\t{head_sha}\ttrue\n")
+                  solo_flag_path.write_text(f"{pr_number}\n", encoding="utf-8")
+                  print(f"SELECT:solo:{solo_reason}")
+              sys.exit(0)
+
+          overlap = sorted(pr_paths & existing_files)
+          if batch_has_entries and overlap:
+              with deferred_path.open("a", encoding="utf-8") as df:
+                  df.write(f"{pr_number}\n")
+              print(f"DEFER:overlap:{overlap[0]}")
+              sys.exit(0)
+
+          with batch_plan_path.open("a", encoding="utf-8") as bf:
+              bf.write(f"{pr_number}\t{head_sha}\tfalse\n")
+          with batch_files_path.open("a", encoding="utf-8") as ff:
+              for path in sorted(pr_paths):
+                  ff.write(f"{path}\n")
+          print(f"SELECT:batch:{len(pr_paths)} file(s)")
+          PY
+                )"
+                echo "PR #${number} batch decision: ${batch_decision}"
               elif [ "$mergeable" = "true" ] && { [ "$mergeable_state" = "behind" ] || [ "$mergeable_state" = "clean" ]; } && [[ "$behind_by" =~ ^[0-9]+$ ]] && [ "$behind_by" -gt 0 ]; then
                 echo "PR #${number} is behind main by ${behind_by} commit(s) (state=${mergeable_state}); refusing stale-base merge."
                 if [ ! -f "$stale_candidate_file" ]; then
@@ -1070,39 +1223,13 @@ jobs:
               else
                 echo "PR #${number} is not clean/up-to-date (mergeable=${mergeable}, state=${mergeable_state}, behind_by=${behind_by}); leaving open for Stitch Loop."
               fi
-            )
-            rc=$?
-            set -e
-            if [ "$rc" -ne 0 ]; then
-              echo "::warning::PR #${number} evaluation failed (exit ${rc}); continuing sweep." >&2
-              continue
-            fi
-            if [ -f "$merged_flag" ]; then
-              echo "Serialized merge limit reached (1 PR merged in this sweep); exiting merge loop."
-              break
-            fi
-          done <<<"$pr_numbers"
+          }
 
-          if [ -f "$merged_flag" ]; then
-            # A push made with GITHUB_TOKEN never starts a workflow run, but workflow_dispatch
-            # always does: coalesce post-merge CI on main so an already queued or running run
-            # for the current main SHA is not duplicated or cancelled.
-            main_sha="$(gh api "repos/${REPO}/git/ref/heads/main" --jq '.object.sha // ""')"
-            active_main_run=""
-            if [[ "$main_sha" =~ $valid_sha ]]; then
-              active_main_run="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&head_sha=${main_sha}&per_page=10" \
-                --jq '[.workflow_runs[] | select(.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending" or .status == "requested")] | first | .id // empty')"
-            fi
-            if [ -n "$active_main_run" ]; then
-              echo "CI is already queued or running on main (${main_sha}, run ${active_main_run}); skipping duplicate workflow_dispatch."
-            else
-              gh workflow run ci.yml --repo "$REPO" --ref main
-            fi
-          elif [ -f "$stale_candidate_file" ]; then
+          refresh_stale_candidate() {
+            local stale_number stale_head_sha stale_head_ref stale_mutants_required stale_is_golden_sync new_head_sha wf
+            local -a dispatch_workflows
             IFS=$'\t' read -r stale_number stale_head_sha stale_head_ref stale_mutants_required stale_is_golden_sync < "$stale_candidate_file"
-            if queue_has_fresh_or_active_pr "$stale_number"; then
-              echo "Skipping stale branch refresh for PR #${stale_number}; another eligible PR is already up to date or actively testing."
-            elif [ -n "${UPDATE_BRANCH_TOKEN:-}" ]; then
+            if [ -n "${UPDATE_BRANCH_TOKEN:-}" ]; then
               echo "Refreshing single next-to-merge stale candidate PR #${stale_number} (${stale_head_sha}) against main."
               if GH_TOKEN="$UPDATE_BRANCH_TOKEN" gh api -X PUT "repos/${REPO}/pulls/${stale_number}/update-branch" \
                 -f expected_head_sha="${stale_head_sha}" --silent; then
@@ -1146,5 +1273,124 @@ jobs:
               else
                 echo "::warning::Failed to update PR #${stale_number} branch against main with GITHUB_TOKEN (likely conflict or updated head)." >&2
               fi
+            fi
+          }
+
+          remaining_pr_numbers=""
+          while IFS= read -r number; do
+            [ -z "$number" ] && continue
+            batch_count=0
+            if [ -f "$batch_plan_file" ]; then
+              batch_count="$(wc -l < "$batch_plan_file" | tr -d '[:space:]')"
+            fi
+            if [ -f "$solo_batch_flag" ] || [ "$batch_count" -ge "$MAX_BATCH_MERGES" ]; then
+              remaining_pr_numbers+="${number}"$'\n'
+              continue
+            fi
+            set +e
+            (
+              evaluate_pr "$number" "merge"
+            )
+            rc=$?
+            set -e
+            if [ "$rc" -ne 0 ]; then
+              echo "::warning::PR #${number} evaluation failed (exit ${rc}); continuing sweep." >&2
+              continue
+            fi
+            batch_count=0
+            if [ -f "$batch_plan_file" ]; then
+              batch_count="$(wc -l < "$batch_plan_file" | tr -d '[:space:]')"
+            fi
+            if [ -f "$solo_batch_flag" ]; then
+              echo "Solo-only PR selected; stopping batch selection for this sweep."
+            elif [ "$batch_count" -ge "$MAX_BATCH_MERGES" ]; then
+              echo "Disjoint batch limit reached (${MAX_BATCH_MERGES} PRs selected); stopping batch selection."
+            fi
+          done <<<"$pr_numbers"
+
+          unmerged_batch_prs=""
+          if [ -s "$batch_plan_file" ]; then
+            batch_failed=false
+            while IFS=$'\t' read -r batch_num batch_sha batch_solo; do
+              [ -z "$batch_num" ] && continue
+              if [ "$batch_failed" = "true" ]; then
+                unmerged_batch_prs+="${batch_num}"$'\n'
+                continue
+              fi
+              if gh pr merge "$batch_num" --repo "$REPO" --squash --delete-branch --match-head-commit "$batch_sha"; then
+                echo "Squash-merged PR #${batch_num} (${batch_sha}, solo=${batch_solo})."
+                printf '%s\n' "$batch_num" >> "$merged_prs_file"
+              else
+                echo "PR #${batch_num} could not be merged right now (likely conflict or updated head); stopping batch."
+                batch_failed=true
+                unmerged_batch_prs+="${batch_num}"$'\n'
+              fi
+            done < "$batch_plan_file"
+          fi
+
+          if [ -s "$merged_prs_file" ]; then
+            mapfile -t merged_numbers < "$merged_prs_file"
+            echo "Sweep merged ${#merged_numbers[@]} PR(s): ${merged_numbers[*]}."
+            # A push made with GITHUB_TOKEN never starts a workflow run, but workflow_dispatch
+            # always does: coalesce a single post-merge CI dispatch on main at the final main SHA
+            # so an already queued or running run is not duplicated or cancelled.
+            main_sha="$(gh api "repos/${REPO}/git/ref/heads/main" --jq '.object.sha // ""')"
+            active_main_run=""
+            if [[ "$main_sha" =~ $valid_sha ]]; then
+              active_main_run="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&head_sha=${main_sha}&per_page=10" \
+                --jq '[.workflow_runs[] | select(.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending" or .status == "requested")] | first | .id // empty')"
+            fi
+            if [ -n "$active_main_run" ]; then
+              echo "CI is already queued or running on main (${main_sha}, run ${active_main_run}); skipping duplicate workflow_dispatch."
+            else
+              gh workflow run ci.yml --repo "$REPO" --ref main
+            fi
+
+            skip_candidate=""
+            if [ -f "$stale_candidate_file" ]; then
+              IFS=$'\t' read -r skip_candidate _ < "$stale_candidate_file"
+            fi
+            if queue_has_fresh_or_active_pr "$skip_candidate" "${merged_numbers[@]}"; then
+              echo "Post-merge handoff: skipping stale branch refresh; another eligible PR is already up to date or actively testing."
+            else
+              if [ ! -f "$stale_candidate_file" ]; then
+                deferred_pr_numbers=""
+                if [ -f "$deferred_prs_file" ]; then
+                  deferred_pr_numbers="$(cat "$deferred_prs_file")"
+                fi
+                handoff_candidates="$(printf '%s\n%s\n%s\n' "$deferred_pr_numbers" "$unmerged_batch_prs" "$remaining_pr_numbers" | awk 'NF && !seen[$0]++')"
+                if [ -z "$handoff_candidates" ] && [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_PR_NUMBER" ]; then
+                  handoff_candidates="$(list_ready_stitch_prs_graphql)"
+                fi
+                while IFS= read -r next_number; do
+                  [ -z "$next_number" ] && continue
+                  if grep -Fxq "$next_number" "$merged_prs_file"; then
+                    continue
+                  fi
+                  set +e
+                  (
+                    evaluate_pr "$next_number" "stale_only"
+                  )
+                  rc=$?
+                  set -e
+                  if [ "$rc" -ne 0 ]; then
+                    echo "::warning::Post-merge handoff evaluation for PR #${next_number} failed (exit ${rc}); continuing scan." >&2
+                    continue
+                  fi
+                  if [ -f "$stale_candidate_file" ]; then
+                    break
+                  fi
+                done <<<"$handoff_candidates"
+              fi
+              if [ -f "$stale_candidate_file" ]; then
+                refresh_stale_candidate
+              fi
+            fi
+          elif [ -f "$stale_candidate_file" ]; then
+            IFS=$'\t' read -r stale_number _ < "$stale_candidate_file"
+            if queue_has_fresh_or_active_pr "$stale_number"; then
+              echo "Skipping stale branch refresh for PR #${stale_number}; another eligible PR is already up to date or actively testing."
+            else
+              refresh_stale_candidate
             fi
           fi
