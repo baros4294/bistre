@@ -14,20 +14,19 @@ pub(crate) fn resolve_default_data_dir_with(
     is_windows: bool,
     env_lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
 ) -> BistreResult<PathBuf> {
-    let env_path = |key: &str| match env_lookup(key)?.to_str().map(str::trim) {
+    let get = |key: &str| match env_lookup(key)?.to_str().map(str::trim) {
         Some("") => None,
         Some(s) => Some(PathBuf::from(s)),
         None => env_lookup(key).filter(|v| !v.is_empty()).map(PathBuf::from),
     };
-    let dir = env_path("BISTRE_DATA_DIR").or_else(|| {
+    let join = |k, a: &str, b: &str| get(k).map(|p| p.join(a).join(b));
+    let dir = get("BISTRE_DATA_DIR").or_else(|| {
         if is_windows {
-            env_path("LOCALAPPDATA")
-                .or_else(|| env_path("USERPROFILE").map(|p| p.join(r"AppData\Local")))
-                .map(|p| p.join("Bistre"))
+            join("LOCALAPPDATA", "", "Bistre")
+                .or_else(|| join("USERPROFILE", r"AppData\Local", "Bistre"))
         } else {
-            env_path("XDG_DATA_HOME")
-                .or_else(|| env_path("HOME").map(|p| p.join(".local/share")))
-                .map(|p| p.join("dev.bistre.bistre_app/bistre_data"))
+            join("XDG_DATA_HOME", "", "dev.bistre.bistre_app/bistre_data")
+                .or_else(|| join("HOME", ".local/share", "dev.bistre.bistre_app/bistre_data"))
         }
     });
     let err = BistreError::with_detail(DiagnosticKey::InvalidInput, "daemon_data_dir_unresolved");
