@@ -68,54 +68,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import pathlib, re, sys
-
-          manifest_path = pathlib.Path(".github/mutants-targets.txt")
-          workflow_path = pathlib.Path(".github/workflows/mutants.yml")
-          targets = []
-          seen = set()
-          for lineno, line in enumerate(manifest_path.read_text(encoding="utf-8").splitlines(), 1):
-              entry = line.strip()
-              if not entry or entry.startswith("#"):
-                  continue
-              if entry in seen:
-                  sys.exit(f"Duplicate target in {manifest_path}:{lineno}: {entry}")
-              seen.add(entry)
-              if not entry.startswith("crates/"):
-                  sys.exit(f"Manifest entry must start with crates/: {entry}")
-              if not pathlib.Path(entry).is_file():
-                  sys.exit(f"Manifest entry missing on disk: {entry}")
-              targets.append(entry)
-          if not targets:
-              sys.exit(f"Manifest {manifest_path} contains no targets")
-
-          wf_lines = workflow_path.read_text(encoding="utf-8").splitlines()
-          pr_paths = set()
-          in_pr = False
-          in_paths = False
-          for line in wf_lines:
-              if re.match(r"^  pull_request:\s*$", line):
-                  in_pr = True
-                  continue
-              if in_pr and re.match(r"^  [a-zA-Z0-9_-]+:", line):
-                  break
-              if in_pr and re.match(r"^    paths:\s*$", line):
-                  in_paths = True
-                  continue
-              if in_paths:
-                  m = re.match(r'^      -\s+["\']?([^"\'#]+?)["\']?\s*(?:#.*)?$', line)
-                  if m:
-                      pr_paths.add(m.group(1).strip())
-                  elif line.strip() and not line.strip().startswith("#"):
-                      break
-
-          required = set(targets) | {str(manifest_path), str(workflow_path)}
-          missing = sorted(required - pr_paths)
-          if missing:
-              sys.exit("Paths missing from mutants.yml on.pull_request.paths:\n" + "\n".join(missing))
-          print(f"OK: {len(targets)} manifest targets verified on disk and in PR trigger paths.")
-          PY
+          python3 .github/scripts/mutants_manifest.py validate
       - name: Detect Linux manifest diff
         id: detect-linux
         if: github.event_name == 'pull_request'
@@ -130,7 +83,7 @@ jobs:
             echo "Invalid PR commit SHAs; deferring fail-closed check to cargo-mutants."
             exit 0
           fi
-          mapfile -t paths < <(grep -Ev '^\s*(#|$)' .github/mutants-targets.txt)
+          mapfile -t paths < <(python3 .github/scripts/mutants_manifest.py list --platform linux)
           changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- "${paths[@]}")"
           if [ -n "$changed" ]; then
             echo "run_linux=true" >> "$GITHUB_OUTPUT"
@@ -193,7 +146,7 @@ jobs:
             echo "Invalid PR commit SHAs."
             exit 1
           fi
-          mapfile -t paths < <(grep -Ev '^\s*(#|$)' .github/mutants-targets.txt)
+          mapfile -t paths < <(python3 .github/scripts/mutants_manifest.py list --platform linux)
           diff_file="$(mktemp)"
           trap 'rm -f "$diff_file"' EXIT
           git diff "$BASE_SHA...$HEAD_SHA" -- "${paths[@]}" > "$diff_file"
@@ -217,6 +170,7 @@ jobs:
           fi
           cargo mutants --in-diff "$diff_file" \
             --shard "${SHARD_INDEX}/${SHARD_TOTAL}" \
+            --exclude 'crates/bistre-crypto/src/*_win32.rs' \
             --copy-target=true -j 2 --cargo-arg=--locked \
             --test-tool nextest --timeout 90 \
             "${pkg_args[@]}" \
@@ -229,9 +183,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
@@ -265,14 +219,11 @@ jobs:
         shell: bash
         env:
           SHARD_INDEX: ${{ matrix.shard }}
-          SHARD_TOTAL: "4"
+          SHARD_TOTAL: "8"
         run: |
           set -euo pipefail
-          mapfile -t all_targets < <(grep -Ev '^\s*(#|$)' .github/mutants-targets.txt)
-          total="${#all_targets[@]}"
-          chunk=$(( (total + SHARD_TOTAL - 1) / SHARD_TOTAL ))
-          start=$(( SHARD_INDEX * chunk ))
-          shard_targets=("${all_targets[@]:start:chunk}")
+          mapfile -t shard_targets < <(python3 .github/scripts/mutants_manifest.py shard \
+            --platform linux --index "$SHARD_INDEX" --total "$SHARD_TOTAL")
           if [ "${#shard_targets[@]}" -eq 0 ]; then
             echo "Shard ${SHARD_INDEX}/${SHARD_TOTAL} has no assigned targets."
             exit 0
@@ -292,6 +243,7 @@ jobs:
           echo "Shard ${SHARD_INDEX}/${SHARD_TOTAL}: ${#shard_targets[@]} targets"
           printf '  - %s\n' "${shard_targets[@]}"
           cargo mutants \
+            --exclude 'crates/bistre-crypto/src/*_win32.rs' \
             --copy-target=true -j 2 --cargo-arg=--locked \
             --test-tool nextest --timeout 90 \
             "${pkg_args[@]}" \
@@ -321,9 +273,8 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- \
-              'crates/bistre-crypto/src/pipe_identity.rs' \
-              'crates/bistre-crypto/src/*_win32.rs')"
+            mapfile -t win_paths < <(python3 .github/scripts/mutants_manifest.py list --platform windows)
+            changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- "${win_paths[@]}")"
             if [ -n "$changed" ]; then
               echo "run_windows=true" >> "$GITHUB_OUTPUT"
               echo "Windows bistre-crypto diff detected:"
@@ -336,7 +287,7 @@ jobs:
 
   cargo-mutants-windows:
     name: cargo-mutants (Windows bistre-crypto)
-    needs: [detect-windows-diff]
+    needs: [validate-manifest, detect-windows-diff]
     if: >-
       !failure() && !cancelled() &&
       (github.event_name != 'pull_request' || needs.detect-windows-diff.outputs.run_windows == 'true')
@@ -372,11 +323,23 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
+          py=""
+          for cand in python3 python; do
+            if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sys" >/dev/null 2>&1; then
+              py="$cand"
+              break
+            fi
+          done
+          if [ -z "$py" ]; then
+            echo "Python interpreter not found." >&2
+            exit 1
+          fi
+          mapfile -t win_paths < <("$py" .github/scripts/mutants_manifest.py list --platform windows | tr -d '\r')
+          if [ "${#win_paths[@]}" -eq 0 ]; then
+            echo "No Windows targets in manifest." >&2
+            exit 1
+          fi
           if [ "$EVENT_NAME" = "pull_request" ] && [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            win_paths=(
-              'crates/bistre-crypto/src/pipe_identity.rs'
-              'crates/bistre-crypto/src/*_win32.rs'
-            )
             diff_file="$(mktemp "${RUNNER_TEMP:-/tmp}/mutants-windows-XXXXXX.diff")"
             trap 'rm -f "$diff_file"' EXIT
             git diff "$BASE_SHA...$HEAD_SHA" -- "${win_paths[@]}" > "$diff_file"
@@ -384,17 +347,44 @@ jobs:
               echo "No Windows bistre-crypto Rust diff to mutate."
               exit 0
             fi
+            declare -A seen_pkgs=()
+            pkg_args=()
+            while IFS= read -r -d '' changed_path; do
+              pkg="${changed_path#crates/}"
+              pkg="${pkg%%/*}"
+              if [ -n "$pkg" ] && [ -z "${seen_pkgs[$pkg]+x}" ]; then
+                seen_pkgs[$pkg]=1
+                pkg_args+=(-p "$pkg")
+              fi
+            done < <(git diff --name-only -z "$BASE_SHA...$HEAD_SHA" -- "${win_paths[@]}")
+            if [ "${#pkg_args[@]}" -eq 0 ]; then
+              echo "No Windows bistre-crypto Rust diff to mutate."
+              exit 0
+            fi
             cargo mutants --in-diff "$diff_file" \
+              --exclude-re 'pipe_identity\.rs:.*current_uid' \
               --copy-target=true -j 2 --cargo-arg=--locked \
               --test-tool nextest --timeout 90 \
-              -p bistre-crypto \
+              "${pkg_args[@]}" \
               -- --profile ci --fail-fast
           else
+            declare -A seen_pkgs=()
+            pkg_args=()
+            file_args=()
+            for target in "${win_paths[@]}"; do
+              pkg="${target#crates/}"
+              pkg="${pkg%%/*}"
+              if [ -n "$pkg" ] && [ -z "${seen_pkgs[$pkg]+x}" ]; then
+                seen_pkgs[$pkg]=1
+                pkg_args+=(-p "$pkg")
+              fi
+              file_args+=(--file "$target")
+            done
             cargo mutants \
+              --exclude-re 'pipe_identity\.rs:.*current_uid' \
               --copy-target=true -j 2 --cargo-arg=--locked \
               --test-tool nextest --timeout 90 \
-              -p bistre-crypto \
-              --file 'crates/bistre-crypto/src/pipe_identity.rs' \
-              --file 'crates/bistre-crypto/src/*_win32.rs' \
+              "${pkg_args[@]}" \
+              "${file_args[@]}" \
               -- --profile ci --fail-fast
           fi

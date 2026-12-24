@@ -313,46 +313,9 @@ jobs:
             "Test .github/scripts Python helpers" \
             python3 -B -m unittest discover -v -s .github/scripts -p "test_*.py"
 
-          run_gate "Mutants Manifest Parity" "python3 -c 'import pathlib; assert pathlib.Path(\".github/mutants-targets.txt\").is_file()'" \
+          run_gate "Mutants Manifest Parity" "python3 .github/scripts/mutants_manifest.py validate" \
             "Verify .github/mutants-targets.txt entries exist and match mutants.yml PR paths" \
-            bash -c 'python3 - <<'\''PY'\''
-          import pathlib, re, sys
-          mp = pathlib.Path(".github/mutants-targets.txt")
-          wp = pathlib.Path(".github/workflows/mutants.yml")
-          targets, seen = [], set()
-          for ln, raw in enumerate(mp.read_text(encoding="utf-8").splitlines(), 1):
-              e = raw.strip()
-              if not e or e.startswith("#"):
-                  continue
-              if e in seen:
-                  sys.exit(f"Duplicate target in {mp}:{ln}: {e}")
-              seen.add(e)
-              if not e.startswith("crates/") or not pathlib.Path(e).is_file():
-                  sys.exit(f"Invalid or missing manifest target: {e}")
-              targets.append(e)
-          if not targets:
-              sys.exit(f"Empty manifest: {mp}")
-          pr_paths, in_pr, in_paths = set(), False, False
-          for raw in wp.read_text(encoding="utf-8").splitlines():
-              if re.match(r"^  pull_request:\s*$", raw):
-                  in_pr = True
-                  continue
-              if in_pr and re.match(r"^  [a-zA-Z0-9_-]+:", raw):
-                  break
-              if in_pr and re.match(r"^    paths:\s*$", raw):
-                  in_paths = True
-                  continue
-              if in_paths:
-                  m = re.match(r"^      -\s+[\"\x27]?([^\"\x27#]+?)[\"\x27]?\s*(?:#.*)?$", raw)
-                  if m:
-                      pr_paths.add(m.group(1).strip())
-                  elif raw.strip() and not raw.strip().startswith("#"):
-                      break
-          missing = sorted((set(targets) | {str(mp), str(wp)}) - pr_paths)
-          if missing:
-              sys.exit("Paths missing from mutants.yml on.pull_request.paths: " + ", ".join(missing))
-          print(f"OK: {len(targets)} manifest targets verified.")
-          PY'
+            python3 .github/scripts/mutants_manifest.py validate
       - name: Publish Guard & Static Analysis summary
         if: always()
         shell: bash
