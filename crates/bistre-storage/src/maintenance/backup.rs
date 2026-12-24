@@ -118,31 +118,25 @@ pub(crate) fn finalize_backup_temp_file(
 }
 
 fn verify_backup_quick_check(tmp_path: &Path) -> BistreResult<()> {
-    let ro = open_readonly_connection(tmp_path)?;
-    let status: String = ro
+    let status: String = open_readonly_connection(tmp_path)?
         .pragma_query_value(None, "quick_check", |r| r.get(0))
         .map_err(map_sqlite_err)?;
-    if !status.eq_ignore_ascii_case("ok") {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageIoError,
-            format!("{STORAGE_DETAIL_CORRUPT}_quick_check"),
-        ));
-    }
-    Ok(())
+    status
+        .eq_ignore_ascii_case("ok")
+        .then_some(())
+        .ok_or_else(|| {
+            BistreError::with_detail(
+                DiagnosticKey::StorageIoError,
+                format!("{STORAGE_DETAIL_CORRUPT}_quick_check"),
+            )
+        })
 }
 
-pub(crate) fn record_backup_stall(
-    busy_retries: &mut u32,
-    max_busy_retries: u32,
-) -> BistreResult<()> {
+pub(crate) fn record_backup_stall(busy_retries: &mut u32, max: u32) -> BistreResult<()> {
     *busy_retries = busy_retries.saturating_add(1);
-    if *busy_retries > max_busy_retries {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageBusy,
-            "backup_busy",
-        ));
-    }
-    Ok(())
+    (*busy_retries <= max)
+        .then_some(())
+        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageBusy, "backup_busy"))
 }
 
 pub(crate) fn check_backup_progress(
@@ -305,64 +299,59 @@ pub(crate) fn prune_pre_migration_backups(db_path: &Path, keep_latest: usize) {
     prune_numbered_backups(db_path, ".pre-v", keep_latest);
 }
 
+fn for_each_sibling_entry(db_path: &Path, mut visit: impl FnMut(&str, PathBuf)) {
+    let Some(parent) = db_path.parent() else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if let Some(name_str) = name.to_str() {
+            visit(name_str, entry.path());
+        }
+    }
+}
+
 /// Removes all retained pre-migration (`.pre-v*.bak`), pre-restore (`.pre-restore-*.bak`),
 /// and orphaned temp-migration (`.tmp.*.pre-v*.bak` / `.<db_name>.*.tmp.pre-v*.bak`) plaintext
 /// database copies during forensic deletion.
 pub(crate) fn prune_all_forensic_backups(db_path: &Path) {
     prune_pre_migration_backups(db_path, 0);
     prune_numbered_backups(db_path, ".pre-restore-", 0);
-    let Some(parent) = db_path.parent() else {
-        return;
-    };
     let Some(db_name) = db_path.file_name().and_then(|n| n.to_str()) else {
         return;
     };
     let sibling_tmp_prefix = format!(".{db_name}.");
-    let Ok(entries) = std::fs::read_dir(parent) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name_str) = name.to_str() else {
-            continue;
-        };
-        let is_leaked_tmp_bak = Path::new(name_str)
+    for_each_sibling_entry(db_path, |name_str, path| {
+        let is_bak = Path::new(name_str)
             .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("bak"))
-            && ((name_str.starts_with(".tmp.") && name_str.contains(".pre-v"))
-                || (name_str.starts_with(&sibling_tmp_prefix) && name_str.contains(".tmp.pre-v")));
-        if is_leaked_tmp_bak {
-            remove_file_if_exists(&entry.path(), "forensic_leaked_backup");
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("bak"));
+        let is_leaked = (name_str.starts_with(".tmp.") && name_str.contains(".pre-v"))
+            || (name_str.starts_with(&sibling_tmp_prefix) && name_str.contains(".tmp.pre-v"));
+        if is_bak && is_leaked {
+            remove_file_if_exists(&path, "forensic_leaked_backup");
         }
-    }
+    });
 }
 
 /// Removes sibling `<db_name><infix><number>.bak` backups beyond `keep_latest`.
 pub(crate) fn prune_numbered_backups(db_path: &Path, infix: &str, keep_latest: usize) {
-    let Some(parent) = db_path.parent() else {
-        return;
-    };
     let Some(db_name) = db_path.file_name().and_then(|n| n.to_str()) else {
         return;
     };
     let prefix = format!("{db_name}{infix}");
-    let Ok(entries) = std::fs::read_dir(parent) else {
-        return;
-    };
     let mut backups: Vec<(u64, PathBuf)> = Vec::new();
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name_str) = name.to_str() else {
-            continue;
-        };
+    for_each_sibling_entry(db_path, |name_str, path| {
         if let Some(id_str) = name_str
             .strip_prefix(&prefix)
             .and_then(|rest| rest.strip_suffix(".bak"))
             && let Ok(id) = id_str.parse::<u64>()
         {
-            backups.push((id, entry.path()));
+            backups.push((id, path));
         }
-    }
+    });
     backups.sort_by_key(|a| std::cmp::Reverse(a.0));
     for (_, path) in backups.into_iter().skip(keep_latest) {
         remove_file_if_exists(&path, "retained_backup");
