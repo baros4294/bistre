@@ -345,17 +345,16 @@ mixin FolioBootMixin on FolioControllerBase {
     if (session.disposed) return;
     final id = handoff.id.trim();
     if (id.isNotEmpty) {
-      if (session.seenHostHandoffIds.contains(id)) return;
-      if (session.seenHostHandoffIds.length >= 64) {
+      if (!session.seenHostHandoffIds.add(id)) return;
+      if (session.seenHostHandoffIds.length > 64) {
         session.seenHostHandoffIds.remove(session.seenHostHandoffIds.first);
       }
-      session.seenHostHandoffIds.add(id);
     }
-    while (session.pendingHostHandoffs.length >=
-        AndroidHostContract.maxPendingHandoffs) {
-      session.pendingHostHandoffs.removeAt(0);
+    final q = session.pendingHostHandoffs;
+    while (q.length >= AndroidHostContract.maxPendingHandoffs) {
+      q.removeAt(0);
     }
-    session.pendingHostHandoffs.add(handoff);
+    q.add(handoff);
     if (session.bootState == BootState.ready) {
       _drainHostHandoffs(
         includeWorkspaceFolders: session.workspaceConfigHydrated,
@@ -364,35 +363,32 @@ mixin FolioBootMixin on FolioControllerBase {
   }
 
   void _drainHostHandoffs({required bool includeWorkspaceFolders}) {
-    if (session.disposed || session.bootState != BootState.ready) return;
-    if (session.pendingHostHandoffs.isEmpty) return;
-    final toApply = <HostHandoff>[];
-    final remaining = <HostHandoff>[];
-    for (final handoff in session.pendingHostHandoffs) {
-      final isWorkspaceFolder =
-          handoff.kind == HostHandoffKind.pickerResult &&
-          handoff.pickerResult?.kind == AndroidHostContract.pickerKindFolder;
-      if (isWorkspaceFolder && !includeWorkspaceFolders) {
-        remaining.add(handoff);
-      } else {
-        toApply.add(handoff);
-      }
+    if (session.disposed ||
+        session.bootState != BootState.ready ||
+        session.pendingHostHandoffs.isEmpty) {
+      return;
     }
-    session.pendingHostHandoffs
-      ..clear()
-      ..addAll(remaining);
+    bool deferFolder(HostHandoff h) =>
+        !includeWorkspaceFolders &&
+        h.kind == HostHandoffKind.pickerResult &&
+        h.pickerKind == AndroidHostContract.pickerKindFolder;
+    final toApply = [
+      for (final h in session.pendingHostHandoffs)
+        if (!deferFolder(h)) h,
+    ];
+    session.pendingHostHandoffs.retainWhere(deferFolder);
     final sharedTexts = <String>[];
-    for (final handoff in toApply) {
+    for (final h in toApply) {
       if (session.disposed) return;
-      switch (handoff.kind) {
-        case HostHandoffKind.sharedText:
-          if (handoff.sharedText.isNotEmpty)
-            sharedTexts.add(handoff.sharedText);
+      switch (h.kind) {
+        case HostHandoffKind.sharedText when h.sharedText.isNotEmpty:
+          sharedTexts.add(h.sharedText);
         case HostHandoffKind.pickerResult:
-          final result = handoff.pickerResult;
-          if (result != null) _applyPickerHandoff(result);
+          if (h.pickerResult case final r?) _applyPickerHandoff(r);
         case HostHandoffKind.openThread:
-          unawaited(_applyOpenThreadHandoff(handoff.threadId));
+          unawaited(_applyOpenThreadHandoff(h.threadId));
+        case HostHandoffKind.sharedText:
+          break;
       }
     }
     if (sharedTexts.isNotEmpty && !session.disposed) {
@@ -431,29 +427,29 @@ mixin FolioBootMixin on FolioControllerBase {
 
   void handleSharedText(String text, {String? handoffId}) {
     final clean = text.trim();
-    if (clean.isEmpty || session.disposed) return;
-    enqueueHostHandoff(
-      HostHandoff.sharedText(clean, id: handoffId ?? _nextLocalHandoffId()),
-    );
+    if (clean.isNotEmpty) {
+      enqueueHostHandoff(
+        HostHandoff.sharedText(clean, id: handoffId ?? _nextLocalHandoffId()),
+      );
+    }
   }
 
-  void handlePendingPickerResult(AndroidPendingPickerResult result) {
-    if (session.disposed) return;
-    enqueueHostHandoff(
-      HostHandoff.pickerResult(
-        kind: result.kind,
-        path: result.path,
-        id: result.id ?? _nextLocalHandoffId(),
-      ),
-    );
-  }
+  void handlePendingPickerResult(AndroidPendingPickerResult result) =>
+      enqueueHostHandoff(
+        HostHandoff.pickerResult(
+          kind: result.kind,
+          path: result.path,
+          id: result.id ?? _nextLocalHandoffId(),
+        ),
+      );
 
-  void handleOpenThreadFromQuickAsk(String threadId, {String? handoffId}) {
-    if (session.disposed) return;
-    enqueueHostHandoff(
-      HostHandoff.openThread(threadId, id: handoffId ?? _nextLocalHandoffId()),
-    );
-  }
+  void handleOpenThreadFromQuickAsk(String threadId, {String? handoffId}) =>
+      enqueueHostHandoff(
+        HostHandoff.openThread(
+          threadId,
+          id: handoffId ?? _nextLocalHandoffId(),
+        ),
+      );
 
   void handleWorkspaceSyncResult(List<AndroidWorkspaceSyncReport> reports) {
     final issues = reports.where((r) => r.hasIssue).toList(growable: false);

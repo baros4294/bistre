@@ -317,10 +317,7 @@ VoidCallback attachShellQuickAskListeners(
     onQuickEntry,
   );
   final detachOpen = BistreQuickAskHost.attachOpenThreadHandoffListener(
-    (handoff) => ctrl.handleOpenThreadFromQuickAsk(
-      handoff.threadId,
-      handoffId: handoff.id.isEmpty ? null : handoff.id,
-    ),
+    ctrl.enqueueHostHandoff,
   );
   return () {
     ctrl.session.onFocusComposerRequested = null;

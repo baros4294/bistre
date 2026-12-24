@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 
-void main() {
+void registerColdStartHandoffsCases() {
   testWidgets(
     'pre-boot picker file, folder, and Quick Ask openThread handoffs drain safely after bootstrap',
     (tester) async {

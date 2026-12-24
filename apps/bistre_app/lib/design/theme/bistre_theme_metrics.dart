@@ -346,6 +346,9 @@ extension BistreWidgetLayout on Widget {
   );
 }
 
+Border? _optBorder(Color? color, double width) =>
+    color == null ? null : Border.all(color: color, width: width);
+
 /// Rounded surface decoration with optional border and shadow.
 BoxDecoration bistreBox({
   Color? color,
@@ -356,9 +359,7 @@ BoxDecoration bistreBox({
 }) => BoxDecoration(
   color: color,
   borderRadius: radius ?? BistreRadius.control,
-  border: borderColor == null
-      ? null
-      : Border.all(color: borderColor, width: borderWidth),
+  border: _optBorder(borderColor, borderWidth),
   boxShadow: boxShadow,
 );
 
@@ -375,9 +376,7 @@ Widget bistrePanel(
   decoration: BoxDecoration(
     color: color,
     borderRadius: radius,
-    border: border == null
-        ? null
-        : Border.all(color: border, width: borderWidth),
+    border: _optBorder(border, borderWidth),
     boxShadow: boxShadow,
   ),
   child: padding != null && child != null ? padding.pad(child) : child,
@@ -396,9 +395,7 @@ Widget bistreDot(
     decoration: BoxDecoration(
       color: color,
       shape: BoxShape.circle,
-      border: border == null
-          ? null
-          : Border.all(color: border, width: borderWidth),
+      border: _optBorder(border, borderWidth),
       boxShadow: boxShadow,
     ),
   ),

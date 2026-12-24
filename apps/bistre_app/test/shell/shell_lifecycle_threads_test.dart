@@ -17,6 +17,7 @@ import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapVisible;
 import '../support/test_helpers.dart';
+import 'cold_start_handoffs_cases.dart';
 import 'event_stream_reconnect_cases.dart';
 
 Finder _txt(String s) => find.text(s);
@@ -354,6 +355,7 @@ void main() {
   );
 
   registerEventStreamReconnectTests();
+  registerColdStartHandoffsCases();
 
   testWidgets(
     'ToastNotifier pauses, resumes, extends 10x, warns before expiry, and fires onExpire on replace/dismiss',

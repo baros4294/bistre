@@ -201,32 +201,26 @@ class SessionStore extends ChangeNotifier {
   String? activeThreadId;
 
   String? pendingCrashReport;
-  final List<HostHandoff> pendingHostHandoffs = <HostHandoff>[];
-  final Set<String> seenHostHandoffIds = <String>{};
+  final pendingHostHandoffs = <HostHandoff>[];
+  final seenHostHandoffIds = <String>{};
   int localHostHandoffSeq = 0;
   bool workspaceConfigHydrated = false;
   void Function()? onFocusComposerRequested;
   AndroidPendingPickerResult? lastRecoveredPickerResult;
   int lastAndroidVoiceFlags = 0;
-  ThreadDiagnosticState? globalDiagnostic;
-  ThreadDiagnosticState? settingsDiagnostic;
-  final Map<String, ThreadDiagnosticState> diagnosticsByThread =
-      <String, ThreadDiagnosticState>{};
-  final Map<String, ThreadBackoffState> backoffByThread =
-      <String, ThreadBackoffState>{};
-  final Map<String, List<EngineSteeringMessage>> pendingSteeringByThread =
-      <String, List<EngineSteeringMessage>>{};
+  ThreadDiagnosticState? globalDiagnostic, settingsDiagnostic;
+  final diagnosticsByThread = <String, ThreadDiagnosticState>{};
+  final backoffByThread = <String, ThreadBackoffState>{};
+  final pendingSteeringByThread = <String, List<EngineSteeringMessage>>{};
 
-  final Map<String, String> liveRuns = <String, String>{};
-  final Map<String, LiveRunRecord> liveRunsByRunId = <String, LiveRunRecord>{};
-  final Map<String, String> parentRunIdByRunId = <String, String>{};
-  final Set<String> startingRuns = <String>{};
-  final Map<String, BackgroundTurnBuffer> backgroundTurns =
-      <String, BackgroundTurnBuffer>{};
-  final Set<String> unreadDone = <String>{};
-  final Map<String, List<ToolActivityEntry>> toolActivitiesByThread =
-      <String, List<ToolActivityEntry>>{};
-  final Set<String> dismissedInterruptions = <String>{};
+  final liveRuns = <String, String>{};
+  final liveRunsByRunId = <String, LiveRunRecord>{};
+  final parentRunIdByRunId = <String, String>{};
+  final startingRuns = <String>{};
+  final backgroundTurns = <String, BackgroundTurnBuffer>{};
+  final unreadDone = <String>{};
+  final toolActivitiesByThread = <String, List<ToolActivityEntry>>{};
+  final dismissedInterruptions = <String>{};
 
   List<EngineAgentRun> agentRuns = const <EngineAgentRun>[];
   bool fullAgentRunsLoaded = false;

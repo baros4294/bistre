@@ -203,6 +203,7 @@ class BistreDesktopHost {
   /// `xclip`); empty on error or unsupported hosts.
   static Future<({List<String> files, Uint8List? png})>
   clipboardAttachments() async {
+    const empty = (files: <String>[], png: null);
     if (Platform.isLinux) {
       try {
         final got = await core.linuxClipboardAttachments();
@@ -213,31 +214,20 @@ class BistreDesktopHost {
         );
       } on Object catch (e) {
         _logNonFatal('linux_clipboard', e);
-        return (files: const <String>[], png: null);
+        return empty;
       }
     }
-    if (!_isWinOrAndroid) return (files: const <String>[], png: null);
+    if (!_isWinOrAndroid) return empty;
     final raw = await _invoke<Object?>('clipboardAttachments', null);
-    if (raw is! Map<Object?, Object?>) {
-      return (files: const <String>[], png: null);
-    }
+    if (raw is! Map<Object?, Object?>) return empty;
     final files = [
       if (raw['files'] case final List<Object?> listed)
         ...listed.whereType<String>().where((p) => p.isNotEmpty),
     ];
-    Uint8List? png;
-    final b64 = raw['png'];
-    // Base64 holds 3 bytes in every 4 characters.
-    if (b64 is String &&
-        b64.isNotEmpty &&
-        b64.length ~/ 4 * 3 <= kMaxPastedImageBytes) {
-      try {
-        png = base64Decode(b64);
-      } on FormatException catch (e) {
-        _logNonFatal('clipboard_base64', e.message);
-      }
-    }
-    return (files: files, png: png);
+    return (
+      files: files,
+      png: BistreQuickAskHost.decodeScreenshotPayload(raw['png']),
+    );
   }
 
   static VoidCallback attachSystemThemeListener(VoidCallback callback) =>
@@ -687,11 +677,11 @@ class BistreDesktopHost {
           await chimeFile.writeAsBytes(wav, flush: true);
           _chimeTempFile = chimeFile;
         }
-        await _invokeBool('playMediaFile', {
-          'path': chimeFile.path,
-          'title': 'Bistre',
-          'video': false,
-        });
+        await playMediaFile(
+          path: chimeFile.path,
+          title: 'Bistre',
+          video: false,
+        );
       } on Object catch (e) {
         _logNonFatal('linux_chime_fallback', e);
       }

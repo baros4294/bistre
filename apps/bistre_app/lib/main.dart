@@ -30,47 +30,37 @@ import 'platform/host_memory.dart';
 ///    falls back to `%LOCALAPPDATA%\Bistre-Dev` if launched detached outside repo)
 /// 3. Release / production builds: OS application data directory (`%LOCALAPPDATA%\Bistre` on Windows)
 Future<(Directory, bool)> resolveBistreDataDir() async {
-  final envOverride = Platform.environment['BISTRE_DATA_DIR']?.trim() ?? '';
-  if (envOverride.isNotEmpty) {
-    final dir = Directory(envOverride);
-    if (!dir.existsSync()) dir.createSync(recursive: true);
-    return (dir, kDebugMode || envOverride.contains('.bistre-dev'));
+  (Directory, bool) ensure(Directory d, bool dev) {
+    if (!d.existsSync()) d.createSync(recursive: true);
+    return (d, dev);
   }
 
+  final envOverride = Platform.environment['BISTRE_DATA_DIR']?.trim() ?? '';
+  if (envOverride.isNotEmpty) {
+    return ensure(
+      Directory(envOverride),
+      kDebugMode || envOverride.contains('.bistre-dev'),
+    );
+  }
+  final localAppData = Platform.isWindows
+      ? (Platform.environment['LOCALAPPDATA'] ?? '')
+      : '';
   if (kDebugMode) {
     final repoRoot =
         _findRepoRoot(Directory.current) ??
         _findRepoRoot(File(Platform.resolvedExecutable).parent);
     if (repoRoot != null) {
-      final devDir = Directory('${repoRoot.path}/.bistre-dev');
-      if (!devDir.existsSync()) devDir.createSync(recursive: true);
-      return (devDir, true);
+      return ensure(Directory('${repoRoot.path}/.bistre-dev'), true);
     }
-    if (Platform.isWindows) {
-      final localAppData = Platform.environment['LOCALAPPDATA'] ?? '';
-      if (localAppData.isNotEmpty) {
-        final devDir = Directory('$localAppData\\Bistre-Dev');
-        if (!devDir.existsSync()) devDir.createSync(recursive: true);
-        return (devDir, true);
-      }
-    }
-  }
-
-  if (Platform.isWindows) {
-    final localAppData = Platform.environment['LOCALAPPDATA'] ?? '';
     if (localAppData.isNotEmpty) {
-      final prodDir = Directory('$localAppData\\Bistre');
-      if (!prodDir.existsSync()) prodDir.createSync(recursive: true);
-      return (prodDir, false);
+      return ensure(Directory('$localAppData\\Bistre-Dev'), true);
     }
   }
-
-  final supportDir = await getApplicationSupportDirectory();
-  final dataDir = Directory('${supportDir.path}/bistre_data');
-  if (!dataDir.existsSync()) {
-    dataDir.createSync(recursive: true);
+  if (localAppData.isNotEmpty) {
+    return ensure(Directory('$localAppData\\Bistre'), false);
   }
-  return (dataDir, kDebugMode);
+  final supportDir = await getApplicationSupportDirectory();
+  return ensure(Directory('${supportDir.path}/bistre_data'), kDebugMode);
 }
 
 Directory? _findRepoRoot(Directory start) {
@@ -183,19 +173,20 @@ Future<void> _bootstrapAfterFirstFrame({
   if (dirSw != null) perfProbe?.recordL10nAndDir(dirSw.elapsedMilliseconds);
 
   // Local-only redacted crash recorder (zero telemetry; scrubs API keys/bearer tokens).
-  final prevFlutterError = FlutterError.onError;
-  FlutterError.onError = (FlutterErrorDetails details) {
-    CrashRecorder.recordSync(dataDir.path, details.exception, details.stack);
-    if (folioController.bootState != BootState.ready) {
-      CrashRecorder.recordStartupCrashSync(dataDir.path);
-    }
-    prevFlutterError?.call(details);
-  };
-  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+  void recordCrash(Object error, StackTrace? stack) {
     CrashRecorder.recordSync(dataDir.path, error, stack);
     if (folioController.bootState != BootState.ready) {
       CrashRecorder.recordStartupCrashSync(dataDir.path);
     }
+  }
+
+  final prevFlutterError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    recordCrash(details.exception, details.stack);
+    prevFlutterError?.call(details);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    recordCrash(error, stack);
     return false;
   };
 
@@ -209,15 +200,7 @@ Future<void> _bootstrapAfterFirstFrame({
     deferPostBoot: true,
     restoreMainWindowBounds: !isQuickAsk,
   );
-  if (!isQuickAsk && Platform.isLinux) {
-    unawaited(
-      BistreDesktopHost.setTrayLabels(
-        quickAsk: l10nController.t(L10nKey.trayQuickAsk),
-        open: l10nController.t(L10nKey.trayOpen),
-        quit: l10nController.t(L10nKey.trayQuit),
-      ),
-    );
-  }
+  if (!isQuickAsk && Platform.isLinux) _syncTrayLabels(l10nController);
   if (perfProbe != null) {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => perfProbe.onChatReady(folioController),
@@ -225,6 +208,14 @@ Future<void> _bootstrapAfterFirstFrame({
     WidgetsBinding.instance.scheduleFrame();
   }
 }
+
+void _syncTrayLabels(BistreLocalizationController l10n) => unawaited(
+  BistreDesktopHost.setTrayLabels(
+    quickAsk: l10n.t(L10nKey.trayQuickAsk),
+    open: l10n.t(L10nKey.trayOpen),
+    quit: l10n.t(L10nKey.trayQuit),
+  ),
+);
 
 /// Pure `WidgetsApp` root shell: zero Material or Cupertino UI library dependencies (ADR-0001).
 class BistreApp extends StatefulWidget {
@@ -251,15 +242,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     widget.folioController.defaultThreadTitle = widget.l10nController.t(
       L10nKey.sidebarNewFolio,
     );
-    if (_isDesktop) {
-      unawaited(
-        BistreDesktopHost.setTrayLabels(
-          quickAsk: widget.l10nController.t(L10nKey.trayQuickAsk),
-          open: widget.l10nController.t(L10nKey.trayOpen),
-          quit: widget.l10nController.t(L10nKey.trayQuit),
-        ),
-      );
-    }
+    if (_isDesktop) _syncTrayLabels(widget.l10nController);
   }
 
   VoidCallback? _detachAndroidHost;
@@ -284,11 +267,8 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
       ensureHandler: BistreDesktopHost.ensureChannelHandler,
     );
     unawaited(
-      BistreAndroidHostCallbacks.consumePendingHandoffs().then((handoffs) {
-        if (!mounted) return;
-        for (final handoff in handoffs) {
-          ctrl.enqueueHostHandoff(handoff);
-        }
+      BistreAndroidHostCallbacks.consumePendingHandoffs().then((xs) {
+        if (mounted) xs.forEach(ctrl.enqueueHostHandoff);
       }),
     );
   }
