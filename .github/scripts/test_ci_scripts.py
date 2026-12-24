@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for `.github/scripts/ci_summary.py`, `render_release_notes.py`, and `verify_release_manifest.py`."""
+"""Unit tests for `.github/scripts/ci_summary.py`, `prune_caches.py`, `render_release_notes.py`, and `verify_release_manifest.py`."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import tempfile
 import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
 
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent.parent
@@ -22,6 +23,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import ci_summary  # noqa: E402
+import prune_caches  # noqa: E402
 import render_release_notes  # noqa: E402
 import verify_release_manifest  # noqa: E402
 
@@ -4722,11 +4724,16 @@ class CiTieringAndPlannerTests(unittest.TestCase):
             self.assertNotIn("cache: false", block)
 
         prune_job = ci_yml.split("  prune-caches:\n", 1)[1].split("\n  trigger-release-tag:\n", 1)[0]
+        prune_script = (SCRIPTS_DIR / "prune_caches.py").read_text(encoding="utf-8")
         self.assertNotIn("is_legacy_flutter_sdk", prune_job)
-        self.assertIn("bistre-lint-ast-bin-v", prune_job)
+        self.assertNotIn("is_legacy_flutter_sdk", prune_script)
+        self.assertIn("python3 .github/scripts/prune_caches.py", prune_job)
+        self.assertIn("bistre-lint-ast-bin-v", prune_script)
         self.assertIn("7.5 * 1024 * 1024 * 1024", prune_job)
+        self.assertIn("7.5 * 1024 * 1024 * 1024", prune_script)
         self.assertIn("7.50 GiB", prune_job)
         self.assertNotIn("2.2 * 1024 * 1024 * 1024", prune_job)
+        self.assertNotIn("2.2 * 1024 * 1024 * 1024", prune_script)
 
     @staticmethod
     def _extract_step_run_script(workflow_text: str, step_name: str) -> str:
@@ -5367,6 +5374,215 @@ sys.exit(2)
         self.assertNotEqual(proc_exhausted.returncode, 0)
         exhausted_calls = [c for c in calls_exhausted if c[:2] == ["workflow", "run"]]
         self.assertEqual(len(exhausted_calls), 5)
+
+
+class PruneCachesTests(unittest.TestCase):
+    def test_family_for_matches_lowercase_and_legacy_flutter_sdk_keys(self) -> None:
+        self.assertEqual(
+            prune_caches.family_for(
+                "flutter-linux-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7"
+            ),
+            "flutter-linux-stable",
+        )
+        self.assertEqual(
+            prune_caches.family_for(
+                "flutter-windows-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7"
+            ),
+            "flutter-windows-stable",
+        )
+        self.assertEqual(
+            prune_caches.family_for("flutter-macos-stable-3.50.1-arm64-deadbeef"),
+            "flutter-macos-stable",
+        )
+        self.assertEqual(
+            prune_caches.family_for("flutter-Linux-stable-3.49.0-x64-deadbeef"),
+            "flutter-linux-stable",
+        )
+        self.assertEqual(
+            prune_caches.family_for("flutter-Windows-stable-3.49.0-x64-deadbeef"),
+            "flutter-windows-stable",
+        )
+        self.assertEqual(
+            prune_caches.family_for("flutter-macOS-beta-3.50.1-arm64-deadbeef"),
+            "flutter-macos-beta",
+        )
+        self.assertEqual(
+            prune_caches.family_for("flutter-pub-Linux-abc123"),
+            "flutter-pub-Linux",
+        )
+        self.assertEqual(
+            prune_caches.family_for("v0-rust-rust-fortress-v2-12345678-89abcdef"),
+            "v0-rust-rust-fortress",
+        )
+        self.assertEqual(
+            prune_caches.family_for("setup-java-Linux-x64-gradle-abc123"),
+            "setup-java-Linux-x64-gradle",
+        )
+        self.assertEqual(
+            prune_caches.family_for("android-sdk-v3-Linux-abc123"),
+            "android-sdk-v3-Linux",
+        )
+        self.assertEqual(
+            prune_caches.family_for("bistre-lint-ast-bin-v1-Linux-abc123"),
+            "bistre-lint-ast-bin-Linux",
+        )
+        self.assertEqual(
+            prune_caches.family_for("noto-arabic-font-v1"),
+            "noto-arabic-font",
+        )
+        self.assertEqual(prune_caches.family_for("unclassified-custom-key"), "")
+
+    def test_flutter_sdk_dedup_groups_lowercase_and_legacy_keys(self) -> None:
+        now = datetime(2026, 12, 24, 12, 0, 0, tzinfo=timezone.utc)
+        caches = [
+            {
+                "id": 101,
+                "ref": "refs/heads/main",
+                "key": "flutter-Linux-stable-3.49.0-x64-1111111111111111111111111111111111111111",
+                "size_in_bytes": 1_675_000_000,
+                "created_at": "2026-12-20T00:00:00Z",
+                "last_accessed_at": "2026-12-23T00:00:00Z",
+            },
+            {
+                "id": 102,
+                "ref": "refs/heads/main",
+                "key": "flutter-linux-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+                "size_in_bytes": 1_675_037_245,
+                "created_at": "2026-12-24T01:00:00Z",
+                "last_accessed_at": "2026-12-24T02:00:00Z",
+            },
+            {
+                "id": 201,
+                "ref": "refs/heads/main",
+                "key": "flutter-windows-stable-3.49.0-x64-2222222222222222222222222222222222222222",
+                "size_in_bytes": 1_868_000_000,
+                "created_at": "2026-12-21T00:00:00Z",
+                "last_accessed_at": "2026-12-23T00:00:00Z",
+            },
+            {
+                "id": 202,
+                "ref": "refs/heads/main",
+                "key": "flutter-windows-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+                "size_in_bytes": 1_868_310_822,
+                "created_at": "2026-12-24T01:30:00Z",
+                "last_accessed_at": "2026-12-24T02:30:00Z",
+            },
+        ]
+        plan = prune_caches.plan_prune(caches, now=now)
+        self.assertEqual(plan["delete_ids"], [101, 201])
+        self.assertEqual(plan["deleted_count"], 2)
+        self.assertEqual(plan["total_after"], 1_675_037_245 + 1_868_310_822)
+
+    def test_two_stage_cap_eviction_evicts_pr_before_main_and_caps_main_only(self) -> None:
+        now = datetime(2026, 12, 24, 12, 0, 0, tzinfo=timezone.utc)
+        gib = 1024 * 1024 * 1024
+
+        # Main-only 13-entry inventory totaling 8,897,356,064 bytes (8.29 GiB), zero refs/pull/ caches.
+        main_inventory = [
+            ("flutter-linux-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7", 1_675_037_245, "2026-12-24T08:00:00Z"),
+            ("flutter-windows-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7", 1_868_310_822, "2026-12-24T07:00:00Z"),
+            ("v0-rust-rust-fortress-11111111-22222222", 1_100_000_000, "2026-12-24T06:00:00Z"),
+            ("v0-rust-flutter-desktop-linux-11111111-22222222", 950_000_000, "2026-12-24T05:00:00Z"),
+            ("v0-rust-flutter-desktop-windows-11111111-22222222", 900_000_000, "2026-12-24T04:00:00Z"),
+            ("v0-rust-android-arm64-11111111-22222222", 750_000_000, "2026-12-24T03:00:00Z"),
+            ("v0-rust-rust-ast-lint-11111111-22222222", 450_000_000, "2026-12-22T01:00:00Z"),
+            ("android-sdk-v3-Linux-aaa111", 400_000_000, "2026-12-21T01:00:00Z"),
+            ("setup-java-Linux-x64-gradle-aaa111", 320_000_000, "2026-12-24T02:00:00Z"),
+            ("flutter-pub-Linux-aaa111", 210_000_000, "2026-12-24T01:30:00Z"),
+            ("flutter-pub-Windows-aaa111", 190_000_000, "2026-12-24T01:00:00Z"),
+            ("noto-arabic-font-v1", 50_000_000, "2026-12-20T01:00:00Z"),
+            ("v0-rust-bench-stress-11111111-22222222", 34_007_997, "2026-12-24T00:30:00Z"),
+        ]
+        caches = [
+            {
+                "id": idx,
+                "ref": "refs/heads/main",
+                "key": key,
+                "size_in_bytes": size,
+                "created_at": "2026-12-20T00:00:00Z",
+                "last_accessed_at": accessed,
+            }
+            for idx, (key, size, accessed) in enumerate(main_inventory, start=1)
+        ]
+        self.assertEqual(sum(c["size_in_bytes"] for c in caches), 8_897_356_064)
+        for c in caches:
+            self.assertNotEqual(prune_caches.family_for(c["key"]), "", c["key"])
+
+        plan_main_only = prune_caches.plan_prune(caches, now=now)
+        self.assertLessEqual(plan_main_only["total_after"], prune_caches.CAP_BYTES)
+        # Oldest last_accessed_at on main: id 12 (Dec 20, 50 MB), id 8 (Dec 21, 400 MB), id 7 (Dec 22, 450 MB).
+        self.assertEqual(plan_main_only["delete_ids"], [7, 8, 12])
+
+        # Stage 1 evicts refs/pull/ before touching refs/heads/main.
+        mixed = [
+            {
+                "id": 1,
+                "ref": "refs/heads/main",
+                "key": "flutter-linux-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+                "size_in_bytes": 4 * gib,
+                "created_at": "2026-12-24T00:00:00Z",
+                "last_accessed_at": "2026-12-20T00:00:00Z",
+            },
+            {
+                "id": 2,
+                "ref": "refs/heads/main",
+                "key": "flutter-windows-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+                "size_in_bytes": 3 * gib,
+                "created_at": "2026-12-24T00:00:00Z",
+                "last_accessed_at": "2026-12-23T00:00:00Z",
+            },
+            {
+                "id": 3,
+                "ref": "refs/pull/42/merge",
+                "key": "pr-cache-a",
+                "size_in_bytes": 1 * gib,
+                "created_at": "2026-12-23T00:00:00Z",
+                "last_accessed_at": "2026-12-23T12:00:00Z",
+            },
+        ]
+        plan_pr_first = prune_caches.plan_prune(mixed, now=now)
+        self.assertEqual(plan_pr_first["delete_ids"], [3])
+        self.assertLessEqual(plan_pr_first["total_after"], prune_caches.CAP_BYTES)
+
+    def test_prune_caches_cli_and_ci_workflow_contract(self) -> None:
+        sample = [
+            {
+                "id": 10,
+                "ref": "refs/heads/main",
+                "key": "flutter-linux-stable-3.49.0-x64-0000000000000000000000000000000000000000",
+                "size_in_bytes": 1_500_000_000,
+                "created_at": "2026-12-20T00:00:00Z",
+                "last_accessed_at": "2026-12-20T00:00:00Z",
+            },
+            {
+                "id": 11,
+                "ref": "refs/heads/main",
+                "key": "flutter-linux-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+                "size_in_bytes": 1_675_037_245,
+                "created_at": "2026-12-24T00:00:00Z",
+                "last_accessed_at": "2026-12-24T01:00:00Z",
+            },
+        ]
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "prune_caches.py")],
+            env={**os.environ, "CACHES_JSON": json.dumps(sample) + "\n"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        plan = json.loads(proc.stdout)
+        self.assertEqual(plan["delete_ids"], [10])
+        self.assertEqual(plan["deleted_count"], 1)
+        self.assertEqual(plan["total_after"], 1_675_037_245)
+
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        prune_job = ci_yml.split("  prune-caches:\n", 1)[1].split("\n  trigger-release-tag:\n", 1)[0]
+        self.assertIn("actions: write", prune_job)
+        self.assertIn("contents: read", prune_job)
+        self.assertIn("persist-credentials: false", prune_job)
+        self.assertIn("sparse-checkout: .github/scripts", prune_job)
+        self.assertIn("python3 .github/scripts/prune_caches.py", prune_job)
 
 
 if __name__ == "__main__":
