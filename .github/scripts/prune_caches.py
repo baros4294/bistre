@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Plan GitHub Actions cache pruning for Bistre CI (stdlib only)."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Any, Sequence
+
+CAP_BYTES = int(7.5 * 1024 * 1024 * 1024)
+PR_MAX_AGE_DAYS = 3
+
+RUST_CACHE_RE = re.compile(r"^(v\d+-rust-.+?)-[0-9a-f]{8}-[0-9a-f]{8}$")
+GRADLE_CACHE_RE = re.compile(r"^(setup-java-[^-]+-[^-]+-gradle)-")
+FLUTTER_PUB_CACHE_RE = re.compile(r"^(flutter-pub-[^-]+)-")
+FLUTTER_SDK_CACHE_RE = re.compile(
+    r"^(flutter-(?:linux|windows|macos)-[^-]+)-",
+    re.IGNORECASE,
+)
+ANDROID_SDK_CACHE_RE = re.compile(r"^(android-sdk-v\d+-[^-]+)-")
+
+
+def parse_caches_json(raw: str) -> list[dict[str, Any]]:
+    """Parse newline-delimited JSON cache arrays from `gh api --paginate`."""
+    caches: list[dict[str, Any]] = []
+    for line in raw.strip().splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        chunk = json.loads(line)
+        if isinstance(chunk, list):
+            caches.extend(chunk)
+    return caches
+
+
+def family_for(key: str) -> str:
+    """Return the deduplication family for a cache key, or empty string if unclassified."""
+    m = RUST_CACHE_RE.match(key)
+    if m:
+        return re.sub(r"-v\d+", "", m.group(1))
+    m = GRADLE_CACHE_RE.match(key)
+    if m:
+        return m.group(1)
+    m = FLUTTER_PUB_CACHE_RE.match(key)
+    if m:
+        return m.group(1)
+    m = FLUTTER_SDK_CACHE_RE.match(key)
+    if m:
+        return m.group(1).lower()
+    m = ANDROID_SDK_CACHE_RE.match(key)
+    if m:
+        return m.group(1)
+    if key.startswith("noto-arabic-font-"):
+        return "noto-arabic-font"
+    return ""
+
+
+def _eviction_sort_key(entry: dict[str, Any]) -> tuple[str, int]:
+    ts = entry.get("last_accessed_at") or entry.get("created_at", "")
+    return (str(ts), int(entry.get("id", 0)))
+
+
+def _evict_candidates(
+    candidates: list[dict[str, Any]],
+    to_delete: dict[int, dict[str, Any]],
+    total_after: int,
+    cap_bytes: int,
+) -> int:
+    for entry in sorted(candidates, key=_eviction_sort_key):
+        if total_after <= cap_bytes:
+            break
+        cid = entry["id"]
+        to_delete[cid] = entry
+        total_after -= int(entry.get("size_in_bytes", 0))
+    return total_after
+
+
+def plan_prune(
+    caches: Sequence[dict[str, Any]],
+    *,
+    now: datetime | None = None,
+    cap_bytes: int = CAP_BYTES,
+    pr_max_age_days: int = PR_MAX_AGE_DAYS,
+) -> dict[str, Any]:
+    """Compute cache entries to delete via PR TTL, per-family dedup, and two-stage cap eviction."""
+    total_before = sum(int(c.get("size_in_bytes", 0)) for c in caches)
+    current_time = now if now is not None else datetime.now(timezone.utc)
+    pr_cutoff = current_time - timedelta(days=pr_max_age_days)
+
+    to_delete: dict[int, dict[str, Any]] = {}
+    by_family: dict[tuple[str, str], list[dict[str, Any]]] = {}
+
+    for entry in caches:
+        cid = entry.get("id")
+        if cid is None:
+            continue
+        key = entry.get("key", "")
+        ref = entry.get("ref", "")
+        if ref.startswith("refs/pull/"):
+            created_raw = entry.get("created_at", "1970-01-01T00:00:00Z")
+            created = datetime.fromisoformat(created_raw.replace("Z", "+00:00"))
+            if created < pr_cutoff:
+                to_delete[cid] = entry
+            continue
+        fam = family_for(key)
+        if fam:
+            by_family.setdefault((ref, fam), []).append(entry)
+
+    for group in by_family.values():
+        group.sort(key=lambda c: c.get("created_at", ""), reverse=True)
+        for stale in group[1:]:
+            to_delete[stale["id"]] = stale
+
+    kept = [c for c in caches if c.get("id") not in to_delete]
+    total_after = sum(int(c.get("size_in_bytes", 0)) for c in kept)
+
+    if total_after > cap_bytes:
+        pr_kept = [c for c in kept if c.get("ref", "").startswith("refs/pull/")]
+        total_after = _evict_candidates(pr_kept, to_delete, total_after, cap_bytes)
+
+    if total_after > cap_bytes:
+        main_kept = [c for c in kept if c.get("ref", "") == "refs/heads/main"]
+        total_after = _evict_candidates(main_kept, to_delete, total_after, cap_bytes)
+
+    return {
+        "delete_ids": sorted(to_delete.keys()),
+        "total_before": total_before,
+        "total_after": total_after,
+        "deleted_count": len(to_delete),
+    }
+
+
+def main() -> int:
+    caches = parse_caches_json(os.environ.get("CACHES_JSON", "[]"))
+    plan = plan_prune(caches)
+    print(json.dumps(plan))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
