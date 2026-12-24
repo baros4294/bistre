@@ -178,6 +178,14 @@ pub(crate) fn resolve_subagent_spec(
     })
 }
 
+fn bind_worktree_catalog(tools: &mut ActiveToolCatalog, wt_path: PathBuf) {
+    if tools.hook_roots.is_empty() {
+        tools.hook_roots = tools.workspace_roots.clone();
+    }
+    tools.workspace_root = Some(wt_path.clone());
+    tools.workspace_roots = vec![wt_path];
+}
+
 /// Probes git availability once per parent run and prepares an isolated overlay worktree,
 /// persisting `worktree_path` and `base_commit_sha` onto the child `agent_runs` record.
 pub(crate) async fn prepare_child_worktree_session(
@@ -216,9 +224,7 @@ pub(crate) async fn prepare_child_worktree_session(
             return None;
         }
     };
-    let wt_pb = PathBuf::from(&state.worktree_path);
-    child_tools.workspace_root = Some(wt_pb.clone());
-    child_tools.workspace_roots = vec![wt_pb];
+    bind_worktree_catalog(child_tools, PathBuf::from(&state.worktree_path));
     let patch = AgentRunUpdate {
         worktree_path: Some(Some(state.worktree_path.clone())),
         base_commit_sha: Some(state.base_commit_sha.clone()),
@@ -309,9 +315,7 @@ async fn attach_or_prepare_resume_worktree(
         && tokio::fs::metadata(wt_path).await.is_ok_and(|m| m.is_dir())
         && let Some(repo_root) = env.catalog.workspace_root.as_ref()
     {
-        let wt_pb = PathBuf::from(wt_path);
-        spec.tools.workspace_root = Some(wt_pb.clone());
-        spec.tools.workspace_roots = vec![wt_pb];
+        bind_worktree_catalog(&mut spec.tools, PathBuf::from(wt_path));
         return Some(SubagentWorktreeState::new(
             &run.id,
             repo_root,

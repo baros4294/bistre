@@ -82,6 +82,7 @@ pub(crate) fn build_child_catalog(
             .collect(),
         workspace_roots: parent.workspace_roots.clone(),
         workspace_root: parent.workspace_root.clone(),
+        hook_roots: parent.effective_hook_roots().to_vec(),
         permissions: parent.permissions.clone(),
         trust_preset: parent.trust_preset,
         web_search_endpoint: parent.web_search_endpoint.clone(),

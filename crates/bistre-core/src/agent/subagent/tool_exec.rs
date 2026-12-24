@@ -1,11 +1,11 @@
 //! Subagent tool execution: approval broker routing for Tier-1/Tier-2 worker tools,
 //! scheduler build-env propagation (`CARGO_BUILD_JOBS`, `CARGO_TARGET_DIR`), and workspace tool dispatch.
 
-use std::{ffi::OsStr, sync::Arc, sync::atomic::Ordering, time::Duration};
+use std::{ffi::OsStr, sync::atomic::Ordering, time::Duration};
 
 use bistre_protocol::{
     BistreResult, EngineEvent, GenerationParams, MoneyMicros, NodeRecord, RunStatus,
-    ToolApprovalDecision, ToolRiskTier, lock_or_recover,
+    ToolApprovalDecision, ToolRiskTier, TrustPreset, lock_or_recover,
 };
 use bistre_storage::AgentRunUpdate;
 use serde_json::Value;
@@ -126,36 +126,23 @@ impl Helper<'_> {
         {
             return Err(err_tier("helper_tool_not_allowed"));
         }
-        if risk != ToolRiskTier::Tier0ReadOnly {
-            self.approve_tool_call(call, raw, &args, risk, stop_scope)
-                .await?;
-        }
+        self.approve_tool_call(call, raw, &args, risk, stop_scope)
+            .await?;
+        self.enforce_pre_tool_hooks(name, &args, stop_scope).await?;
         if name == "shell" {
             return self.execute_shell(&args).await;
         }
-        let (st, ledger, roots, dir) = (
-            Arc::clone(self.storage),
-            Arc::clone(&self.services.read_ledger),
+        crate::agent_tools::run_workspace_file_tool_blocking(
+            self.storage,
+            &self.services.read_ledger,
             self.tools.workspace_roots.clone(),
-            self.services.data_dir.clone(),
-        );
-        let (scope, sub_rid, owned_name) = (
-            format!("{}:helper{}", self.thread_id, self.index),
-            self.sub_run_id.map(str::to_owned),
-            name.to_owned(),
-        );
-        crate::off_worker::blocking(move || {
-            let run = crate::agent_context::WorkspaceToolRun {
-                storage: &st,
-                read_ledger: &ledger,
-                roots: &roots,
-                thread_id: &scope,
-                run_id: sub_rid.as_deref(),
-                node_id: None,
-                data_dir: Some(&dir),
-            };
-            crate::agent_context::run_workspace_file_tool(&run, &owned_name, &args)
-        })
+            (
+                format!("{}:helper{}", self.thread_id, self.index),
+                self.sub_run_id.map(str::to_owned),
+                None,
+            ),
+            (name.to_owned(), args, Some(self.services.data_dir.clone())),
+        )
         .await
     }
 
@@ -277,7 +264,44 @@ impl Helper<'_> {
         }
     }
 
-    async fn approve_tool_call(
+    async fn enforce_pre_tool_hooks(
+        &self,
+        tool_name: &str,
+        args: &Value,
+        stop_scope: &ChildStopScope<'_>,
+    ) -> BistreResult<()> {
+        let roots = crate::agent_approvals::resolve_hook_roots_for_call(
+            self.tools.effective_hook_roots(),
+            tool_name,
+            args,
+        );
+        for ws in &roots {
+            let stop_notified = stop_scope.notify.notified();
+            tokio::pin!(stop_notified);
+            let verdict = tokio::select! {
+                biased;
+                () = async {
+                    if !self.is_cancelled(stop_scope) {
+                        tokio::select! {
+                            () = &mut stop_notified => {}
+                            () = crate::providers::until_cancelled(self.ctx.cancel_flag) => {}
+                        }
+                    }
+                } => {
+                    stop_scope.combined.store(true, Ordering::SeqCst);
+                    return Err(cancelled());
+                }
+                v = crate::agent_tools::pre_tool_hook_verdict(self.storage, self.events_tx, ws, tool_name) => v,
+            };
+            if let Some(msg) = verdict {
+                tracing::warn!(tool = tool_name, reason = %msg, "subagent tool blocked by pre-tool hook");
+                return Err(err_tier("helper_hook_blocked"));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) async fn approve_tool_call(
         &self,
         call: &StoredToolCall,
         raw_args: &str,
@@ -289,8 +313,13 @@ impl Helper<'_> {
             call.name.as_str(),
             self.sub_run_id.unwrap_or(&self.child_run_id),
         );
-        let explicit_perm = self.tools.permissions.get(tool_name).copied();
-        if explicit_perm == Some(ToolPermission::Off)
+        let explicit_perm = self
+            .tools
+            .permissions
+            .get(crate::agent_tools::permission_key(tool_name))
+            .copied();
+        if self.tools.trust_preset == TrustPreset::Off
+            || explicit_perm == Some(ToolPermission::Off)
             || (self.tools.policy_unreadable && risk != ToolRiskTier::Tier0ReadOnly)
         {
             return Err(err_tier("helper_tool_policy_blocked"));
