@@ -2292,5 +2292,106 @@ class ReleaseOtaManifestVerifyTests(unittest.TestCase):
         self.assertIn("minisign verification failed", bad.stderr)
 
 
+class CiTieringAndPlannerTests(unittest.TestCase):
+    @staticmethod
+    def _load_planner():
+        planner_dir = REPO_ROOT / "tools" / "bistre_guard" / "scripts"
+        if str(planner_dir) not in sys.path:
+            sys.path.insert(0, str(planner_dir))
+        import ci_planner  # noqa: E402
+
+        return ci_planner
+
+    def test_pub_edit_in_bistre_core_selects_only_fast_linux_jobs(self) -> None:
+        ci_planner = self._load_planner()
+        flags = {
+            "touches_lockfile": False,
+            "touches_ffi_abi": False,
+            "touches_public_api": True,
+            "touches_platform_cfg": False,
+            "touches_android_cfg": False,
+        }
+        plan = ci_planner.plan_single_pr(["crates/bistre-core/src/lib.rs"], flags)
+        self.assertEqual(plan["selected_jobs"], ["guard-and-lint", "rust-linux"])
+        outputs = ci_planner.format_outputs(plan)
+        self.assertEqual(outputs["rust_linux"], "true")
+        self.assertEqual(outputs["rust_windows"], "false")
+        self.assertEqual(outputs["desktop_linux"], "false")
+        self.assertEqual(outputs["desktop_windows"], "false")
+        self.assertEqual(outputs["android"], "false")
+        self.assertEqual(outputs["ffi_roundtrip"], "false")
+
+    def test_platform_path_edits_select_matching_heavy_jobs(self) -> None:
+        ci_planner = self._load_planner()
+        empty_flags = {
+            "touches_lockfile": False,
+            "touches_ffi_abi": False,
+            "touches_public_api": False,
+            "touches_platform_cfg": False,
+            "touches_android_cfg": False,
+        }
+        android_plan = ci_planner.plan_single_pr(
+            ["apps/bistre_app/android/app/build.gradle.kts"], empty_flags
+        )
+        self.assertEqual(android_plan["selected_jobs"], ["guard-and-lint", "android-arm64-16kb"])
+
+        windows_plan = ci_planner.plan_single_pr(
+            ["apps/bistre_app/windows/runner/main.cpp"], empty_flags
+        )
+        self.assertEqual(windows_plan["selected_jobs"], ["guard-and-lint", "flutter-desktop-windows"])
+
+        linux_plan = ci_planner.plan_single_pr(
+            ["apps/bistre_app/linux/my_application.cc"], empty_flags
+        )
+        self.assertEqual(linux_plan["selected_jobs"], ["guard-and-lint", "flutter-desktop-linux"])
+
+        cfg_plan = ci_planner.plan_single_pr(
+            ["crates/bistre-core/src/platform/vault_key.rs"], empty_flags
+        )
+        self.assertIn("rust-windows", cfg_plan["selected_jobs"])
+        self.assertIn("flutter-desktop-windows", cfg_plan["selected_jobs"])
+        self.assertIn("android-arm64-16kb", cfg_plan["selected_jobs"])
+
+        cargo_plan = ci_planner.plan_single_pr(["Cargo.toml"], {**empty_flags, "touches_lockfile": True})
+        for job in ("rust-linux", "rust-windows", "flutter-desktop-linux", "flutter-desktop-windows", "android-arm64-16kb"):
+            self.assertIn(job, cargo_plan["selected_jobs"])
+
+    def test_ci_workflow_tiers_callgrind_enables_flutter_cache_and_raises_prune_cap(self) -> None:
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("schedule:\n    - cron:", ci_yml)
+
+        rust_job = ci_yml.split("  rust-and-ffi:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
+        self.assertNotIn("valgrind --tool=callgrind", rust_job)
+        self.assertNotIn("Bounded-Memory Stress", rust_job)
+
+        bench_job = ci_yml.split("  rust-bench-stress:\n", 1)[1].split("\n  ci-gate:\n", 1)[0]
+        self.assertIn("github.event_name == 'push'", bench_job)
+        self.assertIn("github.event_name == 'merge_group'", bench_job)
+        self.assertIn("github.event_name == 'workflow_dispatch'", bench_job)
+        self.assertIn("github.event_name == 'schedule'", bench_job)
+        self.assertIn("valgrind --tool=callgrind", bench_job)
+        self.assertIn("Bounded-Memory Stress", bench_job)
+
+        gate_job = ci_yml.split("  ci-gate:\n", 1)[1].split("\n  prune-caches:\n", 1)[0]
+        self.assertIn("- rust-bench-stress", gate_job)
+        self.assertIn('optional rust-bench-stress "$PLAN_BENCH_STRESS" "$RES_BENCH_STRESS"', gate_job)
+
+        flutter_action_blocks = re.findall(
+            r"uses: subosito/flutter-action@[0-9a-f]{40}.*?(?=\n      - name:|\Z)",
+            ci_yml,
+            flags=re.DOTALL,
+        )
+        self.assertEqual(len(flutter_action_blocks), 5)
+        for block in flutter_action_blocks:
+            self.assertIn("cache: true", block)
+            self.assertNotIn("cache: false", block)
+
+        prune_job = ci_yml.split("  prune-caches:\n", 1)[1]
+        self.assertNotIn("is_legacy_flutter_sdk", prune_job)
+        self.assertIn("7.5 * 1024 * 1024 * 1024", prune_job)
+        self.assertIn("7.50 GiB", prune_job)
+        self.assertNotIn("2.2 * 1024 * 1024 * 1024", prune_job)
+
+
 if __name__ == "__main__":
     unittest.main()
