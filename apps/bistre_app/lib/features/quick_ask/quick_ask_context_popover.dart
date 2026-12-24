@@ -24,7 +24,6 @@ class QuickAskContextPopover extends StatelessWidget {
     required this.onDismiss,
     required this.selectedProjectId,
     required this.onSelectProject,
-    required this.onSelectThread,
     this.anchorKey,
   });
 
@@ -34,7 +33,6 @@ class QuickAskContextPopover extends StatelessWidget {
   final VoidCallback onDismiss;
   final String? selectedProjectId;
   final ValueChanged<String?> onSelectProject;
-  final ValueChanged<String> onSelectThread;
 
   @override
   Widget build(BuildContext context) {
@@ -62,11 +60,9 @@ class QuickAskContextPopover extends StatelessWidget {
 
   Widget _buildBody(BistreThemeData t, BistreLocalizationController l) {
     final activeMode = controller.activeThread?.mode == 'plan' ? 'plan' : 'act';
-    final recent =
-        (List<EngineThread>.of(controller.threads)
-              ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs)))
-            .take(5)
-            .toList(growable: false);
+    final recent = (List<EngineThread>.of(
+      controller.threads,
+    )..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs))).take(5);
     final activeId = controller.activeThread?.id;
     return ScrollEdgeFade(
       child: SingleChildScrollView(
@@ -116,7 +112,7 @@ class QuickAskContextPopover extends StatelessWidget {
                   false,
                   () {
                     onDismiss();
-                    onSelectThread(th.id);
+                    unawaited(controller.selectThread(th.id));
                   },
                 ),
             ]),

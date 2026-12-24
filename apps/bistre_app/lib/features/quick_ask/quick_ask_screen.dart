@@ -136,9 +136,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     );
     if (!sent || !mounted) return;
     _textController.clear();
-    for (final att in List.of(ctrl.attachments)) {
-      ctrl.removeAttachment(att.id);
-    }
+    List.of(ctrl.attachments).map((a) => a.id).forEach(ctrl.removeAttachment);
     ctrl.showToast(L10nKey.quickAskSentToMain, tone: ToastTone.ok);
     _composerFocus.requestFocus();
   }
@@ -335,7 +333,6 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           selectedProjectId: _selectedProjectId,
           onDismiss: _contextPopoverCtrl.hide,
           onSelectProject: (id) => setState(() => _selectedProjectId = id),
-          onSelectThread: (id) => unawaited(ctrl.selectThread(id)),
         ),
       ),
       pinned: _pinned,
@@ -416,9 +413,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           submitOnEnter: ctrl.sendOnEnter,
           onSubmitted: () => unawaited(_submit()),
         ),
-        Row(
-          spacing: 6,
-          children: [
+        bistreRow(
+          [
             guardedBtn(
               BistreUiIcon.paperclip,
               L10nKey.composerAttachFile,
@@ -455,6 +451,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
               color: streaming ? theme.inkSecondary : theme.accentWax,
             ),
           ],
+          spacing: 6,
+          max: true,
         ),
       ], spacing: 8),
     );

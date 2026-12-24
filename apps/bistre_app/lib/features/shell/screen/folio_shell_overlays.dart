@@ -359,9 +359,7 @@ VoidCallback attachShellQuickAskListeners(
   void onCaptureFromQuickAsk(QuickAskCapturePayload payload) {
     if (!isMounted() || ctrl.disposed) return;
     if (payload.text.isNotEmpty) ctrl.insertDraftText(payload.text);
-    for (final path in payload.attachmentPaths) {
-      ctrl.attachLocalFile(path);
-    }
+    payload.attachmentPaths.forEach(ctrl.attachLocalFile);
   }
 
   final detachQuickEntry = BistreDesktopHost.attachQuickEntryListener(
