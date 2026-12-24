@@ -215,7 +215,7 @@ pub(crate) fn build_openai_responses_input_with_opts<S: std::hash::BuildHasher>(
         .skip(prep.chain_skip)
     {
         match node.role {
-            NodeRole::System => {}
+            NodeRole::System | NodeRole::Unknown => {}
             NodeRole::User | NodeRole::CompactionSummary => {
                 out.push(user_message_with_parts(
                     node,
@@ -429,7 +429,7 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
     let mut i = 0_usize;
     while let Some(node) = history.get(i) {
         match node.role {
-            NodeRole::System => {
+            NodeRole::System | NodeRole::Unknown => {
                 i += 1;
             }
             NodeRole::User | NodeRole::CompactionSummary => {
@@ -571,7 +571,7 @@ pub(crate) fn build_openai_compat_messages_with_opts(
 
     for (idx, (node, meta)) in history.iter().zip(&prep.metas).enumerate() {
         match node.role {
-            NodeRole::System => {}
+            NodeRole::System | NodeRole::Unknown => {}
             NodeRole::User | NodeRole::CompactionSummary => {
                 out.push(user_message_with_parts(
                     node,

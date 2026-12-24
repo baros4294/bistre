@@ -342,12 +342,13 @@ pub enum RunStatus {
     IndeterminateHalt,
     Completed,
     Incomplete,
-    Failed,
     Cancelled,
     Stopped,
     Interrupted,
     ReviewPending,
     ConflictPreserved,
+    #[serde(other)]
+    Failed,
 }
 
 impl RunStatus {
@@ -397,6 +398,7 @@ pub enum ToolRiskTier {
     Tier0ReadOnly,
     Tier1ReversibleEdit,
     Tier2ExternalSideEffect,
+    #[serde(other)]
     Tier3Blocked,
 }
 
@@ -425,6 +427,8 @@ pub enum RunStepKind {
     Compaction,
     SteeringInjected,
     Checkpoint,
+    #[serde(other)]
+    Unknown,
 }
 
 impl RunStepKind {
@@ -436,6 +440,7 @@ impl RunStepKind {
             Self::Compaction => "compaction",
             Self::SteeringInjected => "steering_injected",
             Self::Checkpoint => "checkpoint",
+            Self::Unknown => "unknown",
         }
     }
 

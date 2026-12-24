@@ -8,8 +8,6 @@ use crate::MoneyMicros;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpendPurpose {
-    /// A chat run's own requests.
-    Chat,
     /// Read-only helpers a run started (`agent_delegate`).
     Helper,
     /// Naming a chat after its first reply.
@@ -20,6 +18,9 @@ pub enum SpendPurpose {
     Translation,
     /// Read aloud and live voice.
     Voice,
+    /// A chat run's own requests.
+    #[serde(other)]
+    Chat,
 }
 
 impl SpendPurpose {

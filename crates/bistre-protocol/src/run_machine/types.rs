@@ -48,6 +48,8 @@ pub fn classify_tool_replay_safety(tool_name: &str) -> ToolReplaySafety {
 pub enum RunKind {
     Primary,
     Subagent,
+    #[serde(other)]
+    Unknown,
 }
 
 /// Deterministic lifecycle phase owned by [`super::AgentRunMachine`].
