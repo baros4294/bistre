@@ -272,13 +272,6 @@ const _idleSpecs = [
   ('/summarize', L10nKey.composerSlashSummarizeDesc, BistreUiIcon.newChat),
   ('/fork', L10nKey.chatActionBranchNewChat, BistreUiIcon.branchTree),
 ];
-const _mentionSpecs = [
-  ('@mount', L10nKey.composerMentionMountDesc, BistreUiIcon.folder),
-  ('@file ', L10nKey.composerMentionFileDesc, BistreUiIcon.document),
-  ('@memory ', L10nKey.composerMentionMemoryDesc, BistreUiIcon.memory),
-  ('@thread ', L10nKey.composerMentionThreadDesc, BistreUiIcon.chat),
-  ('@mcp ', L10nKey.composerMentionMcpDesc, BistreUiIcon.server),
-];
 
 /// The slash and mention suggestions the composer offers for the text typed so far.
 List<ComposerTriggerItem> buildComposerTriggerItems(
@@ -325,10 +318,14 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
               ),
         ]
       : <ComposerTriggerItem>[
-          for (final (t, d, i) in _mentionSpecs) entry(t, d, i),
+          entry(
+            '@mount',
+            L10nKey.composerMentionMountDesc,
+            BistreUiIcon.folder,
+          ),
           for (final (name, isDir) in ctrl.workspaceEntries)
             ComposerTriggerItem(
-              token: '@file $name ',
+              token: '$name ',
               label: name,
               description: ctrl.workspaceRootPath.trim(),
               icon: isDir ? BistreUiIcon.folder : BistreUiIcon.document,
