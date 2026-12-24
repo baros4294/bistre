@@ -181,3 +181,42 @@ fn manifest_parses_rfc3339_expiry_and_enforces_freshness_and_strict_semver()
     assert!(OtaManifestV2::parse(bad_ver.as_bytes()).is_err());
     Ok(())
 }
+
+#[test]
+fn windows_install_in_requires_regular_uninstaller() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    assert_eq!(OtaTarget::windows_install_in(dir.path()), None);
+    assert_eq!(
+        OtaTarget::windows_install_in(&dir.path().join("nonexistent")),
+        None
+    );
+
+    let uninstaller = dir.path().join("unins000.exe");
+    std::fs::create_dir(&uninstaller)?;
+    assert_eq!(
+        OtaTarget::windows_install_in(dir.path()),
+        None,
+        "a directory named unins000.exe must not enable Windows OTA"
+    );
+    std::fs::remove_dir(&uninstaller)?;
+
+    #[cfg(unix)]
+    {
+        let decoy = dir.path().join("decoy.exe");
+        bistre_protocol::atomic_write_bytes(&decoy, b"decoy")?;
+        std::os::unix::fs::symlink(&decoy, &uninstaller)?;
+        assert_eq!(
+            OtaTarget::windows_install_in(dir.path()),
+            None,
+            "a symlink named unins000.exe must not enable Windows OTA"
+        );
+        std::fs::remove_file(&uninstaller)?;
+    }
+
+    bistre_protocol::atomic_write_bytes(&uninstaller, b"MZ")?;
+    assert_eq!(
+        OtaTarget::windows_install_in(dir.path()),
+        Some(OtaTarget::WindowsX64)
+    );
+    Ok(())
+}

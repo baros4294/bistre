@@ -31,6 +31,8 @@ pub(crate) enum OtaTarget {
 pub(crate) const LINUX_PACKAGE_DIR: &str = "/opt/bistre";
 /// Directory where Debian/Ubuntu dpkg stores installed package file lists.
 const DPKG_INFO_DIR: &str = "/var/lib/dpkg/info";
+/// Inno Setup uninstaller written alongside `bistre_app.exe` in per-user installs.
+const WINDOWS_UNINSTALLER_NAME: &str = "unins000.exe";
 
 impl OtaTarget {
     pub(crate) const ALL: [Self; 5] = [
@@ -42,12 +44,13 @@ impl OtaTarget {
     ];
 
     /// The target of the running build; `None` where updates are not offered (another OS, a
-    /// Flatpak or Snap, or the portable archive). On Linux the install decides: `$APPIMAGE`
-    /// is the `AppImage`, and a build in [`LINUX_PACKAGE_DIR`] is the `.deb` when dpkg lists
-    /// it, else the `.rpm`.
+    /// Flatpak or Snap, or a portable archive). On Windows an Inno Setup installation is
+    /// detected by a regular `unins000.exe` alongside the running executable. On Linux the
+    /// install decides: `$APPIMAGE` is the `AppImage`, and a build in [`LINUX_PACKAGE_DIR`]
+    /// is the `.deb` when dpkg lists it, else the `.rpm`.
     pub(crate) fn current() -> Option<Self> {
         if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
-            Some(Self::WindowsX64)
+            Self::windows_install()
         } else if cfg!(all(target_os = "android", target_arch = "aarch64")) {
             Some(Self::AndroidArm64)
         } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
@@ -55,6 +58,25 @@ impl OtaTarget {
         } else {
             None
         }
+    }
+
+    fn windows_install() -> Option<Self> {
+        if crate::ota::detect_ownership_mode() != "self_managed" {
+            return None;
+        }
+        // An unreadable executable path means the install cannot be verified: fail closed.
+        match std::env::current_exe() {
+            Ok(exe) => exe.parent().and_then(Self::windows_install_in),
+            Err(_) => None,
+        }
+    }
+
+    /// Detects an Inno Setup Windows installation from the running executable's directory.
+    /// Returns `Some(Self::WindowsX64)` only when `unins000.exe` is a regular non-symlink file.
+    pub(crate) fn windows_install_in(exe_dir: &Path) -> Option<Self> {
+        std::fs::symlink_metadata(exe_dir.join(WINDOWS_UNINSTALLER_NAME))
+            .is_ok_and(|meta| meta.file_type().is_file())
+            .then_some(Self::WindowsX64)
     }
 
     fn linux_install() -> Option<Self> {

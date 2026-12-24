@@ -81,10 +81,7 @@ fn resolve_release_key_with<'a>(
     release_key: Option<&'a str>,
     embedded_default: &'a str,
 ) -> BistreResult<&'a str> {
-    let selected = match release_key {
-        Some(explicit) => explicit.trim(),
-        None => embedded_default.trim(),
-    };
+    let selected = release_key.unwrap_or(embedded_default).trim();
     if selected.is_empty() {
         return Err(BistreError::new(DiagnosticKey::OtaSigningKeyMissing));
     }
@@ -102,17 +99,14 @@ pub(crate) fn normalize_ota_feed_url(raw: &str) -> String {
         return DEFAULT_OTA_FEED_URL.to_owned();
     }
     if !trimmed.contains("://") {
-        let slug = trimmed.trim_matches('/');
-        if let Some((owner, repo)) = slug.split_once('/')
-            && !owner.is_empty()
-            && !repo.is_empty()
-            && !repo.contains('/')
-            && owner
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-            && repo
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        let valid_seg = |s: &str| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        };
+        if let Some((owner, repo)) = trimmed.trim_matches('/').split_once('/')
+            && valid_seg(owner)
+            && valid_seg(repo)
         {
             return format!(
                 "https://github.com/{owner}/{repo}/releases/latest/download/manifest.json"
