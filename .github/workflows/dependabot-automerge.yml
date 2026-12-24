@@ -13,6 +13,7 @@ on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL-tested Dependabot SHAs
     workflows: ["CI", "CodeQL"]
     types: [completed]
+    branches: ["dependabot/**"]
 
 permissions: {}
 
