@@ -60,6 +60,11 @@ class BistreFontManager {
     }
   }
 
+  static bool _isFontFile(String path) {
+    final lower = path.toLowerCase();
+    return lower.endsWith('.ttf') || lower.endsWith('.otf');
+  }
+
   /// Loads a local `.ttf` or `.otf` font file into Flutter's runtime `FontLoader`,
   /// returning the registered font family name ready for `TextStyle.fontFamily`.
   static Future<String?> loadFontFromFile(
@@ -68,25 +73,17 @@ class BistreFontManager {
     int maxBytes = maxFontFileBytes,
   }) async {
     final trimmed = filePath.trim();
-    if (trimmed.isEmpty) return null;
-    final cached = _loadedPathToFamily[trimmed];
-    if (cached != null) return cached;
-
-    final lower = trimmed.toLowerCase();
-    if (!lower.endsWith('.ttf') && !lower.endsWith('.otf')) return null;
-
+    if (trimmed.isEmpty || !_isFontFile(trimmed)) return null;
+    if (_loadedPathToFamily[trimmed] case final cached?) return cached;
     final bytes = await readBoundedFontBytes(File(trimmed), maxBytes: maxBytes);
     if (bytes == null) return null;
-    final derivedName =
-        (preferredFamily != null && preferredFamily.trim().isNotEmpty)
-        ? preferredFamily.trim()
-        : _prettyNameFromPath(trimmed);
-    final familyKey = 'BistreCustom_$derivedName';
-    final loader = FontLoader(familyKey);
-    loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
-    await loader.load();
-    _loadedPathToFamily[trimmed] = familyKey;
-    return familyKey;
+    final pref = preferredFamily?.trim() ?? '';
+    final familyKey =
+        'BistreCustom_${pref.isNotEmpty ? pref : _prettyNameFromPath(trimmed)}';
+    await (FontLoader(
+      familyKey,
+    )..addFont(Future<ByteData>.value(ByteData.sublistView(bytes)))).load();
+    return _loadedPathToFamily[trimmed] = familyKey;
   }
 
   /// Scans OS system font directories cleanly off the frame path, returning deduplicated
@@ -119,9 +116,7 @@ class BistreFontManager {
           recursive: true,
           followLinks: false,
         )) {
-          if (entity is! File) continue;
-          final lower = entity.path.toLowerCase();
-          if (!lower.endsWith('.ttf') && !lower.endsWith('.otf')) continue;
+          if (entity is! File || !_isFontFile(entity.path)) continue;
           // Prefer Regular / base weight variants to keep the picker clean and scannable.
           final lowerBase = entity.uri.pathSegments.last.toLowerCase();
           if (_styledBaseHints.any(lowerBase.contains) ||
@@ -131,12 +126,11 @@ class BistreFontManager {
             continue;
           }
           final info = await _readSfntInfo(entity);
-          if (info != null && info.isStyled) continue;
+          if (info?.isStyled ?? false) continue;
           final pretty = info?.familyName ?? _prettyNameFromPath(entity.path);
           if (pretty.isEmpty) continue;
-          final key = pretty.toLowerCase();
           seen.putIfAbsent(
-            key,
+            pretty.toLowerCase(),
             () => LocalFontEntry(
               familyName: pretty,
               filePath: entity.path,
@@ -205,13 +199,10 @@ class BistreFontManager {
         return b.length == 2 ? ByteData.sublistView(b).getUint16(0) : null;
       }
 
-      var isStyled =
-          ((await readU16(headOffset, headLength, 44)) ?? 0) & 0x03 != 0;
-      if (!isStyled) {
-        // Bit 0: ITALIC, Bit 5: BOLD, Bit 9: OBLIQUE.
-        isStyled =
-            ((await readU16(os2Offset, os2Length, 62)) ?? 0) & 0x0221 != 0;
-      }
+      final isStyled =
+          (((await readU16(headOffset, headLength, 44)) ?? 0) & 0x03 != 0) ||
+          // Bit 0: ITALIC, Bit 5: BOLD, Bit 9: OBLIQUE.
+          (((await readU16(os2Offset, os2Length, 62)) ?? 0) & 0x0221 != 0);
       if (nameOffset == null || nameLength == null || nameLength < 6) {
         return (familyName: null, isStyled: isStyled);
       }
@@ -224,11 +215,8 @@ class BistreFontManager {
       final tblBytes = await raf.read(clampedLen);
       if (tblBytes.length < 6) return (familyName: null, isStyled: isStyled);
       final tbl = ByteData.sublistView(tblBytes);
-      final count = tbl.getUint16(2);
-      final stringStorageOffset = tbl.getUint16(4);
-
-      String? preferred;
-      String? family;
+      final count = tbl.getUint16(2), strBase = tbl.getUint16(4);
+      String? preferred, family;
       final maxRecords = count > 256 ? 256 : count;
       for (var i = 0; i < maxRecords; i++) {
         final recBase = 6 + i * 12;
@@ -237,37 +225,33 @@ class BistreFontManager {
         final nameId = tbl.getUint16(recBase + 6);
         if (nameId != 1 && nameId != 16) continue;
         final len = tbl.getUint16(recBase + 8);
-        final strOff = stringStorageOffset + tbl.getUint16(recBase + 10);
+        final strOff = strBase + tbl.getUint16(recBase + 10);
         if (len == 0 || strOff + len > tblBytes.length) continue;
-
         String? decoded;
         if (platformId == 3 || platformId == 0) {
-          // UTF-16BE (Windows / Unicode)
           if (len.isOdd) continue;
-          final units = <int>[];
-          for (var j = 0; j < len; j += 2) {
-            units.add((tblBytes[strOff + j] << 8) | tblBytes[strOff + j + 1]);
-          }
-          decoded = String.fromCharCodes(units).trim();
+          decoded = String.fromCharCodes([
+            for (var j = 0; j < len; j += 2)
+              (tblBytes[strOff + j] << 8) | tblBytes[strOff + j + 1],
+          ]).trim();
         } else if (platformId == 1) {
-          // Mac Roman ASCII subset
           decoded = String.fromCharCodes(tblBytes.sublist(strOff, strOff + len))
               .trim();
         }
         if (decoded == null || decoded.isEmpty) continue;
         if (nameId == 16) {
-          preferred ??= decoded;
-          if (platformId == 3) preferred = decoded;
-        } else {
-          family ??= decoded;
-          if (platformId == 3) family = decoded;
+          if (preferred == null || platformId == 3) preferred = decoded;
+        } else if (family == null || platformId == 3) {
+          family = decoded;
         }
       }
       final result = (preferred ?? family)?.trim();
-      final clean = (result == null || result.isEmpty || result.startsWith('.'))
-          ? null
-          : result;
-      return (familyName: clean, isStyled: isStyled);
+      return (
+        familyName: (result == null || result.isEmpty || result.startsWith('.'))
+            ? null
+            : result,
+        isStyled: isStyled,
+      );
     } on FileSystemException {
       return null;
     } finally {

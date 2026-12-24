@@ -26,16 +26,16 @@ Future<T> invokeHostChannel<T>(
 class AndroidHostContract {
   const AndroidHostContract._();
 
-  static const desktopHostChannel = 'bistre/desktop_host';
-  static const powerGuardChannel = 'dev.bistre.app/power_guard';
+  static const desktopHostChannel = 'bistre/desktop_host',
+      powerGuardChannel = 'dev.bistre.app/power_guard';
 
   // Host-to-Dart callbacks emitted on `bistre/desktop_host`.
-  static const callbackSharedText = 'onSharedText';
-  static const callbackWorkspaceSyncResult = 'onWorkspaceSyncResult';
-  static const callbackPendingPickerResult = 'onPendingPickerResult';
-  static const callbackFilesDropped = 'onFilesDropped';
-  static const callbackMicPcmChunk = 'onMicPcmChunk';
-  static const callbackMediaPlaybackFailed = 'onMediaPlaybackFailed';
+  static const callbackSharedText = 'onSharedText',
+      callbackWorkspaceSyncResult = 'onWorkspaceSyncResult',
+      callbackPendingPickerResult = 'onPendingPickerResult',
+      callbackFilesDropped = 'onFilesDropped',
+      callbackMicPcmChunk = 'onMicPcmChunk',
+      callbackMediaPlaybackFailed = 'onMediaPlaybackFailed';
 
   static const androidDesktopHostCallbacks = <String>{
     callbackSharedText,
@@ -46,8 +46,30 @@ class AndroidHostContract {
     callbackMediaPlaybackFailed,
   };
 
-  // Dart-to-Host cold-start replay method on `bistre/desktop_host`.
-  static const methodConsumePendingSharedText = 'consumePendingSharedText';
+  // Dart-to-Host cold-start replay methods on `bistre/desktop_host`.
+  static const methodConsumePendingSharedText = 'consumePendingSharedText',
+      methodConsumePendingHandoffs = 'consumePendingHandoffs';
+
+  // Typed `HostHandoff` envelope keys, kinds, and payload keys.
+  static const handoffKeyId = 'id',
+      handoffKeyKind = 'kind',
+      handoffKeyPayload = 'payload';
+  static const handoffKindSharedText = 'sharedText',
+      handoffKindPickerResult = 'pickerResult',
+      handoffKindOpenThread = 'openThread';
+  static const handoffPayloadKeyText = 'text',
+      handoffPayloadKeyThreadId = 'threadId';
+  static const maxPendingHandoffs = 16;
+  static const handoffKeys = <String>{
+    handoffKeyId,
+    handoffKeyKind,
+    handoffKeyPayload,
+  };
+  static const handoffKinds = <String>{
+    handoffKindSharedText,
+    handoffKindPickerResult,
+    handoffKindOpenThread,
+  };
 
   // `onPendingPickerResult` payload keys and kinds.
   static const pickerKeyKind = 'kind', pickerKeyPath = 'path';
@@ -80,22 +102,111 @@ class AndroidHostContract {
   };
 }
 
+typedef _C = AndroidHostContract;
+
 String _str(Map<Object?, Object?> m, String key) =>
     (m[key] as String? ?? '').trim();
 
+/// Typed kind for a unified cold-start or live [HostHandoff].
+enum HostHandoffKind {
+  sharedText,
+  pickerResult,
+  openThread;
+
+  static HostHandoffKind? tryParse(String raw) => switch (raw) {
+    _C.handoffKindSharedText => sharedText,
+    _C.handoffKindPickerResult => pickerResult,
+    _C.handoffKindOpenThread => openThread,
+    _ => null,
+  };
+}
+
+/// Shared typed native-to-Flutter handoff envelope (`id`, `kind`, `payload`).
+class HostHandoff {
+  const HostHandoff(
+    this.id,
+    this.kind, [
+    this.value = '',
+    this.pickerKind = '',
+  ]);
+
+  factory HostHandoff.sharedText(String text, {String id = ''}) =>
+      HostHandoff(id, HostHandoffKind.sharedText, text.trim());
+
+  factory HostHandoff.pickerResult({
+    required String kind,
+    required String path,
+    String id = '',
+  }) => HostHandoff(id, HostHandoffKind.pickerResult, path.trim(), kind.trim());
+
+  factory HostHandoff.openThread(String threadId, {String id = ''}) =>
+      HostHandoff(id, HostHandoffKind.openThread, threadId.trim());
+
+  final String id, value, pickerKind;
+  final HostHandoffKind kind;
+
+  String get sharedText => kind == HostHandoffKind.sharedText ? value : '';
+  String get threadId => kind == HostHandoffKind.openThread ? value : '';
+  AndroidPendingPickerResult? get pickerResult =>
+      kind == HostHandoffKind.pickerResult &&
+          pickerKind.isNotEmpty &&
+          value.isNotEmpty
+      ? AndroidPendingPickerResult(
+          kind: pickerKind,
+          path: value,
+          id: id.isEmpty ? null : id,
+        )
+      : null;
+
+  static HostHandoff? tryParse(Object? raw) {
+    if (raw is! Map<Object?, Object?>) return null;
+    final id = _str(raw, _C.handoffKeyId);
+    final kind = HostHandoffKind.tryParse(_str(raw, _C.handoffKeyKind));
+    final p = raw[_C.handoffKeyPayload];
+    if (id.isEmpty || kind == null || p is! Map<Object?, Object?>) return null;
+    if (kind == HostHandoffKind.sharedText) {
+      final t = _str(p, _C.handoffPayloadKeyText);
+      return t.isEmpty ? null : HostHandoff.sharedText(t, id: id);
+    }
+    if (kind == HostHandoffKind.pickerResult) {
+      final r = AndroidPendingPickerResult.tryParse(p);
+      return r == null
+          ? null
+          : HostHandoff.pickerResult(kind: r.kind, path: r.path, id: id);
+    }
+    return HostHandoff.openThread(
+      _str(p, _C.handoffPayloadKeyThreadId),
+      id: id,
+    );
+  }
+
+  static List<HostHandoff> parseList(Object? raw) => raw is! List<Object?>
+      ? const <HostHandoff>[]
+      : [for (final item in raw) ?tryParse(item)];
+}
+
 /// Typed payload for `onPendingPickerResult` after Android activity recreation.
 class AndroidPendingPickerResult {
-  const AndroidPendingPickerResult({required this.kind, required this.path});
+  const AndroidPendingPickerResult({
+    required this.kind,
+    required this.path,
+    this.id,
+  });
 
   final String kind, path;
+  final String? id;
 
   static AndroidPendingPickerResult? tryParse(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
-    final k = _str(raw, AndroidHostContract.pickerKeyKind);
-    final p = _str(raw, AndroidHostContract.pickerKeyPath);
+    final k = _str(raw, _C.pickerKeyKind), p = _str(raw, _C.pickerKeyPath);
+    final id = _str(raw, _C.handoffKeyId);
     return k.isEmpty || p.isEmpty
         ? null
-        : AndroidPendingPickerResult(kind: k, path: p);
+        : AndroidPendingPickerResult(
+            kind: k,
+            path: p,
+            id: id.isEmpty ? null : id,
+          );
   }
 }
 
@@ -110,8 +221,8 @@ class AndroidWorkspaceSyncConflict {
 
   static AndroidWorkspaceSyncConflict? tryParse(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
-    final p = _str(raw, AndroidHostContract.syncConflictKeyPath);
-    final r = _str(raw, AndroidHostContract.syncConflictKeyReason);
+    final p = _str(raw, _C.syncConflictKeyPath);
+    final r = _str(raw, _C.syncConflictKeyReason);
     return p.isEmpty && r.isEmpty
         ? null
         : AndroidWorkspaceSyncConflict(path: p, reason: r);
@@ -137,18 +248,14 @@ class AndroidWorkspaceSyncReport {
 
   static AndroidWorkspaceSyncReport? tryParse(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
-    final error = _str(raw, AndroidHostContract.syncKeyError);
-    final conflicts = <AndroidWorkspaceSyncConflict>[
-      if (raw[AndroidHostContract.syncKeyConflicts] case final List<Object?> xs)
-        for (final item in xs)
-          if (AndroidWorkspaceSyncConflict.tryParse(item) case final parsed?)
-            parsed,
+    final error = _str(raw, _C.syncKeyError);
+    final conflicts = [
+      if (raw[_C.syncKeyConflicts] case final List<Object?> xs)
+        for (final item in xs) ?AndroidWorkspaceSyncConflict.tryParse(item),
     ];
     return AndroidWorkspaceSyncReport(
-      ok:
-          raw[AndroidHostContract.syncKeyOk] as bool? ??
-          (conflicts.isEmpty && error.isEmpty),
-      mirrorPath: _str(raw, AndroidHostContract.syncKeyMirrorPath),
+      ok: raw[_C.syncKeyOk] as bool? ?? (conflicts.isEmpty && error.isEmpty),
+      mirrorPath: _str(raw, _C.syncKeyMirrorPath),
       conflicts: conflicts,
       error: error.isEmpty ? null : error,
     );
@@ -157,10 +264,7 @@ class AndroidWorkspaceSyncReport {
   static List<AndroidWorkspaceSyncReport> parseList(Object? raw) =>
       raw is! List<Object?>
       ? const <AndroidWorkspaceSyncReport>[]
-      : <AndroidWorkspaceSyncReport>[
-          for (final item in raw)
-            if (tryParse(item) case final parsed?) parsed,
-        ];
+      : [for (final item in raw) ?tryParse(item)];
 }
 
 /// Listener registry and dispatcher for Android-specific `bistre/desktop_host` callbacks.
@@ -173,21 +277,19 @@ class BistreAndroidHostCallbacks {
   static final _pendingPicker = <void Function(AndroidPendingPickerResult)>{};
 
   static void _notify<T>(Set<void Function(T)> listeners, T value) {
-    for (final cb in List<void Function(T)>.of(listeners)) {
-      cb(value);
-    }
+    for (final cb in List<void Function(T)>.of(listeners)) cb(value);
   }
 
   static bool handleHostCall(MethodCall call) {
     switch (call.method) {
-      case AndroidHostContract.callbackSharedText:
+      case _C.callbackSharedText:
         if (call.arguments case final String t when t.trim().isNotEmpty) {
           _notify(_sharedText, t);
         }
-      case AndroidHostContract.callbackWorkspaceSyncResult:
+      case _C.callbackWorkspaceSyncResult:
         final reports = AndroidWorkspaceSyncReport.parseList(call.arguments);
         if (reports.isNotEmpty) _notify(_workspaceSync, reports);
-      case AndroidHostContract.callbackPendingPickerResult:
+      case _C.callbackPendingPickerResult:
         if (AndroidPendingPickerResult.tryParse(call.arguments) case final p?) {
           _notify(_pendingPicker, p);
         }
@@ -217,17 +319,30 @@ class BistreAndroidHostCallbacks {
   }
 
   static Future<String?> consumePendingSharedText({
-    MethodChannel channel = const MethodChannel(
-      AndroidHostContract.desktopHostChannel,
-    ),
+    MethodChannel channel = const MethodChannel(_C.desktopHostChannel),
     bool? isAndroidOverride,
   }) async {
     if (!(isAndroidOverride ?? Platform.isAndroid)) return null;
-    final t = (await invokeHostChannel<String?>(
-      channel,
-      AndroidHostContract.methodConsumePendingSharedText,
-      null,
-    ))?.trim();
-    return t == null || t.isEmpty ? null : t;
+    final t =
+        (await invokeHostChannel<String?>(
+          channel,
+          _C.methodConsumePendingSharedText,
+          null,
+        ))?.trim() ??
+        '';
+    return t.isEmpty ? null : t;
   }
+
+  static Future<List<HostHandoff>> consumePendingHandoffs({
+    MethodChannel channel = const MethodChannel(_C.desktopHostChannel),
+    bool? isSupportedOverride,
+  }) async => !(isSupportedOverride ?? (Platform.isAndroid || Platform.isLinux))
+      ? const <HostHandoff>[]
+      : HostHandoff.parseList(
+          await invokeHostChannel<Object?>(
+            channel,
+            _C.methodConsumePendingHandoffs,
+            null,
+          ),
+        );
 }
