@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "scenario": "plan_mode_ask_user_and_exit_plan_mode",
+  "model": "test-chat-model",
+  "provider_id": "test-provider",
+  "initial_clock_ms": 1700007000000,
+  "ask_user_case": {
+    "user_prompt": "Plan a migration for config.toml.",
+    "llm_turns": [
+      {
+        "kind": "ok",
+        "text": "Need clarification before finalizing the plan.",
+        "finish_kind": "tool_use",
+        "tool_calls": [
+          {
+            "call_id": "plan-ask-1",
+            "name": "ask_user",
+            "arguments_json": "{\"question\":\"Keep legacy keys enabled?\",\"options\":[\"Yes\",\"No\"]}"
+          }
+        ]
+      }
+    ],
+    "expected_tool_name": "ask_user",
+    "expected_llm_calls": 1
+  },
+  "exit_plan_case": {
+    "user_prompt": "Draft implementation plan and hand off for approval.",
+    "llm_turns": [
+      {
+        "kind": "ok",
+        "text": "Plan ready for review.",
+        "finish_kind": "tool_use",
+        "tool_calls": [
+          {
+            "call_id": "plan-exit-1",
+            "name": "exit_plan_mode",
+            "arguments_json": "{\"summary\":\"Migrate config.toml in two reversible steps.\"}"
+          }
+        ]
+      }
+    ],
+    "expected_tool_name": "exit_plan_mode",
+    "expected_llm_calls": 1
+  }
+}
