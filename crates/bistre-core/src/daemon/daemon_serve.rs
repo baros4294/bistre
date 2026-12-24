@@ -21,6 +21,7 @@ use crate::ipc_client::{
     DAEMON_SHUTDOWN, DAEMON_VERSION_PROBE, IPC_MUX_OPEN, read_ipc_frame, write_ipc_frame,
 };
 use crate::ipc_pool::PersistentFrameReader;
+use crate::tool_spill::err_invalid;
 
 /// Maximum concurrent multiplexed unary RPCs accepted on one persistent IPC connection.
 const MAX_INFLIGHT_PER_CONN: usize = 16;
@@ -265,7 +266,7 @@ async fn serve_multiplexed_unary<S>(
                             reject_protocol_mismatch(&mut writer, &req).await;
                             reader_eof = true;
                         } else if req.method == SUBSCRIBE_EVENTS {
-                            let err = BistreError::with_detail(DiagnosticKey::InvalidInput, "subscribe_on_unary_conn");
+                            let err = err_invalid("subscribe_on_unary_conn");
                             if !write_unary_response(&mut writer, req.request_id, error_response(req.request_id, err)).await {
                                 break;
                             }
@@ -292,13 +293,8 @@ async fn handle_version_probe_rpc<S>(engine: &dyn EngineClient, stream: &mut S, 
 where
     S: AsyncWrite + Unpin + Send,
 {
-    let health = match engine.health().await {
-        Ok(snap) => Some(snap),
-        Err(err) => {
-            tracing::debug!(key = err.key.as_key(), "version probe health fetch failed");
-            None
-        }
-    };
+    let health =
+        crate::events::ok_or_debug(engine.health().await, "version probe health fetch failed");
     let resp = DaemonRpcResponse {
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id,
@@ -310,10 +306,7 @@ where
         error: None,
     };
     if let Err(err) = write_ipc_frame(stream, &resp).await {
-        tracing::debug!(
-            key = err.key.as_key(),
-            "version probe client disconnected early"
-        );
+        crate::events::debug_err(&err, "version probe client disconnected early");
     }
 }
 
@@ -333,10 +326,7 @@ async fn handle_shutdown_rpc<S>(
     }
     let resp = ok_response(request_id, serde_json::json!({ "shutting_down": true }));
     if let Err(err) = write_ipc_frame(stream, &resp).await {
-        tracing::debug!(
-            key = err.key.as_key(),
-            "shutdown RPC client disconnected early"
-        );
+        crate::events::debug_err(&err, "shutdown RPC client disconnected early");
     }
 }
 
@@ -352,9 +342,9 @@ where
         ),
     );
     if request.method == SUBSCRIBE_EVENTS {
-        tracing::warn!(
-            key = mismatch.key.as_key(),
-            "rejected event stream with mismatched protocol version"
+        crate::events::warn_err(
+            &mismatch,
+            "rejected event stream with mismatched protocol version",
         );
         return;
     }

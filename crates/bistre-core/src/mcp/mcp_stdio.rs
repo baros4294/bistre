@@ -1,74 +1,31 @@
 //! Stdio MCP session pool, discovery, and tool invocation (`D2-3`, `D2-6`).
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bistre_protocol::{BistreResult, lock_or_recover};
 use serde_json::{Value, json};
 use tokio::sync::Mutex as AsyncMutex;
 
-pub(crate) use crate::mcp::sanitize::{McpToolCallOutput, parse_mcp_call_result};
+use crate::mcp::mcp_support::{
+    CancellationToken, MAX_STDIO_SESSIONS, StdioTaskRpc, cached_stdio_era, forget_stdio_era,
+    is_reused_process_death, is_rpc_answer, is_transport_idle, remember_stdio_era,
+    verify_idle_liveness,
+};
+pub(crate) use crate::mcp::mcp_support::{record_stdio_start, reset_stdio_restart_budget};
+pub(crate) use crate::mcp::sanitize::McpToolCallOutput;
+#[cfg(test)]
+use crate::mcp::sanitize::parse_mcp_call_result;
 pub(crate) use crate::mcp::stdio_io::STDIO_SHUTDOWN_GRACE;
 use crate::mcp::stdio_io::{StdioTransport, stdio_err};
-use crate::mcp::{
-    MCP_CALL_TIMEOUT, MCP_PROTOCOL_2025, MCP_PROTOCOL_2026, McpDiscoveryReport, McpServerConfig,
-    canonicalize_tools,
-};
+use crate::mcp::{MCP_CALL_TIMEOUT, MCP_PROTOCOL_2026, McpDiscoveryReport, McpServerConfig};
 use crate::mcp_era::{
-    MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, complete_result, probe_verdict, with_modern_meta,
+    MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, ToolsPaginator, init_params, parse_init_version,
+    probe_verdict, with_modern_meta,
 };
-
-const MAX_STDIO_SESSIONS: usize = 64;
-pub(crate) const MAX_STDIO_STARTS_PER_WINDOW: usize = 3;
-pub(crate) const STDIO_RESTART_WINDOW: Duration = Duration::from_mins(10);
-/// Default deadline for stdio `ping` liveness checks.
-const STDIO_PING_TIMEOUT: Duration = Duration::from_secs(5);
-/// Idle duration after which a reused stdio session is verified with a bounded `ping`.
-const STDIO_IDLE_PING_AFTER: Duration = Duration::from_mins(1);
-
-static RESTART_BUDGET: LazyLock<Mutex<HashMap<String, VecDeque<Instant>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-/// Checks and records one stdio server start against the `3 starts / 10 min` budget.
-pub(crate) fn record_stdio_start(server_id: &str, now: Instant) -> BistreResult<()> {
-    let mut map = lock_or_recover(&RESTART_BUDGET, "mcp_stdio_restart_budget");
-    let window = map.entry(server_id.to_owned()).or_default();
-    while let Some(&front) = window.front() {
-        if now.saturating_duration_since(front) >= STDIO_RESTART_WINDOW {
-            window.pop_front();
-        } else {
-            break;
-        }
-    }
-    if window.len() >= MAX_STDIO_STARTS_PER_WINDOW {
-        return Err(stdio_err("mcp_restart_budget_exhausted"));
-    }
-    window.push_back(now);
-    Ok(())
-}
-
-/// Clears restart budget state for a server (after explicit user edit or in unit tests).
-pub(crate) fn reset_stdio_restart_budget(server_id: &str) {
-    lock_or_recover(&RESTART_BUDGET, "mcp_stdio_restart_budget").remove(server_id);
-}
-
-async fn verify_idle_liveness(transport: &StdioTransport) -> bool {
-    let now = crate::engine_runs::utc_now_unix_ms();
-    let idle_ms = i64::try_from(STDIO_IDLE_PING_AFTER.as_millis()).unwrap_or(i64::MAX);
-    if now.saturating_sub(transport.last_activity_ms()) < idle_ms {
-        return true;
-    }
-    match transport.rpc("ping", json!({}), STDIO_PING_TIMEOUT).await {
-        Ok(_) => true,
-        Err(err) => err
-            .detail_code
-            .as_deref()
-            .is_some_and(|d| d.starts_with("mcp_rpc_error_")),
-    }
-}
 
 async fn open_listen(transport: &StdioTransport) -> BistreResult<()> {
     let id = transport.next_request_id();
@@ -82,31 +39,43 @@ async fn open_listen(transport: &StdioTransport) -> BistreResult<()> {
         .await
 }
 
-async fn handshake(transport: &StdioTransport) -> BistreResult<String> {
-    let probe = transport
-        .rpc(
-            "server/discover",
-            with_modern_meta(json!({})),
-            MCP_DISCOVER_PROBE_TIMEOUT,
-        )
-        .await;
-    if probe_verdict(probe)? == ProbeVerdict::Modern {
+async fn handshake(
+    transport: &StdioTransport,
+    fingerprint: &str,
+    cancel: &CancellationToken,
+) -> BistreResult<String> {
+    let cached = cached_stdio_era(fingerprint);
+    let verdict = if let Some(v) = cached {
+        v
+    } else {
+        let probe = transport
+            .rpc(
+                "server/discover",
+                with_modern_meta(json!({})),
+                MCP_DISCOVER_PROBE_TIMEOUT,
+                cancel,
+            )
+            .await;
+        let v = probe_verdict(probe)?;
+        remember_stdio_era(fingerprint, v);
+        v
+    };
+    if verdict == ProbeVerdict::Modern {
         return Ok(MCP_PROTOCOL_2026.to_owned());
     }
-    let init_params = json!({
-        "protocolVersion": MCP_PROTOCOL_2025,
-        "capabilities": {},
-        "clientInfo": { "name": "Bistre", "version": crate::CORE_VERSION }
-    });
-    let resp = transport
-        .rpc("initialize", init_params, MCP_CALL_TIMEOUT)
-        .await?;
-    let negotiated = complete_result(&resp)?
-        .get("protocolVersion")
-        .and_then(Value::as_str)
-        .filter(|v| !v.is_empty())
-        .ok_or_else(|| stdio_err("mcp_initialize_no_version"))?
-        .to_owned();
+    let resp = match transport
+        .rpc("initialize", init_params(), MCP_CALL_TIMEOUT, cancel)
+        .await
+    {
+        Ok(r) => r,
+        Err(err) => {
+            if cached.is_some() && err.detail_code.as_deref() != Some("mcp_cancelled") {
+                forget_stdio_era(fingerprint);
+            }
+            return Err(err);
+        }
+    };
+    let negotiated = parse_init_version(&resp)?;
     transport
         .send_line(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
         .await?;
@@ -161,26 +130,9 @@ pub(crate) fn close_stdio_session(server_id: &str) {
 }
 
 #[cfg(test)]
-static PROTECTED_TEST_SESSIONS: LazyLock<Mutex<std::collections::HashSet<String>>> =
-    LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
-
-#[cfg(test)]
-static CLOSE_ALL_TEST_LOCK: LazyLock<AsyncMutex<()>> = LazyLock::new(|| AsyncMutex::new(()));
-
-#[cfg(test)]
-pub(crate) fn protect_test_stdio_session(server_id: &str) {
-    lock_or_recover(&PROTECTED_TEST_SESSIONS, "mcp_stdio_protected").insert(server_id.to_owned());
-}
-
-#[cfg(test)]
-pub(crate) fn unprotect_test_stdio_session(server_id: &str) {
-    lock_or_recover(&PROTECTED_TEST_SESSIONS, "mcp_stdio_protected").remove(server_id);
-}
-
-#[cfg(test)]
-pub(crate) async fn lock_close_all_test() -> tokio::sync::MutexGuard<'static, ()> {
-    CLOSE_ALL_TEST_LOCK.lock().await
-}
+pub(crate) use crate::mcp::mcp_support::{
+    lock_close_all_test, protect_test_stdio_session, unprotect_test_stdio_session,
+};
 
 /// Initiates graceful shutdown for every live stdio session without holding `SESSIONS` across
 /// `.await` and returns the shutdown task handles.
@@ -191,11 +143,10 @@ pub(crate) fn start_close_all_stdio_sessions() -> Vec<tokio::task::JoinHandle<bo
         .collect();
     #[cfg(test)]
     let slots: Vec<_> = {
-        let protected = lock_or_recover(&PROTECTED_TEST_SESSIONS, "mcp_stdio_protected");
         let mut sessions = lock_or_recover(&SESSIONS, "mcp_stdio_sessions");
         let ids: Vec<String> = sessions
             .keys()
-            .filter(|id| !protected.contains(*id))
+            .filter(|id| !crate::mcp::mcp_support::is_protected_test_stdio_session(id))
             .cloned()
             .collect();
         ids.into_iter()
@@ -243,39 +194,65 @@ pub(crate) async fn close_all_stdio_sessions_within(timeout: Duration) -> bool {
     all_clean
 }
 
-async fn try_reuse_live_session(
-    slot: &Arc<SessionSlot>,
+fn find_live_session(
+    slot: &SessionSlot,
     fingerprint: &str,
-) -> Option<(Arc<SessionSlot>, Arc<StdioSession>)> {
-    let existing = lock_or_recover(&slot.live, "mcp_stdio_live")
+    require_fresh: bool,
+) -> Option<Arc<StdioSession>> {
+    lock_or_recover(&slot.live, "mcp_stdio_live")
         .as_ref()
-        .filter(|s| s.fingerprint == fingerprint && s.transport.is_alive())
-        .cloned()?;
-    if verify_idle_liveness(&existing.transport).await {
-        return Some((Arc::clone(slot), existing));
+        .filter(|s| {
+            s.fingerprint == fingerprint
+                && s.transport.is_alive()
+                && (!require_fresh || !is_transport_idle(&s.transport))
+        })
+        .cloned()
+}
+
+async fn try_reuse_live_session_locked(
+    slot: &SessionSlot,
+    fingerprint: &str,
+    cancel: &CancellationToken,
+) -> Option<Arc<StdioSession>> {
+    let existing = find_live_session(slot, fingerprint, false)?;
+    if verify_idle_liveness(&existing.transport, cancel).await {
+        return Some(existing);
     }
-    drop_broken_session(slot, &existing);
+    if !cancel.is_cancelled() {
+        drop_broken_session(slot, &existing);
+    }
     None
 }
 
 async fn get_or_spawn_session(
     server: &McpServerConfig,
     resolved_env: &BTreeMap<String, String>,
-) -> BistreResult<(Arc<SessionSlot>, Arc<StdioSession>)> {
+    cancel: &CancellationToken,
+) -> BistreResult<(Arc<SessionSlot>, Arc<StdioSession>, bool)> {
+    if cancel.is_cancelled() {
+        return Err(stdio_err("mcp_cancelled"));
+    }
     let slot = session_slot(&server.id)?;
     let fingerprint = crate::mcp_era::stdio_session_fingerprint(server, resolved_env);
-    if let Some(reused) = try_reuse_live_session(&slot, &fingerprint).await {
-        return Ok(reused);
+    if let Some(sess) = find_live_session(&slot, &fingerprint, true) {
+        return Ok((slot, sess, true));
     }
-    let _init = slot.init_lock.lock().await;
-    if let Some(reused) = try_reuse_live_session(&slot, &fingerprint).await {
-        return Ok(reused);
+    let _init = tokio::select! {
+        biased;
+        () = cancel.cancelled() => return Err(stdio_err("mcp_cancelled")),
+        g = slot.init_lock.lock() => g,
+    };
+    if let Some(sess) = try_reuse_live_session_locked(&slot, &fingerprint, cancel).await {
+        return Ok((Arc::clone(&slot), sess, true));
+    }
+    if cancel.is_cancelled() {
+        return Err(stdio_err("mcp_cancelled"));
     }
     if let Some(old) = lock_or_recover(&slot.live, "mcp_stdio_live").take() {
         drop(old.transport.shutdown(false));
     }
     let transport = StdioTransport::spawn(server, resolved_env)?;
-    let negotiated = handshake(&transport).await?;
+    let negotiated = handshake(&transport, &fingerprint, cancel).await?;
     if negotiated == MCP_PROTOCOL_2026 {
         open_listen(&transport).await?;
     }
@@ -289,7 +266,7 @@ async fn get_or_spawn_session(
         return Err(stdio_err("mcp_stdio_closed"));
     }
     *lock_or_recover(&slot.live, "mcp_stdio_live") = Some(Arc::clone(&session));
-    Ok((Arc::clone(&slot), session))
+    Ok((Arc::clone(&slot), session, false))
 }
 
 fn drop_broken_session(slot: &SessionSlot, session: &Arc<StdioSession>) {
@@ -301,34 +278,61 @@ fn drop_broken_session(slot: &SessionSlot, session: &Arc<StdioSession>) {
     drop(session.transport.shutdown(false));
 }
 
-async fn session_rpc(
+#[cfg(test)]
+pub(crate) fn mark_stdio_session_idle_for_test(server_id: &str) {
+    let slot = lock_or_recover(&SESSIONS, "mcp_stdio_sessions")
+        .get(server_id)
+        .cloned();
+    if let Some(slot) = slot
+        && let Some(sess) = lock_or_recover(&slot.live, "mcp_stdio_live").as_ref()
+    {
+        sess.transport.set_last_activity_ms(0);
+    }
+}
+
+pub(crate) async fn session_rpc(
     server: &McpServerConfig,
     resolved_env: &BTreeMap<String, String>,
     method: &str,
     params: Value,
     timeout: Duration,
+    cancel: &CancellationToken,
 ) -> BistreResult<(Value, String, Vec<String>)> {
-    let (slot, session) = get_or_spawn_session(server, resolved_env).await?;
-    let payload = if session.negotiated == MCP_PROTOCOL_2026 {
-        with_modern_meta(params)
-    } else {
-        params
-    };
-    match session.transport.rpc(method, payload, timeout).await {
-        Ok(resp) => Ok((
-            resp,
-            session.negotiated.clone(),
-            session.transport.take_quarantined(),
-        )),
-        Err(err) => {
-            let rpc = err
-                .detail_code
-                .as_deref()
-                .is_some_and(|d| d.starts_with("mcp_rpc_error_"));
-            if !rpc {
-                drop_broken_session(&slot, &session);
+    let mut retried = false;
+    loop {
+        let (slot, session, reused) = get_or_spawn_session(server, resolved_env, cancel).await?;
+        let payload = if session.negotiated == MCP_PROTOCOL_2026 {
+            with_modern_meta(params.clone())
+        } else {
+            params.clone()
+        };
+        match session
+            .transport
+            .rpc(method, payload, timeout, cancel)
+            .await
+        {
+            Ok(resp) => {
+                return Ok((
+                    resp,
+                    session.negotiated.clone(),
+                    session.transport.take_quarantined(),
+                ));
             }
-            Err(err)
+            Err(err) => {
+                let cancelled = err.detail_code.as_deref() == Some("mcp_cancelled");
+                if !is_rpc_answer(&err) && !cancelled {
+                    drop_broken_session(&slot, &session);
+                    if !slot.closed.load(Ordering::SeqCst)
+                        && reused
+                        && !retried
+                        && is_reused_process_death(&err)
+                    {
+                        retried = true;
+                        continue;
+                    }
+                }
+                return Err(err);
+            }
         }
     }
 }
@@ -340,7 +344,8 @@ pub(crate) async fn ping_stdio_session(
     resolved_env: &BTreeMap<String, String>,
     timeout: Duration,
 ) -> BistreResult<()> {
-    drop(session_rpc(server, resolved_env, "ping", json!({}), timeout).await?);
+    let cancel = CancellationToken::new();
+    drop(session_rpc(server, resolved_env, "ping", json!({}), timeout, &cancel).await?);
     Ok(())
 }
 
@@ -356,30 +361,27 @@ pub(crate) async fn discover_stdio_mcp_server_with_env(
     server: &McpServerConfig,
     resolved_env: &BTreeMap<String, String>,
 ) -> BistreResult<McpDiscoveryReport> {
-    let mut raw_tools = Vec::new();
+    let cancel = CancellationToken::new();
     let mut quarantined = Vec::new();
     let mut negotiated = String::new();
-    let mut cache = crate::mcp_era::ListCache::default();
-    let mut cursor: Option<String> = None;
-    for _ in 0..crate::mcp_era::MAX_TOOL_LIST_PAGES {
-        let params = crate::mcp_era::tools_list_params(cursor.as_deref());
-        let (list_resp, era, noise) =
-            session_rpc(server, resolved_env, "tools/list", params, MCP_CALL_TIMEOUT).await?;
+    let mut pager = ToolsPaginator::default();
+    while let Some((_, params)) = pager.next_page() {
+        let (list_resp, era, noise) = session_rpc(
+            server,
+            resolved_env,
+            "tools/list",
+            params,
+            MCP_CALL_TIMEOUT,
+            &cancel,
+        )
+        .await?;
         negotiated = era;
         quarantined.extend(noise);
-        let result = complete_result(&list_resp)?;
-        cursor =
-            crate::mcp_era::take_tools_page(result, cursor.as_deref(), &mut raw_tools, &mut cache);
-        if cursor.is_none() {
-            break;
-        }
-    }
-    if cursor.is_some() {
-        tracing::warn!(server = %server.id, "tools/list page limit reached; later tools unlisted");
+        pager.push(&list_resp)?;
     }
     Ok(McpDiscoveryReport {
         negotiated_protocol: negotiated,
-        tools: canonicalize_tools(&server.id, &raw_tools, cache),
+        tools: pager.finish(&server.id),
         quarantined_stdout_lines: quarantined,
     })
 }
@@ -392,7 +394,8 @@ pub(crate) async fn call_stdio_mcp_tool(
     arguments: &Value,
     data_dir: Option<&Path>,
 ) -> BistreResult<McpToolCallOutput> {
-    call_stdio_mcp_tool_with_env(server, &server.env, tool_name, arguments, data_dir).await
+    let cancel = CancellationToken::new();
+    call_stdio_mcp_tool_with_env(server, &server.env, tool_name, arguments, data_dir, &cancel).await
 }
 
 /// Calls a tool on a local `stdio` MCP server with a vault-resolved Stage-2 `env` overlay.
@@ -402,47 +405,30 @@ pub(crate) async fn call_stdio_mcp_tool_with_env(
     tool_name: &str,
     arguments: &Value,
     data_dir: Option<&Path>,
+    cancel: &CancellationToken,
 ) -> BistreResult<McpToolCallOutput> {
     let args = json!({ "name": tool_name, "arguments": arguments });
-    let (resp, _negotiated, _quarantined) =
-        session_rpc(server, resolved_env, "tools/call", args, MCP_CALL_TIMEOUT).await?;
-    let result = match crate::mcp_tasks::read_call_answer(&resp)? {
-        crate::mcp_tasks::CallAnswer::Result(result) => result.clone(),
-        crate::mcp_tasks::CallAnswer::Task { task_id, poll } => {
-            let mut rpc = StdioTaskRpc {
-                server,
-                resolved_env,
-            };
-            crate::mcp_tasks::await_task(&mut rpc, &task_id, poll, crate::mcp_tasks::MAX_TASK_WAIT)
-                .await?
-        }
+    let (resp, _negotiated, _quarantined) = session_rpc(
+        server,
+        resolved_env,
+        "tools/call",
+        args,
+        MCP_CALL_TIMEOUT,
+        cancel,
+    )
+    .await?;
+    let mut rpc = StdioTaskRpc {
+        server,
+        resolved_env,
     };
-    Ok(parse_mcp_call_result(&result, data_dir))
-}
-
-struct StdioTaskRpc<'a> {
-    server: &'a McpServerConfig,
-    resolved_env: &'a BTreeMap<String, String>,
-}
-
-impl crate::mcp_tasks::TaskRpc for StdioTaskRpc<'_> {
-    async fn call(&mut self, method: &'static str, params: Value) -> BistreResult<Value> {
-        session_rpc(
-            self.server,
-            self.resolved_env,
-            method,
-            params,
-            MCP_CALL_TIMEOUT,
-        )
-        .await
-        .map(|(resp, _, _)| resp)
-    }
+    crate::mcp_tasks::resolve_call_output(&resp, &mut rpc, data_dir, cancel).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use base64::Engine as _;
+    use std::time::Instant;
     use tempfile::tempdir;
 
     #[test]

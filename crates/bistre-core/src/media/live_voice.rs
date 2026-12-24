@@ -508,9 +508,7 @@ where
         ),
     )
     .await
-    .map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "ws_handshake_timeout")
-    })??;
+    .map_err(|_| crate::tool_spill::err_provider("ws_handshake_timeout"))??;
     let setup_frame = build_live_setup_frame(dialect, model, voice, system_prompt);
     write_ws_frame(&mut stream, 0x1, setup_frame.as_bytes()).await?;
     if let Some(b) = billing.as_mut() {

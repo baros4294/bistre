@@ -13,6 +13,7 @@ use crate::platform::path_policy::canonicalize_or_normalize as normalize_dir;
 use crate::process_util::{
     ShellKind, is_windows_app_exec_alias, no_window_command, preferred_shell, shell_command,
 };
+use crate::tool_spill::err_not_found;
 
 fn path_is_inside_any(candidate: &Path, excluded_norm: &[PathBuf], windows: bool) -> bool {
     let norm = normalize_dir(candidate);
@@ -321,7 +322,7 @@ pub(super) async fn dispatch_shell_tool(
             let ws = catalog
                 .workspace_root
                 .as_ref()
-                .ok_or_else(|| crate::tool_spill::err_not_found("no_workspace"))?;
+                .ok_or_else(|| err_not_found("no_workspace"))?;
             let cmd = args
                 .get("command")
                 .and_then(Value::as_str)
@@ -360,6 +361,8 @@ pub(super) async fn dispatch_shell_tool(
         summary: crate::tool_batch::running_tool_summary(&call.name, args),
         risk,
     };
+    let (cancel, _cancel_guard) =
+        crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(helper.cancel_flag);
     let (out, ()) = tokio::join!(
         super::agent_tools::dispatch_single_tool(
             storage,
@@ -371,6 +374,7 @@ pub(super) async fn dispatch_shell_tool(
             &call.name,
             args,
             Some(tx),
+            &cancel,
         ),
         crate::shell_progress::forward_shell_progress(rx, target),
     );

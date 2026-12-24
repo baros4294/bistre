@@ -217,15 +217,13 @@ fn extract_skill_zip_entries(
         if !entry.is_file() {
             continue;
         }
-        let Some(path) = entry.enclosed_name() else {
-            return Err(invalid("skill_zip_unsafe_path"));
-        };
+        let path = entry
+            .enclosed_name()
+            .ok_or_else(|| invalid("skill_zip_unsafe_path"))?;
         let Ok(stripped) = path.strip_prefix(root) else {
             continue;
         };
-        let Some(rel) = plain_relative(stripped) else {
-            return Err(invalid("skill_zip_unsafe_path"));
-        };
+        let rel = plain_relative(stripped).ok_or_else(|| invalid("skill_zip_unsafe_path"))?;
         if is_git_or_secret_rel(&rel) {
             return Err(invalid("skill_zip_secret_blocked"));
         }

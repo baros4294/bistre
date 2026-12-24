@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::mcp_era::cached_http_era;
+use bistre_protocol::DiagnosticKey;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -154,8 +155,7 @@ async fn private_lan_mcp_hosts_are_refused() {
 
 /// Guards tests that read or bulk-evict the process-global `HTTP_ERAS` cache so parallel cargo
 /// test threads never race with `forget_http_eras_except`.
-static HTTP_ERAS_TEST_LOCK: std::sync::LazyLock<tokio::sync::RwLock<()>> =
-    std::sync::LazyLock::new(|| tokio::sync::RwLock::new(()));
+use crate::mcp::mcp_support::HTTP_ERAS_TEST_LOCK;
 
 #[tokio::test]
 async fn streamable_http_sse_response_decodes_and_bearer_fails_closed_on_remote_http() -> TestResult
@@ -548,10 +548,10 @@ fn mcp_session_debug_redacts_bearer_token_and_session_id() {
         server_id: "s",
         era_key: "k".to_owned(),
         url: "https://mcp.example.invalid/rpc",
-        bearer_token: Some(canary),
+        auth: McpAuth::Static(Some(canary)),
+        cancel: CancellationToken::new(),
         session_id: Some(canary.to_owned()),
         protocol_version: MCP_PROTOCOL_2026.to_owned(),
-        renewed: false,
         modern: true,
     };
     let rendered = format!("{session:?}");

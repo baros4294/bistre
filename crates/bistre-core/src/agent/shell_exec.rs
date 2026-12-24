@@ -304,22 +304,18 @@ fn validate_pytest_args(argv: &[&str]) -> Option<String> {
 }
 
 fn has_dangerous_dotnet_arg(argv: &[&str]) -> bool {
-    const LONG: &[&str] = &[
-        "property",
-        "target",
-        "logger",
-        "filelogger",
-        "dl",
-        "output",
-        "artifacts-path",
-    ];
+    let is_long = |s: &str| {
+        "property target logger filelogger dl output artifacts-path"
+            .split_ascii_whitespace()
+            .any(|f| f == s)
+    };
     argv.iter().any(|arg| {
         let lower = arg.to_ascii_lowercase();
         if let Some(r) = lower.strip_prefix("--") {
-            LONG.contains(&r.split([':', '=']).next().unwrap_or(r))
+            is_long(r.split([':', '=']).next().unwrap_or(r))
         } else if let Some(r) = lower.strip_prefix('-').or_else(|| lower.strip_prefix('/')) {
             let n = r.split([':', '=']).next().unwrap_or(r);
-            LONG.contains(&n)
+            is_long(n)
                 || matches!(n, "p" | "t" | "l" | "fl" | "flp" | "o")
                 || (lower.starts_with('-') && n.contains(['p', 't', 'o']))
         } else {

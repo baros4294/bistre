@@ -3,16 +3,17 @@
 //! key names on `McpServerConfig` and hashing resolved env maps with BLAKE3 for session
 //! fingerprinting.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fmt,
-};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 use bistre_crypto::LocalSecretVault;
 use bistre_protocol::BistreResult;
 use serde::{Deserialize, Serialize};
 
-use crate::{mcp::McpServerConfig, process_util::is_blocked_overlay_env_key};
+use crate::invalid_input;
+use crate::mcp::McpServerConfig;
+use crate::mcp::mcp_support::mcp_err;
+use crate::process_util::is_blocked_overlay_env_key;
 
 /// Maximum environment variable key length accepted for stdio overlays.
 const MAX_ENV_KEY_BYTES: usize = 128;
@@ -90,8 +91,7 @@ pub fn save_oauth_tokens(
     server_id: &str,
     tokens: &OAuthTokenSet,
 ) -> BistreResult<()> {
-    let encoded = serde_json::to_vec(tokens)
-        .map_err(|_| crate::tool_spill::err_mcp("mcp_oauth_serialize"))?;
+    let encoded = serde_json::to_vec(tokens).map_err(|_| mcp_err("mcp_oauth_serialize"))?;
     vault.put(&oauth_vault_key(server_id), &encoded)?;
     vault.delete(&crate::mcp::bearer_vault_key(server_id))
 }
@@ -104,8 +104,8 @@ pub fn load_oauth_tokens(
     let Some(bytes) = vault.get(&oauth_vault_key(server_id))? else {
         return Ok(None);
     };
-    let tokens: OAuthTokenSet = serde_json::from_slice(&bytes)
-        .map_err(|_| crate::tool_spill::err_mcp("mcp_oauth_vault_corrupt"))?;
+    let tokens: OAuthTokenSet =
+        serde_json::from_slice(&bytes).map_err(|_| mcp_err("mcp_oauth_vault_corrupt"))?;
     Ok(Some(tokens))
 }
 
@@ -123,7 +123,7 @@ pub(crate) fn validate_env_key(raw: &str) -> BistreResult<&str> {
         || is_blocked_overlay_env_key(key)
         || key.chars().any(|c| c.is_control() || c.is_whitespace())
     {
-        return Err(crate::tool_spill::err_invalid("mcp_env_key_invalid"));
+        return Err(invalid_input("mcp_env_key_invalid"));
     }
     Ok(key)
 }
@@ -138,7 +138,7 @@ pub(crate) fn set_server_env_secret(
 ) -> BistreResult<bool> {
     let key = validate_env_key(raw_key)?;
     if value.contains('\0') || value.len() > MAX_ENV_VALUE_BYTES {
-        return Err(crate::tool_spill::err_invalid("mcp_env_value_invalid"));
+        return Err(invalid_input("mcp_env_value_invalid"));
     }
     let vkey = env_vault_key(server_id, key);
     if value.is_empty() {
@@ -147,6 +147,21 @@ pub(crate) fn set_server_env_secret(
     }
     vault.put(&vkey, value.as_bytes())?;
     Ok(true)
+}
+
+/// Reads a UTF-8 string secret from `vault`, logging any read or decode failure.
+pub(crate) fn read_vault_utf8(
+    vault: &LocalSecretVault,
+    vault_key: &str,
+    server_id: &str,
+    label: &str,
+) -> Option<String> {
+    let bytes = crate::events::ok_or_log(vault.get(vault_key), |err| {
+        tracing::warn!(key = err.key.as_key(), server = %server_id, label, "mcp vault read failed");
+    })??;
+    crate::events::ok_or_log(String::from_utf8(bytes.to_vec()), |_| {
+        tracing::warn!(server = %server_id, label, "mcp vault utf8 decode failed");
+    })
 }
 
 /// Resolves the effective Stage-2 stdio environment map for `server` from legacy inline `env`
@@ -171,26 +186,13 @@ pub(crate) fn resolve_stdio_env(
         let Ok(key) = validate_env_key(raw_key) else {
             continue;
         };
-        let vkey = env_vault_key(&server.id, key);
-        match vault.get(&vkey) {
-            Ok(Some(bytes)) => match String::from_utf8(bytes.to_vec()) {
-                Ok(val) if !val.contains('\0') => {
-                    resolved.insert(key.to_owned(), val);
-                }
-                Ok(_) => {
-                    tracing::warn!(server = %server.id, key, "mcp env vault value contains nul");
-                }
-                Err(err) => {
-                    tracing::warn!(%err, server = %server.id, key, "mcp env vault utf8 decode failed");
-                }
-            },
-            Ok(None) => {}
-            Err(err) => tracing::warn!(
-                key = err.key.as_key(),
-                server = %server.id,
-                env_key = key,
-                "mcp env vault lookup failed"
-            ),
+        if let Some(val) = read_vault_utf8(vault, &env_vault_key(&server.id, key), &server.id, key)
+        {
+            if val.contains('\0') {
+                tracing::warn!(server = %server.id, key, "mcp env vault value contains nul");
+            } else {
+                resolved.insert(key.to_owned(), val);
+            }
         }
     }
     resolved
@@ -244,12 +246,7 @@ pub(crate) fn seal_mcp_server_envs(
             if !kept_pairs.contains(&(old.id.clone(), valid.to_owned()))
                 && let Err(err) = vault.delete(&env_vault_key(&old.id, valid))
             {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    server = %old.id,
-                    env_key = valid,
-                    "failed to delete removed mcp env secret"
-                );
+                crate::events::warn_err(&err, "failed to delete removed mcp env secret");
             }
         }
     }

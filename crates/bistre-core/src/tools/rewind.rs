@@ -123,10 +123,7 @@ pub(crate) fn execute_workspace_rewind(
         }
         let (disk_bytes, digest) = read_disk_state(workspace_root, &plan.file_path)?;
         if has_external_conflict(&digest, plan) && !overwrite_conflicts.contains(&plan.file_path) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolStaleRead,
-                "file_changed_since_tool",
-            ));
+            return Err(crate::tool_spill::err_stale_read("file_changed_since_tool"));
         }
         if digest == plan.earliest.before_blake3 {
             continue;

@@ -91,6 +91,59 @@ fn task_control_output(
     ToolExecutionOutput::simple("task_control", risk_tier, ok, summary, output_text)
 }
 
+fn set_run_status(
+    storage: &StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    run_id: &str,
+    status: RunStatus,
+    msg: &str,
+) {
+    match crate::engine::run_machine::transitions::transition_agent_run(
+        storage,
+        run_id,
+        AgentRunUpdate {
+            status: Some(status),
+            ..AgentRunUpdate::default()
+        },
+    ) {
+        Ok(run) => emit(events_tx, EngineEvent::RunStateChanged { run }),
+        Err(err) => tracing::warn!(key = err.key.as_key(), run_id, "{msg}"),
+    }
+}
+
+fn has_pending_steering(storage: &StorageHandle, thread_id: &str, msg: &str) -> bool {
+    match storage.list_pending_steering(thread_id) {
+        Ok(pending) => !pending.is_empty(),
+        Err(err) => {
+            tracing::warn!(key = err.key.as_key(), thread_id, "{msg}");
+            false
+        }
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Forwards turn continuation context into continue_with_bg_wakeups."
+)]
+fn activate_bg_wakeups(
+    storage: &StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: &str,
+    run_id: &str,
+    parent_id: String,
+    step_index: &mut u32,
+    total_cost: MoneyMicros,
+    reactive_wakeups: &mut u32,
+    wakeups: &[crate::bg_tasks::CompletedWakeup],
+) -> (Steering, bool) {
+    *reactive_wakeups = reactive_wakeups.saturating_add(1);
+    crate::goal::update_live_status(storage, events_tx, thread_id, GoalStatus::Active, None);
+    let st = continue_with_bg_wakeups(
+        storage, events_tx, thread_id, run_id, parent_id, step_index, total_cost, wakeups,
+    );
+    (st, false)
+}
+
 /// Resolves end-of-turn continuation: user steering first, then completed background task
 /// wakeups, then zero-polling `WaitingForTasks` suspension if non-daemon background tasks or
 /// async subagents remain active, and finally `goal_check` rehook only when zero tasks are
@@ -115,27 +168,21 @@ pub(crate) async fn resolve_turn_continuation(
     persistent_mode: bool,
 ) -> (Steering, bool) {
     // 1. User steering takes priority over background tasks and goal checks.
-    match storage.list_pending_steering(thread_id) {
-        Ok(pending) if !pending.is_empty() => {
-            let policy = crate::goal::GoalCheckPolicy {
-                goal_complete_offered,
-                abnormal_stop,
-                has_active_tasks: true,
-                persistent_mode,
-            };
-            let st = take_steering(
-                storage, events_tx, thread_id, run_id, parent_id, step_index, total_cost, policy,
-            );
-            return (st, false);
-        }
-        Ok(_) => {}
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                thread_id,
-                "failed to read pending steering before reactive wait"
-            );
-        }
+    if has_pending_steering(
+        storage,
+        thread_id,
+        "failed to read pending steering before reactive wait",
+    ) {
+        let policy = crate::goal::GoalCheckPolicy {
+            goal_complete_offered,
+            abnormal_stop,
+            has_active_tasks: true,
+            persistent_mode,
+        };
+        let st = take_steering(
+            storage, events_tx, thread_id, run_id, parent_id, step_index, total_cost, policy,
+        );
+        return (st, false);
     }
 
     // 2. Drain background completions that already finished while the turn was streaming.
@@ -143,18 +190,17 @@ pub(crate) async fn resolve_turn_continuation(
     if *reactive_wakeups < MAX_REACTIVE_WAKEUPS {
         let wakeups = services.bg_tasks.drain_wakeups(thread_id);
         if !wakeups.is_empty() {
-            *reactive_wakeups = reactive_wakeups.saturating_add(1);
-            crate::goal::update_live_status(
+            return activate_bg_wakeups(
                 storage,
                 events_tx,
                 thread_id,
-                GoalStatus::Active,
-                None,
+                run_id,
+                parent_id,
+                step_index,
+                total_cost,
+                reactive_wakeups,
+                &wakeups,
             );
-            let st = continue_with_bg_wakeups(
-                storage, events_tx, thread_id, run_id, parent_id, step_index, total_cost, &wakeups,
-            );
-            return (st, false);
         }
     }
 
@@ -162,23 +208,13 @@ pub(crate) async fn resolve_turn_continuation(
     if services.bg_tasks.has_active_non_daemon_tasks(thread_id)
         && *reactive_wakeups < MAX_REACTIVE_WAKEUPS
     {
-        match crate::engine::run_machine::transitions::transition_agent_run(
+        set_run_status(
             storage,
+            events_tx,
             run_id,
-            AgentRunUpdate {
-                status: Some(RunStatus::WaitingForTasks),
-                ..AgentRunUpdate::default()
-            },
-        ) {
-            Ok(run) => emit(events_tx, EngineEvent::RunStateChanged { run }),
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    run_id,
-                    "failed to transition agent run to waiting_for_tasks"
-                );
-            }
-        }
+            RunStatus::WaitingForTasks,
+            "failed to transition agent run to waiting_for_tasks",
+        );
         crate::goal::update_live_status(
             storage,
             events_tx,
@@ -192,18 +228,11 @@ pub(crate) async fn resolve_turn_continuation(
             if cancel_flag.load(Ordering::SeqCst) {
                 return (Steering::Done, true);
             }
-            let has_steering = match storage.list_pending_steering(thread_id) {
-                Ok(pending) => !pending.is_empty(),
-                Err(err) => {
-                    tracing::warn!(
-                        key = err.key.as_key(),
-                        thread_id,
-                        "failed to read pending steering during reactive wait"
-                    );
-                    false
-                }
-            };
-            if has_steering {
+            if has_pending_steering(
+                storage,
+                thread_id,
+                "failed to read pending steering during reactive wait",
+            ) {
                 break;
             }
             wakeups = services.bg_tasks.drain_wakeups(thread_id);
@@ -222,39 +251,28 @@ pub(crate) async fn resolve_turn_continuation(
         if cancel_flag.load(Ordering::SeqCst) {
             return (Steering::Done, true);
         }
-        match crate::engine::run_machine::transitions::transition_agent_run(
+        set_run_status(
             storage,
+            events_tx,
             run_id,
-            AgentRunUpdate {
-                status: Some(RunStatus::Running),
-                ..AgentRunUpdate::default()
-            },
-        ) {
-            Ok(run) => emit(events_tx, EngineEvent::RunStateChanged { run }),
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    run_id,
-                    "failed to restore agent run to running after reactive wakeup"
-                );
-            }
-        }
+            RunStatus::Running,
+            "failed to restore agent run to running after reactive wakeup",
+        );
         if wakeups.is_empty() {
             wakeups = services.bg_tasks.drain_wakeups(thread_id);
         }
         if !wakeups.is_empty() {
-            *reactive_wakeups = reactive_wakeups.saturating_add(1);
-            crate::goal::update_live_status(
+            return activate_bg_wakeups(
                 storage,
                 events_tx,
                 thread_id,
-                GoalStatus::Active,
-                None,
+                run_id,
+                parent_id,
+                step_index,
+                total_cost,
+                reactive_wakeups,
+                &wakeups,
             );
-            let st = continue_with_bg_wakeups(
-                storage, events_tx, thread_id, run_id, parent_id, step_index, total_cost, &wakeups,
-            );
-            return (st, false);
         }
     }
 

@@ -203,10 +203,7 @@ impl<'a> SttReservation<'a> {
                 .as_ref()
                 .and_then(|r| r.cost_for_dialect(provider.dialect, &est_usage));
             if estimate.is_none() && settings.wallet_daily_ceiling_micros.is_some() {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::WalletPriceUnknown,
-                    "price_unknown",
-                ));
+                return Err(crate::tool_spill::err_price_unknown("price_unknown"));
             }
             let reserved_cost = estimate.unwrap_or(MoneyMicros::ZERO);
             let id = storage
@@ -466,10 +463,7 @@ impl LiveVoiceBilling {
             usage.output_tokens,
             status.to_owned(),
         ) {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "live voice wallet settlement failed"
-            );
+            crate::events::warn_err(&err, "live voice wallet settlement failed");
         }
     }
 }

@@ -1,6 +1,6 @@
 //! S3-compatible HTTP adapter implementing [`SyncBackend`] using AWS Signature V4.
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use reqwest::header::CONTENT_TYPE;
 use zeroize::Zeroizing;
 
@@ -55,10 +55,7 @@ impl S3Backend {
         }
         let clean_access = access_key.trim();
         if clean_access.is_empty() || secret_key.trim().is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderAuthFailed,
-                "sync_s3_credentials_missing",
-            ));
+            return Err(crate::tool_spill::err_auth("sync_s3_credentials_missing"));
         }
         let clean_region = region.trim();
         let region = if clean_region.is_empty() {

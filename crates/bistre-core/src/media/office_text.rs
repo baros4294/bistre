@@ -283,9 +283,7 @@ fn scan_pdf_streams(bytes: &[u8]) -> BistreResult<(Vec<Vec<u8>>, bool)> {
             pos = after;
             continue;
         };
-        let Some(end_rel) = find_bytes(after_nl, b"endstream") else {
-            return Err(pdf_err("pdf_truncated"));
-        };
+        let end_rel = find_bytes(after_nl, b"endstream").ok_or_else(|| pdf_err("pdf_truncated"))?;
         let raw = after_nl.get(..end_rel).unwrap_or(&[]);
         let dict = bytes
             .get(kw.saturating_sub(512).max(pos)..kw)

@@ -49,13 +49,10 @@ pub(crate) enum MediaRef {
 }
 
 fn decode_b64(data: &str) -> Option<Vec<u8>> {
-    match base64::engine::general_purpose::STANDARD.decode(data.trim()) {
-        Ok(bytes) => Some(bytes),
-        Err(err) => {
-            tracing::debug!(%err, "media part is not base64");
-            None
-        }
-    }
+    crate::events::ok_or_log(
+        base64::engine::general_purpose::STANDARD.decode(data.trim()),
+        |err| tracing::debug!(%err, "media part is not base64"),
+    )
 }
 
 /// A `data:<mime>;base64,<data>` URL as a file; any other URL is left to download.

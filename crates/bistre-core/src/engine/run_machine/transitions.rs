@@ -73,13 +73,7 @@ pub fn transition_agent_run_emitting(
             Ok(updated)
         }
         Err(err) => {
-            emit(
-                events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: err.key,
-                    detail_code: err.detail_code.clone(),
-                },
-            );
+            crate::events::emit_diag(events_tx, err.key, err.detail_code.clone());
             Err(err)
         }
     }

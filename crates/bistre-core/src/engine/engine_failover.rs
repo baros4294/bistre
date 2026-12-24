@@ -27,16 +27,10 @@ pub(crate) async fn activate_failover(
     if let Some((existing, _)) = slot.read().await.as_ref() {
         return Some(Arc::clone(existing));
     }
-    let opened = match crate::daemon_launch::open_in_process_after_wipe(data_dir).await {
-        Ok(engine) => engine,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "in-process failover unavailable while writer lock is held"
-            );
-            return None;
-        }
-    };
+    let opened = crate::events::ok_or_warn(
+        crate::daemon_launch::open_in_process_after_wipe(data_dir).await,
+        "in-process failover unavailable while writer lock is held",
+    )?;
     let crate::daemon_launch::DesktopEngine::InProcess(local, writer_lock) = opened else {
         return None;
     };

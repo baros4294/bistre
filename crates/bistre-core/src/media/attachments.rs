@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
+use crate::tool_spill::err_internal;
 use base64::Engine as _;
 use bistre_protocol::{
     AttachmentInput, BistreError, BistreResult, DiagnosticKey, ProviderDialect, StoredAttachment,
@@ -56,14 +57,8 @@ const RAW_DEFLATE_ZIP_LFH: [u8; 30] = [
     0x50, 0x4b, 0x03, 0x04, 20, 0, 8, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0,
 ];
-const OFFICE_EXTS: &[&str] = &[
-    "docx", "dotx", "doc", "xlsx", "xls", "pptx", "ppt", "odt", "ods", "odp",
-];
-const TEXT_LIKE_EXTS: &[&str] = &[
-    "txt", "md", "markdown", "csv", "tsv", "json", "xml", "yaml", "yml", "toml", "html", "htm",
-    "css", "js", "ts", "tsx", "jsx", "py", "rs", "dart", "go", "java", "kt", "c", "cpp", "h",
-    "hpp", "sh", "ps1", "sql", "log", "ini", "cfg",
-];
+const OFFICE_EXTS: &str = "docx dotx doc xlsx xls pptx ppt odt ods odp";
+const TEXT_LIKE_EXTS: &str = "txt md markdown csv tsv json xml yaml yml toml html htm css js ts tsx jsx py rs dart go java kt c cpp h hpp sh ps1 sql log ini cfg";
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct CachedRemoteRef {
@@ -473,7 +468,9 @@ pub fn is_office_document(mime: &str, name: &str) -> bool {
             m.as_str(),
             "application/msword" | "application/vnd.ms-excel" | "application/vnd.ms-powerpoint"
         )
-        || OFFICE_EXTS.contains(&safe_extension(name).as_str())
+        || OFFICE_EXTS
+            .split_ascii_whitespace()
+            .any(|e| e == safe_extension(name))
 }
 
 /// Returns `true` when the MIME type or extension is a UTF-8 text/code/tabular format.
@@ -484,7 +481,9 @@ pub fn is_text_like(mime: &str, name: &str) -> bool {
             m.as_str(),
             "application/json" | "application/xml" | "application/javascript"
         )
-        || TEXT_LIKE_EXTS.contains(&safe_extension(name).as_str())
+        || TEXT_LIKE_EXTS
+            .split_ascii_whitespace()
+            .any(|e| e == safe_extension(name))
 }
 
 /// Copies a user-selected local file into `<data_dir>/attachments/<blake3>.<ext>` atomically.
@@ -523,14 +522,13 @@ pub fn store_attachment_bytes(
     let blake3_hex = blake3::hash(bytes).to_hex().to_string();
     let ext = safe_extension(&name);
     let dest_dir = data_dir.join("attachments");
-    bistre_protocol::ensure_private_dir(&dest_dir)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "attachment_dir"))?;
+    bistre_protocol::ensure_private_dir(&dest_dir).map_err(|_| err_internal("attachment_dir"))?;
     let dest_path = dest_dir.join(format!("{blake3_hex}.{ext}"));
     if std::fs::symlink_metadata(&dest_path).is_err()
         && let Err(err) = bistre_protocol::atomic_write_bytes_private(&dest_path, bytes)
     {
         tracing::debug!(error = %err, "atomic attachment write failed");
-        return Err(crate::tool_spill::err_internal("attachment_store"));
+        return Err(err_internal("attachment_store"));
     }
     Ok(StoredAttachment {
         id: format!("att_{}", Uuid::now_v7()),

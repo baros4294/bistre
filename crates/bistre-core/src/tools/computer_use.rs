@@ -163,10 +163,7 @@ pub(crate) fn is_computer_use_enabled(storage: &StorageHandle) -> bool {
         Ok(Some(raw)) if !raw.trim().is_empty() => raw,
         Ok(_) => return false,
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "ui_prefs unreadable; computer_use stays disabled"
-            );
+            crate::events::warn_err(&err, "ui_prefs unreadable; computer_use stays disabled");
             return false;
         }
     };

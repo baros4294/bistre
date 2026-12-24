@@ -10,11 +10,12 @@ use bistre_protocol::BistreResult;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::http_session::{HttpTaskRpc, McpSession, request};
+use super::http_session::{McpAuth, McpSession, request};
 pub use super::http_transport::McpHttpTransport;
 use super::http_transport::{McpHeaderSpec, mcp_headers, validate_remote_mcp_url};
+use super::mcp_support::{CancellationToken, mcp_err};
 use crate::mcp_era::{
-    HttpEra, MAX_MRTR_ROUNDS, complete_result, http_era_key, parse_input_required,
+    HttpEra, MAX_MRTR_ROUNDS, ToolsPaginator, http_era_key, parse_input_required,
     remember_http_era, with_modern_meta, with_mrtr_responses,
 };
 
@@ -104,7 +105,8 @@ pub struct McpDiscoveryReport {
 }
 
 /// Normalizes and deterministically sorts MCP tools so LLM prompt-cache prefixes never churn.
-pub fn canonicalize_tools(
+#[cfg(test)]
+pub(super) fn canonicalize_tools(
     server_id: &str,
     raw_tools: &[Value],
     cache: crate::mcp_era::ListCache,
@@ -127,7 +129,8 @@ pub async fn close_http_session(
         &server.id,
         http_era_key(server),
         url,
-        bearer_token,
+        McpAuth::Static(bearer_token),
+        CancellationToken::new(),
     );
     session.resume(era);
     session.close().await;
@@ -155,8 +158,7 @@ pub(crate) async fn discover_mcp_server_with_vault(
         let env = super::mcp_vault::resolve_stdio_env(server, Some(vault));
         return crate::mcp_stdio::discover_stdio_mcp_server_with_env(server, &env).await;
     }
-    let bearer = super::oauth::resolve_mcp_http_auth(transport, vault, server).await?;
-    discover_http_mcp_server_with_auth(transport, server, bearer.as_deref()).await
+    discover_http_mcp_server_inner(transport, server, McpAuth::Vault { vault, server }).await
 }
 
 /// Streamable HTTP MCP discovery with optional fail-closed Vault Bearer auth.
@@ -165,32 +167,35 @@ pub async fn discover_http_mcp_server_with_auth(
     server: &McpServerConfig,
     bearer_token: Option<&str>,
 ) -> BistreResult<McpDiscoveryReport> {
+    discover_http_mcp_server_inner(transport, server, McpAuth::Static(bearer_token)).await
+}
+
+async fn discover_http_mcp_server_inner(
+    transport: &McpHttpTransport,
+    server: &McpServerConfig,
+    auth: McpAuth<'_>,
+) -> BistreResult<McpDiscoveryReport> {
     let url = validate_mcp_url(&server.url)?;
     let key = http_era_key(server);
-    let mut session = McpSession::new(transport, &server.id, key.clone(), url, bearer_token);
+    let mut session = McpSession::new(
+        transport,
+        &server.id,
+        key.clone(),
+        url,
+        auth,
+        CancellationToken::new(),
+    );
     session.open().await?;
-    remember_http_era(&key, &server.id, session.era());
-    let mut raw_tools = Vec::new();
-    let mut cache = crate::mcp_era::ListCache::default();
-    let mut cursor: Option<String> = None;
-    for page in 0..crate::mcp_era::MAX_TOOL_LIST_PAGES {
-        let params = crate::mcp_era::tools_list_params(cursor.as_deref());
+    remember_http_era(&session.era_key, &server.id, session.era());
+    let mut pager = ToolsPaginator::default();
+    while let Some((page, params)) = pager.next_page() {
         let list_body = request(2 + page, "tools/list", &session.params(params));
         let listed = session.rpc("tools/list", None, &list_body).await;
-        let list_resp = session.settle(listed).await?;
-        let result = complete_result(&list_resp)?;
-        cursor =
-            crate::mcp_era::take_tools_page(result, cursor.as_deref(), &mut raw_tools, &mut cache);
-        if cursor.is_none() {
-            break;
-        }
-    }
-    if cursor.is_some() {
-        tracing::warn!(server = %server.id, "tools/list page limit reached; later tools unlisted");
+        pager.push(&session.settle(listed).await?)?;
     }
     Ok(McpDiscoveryReport {
         negotiated_protocol: session.protocol_version,
-        tools: canonicalize_tools(&server.id, &raw_tools, cache),
+        tools: pager.finish(&server.id),
         quarantined_stdout_lines: Vec::new(),
     })
 }
@@ -200,6 +205,7 @@ pub(crate) async fn open_listen_stream(
     transport: &McpHttpTransport,
     server: &McpServerConfig,
     bearer_token: Option<&str>,
+    last_event_id: Option<&str>,
 ) -> BistreResult<reqwest::Response> {
     let url = validate_mcp_url(&server.url)?;
     let spec = McpHeaderSpec {
@@ -208,6 +214,7 @@ pub(crate) async fn open_listen_stream(
         session_id: None,
         protocol_version: MCP_PROTOCOL_2026,
         has_json_body: true,
+        last_event_id,
     };
     let headers = mcp_headers(url, bearer_token, &spec)?;
     let body = request(
@@ -234,7 +241,7 @@ pub fn json_rpc_result(val: Value) -> BistreResult<Value> {
         detail.push_str(";reason=");
         detail.push_str(&msg);
     }
-    Err(crate::tool_spill::err_mcp(detail))
+    Err(mcp_err(detail))
 }
 
 /// Parameters for one MCP `tools/call` invocation.
@@ -242,6 +249,7 @@ pub(crate) struct McpCallRequest<'a> {
     pub(crate) tool_name: &'a str,
     pub(crate) arguments: &'a Value,
     pub(crate) data_dir: Option<&'a Path>,
+    pub(crate) cancel: CancellationToken,
 }
 
 /// Unified MCP tool-call entrypoint dispatching `stdio` vs Streamable `http`.
@@ -261,6 +269,7 @@ pub(crate) async fn call_mcp_tool_rich(
         tool_name,
         arguments,
         data_dir,
+        cancel: CancellationToken::new(),
     };
     call_http_mcp_tool_with_mrtr(
         transport,
@@ -287,14 +296,14 @@ pub(crate) async fn call_mcp_tool_rich_with_vault(
             req.tool_name,
             req.arguments,
             req.data_dir,
+            &req.cancel,
         )
         .await;
     }
-    let bearer = super::oauth::resolve_mcp_http_auth(transport, vault, server).await?;
-    call_http_mcp_tool_with_mrtr(
+    call_http_mcp_tool_inner(
         transport,
         server,
-        bearer.as_deref(),
+        McpAuth::Vault { vault, server },
         req,
         default_mrtr_responder,
     )
@@ -317,10 +326,31 @@ fn default_mrtr_responder(requests: &Map<String, Value>) -> Option<Map<String, V
 
 /// Executes an HTTP MCP `tools/call` supporting stateless `2026-07-28` Multi Round-Trip Requests
 /// (`MRTR`) up to [`MAX_MRTR_ROUNDS`] rounds, failing closed on unhandled `input_required`.
+#[cfg(test)]
 pub(crate) async fn call_http_mcp_tool_with_mrtr<F>(
     transport: &McpHttpTransport,
     server: &McpServerConfig,
     bearer_token: Option<&str>,
+    req: &McpCallRequest<'_>,
+    responder: F,
+) -> BistreResult<crate::mcp_stdio::McpToolCallOutput>
+where
+    F: FnMut(&Map<String, Value>) -> Option<Map<String, Value>>,
+{
+    call_http_mcp_tool_inner(
+        transport,
+        server,
+        McpAuth::Static(bearer_token),
+        req,
+        responder,
+    )
+    .await
+}
+
+async fn call_http_mcp_tool_inner<F>(
+    transport: &McpHttpTransport,
+    server: &McpServerConfig,
+    auth: McpAuth<'_>,
     req: &McpCallRequest<'_>,
     mut responder: F,
 ) -> BistreResult<crate::mcp_stdio::McpToolCallOutput>
@@ -329,7 +359,7 @@ where
 {
     let url = validate_mcp_url(&server.url)?;
     let key = http_era_key(server);
-    let mut session = McpSession::new(transport, &server.id, key, url, bearer_token);
+    let mut session = McpSession::new(transport, &server.id, key, url, auth, req.cancel.clone());
     session.ensure_ready().await?;
     let mut req_id = 3_u64;
     let mut next_params =
@@ -343,7 +373,7 @@ where
             break;
         };
         if round == MAX_MRTR_ROUNDS {
-            return Err(crate::tool_spill::err_mcp("mcp_mrtr_limit"));
+            return Err(mcp_err("mcp_mrtr_limit"));
         }
         let Some(answers) = responder(&mrtr.input_requests) else {
             break;
@@ -355,22 +385,25 @@ where
             answers,
         );
     }
-    let result = match crate::mcp_tasks::read_call_answer(&resp)? {
-        crate::mcp_tasks::CallAnswer::Result(result) => result.clone(),
-        crate::mcp_tasks::CallAnswer::Task { task_id, poll } => {
-            let mut rpc = HttpTaskRpc(&mut session, req_id);
-            let wait = crate::mcp_tasks::MAX_TASK_WAIT;
-            crate::mcp_tasks::await_task(&mut rpc, &task_id, poll, wait).await?
-        }
-    };
-    Ok(crate::mcp_stdio::parse_mcp_call_result(
-        &result,
-        req.data_dir,
-    ))
+    let mut rpc = HttpTaskRpc(&mut session, req_id);
+    crate::mcp_tasks::resolve_call_output(&resp, &mut rpc, req.data_dir, &req.cancel).await
 }
 
-#[cfg(test)]
-use bistre_protocol::DiagnosticKey;
+/// Task polls on the HTTP session that launched the tool call.
+struct HttpTaskRpc<'s, 'a>(&'s mut McpSession<'a>, u64);
+
+impl crate::mcp_tasks::TaskRpc for HttpTaskRpc<'_, '_> {
+    async fn call(
+        &mut self,
+        method: &'static str,
+        params: Value,
+        cancel: &CancellationToken,
+    ) -> BistreResult<Value> {
+        self.1 += 1;
+        let body = request(self.1, method, &self.0.params(params));
+        self.0.rpc_with_cancel(method, None, &body, cancel).await
+    }
+}
 
 #[cfg(test)]
 #[path = "mcp_tests.rs"]

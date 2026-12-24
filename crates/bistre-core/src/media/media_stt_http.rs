@@ -295,10 +295,7 @@ fn reserve_voice_spend(
     }
     let settings = super::stt_billing::load_wallet_settings(storage)?;
     if estimate.is_none() && settings.wallet_daily_ceiling_micros.is_some() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::WalletPriceUnknown,
-            "price_unknown",
-        ));
+        return Err(crate::tool_spill::err_price_unknown("price_unknown"));
     }
     let reserved = estimate.unwrap_or(bistre_protocol::MoneyMicros::ZERO);
     let reservation = crate::wallet::SpendReservation::reserve_with_chat_cap(

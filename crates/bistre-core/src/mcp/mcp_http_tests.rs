@@ -132,6 +132,7 @@ async fn stateless_mrtr_auto_pings_resumes_and_enforces_round_cap() -> TestResul
         tool_name: "looping",
         arguments: &json!({}),
         data_dir: None,
+        cancel: crate::mcp::mcp_cancel::CancellationToken::new(),
     };
     let err = call_http_mcp_tool_with_mrtr(&McpHttpTransport::new(), &cfg2, None, &req, |reqs| {
         let mut ans = Map::new();
@@ -281,10 +282,11 @@ async fn gzip_decompression_bomb_and_tool_count_cap_fail_closed() -> TestResult 
         session_id: None,
         protocol_version: MCP_PROTOCOL_2026,
         has_json_body: true,
+        last_event_id: None,
     };
     let headers = mcp_headers(&url, None, &spec)?;
     let resp = transport
-        .post_response(&url, headers, &json!({}), Duration::from_secs(5))
+        .open_json_response(&url, headers, Some(&json!({})), Duration::from_secs(5))
         .await?;
     let bomb_err = crate::ssrf::read_capped_mode(resp, &url, 4096, true)
         .await
@@ -314,6 +316,7 @@ async fn gzip_decompression_bomb_and_tool_count_cap_fail_closed() -> TestResult 
 
 #[tokio::test]
 async fn remote_url_rejects_loopback_and_token_rotation_evicts_sessions() -> TestResult {
+    let _exclusive = crate::mcp::mcp_support::HTTP_ERAS_TEST_LOCK.write().await;
     for url in ["http://127.0.0.1:8080/mcp", "https://localhost/mcp"] {
         let err = validate_remote_mcp_url(url, false)
             .err()
@@ -363,6 +366,7 @@ async fn remote_url_rejects_loopback_and_token_rotation_evicts_sessions() -> Tes
 
 #[tokio::test]
 async fn kv_write_seals_stdio_env_and_settings_export_scrubs_cli_secrets() -> TestResult {
+    let _exclusive = crate::mcp::mcp_support::HTTP_ERAS_TEST_LOCK.write().await;
     let dir = tempdir()?;
     let engine =
         crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
@@ -446,6 +450,7 @@ fn mcp_headers_blocks_bearer_tokens_on_backslash_authority_http_urls() {
         session_id: None,
         protocol_version: MCP_PROTOCOL_2026,
         has_json_body: true,
+        last_event_id: None,
     };
     for bad in [
         r"http://169.254.169.254\@127.0.0.1/mcp",

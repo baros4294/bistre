@@ -38,9 +38,9 @@ static AUTH_CONTEXT_KEY: LazyLock<zeroize::Zeroizing<[u8; 32]>> =
     LazyLock::new(|| match bistre_crypto::VaultKey::generate() {
         Ok(key) => zeroize::Zeroizing::new(*key.as_bytes()),
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "CSPRNG unavailable for MCP auth_context salt; deriving fallback process salt"
+            crate::events::warn_err(
+                &err,
+                "CSPRNG unavailable for MCP auth_context salt; deriving fallback process salt",
             );
             let mut seed = Vec::with_capacity(48);
             seed.extend_from_slice(uuid::Uuid::now_v7().as_bytes());
@@ -63,27 +63,24 @@ pub(crate) fn auth_context(bearer: Option<&str>) -> String {
 }
 
 /// Resolves the effective bearer/OAuth token string for auth-context fingerprinting and listen
-/// streams (static vault bearer first, falling back to stored OAuth 2.1 access token).
+/// streams (stored vault OAuth 2.1 access token first so fresher rotated tokens are never
+/// shadowed by a stale static bearer argument, falling back to `static_bearer`).
 pub(crate) fn effective_bearer_token(
     vault: &LocalSecretVault,
     server_id: &str,
     static_bearer: Option<&str>,
 ) -> Option<String> {
-    if let Some(tok) = static_bearer.map(str::trim).filter(|t| !t.is_empty()) {
-        return Some(tok.to_owned());
+    if let Some(Some(tokens)) = crate::events::ok_or_warn(
+        crate::mcp::oauth::load_oauth_tokens(vault, server_id),
+        "failed to read mcp oauth token for auth context",
+    ) && !tokens.access_token.trim().is_empty()
+    {
+        return Some(tokens.access_token);
     }
-    match crate::mcp::oauth::load_oauth_tokens(vault, server_id) {
-        Ok(Some(tokens)) if !tokens.access_token.trim().is_empty() => Some(tokens.access_token),
-        Ok(_) => None,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                server = %server_id,
-                "failed to read mcp oauth token for auth context"
-            );
-            None
-        }
-    }
+    static_bearer
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
 }
 
 /// Records that `server_id`'s tool list changed; the next send lists it again.
@@ -110,12 +107,10 @@ pub(crate) fn store_tools(
     now_ms: i64,
     auth: &str,
 ) {
-    let json = match serde_json::to_string(tools) {
-        Ok(json) => json,
-        Err(err) => {
-            tracing::warn!(%err, "failed to encode mcp tools for the cache");
-            return;
-        }
+    let Some(json) = crate::events::ok_or_log(serde_json::to_string(tools), |err| {
+        tracing::warn!(%err, "failed to encode mcp tools for the cache");
+    }) else {
+        return;
     };
     let written = storage
         .set_kv_meta(format!("mcp.tools_cache:{server_id}"), json)
@@ -128,11 +123,8 @@ pub(crate) fn store_tools(
         .and_then(|()| {
             storage.set_kv_meta(format!("{AUTH_KEY_PREFIX}{server_id}"), auth.to_owned())
         });
-    match written {
-        Ok(()) => {
-            lock_or_recover(&CHANGED, "mcp_changed").remove(server_id);
-        }
-        Err(err) => tracing::warn!(key = err.key.as_key(), "failed to cache mcp tools"),
+    if crate::events::ok_or_warn(written, "failed to cache mcp tools").is_some() {
+        lock_or_recover(&CHANGED, "mcp_changed").remove(server_id);
     }
 }
 
@@ -156,36 +148,21 @@ fn listed_for_another_token(
     if !tools.iter().any(|t| t.cache_private) {
         return false;
     }
-    match storage.get_kv_meta(&format!("{AUTH_KEY_PREFIX}{server_id}")) {
-        Ok(stored) => stored.as_deref() != Some(auth),
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "mcp list token unreadable; relisting"
-            );
-            true
-        }
-    }
+    crate::events::ok_or_warn(
+        storage.get_kv_meta(&format!("{AUTH_KEY_PREFIX}{server_id}")),
+        "mcp list token unreadable; relisting",
+    )
+    .is_none_or(|stored| stored.as_deref() != Some(auth))
 }
 
 fn fetched_ms(storage: &StorageHandle, server_id: &str) -> Option<i64> {
-    match storage.get_kv_meta(&format!("{FETCHED_KEY_PREFIX}{server_id}")) {
-        Ok(None) => None,
-        Ok(Some(raw)) => match raw.parse() {
-            Ok(ms) => Some(ms),
-            Err(err) => {
-                tracing::warn!(%err, "mcp list time malformed; treated as old");
-                None
-            }
-        },
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "mcp list time unreadable; treated as old"
-            );
-            None
-        }
-    }
+    let raw = crate::events::ok_or_warn(
+        storage.get_kv_meta(&format!("{FETCHED_KEY_PREFIX}{server_id}")),
+        "mcp list time unreadable; treated as old",
+    )??;
+    crate::events::ok_or_log(raw.parse(), |_| {
+        tracing::warn!("mcp list time malformed; treated as old");
+    })
 }
 
 /// Lists `server`'s tools again in the background, resolving vault-sealed stdio env and OAuth
@@ -212,11 +189,12 @@ pub(crate) fn spawn_refresh(
                     &auth_context(eff.as_deref()),
                 );
             }
-            Err(err) => tracing::warn!(
-                key = err.key.as_key(),
-                server = %server.id,
-                "mcp tool list refresh failed; the cached list stays"
-            ),
+            Err(err) => {
+                crate::events::warn_err(
+                    &err,
+                    "mcp tool list refresh failed; the cached list stays",
+                );
+            }
         }
         lock_or_recover(&REFRESHING, "mcp_refreshing").remove(&server.id);
     });

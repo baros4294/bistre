@@ -17,13 +17,10 @@ use crate::process_util::{
     ChildContainment, ContainedChild, desktop_host_command, find_on_path, run_bounded,
     spawn_contained,
 };
+use crate::tool_spill::err_internal as internal_err;
 
 fn helper_err(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
     BistreError::with_detail(key, detail)
-}
-
-fn internal_err(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InternalError, detail)
 }
 
 fn owned(args: &[&str]) -> Vec<String> {
@@ -494,10 +491,7 @@ pub async fn play_wav_bytes(wav: &[u8]) -> BistreResult<bool> {
     })
     .await
     {
-        tracing::debug!(
-            key = err.key.as_key(),
-            "failed to remove temporary chime wav"
-        );
+        crate::events::debug_err(&err, "failed to remove temporary chime wav");
     }
     Ok(run_result?.status.success())
 }

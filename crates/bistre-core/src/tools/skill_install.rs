@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use bistre_crypto::fs_confinement::{is_path_reparse_or_symlink, open_file_nofollow};
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult};
 use bistre_storage::StorageHandle;
 use uuid::Uuid;
 
@@ -439,10 +439,7 @@ fn is_installed_skill_read_only(skill_dir: &Path) -> bool {
 /// Removes the installed skill whose `SKILL.md` is at `skill_path` (inside Bistre's folder).
 pub(crate) fn remove(data_dir: &Path, skill_path: &Path) -> BistreResult<()> {
     if !matches!(is_path_reparse_or_symlink(skill_path), Ok(false)) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolPathDenied,
-            "skill_symlink",
-        ));
+        return Err(crate::tool_spill::err_path_denied("skill_symlink"));
     }
     let root = std::fs::canonicalize(skills_dir(data_dir)).map_err(io_err("skills_dir"))?;
     let file = std::fs::canonicalize(skill_path).map_err(io_err("skill_not_found"))?;
@@ -450,7 +447,7 @@ pub(crate) fn remove(data_dir: &Path, skill_path: &Path) -> BistreResult<()> {
         .parent()
         .filter(|f| f.parent() == Some(root.as_path()))
         .filter(|_| file.file_name().is_some_and(|n| n == SKILL_FILE))
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::ToolPathDenied, "skill_outside"))?;
+        .ok_or_else(|| crate::tool_spill::err_path_denied("skill_outside"))?;
     if is_installed_skill_read_only(folder) {
         return Err(crate::tool_spill::err_tier("skill_read_only"));
     }

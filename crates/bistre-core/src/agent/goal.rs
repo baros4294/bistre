@@ -4,8 +4,7 @@
 //! user wrote.
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, GoalStatus, NodeRecord, NodeRole,
-    ThreadMode, TrustPreset,
+    BistreResult, EngineEvent, GoalStatus, NodeRecord, NodeRole, ThreadMode, TrustPreset,
 };
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
@@ -75,10 +74,9 @@ pub fn is_persistent_mode(storage: &StorageHandle, thread_id: &str) -> bool {
             _ => {}
         },
         Ok(None) => {}
-        Err(err) => tracing::warn!(
-            key = err.key.as_key(),
-            thread_id,
-            "persistent mode override unreadable; falling back to global setting"
+        Err(err) => crate::events::warn_err(
+            &err,
+            "persistent mode override unreadable; falling back to global setting",
         ),
     }
     load_settings_or_warn(
@@ -308,11 +306,7 @@ fn effective_trust_allows_goal(storage: &StorageHandle, thread_id: &str) -> bool
         }
         Ok(None) => {}
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                thread_id,
-                "goal trust override unreadable"
-            );
+            crate::events::warn_err(&err, "goal trust override unreadable");
             return false;
         }
     }
@@ -328,10 +322,7 @@ fn open_goal(storage: &StorageHandle, thread_id: &str, mode: ThreadMode) -> Opti
     match load(storage, thread_id) {
         Ok(goal) => goal.filter(|g| !g.completed),
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "chat goal unreadable; runs go on without it"
-            );
+            crate::events::warn_err(&err, "chat goal unreadable; runs go on without it");
             None
         }
     }
@@ -449,9 +440,7 @@ pub fn dispatch(
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "goal_complete_args")
-            })
+            .ok_or_else(|| crate::tool_spill::err_invalid("goal_complete_args"))
     };
     let (summary, verification) = (field("summary")?, field("verification")?);
     let Some(mut goal) = load(storage, thread_id)?.filter(|g| !g.completed) else {

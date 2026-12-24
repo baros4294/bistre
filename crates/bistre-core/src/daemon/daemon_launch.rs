@@ -103,9 +103,8 @@ pub async fn open_desktop_engine(
 pub async fn run_pending_wipe_under_lock(data_dir: &Path) -> BistreResult<bool> {
     let dir = data_dir.to_path_buf();
     crate::off_worker::blocking(move || {
-        let Some(lock) = WriterLock::try_acquire(&dir)? else {
-            return Err(crate::tool_spill::err_running("data_folder_busy"));
-        };
+        let lock = WriterLock::try_acquire(&dir)?
+            .ok_or_else(|| crate::tool_spill::err_running("data_folder_busy"))?;
         let wiped = crate::data_wipe::run_pending(&dir)?;
         drop(lock);
         Ok(wiped)
@@ -127,9 +126,8 @@ pub(crate) fn open_in_process(
     data_dir: &Path,
     key: Option<crate::VaultKey>,
 ) -> BistreResult<DesktopEngine> {
-    let Some(lock) = WriterLock::try_acquire(data_dir)? else {
-        return Err(crate::tool_spill::err_running("data_folder_busy"));
-    };
+    let lock = WriterLock::try_acquire(data_dir)?
+        .ok_or_else(|| crate::tool_spill::err_running("data_folder_busy"))?;
     Ok(DesktopEngine::InProcess(
         InProcessEngine::open(data_dir, key)?,
         lock,
