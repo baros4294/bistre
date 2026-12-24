@@ -70,15 +70,12 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   Map<ShortcutActivator, Intent>? _cachedShortcutMap;
   late final _shellActions = <Type, Action<Intent>>{
     _ShellIntent: CallbackAction<_ShellIntent>(
-      onInvoke: (i) {
-        _invokeShellAction(i.action);
-        return null;
-      },
+      onInvoke: (i) => _invokeShellAction(i.action),
     ),
   };
   VoidCallback? _detachQuickAskOpen;
 
-  void _invokeShellAction(String action) {
+  Object? _invokeShellAction(String action) {
     final c = widget.controller;
     (<String, VoidCallback>{
       'palette': c.toggleCommandPalette,
@@ -100,6 +97,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       'next_tab': () => unawaited(c.cycleTab(1)),
       'prev_tab': () => unawaited(c.cycleTab(-1)),
     })[action]?.call();
+    return null;
   }
 
   @override
@@ -164,9 +162,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       );
     }
   }
-
-  void _registerSettingsBackHandler(bool Function()? handler) =>
-      _settingsBackHandler = handler;
 
   /// Intercepts system Back (Android 3-button and gesture) via `PopScope(canPop: false)`.
   /// Steps through Settings sub-pages, overlays, and mobile sidebar before requiring a
@@ -440,13 +435,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       header: ListenableBuilder(
         listenable: ctrl.stores.header,
         builder: (context, _) => bistreColumn([
-          _buildHeader(
-            theme,
-            l10n,
-            ctrl,
-            isWide: isWide,
-            canDockInspector: canDockInspector,
-          ),
+          _buildHeader(theme, l10n, ctrl, isWide, canDockInspector),
           buildFolioShellBanners(theme, l10n, ctrl),
         ]),
       ),
@@ -535,7 +524,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                   listenable: ctrl,
                   builder: (context, _) => SettingsWorkspace(
                     controller: ctrl,
-                    onRegisterBackHandler: _registerSettingsBackHandler,
+                    onRegisterBackHandler: (h) => _settingsBackHandler = h,
                   ),
                 ),
             ],
@@ -595,10 +584,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   Widget _buildHeader(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    FolioController ctrl, {
-    required bool isWide,
-    required bool canDockInspector,
-  }) {
+    FolioController ctrl,
+    bool isWide,
+    bool canDockInspector,
+  ) {
     final active = ctrl.activeThread, activeProv = ctrl.activeProvider;
     final modelSubtitle = ctrl.hasConfiguredProvider && activeProv != null
         ? l10n.t(L10nKey.shellModelOnProvider, {
