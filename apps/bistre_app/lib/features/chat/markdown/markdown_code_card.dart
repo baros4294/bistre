@@ -343,6 +343,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
     return CodeBodyScope(
       langLabel: langLabel,
       completedVersion: _chunks.completedVersion,
+      resetVersion: _chunks.resetVersion,
       completedChunks: _chunks.completedChunks,
       tailVersion: _chunks.tailVersion,
       tailWidget: _chunks.tailWidget,

@@ -112,11 +112,11 @@ jobs:
         shell: bash
         run: bash .github/scripts/ensure-windows-unzip.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with: # zizmor: ignore[cache-poisoning] -- pub-cache disabled on unverified workflow_dispatch runs; pubspec.lock enforced with --enforce-lockfile
+        with: # zizmor: ignore[cache-poisoning] -- pub-cache enabled only on CI-verified tag runs; pubspec.lock enforced with --enforce-lockfile
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: false
-          pub-cache: ${{ github.event_name != 'workflow_dispatch' }}
+          pub-cache: ${{ github.ref_type == 'tag' }}
       # The container runs as root, but the runner user owns the checkout and the Flutter SDK,
       # so git refuses both until they are marked safe (Flutter reads its own version with git).
       - name: Trust the checkout and the Flutter SDK inside the container
@@ -344,13 +344,24 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with: # zizmor: ignore[cache-poisoning] -- gradle cache disabled on unverified workflow_dispatch runs; every jar is SHA-256 verified by verification-metadata.xml
+        with:
           distribution: temurin
           java-version: "25"
-          cache: ${{ github.event_name != 'workflow_dispatch' && 'gradle' || '' }}
-          cache-dependency-path: |
-            apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties
-            apps/bistre_app/android/gradle/verification-metadata.xml
+      - name: Restore Gradle cache (read-only from main cache)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped Gradle cache; every jar is SHA-256 verified by verification-metadata.xml
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+          restore-keys: |
+            setup-java-${{ runner.os }}-x64-gradle-
+      - name: Install Gradle Maven Central mirror init script
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${HOME}/.gradle/init.d"
+          cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
       - name: Install pinned Rust toolchain (aarch64-linux-android)
         shell: bash
         run: |
@@ -365,11 +376,11 @@ jobs:
           save-if: false
           cache-bin: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with: # zizmor: ignore[cache-poisoning] -- pub-cache disabled on unverified workflow_dispatch runs; pubspec.lock enforced with --enforce-lockfile
+        with: # zizmor: ignore[cache-poisoning] -- pub-cache enabled only on CI-verified tag runs; pubspec.lock enforced with --enforce-lockfile
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: false
-          pub-cache: ${{ github.event_name != 'workflow_dispatch' }}
+          pub-cache: ${{ github.ref_type == 'tag' }}
       - name: Prepare writable Android SDK cache directories
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
