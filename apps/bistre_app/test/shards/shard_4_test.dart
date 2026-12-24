@@ -9,6 +9,7 @@ import '../markdown/diagram_svg_scaling_test.dart' as s01;
 import '../perf/streaming_frame_probe_test.dart' as s08;
 import '../perf/widget_perf_defects_test.dart' as s09;
 import '../platform/host_action_l10n_suite.dart' as s16;
+import '../platform/windows_audio_contract_test.dart' as s18;
 import '../settings/settings_display_prefs_test.dart' as s04;
 import '../settings/settings_projects_library_test.dart' as s06;
 import '../settings/settings_shortcuts_models_test.dart' as s10;
@@ -36,6 +37,7 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('gateway/engine_records_test.dart', s15.main),
   ShardSuite('platform/host_action_l10n_suite.dart', s16.main),
   ShardSuite('l10n/localized_surfaces_suite.dart', s17.main),
+  ShardSuite('platform/windows_audio_contract_test.dart', s18.main),
 ];
 
 void main() => runShard(shard4Suites);
