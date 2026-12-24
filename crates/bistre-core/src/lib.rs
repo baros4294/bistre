@@ -260,14 +260,8 @@ impl InProcessEngine {
         power_backend: Arc<dyn PowerGuardBackend>,
         vault_key: Option<VaultKey>,
     ) -> BistreResult<Arc<Self>> {
-        Self::open_with_http(
-            data_dir,
-            power_backend,
-            vault_key,
-            None,
-            false,
-            run_machine::replay::ReplayConfig::default(),
-        )
+        let replay = Default::default();
+        Self::open_with_http(data_dir, power_backend, vault_key, None, false, replay)
     }
 
     pub(crate) fn open_with_replay(
