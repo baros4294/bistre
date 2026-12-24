@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'engine_catalog_rpc.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
@@ -29,9 +30,15 @@ abstract interface class EngineSessionGateway implements EngineVaultGateway {
   Future<EngineSteeringMessage> enqueueSteering({
     required String threadId,
     required String content,
+    String lane = 'steer',
   });
   Future<List<EngineSteeringMessage>> listPendingSteering(String threadId);
   Future<void> deleteSteering(String steeringId);
+  Future<EngineSteeringMessage?> promoteSteering(String steeringId);
+  Future<EngineSteeringMessage?> takeSteeringMessage(
+    String threadId, {
+    String? steeringId,
+  });
   Future<List<EngineBackgroundTask>> listBackgroundTasks({
     String? threadId,
     int limit = 50,
@@ -134,10 +141,6 @@ abstract interface class EngineThreadGateway {
   Future<String> continueTurn({
     required String threadId,
     required String assistantNodeId,
-  });
-  Future<EngineNode> steerActiveRunNow({
-    required String threadId,
-    required String content,
   });
   Future<String> regenerateReply({
     required String threadId,
@@ -268,7 +271,8 @@ abstract interface class EngineThreadGateway {
 
 /// Providers, models, assistants, projects, wallet/prices, storage, OTA updates,
 /// skills, MCP, memory, and scheduled jobs (`CatalogStore`).
-abstract interface class EngineCatalogGateway implements EnginePromptGateway {
+abstract interface class EngineCatalogGateway
+    implements EnginePromptGateway, EngineModelCatalogGateway {
   Future<List<EngineProvider>> listProviders();
   Future<EngineProvider> createProvider({
     required String name,
@@ -295,12 +299,7 @@ abstract interface class EngineCatalogGateway implements EnginePromptGateway {
   });
   Future<EngineProvider> clearProviderApiKey(String providerId);
   Future<List<String>> getProviderApiKeys(String providerId);
-  Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(
-    String providerId,
-    String modelId,
-  );
   Future<void> deleteProvider(String providerId);
-  Future<List<EngineProviderModel>> fetchProviderModels(String providerId);
   Future<String> exportProviderShareCode({
     required String providerId,
     bool includeApiKey = false,

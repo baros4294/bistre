@@ -229,33 +229,28 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     ]);
     final peek = widget.isStreaming && !effectiveOpen ? _resolvePeek() : null;
 
-    final bodyCol = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _buildTrigger(headerLabel, durLabel, effectiveOpen),
-        if (images.isNotEmpty)
-          BistreSpacing.only(s: 18, t: 6, b: 4).pad(
-            ToolResultImages(
-              images: images,
-              pathResolver: widget.attachmentPathResolver,
-              onOpen: widget.onOpenAttachment,
-            ),
-          ),
-        if (peek != null &&
-            (peek.headline.isNotEmpty || peek.preview.isNotEmpty))
-          _buildCollapsedLivePeek(peek),
-        DisclosureReveal(
-          open: effectiveOpen,
-          reduceMotionOverride: widget.reduceMotionOverride,
-          childBuilder: (_) => BistreSpacing.only(s: 6, t: 4, b: 4).pad(
-            hasTools
-                ? _buildExpandedToolRail(_allSteps())
-                : _buildDirectThoughtBody(),
+    final bodyCol = bistreColumn([
+      _buildTrigger(headerLabel, durLabel, effectiveOpen),
+      if (images.isNotEmpty)
+        BistreSpacing.only(s: 18, t: 6, b: 4).pad(
+          ToolResultImages(
+            images: images,
+            pathResolver: widget.attachmentPathResolver,
+            onOpen: widget.onOpenAttachment,
           ),
         ),
-      ],
-    );
+      if (peek != null && (peek.headline.isNotEmpty || peek.preview.isNotEmpty))
+        _buildCollapsedLivePeek(peek),
+      DisclosureReveal(
+        open: effectiveOpen,
+        reduceMotionOverride: widget.reduceMotionOverride,
+        childBuilder: (_) => BistreSpacing.only(s: 6, t: 4, b: 4).pad(
+          hasTools
+              ? _buildExpandedToolRail(_allSteps())
+              : _buildDirectThoughtBody(),
+        ),
+      ),
+    ]);
     return BistreSpacing.only(b: BistreSpacing.s8).pad(
       _hasPendingApproval
           ? tonalAccentSurface(_t, bodyCol, padding: BistreSpacing.xy(12, 8))
@@ -299,15 +294,9 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               const SizedBox(width: 6),
               if (widget.isStreaming)
                 BistreSpacing.only(e: 6).pad(
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: _hasPendingApproval
-                          ? _t.accentWax
-                          : _t.accentBrass,
-                      shape: BoxShape.circle,
-                    ),
+                  bistreDot(
+                    _hasPendingApproval ? _t.accentWax : _t.accentBrass,
+                    6,
                   ),
                 ),
               metaText(label, color: _t.inkSecondary, flex: 2),
@@ -455,10 +444,10 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             BistreSpacing.only(t: 4).pad(
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
+                spacing: 6,
                 children: [
                   if (showBottomCollapse) _collapseBtn(),
-                  if (widget.onQuoteThinking case final onQuote?) ...[
-                    if (showBottomCollapse) const SizedBox(width: 6),
+                  if (widget.onQuoteThinking case final onQuote?)
                     BistreIconButton(
                       icon: BistreUiIcon.reply,
                       size: 12,
@@ -467,7 +456,6 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                       onPressed: () =>
                           onQuote(useRopeStream ? rope.text.trim() : merged),
                     ),
-                  ],
                 ],
               ),
             ),
@@ -580,16 +568,11 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     }
 
     return _railBody(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        spacing: 6,
-        children: [
-          ...rows,
-          if (rows.length > 4 && !_hasPendingApproval)
-            _collapseBtn().align(AlignmentDirectional.centerEnd),
-        ],
-      ),
+      bistreColumn([
+        ...rows,
+        if (rows.length > 4 && !_hasPendingApproval)
+          _collapseBtn().align(AlignmentDirectional.centerEnd),
+      ], spacing: 6),
     );
   }
 }

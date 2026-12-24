@@ -213,79 +213,84 @@ fn assistants_changed(
     false
 }
 
-fn projects_changed(storage: &StorageHandle, incoming: &[ProjectRecord]) -> bool {
+fn collection_changed<T>(
+    incoming: &[T],
+    existing: bistre_protocol::BistreResult<Vec<T>>,
+    id: impl Fn(&T) -> &str,
+    changed: impl Fn(Option<&T>, &T) -> bool,
+) -> bool {
     if incoming.is_empty() {
         return false;
     }
-    let Ok(existing) = storage.list_projects() else {
-        return true;
+    let existing = match existing {
+        Ok(list) => list,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "fail-closed settings import diff check"
+            );
+            return true;
+        }
     };
-    let by_id: HashMap<&str, &ProjectRecord> =
-        existing.iter().map(|p| (p.id.as_str(), p)).collect();
-    incoming.iter().any(|inc| {
-        by_id
-            .get(inc.id.as_str())
-            .is_none_or(|cur| cur.name != inc.name || cur.instructions != inc.instructions)
-    })
+    let by_id: HashMap<&str, &T> = existing.iter().map(|x| (id(x), x)).collect();
+    incoming
+        .iter()
+        .any(|inc| changed(by_id.get(id(inc)).copied(), inc))
+}
+
+fn projects_changed(storage: &StorageHandle, incoming: &[ProjectRecord]) -> bool {
+    collection_changed(
+        incoming,
+        storage.list_projects(),
+        |p| p.id.as_str(),
+        |cur, inc| cur.is_none_or(|c| c.name != inc.name || c.instructions != inc.instructions),
+    )
 }
 
 fn memories_changed(storage: &StorageHandle, incoming: &[MemoryEntryRecord]) -> bool {
-    if incoming.is_empty() {
-        return false;
-    }
-    let Ok(existing) = storage.list_memory_entries(None) else {
-        return true;
-    };
-    let by_id: HashMap<&str, &MemoryEntryRecord> =
-        existing.iter().map(|m| (m.id.as_str(), m)).collect();
-    incoming.iter().any(|inc| {
-        by_id.get(inc.id.as_str()).is_none_or(|cur| {
-            cur.key != inc.key || cur.content != inc.content || cur.scope != inc.scope
-        })
-    })
+    collection_changed(
+        incoming,
+        storage.list_memory_entries(None),
+        |m| m.id.as_str(),
+        |cur, inc| {
+            cur.is_none_or(|c| c.key != inc.key || c.content != inc.content || c.scope != inc.scope)
+        },
+    )
 }
 
 fn mcp_servers_changed(storage: &StorageHandle, incoming: &[McpServerConfig]) -> bool {
-    if incoming.is_empty() {
-        return false;
-    }
-    let Ok(existing_mcp) = read_mcp_servers(storage) else {
-        return true;
-    };
-    let by_id: HashMap<String, McpServerConfig> = existing_mcp
-        .into_iter()
-        .map(|s| (s.id.clone(), s))
-        .collect();
-    incoming.iter().any(|inc| {
-        by_id.get(&inc.id).is_none_or(|cur| {
-            cur.enabled != inc.enabled
-                || cur.transport != inc.transport
-                || cur.command != inc.command
-                || cur.args != inc.args
-                || cur.url != inc.url
-                || cur.env != inc.env
-        })
-    })
+    collection_changed(
+        incoming,
+        read_mcp_servers(storage),
+        |s| s.id.as_str(),
+        |cur, inc| {
+            cur.is_none_or(|c| {
+                c.enabled != inc.enabled
+                    || c.transport != inc.transport
+                    || c.command != inc.command
+                    || c.args != inc.args
+                    || c.url != inc.url
+                    || c.env != inc.env
+            })
+        },
+    )
 }
 
 fn schedules_changed(storage: &StorageHandle, incoming: &[CronJobRecord]) -> bool {
-    if incoming.is_empty() {
-        return false;
-    }
-    let Ok(existing_jobs) = storage.list_cron_jobs() else {
-        return true;
-    };
-    let by_id: HashMap<&str, &CronJobRecord> =
-        existing_jobs.iter().map(|j| (j.id.as_str(), j)).collect();
-    incoming.iter().any(|inc| {
-        inc.enabled
-            && by_id.get(inc.id.as_str()).is_none_or(|cur| {
-                !cur.enabled
-                    || cur.schedule_expr != inc.schedule_expr
-                    || cur.prompt != inc.prompt
-                    || cur.workspace_id != inc.workspace_id
-            })
-    })
+    collection_changed(
+        incoming,
+        storage.list_cron_jobs(),
+        |j| j.id.as_str(),
+        |cur, inc| {
+            inc.enabled
+                && cur.is_none_or(|c| {
+                    !c.enabled
+                        || c.schedule_expr != inc.schedule_expr
+                        || c.prompt != inc.prompt
+                        || c.workspace_id != inc.workspace_id
+                })
+        },
+    )
 }
 
 fn skills_changed(storage: &StorageHandle, bundle: &SettingsBundleV2) -> bool {

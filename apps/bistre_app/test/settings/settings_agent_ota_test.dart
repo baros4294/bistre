@@ -12,6 +12,7 @@ import 'package:bistre_app/features/settings/providers/budget_safety_settings_vi
 import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/settings/shell/android_setup_modals.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -188,8 +189,14 @@ void main() {
           Finder f(L10nKey k) => find.text(s.t(k));
           await s.controller.setWorkspaceRootPath('C:/work/repo');
           await openSettingsTab(t, s.controller, SettingsTab.agent);
-          await scrollSettingsTo(t, find.text('cargo fmt --check'));
-          expect(find.text('cargo fmt --check'), findsOneWidget);
+          await scrollSettingsTo(
+            t,
+            find.text(bidiIsolateLtr('cargo fmt --check')),
+          );
+          expect(
+            find.text(bidiIsolateLtr('cargo fmt --check')),
+            findsOneWidget,
+          );
           expect(f(L10nKey.settingsAgentHooksPending), findsOneWidget);
           await tapScrolled(t, f(L10nKey.settingsAgentHooksAllow));
           final call = gw.callsTo('approveWorkspaceHooks').single;

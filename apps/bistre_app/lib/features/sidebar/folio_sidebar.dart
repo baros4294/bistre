@@ -246,46 +246,42 @@ class _FolioSidebarState extends State<FolioSidebar> {
                           ? theme.accentBrass
                           : theme.borderControl,
                       borderWidth: _filterFocused ? 1.4 : 1,
-                      child: BistreSpacing.xy(10, 6).pad(
-                        Row(
-                          children: [
-                            BistreUiIcon.search.glyph(13, theme.inkMuted),
-                            const SizedBox(width: 8),
-                            QuillInput(
-                              controller: _filterController,
-                              focusNode: _filterFocus,
-                              placeholder: l10n.t(
-                                L10nKey.sidebarFilterPlaceholder,
-                              ),
-                              semanticsLabel: l10n.t(
-                                L10nKey.sidebarFilterPlaceholder,
-                              ),
-                              maxLines: 1,
-                              submitOnEnter: false,
-                              frameless: true,
-                              onSubmitted: () {},
-                              onChanged: ctrl.setSidebarFilter,
-                            ).exp,
-                            if (_hasFilter)
-                              bistreCloseButton(
-                                l10n.t(L10nKey.settingsClearSearch),
-                                _clearFilter,
-                                size: 12,
-                                dimension: 24,
-                              ),
-                            BistreIconButton(
-                              icon: BistreUiIcon.check,
-                              size: 13,
-                              dimension: 24,
-                              active: _selectionMode,
-                              semanticsLabel: l10n.t(
-                                L10nKey.sidebarSelectChats,
-                              ),
-                              onPressed: () =>
-                                  _setSelectionMode(!_selectionMode),
+                      padding: BistreSpacing.xy(10, 6),
+                      child: Row(
+                        children: [
+                          BistreUiIcon.search.glyph(13, theme.inkMuted),
+                          const SizedBox(width: 8),
+                          QuillInput(
+                            controller: _filterController,
+                            focusNode: _filterFocus,
+                            placeholder: l10n.t(
+                              L10nKey.sidebarFilterPlaceholder,
                             ),
-                          ],
-                        ),
+                            semanticsLabel: l10n.t(
+                              L10nKey.sidebarFilterPlaceholder,
+                            ),
+                            maxLines: 1,
+                            submitOnEnter: false,
+                            frameless: true,
+                            onSubmitted: () {},
+                            onChanged: ctrl.setSidebarFilter,
+                          ).exp,
+                          if (_hasFilter)
+                            bistreCloseButton(
+                              l10n.t(L10nKey.settingsClearSearch),
+                              _clearFilter,
+                              size: 12,
+                              dimension: 24,
+                            ),
+                          BistreIconButton(
+                            icon: BistreUiIcon.check,
+                            size: 13,
+                            dimension: 24,
+                            active: _selectionMode,
+                            semanticsLabel: l10n.t(L10nKey.sidebarSelectChats),
+                            onPressed: () => _setSelectionMode(!_selectionMode),
+                          ),
+                        ],
                       ),
                     ),
                   ),

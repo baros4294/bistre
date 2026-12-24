@@ -1,0 +1,148 @@
+//! Dual-lane steering turn-handoff helpers and turn resource meter formatting.
+
+use bistre_protocol::{EngineEvent, MoneyMicros, SteeringLane};
+use bistre_storage::StorageHandle;
+use tokio::sync::broadcast;
+
+use super::{RunTurn, Steering, emit, emit_diag, evaluate_goal_check_step};
+
+impl RunTurn<'_> {
+    pub(crate) fn take_steering_in_lane(
+        &self,
+        parent_id: &str,
+        step_index: &mut u32,
+        lane: Option<SteeringLane>,
+    ) -> Option<Steering> {
+        let tid = self.thread_id.to_owned();
+        let res = match lane {
+            Some(l) => self.storage.drain_pending_steering_in_lane(tid, l),
+            None => self.storage.drain_pending_steering(tid),
+        };
+        let pending = match res {
+            Ok(pending) if pending.is_empty() => return None,
+            Ok(pending) => pending,
+            Err(err) => {
+                emit_diag(self.events_tx, err.key, "steering_queue_unavailable");
+                return Some(Steering::Failed(None));
+            }
+        };
+        let pending_count = if lane.is_some() {
+            self.storage
+                .list_pending_steering(self.thread_id)
+                .map_or(0, |v| u32::try_from(v.len()).unwrap_or(u32::MAX))
+        } else {
+            0
+        };
+        emit(
+            self.events_tx,
+            EngineEvent::SteeringQueueChanged {
+                thread_id: self.thread_id.to_owned(),
+                pending_count,
+            },
+        );
+        let steer_text = pending
+            .iter()
+            .map(|m| m.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let meta = serde_json::json!({
+            "steered_mid_run": true,
+            "steering_lane": lane.map(SteeringLane::as_str),
+            crate::goal::TURN_ORIGIN_KEY: "steering",
+            "run_id": self.run_id,
+        })
+        .to_string();
+        Some(self.continue_with(
+            parent_id.to_owned(),
+            &steer_text,
+            meta,
+            "steering",
+            step_index,
+        ))
+    }
+}
+
+pub(crate) fn has_pending_steer_lane(storage: &StorageHandle, thread_id: &str) -> bool {
+    match storage.has_pending_steering_in_lane(thread_id, SteeringLane::Steer) {
+        Ok(found) => found,
+        Err(err) => {
+            tracing::warn!(key = err.key.as_key(), thread_id, "steer-lane poll failed");
+            false
+        }
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Steering and goal-check handoff needs policy flags to avoid premature or illegal rehooking."
+)]
+pub(crate) fn take_steering(
+    storage: &StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: &str,
+    run_id: &str,
+    parent_id: String,
+    step_index: &mut u32,
+    total_cost: MoneyMicros,
+    policy: crate::goal::GoalCheckPolicy,
+) -> Steering {
+    let run = RunTurn {
+        storage,
+        events_tx,
+        thread_id,
+        run_id,
+        total_cost,
+    };
+    run.take_steering_in_lane(&parent_id, step_index, None)
+        .unwrap_or_else(|| evaluate_goal_check_step(&run, parent_id, step_index, policy))
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Pure formatting helper taking immutable run counters."
+)]
+pub(crate) fn format_turn_meter(
+    turn: u32,
+    ctx_tokens: u64,
+    ctx_window: Option<u64>,
+    cum_in: u64,
+    cum_cached: u64,
+    cum_out: u64,
+    total_cost: MoneyMicros,
+    show_cost: bool,
+    elapsed_secs: u64,
+) -> String {
+    let fmt_k = |n: u64| {
+        if n >= 1_000 {
+            format!("{}.{}k", n / 1_000, (n % 1_000) / 100)
+        } else {
+            n.to_string()
+        }
+    };
+    let ctx_part = ctx_window.filter(|&w| w > 0).map_or_else(
+        || format!("ctx {}", fmt_k(ctx_tokens)),
+        |win| {
+            format!(
+                "ctx {}/{} ({}%)",
+                fmt_k(ctx_tokens),
+                fmt_k(win),
+                ctx_tokens.saturating_mul(100) / win
+            )
+        },
+    );
+    let cache_pct = cum_cached
+        .saturating_mul(100)
+        .checked_div(cum_in)
+        .unwrap_or(0);
+    let cost_part = if show_cost {
+        let cents = total_cost.as_micros().max(0) / 10_000;
+        format!(" | ${}.{:02}", cents / 100, cents % 100)
+    } else {
+        String::new()
+    };
+    format!(
+        "[meter: turn {turn} | {ctx_part} | in {} ({cache_pct}% cached) out {}{cost_part} | {elapsed_secs}s]",
+        fmt_k(cum_in),
+        fmt_k(cum_out),
+    )
+}

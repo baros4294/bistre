@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use bistre_protocol::{BistreError, BistreResult, ProjectRecord};
+use bistre_protocol::{BistreResult, ProjectRecord};
 use bistre_storage::StorageHandle;
 
 use crate::tool_spill::err_invalid;
@@ -15,10 +15,6 @@ pub(crate) const MAX_PROJECTS: usize = 200;
 pub(crate) const MAX_PROJECT_NAME_CHARS: usize = 120;
 /// Longest project instructions, in characters.
 pub(crate) const MAX_PROJECT_INSTRUCTIONS_CHARS: usize = 16_000;
-
-fn invalid(detail: &'static str) -> BistreError {
-    err_invalid(detail)
-}
 
 /// The chat's project, or `None` outside one. An unreadable chat or project is an error, so
 /// a reply never runs in the wrong folder or without its instructions.
@@ -113,8 +109,18 @@ impl InProcessEngine {
         );
     }
 
-    pub fn list_projects(&self) -> BoxFuture<'_, BistreResult<Vec<ProjectRecord>>> {
-        Box::pin(async move { self.storage.list_projects() })
+    crate::engine::engine_impl::async_methods! {
+        self.list_projects() -> Vec<ProjectRecord> => self.storage.list_projects();
+        self.delete_project(project_id: String) -> () => {
+            self.storage.delete_project(project_id)?;
+            self.revoke_approvals();
+            Ok(())
+        };
+        self.move_thread_to_project(thread_id: String, project_id: Option<String>) -> () => {
+            self.storage.move_thread_to_project(thread_id, project_id)?;
+            self.revoke_approvals();
+            Ok(())
+        };
     }
 
     /// Creates (empty id) or updates a project. The name is required; the name, folder, and
@@ -126,18 +132,18 @@ impl InProcessEngine {
         Box::pin(async move {
             let name = project.name.trim();
             if name.is_empty() || name.chars().count() > MAX_PROJECT_NAME_CHARS {
-                return Err(invalid("project_name_length"));
+                return Err(err_invalid("project_name_length"));
             }
             let instructions = project.instructions.trim();
             if instructions.chars().count() > MAX_PROJECT_INSTRUCTIONS_CHARS {
-                return Err(invalid("project_instructions_length"));
+                return Err(err_invalid("project_instructions_length"));
             }
             let folder_path = project.folder_path.trim();
             if !folder_path.is_empty() && crate::net::is_windows_unc_path(folder_path) {
-                return Err(invalid("project_folder_unc_blocked"));
+                return Err(err_invalid("project_folder_unc_blocked"));
             }
             if project.id.trim().is_empty() && self.storage.list_projects()?.len() >= MAX_PROJECTS {
-                return Err(invalid("too_many_projects"));
+                return Err(err_invalid("too_many_projects"));
             }
             let saved = self.storage.save_project(ProjectRecord {
                 id: project.id.trim().to_owned(),
@@ -148,28 +154,6 @@ impl InProcessEngine {
             })?;
             self.revoke_approvals();
             Ok(saved)
-        })
-    }
-
-    /// Deletes a project; its chats stay, outside any project.
-    pub fn delete_project(&self, project_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            self.storage.delete_project(project_id)?;
-            self.revoke_approvals();
-            Ok(())
-        })
-    }
-
-    /// Moves a chat into `project_id`, or out of every project with `None`.
-    pub fn move_thread_to_project(
-        &self,
-        thread_id: String,
-        project_id: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            self.storage.move_thread_to_project(thread_id, project_id)?;
-            self.revoke_approvals();
-            Ok(())
         })
     }
 }

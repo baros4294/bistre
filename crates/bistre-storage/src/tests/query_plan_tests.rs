@@ -259,7 +259,13 @@ fn load_boot_snapshot_returns_consistent_window_metadata_and_earlier_spend() -> 
     )?;
     storage.set_kv_meta(format!("thread_context_start:{}", t.id), "pin-1".to_owned())?;
     storage.save_draft(t.id.clone(), "unsent note".to_owned())?;
-    storage.enqueue_steering_message(t.id.clone(), None, "steer now", "[]".to_owned())?;
+    storage.enqueue_steering_message(
+        t.id.clone(),
+        None,
+        "steer now",
+        "[]".to_owned(),
+        bistre_protocol::SteeringLane::Steer,
+    )?;
     storage.save_workspace_checkpoint(
         t.id.clone(),
         None,
@@ -511,6 +517,7 @@ fn attachment_and_metadata_projections_skip_non_attachment_rows() -> TestResult 
         None,
         "steer",
         r#"[{"blob_rel_path":"attachments/steer.txt"}]"#.to_owned(),
+        bistre_protocol::SteeringLane::Steer,
     )?;
 
     let refs = storage.list_attachment_refs(&t1.id)?;

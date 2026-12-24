@@ -96,9 +96,7 @@ bool _isCurrencyExpression(String inner) {
     return false;
   }
   if (_kCurrencyStart.hasMatch(inner)) {
-    if (_kMathArithmetic.hasMatch(inner)) {
-      return false;
-    }
+    if (_kMathArithmetic.hasMatch(inner)) return false;
     return true;
   }
   return false;
@@ -204,9 +202,7 @@ ParsedLink? tryParseLinkOrImage(
 
   final String url;
   if (text.codeUnitAt(i) == 0x3C /* < */ ) {
-    if (memo.noAngleDestFrom >= 0 && i >= memo.noAngleDestFrom) {
-      return null;
-    }
+    if (memo.noAngleDestFrom >= 0 && i >= memo.noAngleDestFrom) return null;
     final buf = StringBuffer();
     i++;
     while (i < len &&
@@ -322,9 +318,7 @@ int scanBareUrlEnd(String text, int start, {MdInlineWorkCounter? work}) {
   while (i < text.length) {
     work?.steps++;
     final cu = text.codeUnitAt(i);
-    if (isAsciiWhitespace(cu) || cu == 0x3C || cu == 0x3E || cu == 0x22) {
-      break;
-    }
+    if (isAsciiWhitespace(cu) || cu == 0x3C || cu == 0x3E || cu == 0x22) break;
     switch (cu) {
       case 0x28:
         openParen++;

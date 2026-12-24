@@ -8,7 +8,6 @@ use crate::events::emit;
 use crate::goal::ThreadGoal;
 use crate::mcp_registry::McpRegistryPage;
 use crate::off_worker::off_worker;
-use crate::providers::fetch_models_with_auth;
 use crate::raw_exchange::RawExchange;
 use crate::storage_files;
 use crate::tool_spill::err_invalid;
@@ -19,7 +18,7 @@ use crate::{
     InProcessEngine, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord, NodeRole,
     Ordering, Path, PowerGuardStatus, PowerLeasePolicy, ProjectRecord, ProviderDialect,
     ProviderModelInfo, ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter,
-    SteeringMessage, StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode,
+    SteeringLane, SteeringMessage, StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode,
     ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode, UnreadDoneEntry,
     UpdateCheckResult, broadcast, credentials, hooks, mcp, ota, ota_install, providers, skills,
 };
@@ -39,19 +38,20 @@ macro_rules! async_methods {
         })*
     };
 }
-pub(super) use async_methods;
+pub(crate) use async_methods;
 
 impl InProcessEngine {
     async_methods! {
         self.get_provider_api_keys(provider_id: String) -> Vec<String> => self.get_provider_api_keys_inner(&provider_id);
         self.lookup_model_catalog_info(provider_id: String, model_id: String) -> Option<ModelCatalogInfo> => self.lookup_model_catalog_info_inner(&provider_id, &model_id).await;
+        self.resolve_provider_model_catalog(provider_id: String, model_ids: Vec<String>) -> std::collections::BTreeMap<String, ModelCatalogInfo> => self.resolve_provider_model_catalog_inner(&provider_id, &model_ids);
+        self.fetch_provider_models(provider_id: String) -> Vec<ProviderModelInfo> => self.fetch_provider_models_inner(provider_id).await;
         self.delete_provider(provider_id: String) -> () => self.delete_provider_inner(provider_id).await;
         self.list_assistants() -> Vec<AssistantRecord> => self.storage.list_assistants();
         self.create_assistant(name: String, role_subtitle: String, system_prompt: String, default_mode: ThreadMode, badge_code: String) -> AssistantRecord => self.storage.create_assistant(&name, &role_subtitle, &system_prompt, default_mode, &badge_code);
         self.update_assistant(assistant_id: String, patch: AssistantPatch) -> AssistantRecord => self.storage.update_assistant(assistant_id, patch);
         self.delete_thread(thread_id: String) -> () => self.delete_thread_inner(thread_id).await;
         self.list_threads(workspace_id: Option<String>) -> Vec<ThreadSummary> => off_worker(&self.storage, move |s| s.list_threads(workspace_id.as_deref())).await;
-        self.steer_active_run_now(thread_id: String, content: String) -> NodeRecord => self.steer_active_run_now_inner(thread_id, &content).await;
         self.synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8> => self.synthesize_speech_inner(&provider_id, &model_id, &text, voice.as_deref()).await;
         self.start_live_voice_session(provider_id: String, model_id: String, voice: String, system_prompt: String) -> String => self.start_live_voice_session_inner(&provider_id, &model_id, voice, system_prompt).await;
         self.send_live_voice_pcm_chunk(session_id: String, pcm_base64: String) -> () => self.live_voice.send_pcm_chunk(&session_id, pcm_base64);
@@ -116,12 +116,6 @@ impl InProcessEngine {
             emit(&self.events_tx, EngineEvent::DraftSaved { thread_id, updated_at_ms: draft.updated_at_ms });
             Ok(draft)
         };
-        self.fetch_provider_models(provider_id: String) -> Vec<ProviderModelInfo> => {
-            let hydrated = self.require_hydrated_provider(&provider_id)?;
-            let adv = crate::provider_prefs::load_provider_advanced(&self.storage, &provider_id);
-            let (profile, keys, http) = (adv.speaking(&hydrated), self.load_key_ring(&provider_id)?, self.http_client()?);
-            fetch_models_with_auth(&http, &profile, &keys, adv.auth_mode, adv.allow_insecure_http).await
-        };
         self.fork_thread(thread_id: String, node_id: String) -> ThreadSummary => {
             let data_dir = self.data_dir.clone();
             off_worker(&self.storage, move |s| {
@@ -182,7 +176,7 @@ impl InProcessEngine {
         };
     }
 
-    fn store_provider_keys(
+    pub(crate) fn store_provider_keys(
         &self,
         id: &str,
         raw_key: &str,

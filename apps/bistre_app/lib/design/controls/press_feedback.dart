@@ -116,28 +116,26 @@ class _PressFeedbackState extends State<PressFeedback>
   }
 
   @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      opaque: false,
-      onEnter: (_) => _setHovered(true),
-      onExit: (_) => _setHovered(false),
-      child: Listener(
-        onPointerDown: (_) => _setPressed(true),
-        onPointerUp: (_) => _setPressed(false),
-        onPointerCancel: (_) => _setPressed(false),
-        child: AnimatedBuilder(
-          animation: _motion,
-          builder: (context, child) => Transform(
-            alignment: Alignment.center,
-            transform: Matrix4.translationValues(0, _lift.value, 0)
-              ..scaleByDouble(_scale.value, _scale.value, 1, 1),
-            child: child,
-          ),
-          child: widget.child,
+  Widget build(BuildContext context) => MouseRegion(
+    opaque: false,
+    onEnter: (_) => _setHovered(true),
+    onExit: (_) => _setHovered(false),
+    child: Listener(
+      onPointerDown: (_) => _setPressed(true),
+      onPointerUp: (_) => _setPressed(false),
+      onPointerCancel: (_) => _setPressed(false),
+      child: AnimatedBuilder(
+        animation: _motion,
+        builder: (context, child) => Transform(
+          alignment: Alignment.center,
+          transform: Matrix4.translationValues(0, _lift.value, 0)
+            ..scaleByDouble(_scale.value, _scale.value, 1, 1),
+          child: child,
         ),
+        child: widget.child,
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// A [DecoratedBox] whose colour and border cross-fade over `BistreMotion.travelling` when the

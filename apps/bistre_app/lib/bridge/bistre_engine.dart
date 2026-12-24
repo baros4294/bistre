@@ -7,6 +7,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 
 import 'api.dart' as frb;
 import 'bistre_engine_gateway.dart';
+import 'engine_catalog_rpc.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
@@ -16,6 +17,7 @@ import 'frb_generated.dart';
 import 'vault_rpc_mixin.dart';
 
 export 'bistre_engine_gateway.dart';
+export 'engine_catalog_rpc.dart';
 export 'engine_events.dart';
 export 'engine_harness_records.dart';
 export 'engine_records.dart';
@@ -32,6 +34,7 @@ class FrbBistreEngineGateway
         FrbSyncRpcMixin,
         FrbSpendRpcMixin,
         FrbPromptRpcMixin,
+        FrbModelCatalogRpcMixin,
         FrbSearchRpcMixin,
         FrbRewindRpcMixin,
         FrbSubagentRpcMixin,
@@ -56,14 +59,6 @@ class FrbBistreEngineGateway
       ((await frbRpcJson(m, p))! as List<Object?>).cast<String>();
   Future<T> _obj<T>(String m, T Function(_J) f, [List<Object?> p = const []]) =>
       frbRpcObj(m, f, p);
-  Future<T?> _optObj<T>(
-    String m,
-    T Function(_J) f, [
-    List<Object?> p = const [],
-  ]) async => switch (await frbRpcJson(m, p)) {
-    final _J v => f(v),
-    _ => null,
-  };
   Future<List<T>> _list<T>(
     String m,
     T Function(_J) f, [
@@ -101,7 +96,9 @@ class FrbBistreEngineGateway
 
   @override
   Future<EngineBootSnapshot?> loadBootSnapshot({int nodeWindowLimit = 80}) =>
-      _optObj('boot_snapshot', EngineBootSnapshot.fromJson, [nodeWindowLimit]);
+      frbRpcOpt('boot_snapshot', EngineBootSnapshot.fromJson, [
+        nodeWindowLimit,
+      ]);
   @override
   Future<EngineHealth> getHealth() => _obj('health', EngineHealth.fromJson);
   @override
@@ -163,16 +160,7 @@ class FrbBistreEngineGateway
   Future<List<String>> getProviderApiKeys(String id) =>
       _strList('get_provider_api_keys', [id]);
   @override
-  Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(String p, String m) =>
-      _optObj('lookup_model_catalog_info', EngineModelCatalogInfo.fromJson, [
-        p,
-        m,
-      ]);
-  @override
   Future<void> deleteProvider(String p) => _void('delete_provider', [p]);
-  @override
-  Future<List<EngineProviderModel>> fetchProviderModels(String p) =>
-      _list('fetch_provider_models', EngineProviderModel.fromJson, [p]);
   @override
   Future<List<EngineAssistant>> listAssistants() =>
       _list('list_assistants', EngineAssistant.fromJson);
@@ -345,11 +333,6 @@ class FrbBistreEngineGateway
     [for (final a in attachments) a.toJson()],
   ]);
   @override
-  Future<EngineNode> steerActiveRunNow({
-    required String threadId,
-    required String content,
-  }) => _node('steer_active_run_now', [threadId, content]);
-  @override
   Future<int> importThreadsJson(String rawJson) =>
       _int('import_threads_json', [rawJson]);
   @override
@@ -453,18 +436,18 @@ class FrbBistreEngineGateway
       _thread('summarize_into_new_chat', [id]);
   @override
   Future<EngineThreadGoal?> getThreadGoal(String id) =>
-      _optObj('get_thread_goal', EngineThreadGoal.fromJson, [id]);
+      frbRpcOpt('get_thread_goal', EngineThreadGoal.fromJson, [id]);
   @override
   Future<EngineThreadGoal?> setThreadGoal({
     required String threadId,
     required String objective,
-  }) => _optObj('set_thread_goal', EngineThreadGoal.fromJson, [
+  }) => frbRpcOpt('set_thread_goal', EngineThreadGoal.fromJson, [
     threadId,
     objective,
   ]);
   @override
   Future<EngineRawExchange?> rawExchange(String requestId) =>
-      _optObj('raw_exchange', EngineRawExchange.fromJson, [requestId]);
+      frbRpcOpt('raw_exchange', EngineRawExchange.fromJson, [requestId]);
   @override
   Future<String> getDiagnosticLog() => _str('diagnostic_log');
   @override
@@ -566,19 +549,6 @@ class FrbBistreEngineGateway
     limit,
   ]);
   @override
-  Future<EngineSteeringMessage> enqueueSteering({
-    required String threadId,
-    required String content,
-  }) => _obj('enqueue_steering', EngineSteeringMessage.fromJson, [
-    threadId,
-    content,
-  ]);
-  @override
-  Future<List<EngineSteeringMessage>> listPendingSteering(String id) =>
-      _list('list_pending_steering', EngineSteeringMessage.fromJson, [id]);
-  @override
-  Future<void> deleteSteering(String id) => _void('delete_steering', [id]);
-  @override
   Future<EnginePowerGuardStatus> powerGuardStatus() =>
       _obj('power_guard_status', EnginePowerGuardStatus.fromJson);
   @override
@@ -624,7 +594,7 @@ class FrbBistreEngineGateway
       _void('allow_unpriced_once', [threadId]);
   @override
   Future<EngineWorkspaceHooksStatus?> workspaceHooksStatus(String root) =>
-      _optObj('workspace_hooks_status', EngineWorkspaceHooksStatus.fromJson, [
+      frbRpcOpt('workspace_hooks_status', EngineWorkspaceHooksStatus.fromJson, [
         root,
       ]);
   @override
@@ -857,7 +827,7 @@ class FrbBistreEngineGateway
   Future<bool> killBackgroundTask(String id) =>
       _bool('kill_background_task', [id]);
   @override
-  Future<EngineBackgroundTask?> getBackgroundTaskOutput(String id) => _optObj(
+  Future<EngineBackgroundTask?> getBackgroundTaskOutput(String id) => frbRpcOpt(
     'get_background_task_output',
     EngineBackgroundTask.fromJson,
     [id],

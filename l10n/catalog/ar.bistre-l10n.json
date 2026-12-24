@@ -2821,6 +2821,48 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "chat.model.cap.audio": {
+      "message": "صوت",
+      "context": "Compact capability badge for models that read or generate audio",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "chat.model.cap.image": {
+      "message": "صور",
+      "context": "Compact capability badge for models that generate images",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "chat.model.cap.pdf": {
+      "message": "PDF",
+      "context": "Compact capability badge for models that natively read PDF files",
+      "tone": "concise_action",
+      "max_chars": 12,
+      "placeholders": {}
+    },
+    "chat.model.cap.reasoning": {
+      "message": "استدلال",
+      "context": "Compact capability badge for reasoning models",
+      "tone": "concise_action",
+      "max_chars": 18,
+      "placeholders": {}
+    },
+    "chat.model.cap.video": {
+      "message": "فيديو",
+      "context": "Compact capability badge for models that read or generate video",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "chat.model.cap.vision": {
+      "message": "رؤية",
+      "context": "Compact capability badge for models that accept image inputs",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
     "chat.model.no_matches": {
       "message": "لا توجد نماذج تطابق \"{query}\"",
       "context": "Empty state when model picker filter has no matching models",
@@ -2833,11 +2875,44 @@
         }
       }
     },
+    "chat.model.pin": {
+      "message": "تثبيت {model}",
+      "context": "Accessible label for pinning a model to Favorites in the model picker",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "model": {
+          "type": "string",
+          "example": "test-chat-model"
+        }
+      }
+    },
     "chat.model.refresh": {
       "message": "تحديث النماذج",
       "context": "Inline button in the model picker to reload models for the active or filtered provider",
       "tone": "concise_action",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.model.section.all": {
+      "message": "كل النماذج",
+      "context": "Section header for the remaining models in the model picker",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.model.section.favorites": {
+      "message": "المفضلة",
+      "context": "Section header for pinned favorite models in the model picker",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.model.section.recent": {
+      "message": "الأخيرة",
+      "context": "Section header for recently used models in the model picker",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "chat.model.stored": {
@@ -2855,6 +2930,18 @@
       "placeholders": {
         "count": {
           "type": "int"
+        }
+      }
+    },
+    "chat.model.unpin": {
+      "message": "إلغاء تثبيت {model}",
+      "context": "Accessible label for removing a model from Favorites in the model picker",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "model": {
+          "type": "string",
+          "example": "test-chat-model"
         }
       }
     },
@@ -3829,6 +3916,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "composer.prompts.delete": {
+      "message": "حذف القالب",
+      "context": "Action button to delete a saved custom prompt template",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "composer.prompts.delete_confirm": {
       "message": "تأكيد الحذف",
       "context": "Short second-press confirmation label for deleting a saved prompt template in the composer prompt popover",
@@ -4144,6 +4238,27 @@
       "message": "الأوامر",
       "context": "Popover title when typing / slash commands in composer",
       "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.steer_lane_follow_up": {
+      "message": "متابعة",
+      "context": "Badge label for a queued message delivered after the current assistant reply completes",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.steer_lane_steer": {
+      "message": "توجيه",
+      "context": "Badge label for a queued message injected at the next tool boundary",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.steer_next_action": {
+      "message": "توجيه تالٍ",
+      "context": "Button promoting a queued follow-up message to the steer lane for next tool-boundary injection",
+      "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
@@ -6037,6 +6152,41 @@
       "context": "Explains workspace hooks: commands from .bistre/hooks.json that run around tool calls only after the user allows them; any change to the file needs a new approval",
       "tone": "calm_editorial",
       "max_chars": 220,
+      "placeholders": {}
+    },
+    "settings.agent.hooks_event.other": {
+      "message": "خطاف مساحة العمل",
+      "context": "Fallback label for an unrecognized workspace hook trigger event",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.agent.hooks_event.post_tool_use": {
+      "message": "بعد استدعاء الأداة",
+      "context": "Workspace hook trigger label for PostToolUse events",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.agent.hooks_event.pre_tool_use": {
+      "message": "قبل استدعاء الأداة",
+      "context": "Workspace hook trigger label for PreToolUse events",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.agent.hooks_event.run_failed": {
+      "message": "عند فشل التشغيل",
+      "context": "Workspace hook trigger label for RunFailed events",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.agent.hooks_event.run_finished": {
+      "message": "عند انتهاء التشغيل",
+      "context": "Workspace hook trigger label for RunFinished events",
+      "tone": "calm_editorial",
+      "max_chars": 32,
       "placeholders": {}
     },
     "settings.agent.hooks_pending": {
@@ -11907,6 +12057,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "subagent.conflict.apply_failed": {
+      "message": "تعذر تطبيق التغييرات بسلاسة",
+      "context": "Status note shown in conflict sheet when applying a preserved worktree fails",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
     "subagent.conflict.continue_resolve": {
       "message": "متابعة لحل التعارض",
       "context": "Button to continue the subagent so it resolves the merge conflict",
@@ -11983,6 +12140,55 @@
     "subagent.conflict.worktree_path": {
       "message": "مسار شجرة العمل",
       "context": "Label for the isolated worktree path in the conflict preview sheet",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.control.continued": {
+      "message": "تمت المتابعة",
+      "context": "Subagent drawer status note after continuing a helper run",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.control.held_by_user": {
+      "message": "بانتظار متابعتك",
+      "context": "Subagent drawer status note when a helper is held waiting for user continuation",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "subagent.control.queued_interrupt": {
+      "message": "تمت جدولة المقاطعة",
+      "context": "Subagent drawer status note when an interrupt steering message is queued",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "subagent.control.queued_next_step": {
+      "message": "في الانتظار للخطوة التالية",
+      "context": "Subagent drawer status note when a steering message is queued for the next step",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "subagent.control.stopped_by_parent": {
+      "message": "أوقفه المنسّق",
+      "context": "Subagent status note or stop reason when stopped by the parent orchestrator",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "subagent.control.stopped_by_user": {
+      "message": "أوقفته أنت",
+      "context": "Subagent status note or stop reason when stopped by the user",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "subagent.control.updated": {
+      "message": "تم تحديث المساعد",
+      "context": "Generic fallback status note after a subagent control action",
       "tone": "calm_editorial",
       "max_chars": 32,
       "placeholders": {}
@@ -12067,6 +12273,55 @@
       "context": "Empty state in Subagent Inspector when no child runs exist",
       "tone": "calm_editorial",
       "max_chars": 80,
+      "placeholders": {}
+    },
+    "subagent.event.assistant": {
+      "message": "رد المساعد",
+      "context": "Subagent transcript step label for an assistant reply without a tool call",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.event.compaction_summary": {
+      "message": "ملخص السياق",
+      "context": "Subagent transcript step label for a context compaction summary entry",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.event.step": {
+      "message": "خطوة نشاط",
+      "context": "Fallback label for an unrecognized subagent transcript event type",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.event.system": {
+      "message": "ملاحظة النظام",
+      "context": "Subagent transcript step label for a system note entry",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.event.tool_call": {
+      "message": "استدعاء أداة",
+      "context": "Subagent transcript step label for a tool call without an explicit tool name",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.event.tool_result": {
+      "message": "نتيجة الأداة",
+      "context": "Subagent transcript step label for a tool result without an explicit tool name",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.event.user": {
+      "message": "رسالة المستخدم",
+      "context": "Subagent transcript step label for a user message entry",
+      "tone": "calm_editorial",
+      "max_chars": 32,
       "placeholders": {}
     },
     "subagent.held_by.orchestrator": {
@@ -12172,6 +12427,27 @@
       "context": "Subagent lifecycle status: paused or stopped",
       "tone": "calm_editorial",
       "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.stop_reason.daemon_restart": {
+      "message": "توقف بسبب إعادة التشغيل",
+      "context": "Subagent stop reason label when interrupted by an app or daemon restart",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "subagent.stop_reason.unknown": {
+      "message": "يحتاج إلى مراجعة",
+      "context": "Fallback check status label when a subagent stop reason is unrecognized",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.stop_reason.worktree_discarded": {
+      "message": "تم تجاهل التغييرات",
+      "context": "Subagent stop reason label when a preserved worktree was discarded",
+      "tone": "calm_editorial",
+      "max_chars": 36,
       "placeholders": {}
     },
     "subagent.title": {
@@ -12554,6 +12830,13 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "toast.ledger_exported": {
+      "message": "تم تصدير سجل الإنفاق",
+      "context": "Toast after exporting the wallet spend ledger",
+      "tone": "calm_editorial",
+      "max_chars": 44,
+      "placeholders": {}
+    },
     "toast.left_out": {
       "message": "استُبعد من السياق",
       "context": "Toast after a message was left out of the context",
@@ -12587,6 +12870,20 @@
       "context": "Toast after the instructions were saved as a prompt preset",
       "tone": "calm_editorial",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "toast.prompt_deleted": {
+      "message": "تم حذف القالب",
+      "context": "Toast after deleting a saved prompt template",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "toast.prompts_exported": {
+      "message": "تم تصدير القوالب",
+      "context": "Toast after exporting saved prompt templates as JSON",
+      "tone": "calm_editorial",
+      "max_chars": 44,
       "placeholders": {}
     },
     "toast.provider.connection_failed": {

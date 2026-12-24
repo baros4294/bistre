@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use bistre_protocol::{
-    AppSettings, BistreError, BistreResult, DiagnosticKey, NodeRole, StorageFileEntry, ThreadMode,
+    BistreError, BistreResult, DiagnosticKey, NodeRole, StorageFileEntry, ThreadMode,
 };
 use bistre_storage::{
     ImportedNodeInput, ImportedThreadInput, StorageHandle, sanitize_portable_meta,
@@ -19,6 +19,9 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) use super::storage_gc::clean_unused_storage_files;
 use crate::net::is_windows_unc_path;
+pub(crate) use crate::settings_bundle::{
+    export_settings_json, import_settings_json, reset_user_settings,
+};
 use crate::{internal_err, invalid_input};
 
 /// Maximum files listed in the Storage File Manager to keep UI snappy.
@@ -42,14 +45,16 @@ pub(super) fn is_protected_file(rel_path: &str) -> bool {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or(&lower);
-    lower == "bistre.sqlite"
-        || lower == "bistre.sqlite-wal"
-        || lower == "bistre.sqlite-shm"
-        || lower == "bistre.sqlite-journal"
-        || lower == "bistre.db"
-        || lower == "bistre.db-wal"
-        || lower == "bistre.db-shm"
-        || file_name.starts_with("vault")
+    matches!(
+        lower.as_str(),
+        "bistre.sqlite"
+            | "bistre.sqlite-wal"
+            | "bistre.sqlite-shm"
+            | "bistre.sqlite-journal"
+            | "bistre.db"
+            | "bistre.db-wal"
+            | "bistre.db-shm"
+    ) || file_name.starts_with("vault")
         || file_name.starts_with("bistre_vault")
         || Path::new(&lower)
             .extension()
@@ -350,30 +355,6 @@ pub(crate) fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> Bi
         });
     }
     storage.import_threads_atomic(prepared)
-}
-
-/// Exports all non-provider user settings as a portable v2 JSON bundle (excluding provider
-/// rows, API keys, URLs, and vault secrets).
-pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<String> {
-    crate::settings_bundle::export_settings_json(storage)
-}
-
-/// Imports user settings JSON safely (supports v2 bundles and legacy v1 flat `AppSettings`).
-pub(crate) fn import_settings_json(
-    storage: &StorageHandle,
-    raw_json: &str,
-    allow_loosening: bool,
-) -> BistreResult<AppSettings> {
-    crate::settings_bundle::import_settings_json(storage, raw_json, allow_loosening)
-}
-
-/// Resets all non-provider user settings and app skills to defaults while keeping chats and
-/// configured providers intact.
-pub(crate) fn reset_user_settings(
-    storage: &StorageHandle,
-    data_dir: &Path,
-) -> BistreResult<AppSettings> {
-    crate::settings_bundle::reset_user_settings(storage, data_dir)
 }
 #[cfg(test)]
 mod tests {

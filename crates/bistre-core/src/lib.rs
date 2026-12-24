@@ -137,7 +137,7 @@ use bistre_protocol::{
     DraftRecord, EngineEvent, GenerationParams, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros,
     NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo,
     ProviderPatch, ProviderProfile, ReasoningEffort, RunStepKind, RunStepRecord, SearchHit,
-    SearchNodesFilter, SteeringMessage, StorageFileEntry, StorageStats, StreamChunk,
+    SearchNodesFilter, SteeringLane, SteeringMessage, StorageFileEntry, StorageStats, StreamChunk,
     SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult,
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};

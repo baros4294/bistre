@@ -226,12 +226,25 @@ class EngineProvider {
 }
 
 class EngineProviderModel {
-  const EngineProviderModel({required this.id, required this.displayName});
+  const EngineProviderModel({
+    required this.id,
+    required this.displayName,
+    this.catalog,
+  });
   final String id, displayName;
+  final EngineModelCatalogInfo? catalog;
+
+  EngineProviderModel withCatalog(EngineModelCatalogInfo? next) =>
+      EngineProviderModel(id: id, displayName: displayName, catalog: next);
 
   EngineProviderModel.fromJson(Map<String, Object?> m)
     : id = jsonStr(m, 'id'),
-      displayName = jsonStr(m, 'display_name');
+      displayName = jsonStr(m, 'display_name'),
+      catalog = m['catalog'] is Map<Object?, Object?>
+          ? EngineModelCatalogInfo.fromJson(
+              (m['catalog']! as Map<Object?, Object?>).cast<String, Object?>(),
+            )
+          : null;
 }
 
 class EngineAssistant {

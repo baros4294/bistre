@@ -1,4 +1,5 @@
 import 'engine_settings_record.dart';
+import 'engine_thread_records.dart' show EngineSteeringMessage, frbRpcOpt;
 
 String normalizeApprovalDecision(String raw) =>
     switch (raw.trim().toLowerCase()) {
@@ -39,6 +40,9 @@ abstract interface class EngineSubagentGateway {
 
 /// FRB JSON-RPC implementations for Phase 4 subagent, worktree, and skill-state methods.
 mixin FrbSubagentRpcMixin {
+  static const _steer = EngineSteeringMessage.fromJson;
+  static const _worktree = EngineWorktreeConflictResult.fromJson;
+
   Future<bool> respondToolApprovalScoped({
     required String threadId,
     required String runId,
@@ -88,20 +92,30 @@ mixin FrbSubagentRpcMixin {
     [subRunId],
   );
 
-  Future<EngineWorktreeConflictResult> applySubagentWorktree(String subRunId) =>
-      frbRpcObj(
-        'apply_subagent_worktree',
-        EngineWorktreeConflictResult.fromJson,
-        [subRunId],
-      );
+  Future<EngineSteeringMessage> enqueueSteering({
+    required String threadId,
+    required String content,
+    String lane = 'steer',
+  }) => frbRpcObj('enqueue_steering', _steer, [threadId, content, lane]);
 
-  Future<EngineWorktreeConflictResult> discardSubagentWorktree(
-    String subRunId,
-  ) => frbRpcObj(
-    'discard_subagent_worktree',
-    EngineWorktreeConflictResult.fromJson,
-    [subRunId],
-  );
+  Future<List<EngineSteeringMessage>> listPendingSteering(String id) =>
+      frbRpcList('list_pending_steering', _steer, [id]);
+
+  Future<void> deleteSteering(String id) => frbRpcJson('delete_steering', [id]);
+
+  Future<EngineSteeringMessage?> promoteSteering(String id) =>
+      frbRpcOpt('promote_steering', _steer, [id]);
+
+  Future<EngineSteeringMessage?> takeSteeringMessage(
+    String threadId, {
+    String? steeringId,
+  }) => frbRpcOpt('take_steering_message', _steer, [threadId, steeringId]);
+
+  Future<EngineWorktreeConflictResult> applySubagentWorktree(String id) =>
+      frbRpcObj('apply_subagent_worktree', _worktree, [id]);
+
+  Future<EngineWorktreeConflictResult> discardSubagentWorktree(String id) =>
+      frbRpcObj('discard_subagent_worktree', _worktree, [id]);
 
   Future<int> gcSubagentWorktrees() => frbRpcInt('gc_subagent_worktrees');
 

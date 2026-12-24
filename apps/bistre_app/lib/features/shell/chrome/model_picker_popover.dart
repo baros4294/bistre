@@ -15,13 +15,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
 import 'inline_title_editor.dart' show buildManageProvidersRow;
+import 'model_picker_metadata.dart';
 import 'model_picker_unconfigured_footer.dart';
-
-typedef _ModelOption = ({
-  EngineProvider provider,
-  String modelId,
-  String vendorGroup,
-});
 
 /// Cross-provider searchable model picker popover for ready providers, with inline refresh
 /// and a collapsed disclosure footer for unconfigured providers.
@@ -51,13 +46,14 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   String _providerFilter = '', _vendorFilter = '', _openFilterMenu = '';
   String _cachedOptionsKey = '';
   bool _unconfiguredOpen = false;
-  List<_ModelOption> _cachedOptions = const [];
-  FuzzySearchIndex<_ModelOption>? _cachedIndex;
+  List<ModelPickerOption> _cachedOptions = const [];
+  FuzzySearchIndex<ModelPickerOption>? _cachedIndex;
 
   @override
   void initState() {
     super.initState();
     unawaited(widget.controller.loadCachedModelsForProviders());
+    unawaited(widget.controller.loadModelPickerPrefs());
   }
 
   @override
@@ -67,7 +63,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     super.dispose();
   }
 
-  List<_ModelOption> _ensureOptionsAndIndex(FolioController ctrl) {
+  List<ModelPickerOption> _ensureOptionsAndIndex(FolioController ctrl) {
     final keyBuf = StringBuffer();
     final ready = [
       for (final p in ctrl.providers)
@@ -76,35 +72,51 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     for (final (p, loaded) in ready) {
       keyBuf
         ..write('${p.id}:${p.defaultModel}:${loaded.length}:')
-        ..writeAll(loaded.map((m) => m.id), ',')
+        ..writeAll(
+          loaded.map((m) => '${m.id}=${modelCatalogSignature(m.catalog)}'),
+          ',',
+        )
         ..write('|');
     }
     final sig = keyBuf.toString();
     if (_cachedIndex != null && _cachedOptionsKey == sig) return _cachedOptions;
-    final out = <_ModelOption>[
+    ModelPickerOption makeOpt(
+      EngineProvider p,
+      String id,
+      EngineModelCatalogInfo? c,
+    ) => (
+      provider: p,
+      modelId: id,
+      vendorGroup: id.contains('/') ? id.split('/').first.trim() : '',
+      catalog: c,
+    );
+    final out = <ModelPickerOption>[
       for (final (p, loaded) in ready)
-        for (final id
-            in loaded.isNotEmpty
-                ? loaded.map((m) => m.id)
-                : [if (p.defaultModel.trim().isNotEmpty) p.defaultModel.trim()])
-          (
-            provider: p,
-            modelId: id,
-            vendorGroup: id.contains('/') ? id.split('/').first.trim() : '',
-          ),
+        if (loaded.isNotEmpty)
+          for (final m in loaded) makeOpt(p, m.id, m.catalog)
+        else if (p.defaultModel.trim() case final def when def.isNotEmpty)
+          makeOpt(p, def, null),
     ];
     _cachedOptions = out;
     _cachedOptionsKey = sig;
-    _cachedIndex = FuzzySearchIndex<_ModelOption>(
+    _cachedIndex = FuzzySearchIndex<ModelPickerOption>(
       out,
-      fieldsOf: (o) => <String>[o.modelId, o.provider.name, o.vendorGroup],
+      fieldsOf: (o) => <String>[
+        o.modelId,
+        o.provider.name,
+        o.vendorGroup,
+        ...capabilitySearchTokens(o.catalog),
+      ],
     );
     return out;
   }
 
-  void _selectOption(_ModelOption opt) {
+  void _selectOption(ModelPickerOption opt) {
     widget.onDismiss();
     if (widget.onModelSelected case final onSelected?) {
+      unawaited(
+        widget.controller.recordRecentModel(opt.provider.id, opt.modelId),
+      );
       onSelected(opt.provider.id, opt.modelId);
       return;
     }
@@ -158,9 +170,9 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context),
+        ctrl = widget.controller;
     final usableHeight =
         (MediaQuery.sizeOf(context).height -
                 MediaQuery.viewInsetsOf(context).bottom -
@@ -187,12 +199,12 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final tr = l10n.t;
-    final activeProvId = ctrl.activeProvider?.id ?? '';
-    final activeModelId = ctrl.activeModelId;
-    final allOptions = _ensureOptionsAndIndex(ctrl);
-    final readyProviders = ctrl.providers.where((p) => p.isReady).toList();
-    final unconfigured = ctrl.providers.where((p) => !p.isReady).toList();
+    final tr = l10n.t,
+        activeProvId = ctrl.activeProvider?.id ?? '',
+        activeModelId = ctrl.activeModelId;
+    final allOptions = _ensureOptionsAndIndex(ctrl),
+        readyProviders = ctrl.providers.where((p) => p.isReady).toList(),
+        unconfigured = ctrl.providers.where((p) => !p.isReady).toList();
     final providerNames = {
       for (final o in allOptions) o.provider.id: o.provider.name,
     };
@@ -205,30 +217,34 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     }
     final vendorCounts = vendorMap.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
-    final query = _queryCtrl.text.trim();
-    final vendorLower = _vendorFilter.toLowerCase();
+    final query = _queryCtrl.text.trim(),
+        vendorLower = _vendorFilter.toLowerCase();
     final matched = _cachedIndex!.search(
       query,
       where: (o) =>
           (_providerFilter.isEmpty || o.provider.id == _providerFilter) &&
           (vendorLower.isEmpty || o.vendorGroup.toLowerCase() == vendorLower),
     );
-    bool isActive(_ModelOption o) =>
+    bool isActive(ModelPickerOption o) =>
         o.provider.id == activeProvId && o.modelId == activeModelId;
-    final filtered = query.isEmpty
-        ? [
-            for (final o in matched)
-              if (isActive(o)) o,
-            for (final o in matched)
-              if (!isActive(o)) o,
-          ]
-        : matched;
+    final listItems = buildGroupedModelPickerItems(
+      matched: matched,
+      query: query,
+      favorites: ctrl.catalog.favoriteModels,
+      recents: ctrl.catalog.recentModels,
+      isActive: isActive,
+      l10n: l10n,
+    );
+    final firstOption = listItems
+        .whereType<ModelPickerOptionItem>()
+        .firstOrNull
+        ?.option;
     final hasActiveFilter =
         _queryCtrl.text.isNotEmpty ||
         _providerFilter.isNotEmpty ||
         _vendorFilter.isNotEmpty;
-    final showSearchRow = allOptions.length > 4 || hasActiveFilter;
-    final showFilters = providerNames.length > 1 || vendorCounts.length >= 2;
+    final showSearchRow = allOptions.length > 4 || hasActiveFilter,
+        showFilters = providerNames.length > 1 || vendorCounts.length >= 2;
     final refreshTargetId = _providerFilter.isNotEmpty
         ? _providerFilter
         : (activeProvId.isNotEmpty &&
@@ -253,173 +269,182 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                   ),
           );
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (showSearchRow) ...[
-          Row(
-            spacing: 6,
-            children: [
-              QuillInput(
-                controller: _queryCtrl,
-                focusNode: _queryFocus,
-                placeholder: tr(L10nKey.chatModelSearch),
-                semanticsLabel: tr(L10nKey.chatModelSearch),
-                maxLines: 1,
-                compact: true,
-                submitOnEnter: false,
-                onSubmitted: () {
-                  if (filtered.isNotEmpty) _selectOption(filtered.first);
-                },
-                onChanged: (_) => setState(() {}),
-              ).exp,
-              if (hasActiveFilter)
-                bistreCloseButton(
-                  tr(L10nKey.settingsClearSearch),
-                  () => setState(() {
-                    _queryCtrl.clear();
-                    _providerFilter = _vendorFilter = _openFilterMenu = '';
-                  }),
-                  dimension: 30,
-                ),
-              ?refreshBtn,
-            ],
-          ),
-          const SizedBox(height: BistreSpacing.s8),
-        ] else if (refreshBtn != null && !showFilters) ...[
-          refreshBtn.align(AlignmentDirectional.centerEnd),
-          const SizedBox(height: BistreSpacing.s4),
-        ],
-        if (showFilters) ...[
-          Row(
-            children: [
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  if (providerNames.length > 1)
-                    _filterButton(
-                      'provider',
-                      tr(L10nKey.modelsFilterProviderLabel, {
-                        'name':
-                            providerNames[_providerFilter] ??
-                            tr(L10nKey.chatModelAllProviders),
-                      }),
-                      theme,
-                    ),
-                  if (vendorCounts.length >= 2)
-                    _filterButton(
-                      'family',
-                      tr(L10nKey.modelsFilterFamilyLabel, {
-                        'name': _vendorFilter.isEmpty
-                            ? tr(L10nKey.chatModelAllFamilies)
-                            : _vendorFilter,
-                      }),
-                      theme,
-                    ),
-                ],
-              ).exp,
-              if (!showSearchRow) ?refreshBtn,
-            ],
-          ),
-          _filterDrawer(
-            'provider',
-            providerNames.length > 1,
-            [
-              ('', tr(L10nKey.chatModelAllProviders)),
-              for (final e in providerNames.entries) (e.key, e.value),
-            ],
-            tr(L10nKey.modelsSearchProviders),
-            (item) => _providerFilter == item.$1,
-            (item) => setState(() {
-              _providerFilter = item.$1;
-              _vendorFilter = _openFilterMenu = '';
-            }),
-          ),
-          _filterDrawer(
-            'family',
-            vendorCounts.length >= 2,
-            [
-              ('', tr(L10nKey.chatModelAllFamilies)),
-              for (final e in vendorCounts) (e.key, e.key),
-            ],
-            tr(L10nKey.modelsSearchFamilies),
-            (item) => _vendorFilter.toLowerCase() == item.$1.toLowerCase(),
-            (item) => setState(() {
-              _vendorFilter = item.$1;
-              _openFilterMenu = '';
-            }),
-          ),
-          const SizedBox(height: BistreSpacing.s8),
-        ],
-        if (filtered.isEmpty)
-          BistreLiveStatus.text(
-            query.isEmpty
-                ? tr(L10nKey.providerStatusNotConnected)
-                : tr(L10nKey.chatModelNoMatches, {'query': query}),
-            role: InkTextRole.bodyCompact,
-            color: theme.inkMuted,
-            padding: BistreSpacing.xy(0, BistreSpacing.s12),
-            debounce: BistreLiveStatus.defaultDebounce,
-          )
-        else
-          ScrollEdgeFade(
-            fadeColor: theme.bgElevated,
-            child: ListView.separated(
-              shrinkWrap: filtered.length <= 6,
-              padding: EdgeInsetsDirectional.zero,
-              itemCount: filtered.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 4),
-              itemBuilder: (_, i) {
-                final opt = filtered[i];
-                return buildModelPickerOptionRow(
-                  theme,
-                  l10n,
-                  provider: opt.provider,
-                  modelId: opt.modelId,
-                  selected: isActive(opt),
-                  showProviderBadge: providerNames.length > 1,
-                  storesReplies:
-                      providerMayStoreReplies(opt.provider) &&
-                      opt.provider.useServerStateCache,
-                  onSelect: () => _selectOption(opt),
-                );
+    return bistreColumn([
+      if (showSearchRow) ...[
+        Row(
+          spacing: 6,
+          children: [
+            QuillInput(
+              controller: _queryCtrl,
+              focusNode: _queryFocus,
+              placeholder: tr(L10nKey.chatModelSearch),
+              semanticsLabel: tr(L10nKey.chatModelSearch),
+              maxLines: 1,
+              compact: true,
+              submitOnEnter: false,
+              onSubmitted: () {
+                if (firstOption != null) _selectOption(firstOption);
               },
-            ),
-          ).constrain(maxHeight: 280).flexible,
+              onChanged: (_) => setState(() {}),
+            ).exp,
+            if (hasActiveFilter)
+              bistreCloseButton(
+                tr(L10nKey.settingsClearSearch),
+                () => setState(() {
+                  _queryCtrl.clear();
+                  _providerFilter = _vendorFilter = _openFilterMenu = '';
+                }),
+                dimension: 30,
+              ),
+            ?refreshBtn,
+          ],
+        ),
         const SizedBox(height: BistreSpacing.s8),
-        const FolioDivider(),
+      ] else if (refreshBtn != null && !showFilters) ...[
+        refreshBtn.align(AlignmentDirectional.centerEnd),
         const SizedBox(height: BistreSpacing.s4),
-        if (unconfigured.isNotEmpty) ...[
-          buildModelPickerUnconfiguredFooter(
-            theme,
-            l10n,
-            providers: unconfigured,
-            open: _unconfiguredOpen,
-            onToggle: () =>
-                setState(() => _unconfiguredOpen = !_unconfiguredOpen),
-            onSelectProvider: (p) {
-              widget.onDismiss();
-              ctrl.openSettingsAt(
-                SettingsTab.providers,
-                sectionKey: 'provider',
-                providerId: p.id,
-              );
+      ],
+      if (showFilters) ...[
+        Row(
+          children: [
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (providerNames.length > 1)
+                  _filterButton(
+                    'provider',
+                    tr(L10nKey.modelsFilterProviderLabel, {
+                      'name':
+                          providerNames[_providerFilter] ??
+                          tr(L10nKey.chatModelAllProviders),
+                    }),
+                    theme,
+                  ),
+                if (vendorCounts.length >= 2)
+                  _filterButton(
+                    'family',
+                    tr(L10nKey.modelsFilterFamilyLabel, {
+                      'name': _vendorFilter.isEmpty
+                          ? tr(L10nKey.chatModelAllFamilies)
+                          : _vendorFilter,
+                    }),
+                    theme,
+                  ),
+              ],
+            ).exp,
+            if (!showSearchRow) ?refreshBtn,
+          ],
+        ),
+        _filterDrawer(
+          'provider',
+          providerNames.length > 1,
+          [
+            ('', tr(L10nKey.chatModelAllProviders)),
+            for (final e in providerNames.entries) (e.key, e.value),
+          ],
+          tr(L10nKey.modelsSearchProviders),
+          (item) => _providerFilter == item.$1,
+          (item) => setState(() {
+            _providerFilter = item.$1;
+            _vendorFilter = _openFilterMenu = '';
+          }),
+        ),
+        _filterDrawer(
+          'family',
+          vendorCounts.length >= 2,
+          [
+            ('', tr(L10nKey.chatModelAllFamilies)),
+            for (final e in vendorCounts) (e.key, e.key),
+          ],
+          tr(L10nKey.modelsSearchFamilies),
+          (item) => _vendorFilter.toLowerCase() == item.$1.toLowerCase(),
+          (item) => setState(() {
+            _vendorFilter = item.$1;
+            _openFilterMenu = '';
+          }),
+        ),
+        const SizedBox(height: BistreSpacing.s8),
+      ],
+      if (listItems.isEmpty)
+        BistreLiveStatus.text(
+          query.isEmpty
+              ? tr(L10nKey.providerStatusNotConnected)
+              : tr(L10nKey.chatModelNoMatches, {'query': query}),
+          role: InkTextRole.bodyCompact,
+          color: theme.inkMuted,
+          padding: BistreSpacing.xy(0, BistreSpacing.s12),
+          debounce: BistreLiveStatus.defaultDebounce,
+        )
+      else
+        ScrollEdgeFade(
+          fadeColor: theme.bgElevated,
+          child: ListView.separated(
+            shrinkWrap: listItems.length <= 6,
+            padding: EdgeInsetsDirectional.zero,
+            itemCount: listItems.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 4),
+            itemBuilder: (_, i) => switch (listItems[i]) {
+              ModelPickerSectionItem(:final title, :final sectionKey) =>
+                buildModelPickerSectionHeader(
+                  theme,
+                  title,
+                  key: ValueKey('model_picker_section_$sectionKey'),
+                ),
+              ModelPickerOptionItem(:final option) => buildModelPickerOptionRow(
+                theme,
+                l10n,
+                provider: option.provider,
+                modelId: option.modelId,
+                selected: isActive(option),
+                showProviderBadge: providerNames.length > 1,
+                storesReplies:
+                    providerMayStoreReplies(option.provider) &&
+                    option.provider.useServerStateCache,
+                catalog: option.catalog,
+                isFavorite: ctrl.catalog.isFavoriteModel(
+                  option.provider.id,
+                  option.modelId,
+                ),
+                onToggleFavorite: () => unawaited(
+                  ctrl.toggleFavoriteModel(option.provider.id, option.modelId),
+                ),
+                onSelect: () => _selectOption(option),
+              ),
             },
           ),
-          const SizedBox(height: BistreSpacing.s4),
-        ],
-        buildManageProvidersRow(
+        ).constrain(maxHeight: 280).flexible,
+      const SizedBox(height: BistreSpacing.s8),
+      const FolioDivider(),
+      const SizedBox(height: BistreSpacing.s4),
+      if (unconfigured.isNotEmpty) ...[
+        buildModelPickerUnconfiguredFooter(
           theme,
-          label: l10n.t(L10nKey.settingsTabProviders),
-          onTap: () {
+          l10n,
+          providers: unconfigured,
+          open: _unconfiguredOpen,
+          onToggle: () =>
+              setState(() => _unconfiguredOpen = !_unconfiguredOpen),
+          onSelectProvider: (p) {
             widget.onDismiss();
-            ctrl.openSettings();
+            ctrl.openSettingsAt(
+              SettingsTab.providers,
+              sectionKey: 'provider',
+              providerId: p.id,
+            );
           },
         ),
+        const SizedBox(height: BistreSpacing.s4),
       ],
-    );
+      buildManageProvidersRow(
+        theme,
+        label: l10n.t(L10nKey.settingsTabProviders),
+        onTap: () {
+          widget.onDismiss();
+          ctrl.openSettings();
+        },
+      ),
+    ]);
   }
 }
 

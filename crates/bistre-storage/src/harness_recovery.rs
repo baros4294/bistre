@@ -7,8 +7,8 @@
 //!   batched query so `list_agent_runs` matches `get_agent_run`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::Mutex;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
 use bistre_protocol::{
     AgentRunRecord, BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent, RunStatus,
@@ -16,8 +16,7 @@ use bistre_protocol::{
 };
 use rusqlite::params;
 
-use crate::durability::map_sqlite_err;
-use crate::harness::{AgentRunUpdate, map_agent_run_row};
+use crate::harness::{ACTIVE_RUN_STATUS_SQL, AGENT_RUN_SELECT, AgentRunUpdate, map_agent_run_row};
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, ToolExecutionIntent, now_unix_ms};
 
@@ -130,8 +129,7 @@ impl EventReplayRing {
         limit: usize,
     ) -> Option<Vec<CursorEventRecord>> {
         let ring = lock_or_recover(&self.entries, "event_replay_ring");
-        let oldest = ring.front()?.cursor;
-        if after_cursor.saturating_add(1) < oldest {
+        if after_cursor.saturating_add(1) < ring.front()?.cursor {
             return None;
         }
         Some(
@@ -185,25 +183,30 @@ impl StorageHandle {
         &self,
         replay_safe_tools: &[&str],
     ) -> BistreResult<InterruptedRecoveryBatch> {
-        let safe_set: HashSet<String> = replay_safe_tools
-            .iter()
-            .map(|name| (*name).to_owned())
-            .collect();
+        let safe_set: HashSet<String> = replay_safe_tools.iter().map(|&s| s.to_owned()).collect();
         let now = now_unix_ms();
-        let latest_cursor = std::sync::Arc::clone(&self.latest_cursor);
-        let event_ring = std::sync::Arc::clone(&self.event_ring);
+        let (latest_cursor, event_ring) = (
+            Arc::clone(&self.latest_cursor),
+            Arc::clone(&self.event_ring),
+        );
 
         self.write(move |conn| {
             let (batch, logged_events) = crate::run_tx(conn, |tx| {
-                let mut runs = load_active_runs(tx)?;
-                let (mut non_idempotent_steps, mut replay_safe_steps) = (0_u32, 0_u32);
-                let mut logged_events: Vec<CursorEventRecord> = Vec::new();
+                let mut runs = crate::query_all(
+                    tx,
+                    &format!("{AGENT_RUN_SELECT} WHERE {ACTIVE_RUN_STATUS_SQL} ORDER BY updated_at_ms DESC"),
+                    [],
+                    map_agent_run_row,
+                )?;
+                let (mut non_idempotent_steps, mut replay_safe_steps, mut logged_events) =
+                    (0_u32, 0_u32, Vec::new());
 
                 if !runs.is_empty() {
                     hydrate_runs_chunks_batch(tx, &mut runs)?;
                     (non_idempotent_steps, replay_safe_steps) =
                         interrupt_running_tool_steps(tx, &safe_set)?;
-                    fail_active_runs(tx, now)?;
+                    let fail_sql = format!("UPDATE agent_runs SET status = CASE WHEN worktree_owner = 'subagent' THEN 'interrupted' ELSE 'failed' END, stop_reason = CASE WHEN worktree_owner = 'subagent' THEN 'daemon_restart' ELSE stop_reason END, error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE {ACTIVE_RUN_STATUS_SQL}");
+                    exec_cached(tx, &fail_sql, params![DiagnosticKey::RunInterrupted.as_key(), now])?;
                     let err_key = DiagnosticKey::RunInterrupted.as_key().to_owned();
                     for run in &mut runs {
                         if run.worktree_owner.as_deref() == Some("subagent") {
@@ -273,18 +276,17 @@ impl StorageHandle {
     ) -> BistreResult<Vec<CursorEventRecord>> {
         let persisted = self.read_engine_events_after(after_cursor, limit)?;
         let mut out = Vec::with_capacity(persisted.len());
-        let mut skipped_max_cursor: Option<u64> = None;
+        let mut skipped_max = 0_u64;
         for rec in persisted {
             if is_unstripped_audit_event(&rec.event) {
                 out.push(rec);
             } else {
-                skipped_max_cursor =
-                    Some(skipped_max_cursor.map_or(rec.cursor, |p| p.max(rec.cursor)));
+                skipped_max = skipped_max.max(rec.cursor);
             }
         }
-        if let Some(resync_cursor) = skipped_max_cursor {
+        if skipped_max > 0 {
             out.push(CursorEventRecord {
-                cursor: resync_cursor,
+                cursor: skipped_max,
                 thread_id: None,
                 event: EngineEvent::DiagnosticRaised {
                     key: DiagnosticKey::RunInterrupted,
@@ -315,34 +317,16 @@ impl StorageHandle {
     }
 }
 
-fn load_active_runs(tx: &rusqlite::Transaction<'_>) -> BistreResult<Vec<AgentRunRecord>> {
-    crate::query_all(
-        tx,
-        "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason FROM agent_runs WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt') ORDER BY updated_at_ms DESC",
-        [],
-        map_agent_run_row,
-    )
-}
-
 fn interrupt_running_tool_steps(
     tx: &rusqlite::Transaction<'_>,
     replay_safe: &HashSet<String>,
 ) -> BistreResult<(u32, u32)> {
-    let running_steps: Vec<(String, String)> = crate::query_all(
-        tx,
-        "SELECT s.id, s.tool_name FROM run_steps s JOIN agent_runs r ON s.run_id = r.id WHERE r.status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt') AND s.kind = 'tool_call' AND s.status = 'running'",
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    if running_steps.is_empty() {
-        return Ok((0, 0));
-    }
-
-    let mut update = tx
-        .prepare_cached("UPDATE run_steps SET status = 'interrupted', output_json = ?2, result_overflow = NULL, duration_ms = 0 WHERE id = ?1")
-        .map_err(map_sqlite_err)?;
-    let mut non_idempotent: u32 = 0;
-    let mut replay_safe_count: u32 = 0;
+    let sql = format!(
+        "SELECT s.id, s.tool_name FROM run_steps s JOIN agent_runs r ON s.run_id = r.id WHERE r.{ACTIVE_RUN_STATUS_SQL} AND s.kind = 'tool_call' AND s.status = 'running'"
+    );
+    let running_steps: Vec<(String, String)> =
+        crate::query_all(tx, &sql, [], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let (mut non_idempotent, mut replay_safe_count) = (0_u32, 0_u32);
     for (step_id, tool_name) in running_steps {
         if tool_name.is_empty() {
             continue;
@@ -354,28 +338,14 @@ fn interrupt_running_tool_steps(
             non_idempotent = non_idempotent.saturating_add(1);
             "non_idempotent_not_replayed"
         };
-        let detail = serde_json::json!({
-            "interrupted_by_restart": true,
-            "replay_policy": policy,
-            "tool": tool_name,
-        })
-        .to_string();
-        update
-            .execute(params![step_id, detail])
-            .map_err(map_sqlite_err)?;
+        let detail = serde_json::json!({"interrupted_by_restart": true, "replay_policy": policy, "tool": tool_name}).to_string();
+        exec_cached(
+            tx,
+            "UPDATE run_steps SET status = 'interrupted', output_json = ?2, result_overflow = NULL, duration_ms = 0 WHERE id = ?1",
+            params![step_id, detail],
+        )?;
     }
     Ok((non_idempotent, replay_safe_count))
-}
-
-fn fail_active_runs(tx: &rusqlite::Transaction<'_>, now: i64) -> BistreResult<()> {
-    // Unfinished active subagent writers transition to `interrupted` while `stopped` children
-    // stay parked with their durable mailbox intact.
-    exec_cached(
-        tx,
-        "UPDATE agent_runs SET status = CASE WHEN worktree_owner = 'subagent' THEN 'interrupted' ELSE 'failed' END, stop_reason = CASE WHEN worktree_owner = 'subagent' THEN 'daemon_restart' ELSE stop_reason END, error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')",
-        params![DiagnosticKey::RunInterrupted.as_key(), now],
-    )
-    .map(|_| ())
 }
 
 fn append_recovery_event_logs(
@@ -383,20 +353,24 @@ fn append_recovery_event_logs(
     runs: &[AgentRunRecord],
     now: i64,
 ) -> BistreResult<Vec<CursorEventRecord>> {
-    let mut records = Vec::with_capacity(runs.len());
-    for run in runs {
-        let full_event = EngineEvent::RunStateChanged { run: run.clone() };
-        let event_json = crate::tool_commit::serialize_stripped_event(&full_event)?;
-        let cursor =
-            crate::tool_commit::append_event_log_on(tx, Some(&run.thread_id), &event_json, now)?;
-        records.push(CursorEventRecord {
-            cursor,
-            thread_id: Some(run.thread_id.clone()),
-            event: full_event,
-            created_at_ms: now,
-        });
-    }
-    Ok(records)
+    runs.iter()
+        .map(|run| {
+            let full_event = EngineEvent::RunStateChanged { run: run.clone() };
+            let event_json = crate::tool_commit::serialize_stripped_event(&full_event)?;
+            let cursor = crate::tool_commit::append_event_log_on(
+                tx,
+                Some(&run.thread_id),
+                &event_json,
+                now,
+            )?;
+            Ok(CursorEventRecord {
+                cursor,
+                thread_id: Some(run.thread_id.clone()),
+                event: full_event,
+                created_at_ms: now,
+            })
+        })
+        .collect()
 }
 
 /// Hydrates `agent_run_chunks` for every run in `runs` in batched queries.
@@ -404,16 +378,13 @@ pub(crate) fn hydrate_runs_chunks_batch(
     conn: &rusqlite::Connection,
     runs: &mut [AgentRunRecord],
 ) -> BistreResult<()> {
-    if runs.is_empty() {
-        return Ok(());
-    }
-    let by_id: HashMap<String, usize> = runs
+    let ids: Vec<String> = runs.iter().map(|r| r.id.clone()).collect();
+    let by_id: HashMap<&str, usize> = ids
         .iter()
         .enumerate()
-        .map(|(idx, r)| (r.id.clone(), idx))
+        .map(|(i, id)| (id.as_str(), i))
         .collect();
     // Chunk IN-clauses to 64 IDs per query to stay strictly below SQLite parameter limits.
-    let ids: Vec<String> = runs.iter().map(|r| r.id.clone()).collect();
     for chunk_ids in ids.chunks(64) {
         let placeholders = vec!["?"; chunk_ids.len()].join(", ");
         let sql = format!(
@@ -423,10 +394,10 @@ pub(crate) fn hydrate_runs_chunks_batch(
             conn,
             &sql,
             rusqlite::params_from_iter(chunk_ids.iter()),
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
         for (run_id, kind, payload) in rows {
-            if let Some(&idx) = by_id.get(&run_id)
+            if let Some(&idx) = by_id.get(run_id.as_str())
                 && let Some(run) = runs.get_mut(idx)
             {
                 if kind == "thinking" {

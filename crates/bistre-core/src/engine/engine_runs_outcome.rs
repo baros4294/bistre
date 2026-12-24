@@ -1,9 +1,8 @@
 //! Stream success, billing settlement, and auto-continuation handling for
 //! [`super::engine_runs::DurableRun`].
 
-use bistre_protocol::ProviderDialect;
-
 use super::engine_runs::{DurableRun, PreparedStep, StreamOkOutcome};
+use crate::context::turn_context::cache_metrics::total_prompt_tokens_for_dialect;
 use crate::continuation::{IncompleteReason, MAX_AUTO_CONTINUATIONS, classify_incomplete};
 use crate::engine::background_resume::{BackgroundResumeCtx, cancel_background_server_job};
 use crate::engine::continuation_plan::{ContinuationInputs, ContinuationTier};
@@ -434,25 +433,40 @@ impl DurableRun<'_> {
         }
         committed
     }
-}
 
-/// Computes total prompt tokens for `dialect` without double-counting Anthropic 1h cache writes
-/// or OpenAI/Gemini cached tokens.
-#[must_use]
-pub(crate) fn total_prompt_tokens_for_dialect(
-    dialect: ProviderDialect,
-    usage: &bistre_protocol::UsageMetrics,
-) -> u64 {
-    if dialect == ProviderDialect::Anthropic {
-        usage
-            .input_tokens
-            .saturating_add(usage.cached_input_tokens)
-            .saturating_add(
-                usage
-                    .cache_creation_input_tokens
-                    .max(usage.cache_creation_1h_input_tokens),
-            )
-    } else {
-        usage.input_tokens.max(usage.cached_input_tokens)
+    pub(super) fn take_steer_boundary(&mut self) -> Option<bool> {
+        let next = (crate::turn_context::RunTurn {
+            storage: self.storage,
+            events_tx: self.events_tx,
+            thread_id: self.thread_id,
+            run_id: self.run_id,
+            total_cost: self.total_cost,
+        })
+        .take_steering_in_lane(
+            &self.current_parent_id,
+            &mut self.step_index,
+            Some(bistre_protocol::SteeringLane::Steer),
+        )?;
+        Some(self.apply_steering_result(next))
+    }
+
+    pub(super) fn apply_steering_result(&mut self, next: crate::turn_context::Steering) -> bool {
+        match next {
+            crate::turn_context::Steering::Continue {
+                parent_id,
+                stream_node_id,
+            } => {
+                self.reset_turn_wal();
+                self.short_retry_count = 0;
+                self.current_parent_id = parent_id;
+                self.current_stream_node_id = stream_node_id;
+                true
+            }
+            crate::turn_context::Steering::Done => false,
+            crate::turn_context::Steering::Failed(key) => {
+                self.failed_key = key;
+                false
+            }
+        }
     }
 }

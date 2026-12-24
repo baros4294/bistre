@@ -35,18 +35,16 @@ EdgeInsetsDirectional bistreDirectionalSafePadding(
   bool start = true,
   bool end = true,
   bool includeKeyboard = false,
-}) {
-  return _resolveDirectionalSafePadding(
-    pad: MediaQuery.paddingOf(context),
-    insets: MediaQuery.viewInsetsOf(context),
-    rtl: Directionality.of(context) == TextDirection.rtl,
-    top: top,
-    bottom: bottom,
-    start: start,
-    end: end,
-    includeKeyboard: includeKeyboard,
-  );
-}
+}) => _resolveDirectionalSafePadding(
+  pad: MediaQuery.paddingOf(context),
+  insets: MediaQuery.viewInsetsOf(context),
+  rtl: Directionality.of(context) == TextDirection.rtl,
+  top: top,
+  bottom: bottom,
+  start: start,
+  end: end,
+  includeKeyboard: includeKeyboard,
+);
 
 /// Pure-widgets directional safe-area insetter that consumes the applied
 /// system bar / keyboard insets from descendant [MediaQuery] scopes so nested

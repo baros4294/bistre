@@ -155,11 +155,9 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
               semanticsHint: hint,
               expanded: _open,
               focusBorderRadius: BistreRadius.r6,
-              builder: (_, hovered, _) => DecoratedBox(
-                decoration: bistreBox(
-                  color: hovered || _open ? theme.hoverTint : null,
-                  radius: BistreRadius.chip,
-                ),
+              builder: (_, hovered, _) => bistrePanel(
+                hovered || _open ? theme.hoverTint : null,
+                radius: BistreRadius.chip,
                 child: InkText.caption(
                   visibleSummary,
                   color: hovered || _open ? theme.accentBrass : theme.inkMuted,
@@ -215,52 +213,47 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                     onSelected: () =>
                         setPopoverState(() => _showWholeTurn = whole),
                   );
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 6,
-                children: [
-                  BistrePanelHeader(
-                    title: u.modelId.isNotEmpty
-                        ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
-                        : l10n.t(L10nKey.shellRoleAssistant),
-                    singleLine: true,
-                    trailing: bistreCloseButton(
-                      l10n.t(L10nKey.shellClose),
-                      _dismissPopover,
-                      size: 11,
-                      dimension: 24,
-                    ),
+              return bistreColumn([
+                BistrePanelHeader(
+                  title: u.modelId.isNotEmpty
+                      ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
+                      : l10n.t(L10nKey.shellRoleAssistant),
+                  singleLine: true,
+                  trailing: bistreCloseButton(
+                    l10n.t(L10nKey.shellClose),
+                    _dismissPopover,
+                    size: 11,
+                    dimension: 24,
                   ),
-                  if (u.providerName.isNotEmpty)
-                    InkText.caption(
-                      rtl ? l10n.isolate(u.providerName) : u.providerName,
-                      color: theme.inkMuted,
-                      singleLine: true,
-                    ),
-                  if (hasMulti)
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        scopeChip(
-                          false,
-                          l10n.t(L10nKey.usageScopeLastRequest),
-                          L10nKey.usageScopeLastRequestHint,
-                        ),
-                        scopeChip(
-                          true,
-                          l10n.t(L10nKey.usageScopeWholeTurn, {
-                            'count': turn.requestCount,
-                          }),
-                          L10nKey.usageScopeWholeTurnHint,
-                        ),
-                      ],
-                    ),
-                  const FolioDivider(),
-                  buildUsageBreakdownRows(ctx, u),
-                ],
-              );
+                ),
+                if (u.providerName.isNotEmpty)
+                  InkText.caption(
+                    rtl ? l10n.isolate(u.providerName) : u.providerName,
+                    color: theme.inkMuted,
+                    singleLine: true,
+                  ),
+                if (hasMulti)
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      scopeChip(
+                        false,
+                        l10n.t(L10nKey.usageScopeLastRequest),
+                        L10nKey.usageScopeLastRequestHint,
+                      ),
+                      scopeChip(
+                        true,
+                        l10n.t(L10nKey.usageScopeWholeTurn, {
+                          'count': turn.requestCount,
+                        }),
+                        L10nKey.usageScopeWholeTurnHint,
+                      ),
+                    ],
+                  ),
+                const FolioDivider(),
+                buildUsageBreakdownRows(ctx, u),
+              ], spacing: 6);
             },
           ),
         ),
@@ -333,20 +326,15 @@ Widget buildUsageBreakdownRows(BuildContext context, NodeUsageMeta u) {
       ),
     (L10nKey.chatUsageCostLabel, costValue, u.costKnown && u.costMicros > 0),
   ];
-  return Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 3,
-    children: [
-      for (final (key, val, accent) in rows)
-        _detailRow(theme, label: l10n.t(key), value: val, accent: accent),
-      if (u.usageEstimated)
-        BistreSpacing.only(t: 1).pad(
-          InkText.caption(
-            l10n.t(L10nKey.usageEstimatedNote),
-            color: theme.inkMuted,
-          ),
+  return bistreColumn([
+    for (final (key, val, accent) in rows)
+      _detailRow(theme, label: l10n.t(key), value: val, accent: accent),
+    if (u.usageEstimated)
+      BistreSpacing.only(t: 1).pad(
+        InkText.caption(
+          l10n.t(L10nKey.usageEstimatedNote),
+          color: theme.inkMuted,
         ),
-    ],
-  );
+      ),
+  ], spacing: 3);
 }

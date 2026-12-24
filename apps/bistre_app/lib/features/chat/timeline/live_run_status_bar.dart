@@ -231,18 +231,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                 : Row(
                     mainAxisSize: MainAxisSize.min,
                     spacing: 6,
-                    children: [
-                      SizedBox.square(
-                        dimension: 6,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: dotColor,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                      label.flexible,
-                    ],
+                    children: [bistreDot(dotColor, 6), label.flexible],
                   );
             return _cachedBody = BistreLiveStatus(
               announcement: phaseAnnouncement,

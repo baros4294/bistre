@@ -77,11 +77,8 @@ class _SubagentActionsInherited extends InheritedWidget {
 }
 
 /// Small status indicator dot shared by helper strip, inspector, and drawer steps.
-Widget subagentStatusDot(Color color, [double size = 8]) => Container(
-  width: size,
-  height: size,
-  decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-);
+Widget subagentStatusDot(Color color, [double size = 8]) =>
+    bistreDot(color, size);
 
 /// Shared controller/busy-state lifecycle for subagent strip and Studio inspector.
 mixin SubagentRunControlMixin<T extends StatefulWidget> on State<T> {
@@ -336,34 +333,31 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
 
   Future<void> openConflictSheet(EngineAgentRun run) async {
     final ctrl = widget.controller, id = effectiveSubRunId(run);
-    var unifiedDiff = '';
-    var filesChanged = const <String>[];
-    var worktreePath = run.worktreePath;
+    var (diff, files, wt) = ('', const <String>[], run.worktreePath);
     try {
-      final preview = await ctrl.gateway.previewSubagentWorktree(id);
-      unifiedDiff = preview.unifiedDiff;
-      filesChanged = preview.filesChanged;
-      worktreePath = preview.worktreePath ?? worktreePath;
+      final p = await ctrl.gateway.previewSubagentWorktree(id);
+      (diff, files, wt) = (p.unifiedDiff, p.filesChanged, p.worktreePath ?? wt);
     } catch (e) {
       ctrl.noteNonFatal('subagent_worktree_preview', e);
     }
     if (!mounted) return;
-    final prompt = BistreLocalizations.of(context)
-        .t(L10nKey.subagentConflictResolvePrompt);
+    final l10n = BistreLocalizations.of(context);
     setState(
       () => _conflictState = (
         run: run,
         details: SubagentConflictDetails(
           subRunId: id,
-          unifiedDiff: unifiedDiff,
-          filesChanged: filesChanged.isNotEmpty
-              ? filesChanged
-              : parseChangedFilesFromDiff(unifiedDiff),
-          testStatus: run.stopReason ?? run.status,
-          worktreePath: worktreePath,
+          unifiedDiff: diff,
+          filesChanged: files.isNotEmpty
+              ? files
+              : parseChangedFilesFromDiff(diff),
+          testStatus: l10n.t(
+            subagentStopReasonKey(run.stopReason ?? run.status),
+          ),
+          worktreePath: wt,
           isReviewPending: run.isReviewPending,
         ),
-        resolvePrompt: prompt,
+        resolvePrompt: l10n.t(L10nKey.subagentConflictResolvePrompt),
       ),
     );
     if (!_conflictCtrl.isShowing) _conflictCtrl.show();

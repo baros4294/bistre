@@ -77,24 +77,23 @@ class CompactTabBadge extends StatelessWidget {
                 ? theme.accentBrass
                 : theme.borderHairline,
             borderWidth: focused ? 1.8 : 1,
-            child: BistreSpacing.sym(6).pad(
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                spacing: 4,
-                children: [
-                  if (active)
-                    StreamingPulseDot(
-                      color: theme.accentBrass,
-                      size: 6,
-                      reduceMotionOverride: reduceMotionOverride,
-                    ),
-                  InkText.label(
-                    count.toString(),
-                    color: active ? theme.accentBrass : theme.inkPrimary,
+            padding: BistreSpacing.sym(6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 4,
+              children: [
+                if (active)
+                  StreamingPulseDot(
+                    color: theme.accentBrass,
+                    size: 6,
+                    reduceMotionOverride: reduceMotionOverride,
                   ),
-                ],
-              ),
+                InkText.label(
+                  count.toString(),
+                  color: active ? theme.accentBrass : theme.inkPrimary,
+                ),
+              ],
             ),
           ).constrain(minWidth: 32, minHeight: 32),
         ),
@@ -402,31 +401,27 @@ Widget buildFolioShellBanners(
 ) {
   final hasCrash = ctrl.pendingCrashReport != null;
   final inSafeMode = ctrl.safeMode;
-  return Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      FolioTopBanner(
-        key: const Key('shell.safe_mode_banner'),
-        visible: inSafeMode,
-        icon: BistreUiIcon.shield,
-        accentColor: theme.statusWarn,
-        message: l10n.t(L10nKey.shellSafeModeBanner),
-        actionLabel: l10n.t(L10nKey.shellSafeModeExit),
-        actionPrimary: true,
-        onAction: ctrl.exitSafeMode,
-        reduceMotionOverride: ctrl.reduceMotionOverride,
-      ),
-      FolioTopBanner(
-        visible: hasCrash,
-        icon: BistreUiIcon.info,
-        message: l10n.t(L10nKey.shellCrashBanner),
-        actionLabel: l10n.t(L10nKey.shellCrashCopy),
-        onAction: () => unawaited(ctrl.copyCrashReport()),
-        dismissLabel: l10n.t(L10nKey.shellDismiss),
-        onDismiss: ctrl.dismissCrashReport,
-      ),
-      _buildUpdateTopBanner(l10n, ctrl, suppressed: hasCrash || inSafeMode),
-    ],
-  );
+  return bistreColumn([
+    FolioTopBanner(
+      key: const Key('shell.safe_mode_banner'),
+      visible: inSafeMode,
+      icon: BistreUiIcon.shield,
+      accentColor: theme.statusWarn,
+      message: l10n.t(L10nKey.shellSafeModeBanner),
+      actionLabel: l10n.t(L10nKey.shellSafeModeExit),
+      actionPrimary: true,
+      onAction: ctrl.exitSafeMode,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+    ),
+    FolioTopBanner(
+      visible: hasCrash,
+      icon: BistreUiIcon.info,
+      message: l10n.t(L10nKey.shellCrashBanner),
+      actionLabel: l10n.t(L10nKey.shellCrashCopy),
+      onAction: () => unawaited(ctrl.copyCrashReport()),
+      dismissLabel: l10n.t(L10nKey.shellDismiss),
+      onDismiss: ctrl.dismissCrashReport,
+    ),
+    _buildUpdateTopBanner(l10n, ctrl, suppressed: hasCrash || inSafeMode),
+  ]);
 }

@@ -56,7 +56,7 @@ use maintenance::restore;
 pub use maintenance::{ExportBranchScope, ThreadExportOptions};
 use maintenance::{backup, forensic_scrub, post_boot};
 use migrations::{
-    schema_v16, schema_v17, schema_v18, schema_v19, schema_v20, schema_v21, schema_v22,
+    schema_v16, schema_v17, schema_v18, schema_v19, schema_v20, schema_v21, schema_v22, schema_v23,
 };
 use read_pool::{PooledReader, ReadPool};
 use schema::{
@@ -106,7 +106,7 @@ pub use thread_queries::{
 pub use tool_commit::{AtomicToolPostDispatch, AtomicToolPreDispatch, ToolStepSettlement};
 
 /// Current canonical SQLite schema version (`PRAGMA user_version`).
-pub const CURRENT_SCHEMA_VERSION: u32 = 22;
+pub const CURRENT_SCHEMA_VERSION: u32 = 23;
 
 /// Default assistant identifier seeded strictly when a fresh install has zero assistants.
 pub const DEFAULT_ASSISTANT_ID: &str = "default_assistant";

@@ -38,53 +38,43 @@ Widget _promptDialogFrame(
     maxWidth: 520,
     maxHeight: (MediaQuery.sizeOf(context).height - 64).clamp(280.0, 620.0),
     reduceMotionOverride: reduceMotionOverride,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: BistreSpacing.s16,
-      children: [
-        SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: BistreSpacing.s12,
-            children: fields,
-          ),
-        ).flexible,
-        Wrap(
-          alignment: footerHint == null
-              ? WrapAlignment.end
-              : WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: BistreSpacing.s12,
-          runSpacing: BistreSpacing.s8,
-          children: [
-            if (footerHint != null)
-              InkText.caption(
-                footerHint,
-                key: const Key('prompt_dialog_keyboard_hint'),
-                color: theme.inkMuted,
-              ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: BistreSpacing.s8,
-              children: [
-                EngravedButton(
-                  label: l10n.t(L10nKey.threadCancel),
-                  onPressed: onCancel,
-                ),
-                EngravedButton(
-                  key: primaryKey,
-                  label: primaryLabel,
-                  primary: true,
-                  onPressed: onPrimary,
-                ),
-              ],
+    child: bistreColumn([
+      SingleChildScrollView(
+        child: bistreColumn(fields, spacing: BistreSpacing.s12),
+      ).flexible,
+      Wrap(
+        alignment: footerHint == null
+            ? WrapAlignment.end
+            : WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: BistreSpacing.s12,
+        runSpacing: BistreSpacing.s8,
+        children: [
+          if (footerHint != null)
+            InkText.caption(
+              footerHint,
+              key: const Key('prompt_dialog_keyboard_hint'),
+              color: theme.inkMuted,
             ),
-          ],
-        ),
-      ],
-    ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: BistreSpacing.s8,
+            children: [
+              EngravedButton(
+                label: l10n.t(L10nKey.threadCancel),
+                onPressed: onCancel,
+              ),
+              EngravedButton(
+                key: primaryKey,
+                label: primaryLabel,
+                primary: true,
+                onPressed: onPrimary,
+              ),
+            ],
+          ),
+        ],
+      ),
+    ], spacing: BistreSpacing.s16),
   );
 }
 
@@ -100,26 +90,21 @@ Widget _labeledField(
   int minLines = 1,
   int maxLines = 1,
   bool submitOnEnter = true,
-}) => Column(
-  mainAxisSize: MainAxisSize.min,
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  spacing: BistreSpacing.s4,
-  children: [
-    InkText.label(label, color: theme.inkSecondary),
-    QuillInput(
-      key: inputKey,
-      controller: controller,
-      focusNode: focusNode,
-      minLines: minLines,
-      maxLines: maxLines,
-      submitOnEnter: submitOnEnter,
-      semanticsLabel: label,
-      placeholder: placeholder,
-      onChanged: onChanged,
-      onSubmitted: onSubmitted,
-    ),
-  ],
-);
+}) => bistreColumn([
+  InkText.label(label, color: theme.inkSecondary),
+  QuillInput(
+    key: inputKey,
+    controller: controller,
+    focusNode: focusNode,
+    minLines: minLines,
+    maxLines: maxLines,
+    submitOnEnter: submitOnEnter,
+    semanticsLabel: label,
+    placeholder: placeholder,
+    onChanged: onChanged,
+    onSubmitted: onSubmitted,
+  ),
+], spacing: BistreSpacing.s4);
 
 /// Pure-Widgets modal dialog for creating or editing a custom prompt template.
 class PromptEditorDialog extends StatefulWidget {
@@ -354,19 +339,14 @@ class _PromptVariableFillDialogState extends State<PromptVariableFillDialog> {
             onSubmitted: () => _handleFieldSubmit(i),
           ),
         FolioSurface(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: BistreSpacing.s4,
-            children: [
-              InkText.caption(previewLabel, color: theme.inkMuted),
-              InkText.compact(
-                _resolved(),
-                key: const Key('prompt_variable_preview'),
-                color: theme.inkPrimary,
-              ),
-            ],
-          ),
+          child: bistreColumn([
+            InkText.caption(previewLabel, color: theme.inkMuted),
+            InkText.compact(
+              _resolved(),
+              key: const Key('prompt_variable_preview'),
+              color: theme.inkPrimary,
+            ),
+          ], spacing: BistreSpacing.s4),
         ),
       ],
     );

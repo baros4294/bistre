@@ -119,22 +119,20 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return FolioOverlay(
-      controller: _menu,
-      overlayBuilder: _buildMenu,
-      child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onKeyEvent: _handleRegionKey,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onSecondaryTapUp: (d) => _open(d.globalPosition),
-          child: widget.child,
-        ),
+  Widget build(BuildContext context) => FolioOverlay(
+    controller: _menu,
+    overlayBuilder: _buildMenu,
+    child: Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _handleRegionKey,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onSecondaryTapUp: (d) => _open(d.globalPosition),
+        child: widget.child,
       ),
-    );
-  }
+    ),
+  );
 
   void _chooseEntry(ContextMenuEntry entry) {
     final action = entry.onSelected;
@@ -355,24 +353,20 @@ Widget contextMenuEntryList(
 }) {
   var autofocused = false;
   return SingleChildScrollView(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final e in entries)
-          ContextMenuRow(
-            icon: e.icon,
-            label: e.label,
-            destructive: e.destructive,
-            autofocus:
-                autofocusFirst &&
-                !autofocused &&
-                e.onSelected != null &&
-                (autofocused = true),
-            onSelected: e.onSelected == null ? null : () => onSelect(e),
-          ),
-      ],
-    ),
+    child: bistreColumn([
+      for (final e in entries)
+        ContextMenuRow(
+          icon: e.icon,
+          label: e.label,
+          destructive: e.destructive,
+          autofocus:
+              autofocusFirst &&
+              !autofocused &&
+              e.onSelected != null &&
+              (autofocused = true),
+          onSelected: e.onSelected == null ? null : () => onSelect(e),
+        ),
+    ]),
   );
 }
 
@@ -451,10 +445,7 @@ class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
         expanded: open,
         onPressed: _ctrl.toggle,
         iconBuilder: (fg) {
-          final dot = DecoratedBox(
-            decoration: BoxDecoration(color: fg, shape: BoxShape.circle),
-            child: SizedBox.square(dimension: (large ? 2.4 : 2.2) * scale),
-          );
+          final dot = bistreDot(fg, (large ? 2.4 : 2.2) * scale);
           return Row(
             mainAxisSize: MainAxisSize.min,
             spacing: (large ? 2.6 : 2.2) * scale,

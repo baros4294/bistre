@@ -456,40 +456,6 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
     ],
   );
 
-  Widget _milliSliderRow(
-    BistreLocalizationController l10n, {
-    String? anchorKey,
-    required L10nKey labelKey,
-    required int? milli,
-    required int defaultMilli,
-    required double min,
-    required double max,
-    required ValueChanged<int?> onChanged,
-  }) {
-    final val = (milli ?? defaultMilli) / 1000.0;
-    final label = l10n.t(labelKey);
-    return settingsToggleRow(
-      anchorKey: anchorKey,
-      label: label,
-      description: milli != null
-          ? val.toStringAsFixed(2)
-          : l10n.t(L10nKey.settingsAssistantsModelDefaultNotSent),
-      value: milli != null,
-      reduceMotionOverride: widget.controller.reduceMotionOverride,
-      onChanged: (on) => setState(() => onChanged(on ? defaultMilli : null)),
-      bottom: milli != null
-          ? BistreSlider(
-              value: val,
-              min: min,
-              max: max,
-              step: 0.05,
-              semanticsLabel: label,
-              onChanged: (v) => setState(() => onChanged((v * 1000).round())),
-            )
-          : null,
-    );
-  }
-
   Widget _buildEditor(BistreLocalizationController l10n, FolioController ctrl) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -623,7 +589,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
               ),
             ),
             if (!widget.inlineModal) ...[
-              _milliSliderRow(
+              buildAssistantMilliSliderRow(
                 l10n,
                 anchorKey: 'assistants.temperature',
                 labelKey: L10nKey.settingsAssistantsTemperature,
@@ -631,7 +597,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
                 defaultMilli: 700,
                 min: 0.0,
                 max: 2.0,
-                onChanged: (v) => _temperatureMilli = v,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                onChanged: (v) => setState(() => _temperatureMilli = v),
               ),
               SettingsInputRow(
                 anchorKey: 'assistants.max_tokens',
@@ -646,7 +613,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
                     ? setState(() => _maxTokensError = false)
                     : null,
               ),
-              _milliSliderRow(
+              buildAssistantMilliSliderRow(
                 l10n,
                 anchorKey: 'assistants.top_p',
                 labelKey: L10nKey.settingsAssistantsTopP,
@@ -654,7 +621,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
                 defaultMilli: 950,
                 min: 0.05,
                 max: 1.0,
-                onChanged: (v) => _topPMilli = v,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                onChanged: (v) => setState(() => _topPMilli = v),
               ),
             ],
           ],
@@ -700,9 +668,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             if (source == null) return;
             final ok = await ctrl.duplicateAssistant(
               source.id,
-              l10n.t(L10nKey.settingsAssistantsCopyName, <String, Object?>{
-                'name': source.name,
-              }),
+              l10n.t(L10nKey.settingsAssistantsCopyName, {'name': source.name}),
             );
             final copy = ctrl.activeAssistant;
             if (ok && mounted && copy != null) {

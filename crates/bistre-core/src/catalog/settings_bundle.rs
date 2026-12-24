@@ -45,6 +45,7 @@ pub(crate) struct SettingsBundleV2 {
     pub(crate) settings: AppSettings,
     pub(crate) ui_prefs: Option<Value>,
     pub(crate) default_models: Option<Value>,
+    pub(crate) favorite_models: Option<Value>,
     pub(crate) history_message_limit: Option<String>,
     pub(crate) media_options: Option<Value>,
     pub(crate) assistants: Vec<ExportedAssistant>,
@@ -170,6 +171,7 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
         settings,
         ui_prefs: read_json_kv(storage, "settings.ui_prefs")?,
         default_models: read_json_kv(storage, "settings.default_models")?,
+        favorite_models: read_json_kv(storage, "settings.favorite_models")?,
         history_message_limit: storage.get_kv_meta("settings.history_message_limit")?,
         media_options: read_json_kv(storage, "settings.media_options")?,
         assistants,
@@ -281,25 +283,18 @@ fn import_v2_bundle(
 
     let mut kv_sets: Vec<(String, String)> = Vec::new();
     let mut kv_deletes: Vec<String> = Vec::new();
-    push_optional_json_kv(&mut kv_sets, "settings.ui_prefs", bundle.ui_prefs.as_ref())?;
-    push_optional_json_kv(
-        &mut kv_sets,
-        "settings.default_models",
-        bundle.default_models.as_ref(),
-    )?;
+    for (key, val) in [
+        ("settings.ui_prefs", bundle.ui_prefs.as_ref()),
+        ("settings.default_models", bundle.default_models.as_ref()),
+        ("settings.favorite_models", bundle.favorite_models.as_ref()),
+        ("settings.media_options", bundle.media_options.as_ref()),
+        ("settings.prompt_presets", bundle.prompt_presets.as_ref()),
+    ] {
+        push_optional_json_kv(&mut kv_sets, key, val)?;
+    }
     if let Some(limit) = bundle.history_message_limit {
         kv_sets.push(("settings.history_message_limit".to_owned(), limit));
     }
-    push_optional_json_kv(
-        &mut kv_sets,
-        "settings.media_options",
-        bundle.media_options.as_ref(),
-    )?;
-    push_optional_json_kv(
-        &mut kv_sets,
-        "settings.prompt_presets",
-        bundle.prompt_presets.as_ref(),
-    )?;
     collect_agent_kv(storage, bundle.agent, &mut kv_sets)?;
     let assistants = collect_assistants_and_kv(bundle.assistants, &mut kv_sets, &mut kv_deletes)?;
     let projects: Vec<ProjectRecord> = bundle
@@ -419,6 +414,8 @@ pub(crate) fn reset_user_settings(
     data_dir: &Path,
 ) -> BistreResult<AppSettings> {
     let reset = storage.reset_user_settings_tables()?;
+    storage.delete_kv_meta("settings.favorite_models".to_owned())?;
+    storage.delete_kv_meta("settings.recent_models".to_owned())?;
     crate::skill_install::clear_all_app_skills(data_dir)?;
     Ok(reset)
 }
@@ -441,14 +438,14 @@ pub(crate) fn read_mcp_servers(storage: &StorageHandle) -> BistreResult<Vec<McpS
 }
 
 fn scrub_settings_paths(settings: &mut AppSettings) {
-    if is_windows_unc_path(&settings.prose_font_path) {
-        settings.prose_font_path.clear();
-    }
-    if is_windows_unc_path(&settings.mono_font_path) {
-        settings.mono_font_path.clear();
-    }
-    if is_windows_unc_path(&settings.ota_feed_url) {
-        settings.ota_feed_url.clear();
+    for path in [
+        &mut settings.prose_font_path,
+        &mut settings.mono_font_path,
+        &mut settings.ota_feed_url,
+    ] {
+        if is_windows_unc_path(path) {
+            path.clear();
+        }
     }
 }
 

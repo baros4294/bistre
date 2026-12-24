@@ -36,27 +36,28 @@ Widget buildInspectorDisclosure(
         builder: (_, hovered, _) => bistrePanel(
           hovered ? theme.hoverTint : null,
           radius: BistreRadius.control,
-          child: BistreSpacing.xy(4, 8).pad(
-            Row(
-              spacing: 6,
-              children: [
-                InkText.label(
-                  label,
-                  color: theme.inkPrimary,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ).exp,
-                if (badge != null)
-                  InkText.caption(
-                    badge,
-                    color: theme.accentBrass,
-                    maxLines: 1,
-                    tabularFigures: true,
-                  ),
-                (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
-                    .glyph(12, theme.inkMuted),
-              ],
-            ),
+          padding: BistreSpacing.xy(4, 8),
+          child: Row(
+            spacing: 6,
+            children: [
+              InkText.label(
+                label,
+                color: theme.inkPrimary,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ).exp,
+              if (badge != null)
+                InkText.caption(
+                  badge,
+                  color: theme.accentBrass,
+                  maxLines: 1,
+                  tabularFigures: true,
+                ),
+              (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
+                12,
+                theme.inkMuted,
+              ),
+            ],
           ),
         ),
       ),

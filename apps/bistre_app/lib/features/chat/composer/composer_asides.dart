@@ -32,16 +32,11 @@ class ComposerAsides extends StatelessWidget {
   Widget build(BuildContext context) {
     final ctrl = controller;
     final goal = ctrl.threadGoal;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      spacing: BistreSpacing.s8,
-      children: [
-        if (goal != null)
-          _goalStrip(context, goal, () => unawaited(ctrl.setThreadGoal(''))),
-        if (ctrl.sideQuestion.isNotEmpty) _SideAnswerCard(ctrl: ctrl),
-      ],
-    );
+    return bistreColumn([
+      if (goal != null)
+        _goalStrip(context, goal, () => unawaited(ctrl.setThreadGoal(''))),
+      if (ctrl.sideQuestion.isNotEmpty) _SideAnswerCard(ctrl: ctrl),
+    ], spacing: BistreSpacing.s8);
   }
 }
 
@@ -114,53 +109,71 @@ Widget _goalStrip(
   );
 }
 
-Widget _composerBanner(Color bg, Widget child) => Column(
-  mainAxisSize: MainAxisSize.min,
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  children: [
-    bistrePanel(
-      bg,
-      radius: const BorderRadius.vertical(top: Radius.circular(15)),
-      child: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8).pad(child),
-    ),
-    const FolioDivider(),
-  ],
-);
+Widget _composerBanner(Color bg, Widget child) => bistreColumn([
+  bistrePanel(
+    bg,
+    radius: const BorderRadius.vertical(top: Radius.circular(15)),
+    padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
+    child: child,
+  ),
+  const FolioDivider(),
+]);
 
+/// Queued steering & follow-up banner rendered above the composer input.
 Widget buildComposerSteeringBanner(
   BuildContext context,
   FolioController controller,
+  void Function(String steeringId) onEdit,
 ) {
-  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
-  final pending = controller.pendingSteering;
+  final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
+  final items = controller.pendingSteering;
   return _composerBanner(
-    theme.bgSurface.withValues(alpha: 0.65),
+    t.bgSurface.withValues(alpha: 0.65),
     Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
-      spacing: 3,
+      spacing: 5,
       children: [
         WaxSealBadge(
-          label: l10n.t(L10nKey.composerSteerQueued, {'count': pending.length}),
+          label: l.t(L10nKey.composerSteerQueued, {'count': items.length}),
           status: WaxSealStatus.warn,
-        ),
-        for (final item in pending)
+        ).align(AlignmentDirectional.centerStart),
+        for (final item in items)
           Row(
             spacing: 5,
             children: [
+              WaxSealBadge(
+                key: ValueKey('steering_lane_${item.id}'),
+                label: l.t(
+                  item.isSteerLane
+                      ? L10nKey.composerSteerLaneSteer
+                      : L10nKey.composerSteerLaneFollowUp,
+                ),
+                status: item.isSteerLane
+                    ? WaxSealStatus.warn
+                    : WaxSealStatus.neutral,
+              ),
               InkText.caption(
                 item.content,
-                color: theme.inkPrimary,
+                color: t.inkPrimary,
                 singleLine: true,
               ).exp,
               EngravedButton(
-                label: l10n.t(L10nKey.composerSteerNowAction),
+                key: ValueKey('steering_edit_${item.id}'),
+                label: l.t(L10nKey.chatActionEdit),
                 compact: true,
-                onPressed: () =>
-                    unawaited(controller.promoteQueuedSteeringNow(item)),
+                onPressed: () => onEdit(item.id),
               ),
+              if (!item.isSteerLane)
+                EngravedButton(
+                  key: ValueKey('steering_promote_${item.id}'),
+                  label: l.t(L10nKey.composerSteerNextAction),
+                  compact: true,
+                  onPressed: () =>
+                      unawaited(controller.promoteQueuedSteering(item)),
+                ),
               bistreCloseButton(
-                l10n.t(L10nKey.shellRemove),
+                l.t(L10nKey.shellRemove),
                 () => unawaited(controller.removeSteeringMessage(item.id)),
                 size: 12,
                 dimension: 22,
@@ -177,24 +190,20 @@ Widget buildComposerQuoteBanner(
   required String quote,
   required VoidCallback onClear,
 }) {
-  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
+  final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
   final preview = quote.replaceAll(RegExp(r'\s+'), ' ').trim();
   return _composerBanner(
-    theme.bgSurface.withValues(alpha: 0.55),
+    t.bgSurface.withValues(alpha: 0.55),
     Row(
       spacing: BistreSpacing.s8,
       children: [
         const BistreIcon.accent(BistreUiIcon.reply, size: 13),
         InkText.caption(
-          l10n.t(L10nKey.chatReplyingTo, {'excerpt': preview}),
-          color: theme.inkSecondary,
+          l.t(L10nKey.chatReplyingTo, {'excerpt': preview}),
+          color: t.inkSecondary,
           singleLine: true,
         ).exp,
-        bistreCloseButton(
-          l10n.t(L10nKey.chatReplyClear),
-          onClear,
-          dimension: 24,
-        ),
+        bistreCloseButton(l.t(L10nKey.chatReplyClear), onClear, dimension: 24),
       ],
     ),
   );
@@ -270,21 +279,17 @@ class _SideAnswerCard extends StatelessWidget {
               ),
             ),
     );
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _sideAnswerHeaderRow(l10n, ctrl, answer),
-        InkText.caption(
-          ctrl.sideQuestion,
-          color: theme.inkSecondary,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        const SizedBox(height: BistreSpacing.s8),
-        if (compact) liveAnswer else liveAnswer.flexible,
-      ],
-    );
+    final content = bistreColumn([
+      _sideAnswerHeaderRow(l10n, ctrl, answer),
+      InkText.caption(
+        ctrl.sideQuestion,
+        color: theme.inkSecondary,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      const SizedBox(height: BistreSpacing.s8),
+      if (compact) liveAnswer else liveAnswer.flexible,
+    ]);
     return FolioSurface(
       tone: FolioTone.elevated,
       boxShadow: theme.cardShadow,
@@ -304,6 +309,34 @@ class _SideAnswerCard extends StatelessWidget {
   }
 }
 
+/// Builds the composer's staged attachment strip above the text field.
+Widget buildComposerAttachments(BuildContext context, FolioController ctrl) {
+  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
+  final maxW = (MediaQuery.sizeOf(context).width - 64).clamp(120.0, 280.0);
+  return Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      BistreSpacing.steb(12, 8, 12, 6).pad(
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final att in ctrl.attachments)
+              buildComposerAttachmentChip(
+                theme,
+                l10n,
+                ctrl,
+                att,
+              ).constrain(maxWidth: maxW),
+          ],
+        ),
+      ),
+      const FolioDivider(),
+    ],
+  );
+}
+
 /// Compact removable attachment pill shown above the composer text input.
 Widget buildComposerAttachmentChip(
   BistreThemeData theme,
@@ -314,39 +347,38 @@ Widget buildComposerAttachmentChip(
   theme.bgSurface,
   radius: BistreRadius.control,
   border: theme.borderHairline,
-  child: BistreSpacing.steb(0, 0, 4, 0).pad(
-    Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 4,
-      children: [
-        TapTargetExpander(
-          minSize: minTapTarget,
-          child: PressableArea(
-            label: att.name,
-            onPressed: () => ctrl.openAttachmentPreview(att),
-            child: BistreSpacing.steb(8, 3, 0, 3).pad(
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 5,
-                children: [
-                  BistreUiIcon.paperclip.glyph(11, theme.accentBrass),
-                  InkText.caption(
-                    att.name,
-                    color: theme.inkPrimary,
-                    singleLine: true,
-                  ).flexible,
-                ],
-              ),
+  padding: BistreSpacing.steb(0, 0, 4, 0),
+  child: Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 4,
+    children: [
+      TapTargetExpander(
+        minSize: minTapTarget,
+        child: PressableArea(
+          label: att.name,
+          onPressed: () => ctrl.openAttachmentPreview(att),
+          child: BistreSpacing.steb(8, 3, 0, 3).pad(
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 5,
+              children: [
+                BistreUiIcon.paperclip.glyph(11, theme.accentBrass),
+                InkText.caption(
+                  att.name,
+                  color: theme.inkPrimary,
+                  singleLine: true,
+                ).flexible,
+              ],
             ),
-          ).constrain(minWidth: 24, minHeight: 24),
-        ).flexible,
-        bistreCloseButton(
-          l10n.t(L10nKey.shellRemove),
-          () => ctrl.removeAttachment(att.id),
-          size: 10,
-          dimension: 18,
-        ),
-      ],
-    ),
+          ),
+        ).constrain(minWidth: 24, minHeight: 24),
+      ).flexible,
+      bistreCloseButton(
+        l10n.t(L10nKey.shellRemove),
+        () => ctrl.removeAttachment(att.id),
+        size: 10,
+        dimension: 18,
+      ),
+    ],
   ),
 );

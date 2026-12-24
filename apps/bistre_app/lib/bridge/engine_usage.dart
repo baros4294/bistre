@@ -62,9 +62,7 @@ class NodeUsageMeta {
     final generated = generatedOutputTokens > 0
         ? generatedOutputTokens
         : outputTokens;
-    if (elapsedMs > 0 && generated > 0) {
-      return generated / (elapsedMs / 1000.0);
-    }
+    if (elapsedMs > 0 && generated > 0) return generated / (elapsedMs / 1000.0);
     return null;
   }
 

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use bistre_protocol::{
     AppSettings, AttachmentInput, BistreError, BistreResult, DiagnosticKey, EngineEvent,
-    ModelCatalogInfo, NodeRecord, NodeRole, StorageFileEntry,
+    NodeRecord, NodeRole, StorageFileEntry,
 };
 
 use crate::events::{emit, note_write};
@@ -16,7 +16,6 @@ use crate::media::stt_billing::{
 };
 use crate::media_fallback::transcribe_ephemeral_wav;
 use crate::off_worker::blocking;
-use crate::tool_spill::err_not_found;
 use crate::voice::{SpeechOptions, settle_tts_cost_micros, synthesize_speech_with_privacy};
 use crate::{BoxFuture, InProcessEngine, attachments, providers, storage_files};
 
@@ -27,85 +26,6 @@ impl InProcessEngine {
     ) -> BistreResult<Vec<String>> {
         let ring = self.load_key_ring(provider_id)?;
         Ok(ring.all_keys())
-    }
-
-    /// The catalog's entry for `model_id` as `provider_id` serves it.
-    pub(crate) async fn lookup_model_catalog_info_inner(
-        &self,
-        provider_id: &str,
-        model_id: &str,
-    ) -> BistreResult<Option<ModelCatalogInfo>> {
-        let clean = model_id.trim();
-        if clean.is_empty() {
-            return Ok(None);
-        }
-        let scope = self.catalog_scope(provider_id)?;
-        let adv = crate::provider_prefs::load_provider_advanced(&self.storage, provider_id);
-        let raw_rates = self.pricing.rates_for(&scope, clean).await;
-        let rates = adv.resolve_rates(clean, raw_rates);
-        let out_override = adv.output_modalities(clean, rates.clone());
-        let snap = self.pricing.snapshot();
-        let extras = snap.extras(clean).cloned().unwrap_or_default();
-        let default_voice = snap.voice(clean).map(ToOwned::to_owned);
-        if rates.is_none() && out_override.is_none() {
-            return Ok(None);
-        }
-        let has_rates = rates.is_some();
-        let r = rates.unwrap_or_default();
-        let out = out_override.or(r.output_modalities);
-        let writes_text = out.is_none_or(|m| m.contains(crate::registry::Modality::Text));
-        let writes_images = out.is_some_and(|m| m.contains(crate::registry::Modality::Image));
-        let writes_video = out.is_some_and(|m| m.contains(crate::registry::Modality::Video));
-        let writes_audio = out.is_some_and(|m| m.contains(crate::registry::Modality::Audio));
-        // A model that writes no text has no token prices to fill in.
-        Ok(Some(ModelCatalogInfo {
-            context_window: has_rates.then_some(r.context_tokens).flatten(),
-            max_output_tokens: has_rates.then_some(r.max_output_tokens).flatten(),
-            input_per_mtok_micros: (has_rates && writes_text).then_some(r.input_per_mtok),
-            output_per_mtok_micros: (has_rates && writes_text).then_some(r.output_per_mtok),
-            cached_input_per_mtok_micros: has_rates.then_some(r.cached_input_per_mtok).flatten(),
-            cache_write_per_mtok_micros: has_rates.then_some(r.cache_write_per_mtok).flatten(),
-            cache_write_1h_per_mtok_micros: has_rates
-                .then_some(r.cache_write_1h_per_mtok)
-                .flatten(),
-            reasoning: has_rates.then_some(r.reasoning).flatten(),
-            effort_levels: r.effort_levels.map_or_else(Vec::new, |set| {
-                set.levels().map(|l| l.as_str().to_owned()).collect()
-            }),
-            writes_text,
-            writes_images,
-            writes_video,
-            writes_audio,
-            default_voice,
-            aspect_ratios: extras.aspect_ratios,
-            resolutions: extras.resolutions,
-            durations_s: extras.durations_s,
-            reads_images: r
-                .input_modalities
-                .map(|m| m.contains(crate::registry::Modality::Image)),
-            reads_audio: r
-                .input_modalities
-                .map(|m| m.contains(crate::registry::Modality::Audio)),
-            reads_video: r
-                .input_modalities
-                .map(|m| m.contains(crate::registry::Modality::Video)),
-            reads_pdf: r
-                .input_modalities
-                .map(|m| m.contains(crate::registry::Modality::File)),
-        }))
-    }
-
-    /// The catalog scope of a saved provider; an unknown id is an error.
-    pub(crate) fn catalog_scope(
-        &self,
-        provider_id: &str,
-    ) -> BistreResult<crate::registry::CatalogScope> {
-        self.storage
-            .list_providers()?
-            .iter()
-            .find(|p| p.id == provider_id)
-            .map(crate::registry::CatalogScope::of)
-            .ok_or_else(|| err_not_found("provider_missing"))
     }
 
     pub(crate) fn send_with_attachments_inner(
@@ -189,58 +109,25 @@ impl InProcessEngine {
         Ok(user_node)
     }
 
-    pub(crate) async fn steer_active_run_now_inner(
-        &self,
-        thread_id: String,
-        content: &str,
-    ) -> BistreResult<NodeRecord> {
-        let clean = content.trim();
-        if clean.is_empty() {
-            return Err(crate::tool_spill::err_invalid("empty_steer"));
-        }
-        // Cancel and await the current in-flight run so it commits before we read active_head.
-        self.stop_previous_run(&thread_id).await;
-
-        // Attach the steering prompt directly at the thread's active head and start streaming now.
-        let thread = self
-            .storage
-            .get_thread(&thread_id)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let parent_id = thread.active_head_node_id;
-        self.send_with_attachments_inner(thread_id, parent_id, clean, &[])
-    }
-
-    pub fn reset_user_settings(&self) -> BoxFuture<'_, BistreResult<AppSettings>> {
-        Box::pin(async move {
-            let storage = Arc::clone(&self.storage);
-            let data_dir = self.data_dir.clone();
-            let reset =
-                blocking(move || storage_files::reset_user_settings(&storage, &data_dir)).await?;
+    super::engine_impl::async_methods! {
+        self.reset_user_settings() -> AppSettings => {
+            let (storage, data_dir) = (Arc::clone(&self.storage), self.data_dir.clone());
+            let reset = blocking(move || storage_files::reset_user_settings(&storage, &data_dir)).await?;
             self.revoke_approvals();
             Ok(reset)
-        })
-    }
-
-    pub fn list_storage_files(&self) -> BoxFuture<'_, BistreResult<Vec<StorageFileEntry>>> {
-        let data_dir = self.data_dir.clone();
-        Box::pin(blocking(move || {
-            Ok(storage_files::list_storage_files(&data_dir))
-        }))
-    }
-
-    pub fn delete_storage_file(&self, rel_path: String) -> BoxFuture<'_, BistreResult<bool>> {
-        let data_dir = self.data_dir.clone();
-        Box::pin(blocking(move || {
-            storage_files::delete_storage_file(&data_dir, &rel_path)
-        }))
-    }
-
-    pub fn clean_unused_storage_files(&self) -> BoxFuture<'_, BistreResult<u64>> {
-        let data_dir = self.data_dir.clone();
-        let storage = Arc::clone(&self.storage);
-        Box::pin(blocking(move || {
-            storage_files::clean_unused_storage_files(&data_dir, &storage)
-        }))
+        };
+        self.list_storage_files() -> Vec<StorageFileEntry> => {
+            let data_dir = self.data_dir.clone();
+            blocking(move || Ok(storage_files::list_storage_files(&data_dir))).await
+        };
+        self.delete_storage_file(rel_path: String) -> bool => {
+            let data_dir = self.data_dir.clone();
+            blocking(move || storage_files::delete_storage_file(&data_dir, &rel_path)).await
+        };
+        self.clean_unused_storage_files() -> u64 => {
+            let (data_dir, storage) = (self.data_dir.clone(), Arc::clone(&self.storage));
+            blocking(move || storage_files::clean_unused_storage_files(&data_dir, &storage)).await
+        };
     }
 
     pub(crate) fn require_hydrated_provider(
@@ -254,6 +141,28 @@ impl InProcessEngine {
         Ok(self.hydrate_provider(raw))
     }
 
+    async fn resolve_provider_with_rates(
+        &self,
+        provider_id: &str,
+        model_id: &str,
+    ) -> BistreResult<(
+        bistre_protocol::ProviderProfile,
+        crate::provider_prefs::ProviderAdvancedPrefs,
+        crate::credentials::KeyRing,
+        Option<crate::registry::ModelRates>,
+    )> {
+        let hydrated = self.require_hydrated_provider(provider_id)?;
+        let adv = crate::provider_prefs::load_provider_advanced(&self.storage, provider_id);
+        let profile = adv.speaking(&hydrated);
+        let keys = self.load_key_ring(provider_id)?;
+        let raw_rates = self
+            .pricing
+            .rates_for(&crate::registry::CatalogScope::of(&hydrated), model_id)
+            .await;
+        let rates = adv.resolve_rates(model_id, raw_rates);
+        Ok((profile, adv, keys, rates))
+    }
+
     pub(crate) async fn synthesize_speech_inner(
         &self,
         provider_id: &str,
@@ -261,16 +170,9 @@ impl InProcessEngine {
         text: &str,
         voice_name: Option<&str>,
     ) -> BistreResult<Vec<u8>> {
-        let hydrated = self.require_hydrated_provider(provider_id)?;
-        let adv = crate::provider_prefs::load_provider_advanced(&self.storage, provider_id);
-        let profile = adv.speaking(&hydrated);
-        let keys = self.load_key_ring(provider_id)?;
-        let rates = adv.resolve_rates(
-            model_id,
-            self.pricing
-                .rates_for(&crate::registry::CatalogScope::of(&hydrated), model_id)
-                .await,
-        );
+        let (profile, _adv, keys, rates) = self
+            .resolve_provider_with_rates(provider_id, model_id)
+            .await?;
         let reservation =
             reserve_tts_billing(&self.storage, &profile, model_id, rates.as_ref(), text)?;
         let catalog_voice = self
@@ -303,17 +205,10 @@ impl InProcessEngine {
         voice_name: String,
         system_prompt: String,
     ) -> BistreResult<String> {
-        let hydrated = self.require_hydrated_provider(provider_id)?;
-        let adv = crate::provider_prefs::load_provider_advanced(&self.storage, provider_id);
+        let (profile, adv, keys, rates) = self
+            .resolve_provider_with_rates(provider_id, model_id)
+            .await?;
         let overrides = crate::provider_prefs::load_provider_overrides(&self.storage, provider_id)?;
-        let profile = adv.speaking(&hydrated);
-        let keys = self.load_key_ring(provider_id)?;
-        let rates = adv.resolve_rates(
-            model_id,
-            self.pricing
-                .rates_for(&crate::registry::CatalogScope::of(&hydrated), model_id)
-                .await,
-        );
         let billing =
             reserve_live_voice_billing(&self.storage, &profile, model_id, rates, &system_prompt)?;
         self.live_voice.start_session(
@@ -422,31 +317,11 @@ impl InProcessEngine {
         let adv_json = providers::provider_share::adv_json_for_payload(&payload);
         self.storage
             .set_kv_meta(format!("provider.adv:{}", created.id), adv_json)?;
-        if let Some(key) = payload
-            .api_key
-            .as_deref()
-            .map(String::as_str)
-            .map(str::trim)
-            .filter(|k| !k.is_empty())
-        {
-            let keys = crate::credentials::parse_api_keys(key);
-            let clean = crate::credentials::encode_api_keys(&keys);
-            if !clean.is_empty() {
-                self.vault
-                    .put(&Self::vault_key(&created.id), clean.as_bytes())?;
-                let hint = crate::credentials::key_hint_for(&keys);
-                let _updated = self.storage.update_provider(
-                    created.id.clone(),
-                    bistre_protocol::ProviderPatch {
-                        key_hint: Some(hint),
-                        is_enabled: Some(true),
-                        ..bistre_protocol::ProviderPatch::default()
-                    },
-                )?;
-            }
-        }
-        let refreshed = self.storage.get_provider(&created.id)?.unwrap_or(created);
-        Ok(self.hydrate_provider(refreshed))
+        let updated = match payload.api_key.as_deref() {
+            Some(key) => self.store_provider_keys(&created.id, key, true)?,
+            None => None,
+        };
+        Ok(self.hydrate_provider(updated.unwrap_or(created)))
     }
 
     /// Transcribes a desktop dictation WAV clip through the configured or discovered STT provider

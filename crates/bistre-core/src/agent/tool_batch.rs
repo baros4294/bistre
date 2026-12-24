@@ -43,6 +43,8 @@ pub(crate) struct ToolBatchOutcome {
     pub cancelled: bool,
     /// `ask_user` ran: the run ends here and the user's next message is the answer.
     pub waiting_for_user: bool,
+    /// A `steer` lane message arrived at a tool boundary; remaining unstarted tools were skipped.
+    pub steered: bool,
 }
 
 /// Builds a single-line human-readable running summary from a tool name and parsed arguments.
@@ -74,53 +76,7 @@ pub(crate) fn running_tool_summary(name: &str, args: &Value) -> String {
     format!("Running {name}")
 }
 
-/// Formats the concise 1-line resource meter appended to the end of each tool batch (never to
-/// the system prompt, preserving 100% prompt-cache prefix hits).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Pure formatting helper taking immutable run counters."
-)]
-pub(crate) fn format_turn_meter(
-    turn: u32,
-    ctx_tokens: u64,
-    ctx_window: Option<u64>,
-    cum_in: u64,
-    cum_cached: u64,
-    cum_out: u64,
-    total_cost: bistre_protocol::MoneyMicros,
-    show_cost: bool,
-    elapsed_secs: u64,
-) -> String {
-    let fmt_k = |n: u64| -> String {
-        if n >= 1_000 {
-            format!("{}.{}k", n / 1_000, (n % 1_000) / 100)
-        } else {
-            n.to_string()
-        }
-    };
-    let ctx_part = match ctx_window.filter(|&w| w > 0) {
-        Some(win) => {
-            let pct = ctx_tokens.saturating_mul(100) / win;
-            format!("ctx {}/{} ({pct}%)", fmt_k(ctx_tokens), fmt_k(win))
-        }
-        None => format!("ctx {}", fmt_k(ctx_tokens)),
-    };
-    let cache_pct = cum_cached
-        .saturating_mul(100)
-        .checked_div(cum_in)
-        .unwrap_or(0);
-    let cost_part = if show_cost {
-        let cents = total_cost.as_micros().max(0) / 10_000;
-        format!(" | ${}.{:02}", cents / 100, cents % 100)
-    } else {
-        String::new()
-    };
-    format!(
-        "[meter: turn {turn} | {ctx_part} | in {} ({cache_pct}% cached) out {}{cost_part} | {elapsed_secs}s]",
-        fmt_k(cum_in),
-        fmt_k(cum_out),
-    )
-}
+pub(crate) use crate::turn_context::format_turn_meter;
 
 /// Executes every tool call emitted by an assistant turn, enforcing `TrustPreset`,
 /// `ToolApprovalBroker` permits, `ReadLedger`, lifecycle hooks, output spilling, and guaranteed
@@ -154,6 +110,7 @@ pub(crate) async fn execute_tool_batch(
     let mut all_failed = true;
     let mut cancelled = false;
     let mut waiting_for_user = false;
+    let mut steered = false;
     let mut prefetched = prefetch_parallel_reads(
         storage,
         services,
@@ -217,15 +174,44 @@ pub(crate) async fn execute_tool_batch(
             classify_tool_risk(&call.name, &parsed_args)
         };
 
-        // Fail-closed checks: cancelled, Tier 3, TrustPreset::Off, or explicit tool Off.
-        if waiting_for_user || cancel_flag.load(Ordering::SeqCst) {
-            cancelled |= !waiting_for_user;
-            let msg = if waiting_for_user {
+        if !steered && call_idx > 0 && !cancelled && !waiting_for_user {
+            steered = crate::turn_context::has_pending_steer_lane(storage, thread_id);
+        }
+        // Fail-closed checks: steered, cancelled, Tier 3, TrustPreset::Off, or explicit tool Off.
+        if steered || waiting_for_user || cancel_flag.load(Ordering::SeqCst) {
+            if !steered && !waiting_for_user {
+                cancelled = true;
+            }
+            let msg = if steered {
+                "Skipped: user sent a steering message."
+            } else if waiting_for_user {
                 "Not run: the run stopped to wait for the user's answer."
             } else {
                 "Cancelled by user before tool execution."
             };
-            parent_id = reject(&parent_id, risk, msg);
+            parent_id = if let Some(hit) = prefetched_hit {
+                let step = hit
+                    .pre_dispatch
+                    .step_id
+                    .map_or(ToolStepSettlement::Skip, |id| {
+                        ToolStepSettlement::UpdateExisting {
+                            step_id: id,
+                            status: "cancelled".to_owned(),
+                            output_json: json!({ "error": msg }).to_string(),
+                            duration_ms: hit.duration_ms,
+                        }
+                    });
+                commit_failed(
+                    &parent_id,
+                    risk,
+                    Some(ToolIntentState::Failed),
+                    step,
+                    msg,
+                    hit.duration_ms,
+                )
+            } else {
+                reject(&parent_id, risk, msg)
+            };
             continue;
         }
         if catalog.read_only && risk != ToolRiskTier::Tier0ReadOnly {
@@ -631,12 +617,17 @@ pub(crate) async fn execute_tool_batch(
         }
     }
 
+    if !steered && !cancelled && !waiting_for_user && !calls.is_empty() {
+        steered = crate::turn_context::has_pending_steer_lane(storage, thread_id);
+    }
+
     ToolBatchOutcome {
         last_node_id: parent_id,
         any_succeeded,
         all_failed: !calls.is_empty() && all_failed,
         cancelled,
         waiting_for_user,
+        steered,
     }
 }
 

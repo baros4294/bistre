@@ -111,21 +111,17 @@ class SidebarBulkActionBar extends StatelessWidget {
         tone: FolioTone.elevated,
         borderRadius: BistreRadius.r8,
         padding: BistreSpacing.steb(10, 8, 8, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildHeaderRow(theme, l10n),
-            const SizedBox(height: 6),
-            _buildActionsWrap(theme, l10n),
-            BistreLiveStatus(
-              announcement: isConfirmingDelete
-                  ? l10n.t(L10nKey.threadConfirmDelete)
-                  : '',
-              child: const SizedBox.shrink(),
-            ),
-          ],
-        ),
+        child: bistreColumn([
+          _buildHeaderRow(theme, l10n),
+          const SizedBox(height: 6),
+          _buildActionsWrap(theme, l10n),
+          BistreLiveStatus(
+            announcement: isConfirmingDelete
+                ? l10n.t(L10nKey.threadConfirmDelete)
+                : '',
+            child: const SizedBox.shrink(),
+          ),
+        ]),
       ),
     );
   }
@@ -232,15 +228,14 @@ Widget _bulkChipButton(
           ? theme.statusErr
           : theme.borderHairline,
       borderWidth: focused ? 1.4 : 1,
-      child: BistreSpacing.steb(8, 5, 8, 5).pad(
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 5,
-          children: [
-            if (icon != null) BistreIcon(icon, size: 12, color: fg),
-            InkText.caption(label, color: fg),
-          ],
-        ),
+      padding: BistreSpacing.steb(8, 5, 8, 5),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 5,
+        children: [
+          if (icon != null) BistreIcon(icon, size: 12, color: fg),
+          InkText.caption(label, color: fg),
+        ],
       ),
     ),
   );
@@ -273,35 +268,31 @@ class SidebarProjectPickerDialog extends StatelessWidget {
       maxWidth: 340,
       maxHeight: 420,
       child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        child: bistreColumn([
+          _projectPickerRow(
+            theme,
+            icon: BistreUiIcon.chat,
+            label: l10n.t(L10nKey.chatInspectorNoProject),
+            selected: currentProjectId == null,
+            autofocus: true,
+            onTap: () => onSelect(null),
+          ),
+          for (final project in projects)
             _projectPickerRow(
               theme,
-              icon: BistreUiIcon.chat,
-              label: l10n.t(L10nKey.chatInspectorNoProject),
-              selected: currentProjectId == null,
-              autofocus: true,
-              onTap: () => onSelect(null),
+              icon: BistreUiIcon.folder,
+              label: project.name,
+              selected: currentProjectId == project.id,
+              onTap: () => onSelect(project.id),
             ),
-            for (final project in projects)
-              _projectPickerRow(
-                theme,
-                icon: BistreUiIcon.folder,
-                label: project.name,
-                selected: currentProjectId == project.id,
-                onTap: () => onSelect(project.id),
+          if (projects.isEmpty)
+            BistreSpacing.steb(10, 8, 10, 4).pad(
+              InkText.caption(
+                l10n.t(L10nKey.chatInspectorNoProject),
+                color: theme.inkMuted,
               ),
-            if (projects.isEmpty)
-              BistreSpacing.steb(10, 8, 10, 4).pad(
-                InkText.caption(
-                  l10n.t(L10nKey.chatInspectorNoProject),
-                  color: theme.inkMuted,
-                ),
-              ),
-          ],
-        ),
+            ),
+        ]),
       ),
     );
   }
@@ -329,23 +320,22 @@ Widget _projectPickerRow(
           ? theme.borderHairline
           : theme.hoverTint.withValues(alpha: 0),
       borderWidth: focused ? 1.4 : 1,
-      child: BistreSpacing.steb(10, 6, 10, 6)
+      child: BistreSpacing.xy(10, 6)
           .pad(
             Row(
+              spacing: 8,
               children: [
                 icon.glyph(
                   14,
                   selected ? theme.accentBrass : theme.inkSecondary,
                 ),
-                const SizedBox(width: 8),
                 InkText(
                   label,
                   role: selected
                       ? InkTextRole.labelStrong
                       : InkTextRole.bodyCompact,
                   color: theme.inkPrimary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ).exp,
                 if (selected)
                   const BistreIcon.accent(BistreUiIcon.check, size: 13),
