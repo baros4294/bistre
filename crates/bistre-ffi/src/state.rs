@@ -10,7 +10,7 @@ use bistre_protocol::EngineEvent;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, SequencedEngineEvent};
 use parking_lot::RwLock;
 use serde_json::Value;
-#[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+#[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
 use serde_json::json;
 use tokio::sync::{
     broadcast::{
@@ -23,7 +23,7 @@ use tokio::sync::{
 /// Unified broadcast receiver carrying optional daemon envelope metadata (`daemon_epoch`,
 /// `event_seq`) on desktop IPC while adapting in-process streams with zero extra tasks.
 pub(crate) enum EventReceiver {
-    #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+    #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
     Sequenced(broadcast::Receiver<SequencedEngineEvent>),
     #[cfg(any(feature = "in-process-engine", test))]
     Plain(broadcast::Receiver<EngineEvent>),
@@ -32,7 +32,7 @@ pub(crate) enum EventReceiver {
 impl EventReceiver {
     pub(crate) async fn recv(&mut self) -> Result<SequencedEngineEvent, RecvError> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
             Self::Sequenced(rx) => rx.recv().await,
             #[cfg(any(feature = "in-process-engine", test))]
             Self::Plain(rx) => rx.recv().await.map(|event| SequencedEngineEvent {
@@ -45,7 +45,7 @@ impl EventReceiver {
 
     pub(crate) fn try_recv(&mut self) -> Result<SequencedEngineEvent, TryRecvError> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
             Self::Sequenced(rx) => rx.try_recv(),
             #[cfg(any(feature = "in-process-engine", test))]
             Self::Plain(rx) => rx.try_recv().map(|event| SequencedEngineEvent {
@@ -80,7 +80,7 @@ impl TestEngineStub {
 
 #[derive(Clone)]
 pub(crate) enum ActiveEngine {
-    #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+    #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
     Ipc(Arc<bistre_ipc_client::raw_client::IpcRawClient>),
     #[cfg(feature = "in-process-engine")]
     InProcess {
@@ -94,7 +94,7 @@ pub(crate) enum ActiveEngine {
 impl ActiveEngine {
     pub(crate) async fn health_json(&self) -> BistreResult<String> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
             Self::Ipc(client) => {
                 if let Some(cached) = client.take_cached_health() {
                     return serde_json::to_string(&cached)
@@ -126,7 +126,7 @@ impl ActiveEngine {
 
     pub(crate) async fn call_raw(&self, method: &str, params: Value) -> BistreResult<Value> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
             Self::Ipc(client) => client.call_raw(method, params).await,
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { client, .. } => {
@@ -145,7 +145,7 @@ impl ActiveEngine {
         voice: Option<String>,
     ) -> BistreResult<Vec<u8>> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
             Self::Ipc(client) => {
                 client
                     .call_base64_bytes(
@@ -170,7 +170,7 @@ impl ActiveEngine {
         checkpoint_id: String,
     ) -> BistreResult<Option<Vec<u8>>> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
             Self::Ipc(client) => {
                 client
                     .call_opt_base64_bytes("get_checkpoint_blob", json!([checkpoint_id]))
@@ -188,7 +188,7 @@ impl ActiveEngine {
         wav_bytes: Vec<u8>,
     ) -> BistreResult<String> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
             Self::Ipc(client) => client.transcribe_dictation_audio(&wav_bytes).await,
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { client, .. } => client.transcribe_dictation_audio(wav_bytes).await,
@@ -199,7 +199,7 @@ impl ActiveEngine {
 
     pub(crate) fn subscribe_events(&self) -> EventReceiver {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
             Self::Ipc(client) => EventReceiver::Sequenced(client.subscribe_sequenced_events()),
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { client, .. } => EventReceiver::Plain(client.subscribe_events()),
@@ -210,7 +210,7 @@ impl ActiveEngine {
 
     pub(crate) fn reconnect_event_stream(&self) {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
             Self::Ipc(client) => client.reconnect_event_stream(),
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { .. } => {}
@@ -221,7 +221,7 @@ impl ActiveEngine {
 
     pub(crate) async fn shutdown(&self) -> BistreResult<()> {
         match self {
-            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
             Self::Ipc(client) => {
                 client.shutdown().await;
                 Ok(())
@@ -428,7 +428,7 @@ pub(crate) async fn open_engine(
             DiagnosticKey::InvalidInput.as_key()
         ));
     }
-    #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+    #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
     {
         let client = bistre_ipc_client::raw_client::IpcRawClient::open_desktop(
             std::path::Path::new(data_dir),
@@ -438,9 +438,11 @@ pub(crate) async fn open_engine(
         .map_err(ffi_err)?;
         Ok(OpenedEngine {
             engine: ActiveEngine::Ipc(client),
+            #[cfg(feature = "in-process-engine")]
+            writer_lock: None,
         })
     }
-    #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
+    #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-in-process"))]
     {
         let desktop = bistre_core::daemon_launch::open_desktop_engine(
             std::path::Path::new(data_dir),

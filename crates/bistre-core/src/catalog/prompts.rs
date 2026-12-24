@@ -72,6 +72,7 @@ pub trait EnginePromptClient: Send + Sync {
 }
 
 /// Companion RPC table for [`EnginePromptClient`] methods dispatched over daemon IPC.
+#[cfg(feature = "desktop-ipc")]
 macro_rules! with_prompt_rpc_table {
     ($callback:ident) => {
         $callback! {
@@ -80,6 +81,7 @@ macro_rules! with_prompt_rpc_table {
         }
     };
 }
+#[cfg(feature = "desktop-ipc")]
 pub(crate) use with_prompt_rpc_table;
 
 impl EnginePromptClient for InProcessEngine {

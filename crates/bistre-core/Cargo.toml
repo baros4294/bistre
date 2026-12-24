@@ -14,12 +14,14 @@ name = "ota_manifest"
 path = "src/bin/ota_manifest.rs"
 
 [features]
+default = ["desktop-ipc"]
+desktop-ipc = ["dep:bistre-ipc-client"]
 failpoints = ["bistre-storage/failpoints"]
 
 [dependencies]
 bistre-protocol.workspace = true
 bistre-crypto.workspace = true
-bistre-ipc-client.workspace = true
+bistre-ipc-client = { workspace = true, optional = true }
 bistre-storage.workspace = true
 base64.workspace = true
 blake3.workspace = true

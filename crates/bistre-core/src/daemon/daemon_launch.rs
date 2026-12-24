@@ -23,20 +23,12 @@ use crate::{
 };
 
 /// The engine the desktop app runs on.
+#[derive(Debug)]
 pub enum DesktopEngine {
     /// The daemon owns the data folder; the app talks to it.
     Daemon(Arc<LocalIpcEngine>),
     /// No daemon is installed: the engine runs here, holding the writer lock.
     InProcess(Arc<InProcessEngine>, WriterLock),
-}
-
-impl std::fmt::Debug for DesktopEngine {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Daemon(_) => "DesktopEngine::Daemon",
-            Self::InProcess(..) => "DesktopEngine::InProcess",
-        })
-    }
 }
 
 impl DesktopEngine {
