@@ -36,9 +36,12 @@ use crate::ota::semver_util::rename_with_sharing_retry_sync;
 
 #[cfg(not(any(windows, target_os = "android")))]
 use crate::ota::linux_pkg::{
-    DnfFlavor, ROLLBACK_RECEIPT_FILE, RollbackReceipt, RollbackState, build_appimage_handover_args,
-    build_package_relaunch_handover_args, detect_dnf_flavor, package_command_for, sha256_open_file,
-    stage_deb_for_apt,
+    DnfFlavor, ROLLBACK_RECEIPT_FILE, RollbackReceipt, RollbackState, StagedDebDir,
+    detect_dnf_flavor, package_command_for, sha256_open_file, stage_deb_for_apt,
+};
+#[cfg(not(any(windows, target_os = "android")))]
+use bistre_protocol::ota_handover::{
+    build_appimage_handover_args, build_package_install_handover_args,
 };
 #[cfg(not(any(windows, target_os = "android")))]
 use std::path::PathBuf;
@@ -216,43 +219,15 @@ fn finish_linux_install(
                 android_apk_path: String::new(),
             })
         }
-        Some(OtaTarget::LinuxX64Deb) => {
-            let staged_deb = stage_deb_for_apt(
-                &mut verified.file,
-                &verified.expected_sha,
-                verified.expected_size,
-                Path::new("/tmp"),
-            )?;
-            let install_res = install_package_pkexec(OtaTarget::LinuxX64Deb, staged_deb.deb_path());
-            drop(staged_deb);
-            install_res?;
-            finish_linux_package_install(data_dir, version)
-        }
-        Some(OtaTarget::LinuxX64Rpm) => {
-            let staged_rpm = stage_sealed_rpm(data_dir, &mut verified)?;
-            let install_res = install_package_pkexec(OtaTarget::LinuxX64Rpm, &staged_rpm);
-            if let Some(parent) = staged_rpm.parent()
-                && remove_dir_all_with_sharing_retry_sync(parent).is_err()
-            {
-                tracing::debug!("could not clean up sealed rpm staging dir");
-            }
-            install_res?;
-            finish_linux_package_install(data_dir, version)
+        Some(target @ (OtaTarget::LinuxX64Deb | OtaTarget::LinuxX64Rpm)) => {
+            handover_linux_package(data_dir, target, &mut verified)?;
+            Ok(StagedInstall {
+                version,
+                android_apk_path: String::new(),
+            })
         }
         _ => Err(BistreError::new(DiagnosticKey::OtaManagedExternally)),
     }
-}
-
-#[cfg(not(any(windows, target_os = "android")))]
-fn finish_linux_package_install(data_dir: &Path, version: String) -> BistreResult<StagedInstall> {
-    use crate::ota_manifest::LINUX_PACKAGE_DIR;
-    remove_file_with_sharing_retry_sync(&staging_dir(data_dir).join(RECEIPT_FILE))
-        .map_err(|_| io_error("ota_receipt_remove"))?;
-    spawn_linux_package_relaunch(data_dir, &Path::new(LINUX_PACKAGE_DIR).join("bistre_app"))?;
-    Ok(StagedInstall {
-        version,
-        android_apk_path: String::new(),
-    })
 }
 
 #[cfg(not(any(windows, target_os = "android")))]
@@ -364,12 +339,13 @@ fn handover_linux_appimage(
 fn stage_sealed_rpm(
     data_dir: &Path,
     verified: &mut VerifiedStagedArtifact,
-) -> BistreResult<PathBuf> {
+) -> BistreResult<StagedDebDir> {
     let rand = bistre_crypto::fs_confinement::random_hex(16)
         .map_err(|_| io_error("ota_rpm_stage_rand"))?;
     let dir = staging_dir(data_dir).join(format!("rpm-{rand}"));
     bistre_protocol::ensure_private_dir(&dir).map_err(|_| io_error("ota_rpm_stage_dir"))?;
     let rpm_path = dir.join("bistre.rpm");
+    let staged = StagedDebDir::new(dir, rpm_path.clone());
     copy_verified_fd_to_new(
         &mut verified.file,
         &rpm_path,
@@ -377,25 +353,61 @@ fn stage_sealed_rpm(
         &verified.expected_sha,
         verified.expected_size,
     )?;
-    Ok(rpm_path)
+    Ok(staged)
 }
 
 #[cfg(not(any(windows, target_os = "android")))]
-fn spawn_linux_package_relaunch(data_dir: &Path, app: &Path) -> BistreResult<()> {
+fn handover_linux_package(
+    data_dir: &Path,
+    target: OtaTarget,
+    verified: &mut VerifiedStagedArtifact,
+) -> BistreResult<()> {
+    let fail = |d| BistreError::with_detail(DiagnosticKey::OtaInstallFailed, d);
+    let has_tool = |name: &str| crate::process_util::find_on_path(name).is_some();
+    let pkexec =
+        crate::process_util::find_on_path("pkexec").ok_or_else(|| fail("pkexec_missing"))?;
+    let dnf_flavor = (target == OtaTarget::LinuxX64Rpm)
+        .then(|| probe_host_dnf_flavor(has_tool))
+        .flatten();
+    if package_command_for(target, Path::new("bistre.pkg"), has_tool, dnf_flavor).is_none() {
+        return Err(fail("package_tool_missing"));
+    }
+    let staged = match target {
+        OtaTarget::LinuxX64Deb => stage_deb_for_apt(
+            &mut verified.file,
+            &verified.expected_sha,
+            verified.expected_size,
+            Path::new("/tmp"),
+        )?,
+        OtaTarget::LinuxX64Rpm => stage_sealed_rpm(data_dir, verified)?,
+        _ => return Err(BistreError::new(DiagnosticKey::OtaManagedExternally)),
+    };
+    let pkg_args = package_command_for(target, staged.deb_path(), has_tool, dnf_flavor)
+        .ok_or_else(|| fail("package_tool_missing"))?;
+    let mut install_cmd = Vec::with_capacity(pkg_args.len().saturating_add(1));
+    install_cmd.push(pkexec.into_os_string());
+    install_cmd.extend(pkg_args);
+
     let sh = crate::process_util::resolve_trusted_system_exe("sh")
         .unwrap_or_else(|| PathBuf::from("/bin/sh"));
     let pids = collect_handover_pids(data_dir);
-    let owned_args = build_package_relaunch_handover_args(&pids, app);
+    let receipt_path = staging_dir(data_dir).join(RECEIPT_FILE);
+    let relaunch_exe = Path::new(crate::ota_manifest::LINUX_PACKAGE_DIR).join("bistre_app");
+    let owned_args = build_package_install_handover_args(
+        &pids,
+        staged.dir_path(),
+        &receipt_path,
+        &relaunch_exe,
+        &install_cmd,
+    );
     let refs: Vec<&std::ffi::OsStr> = owned_args
         .iter()
         .map(std::ffi::OsString::as_os_str)
         .collect();
-    crate::process_util::spawn_detached(&sh, &refs).map_err(|_| io_error("ota_relaunch"))
+    crate::process_util::spawn_detached(&sh, &refs).map_err(|_| io_error("ota_relaunch"))?;
+    staged.disarm_cleanup();
+    Ok(())
 }
-
-/// How long the password prompt and the package install may take together.
-#[cfg(not(any(windows, target_os = "android")))]
-const PACKAGE_INSTALL_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(10);
 
 #[cfg(not(any(windows, target_os = "android")))]
 fn probe_host_dnf_flavor(has_tool: impl Fn(&str) -> bool) -> Option<DnfFlavor> {
@@ -423,37 +435,6 @@ fn probe_host_dnf_flavor(has_tool: impl Fn(&str) -> bool) -> Option<DnfFlavor> {
         Err(_) => String::new(),
     };
     Some(detect_dnf_flavor(&stdout, has_dnf5))
-}
-
-#[cfg(not(any(windows, target_os = "android")))]
-fn install_package_pkexec(target: OtaTarget, package: &Path) -> BistreResult<()> {
-    let fail = |d| BistreError::with_detail(DiagnosticKey::OtaInstallFailed, d);
-    let has_tool = |name: &str| crate::process_util::find_on_path(name).is_some();
-    if !has_tool("pkexec") {
-        return Err(fail("pkexec_missing"));
-    }
-    let dnf_flavor = (target == OtaTarget::LinuxX64Rpm)
-        .then(|| probe_host_dnf_flavor(has_tool))
-        .flatten();
-    let args = package_command_for(target, package, has_tool, dnf_flavor)
-        .ok_or_else(|| fail("package_tool_missing"))?;
-    let mut cmd = crate::process_util::desktop_host_command("pkexec");
-    cmd.args(&args);
-    let out = tokio::runtime::Handle::current().block_on(crate::process_util::run_bounded(
-        cmd,
-        PACKAGE_INSTALL_TIMEOUT,
-    ))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        // pkexec exits 126 when the user dismissed the password prompt.
-        let detail = if out.status.code() == Some(126) {
-            "install_cancelled"
-        } else {
-            "install_failed"
-        };
-        Err(fail(detail))
-    }
 }
 
 #[cfg(test)]
