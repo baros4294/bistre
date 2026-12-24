@@ -1,21 +1,21 @@
 //! Unit tests and multi-step preparation benchmarks for [`super::engine_runs_step`].
 
 use std::cell::Cell;
-use std::collections::VecDeque;
 use std::io::Write;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use bistre_protocol::{
-    AppSettings, GenerationParams, MoneyMicros, NodeRole, ProviderDialect, ProviderProfile,
-    ThreadMode, ThreadPatch, TrustPreset,
+    AppSettings, GenerationParams, NodeRole, ProviderDialect, ProviderProfile, ThreadMode,
+    ThreadPatch, TrustPreset,
 };
 use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
 use serde_json::json;
 use tempfile::{TempDir, tempdir};
 
 use super::engine_runs::{DurableRun, PreparedStep, StepPrep};
+use super::run_machine::{RunKind, RunMachineConfig, RunMachineState};
 use crate::agent::RunApprovalPolicy;
 use crate::credentials::KeyRing;
 use crate::registry::{CatalogScope, ModalitySet};
@@ -159,7 +159,6 @@ impl StepTestHarness {
             system_prompt: "You are a helpful coding assistant.",
             gen_params: GenerationParams::default(),
             stateless_default: false,
-            max_steps: 20,
             is_local: false,
             scope: CatalogScope::of(&self.provider),
             model_rates: None,
@@ -172,10 +171,7 @@ impl StepTestHarness {
             run_started: Instant::now(),
             current_parent_id: self.leaf_id.clone(),
             current_stream_node_id: "stream-node".to_owned(),
-            step_index: 0,
-            pending_continuation_plan: None,
-            run_step_seq: 0,
-            total_cost: MoneyMicros::ZERO,
+            last_ui_step_index: 0,
             cum_in_tokens: 0,
             cum_cached_tokens: 0,
             cum_out_tokens: 0,
@@ -183,29 +179,35 @@ impl StepTestHarness {
             any_cost_known: false,
             task_control_offered: false,
             prune_offered: false,
-            cancelled: false,
-            failed_key: None,
-            retry_attempt: 0,
             retry_started: None,
+            pending_retry_err: None,
             compaction_count: 0,
             last_compaction_step: None,
-            consecutive_tool_failures: 0,
             reactive_wakeups: 0,
-            auto_continue_count: 0,
-            short_retry_count: 0,
             accumulated_res: None,
-            incomplete_reason: None,
             manual_continue_source_id: None,
             disable_chain_next_step: false,
             resume_paused: false,
             last_workspace_root: None,
             frozen_prefix: super::prefix::FrozenPrefixState::default(),
             compaction_frontier: None,
-            tool_batch_history: VecDeque::new(),
             wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
             last_wal_backpressure_warn: Mutex::new(None),
             run_finalized_in_commit: false,
+            pending_tool_ctx: None,
+            pending_steering: None,
         }
+    }
+
+    fn machine_state(&self) -> RunMachineState {
+        RunMachineState::new(RunMachineConfig {
+            run_id: "run-step-bench".to_owned(),
+            thread_id: self.thread_id.clone(),
+            kind: RunKind::Primary,
+            max_steps: 20,
+            max_transport_retries: 6,
+            max_consecutive_tool_failures: 5,
+        })
     }
 }
 
@@ -276,13 +278,28 @@ fn seed_history(
     Ok(parent.ok_or("missing history leaf")?)
 }
 
-async fn prepare_ready(
+async fn prepare_ready_with_state(
     run: &mut DurableRun<'_>,
+    state: &RunMachineState,
 ) -> Result<Box<PreparedStep>, Box<dyn std::error::Error>> {
-    match run.prepare_step().await {
+    match run.prepare_step(state, None).await {
         StepPrep::Ready(p) => Ok(p),
         _ => Err("prepare_step did not return Ready".into()),
     }
+}
+
+async fn prepare_ready(
+    run: &mut DurableRun<'_>,
+) -> Result<Box<PreparedStep>, Box<dyn std::error::Error>> {
+    let state = RunMachineState::new(RunMachineConfig {
+        run_id: run.run_id.to_owned(),
+        thread_id: run.thread_id.to_owned(),
+        kind: RunKind::Primary,
+        max_steps: 20,
+        max_transport_retries: 6,
+        max_consecutive_tool_failures: 5,
+    });
+    prepare_ready_with_state(run, &state).await
 }
 
 fn fresh_total_tokens(step: &PreparedStep) -> u64 {
@@ -461,15 +478,16 @@ async fn step_token_estimate_matches_fresh_bpe_across_goal_dynamic_tools_and_con
         fresh_total_tokens(&step_normal)
     );
 
-    run.auto_continue_count = 1;
-    run.incomplete_reason = Some(crate::continuation::IncompleteReason::StreamInterrupted);
+    let mut state = harness.machine_state();
+    state.auto_continue_count = 1;
+    state.incomplete_reason = Some(crate::continuation::IncompleteReason::StreamInterrupted);
     run.accumulated_res = Some(crate::providers::StreamOutcome {
         full_text: "Partial answer that stopped mid-sentence while explaining step prep."
             .to_owned(),
         ..crate::providers::StreamOutcome::default()
     });
     reset_counters();
-    let step_cont = prepare_ready(&mut run).await?;
+    let step_cont = prepare_ready_with_state(&mut run, &state).await?;
     assert_eq!(read_counters().full_branch_tokens, 0);
     assert_eq!(read_counters().schema_tokens, 1);
     assert!(step_cont.hop_is_continuation);
@@ -486,7 +504,7 @@ fn maybe_precompact_counts_success_resets_ctx() -> Result<(), Box<dyn std::error
     let small = StepTestHarness::new(2, 0)?;
     let mut run_small = small.durable_run();
     run_small.last_ctx_tokens = 120_000;
-    assert!(!run_small.maybe_precompact(Some(128_000), 120_000));
+    assert!(!run_small.maybe_precompact(0, Some(128_000), 120_000));
     assert_eq!(run_small.compaction_count, 0);
     assert_eq!(run_small.last_compaction_step, None);
     assert_eq!(run_small.last_ctx_tokens, 120_000);
@@ -523,7 +541,7 @@ fn maybe_precompact_counts_success_resets_ctx() -> Result<(), Box<dyn std::error
         .and_then(|t| t.active_head_node_id)
         .ok_or("missing head")?;
     run_large.last_ctx_tokens = 120_000;
-    assert!(run_large.maybe_precompact(Some(32_000), 30_000));
+    assert!(run_large.maybe_precompact(0, Some(32_000), 30_000));
     assert_eq!(run_large.compaction_count, 1);
     assert_eq!(run_large.last_compaction_step, Some(0));
     assert_eq!(run_large.last_ctx_tokens, 0);

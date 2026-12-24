@@ -8,14 +8,18 @@ use std::{
 };
 
 use bistre_protocol::{
-    BistreError, BistreResult, EngineEvent, GenerationParams, MoneyMicros, NodeRecord, NodeRole,
+    BistreError, BistreResult, DiagnosticKey, EngineEvent, GenerationParams, MoneyMicros,
+    NodeRecord, NodeRole,
 };
 use bistre_storage::StorageHandle;
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::sync::{Notify, broadcast};
 
 use crate::agent::delegate::{HelperConfig, HelperContext, HelperRunOutcome};
-use crate::agent::subagent::journal::{journal_subagent_tool_finish, journal_subagent_tool_start};
+use crate::engine::run_machine::interpreter::{
+    RunEffectAdapter, compute_retry_backoff, persist_live_status, run_effect_loop,
+    wait_persisted_backoff,
+};
 use crate::engine::run_machine::{
     AgentRunMachine, RunEffect, RunEvent, RunKind, RunMachineConfig, RunMachineState,
     StreamHopResult, ToolBatchResult,
@@ -24,17 +28,16 @@ use crate::{
     agent_tools::ActiveToolCatalog,
     compaction::format_subagent_task_prompt,
     engine_runs::{StreamServices, reserve_paid_request},
+    provider_backoff::ProviderBackoff,
     provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides},
     providers::StreamRequestOptions,
-    replay_policy::{ReplayContext, StoredToolCall, StoredToolResult},
-    tool_spill::{err_step_limit, err_stream, spill_off_worker},
+    replay_policy::ReplayContext,
+    tool_spill::{err_internal, err_step_limit, err_stream},
     turn_context::PromptBudget,
 };
 
 const HELPER_WALL_CLOCK_DEADLINE: Duration = Duration::from_mins(10);
 const SUBAGENT_MAX_TRANSPORT_RETRIES: u32 = 2;
-const SUBAGENT_RETRY_BASE_MS: u64 = 250;
-const SUBAGENT_RETRY_CAP_MS: u64 = 2_000;
 
 pub(crate) struct ChildStopScope<'a> {
     pub(crate) scope: &'a str,
@@ -54,32 +57,8 @@ impl ChildStopScope<'_> {
     }
 }
 
-fn subagent_retry_backoff_ms(attempt: u32) -> u64 {
-    SUBAGENT_RETRY_BASE_MS
-        .saturating_mul(1_u64 << attempt.min(4))
-        .min(SUBAGENT_RETRY_CAP_MS)
-}
-
 pub(crate) fn cancelled() -> BistreError {
     err_stream("cancelled")
-}
-
-fn stream_hop(
-    assistant_node_id: Option<String>,
-    pending_tool_calls: Vec<StoredToolCall>,
-    paused_turn: bool,
-    cancelled: bool,
-    cost_delta: MoneyMicros,
-) -> StreamHopResult {
-    StreamHopResult {
-        assistant_node_id,
-        pending_tool_calls,
-        paused_turn,
-        cancelled,
-        cost_delta,
-        incomplete_reason: None,
-        continuation_plan: None,
-    }
 }
 
 /// Immutable execution context for one subagent step loop.
@@ -133,9 +112,49 @@ impl Helper<'_> {
             combined: Arc::new(AtomicBool::new(false)),
         };
         let mut total_cost = self.cfg.initial_cost;
-        let result = self
-            .run_steps_inner(&stop_scope, &mut history, start_step, &mut total_cost)
-            .await;
+        let p = self.ctx.provider;
+        let result = match crate::provider_prefs::load_provider_overrides(self.storage, &p.id) {
+            Err(e) => Err(e),
+            Ok(overrides) => {
+                let step_env = (
+                    crate::provider_prefs::load_provider_advanced(self.storage, &p.id),
+                    overrides,
+                    crate::net::is_loopback_url(&p.base_url),
+                    self.tools.wire_tools_for_dialect(p.dialect),
+                    self.tools.canonical_json(),
+                );
+                let mut machine = RunMachineState::new(RunMachineConfig {
+                    run_id: child_scope.clone(),
+                    thread_id: self.thread_id.to_owned(),
+                    kind: RunKind::Subagent,
+                    max_steps: self.cfg.max_steps.max(start_step.saturating_add(1)),
+                    max_transport_retries: SUBAGENT_MAX_TRANSPORT_RETRIES,
+                    max_consecutive_tool_failures: 3,
+                });
+                (machine.step_index, machine.total_cost) = (start_step, total_cost);
+                let mut adapter = SubagentAdapter {
+                    helper: &self,
+                    step_env: &step_env,
+                    stop_scope: &stop_scope,
+                    history: &mut history,
+                    deadline: Instant::now()
+                        + self.cfg.deadline.unwrap_or(HELPER_WALL_CLOCK_DEADLINE),
+                    retry_started: None,
+                    pending_retry_err: None,
+                    final_text: None,
+                    terminal_err: None,
+                };
+                run_effect_loop(machine, &mut adapter)
+                    .await
+                    .and_then(|final_state| {
+                        total_cost = final_state.total_cost;
+                        adapter.terminal_err.map_or_else(
+                            || adapter.final_text.ok_or_else(|| err_step_limit("helper")),
+                            Err,
+                        )
+                    })
+            }
+        };
         HelperRunOutcome {
             result,
             child_stopped: sig.stop.load(Ordering::SeqCst),
@@ -164,12 +183,12 @@ impl Helper<'_> {
         stop_scope: &ChildStopScope<'_>,
         history: &mut Vec<NodeRecord>,
         step_budget: (u32, u32, Duration),
-        total_cost: &mut MoneyMicros,
+        total_cost: MoneyMicros,
     ) -> BistreResult<(crate::providers::StreamOutcome, MoneyMicros)> {
         let (adv, overrides, is_local, tools_wire, tools_canonical) = env;
         let (step, max_steps, remaining) = step_budget;
         let (provider, model) = (self.ctx.provider, self.ctx.model);
-        self.prepare_step(history, step, *total_cost);
+        self.prepare_step(history, step, total_cost);
         let (reservation, est_in) = if *is_local {
             (None, 0)
         } else {
@@ -227,276 +246,235 @@ impl Helper<'_> {
             }
             None => MoneyMicros::ZERO,
         };
-        *total_cost = total_cost.saturating_add(step_cost);
         Ok((res, step_cost))
     }
+}
 
-    async fn wait_retry_backoff(
-        &self,
-        wait_ms: u64,
-        stop_scope: &ChildStopScope<'_>,
-        deadline: Instant,
-    ) -> BistreResult<()> {
-        let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
-            return Err(err_step_limit("helper_deadline"));
+struct SubagentAdapter<'a, 'b> {
+    helper: &'a Helper<'b>,
+    step_env: &'a StepEnv,
+    stop_scope: &'a ChildStopScope<'a>,
+    history: &'a mut Vec<NodeRecord>,
+    deadline: Instant,
+    retry_started: Option<Instant>,
+    pending_retry_err: Option<BistreError>,
+    final_text: Option<String>,
+    terminal_err: Option<BistreError>,
+}
+
+impl SubagentAdapter<'_, '_> {
+    async fn invoke_step(
+        &mut self,
+        state: &RunMachineState,
+        step_index: u32,
+    ) -> BistreResult<RunEvent> {
+        let Some(rem) = self.deadline.checked_duration_since(Instant::now()) else {
+            self.helper
+                .persist_reconciled_stop(self.history, None, step_index);
+            self.terminal_err = Some(err_step_limit("helper_deadline"));
+            return Ok(RunEvent::StepFailed {
+                error_key: DiagnosticKey::RunStepLimitReached,
+                detail_code: Some("helper_deadline".to_owned()),
+            });
         };
-        tokio::select! {
-            () = tokio::time::sleep(Duration::from_millis(wait_ms).min(rem)) => Ok(()),
-            () = self.wait_stop_or_interrupt(stop_scope) => {
-                if self.is_cancelled(stop_scope) { Err(cancelled()) } else { Ok(()) }
-            }
+        let budget = (step_index, state.config.max_steps, rem);
+        match self
+            .helper
+            .stream_one_step(
+                self.step_env,
+                self.stop_scope,
+                self.history,
+                budget,
+                state.total_cost,
+            )
+            .await
+        {
+            Ok((res, cost_delta)) => Ok(self.handle_stream_ok(step_index, res, cost_delta)),
+            Err(err) => Ok(self.handle_stream_err(state, step_index, rem, err)),
         }
     }
 
-    fn pause_for_interrupt(
-        &self,
-        stop_scope: &ChildStopScope<'_>,
-        history: &mut Vec<NodeRecord>,
-        step: u32,
-    ) {
-        stop_scope.combined.store(false, Ordering::SeqCst);
-        self.persist_reconciled_stop(history, None, step);
-        self.drain_mailbox(history, step);
-    }
-
-    async fn handle_stream_error(
-        &self,
-        machine: &mut RunMachineState,
-        err: BistreError,
-        stop_scope: &ChildStopScope<'_>,
-        history: &mut Vec<NodeRecord>,
-        deadline: Instant,
-    ) -> BistreResult<bool> {
-        let step = machine.step_index;
-        if self.is_cancelled(stop_scope) {
-            self.step_machine(machine, RunEvent::CancelRequested);
-            self.persist_reconciled_stop(history, None, step);
-            return Err(cancelled());
+    fn handle_stream_ok(
+        &mut self,
+        step_index: u32,
+        res: crate::providers::StreamOutcome,
+        cost_delta: MoneyMicros,
+    ) -> RunEvent {
+        let next = step_index.saturating_add(1);
+        self.retry_started = None;
+        let interrupted = !self.is_cancelled() && self.stop_scope.take_interrupt();
+        let cancelled = (res.cancelled && !interrupted) || self.is_cancelled();
+        if interrupted {
+            self.helper
+                .pause_for_interrupt(self.stop_scope, self.history, next);
+            return RunEvent::StreamCompleted(StreamHopResult {
+                assistant_node_id: Some(format!("{}:asst:{step_index}", self.stop_scope.scope)),
+                paused_turn: true,
+                cost_delta,
+                ..StreamHopResult::default()
+            });
         }
-        if stop_scope.take_interrupt() {
-            let hop = stream_hop(None, Vec::new(), true, false, MoneyMicros::ZERO);
-            self.step_machine(machine, RunEvent::StreamCompleted(hop));
-            self.pause_for_interrupt(stop_scope, history, step);
-            return Ok(true);
+        if !cancelled && res.tool_calls.is_empty() {
+            let n = self
+                .helper
+                .node(NodeRole::Assistant, res.full_text.clone(), None);
+            self.helper.persist_transcript_node(&n, next);
+            self.final_text = Some(res.full_text);
+        } else if !cancelled {
+            self.helper
+                .record_assistant_tool_turn(self.history, &res, next);
         }
-        let retryable = crate::context::turn_context::is_auto_retryable(&err);
-        let backoff_ms = retryable.then(|| subagent_retry_backoff_ms(machine.retry_attempt));
-        let effects = self.step_machine(
-            machine,
-            RunEvent::StreamFailed {
-                error_key: err.key,
-                retryable,
-                backoff_ms,
-            },
-        );
-        let Some(wait_ms) = effects.iter().find_map(|e| match e {
-            RunEffect::WaitBackoff { wait_ms, .. } => Some(*wait_ms),
-            _ => None,
-        }) else {
-            return Err(err);
-        };
-        self.wait_retry_backoff(wait_ms, stop_scope, deadline)
-            .await?;
-        self.step_machine(machine, RunEvent::BackoffElapsed);
-        Ok(true)
-    }
-
-    async fn run_steps_inner(
-        &self,
-        stop_scope: &ChildStopScope<'_>,
-        history: &mut Vec<NodeRecord>,
-        start_step: u32,
-        total_cost: &mut MoneyMicros,
-    ) -> BistreResult<String> {
-        let p = self.ctx.provider;
-        let step_env = (
-            crate::provider_prefs::load_provider_advanced(self.storage, &p.id),
-            crate::provider_prefs::load_provider_overrides(self.storage, &p.id)?,
-            crate::net::is_loopback_url(&p.base_url),
-            self.tools.wire_tools_for_dialect(p.dialect),
-            self.tools.canonical_json(),
-        );
-        let max_steps = self.cfg.max_steps.max(start_step.saturating_add(1));
-        let deadline = Instant::now() + self.cfg.deadline.unwrap_or(HELPER_WALL_CLOCK_DEADLINE);
-        let mut machine = RunMachineState::new(RunMachineConfig {
-            run_id: stop_scope.scope.to_owned(),
-            thread_id: self.thread_id.to_owned(),
-            kind: RunKind::Subagent,
-            max_steps,
-            max_transport_retries: SUBAGENT_MAX_TRANSPORT_RETRIES,
-            max_consecutive_tool_failures: 3,
-        });
-        machine.step_index = start_step;
-
-        while !machine.phase.is_terminal() && machine.step_index < max_steps {
-            if self.is_cancelled(stop_scope) {
-                self.step_machine(&mut machine, RunEvent::CancelRequested);
-                self.persist_reconciled_stop(history, None, start_step);
-                return Err(cancelled());
-            }
-            let Some(step) = self
-                .step_machine(&mut machine, RunEvent::StartStep)
-                .into_iter()
-                .find_map(|e| match e {
-                    RunEffect::InvokeLlm { step_index, .. } => Some(step_index),
-                    _ => None,
-                })
-            else {
-                break;
-            };
-            let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
-                self.persist_reconciled_stop(history, None, step);
-                return Err(err_step_limit("helper_deadline"));
-            };
-            let (res, step_cost) = match self
-                .stream_one_step(
-                    &step_env,
-                    stop_scope,
-                    history,
-                    (step, max_steps, rem),
-                    total_cost,
-                )
-                .await
-            {
-                Ok(pair) => pair,
-                Err(err) => {
-                    if self
-                        .handle_stream_error(&mut machine, err, stop_scope, history, deadline)
-                        .await?
-                    {
-                        continue;
-                    }
-                    return Err(err_step_limit("helper"));
-                }
-            };
-            let next = step.saturating_add(1);
-            let interrupted = !self.is_cancelled(stop_scope) && stop_scope.take_interrupt();
-            let is_stopped = (res.cancelled && !interrupted) || self.is_cancelled(stop_scope);
-            let pending = if interrupted {
+        RunEvent::StreamCompleted(StreamHopResult {
+            assistant_node_id: Some(format!("{}:asst:{step_index}", self.stop_scope.scope)),
+            pending_tool_calls: if cancelled {
                 Vec::new()
             } else {
-                res.tool_calls.clone()
-            };
-            let hop = stream_hop(
-                Some(format!("{}:asst:{step}", stop_scope.scope)),
-                pending,
-                interrupted,
-                is_stopped,
-                step_cost,
-            );
-            let hop_effects = self.step_machine(&mut machine, RunEvent::StreamCompleted(hop));
-            if is_stopped {
-                self.persist_reconciled_stop(history, None, next);
-                return Err(cancelled());
-            }
-            if interrupted {
-                self.pause_for_interrupt(stop_scope, history, next);
-                continue;
-            }
-            let Some(calls) = hop_effects.into_iter().find_map(|e| match e {
-                RunEffect::ExecuteToolBatch { calls, .. } => Some(calls),
-                _ => None,
-            }) else {
-                let final_node = self.node(NodeRole::Assistant, res.full_text.clone(), None);
-                self.persist_transcript_node(&final_node, next);
-                return Ok(res.full_text);
-            };
-            self.record_assistant_tool_turn(history, &res, next);
-            let (stopped, interrupted_tool, any_ok, all_failed) = self
-                .append_tool_results(&mut machine, history, calls, next, stop_scope)
-                .await;
-            let batch = ToolBatchResult {
-                any_succeeded: any_ok,
-                all_failed,
-                cancelled: stopped || self.is_cancelled(stop_scope),
-                waiting_for_user: false,
-            };
-            self.step_machine(&mut machine, RunEvent::ToolBatchCompleted(batch));
-            if stopped || self.is_cancelled(stop_scope) {
-                return Err(cancelled());
-            }
-            if interrupted_tool {
-                stop_scope.combined.store(false, Ordering::SeqCst);
-                self.drain_mailbox(history, next);
-            }
-        }
-        Err(err_step_limit("helper"))
+                res.tool_calls
+            },
+            cancelled,
+            cost_delta,
+            ..StreamHopResult::default()
+        })
     }
 
-    fn take_boundary_stop(
-        &self,
-        stop_scope: &ChildStopScope<'_>,
-        history: &mut Vec<NodeRecord>,
-        call: StoredToolCall,
-        iter: impl Iterator<Item = StoredToolCall>,
+    fn handle_stream_err(
+        &mut self,
+        state: &RunMachineState,
         step_index: u32,
-    ) -> Option<(bool, bool)> {
-        if !self.is_cancelled(stop_scope) && !stop_scope.take_interrupt() {
-            return None;
+        rem: Duration,
+        err: BistreError,
+    ) -> RunEvent {
+        if self.is_cancelled() {
+            self.helper
+                .persist_reconciled_stop(self.history, None, step_index);
+            self.terminal_err = Some(cancelled());
+            return RunEvent::CancelRequested;
         }
-        let stopped = self.is_cancelled(stop_scope);
-        if stopped {
-            stop_scope.combined.store(true, Ordering::SeqCst);
+        if self.stop_scope.take_interrupt() {
+            self.helper
+                .pause_for_interrupt(self.stop_scope, self.history, step_index);
+            return RunEvent::StreamCompleted(StreamHopResult {
+                paused_turn: true,
+                ..StreamHopResult::default()
+            });
         }
-        self.tombstone_remaining(history, call, iter, step_index);
-        Some((stopped, !stopped))
+        let wait = compute_retry_backoff(
+            &err,
+            state.retry_attempt,
+            state.config.max_transport_retries,
+            &mut self.retry_started,
+            self.stop_scope.scope,
+        )
+        .map(|ms| ms.min(u64::try_from(rem.as_millis()).unwrap_or(u64::MAX)));
+        *(if wait.is_some() {
+            &mut self.pending_retry_err
+        } else {
+            &mut self.terminal_err
+        }) = Some(err.clone());
+        RunEvent::stream_failed(err.key, err.detail_code, wait)
+    }
+    async fn wait_backoff(&mut self, wait_ms: u64, retry_attempt: u32) -> RunEvent {
+        self.stop_scope
+            .combined
+            .store(self.is_cancelled(), Ordering::SeqCst);
+        let h = self.helper;
+        let scope =
+            ProviderBackoff::scope_key(&h.ctx.provider.id, h.ctx.model, h.ctx.keys.primary());
+        let err = self.pending_retry_err.take();
+        tokio::select! {
+            ev = wait_persisted_backoff(
+                h.storage,
+                h.services,
+                h.events_tx,
+                &self.stop_scope.combined,
+                (h.thread_id, h.sub_run_id, scope.as_str(), false),
+                (err.as_ref(), wait_ms, retry_attempt),
+            ) => ev,
+            () = h.wait_stop_or_interrupt(self.stop_scope) => {
+                if self.is_cancelled() {
+                    self.stop_scope.combined.store(true, Ordering::SeqCst);
+                    RunEvent::CancelRequested
+                } else {
+                    RunEvent::BackoffElapsed
+                }
+            }
+        }
+    }
+}
+
+impl RunEffectAdapter for SubagentAdapter<'_, '_> {
+    fn is_cancelled(&self) -> bool {
+        self.helper.is_cancelled(self.stop_scope)
     }
 
-    async fn append_tool_results(
-        &self,
-        machine: &mut RunMachineState,
-        history: &mut Vec<NodeRecord>,
-        calls: Vec<StoredToolCall>,
-        step_index: u32,
-        stop_scope: &ChildStopScope<'_>,
-    ) -> (bool, bool, bool, bool) {
-        let (mut any_ok, mut any_failed, mut stopped, mut interrupted) =
-            (false, false, false, false);
-        let mut iter = calls.into_iter();
-        while let Some(call) = iter.next() {
-            if let Some((s, i)) =
-                self.take_boundary_stop(stop_scope, history, call.clone(), iter.clone(), step_index)
-            {
-                (stopped, interrupted) = (s, i);
-                break;
+    async fn handle_effect(
+        &mut self,
+        state: &mut RunMachineState,
+        effect: RunEffect,
+    ) -> BistreResult<Option<RunEvent>> {
+        match effect {
+            RunEffect::TransitionStatus { to, error_key, .. } => {
+                if !state.phase.is_terminal()
+                    && let Some(id) = self.helper.sub_run_id
+                {
+                    persist_live_status(self.helper.storage, None, id, to, error_key);
+                }
+                Ok(None)
             }
-            journal_subagent_tool_start(self.storage, self.sub_run_id, step_index, &call);
-            let (raw_text, is_error) = match self
-                .execute_subagent_tool_call(machine, &call, stop_scope)
-                .await
-            {
-                Ok(out) => (out.output_text, !out.ok),
-                Err(err) => (format!("Error: {}", err.key.as_key()), true),
-            };
-            journal_subagent_tool_finish(self.storage, self.sub_run_id, &call.call_id, is_error);
-            if let Some((s, i)) =
-                self.take_boundary_stop(stop_scope, history, call.clone(), iter.clone(), step_index)
-            {
-                (stopped, interrupted) = (s, i);
-                break;
+            RunEffect::InvokeLlm { step_index, .. } => {
+                self.invoke_step(state, step_index).await.map(Some)
             }
-            if is_error {
-                any_failed = true;
-            } else {
-                any_ok = true;
+            RunEffect::ExecuteToolBatch { calls, .. } => {
+                let next = state.step_index.saturating_add(1);
+                let (stopped, interrupted_tool, any_succeeded, all_failed) = self
+                    .helper
+                    .append_tool_results(state, self.history, calls, next, self.stop_scope)
+                    .await;
+                if stopped {
+                    self.helper
+                        .persist_reconciled_stop(self.history, Some(""), next);
+                } else if interrupted_tool {
+                    self.stop_scope.combined.store(false, Ordering::SeqCst);
+                    self.helper.drain_mailbox(self.history, next);
+                }
+                Ok(Some(RunEvent::ToolBatchCompleted(ToolBatchResult {
+                    any_succeeded,
+                    all_failed,
+                    cancelled: stopped || self.is_cancelled(),
+                    steered: interrupted_tool,
+                    ..ToolBatchResult::default()
+                })))
             }
-            let text = spill_off_worker(
-                &self.services.data_dir,
-                self.thread_id,
-                &call.call_id,
-                &raw_text,
-            )
-            .await;
-            let result = StoredToolResult {
-                call_id: call.call_id,
-                name: call.name,
-                is_error,
-                media_attachments: Vec::new(),
-            };
-            let tool_node = self.node(NodeRole::Tool, text, Some(json!({ "tool_result": result })));
-            self.persist_transcript_node(&tool_node, step_index);
-            history.push(tool_node);
+            RunEffect::WaitBackoff {
+                wait_ms,
+                retry_attempt,
+            } => Ok(Some(self.wait_backoff(wait_ms, retry_attempt).await)),
+            RunEffect::EmitDiagnostic { key, detail_code } => {
+                crate::events::emit_diag(self.helper.events_tx, key, detail_code);
+                Ok(None)
+            }
+            RunEffect::ResolveSteering => Ok(Some(RunEvent::steering(false, false, None))),
+            RunEffect::FinalizeRun {
+                error_key,
+                step_index,
+                ..
+            } => {
+                if self.terminal_err.is_none() {
+                    if state.cancelled {
+                        self.helper
+                            .persist_reconciled_stop(self.history, None, step_index);
+                        self.terminal_err = Some(cancelled());
+                    } else if let Some(key) = error_key {
+                        let step_lim = key == DiagnosticKey::RunStepLimitReached.as_key();
+                        self.terminal_err = Some(if step_lim {
+                            err_step_limit("helper")
+                        } else {
+                            err_internal("tool_failure_breaker")
+                        });
+                    }
+                }
+                Ok(None)
+            }
         }
-        (stopped, interrupted, any_ok, any_failed && !any_ok)
     }
 }

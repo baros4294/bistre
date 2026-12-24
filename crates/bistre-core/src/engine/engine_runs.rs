@@ -1,18 +1,24 @@
 //! Durable streaming run loop coordinator for `InProcessEngine`.
 
-use std::{collections::VecDeque, path::PathBuf, sync::Mutex, time::Instant};
+use std::{path::PathBuf, sync::Mutex, time::Instant};
 
-use bistre_protocol::{BistreError, NodeRecord, lock_or_recover};
+use bistre_protocol::{BistreError, BistreResult, NodeRecord, lock_or_recover};
 use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
 
 use crate::agent_tools::ActiveToolCatalog;
-use crate::continuation::{ContinuationSeed, IncompleteReason};
+use crate::continuation::ContinuationSeed;
 use crate::engine::continuation_plan::{ContinuationPlan, stream_outcome_from_seed};
 use crate::engine::run_machine::{
-    continuation::ContinuationDispatch, llm_step_idempotency_key,
+    RunEffect, RunEvent, RunKind, RunMachineConfig, RunMachineState, ToolBatchResult,
+    continuation::ContinuationDispatch,
+    interpreter::{
+        RunEffectAdapter, RunMachineHydration, persist_live_status, run_effect_loop, sleep_or_wake,
+        wait_persisted_backoff,
+    },
     transitions::record_step_advance_metadata,
 };
 use crate::events::{emit_logged, note_write};
+use crate::provider_backoff::ProviderBackoff;
 use crate::provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides};
 use crate::replay_policy::{ReplayContext, StoredToolCall};
 pub(crate) use crate::turn_context::{
@@ -21,9 +27,12 @@ pub(crate) use crate::turn_context::{
 };
 use crate::wallet::SpendReservation;
 use crate::{
-    Arc, AtomicBool, DiagnosticKey, EngineEvent, GenerationParams, KeyRing, MoneyMicros, Ordering,
+    Arc, AtomicBool, DiagnosticKey, EngineEvent, GenerationParams, KeyRing, Ordering,
     ProviderProfile, StorageHandle, Uuid, agent, broadcast, providers, registry,
 };
+
+/// Maximum transport retries per step before abandoning retry backoff.
+pub(super) const MAX_TRANSPORT_RETRIES: u32 = 6;
 
 pub(super) struct PreparedStep {
     pub(super) prov_adv: ProviderAdvancedPrefs,
@@ -47,23 +56,23 @@ pub(super) struct PreparedStep {
 
 pub(super) enum StepPrep {
     Ready(Box<PreparedStep>),
-    RetryLoop,
-    Stop,
+    PreCompacted,
+    Cancelled,
+    Fatal(BistreError, Option<String>),
 }
 
-pub(super) enum StreamOkOutcome {
-    ContinueLoop,
-    Done(Option<String>, Vec<StoredToolCall>, bool, bool),
-}
-
-pub(super) enum StreamErrOutcome {
-    RetryLoop,
-    Stop,
+pub(super) enum PendingSteering {
+    AfterReply {
+        committed_assistant_id: Option<String>,
+        goal_offered: bool,
+        abnormal_stop: bool,
+    },
+    ToolSteer,
 }
 
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "Internal run loop state flags owned exclusively by DurableRun."
+    reason = "Runtime adapter state flags owned by DurableRun."
 )]
 pub(super) struct DurableRun<'a> {
     pub(super) storage: &'a Arc<StorageHandle>,
@@ -78,7 +87,6 @@ pub(super) struct DurableRun<'a> {
     pub(super) system_prompt: &'a str,
     pub(super) gen_params: GenerationParams,
     pub(super) stateless_default: bool,
-    pub(super) max_steps: u32,
     pub(super) is_local: bool,
     pub(super) scope: registry::CatalogScope,
     pub(super) model_rates: Option<registry::ModelRates>,
@@ -91,9 +99,7 @@ pub(super) struct DurableRun<'a> {
     pub(super) run_started: Instant,
     pub(super) current_parent_id: String,
     pub(super) current_stream_node_id: String,
-    pub(super) step_index: u32,
-    pub(super) run_step_seq: u32,
-    pub(super) total_cost: MoneyMicros,
+    pub(super) last_ui_step_index: u32,
     pub(super) cum_in_tokens: u64,
     pub(super) cum_cached_tokens: u64,
     pub(super) cum_out_tokens: u64,
@@ -101,29 +107,23 @@ pub(super) struct DurableRun<'a> {
     pub(super) any_cost_known: bool,
     pub(super) task_control_offered: bool,
     pub(super) prune_offered: bool,
-    pub(super) cancelled: bool,
-    pub(super) failed_key: Option<String>,
-    pub(super) retry_attempt: u32,
     pub(super) retry_started: Option<Instant>,
+    pub(super) pending_retry_err: Option<BistreError>,
     pub(super) compaction_count: u8,
     pub(super) last_compaction_step: Option<u32>,
-    pub(super) consecutive_tool_failures: u32,
     pub(super) reactive_wakeups: u32,
-    pub(super) auto_continue_count: u32,
-    pub(super) short_retry_count: u32,
     pub(super) accumulated_res: Option<providers::StreamOutcome>,
-    pub(super) incomplete_reason: Option<IncompleteReason>,
-    pub(super) pending_continuation_plan: Option<ContinuationPlan>,
     pub(super) manual_continue_source_id: Option<String>,
     pub(super) disable_chain_next_step: bool,
     pub(super) resume_paused: bool,
     pub(super) last_workspace_root: Option<PathBuf>,
     pub(super) frozen_prefix: super::prefix::FrozenPrefixState,
     pub(super) compaction_frontier: Option<crate::compaction::CompactionFrontier>,
-    pub(super) tool_batch_history: VecDeque<String>,
     pub(super) wal_ck: Mutex<StreamingWalCheckpointer>,
     pub(super) last_wal_backpressure_warn: Mutex<Option<Instant>>,
     pub(super) run_finalized_in_commit: bool,
+    pub(super) pending_tool_ctx: Option<(ActiveToolCatalog, u64, Option<u64>)>,
+    pub(super) pending_steering: Option<PendingSteering>,
 }
 
 impl DurableRun<'_> {
@@ -131,290 +131,305 @@ impl DurableRun<'_> {
         *lock_or_recover(&self.wal_ck, "wal_checkpointer") = StreamingWalCheckpointer::default();
     }
 
-    async fn try_media_route(&self) -> Option<(String, bool, bool)> {
-        let (cancelled, failed) = crate::turn_context::try_run_media_route(
-            self.storage,
-            self.services,
-            self.events_tx,
-            self.cancel_flag,
-            self.thread_id,
-            self.run_id,
-            &self.current_parent_id,
-            self.provider,
-            self.keys,
-            self.model,
-            self.model_rates.clone(),
-        )
-        .await?;
-        Some((self.current_stream_node_id.clone(), cancelled, failed))
-    }
-
-    async fn execute(mut self) -> (String, bool, bool) {
-        if let Some(res) = self.try_media_route().await {
-            return res;
+    fn sync_ui_step(&mut self, step_index: u32) {
+        if step_index <= self.last_ui_step_index {
+            return;
         }
-        loop {
-            let mut step = match self.prepare_step().await {
-                StepPrep::Ready(s) => s,
-                StepPrep::RetryLoop => continue,
-                StepPrep::Stop => break,
-            };
-            let request_id = llm_step_idempotency_key(
-                self.run_id,
-                self.step_index,
-                self.auto_continue_count,
-                self.retry_attempt,
-            );
-            self.run_step_seq = self.run_step_seq.saturating_add(1);
-            let step_rec = self.record_llm_step_start(&request_id);
-            let step_rec_id = step_rec.as_ref().map(|s| s.id.as_str());
-            let (outcome, elapsed_ms) = self.stream_one_llm_call(&mut step, &request_id).await;
-
-            let (committed_id, pending_tools, paused_turn, abnormal_stop) = match outcome {
-                Ok(res) => match self
-                    .handle_stream_ok(&mut step, &request_id, step_rec_id, elapsed_ms, res)
-                    .await
-                {
-                    StreamOkOutcome::ContinueLoop => continue,
-                    StreamOkOutcome::Done(cid, tools, paused, abnormal) => {
-                        (cid, tools, paused, abnormal)
-                    }
-                },
-                Err(err) => match self
-                    .handle_stream_err(&mut step, &request_id, step_rec_id, elapsed_ms, err)
-                    .await
-                {
-                    StreamErrOutcome::RetryLoop => continue,
-                    StreamErrOutcome::Stop => break,
-                },
-            };
-
-            if self.cancelled
-                || (self.failed_key.is_some() && pending_tools.is_empty() && !paused_turn)
-            {
-                break;
-            }
-            if pending_tools.is_empty()
-                && paused_turn
-                && let Some(asst_id) = committed_id.clone()
-            {
-                self.advance_paused_turn(asst_id);
-                continue;
-            }
-            if !pending_tools.is_empty()
-                && let Some(asst_id) = committed_id.as_deref()
-            {
-                if self
-                    .execute_pending_tools(&step, asst_id, &pending_tools)
-                    .await
-                {
-                    continue;
-                }
-                break;
-            }
-            if !self
-                .resolve_after_reply(&step, committed_id, abnormal_stop)
-                .await
-            {
-                break;
-            }
-        }
-        self.finalize().await
-    }
-
-    pub(super) fn emit_fatal(&mut self, err: BistreError, detail_override: Option<String>) {
-        self.failed_key = Some(err.key.as_key().to_owned());
-        crate::events::emit_diag(self.events_tx, err.key, detail_override.or(err.detail_code));
-    }
-
-    pub(super) fn record_llm_step_start(
-        &self,
-        key: &str,
-    ) -> Option<bistre_protocol::RunStepRecord> {
-        let input = serde_json::json!({ "model": self.model, "provider": self.provider.id });
-        note_write(
-            "run_step_record",
-            self.storage.record_run_step(
-                self.run_id.to_owned(),
-                self.run_step_seq,
-                crate::RunStepKind::LlmCall,
-                self.model.to_owned(),
-                crate::ToolRiskTier::Tier0ReadOnly,
-                key.to_owned(),
-                "running".to_owned(),
-                input.to_string(),
-                "{}".to_owned(),
-                0,
-                None,
-            ),
-        )
-    }
-
-    fn begin_next_step(&mut self) {
+        self.last_ui_step_index = step_index;
         self.reset_turn_wal();
-        self.short_retry_count = 0;
-        self.step_index = self.step_index.saturating_add(1);
         self.current_stream_node_id = Uuid::now_v7().to_string();
+        let ev = EngineEvent::RunStarted {
+            thread_id: self.thread_id.to_owned(),
+            node_id: self.current_stream_node_id.clone(),
+        };
         emit_logged(
             self.storage,
             self.events_tx,
             Some(self.thread_id.to_owned()),
-            EngineEvent::RunStarted {
-                thread_id: self.thread_id.to_owned(),
-                node_id: self.current_stream_node_id.clone(),
-            },
+            ev,
         );
     }
 
-    fn advance_paused_turn(&mut self, asst_id: String) {
-        self.current_parent_id = asst_id;
-        self.resume_paused = true;
-        self.begin_next_step();
+    pub(super) async fn wait_shared_provider_backoff(&self) -> bool {
+        let scope = ProviderBackoff::scope_key(&self.provider.id, self.model, self.keys.primary());
+        match self
+            .services
+            .provider_backoff
+            .remaining(&scope, Instant::now())
+        {
+            Some(wait) => !sleep_or_wake(self.services, self.cancel_flag, &scope, wait).await,
+            None => true,
+        }
     }
 
-    async fn execute_pending_tools(
+    async fn invoke_llm_effect(
         &mut self,
-        step: &PreparedStep,
-        asst_id: &str,
-        pending_tool_calls: &[StoredToolCall],
-    ) -> bool {
+        state: &RunMachineState,
+        request_id: String,
+        step_index: u32,
+        continuation: Option<ContinuationPlan>,
+    ) -> RunEvent {
+        self.sync_ui_step(step_index);
+        let mut step = match self.prepare_step(state, continuation).await {
+            StepPrep::Ready(s) => s,
+            StepPrep::PreCompacted => return RunEvent::ContextCompacted,
+            StepPrep::Cancelled => return RunEvent::CancelRequested,
+            StepPrep::Fatal(err, detail) => {
+                return RunEvent::StepFailed {
+                    error_key: err.key,
+                    detail_code: detail.or(err.detail_code),
+                };
+            }
+        };
+        let input =
+            serde_json::json!({ "model": self.model, "provider": self.provider.id }).to_string();
+        let step_rec = note_write(
+            "run_step_record",
+            self.storage.record_run_step(
+                self.run_id.to_owned(),
+                state.run_step_seq,
+                crate::RunStepKind::LlmCall,
+                self.model.to_owned(),
+                crate::ToolRiskTier::Tier0ReadOnly,
+                request_id.clone(),
+                "running".to_owned(),
+                input,
+                "{}".to_owned(),
+                0,
+                None,
+            ),
+        );
+        let step_id = step_rec.as_ref().map(|s| s.id.as_str());
+        let (outcome, ms) = self.stream_one_llm_call(&mut step, &request_id).await;
+        match outcome {
+            Ok(res) => {
+                self.handle_stream_ok(state, &mut step, (&request_id, step_id, ms), res)
+                    .await
+            }
+            Err(err) => self.handle_stream_err(state, &mut step, (&request_id, step_id, ms), err),
+        }
+    }
+
+    async fn execute_tool_batch_effect(
+        &mut self,
+        state: &mut RunMachineState,
+        assistant_node_id: String,
+        calls: Vec<StoredToolCall>,
+    ) -> RunEvent {
+        let Some((tool_catalog, estimated_input_tokens, ctx_window)) = self.pending_tool_ctx.take()
+        else {
+            return RunEvent::StepFailed {
+                error_key: DiagnosticKey::InternalError,
+                detail_code: Some("missing_tool_catalog".to_owned()),
+            };
+        };
+        let next_step = state.step_index.saturating_add(1);
         let meter = crate::tool_batch::format_turn_meter(
-            self.step_index.saturating_add(1),
-            self.last_ctx_tokens.max(step.estimated_input_tokens),
-            step.ctx_window,
+            next_step,
+            self.last_ctx_tokens.max(estimated_input_tokens),
+            ctx_window,
             self.cum_in_tokens,
             self.cum_cached_tokens,
             self.cum_out_tokens,
-            self.total_cost,
+            state.total_cost,
             !self.is_local && self.any_cost_known,
             self.run_started.elapsed().as_secs(),
         );
         crate::diag_log::record("debug", "turn_meter", &meter);
+        let helper_ctx = crate::delegate::HelperContext {
+            provider: self.provider,
+            keys: self.keys,
+            model: self.model,
+            cancel_flag: self.cancel_flag,
+        };
         let batch = crate::agent_tools::execute_tool_batch(
             self.storage,
             self.services,
             self.events_tx,
             self.cancel_flag,
-            &step.tool_catalog,
+            &tool_catalog,
             self.thread_id,
             self.run_id,
-            asst_id,
-            &mut self.run_step_seq,
-            pending_tool_calls,
-            &crate::delegate::HelperContext {
-                provider: self.provider,
-                keys: self.keys,
-                model: self.model,
-                cancel_flag: self.cancel_flag,
-            },
+            &assistant_node_id,
+            &mut state.run_step_seq,
+            &calls,
+            &helper_ctx,
             &self.run_policy,
             None,
         )
         .await;
         self.current_parent_id = batch.last_node_id;
-        self.cancelled |= batch.cancelled;
-        if batch.any_succeeded {
-            self.consecutive_tool_failures = 0;
-        } else if batch.all_failed {
-            self.consecutive_tool_failures = self.consecutive_tool_failures.saturating_add(1);
-        }
-        if self.consecutive_tool_failures >= crate::agent_tools::MAX_CONSECUTIVE_TOOL_FAILURES {
-            self.emit_fatal(
-                crate::tool_spill::err_internal("tool_failure_breaker"),
-                None,
+        if batch.steered {
+            self.pending_steering = Some(PendingSteering::ToolSteer);
+        } else if !batch.cancelled && !batch.waiting_for_user {
+            let r = record_step_advance_metadata(
+                self.storage,
+                self.run_id,
+                next_step,
+                state.total_cost,
             );
-            return false;
+            note_write("agent_run_update", r);
         }
-        if self.cancelled || batch.waiting_for_user {
-            return false;
-        }
-        if self.max_steps > 0 && self.step_index >= self.max_steps {
-            self.fail_step_diagnostic(
-                DiagnosticKey::RunStepLimitReached,
-                format!("max_steps={}", self.max_steps),
-            );
-            return false;
-        }
-        if batch.steered
-            && let Some(cont) = self.take_steer_boundary()
-        {
-            return cont;
-        }
-        self.begin_next_step();
-        let res = record_step_advance_metadata(
-            self.storage,
-            self.run_id,
-            self.step_index,
-            self.total_cost,
-        );
-        note_write("agent_run_update", res);
-        true
+        RunEvent::ToolBatchCompleted(ToolBatchResult {
+            any_succeeded: batch.any_succeeded,
+            all_failed: batch.all_failed,
+            cancelled: batch.cancelled,
+            waiting_for_user: batch.waiting_for_user,
+            steered: batch.steered,
+        })
     }
 
-    async fn resolve_after_reply(
-        &mut self,
-        step: &PreparedStep,
-        committed_assistant_id: Option<String>,
-        abnormal_stop: bool,
-    ) -> bool {
-        let _still_persistent = crate::goal::reconcile_live_persistent_mode(
-            self.storage,
-            self.events_tx,
-            self.thread_id,
-            &mut self.persistent_mode,
-        );
-        let goal_offered = crate::goal::tools_wire_has_goal_complete(&step.tools_wire);
-        let leaf_id = committed_assistant_id.unwrap_or_else(|| self.current_parent_id.clone());
-        let (steering_next, wait_cancelled) = crate::reactive_wakeup::resolve_turn_continuation(
-            self.storage,
-            self.services,
-            self.events_tx,
-            self.cancel_flag,
-            self.thread_id,
-            self.run_id,
-            leaf_id,
-            &mut self.step_index,
-            self.total_cost,
-            &mut self.reactive_wakeups,
-            goal_offered,
-            abnormal_stop,
-            self.persistent_mode,
-        )
-        .await;
-        if wait_cancelled {
-            self.cancelled = true;
-            return false;
-        }
-        self.apply_steering_result(steering_next)
-    }
-
-    pub(super) async fn wait_shared_provider_backoff(&mut self) -> bool {
-        let scope_key = crate::provider_backoff::ProviderBackoff::scope_key(
-            &self.provider.id,
-            self.model,
-            self.keys.primary(),
-        );
-        if let Some(wait) = self
-            .services
-            .provider_backoff
-            .remaining(&scope_key, Instant::now())
-        {
-            tokio::select! {
-                biased;
-                () = providers::until_cancelled(self.cancel_flag) => {}
-                () = tokio::time::sleep(wait) => {}
-                () = self.services.wake.notified() => {
-                    if !self.cancel_flag.load(Ordering::SeqCst) {
-                        self.services.provider_backoff.clear(&scope_key);
-                    }
+    async fn resolve_steering_effect(&mut self, state: &RunMachineState) -> RunEvent {
+        let Some(pending) = self.pending_steering.take() else {
+            return RunEvent::steering(false, false, None);
+        };
+        match pending {
+            PendingSteering::ToolSteer => self.resolve_tool_steer(state),
+            PendingSteering::AfterReply {
+                committed_assistant_id,
+                goal_offered,
+                abnormal_stop,
+            } => {
+                let _still = crate::goal::reconcile_live_persistent_mode(
+                    self.storage,
+                    self.events_tx,
+                    self.thread_id,
+                    &mut self.persistent_mode,
+                );
+                let leaf = committed_assistant_id.unwrap_or_else(|| self.current_parent_id.clone());
+                let mut step_idx = state.step_index;
+                let (next, wait_cancelled) = crate::reactive_wakeup::resolve_turn_continuation(
+                    self.storage,
+                    self.services,
+                    self.events_tx,
+                    self.cancel_flag,
+                    self.thread_id,
+                    self.run_id,
+                    leaf,
+                    &mut step_idx,
+                    state.total_cost,
+                    &mut self.reactive_wakeups,
+                    goal_offered,
+                    abnormal_stop,
+                    self.persistent_mode,
+                )
+                .await;
+                if wait_cancelled {
+                    return RunEvent::steering(false, true, None);
                 }
-            }
-            if self.cancel_flag.load(Ordering::SeqCst) {
-                self.cancelled = true;
-                return false;
+                self.apply_steering_event(next, state.step_index.saturating_add(1))
             }
         }
-        true
+    }
+
+    async fn run_or_media(mut self, initial_state: RunMachineState) -> (String, bool, bool) {
+        if let Some(rates) = self.model_rates.clone()
+            && let Some(route) =
+                crate::media_gen::MediaRoute::of(self.provider.dialect, Some(&rates))
+        {
+            let turn = crate::media_gen::MediaTurn {
+                storage: self.storage,
+                services: self.services,
+                events_tx: self.events_tx,
+                cancel_flag: self.cancel_flag,
+                thread_id: self.thread_id,
+                run_id: self.run_id,
+                parent_id: &self.current_parent_id,
+                provider: self.provider,
+                keys: self.keys,
+                model: self.model,
+                rates,
+            };
+            let (cancelled, failed_key, cost) = crate::media_gen::run(&turn, route).await;
+            let disp = crate::continuation::RunDisposition::classify(cancelled, failed_key, None);
+            let (st, tx, tid, rid) = (self.storage, self.events_tx, self.thread_id, self.run_id);
+            crate::turn_context::finish_run(st, tx, tid, rid, &disp, 0, cost);
+            return (self.current_stream_node_id, cancelled, disp.is_failed());
+        }
+        let s = match Box::pin(run_effect_loop(initial_state, &mut self)).await {
+            Ok(state) => state,
+            Err(err) => {
+                let run_id = self.run_id;
+                tracing::error!(run_id, key = err.key.as_key(), "run interpreter error");
+                self.emit_diagnostic_logged(err.key, err.detail_code);
+                return (self.current_stream_node_id, false, true);
+            }
+        };
+        let (c, f, r) = (s.cancelled, s.failed_key, s.incomplete_reason);
+        let disp = crate::continuation::RunDisposition::classify(c, f, r);
+        (self.current_stream_node_id, c, disp.is_failed())
+    }
+}
+
+impl RunEffectAdapter for DurableRun<'_> {
+    fn is_cancelled(&self) -> bool {
+        self.cancel_flag.load(Ordering::SeqCst)
+    }
+
+    async fn handle_effect(
+        &mut self,
+        state: &mut RunMachineState,
+        effect: RunEffect,
+    ) -> BistreResult<Option<RunEvent>> {
+        match effect {
+            RunEffect::TransitionStatus { to, error_key, .. } => {
+                if !state.phase.is_terminal() && !self.run_finalized_in_commit {
+                    let tx = Some((self.events_tx, Some(self.thread_id)));
+                    persist_live_status(self.storage, tx, self.run_id, to, error_key);
+                }
+                Ok(None)
+            }
+            RunEffect::InvokeLlm {
+                request_id,
+                step_index,
+                continuation,
+                ..
+            } => Ok(Some(
+                self.invoke_llm_effect(state, request_id, step_index, continuation)
+                    .await,
+            )),
+            RunEffect::ExecuteToolBatch {
+                assistant_node_id,
+                calls,
+            } => Ok(Some(
+                self.execute_tool_batch_effect(state, assistant_node_id, calls)
+                    .await,
+            )),
+            RunEffect::WaitBackoff {
+                wait_ms,
+                retry_attempt,
+            } => {
+                let scope =
+                    ProviderBackoff::scope_key(&self.provider.id, self.model, self.keys.primary());
+                let err = self.pending_retry_err.take();
+                let target = (self.thread_id, Some(self.run_id), scope.as_str(), true);
+                let retry = (err.as_ref(), wait_ms, retry_attempt);
+                let ev = wait_persisted_backoff(
+                    self.storage,
+                    self.services,
+                    self.events_tx,
+                    self.cancel_flag,
+                    target,
+                    retry,
+                )
+                .await;
+                Ok(Some(ev))
+            }
+            RunEffect::EmitDiagnostic { key, detail_code } => {
+                self.emit_diagnostic_logged(key, detail_code);
+                Ok(None)
+            }
+            RunEffect::ResolveSteering => Ok(Some(self.resolve_steering_effect(state).await)),
+            RunEffect::FinalizeRun {
+                step_index,
+                total_cost,
+                ..
+            } => {
+                self.finalize_from_machine(state, step_index, total_cost)
+                    .await;
+                Ok(None)
+            }
+        }
     }
 }
 
@@ -439,17 +454,33 @@ pub(crate) async fn execute_durable_stream_loop(
     stateless_default: bool,
     max_steps: u32,
     continuation_seed: Option<ContinuationSeed>,
+    hydration: RunMachineHydration,
 ) -> (String, bool, bool) {
-    let is_local = crate::net::is_loopback_url(&provider.base_url);
     let initial_adv = crate::provider_prefs::load_provider_advanced(storage, &provider.id);
     let wired = initial_adv.speaking(provider);
     let scope = registry::CatalogScope::of(&wired);
-    let raw_rates = services.pricing.rates_for(&scope, model).await;
-    let model_rates = initial_adv.resolve_rates(model, raw_rates);
+    let model_rates =
+        initial_adv.resolve_rates(model, services.pricing.rates_for(&scope, model).await);
     let wired = crate::media_gen::chat_wire_for(wired, model_rates.as_ref());
     let (accumulated_res, manual_continue_source_id, incomplete_reason) = continuation_seed
         .map(stream_outcome_from_seed)
         .map_or((None, None, None), |(o, s, r)| (Some(o), Some(s), Some(r)));
+    let mut initial_state = RunMachineState::new(RunMachineConfig {
+        run_id: run_id.to_owned(),
+        thread_id: thread_id.to_owned(),
+        kind: RunKind::Primary,
+        max_steps,
+        max_transport_retries: MAX_TRANSPORT_RETRIES,
+        max_consecutive_tool_failures: crate::agent_tools::MAX_CONSECUTIVE_TOOL_FAILURES,
+    });
+    initial_state.step_index = hydration.step_index;
+    initial_state.run_step_seq = hydration.run_step_seq;
+    initial_state.total_cost = hydration.total_cost;
+    initial_state.incomplete_reason = incomplete_reason;
+    let media_out = initial_adv
+        .output_modalities(model, model_rates.clone())
+        .unwrap_or_default();
+    let snap = services.pricing.snapshot();
     let run = DurableRun {
         storage,
         services,
@@ -463,28 +494,19 @@ pub(crate) async fn execute_durable_stream_loop(
         system_prompt,
         gen_params,
         stateless_default,
-        max_steps,
-        is_local,
+        is_local: crate::net::is_loopback_url(&provider.base_url),
         scope,
-        media_out: initial_adv
-            .output_modalities(model, model_rates.clone())
-            .unwrap_or_default(),
+        media_out,
         reads: model_rates.as_ref().and_then(|r| r.input_modalities),
         model_rates,
-        catalog_voice: services
-            .pricing
-            .snapshot()
-            .voice(model)
-            .map(ToOwned::to_owned),
+        catalog_voice: snap.voice(model).map(ToOwned::to_owned),
         media_pick: crate::media_gen::load_media_pick(storage),
         run_policy: agent::RunApprovalPolicy::load(storage, run_id),
         persistent_mode: crate::goal::is_persistent_mode(storage, thread_id),
         run_started: Instant::now(),
         current_parent_id,
         current_stream_node_id,
-        step_index: 0,
-        run_step_seq: 0,
-        total_cost: MoneyMicros::ZERO,
+        last_ui_step_index: hydration.step_index,
         cum_in_tokens: 0,
         cum_cached_tokens: 0,
         cum_out_tokens: 0,
@@ -492,29 +514,23 @@ pub(crate) async fn execute_durable_stream_loop(
         any_cost_known: false,
         task_control_offered: false,
         prune_offered: false,
-        cancelled: false,
-        failed_key: None,
-        retry_attempt: 0,
         retry_started: None,
+        pending_retry_err: None,
         compaction_count: 0,
         last_compaction_step: None,
-        consecutive_tool_failures: 0,
         reactive_wakeups: 0,
-        auto_continue_count: 0,
-        short_retry_count: 0,
         accumulated_res,
-        incomplete_reason,
-        pending_continuation_plan: None,
         manual_continue_source_id,
         disable_chain_next_step: false,
         resume_paused: false,
         last_workspace_root: None,
         frozen_prefix: super::prefix::FrozenPrefixState::default(),
         compaction_frontier: None,
-        tool_batch_history: VecDeque::new(),
         wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
         last_wal_backpressure_warn: Mutex::new(None),
         run_finalized_in_commit: false,
+        pending_tool_ctx: None,
+        pending_steering: None,
     };
-    Box::pin(run.execute()).await
+    run.run_or_media(initial_state).await
 }

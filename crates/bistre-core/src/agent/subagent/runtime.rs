@@ -26,33 +26,8 @@ use crate::agent::subagent::scheduler::{EnvProbeStatus, HostResources};
 use crate::agent::subagent::worktree::{SubagentWorktreeState, prepare_overlay_worktree};
 use crate::agent::subagent::worktree_ops::{finalize_child_worktree_session, state_for};
 use crate::bg_tasks::{CompletedWakeup, WakeupKind};
-use crate::engine::run_machine::transitions::{apply_run_metadata_update, transition_agent_run};
+use crate::engine::run_machine::interpreter::persist_status_patch;
 use crate::engine_runs::StreamServices;
-use crate::events::emit;
-
-/// Persists an `AgentRunUpdate` and emits `RunStateChanged`, logging typed `DiagnosticKey` on error.
-pub(crate) fn persist_run_state(
-    storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    sub_run_id: &str,
-    patch: AgentRunUpdate,
-    ctx_label: &'static str,
-) {
-    let res = if patch.status.is_some() {
-        transition_agent_run(storage, sub_run_id, patch)
-    } else {
-        apply_run_metadata_update(storage, sub_run_id, patch)
-    };
-    match res {
-        Ok(run) => emit(events_tx, EngineEvent::RunStateChanged { run }),
-        Err(e) => tracing::warn!(
-            key = e.key.as_key(),
-            sub_run_id,
-            ctx_label,
-            "run update failed"
-        ),
-    }
-}
 
 /// Execution environment needed to spawn a resumed subagent worker from `ControlCtx::continue_run`.
 #[derive(Clone)]
@@ -209,7 +184,7 @@ pub(crate) async fn prepare_child_worktree_session(
         worktree_owner: Some(Some("subagent".to_owned())),
         ..AgentRunUpdate::default()
     };
-    persist_run_state(storage, events_tx, srid, patch, "persist_worktree_meta");
+    persist_status_patch(storage, Some((events_tx, None, false)), srid, patch);
     Ok(Some(state))
 }
 
@@ -356,11 +331,12 @@ pub(crate) async fn attach_or_prepare_resume_worktree(
 }
 
 fn load_resume_history(storage: &StorageHandle, sub_run_id: &str) -> Vec<NodeRecord> {
-    let Ok(nodes) = storage
-        .list_subagent_transcript_nodes(sub_run_id)
-        .inspect_err(|e| tracing::warn!(key = e.key.as_key(), "load subagent transcript failed"))
-    else {
-        return Vec::new();
+    let nodes = match storage.list_subagent_transcript_nodes(sub_run_id) {
+        Ok(nodes) => nodes,
+        Err(e) => {
+            tracing::warn!(key = e.key.as_key(), "load subagent transcript failed");
+            return Vec::new();
+        }
     };
     nodes
         .into_iter()

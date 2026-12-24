@@ -14,12 +14,12 @@ use tokio::sync::broadcast;
 
 use crate::agent::delegate::HelperRunOutcome;
 use crate::agent::subagent::control::is_owned_descendant;
-use crate::agent::subagent::runtime::persist_run_state;
 use crate::agent::subagent::worktree::{
     SUBAGENT_WORKTREES_DIR, SubagentWorktreeState, WorktreeApplyOutcome as Outcome,
     apply_or_check_worktree_diff, cleanup_subagent_worktree, preview_worktree_diff,
     require_base_commit_sha,
 };
+use crate::engine::run_machine::interpreter::persist_status_patch;
 use crate::engine::run_machine::transitions::transition_agent_run;
 use crate::engine_runs::StreamServices;
 use crate::events::{emit, note_write};
@@ -334,7 +334,7 @@ pub(crate) async fn finalize_child_worktree_session(
             conflict_diff,
             ..AgentRunUpdate::default()
         };
-        persist_run_state(st, tx, srid, patch, "finalize_worktree");
+        persist_status_patch(st, Some((tx, None, false)), srid, patch);
     }
     status
 }

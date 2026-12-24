@@ -54,7 +54,7 @@ use durability::{
 #[cfg(test)]
 use maintenance::restore;
 pub use maintenance::{ExportBranchScope, ThreadExportOptions};
-use maintenance::{backup, forensic_scrub, post_boot};
+use maintenance::{backup, forensic_scrub, fts_repair::FtsRepairContext, post_boot};
 use migrations::{
     schema_v16, schema_v17, schema_v18, schema_v19, schema_v20, schema_v21, schema_v22, schema_v23,
 };
@@ -148,6 +148,8 @@ pub struct StorageHandle {
     read_pool: ReadPool,
     /// Monotonic latest `engine_events_log.cursor` maintained in memory for O(1) lookups.
     latest_cursor: Arc<AtomicU64>,
+    /// Monotonic counter incremented on every live database swap (`commit_staged_restore`).
+    storage_epoch: Arc<AtomicU64>,
     /// Bounded full-event ring buffer for lossless reconnect replay.
     event_ring: Arc<harness_recovery::EventReplayRing>,
     /// Startup integrity state and one-shot deferred post-boot maintenance controller.
@@ -155,7 +157,7 @@ pub struct StorageHandle {
     /// Cached `search.fts_stale` flag so `search_nodes` avoids a `kv_meta` lookup per query.
     fts_stale: Arc<AtomicBool>,
     /// Shared FTS5 health, `secure-delete` status, and coalesced online repair coordinator.
-    fts_repair: maintenance::fts_repair::FtsRepairContext,
+    fts_repair: FtsRepairContext,
     /// Total synchronous write transactions executed on the writer thread.
     write_commits: Arc<AtomicU64>,
     /// Subset of `write_commits` originating from `save_draft`.
@@ -253,6 +255,7 @@ impl StorageHandle {
             writer_thread: Mutex::new(Some(handle)),
             read_pool,
             latest_cursor,
+            storage_epoch: Arc::new(AtomicU64::new(0)),
             event_ring,
             post_boot,
             fts_stale: Arc::clone(&fts_repair.fts_stale),
@@ -384,11 +387,8 @@ impl StorageHandle {
 
     /// Computes total on-disk bytes consumed by the SQLite DB plus WAL/SHM sidecar files.
     pub fn storage_file_size_bytes(&self) -> u64 {
-        ["", "-wal", "-shm"].into_iter().fold(0_u64, |acc, s| {
-            acc.saturating_add(
-                std::fs::metadata(append_os_suffix(&self.db_path, s)).map_or(0, |m| m.len()),
-            )
-        })
+        let len = |s| std::fs::metadata(append_os_suffix(&self.db_path, s)).map_or(0, |m| m.len());
+        u64::saturating_add(len("").saturating_add(len("-wal")), len("-shm"))
     }
 
     /// Upserts a persistent unsent draft for `thread_id`.

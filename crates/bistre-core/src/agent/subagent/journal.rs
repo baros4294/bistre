@@ -9,10 +9,14 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::agent::subagent::runner::Helper;
-use crate::agent::subagent::runtime::persist_run_state;
+use std::sync::atomic::Ordering;
+
+use crate::agent::subagent::runner::{ChildStopScope, Helper};
+use crate::engine::run_machine::RunMachineState;
+use crate::engine::run_machine::interpreter::{persist_live_status, persist_status_patch};
 use crate::events::{emit, note_write};
-use crate::replay_policy::StoredToolCall;
+use crate::replay_policy::{StoredToolCall, StoredToolResult};
+use crate::tool_spill::spill_off_worker;
 
 const MAX_MAILBOX_DRAIN_PER_STEP: usize = 8;
 
@@ -77,7 +81,7 @@ pub(crate) fn finish_helper_run_record(
             error_key: Some(err_key),
             ..AgentRunUpdate::default()
         };
-        persist_run_state(storage, events_tx, id, patch, "finalize_helper_run");
+        persist_status_patch(storage, Some((events_tx, None, false)), id, patch);
     }
     (bg, summary)
 }
@@ -227,7 +231,6 @@ impl Helper<'_> {
             );
         }
     }
-
     pub(crate) fn record_assistant_tool_turn(
         &self,
         history: &mut Vec<NodeRecord>,
@@ -252,17 +255,12 @@ impl Helper<'_> {
             match effect {
                 E::TransitionStatus { to, error_key, .. } => {
                     if let Some(sub_id) = self.sub_run_id {
-                        let patch = AgentRunUpdate {
-                            status: Some(*to),
-                            error_key: error_key.clone().map(Some),
-                            ..AgentRunUpdate::default()
-                        };
-                        persist_run_state(
+                        persist_live_status(
                             self.storage,
-                            self.events_tx,
+                            Some((self.events_tx, None)),
                             sub_id,
-                            patch,
-                            "subagent_machine_status",
+                            *to,
+                            error_key.clone(),
                         );
                     }
                 }
@@ -291,7 +289,12 @@ impl Helper<'_> {
                 cost_micros: Some(cost),
                 ..AgentRunUpdate::default()
             };
-            persist_run_state(self.storage, self.events_tx, sub_id, patch, "helper_step");
+            persist_status_patch(
+                self.storage,
+                Some((self.events_tx, None, false)),
+                sub_id,
+                patch,
+            );
         }
     }
 
@@ -308,6 +311,91 @@ impl Helper<'_> {
             self.persist_transcript_node(&node, step_index);
             history.push(node);
         }
+    }
+
+    pub(crate) fn pause_for_interrupt(
+        &self,
+        stop_scope: &ChildStopScope<'_>,
+        history: &mut Vec<NodeRecord>,
+        step: u32,
+    ) {
+        stop_scope.combined.store(false, Ordering::SeqCst);
+        self.persist_reconciled_stop(history, None, step);
+        self.drain_mailbox(history, step);
+    }
+
+    fn take_boundary_stop(
+        &self,
+        stop_scope: &ChildStopScope<'_>,
+        history: &mut Vec<NodeRecord>,
+        call: StoredToolCall,
+        iter: impl Iterator<Item = StoredToolCall>,
+        step_index: u32,
+    ) -> Option<(bool, bool)> {
+        if !self.is_cancelled(stop_scope) && !stop_scope.take_interrupt() {
+            return None;
+        }
+        let stopped = self.is_cancelled(stop_scope);
+        if stopped {
+            stop_scope.combined.store(true, Ordering::SeqCst);
+        }
+        self.tombstone_remaining(history, call, iter, step_index);
+        Some((stopped, !stopped))
+    }
+
+    pub(crate) async fn append_tool_results(
+        &self,
+        machine: &mut RunMachineState,
+        history: &mut Vec<NodeRecord>,
+        calls: Vec<StoredToolCall>,
+        step_index: u32,
+        stop_scope: &ChildStopScope<'_>,
+    ) -> (bool, bool, bool, bool) {
+        let (mut any_ok, mut any_failed, mut stopped, mut interrupted) =
+            (false, false, false, false);
+        let mut iter = calls.into_iter();
+        while let Some(call) = iter.next() {
+            if let Some((s, i)) =
+                self.take_boundary_stop(stop_scope, history, call.clone(), iter.clone(), step_index)
+            {
+                (stopped, interrupted) = (s, i);
+                break;
+            }
+            journal_subagent_tool_start(self.storage, self.sub_run_id, step_index, &call);
+            let (raw_text, is_error) = match self
+                .execute_subagent_tool_call(machine, &call, stop_scope)
+                .await
+            {
+                Ok(out) => (out.output_text, !out.ok),
+                Err(err) => (format!("Error: {}", err.key.as_key()), true),
+            };
+            journal_subagent_tool_finish(self.storage, self.sub_run_id, &call.call_id, is_error);
+            if let Some((s, i)) =
+                self.take_boundary_stop(stop_scope, history, call.clone(), iter.clone(), step_index)
+            {
+                (stopped, interrupted) = (s, i);
+                break;
+            }
+            any_failed |= is_error;
+            any_ok |= !is_error;
+            let text = spill_off_worker(
+                &self.services.data_dir,
+                self.thread_id,
+                &call.call_id,
+                &raw_text,
+            )
+            .await;
+            let result = StoredToolResult {
+                call_id: call.call_id,
+                name: call.name,
+                is_error,
+                media_attachments: Vec::new(),
+            };
+            let tool_node = self.node(NodeRole::Tool, text, Some(json!({ "tool_result": result })));
+            self.persist_transcript_node(&tool_node, step_index);
+            history.push(tool_node);
+        }
+        (stopped, interrupted, any_ok, any_failed && !any_ok)
     }
 }
 

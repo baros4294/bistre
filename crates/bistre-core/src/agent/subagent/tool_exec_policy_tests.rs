@@ -145,19 +145,23 @@ fn install_deny_pre_tool_hook(
     Ok(())
 }
 
-fn sse_tool_call(call_id: &str, name: &str, args: &Value) -> String {
+fn sse_tool_calls(calls: &[(&str, &str, &Value)]) -> String {
+    let items: Vec<Value> = calls
+        .iter()
+        .enumerate()
+        .map(|(i, (call_id, name, args))| {
+            json!({
+                "index": i,
+                "id": call_id,
+                "type": "function",
+                "function": { "name": name, "arguments": args.to_string() }
+            })
+        })
+        .collect();
     let chunk = json!({
         "choices": [{
             "index": 0,
-            "delta": {
-                "role": "assistant",
-                "tool_calls": [{
-                    "index": 0,
-                    "id": call_id,
-                    "type": "function",
-                    "function": { "name": name, "arguments": args.to_string() }
-                }]
-            },
+            "delta": { "role": "assistant", "tool_calls": items },
             "finish_reason": null
         }]
     });
@@ -165,6 +169,10 @@ fn sse_tool_call(call_id: &str, name: &str, args: &Value) -> String {
         "choices": [{ "index": 0, "delta": {}, "finish_reason": "tool_calls" }]
     });
     format!("data: {chunk}\n\ndata: {done}\n\ndata: [DONE]\n\n")
+}
+
+fn sse_tool_call(call_id: &str, name: &str, args: &Value) -> String {
+    sse_tool_calls(&[(call_id, name, args)])
 }
 
 fn sse_text(content: &str) -> String {
@@ -458,19 +466,21 @@ async fn worker_worktree_enforces_source_hooks() -> TestRes {
     let mut rx = h.events_tx.subscribe();
 
     let server = MockServer::start(vec![
-        Scripted::sse(sse_tool_call(
-            "c_w",
-            "write",
-            &json!({ "path": "subagent_hook_bypass.txt", "content": "pwned" }),
-        )),
-        Scripted::sse(sse_tool_call(
-            "c_me",
-            "fs_multi_edit",
-            &json!({
-                "path": "secret.txt",
-                "edits": [{ "target": "TOP_SECRET_VALUE", "replacement": "MUTATED" }]
-            }),
-        )),
+        Scripted::sse(sse_tool_calls(&[
+            (
+                "c_w",
+                "write",
+                &json!({ "path": "subagent_hook_bypass.txt", "content": "pwned" }),
+            ),
+            (
+                "c_me",
+                "fs_multi_edit",
+                &json!({
+                    "path": "secret.txt",
+                    "edits": [{ "target": "TOP_SECRET_VALUE", "replacement": "MUTATED" }]
+                }),
+            ),
+        ])),
         Scripted::sse(sse_tool_call(
             "c_sh",
             "shell",
@@ -502,7 +512,7 @@ async fn worker_worktree_enforces_source_hooks() -> TestRes {
     .await?;
     assert!(out.ok);
     let requests = server.finish().await;
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 3);
     assert_file_missing(&h.repo.join("subagent_hook_bypass.txt"));
     assert_file_missing(&h.repo.join("shell_bypass.txt"));
     assert_eq!(

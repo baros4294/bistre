@@ -33,13 +33,23 @@ macro_rules! sync_trait_and_impl { ($($t:tt)*) => { crate::engine::engine_impl::
 with_sync_rpc_table!(sync_trait_and_impl);
 
 impl InProcessEngine {
+    fn on_database_swapped(&self) {
+        self.revoke_approvals();
+        crate::cron::notify_cron_scheduler();
+        self.tray_config_changed.notify_waiters();
+        crate::events::emit(
+            &self.events_tx,
+            bistre_protocol::EngineEvent::EventStreamRestored,
+        );
+    }
+
     async_methods! {
         self.restore_database(src_path: String) -> RestoreDatabaseResult => {
             if self.active_runs.load(Ordering::Relaxed) > 0 {
                 return Err(crate::tool_spill::err_running("restore_active_runs"));
             }
             let report = off_worker(&self.storage, move |s| s.restore_database(Path::new(&src_path))).await?;
-            self.revoke_approvals();
+            self.on_database_swapped();
             Ok(report)
         };
         self.get_sync_config() -> SyncConfigView => service::get_sync_config(&self.storage, &self.vault);
@@ -51,7 +61,7 @@ impl InProcessEngine {
                 return Err(crate::tool_spill::err_running("sync_pull_active_runs"));
             }
             let res = service::pull_sync_snapshot(&self.data_dir, &self.storage, &self.vault, passphrase).await?;
-            self.revoke_approvals();
+            self.on_database_swapped();
             Ok(res)
         };
     }

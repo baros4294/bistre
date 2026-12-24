@@ -244,9 +244,10 @@ AngleResult? _tryParseAngleAutolink(
 }
 
 int _matchAngleSchemeEnd(String text, int start) {
-  if (_startsWithIgnoreCase(text, start, 'https:')) return start + 6;
-  if (_startsWithIgnoreCase(text, start, 'http:')) return start + 5;
-  if (_startsWithIgnoreCase(text, start, 'mailto:')) return start + 7;
+  for (final scheme in const ['https:', 'http:', 'mailto:']) {
+    if (_startsWithIgnoreCase(text, start, scheme))
+      return start + scheme.length;
+  }
   return -1;
 }
 
