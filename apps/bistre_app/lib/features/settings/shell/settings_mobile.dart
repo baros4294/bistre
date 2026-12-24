@@ -173,10 +173,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       compact: true,
       onPressed: ctrl.closeSettings,
     );
-    final rootHeading = Row(
-      mainAxisSize: stackTitle ? MainAxisSize.min : MainAxisSize.max,
-      spacing: BistreSpacing.s8,
-      children: [
+    final rootHeading = bistreRow(
+      [
         const BistreIcon.accent(BistreUiIcon.settings, size: 17),
         SettingsPageHeader(
           title: l10n.t(L10nKey.settingsTitle),
@@ -186,6 +184,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
           focusNode: _mobileRootHeaderFocus,
         ).flexible,
       ],
+      spacing: BistreSpacing.s8,
+      max: !stackTitle,
     );
 
     final header = ColoredBox(
@@ -195,29 +195,26 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
         child: BistreSpacing.xy(BistreSpacing.s12, 10).pad(
           bistreColumn([
             if (stackTitle)
-              Wrap(
-                spacing: BistreSpacing.s8,
-                runSpacing: BistreSpacing.s8,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
+              bistreWrap(
+                [
                   if (pageEntry != null) backButton else rootHeading,
                   chatButton,
                 ],
+                spacing: BistreSpacing.s8,
+                alignment: WrapAlignment.spaceBetween,
+                center: true,
               )
             else
-              Row(
-                children: [
-                  if (pageEntry != null) ...[
-                    backButton,
-                    const SizedBox(width: BistreSpacing.s8),
-                    _pageTitle(theme, l10n, pageEntry).exp,
-                  ] else
-                    rootHeading.exp,
+              bistreRow([
+                if (pageEntry != null) ...[
+                  backButton,
                   const SizedBox(width: BistreSpacing.s8),
-                  chatButton,
-                ],
-              ),
+                  _pageTitle(theme, l10n, pageEntry).exp,
+                ] else
+                  rootHeading.exp,
+                const SizedBox(width: BistreSpacing.s8),
+                chatButton,
+              ], max: true),
             if (pageEntry != null && stackTitle)
               _pageTitle(theme, l10n, pageEntry),
             if (page == null)
@@ -293,50 +290,47 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
             );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        header,
-        const FolioDivider(),
-        SettingsErrorBanner.padded(
-          ctrl,
-          horizontal: BistreSpacing.s12,
-          safeArea: true,
-        ),
-        Expanded(
-          // A 72 dp swipe starting within the 32 dp start-edge bezel steps back
-          // without stealing horizontal drags from sliders inside Settings pages.
-          child: LayoutBuilder(
-            builder: (context, constraints) => GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onHorizontalDragDown: (d) {
-                _dragDx = 0;
-                final fromStart = rtl
-                    ? constraints.maxWidth - d.localPosition.dx
-                    : d.localPosition.dx;
-                _backSwipeAllowed = fromStart <= _backSwipeBezelPx;
-              },
-              onHorizontalDragStart: (_) => _dragDx = 0,
-              onHorizontalDragUpdate: (d) {
-                if (!_backSwipeAllowed) return;
-                _dragDx += rtl ? -d.delta.dx : d.delta.dx;
-              },
-              onHorizontalDragEnd: (_) {
-                if (_backSwipeAllowed && _dragDx > 72) handleBack();
-                _resetDrag();
-              },
-              onHorizontalDragCancel: _resetDrag,
-              child: FolioFadeSlide(
-                key: ValueKey<SettingsTab?>(page),
-                beginOffset: Offset.zero,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                child: body,
-              ),
+    return bistreColumn([
+      header,
+      const FolioDivider(),
+      SettingsErrorBanner.padded(
+        ctrl,
+        horizontal: BistreSpacing.s12,
+        safeArea: true,
+      ),
+      Expanded(
+        // A 72 dp swipe starting within the 32 dp start-edge bezel steps back
+        // without stealing horizontal drags from sliders inside Settings pages.
+        child: LayoutBuilder(
+          builder: (context, constraints) => GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragDown: (d) {
+              _dragDx = 0;
+              final fromStart = rtl
+                  ? constraints.maxWidth - d.localPosition.dx
+                  : d.localPosition.dx;
+              _backSwipeAllowed = fromStart <= _backSwipeBezelPx;
+            },
+            onHorizontalDragStart: (_) => _dragDx = 0,
+            onHorizontalDragUpdate: (d) {
+              if (!_backSwipeAllowed) return;
+              _dragDx += rtl ? -d.delta.dx : d.delta.dx;
+            },
+            onHorizontalDragEnd: (_) {
+              if (_backSwipeAllowed && _dragDx > 72) handleBack();
+              _resetDrag();
+            },
+            onHorizontalDragCancel: _resetDrag,
+            child: FolioFadeSlide(
+              key: ValueKey<SettingsTab?>(page),
+              beginOffset: Offset.zero,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              child: body,
             ),
           ),
         ),
-      ],
-    );
+      ),
+    ], max: true);
   }
 
   void _resetDrag() {
@@ -348,9 +342,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     (SettingsTab, L10nKey, BistreUiIcon) entry,
-  ) => Row(
-    spacing: BistreSpacing.s8,
-    children: [
+  ) => bistreRow(
+    [
       BistreIcon(entry.$3, size: 17, color: theme.accentBrass),
       SettingsPageHeader(
         title: l10n.t(entry.$2),
@@ -360,6 +353,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
         focusNode: _mobilePageHeaderFocus,
       ).exp,
     ],
+    spacing: BistreSpacing.s8,
+    max: true,
   );
 
   Widget buildAnchorScope(

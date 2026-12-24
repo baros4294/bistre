@@ -292,7 +292,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         (
           'agent_hub_skills',
           BistreUiIcon.bookOpen,
-          L10nKey.skillsTitle,
+          L10nKey.skillsHubTitle,
           L10nKey.settingsAgentSkillsHubHint,
           _AgentPage.skills,
         ),
@@ -372,10 +372,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                         unawaited(ctrl.removeWorkspaceFolder(folder)),
                   ),
               const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
+              bistreWrap(
+                [
                   EngravedButton(
                     label: ctrl.workspaceFolders.isEmpty
                         ? tr(L10nKey.settingsAgentChooseFolder)
@@ -398,6 +396,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       onPressed: () => unawaited(ctrl.clearWorkspaceFolders()),
                     ),
                 ],
+                spacing: 8,
+                runSpacing: 6,
               ),
             ], start: true),
           ),
@@ -535,17 +535,17 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                     : L10nKey.placeholderMcpCommand,
               );
               return bistreColumn([
-                Row(
-                  spacing: 8,
-                  children: [
+                bistreRow(
+                  [
                     const BistreIcon.accent(BistreUiIcon.server),
                     SettingsPageHeader(
                       title: tr(L10nKey.settingsAgentMcpTitle),
                       role: InkTextRole.titleMedium,
                     ).exp,
-                    if (!narrow)
-                      Wrap(spacing: 6, runSpacing: 6, children: secondary),
+                    if (!narrow) bistreWrap(secondary, spacing: 6),
                   ],
+                  spacing: 8,
+                  max: true,
                 ),
                 const SizedBox(height: 12),
                 if (servers.isNotEmpty) ...[
@@ -585,13 +585,14 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   const SizedBox(height: 8),
                   targetF,
                 ] else
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 8,
-                    children: [
+                  bistreRow(
+                    [
                       Expanded(flex: 2, child: nameF),
                       Expanded(flex: 3, child: targetF),
                     ],
+                    spacing: 8,
+                    max: true,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                   ),
                 const SizedBox(height: 10),
                 EngravedButton(

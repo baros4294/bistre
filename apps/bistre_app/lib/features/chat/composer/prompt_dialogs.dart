@@ -42,14 +42,8 @@ Widget _promptDialogFrame(
       SingleChildScrollView(
         child: bistreColumn(fields, spacing: BistreSpacing.s12),
       ).flexible,
-      Wrap(
-        alignment: footerHint == null
-            ? WrapAlignment.end
-            : WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: BistreSpacing.s12,
-        runSpacing: BistreSpacing.s8,
-        children: [
+      bistreWrap(
+        [
           if (footerHint != null)
             InkText.caption(
               footerHint,
@@ -69,6 +63,12 @@ Widget _promptDialogFrame(
             ),
           ], spacing: BistreSpacing.s8),
         ],
+        spacing: BistreSpacing.s12,
+        runSpacing: BistreSpacing.s8,
+        alignment: footerHint == null
+            ? WrapAlignment.end
+            : WrapAlignment.spaceBetween,
+        center: true,
       ),
     ], spacing: BistreSpacing.s16),
   );

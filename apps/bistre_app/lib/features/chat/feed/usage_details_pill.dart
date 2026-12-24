@@ -233,10 +233,8 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                     singleLine: true,
                   ),
                 if (hasMulti)
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
+                  bistreWrap(
+                    [
                       scopeChip(
                         false,
                         l10n.t(L10nKey.usageScopeLastRequest),
@@ -250,6 +248,8 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                         L10nKey.usageScopeWholeTurnHint,
                       ),
                     ],
+                    spacing: 6,
+                    runSpacing: 4,
                   ),
                 const FolioDivider(),
                 buildUsageBreakdownRows(ctx, u),
@@ -267,9 +267,8 @@ Widget _detailRow(
   required String label,
   required String value,
   bool accent = false,
-}) => Row(
-  spacing: 8,
-  children: [
+}) => bistreRow(
+  [
     InkText.caption(label, color: theme.inkSecondary).exp,
     InkText.caption(
       value,
@@ -279,6 +278,8 @@ Widget _detailRow(
       tabularFigures: true,
     ).align(AlignmentDirectional.centerEnd).flexible,
   ],
+  spacing: 8,
+  max: true,
 );
 
 /// The reply's usage in plain rows: sent, reused and saved cache, thinking, received, time to

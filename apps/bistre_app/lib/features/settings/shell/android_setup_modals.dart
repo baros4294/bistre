@@ -62,11 +62,10 @@ Widget buildSettingsModalDialog(
       ...body,
       if (actions.isNotEmpty) ...[
         const SizedBox(height: BistreSpacing.s16),
-        Wrap(
-          alignment: WrapAlignment.end,
+        bistreWrap(
+          actions,
           spacing: BistreSpacing.s8,
-          runSpacing: BistreSpacing.s8,
-          children: actions,
+          alignment: WrapAlignment.end,
         ),
       ],
     ]),

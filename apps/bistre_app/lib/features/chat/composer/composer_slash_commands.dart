@@ -102,10 +102,9 @@ Future<bool> runComposerArgumentCommand({
       await bare();
       return true;
     }
-    final skillName = trimmed.substring(1);
-    final skill = ctrl.catalog.isSkillEnabled(skillName)
-        ? ctrl.discoveredSkills.where((s) => s.name == skillName).firstOrNull
-        : null;
+    final skill = ctrl.catalog.enabledInvokableSkills
+        .where((s) => s.name == trimmed.substring(1))
+        .firstOrNull;
     if (skill != null) {
       clearSentText(text);
       final tid = ctrl.activeThread?.id, epoch = ctrl.draftEpoch;

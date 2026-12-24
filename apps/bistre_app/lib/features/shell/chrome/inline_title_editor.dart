@@ -19,12 +19,13 @@ Widget buildManageProvidersRow(
     hovered ? theme.hoverTint : null,
     radius: BistreRadius.control,
     padding: BistreSpacing.xy(10, 8),
-    child: Row(
-      spacing: 8,
-      children: [
+    child: bistreRow(
+      [
         const BistreIcon.accent(BistreUiIcon.settings, size: 14),
         InkText.label(label, color: theme.accentBrass, singleLine: true).exp,
       ],
+      spacing: 8,
+      max: true,
     ),
   ),
 );

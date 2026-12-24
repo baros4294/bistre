@@ -11,7 +11,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
-import '../../shell/chrome/chat_header_actions.dart' show ChatExportFormat;
 import '../../shell/controller/folio_controller.dart';
 
 /// File manager row for inspecting and deleting local Bistre storage files.
@@ -28,29 +27,27 @@ class StorageFileManagerRow extends StatelessWidget {
     FolioSurface(
       borderRadius: BistreRadius.r8,
       padding: BistreSpacing.steb(10, 5, 6, 5),
-      child: Row(
-        children: [
-          InkText(f.relPath, role: InkTextRole.codeBlock, singleLine: true).exp,
-          const SizedBox(width: 8),
-          InkText.caption(l10n.fileSize(f.sizeBytes), color: theme.inkMuted),
-          if (f.deletable) ...[
-            const SizedBox(width: 6),
-            BistreTwoPressConfirmButton.icon(
-              key: ValueKey('storage_delete_${f.relPath}'),
-              iconSize: 12,
-              semanticsLabel: l10n.t(L10nKey.settingsStorageDeleteFile, {
-                'name': f.relPath,
-              }),
-              confirmLabel: l10n.t(L10nKey.threadConfirmDelete),
-              confirmSemanticsLabel: l10n.t(
-                L10nKey.settingsStorageDeleteFileConfirm,
-              ),
-              onConfirmed: () =>
-                  unawaited(controller.deleteStorageFile(f.relPath)),
+      child: bistreRow([
+        InkText(f.relPath, role: InkTextRole.codeBlock, singleLine: true).exp,
+        const SizedBox(width: 8),
+        InkText.caption(l10n.fileSize(f.sizeBytes), color: theme.inkMuted),
+        if (f.deletable) ...[
+          const SizedBox(width: 6),
+          BistreTwoPressConfirmButton.icon(
+            key: ValueKey('storage_delete_${f.relPath}'),
+            iconSize: 12,
+            semanticsLabel: l10n.t(L10nKey.settingsStorageDeleteFile, {
+              'name': f.relPath,
+            }),
+            confirmLabel: l10n.t(L10nKey.threadConfirmDelete),
+            confirmSemanticsLabel: l10n.t(
+              L10nKey.settingsStorageDeleteFileConfirm,
             ),
-          ],
+            onConfirmed: () =>
+                unawaited(controller.deleteStorageFile(f.relPath)),
+          ),
         ],
-      ),
+      ], max: true),
     ),
   );
 
@@ -139,24 +136,6 @@ class StorageExportImportSection extends StatelessWidget {
       label: tr(L10nKey.settingsStorageChatsDataLabel),
       bottom: BistreActionBar(
         secondary: [
-          for (final f in ChatExportFormat.values)
-            _btn(
-              tr(f.settingsKey),
-              c.activeThread == null
-                  ? null
-                  : () => _save(
-                      l10n,
-                      L10nKey.settingsStorageExportCurrent,
-                      'bistre-chat.${f.ext}',
-                      f.filterKey,
-                      '*.${f.ext}',
-                      (p) => c.exportCurrentThreadToFile(
-                        p,
-                        format: f.name,
-                        notifySuccess: false,
-                      ),
-                    ),
-            ),
           _btn(
             tr(L10nKey.settingsStorageExportAll),
             () => _save(

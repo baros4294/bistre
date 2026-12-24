@@ -484,7 +484,8 @@ def plan_single_pr(
             "apps/bistre_app/integration_test/streaming_perf_test.dart",
         ) or f.startswith("apps/bistre_app/test_driver/"):
             has_desktop_linux = True
-            has_desktop_windows = True
+            if is_main_commit:
+                has_desktop_windows = True
             has_dart_guard = True
             if f == "tools/bistre_guard/lib/perf_runner.dart":
                 has_android = True

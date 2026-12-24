@@ -216,75 +216,71 @@ class ProjectHeaderRow extends StatelessWidget {
       builder: (_, hovered, hasFocusWithin) {
         final showActions = hovered || hasFocusWithin || isTouchPlatform;
         return BistreSpacing.only(t: 2, b: 2).pad(
-          Row(
-            children: [
-              BistreIconButton(
-                icon: isCollapsed
-                    ? BistreUiIcon.chevronEnd
-                    : BistreUiIcon.chevronDown,
-                size: 11,
-                dimension: 24,
-                color: theme.inkMuted,
-                expanded: !isCollapsed,
-                semanticsLabel: l10n.t(L10nKey.sidebarProjectToggleCollapse, {
-                  'name': name,
-                }),
-                onPressed: onToggle,
-              ),
-              BistreInteractive(
-                semanticsLabel: name,
-                selected: isSelected,
-                pressScale: 1.0,
-                focusBorderRadius: BistreRadius.r10,
-                onTap: onSelect ?? onToggle,
-                builder: (_, _, _) => bistrePanel(
-                  isSelected
-                      ? theme.bgElevated
-                      : (hovered ? theme.hoverTint : null),
-                  radius: BistreRadius.card,
-                  padding: BistreSpacing.steb(isSelected ? 4 : 6, 6, 6, 6),
-                  child: Row(
-                    children: [
-                      if (isSelected) const RubricMark.bar(height: 16),
-                      const BistreIcon.accent(BistreUiIcon.folder, size: 14),
-                      const SizedBox(width: 8),
-                      OwnDirection(
-                        text: name,
-                        child: InkText.label(
-                          name,
-                          color: theme.inkPrimary,
-                          singleLine: true,
-                        ),
-                      ).exp,
-                    ],
-                  ),
-                ).constrain(minHeight: minTapTarget),
-              ).exp,
-              RestAccessibleActions(
-                visible: showActions,
+          bistreRow([
+            BistreIconButton(
+              icon: isCollapsed
+                  ? BistreUiIcon.chevronEnd
+                  : BistreUiIcon.chevronDown,
+              size: 11,
+              dimension: 24,
+              color: theme.inkMuted,
+              expanded: !isCollapsed,
+              semanticsLabel: l10n.t(L10nKey.sidebarProjectToggleCollapse, {
+                'name': name,
+              }),
+              onPressed: onToggle,
+            ),
+            BistreInteractive(
+              semanticsLabel: name,
+              selected: isSelected,
+              pressScale: 1.0,
+              focusBorderRadius: BistreRadius.r10,
+              onTap: onSelect ?? onToggle,
+              builder: (_, _, _) => bistrePanel(
+                isSelected
+                    ? theme.bgElevated
+                    : (hovered ? theme.hoverTint : null),
+                radius: BistreRadius.card,
+                padding: BistreSpacing.steb(isSelected ? 4 : 6, 6, 6, 6),
                 child: bistreRow([
-                  BistreIconButton(
-                    icon: BistreUiIcon.plus,
-                    size: 13,
-                    dimension: 26,
-                    semanticsLabel: l10n.t(L10nKey.sidebarProjectNewChatIn, {
-                      'name': name,
-                    }),
-                    onPressed: onNewChat,
-                  ),
-                  BistreIconButton(
-                    icon: BistreUiIcon.settings,
-                    size: 13,
-                    dimension: 26,
-                    semanticsLabel: l10n.t(L10nKey.sidebarProjectSettings, {
-                      'name': name,
-                    }),
-                    onPressed: onEdit,
-                  ),
-                ]),
-              ),
-            ],
-          ),
+                  if (isSelected) const RubricMark.bar(height: 16),
+                  const BistreIcon.accent(BistreUiIcon.folder, size: 14),
+                  const SizedBox(width: 8),
+                  OwnDirection(
+                    text: name,
+                    child: InkText.label(
+                      name,
+                      color: theme.inkPrimary,
+                      singleLine: true,
+                    ),
+                  ).exp,
+                ], max: true),
+              ).constrain(minHeight: minTapTarget),
+            ).exp,
+            RestAccessibleActions(
+              visible: showActions,
+              child: bistreRow([
+                BistreIconButton(
+                  icon: BistreUiIcon.plus,
+                  size: 13,
+                  dimension: 26,
+                  semanticsLabel: l10n.t(L10nKey.sidebarProjectNewChatIn, {
+                    'name': name,
+                  }),
+                  onPressed: onNewChat,
+                ),
+                BistreIconButton(
+                  icon: BistreUiIcon.settings,
+                  size: 13,
+                  dimension: 26,
+                  semanticsLabel: l10n.t(L10nKey.sidebarProjectSettings, {
+                    'name': name,
+                  }),
+                  onPressed: onEdit,
+                ),
+              ]),
+            ),
+          ], max: true),
         );
       },
     );

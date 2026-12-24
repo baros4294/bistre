@@ -267,32 +267,30 @@ class _CommandPaletteState extends State<CommandPalette>
           },
           onTap: () => _runEntry(entry),
           padding: BistreSpacing.xy(10, 7),
-          child: Row(
-            children: [
-              entry.icon.glyph(
-                14,
-                isSelected ? theme.accentBrass : theme.inkSecondary,
-              ),
-              const SizedBox(width: 10),
-              InkText(
-                entry.label,
-                role: isSelected
-                    ? InkTextRole.labelStrong
-                    : InkTextRole.bodyCompact,
-                color: theme.inkPrimary,
-                singleLine: true,
-              ).exp,
-              if (entry.shortcut.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                if (entry.isKeyCombo && isTouchPlatform)
-                  const SizedBox.shrink()
-                else if (entry.isKeyCombo)
-                  buildPaletteKeycaps(theme, entry.shortcut)
-                else
-                  InkText.caption(entry.shortcut),
-              ],
+          child: bistreRow([
+            entry.icon.glyph(
+              14,
+              isSelected ? theme.accentBrass : theme.inkSecondary,
+            ),
+            const SizedBox(width: 10),
+            InkText(
+              entry.label,
+              role: isSelected
+                  ? InkTextRole.labelStrong
+                  : InkTextRole.bodyCompact,
+              color: theme.inkPrimary,
+              singleLine: true,
+            ).exp,
+            if (entry.shortcut.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              if (entry.isKeyCombo && isTouchPlatform)
+                const SizedBox.shrink()
+              else if (entry.isKeyCombo)
+                buildPaletteKeycaps(theme, entry.shortcut)
+              else
+                InkText.caption(entry.shortcut),
             ],
-          ),
+          ], max: true),
         ),
       ],
     );

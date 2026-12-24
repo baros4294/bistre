@@ -6,7 +6,9 @@
 
 use std::collections::HashMap;
 
-use bistre_protocol::{AppSettings, CronJobRecord, MemoryEntryRecord, ProjectRecord, TrustPreset};
+use bistre_protocol::{
+    AppSettings, CronJobRecord, MemoryEntryRecord, ProjectRecord, TrustPreset, UnattendedPolicy,
+};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
@@ -24,6 +26,14 @@ const fn trust_looseness(preset: TrustPreset) -> u8 {
         TrustPreset::Strict => 1,
         TrustPreset::GuidedCraft => 2,
         TrustPreset::UnchainedSandbox => 3,
+    }
+}
+
+const fn unattended_looseness(policy: UnattendedPolicy) -> u8 {
+    match policy {
+        UnattendedPolicy::DenyTier2AndContinue => 0,
+        UnattendedPolicy::PauseAndNotify => 1,
+        UnattendedPolicy::SandboxWorktreeAuto => 2,
     }
 }
 
@@ -49,10 +59,9 @@ fn parse_perm_map(val: Option<&Value>) -> HashMap<String, u8> {
 }
 
 /// Returns `true` when `incoming` loosens trust preset, relaxes the daily wallet cap, disables
-/// `Private requests`, or changes `ota_feed_url` (`D1-04`, `D4-01`).
+/// `Private requests`, changes `ota_feed_url`, loosens `unattended_policy`, or enables
+/// `termux_bridge_enabled` (`D1-04`, `D4-01`).
 pub(crate) fn loosens_app_safety(current: &AppSettings, incoming: &AppSettings) -> bool {
-    let looser_trust =
-        trust_looseness(incoming.trust_preset) > trust_looseness(current.trust_preset);
     let looser_cap = match (
         current.wallet_daily_ceiling_micros,
         incoming.wallet_daily_ceiling_micros,
@@ -61,9 +70,13 @@ pub(crate) fn loosens_app_safety(current: &AppSettings, incoming: &AppSettings) 
         (Some(cur), Some(new)) => new > cur,
         (None, _) => false,
     };
-    let looser_privacy = current.provider_stateless_default && !incoming.provider_stateless_default;
-    let ota_changed = incoming.ota_feed_url.trim() != current.ota_feed_url.trim();
-    looser_trust || looser_cap || looser_privacy || ota_changed
+    trust_looseness(incoming.trust_preset) > trust_looseness(current.trust_preset)
+        || looser_cap
+        || (current.provider_stateless_default && !incoming.provider_stateless_default)
+        || incoming.ota_feed_url.trim() != current.ota_feed_url.trim()
+        || unattended_looseness(incoming.unattended_policy)
+            > unattended_looseness(current.unattended_policy)
+        || (!current.termux_bridge_enabled && incoming.termux_bridge_enabled)
 }
 
 /// Returns `true` when importing `bundle` modifies any high-risk safety or execution surface and
@@ -103,6 +116,8 @@ fn contains_high_risk_json_key(val: &Value) -> bool {
                     | "tool_approvals"
                     | "shell_allowlist"
                     | "mcp_servers"
+                    | "unattended_policy"
+                    | "termux_bridge_enabled"
             )
     })
 }
@@ -136,27 +151,17 @@ fn tool_permissions_changed_or_loosened(
     let Some(val) = incoming_val else {
         return false;
     };
-    let Ok(current_val) = read_json_kv(storage, "agent.tool_permissions") else {
-        return true;
-    };
-    if current_val.as_ref() != Some(val) {
-        return true;
-    }
-    let current_perms = parse_perm_map(current_val.as_ref());
-    let incoming_perms = parse_perm_map(Some(val));
-    incoming_perms
-        .iter()
-        .any(|(k, inc_rank)| *inc_rank > current_perms.get(k).copied().unwrap_or(1))
+    read_json_kv(storage, "agent.tool_permissions")
+        .map_or(true, |current_val| current_val.as_ref() != Some(val))
 }
 
 fn web_search_changed(storage: &StorageHandle, incoming_search: Option<&str>) -> bool {
     let Some(ep) = incoming_search else {
         return false;
     };
-    let Ok(cur) = storage.get_kv_meta("agent.web_search") else {
-        return true;
-    };
-    cur.as_deref().map(str::trim) != Some(ep.trim())
+    storage
+        .get_kv_meta("agent.web_search")
+        .map_or(true, |cur| cur.as_deref().map(str::trim) != Some(ep.trim()))
 }
 
 fn assistants_changed(

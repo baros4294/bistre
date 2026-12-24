@@ -130,40 +130,37 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
           boxShadow: theme.floatingShadow,
           child: bistreColumn([
             // Keep the close button pinned to the top-end corner at every width.
-            Row(
-              children: [
-                const BistreIcon.accent(BistreUiIcon.chat, size: 17),
+            bistreRow([
+              const BistreIcon.accent(BistreUiIcon.chat, size: 17),
+              const SizedBox(width: BistreSpacing.s8),
+              InkText(
+                l10n.joinMeta(headingParts),
+                role: InkTextRole.titleMedium,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                isHeader: true,
+              ).exp,
+              if (inlineActions) ...[
                 const SizedBox(width: BistreSpacing.s8),
-                InkText(
-                  l10n.joinMeta(headingParts),
-                  role: InkTextRole.titleMedium,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  isHeader: true,
-                ).exp,
-                if (inlineActions) ...[
-                  const SizedBox(width: BistreSpacing.s8),
-                  if (closeEmptyButton != null) ...[
-                    closeEmptyButton,
-                    const SizedBox(width: BistreSpacing.s4),
-                  ],
-                  newTabButton,
+                if (closeEmptyButton != null) ...[
+                  closeEmptyButton,
                   const SizedBox(width: BistreSpacing.s4),
                 ],
-                bistreCloseButton(
-                  l10n.t(L10nKey.shellTabsCloseOverview),
-                  widget.onClose,
-                  size: 15,
-                  dimension: 34,
-                ),
+                newTabButton,
+                const SizedBox(width: BistreSpacing.s4),
               ],
-            ),
+              bistreCloseButton(
+                l10n.t(L10nKey.shellTabsCloseOverview),
+                widget.onClose,
+                size: 15,
+                dimension: 34,
+              ),
+            ], max: true),
             if (!inlineActions)
-              Wrap(
+              bistreWrap(
+                [newTabButton, ?closeEmptyButton],
                 spacing: BistreSpacing.s8,
-                runSpacing: BistreSpacing.s8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [newTabButton, ?closeEmptyButton],
+                center: true,
               ),
             if (tabs.length > 3 || _filterCtrl.text.isNotEmpty)
               QuillInput(
@@ -198,15 +195,16 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                 fadeColor: theme.bgElevated,
                 child: bistreColumn([
                   for (final row in rows)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: BistreSpacing.s8,
-                      children: [
+                    bistreRow(
+                      [
                         for (final tab in row)
                           _tabCard(theme, l10n, tab, tab.id == activeId).exp,
                         if (columns == 2 && row.length == 1)
                           const SizedBox.shrink().exp,
                       ],
+                      spacing: BistreSpacing.s8,
+                      max: true,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                     ),
                 ], spacing: BistreSpacing.s8),
               ).flexible,

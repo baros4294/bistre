@@ -66,11 +66,8 @@ Widget buildSubagentDrawerHeader(
       ),
       trailingGap: 6,
     ),
-    Wrap(
-      spacing: 8,
-      runSpacing: 4,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
+    bistreWrap(
+      [
         for (final (k, c) in [
           (subagentProfileKey(run), theme.inkSecondary),
           (
@@ -92,6 +89,9 @@ Widget buildSubagentDrawerHeader(
             onPressed: onOpenConflict,
           ),
       ],
+      spacing: 8,
+      runSpacing: 4,
+      center: true,
     ),
   ], spacing: 6),
 );
@@ -120,9 +120,8 @@ class SubagentInlineErrorBanner extends StatelessWidget {
       color: t.statusErr.withValues(alpha: 0.08),
       borderColor: t.statusErr.withValues(alpha: 0.35),
       padding: BistreSpacing.xy(12, 8),
-      child: Row(
-        spacing: 8,
-        children: [
+      child: bistreRow(
+        [
           BistreStatusMark(
             shape: BistreStatusShape.triangle,
             color: t.statusErr,
@@ -143,6 +142,8 @@ class SubagentInlineErrorBanner extends StatelessWidget {
               dimension: 26,
             ),
         ],
+        spacing: 8,
+        max: true,
       ),
     );
     return announce
@@ -189,9 +190,8 @@ class SubagentStepRow extends StatelessWidget {
             label: l.joinMeta([stepTitle, sub, sLabel]),
             expanded: open,
             onPressed: onToggle,
-            child: Row(
-              spacing: 8,
-              children: [
+            child: bistreRow(
+              [
                 BistreStatusMark(
                   shape: BistreStatusShape.dot,
                   color: sColor,
@@ -208,6 +208,8 @@ class SubagentStepRow extends StatelessWidget {
                   color: t.inkMuted,
                 ),
               ],
+              spacing: 8,
+              max: true,
             ).constrain(minHeight: 36),
           ),
         ),
@@ -310,11 +312,8 @@ class SubagentDirectComposer extends StatelessWidget {
           maxLines: 3,
           compact: true,
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          alignment: WrapAlignment.end,
-          children: [
+        bistreWrap(
+          [
             for (final (k, pri, fn) in [
               if (run.isActive) ...[
                 (L10nKey.subagentActionSteer, false, onSubmit),
@@ -333,6 +332,9 @@ class SubagentDirectComposer extends StatelessWidget {
                 onPressed: sendingControl ? null : fn,
               ),
           ],
+          spacing: 8,
+          runSpacing: 6,
+          alignment: WrapAlignment.end,
         ),
       ], spacing: 8),
     );

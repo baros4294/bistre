@@ -255,9 +255,8 @@ class HeaderTitleRow extends StatelessWidget {
     final titleDir = contentDirection(title);
     final hasMessages = controller.visibleBranchNodes.isNotEmpty;
     final compact = isCompactViewport(context);
-    return Row(
-      spacing: 2,
-      children: [
+    return bistreRow(
+      [
         InlineTitleEditor(
           // One editor per chat (and per Settings visit): switching ends
           // an edit without saving it into the next chat.
@@ -319,11 +318,13 @@ class HeaderTitleRow extends StatelessWidget {
             onPressed: () => unawaited(controller.togglePinThread(thread.id)),
           ),
       ],
+      spacing: 2,
+      max: true,
     );
   }
 }
 
-/// Interactive header model subtitle with inline trailing chevron that stays attached on wrap.
+/// Interactive header model subtitle with a non-wrapping inline trailing chevron.
 class HeaderModelSubtitle extends StatelessWidget {
   const HeaderModelSubtitle({
     super.key,
@@ -337,23 +338,20 @@ class HeaderModelSubtitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Text.rich(
-      TextSpan(
-        text: label,
-        style: BistreTypography.captionMeta(
-          theme.inkSecondary,
-          config: theme.typography,
-        ),
-        children: [
-          WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: BistreSpacing.only(s: 4)
-                .pad(BistreUiIcon.chevronDown.glyph(11, theme.inkMuted)),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      children: [
+        Flexible(
+          child: InkText.caption(
+            label,
+            color: theme.inkSecondary,
+            maxLines: maxLines,
+            overflow: TextOverflow.ellipsis,
           ),
-        ],
-      ),
-      maxLines: maxLines,
-      overflow: TextOverflow.ellipsis,
+        ),
+        BistreUiIcon.chevronDown.glyph(11, theme.inkMuted),
+      ],
     );
   }
 }
@@ -371,25 +369,22 @@ Widget buildShellChatColumn({
   leadingFactor: splitDocked ? 0.75 : 0.5,
   trailingFactor: splitDocked ? 0.25 : 0.5,
   child: LayoutBuilder(
-    builder: (context, constraints) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(flex: centerEmpty ? 2 : 1, child: feed),
-        if (helperStrip != null)
-          helperStrip
-        else if (controller case final ctrl?)
-          ListenableBuilder(
-            listenable: ctrl.stores.header,
-            builder: (_, _) => ChatInlineHelperStrip(controller: ctrl),
-          ),
-        if (!hideComposer)
-          SingleChildScrollView(
-            reverse: true,
-            child: composer,
-          ).constrain(maxHeight: constraints.maxHeight),
-        if (centerEmpty) const Spacer(flex: 3),
-      ],
-    ),
+    builder: (context, constraints) => bistreColumn([
+      Expanded(flex: centerEmpty ? 2 : 1, child: feed),
+      if (helperStrip != null)
+        helperStrip
+      else if (controller case final ctrl?)
+        ListenableBuilder(
+          listenable: ctrl.stores.header,
+          builder: (_, _) => ChatInlineHelperStrip(controller: ctrl),
+        ),
+      if (!hideComposer)
+        SingleChildScrollView(
+          reverse: true,
+          child: composer,
+        ).constrain(maxHeight: constraints.maxHeight),
+      if (centerEmpty) const Spacer(flex: 3),
+    ], max: true),
   ),
 );
 

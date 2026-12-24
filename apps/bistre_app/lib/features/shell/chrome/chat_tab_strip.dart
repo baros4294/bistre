@@ -57,9 +57,8 @@ class _ChatTabStripState extends State<ChatTabStrip> {
     final tabH = MediaQuery.textScalerOf(context).scale(32).clamp(32.0, 72.0);
     return SizedBox(
       height: tabH,
-      child: Row(
-        spacing: BistreSpacing.s8,
-        children: [
+      child: bistreRow(
+        [
           ScrollEdgeFade(
             axis: Axis.horizontal,
             fadeColor: theme.bgCanvas,
@@ -107,6 +106,8 @@ class _ChatTabStripState extends State<ChatTabStrip> {
             onPressed: ctrl.openTabSwitcher,
           ),
         ],
+        spacing: BistreSpacing.s8,
+        max: true,
       ),
     );
   }

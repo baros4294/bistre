@@ -518,11 +518,8 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
         ),
       ),
       const SizedBox(height: BistreSpacing.s8),
-      Wrap(
-        spacing: BistreSpacing.s8,
-        runSpacing: BistreSpacing.s8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
+      bistreWrap(
+        [
           SizedBox.square(
             dimension: 26,
             child: bistrePanel(
@@ -555,6 +552,8 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
               status: ratio >= 4.5 ? WaxSealStatus.ok : WaxSealStatus.warn,
             ),
         ],
+        spacing: BistreSpacing.s8,
+        center: true,
       ),
       if (_hexInvalid)
         QuillInlineError(

@@ -33,9 +33,8 @@ export 'earlier_messages_button.dart'
 Widget buildPinnedContextBanner(BuildContext context, VoidCallback onClear) {
   final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
   return BistreSpacing.only(t: 4, b: 6).pad(
-    Row(
-      spacing: 6,
-      children: [
+    bistreRow(
+      [
         const Expanded(child: FolioDivider()),
         const BistreIcon.accent(BistreUiIcon.pinFilled, size: 12),
         InkText.caption(
@@ -50,6 +49,8 @@ Widget buildPinnedContextBanner(BuildContext context, VoidCallback onClear) {
         ),
         const Expanded(child: FolioDivider()),
       ],
+      spacing: 6,
+      max: true,
     ),
   );
 }
@@ -182,12 +183,7 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
           else
             InkText.compact(widget.node.content, color: theme.inkSecondary),
           if (actions.isNotEmpty)
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 8,
-              runSpacing: 8,
-              children: actions,
-            ),
+            bistreWrap(actions, spacing: 8, alignment: WrapAlignment.end),
         ], spacing: 8),
       ),
     );
@@ -231,12 +227,13 @@ Widget buildStreamingPassageCard(
     ).flexible,
     FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
   ], spacing: BistreSpacing.s8);
-  final staticHeaderRow = Row(
-    spacing: BistreSpacing.s12,
-    children: [
+  final staticHeaderRow = bistreRow(
+    [
       Flexible(flex: 0, child: staticHeaderPrefix),
       InlineLiveRunStatus(controller: controller).exp,
     ],
+    spacing: BistreSpacing.s12,
+    max: true,
   );
   final liveStatusWidget = InlineLiveRunStatus(
     controller: controller,
@@ -300,11 +297,7 @@ Widget buildStreamingPassageCard(
       final isBubbles = layoutMode == FolioLayoutMode.bubbles;
       final contentCol = contentChildren.isEmpty
           ? null
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 8,
-              children: contentChildren,
-            );
+          : bistreColumn(contentChildren, spacing: 8, max: true);
       final body = contentCol == null
           ? null
           : isBubbles
@@ -413,12 +406,13 @@ Widget _feedSystemNote(
   BistreUiIcon icon,
   L10nKey labelKey,
 ) => BistreSpacing.symV(BistreSpacing.s8).pad(
-  Row(
-    spacing: BistreSpacing.s8,
-    children: [
+  bistreRow(
+    [
       icon.glyph(12, BistreTheme.of(context).inkMuted),
       InkText.caption(BistreLocalizations.of(context).t(labelKey)).exp,
     ],
+    spacing: BistreSpacing.s8,
+    max: true,
   ),
 );
 

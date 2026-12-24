@@ -270,7 +270,7 @@ void registerResponsivePrimitivesCases() {
   );
 
   testWidgets(
-    'HeaderModelSubtitle renders inline chevron WidgetSpan alongside wrapped text',
+    'HeaderModelSubtitle keeps trailing chevron inline alongside narrow wrapped text',
     (tester) async {
       await pumpThemed(
         tester,
@@ -287,6 +287,11 @@ void registerResponsivePrimitivesCases() {
       );
       expect(find.byType(HeaderModelSubtitle), findsOneWidget);
       expect(find.byType(BistreIcon), findsOneWidget);
+      final textRect = tester.getRect(find.text('test-chat-model on OpenAI'));
+      final iconRect = tester.getRect(find.byType(BistreIcon));
+      expect(iconRect.top, greaterThanOrEqualTo(textRect.top));
+      expect(iconRect.bottom, lessThanOrEqualTo(textRect.bottom));
+      expect(iconRect.left, greaterThanOrEqualTo(textRect.right));
       expect(tester.takeException(), isNull);
     },
   );

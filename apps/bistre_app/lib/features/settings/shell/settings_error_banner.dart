@@ -36,13 +36,10 @@ class SettingsErrorBanner extends StatelessWidget {
   }
 
   static Widget wrapPane(FolioController ctrl, {required Widget child}) =>
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (shows(ctrl)) padded(ctrl, horizontal: BistreSpacing.s16),
-          child.exp,
-        ],
-      );
+      bistreColumn([
+        if (shows(ctrl)) padded(ctrl, horizontal: BistreSpacing.s16),
+        child.exp,
+      ], max: true);
 
   Future<void> _copyDetails(ThreadDiagnosticState diag) =>
       copyRedactedDiagnostic(

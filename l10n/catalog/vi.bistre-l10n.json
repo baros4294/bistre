@@ -3787,37 +3787,9 @@
       "max_chars": 16,
       "placeholders": {}
     },
-    "composer.mention.file_desc": {
-      "message": "Đính kèm tệp trong thư mục",
-      "context": "Description for @file mention",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.mention.mcp_desc": {
-      "message": "Dùng công cụ MCP đã kết nối",
-      "context": "Description for @mcp mention",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.mention.memory_desc": {
-      "message": "Lấy từ bộ nhớ đã lưu",
-      "context": "Description for @memory mention",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
     "composer.mention.mount_desc": {
       "message": "Chọn thư mục làm việc",
       "context": "Description for @mount mention",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.mention.thread_desc": {
-      "message": "Tham chiếu cuộc trò chuyện khác",
-      "context": "Description for @thread mention",
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
@@ -5882,11 +5854,25 @@
       "max_chars": 56,
       "placeholders": {}
     },
+    "quick_ask.context_loose": {
+      "message": "Riêng lẻ",
+      "context": "Floating Quick Ask context selector option for chats not grouped in any project",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "quick_ask.empty_hint": {
       "message": "Hỏi nhanh điều gì đó. Nhấn Esc để ẩn.",
       "context": "Floating Quick Ask mini-window empty state hint",
       "tone": "calm_editorial",
       "max_chars": 52,
+      "placeholders": {}
+    },
+    "quick_ask.nothing_to_send": {
+      "message": "Nhập ghi chú hoặc đính kèm tệp trước.",
+      "context": "Floating Quick Ask notice when Send to active chat is clicked with no text or attachments",
+      "tone": "calm_editorial",
+      "max_chars": 48,
       "placeholders": {}
     },
     "quick_ask.open_in_main": {
@@ -5910,11 +5896,44 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "quick_ask.queue_message": {
+      "message": "Xếp hàng tin nhắn",
+      "context": "Floating Quick Ask composer button that queues a follow-up while streaming",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "quick_ask.queued_item": {
+      "message": "Đang chờ: {text}",
+      "context": "Floating Quick Ask compact chip showing a queued follow-up message above the composer",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "text": {
+          "type": "string",
+          "example": "Check timeout flag"
+        }
+      }
+    },
     "quick_ask.screenshot_failed": {
       "message": "Không thể chụp ảnh màn hình.",
       "context": "Floating Quick Ask mini-window notice when taking a screen capture fails or is cancelled",
       "tone": "calm_editorial",
       "max_chars": 48,
+      "placeholders": {}
+    },
+    "quick_ask.send_to_main": {
+      "message": "Gửi vào đoạn chat hiện tại",
+      "context": "Floating Quick Ask header button that sends the current draft or attachments to the active main-window chat",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "quick_ask.sent_to_main": {
+      "message": "Đã gửi vào đoạn chat hiện tại.",
+      "context": "Floating Quick Ask confirmation toast after forwarding draft or attachments to the main window",
+      "tone": "calm_editorial",
+      "max_chars": 40,
       "placeholders": {}
     },
     "quick_ask.take_screenshot": {
@@ -10057,34 +10076,6 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "settings.storage.export_current": {
-      "message": "Xuất đoạn chat hiện tại",
-      "context": "Save dialog title for exporting the active chat",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.storage.export_current_html": {
-      "message": "Xuất cuộc trò chuyện (HTML)",
-      "context": "Button exporting the current chat as print-ready HTML",
-      "tone": "concise_action",
-      "max_chars": 27,
-      "placeholders": {}
-    },
-    "settings.storage.export_current_json": {
-      "message": "Chat dạng tệp",
-      "context": "Button exporting the current chat as JSON",
-      "tone": "concise_action",
-      "max_chars": 31,
-      "placeholders": {}
-    },
-    "settings.storage.export_current_md": {
-      "message": "Xuất cuộc trò chuyện (MD)",
-      "context": "Button exporting the current chat as Markdown",
-      "tone": "concise_action",
-      "max_chars": 27,
-      "placeholders": {}
-    },
     "settings.storage.export_import_hint": {
       "message": "Xuất hoặc khôi phục đoạn chat và cài đặt (không gồm khóa bí mật) dưới dạng tệp cục bộ.",
       "context": "Subtitle of the Export & Import section in Updates & Storage settings",
@@ -10594,13 +10585,6 @@
     "settings.tab.general": {
       "message": "Chung",
       "context": "Settings navigation tab for profile, language, shortcuts, chat behavior, and notifications",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.tab.memory": {
-      "message": "Bộ nhớ",
-      "context": "Settings tab for cross-chat memory, skills, hooks, and schedules",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
@@ -11589,6 +11573,13 @@
       "context": "Empty state for discovered skills",
       "tone": "calm_editorial",
       "max_chars": 110,
+      "placeholders": {}
+    },
+    "skills.hub_title": {
+      "message": "Kỹ năng",
+      "context": "Agent settings hub row title and composer slash menu badge for skills",
+      "tone": "calm_editorial",
+      "max_chars": 24,
       "placeholders": {}
     },
     "skills.install_file": {

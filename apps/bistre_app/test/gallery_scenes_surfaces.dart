@@ -6,6 +6,7 @@ library;
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/chat/composer/composer_prompts_control.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -119,7 +120,10 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     fixtures: _seedPromptTemplates,
     prepare: (s) async {
       await s.ctrl.ensureLibraryLoaded();
-      final field = find.byType(EditableText).first;
+      final field = find.descendant(
+        of: find.byType(FolioComposer),
+        matching: find.byType(EditableText),
+      );
       await s.tester.tap(field);
       await s.tester.enterText(field, '/');
       await s.tester.pumpAndSettle();
@@ -130,7 +134,10 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     fixtures: seedContextAndSkills,
     prepare: (s) async {
       await s.ctrl.ensureLibraryLoaded();
-      final field = find.byType(EditableText).first;
+      final field = find.descendant(
+        of: find.byType(FolioComposer),
+        matching: find.byType(EditableText),
+      );
       await s.tester.tap(field);
       await s.tester.enterText(field, '@');
       await s.tester.pumpAndSettle();

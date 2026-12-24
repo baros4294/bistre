@@ -35,9 +35,8 @@ Widget buildInspectorDisclosure(
         hovered ? theme.hoverTint : null,
         radius: BistreRadius.control,
         padding: BistreSpacing.xy(4, 8),
-        child: Row(
-          spacing: 6,
-          children: [
+        child: bistreRow(
+          [
             InkText.label(
               label,
               color: theme.inkPrimary,
@@ -56,6 +55,8 @@ Widget buildInspectorDisclosure(
               theme.inkMuted,
             ),
           ],
+          spacing: 6,
+          max: true,
         ),
       ),
     ),
@@ -119,13 +120,8 @@ Widget buildInspectorUsageSpend(
   ),
   const SizedBox(height: 6),
   LayoutBuilder(
-    builder: (_, constraints) => Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      crossAxisAlignment: limitInvalid
-          ? WrapCrossAlignment.start
-          : WrapCrossAlignment.center,
-      children: [
+    builder: (_, constraints) => bistreWrap(
+      [
         SizedBox(
           width: math.min(constraints.maxWidth, hasActiveLimit ? 112.0 : 164.0),
           child: QuillInput(
@@ -155,6 +151,10 @@ Widget buildInspectorUsageSpend(
             onPressed: onRemoveLimit,
           ),
       ],
+      spacing: 6,
+      crossAxisAlignment: limitInvalid
+          ? WrapCrossAlignment.start
+          : WrapCrossAlignment.center,
     ),
   ),
 ]);
@@ -262,9 +262,8 @@ Widget buildInspectorReplyBehavior(
   ),
   if (hasThread)
     BistreSpacing.only(t: 6).pad(
-      Row(
-        spacing: 8,
-        children: [
+      bistreRow(
+        [
           bistreColumn([
             InkText.caption(
               l10n.t(L10nKey.chatPersistentMode),
@@ -279,6 +278,8 @@ Widget buildInspectorReplyBehavior(
             onChanged: (v) => unawaited(ctrl.setThreadPersistentMode(v)),
           ),
         ],
+        spacing: 8,
+        max: true,
       ),
     ),
 ], spacing: 6);

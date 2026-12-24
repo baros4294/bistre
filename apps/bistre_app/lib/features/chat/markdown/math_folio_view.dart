@@ -101,9 +101,8 @@ class _MathFolioViewState extends State<MathFolioView> {
       radius: BistreRadius.card,
       border: theme.borderHairline,
       child: BistreSpacing.steb(14, 12, 10, 12).pad(
-        Row(
-          spacing: 8,
-          children: [
+        bistreRow(
+          [
             FocusableHorizontalScroller(
               child: BistreSpacing.symV(4).pad(rendered),
             ).exp,
@@ -114,6 +113,8 @@ class _MathFolioViewState extends State<MathFolioView> {
               onCopy: () => widget.onCopyLatex(widget.latex),
             ),
           ],
+          spacing: 8,
+          max: true,
         ),
       ),
     );

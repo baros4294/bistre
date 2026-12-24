@@ -329,9 +329,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       },
       child: buildBootStateGate(
         ctrl,
-        builder: (context, state) => state == BootState.loading
-            ? ColoredBox(color: theme.bgCanvas)
-            : _buildReadyShell(context, theme, l10n, ctrl),
+        readyBuilder: (context) => _buildReadyShell(context, theme, l10n, ctrl),
       ),
     );
   }
@@ -413,9 +411,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             },
           );
         }
-        final chatPanes = Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        final chatPanes = bistreRow(
+          [
             ws!.exp,
             if (splitDocked) ...[
               const FolioDivider(vertical: true),
@@ -429,6 +426,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               ).exp,
             ],
           ],
+          max: true,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
         );
         if (!canDockInspector) return chatPanes;
         return _trailingDock(
@@ -453,21 +452,17 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       footer: const SizedBox.shrink(),
     );
 
-    final desktopSidebar = Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ListenableBuilder(
-          listenable: ctrl.stores.sidebar,
-          builder: (context, _) => FolioSidebar(
-            controller: ctrl,
-            onSelectThreadComplete: () {},
-            canSplitView: canDockInspector,
-          ),
+    final desktopSidebar = bistreRow([
+      ListenableBuilder(
+        listenable: ctrl.stores.sidebar,
+        builder: (context, _) => FolioSidebar(
+          controller: ctrl,
+          onSelectThreadComplete: () {},
+          canSplitView: canDockInspector,
         ),
-        const FolioDivider(vertical: true),
-      ],
-    );
+      ),
+      const FolioDivider(vertical: true),
+    ], crossAxisAlignment: CrossAxisAlignment.stretch);
     final baseLayout = ColoredBox(
       color: theme.bgCanvas,
       child: isWide
@@ -577,17 +572,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     reduceMotionOverride: reduceMotionOverride,
     minDockedContentWidth: 420,
     onDismissOverlay: onDismiss,
-    sidebarBuilder: (ctx) => Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const FolioDivider(vertical: true),
-        ListenableBuilder(
-          listenable: widget.controller,
-          builder: (c, _) => paneBuilder(c),
-        ),
-      ],
-    ),
+    sidebarBuilder: (ctx) => bistreRow([
+      const FolioDivider(vertical: true),
+      ListenableBuilder(
+        listenable: widget.controller,
+        builder: (c, _) => paneBuilder(c),
+      ),
+    ], crossAxisAlignment: CrossAxisAlignment.stretch),
     child: child,
   );
 
@@ -654,18 +645,19 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                     scale >= kHeaderStackTextScale && c.maxWidth / scale < 600;
             final leadingRow = SidebarDockSlideFollower(
               leadingFactor: 1.0,
-              child: Row(
-                crossAxisAlignment: stack
-                    ? CrossAxisAlignment.start
-                    : CrossAxisAlignment.center,
-                spacing: 8,
-                children: [
+              child: bistreRow(
+                [
                   sidebarBtn,
                   bistreColumn([
                     HeaderTitleRow(active: active, controller: ctrl),
                     if (modelSubtitle != null) modelTrigger(stack),
                   ], start: true).exp,
                 ],
+                spacing: 8,
+                max: true,
+                crossAxisAlignment: stack
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.center,
               ),
             );
             return ValueListenableBuilder(

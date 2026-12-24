@@ -401,13 +401,14 @@ Widget bistreDot(
   ),
 );
 
-/// Shorthand for a tight [Column] (`MainAxisSize.min`), stretched or start-aligned.
+/// Shorthand for a [Column] (`MainAxisSize.min` by default), stretched or start-aligned.
 Widget bistreColumn(
   List<Widget> children, {
   double spacing = 0,
+  bool max = false,
   bool start = false,
 }) => Column(
-  mainAxisSize: MainAxisSize.min,
+  mainAxisSize: max ? MainAxisSize.max : MainAxisSize.min,
   crossAxisAlignment: start
       ? CrossAxisAlignment.start
       : CrossAxisAlignment.stretch,
@@ -415,6 +416,33 @@ Widget bistreColumn(
   children: children,
 );
 
-/// Shorthand for a tight [Row] (`MainAxisSize.min`).
-Widget bistreRow(List<Widget> children, {double spacing = 0}) =>
-    Row(mainAxisSize: MainAxisSize.min, spacing: spacing, children: children);
+/// Shorthand for a tight [Row] (`MainAxisSize.min` by default).
+Widget bistreRow(
+  List<Widget> children, {
+  double spacing = 0,
+  bool max = false,
+  CrossAxisAlignment crossAxisAlignment = CrossAxisAlignment.center,
+}) => Row(
+  mainAxisSize: max ? MainAxisSize.max : MainAxisSize.min,
+  crossAxisAlignment: crossAxisAlignment,
+  spacing: spacing,
+  children: children,
+);
+
+/// Shorthand for a [Wrap] whose default `runSpacing` matches `spacing`.
+Widget bistreWrap(
+  List<Widget> children, {
+  double spacing = 0,
+  double? runSpacing,
+  WrapAlignment alignment = WrapAlignment.start,
+  bool center = false,
+  WrapCrossAlignment? crossAxisAlignment,
+}) => Wrap(
+  spacing: spacing,
+  runSpacing: runSpacing ?? spacing,
+  alignment: alignment,
+  crossAxisAlignment:
+      crossAxisAlignment ??
+      (center ? WrapCrossAlignment.center : WrapCrossAlignment.start),
+  children: children,
+);

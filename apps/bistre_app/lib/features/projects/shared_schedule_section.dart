@@ -137,10 +137,11 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
             nameField,
             schedField,
           ] else
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            bistreRow(
+              [nameField.exp, schedField.exp],
               spacing: BistreSpacing.s12,
-              children: [nameField.exp, schedField.exp],
+              max: true,
+              crossAxisAlignment: CrossAxisAlignment.start,
             ),
           field(
             2,
@@ -175,9 +176,8 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
       if (status != null) status,
     ]);
     return widget.rowPadding.pad(
-      Row(
-        spacing: BistreSpacing.s8,
-        children: [
+      bistreRow(
+        [
           bistreColumn(
             [
               InkText.compact(job.name, color: t.inkPrimary),
@@ -200,6 +200,8 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
                 unawaited(widget.controller.deleteCronJob(job.id)),
           ),
         ],
+        spacing: BistreSpacing.s8,
+        max: true,
       ),
     );
   }
@@ -246,12 +248,13 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
           hovered ? t.hoverTint : null,
           radius: BistreRadius.control,
           padding: BistreSpacing.xy(BistreSpacing.s8, 10),
-          child: Row(
-            spacing: BistreSpacing.s8,
-            children: [
+          child: bistreRow(
+            [
               BistreUiIcon.plus.glyph(15, t.inkSecondary),
               InkText.compact(addLabel, color: t.inkSecondary).exp,
             ],
+            spacing: BistreSpacing.s8,
+            max: true,
           ),
         ).constrain(minHeight: minTapTarget),
       ),
