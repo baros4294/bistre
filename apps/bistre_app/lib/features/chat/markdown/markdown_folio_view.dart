@@ -299,9 +299,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     if (next is MdHeading) {
       return widget.compact ? BistreSpacing.s8 : BistreSpacing.s12;
     }
-    if (prev is MdHeading) {
-      return BistreSpacing.s4;
-    }
+    if (prev is MdHeading) return BistreSpacing.s4;
     if (prev is MdCodeBlock ||
         next is MdCodeBlock ||
         prev is MdTable ||
@@ -530,20 +528,19 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     return BistreSpacing.only(s: listDepth == 0 ? 4 : 16).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: itemGap,
         children: [
-          for (var i = 0; i < list.items.length; i++) ...[
-            if (i > 0) SizedBox(height: itemGap),
+          for (final item in list.items)
             _buildListItem(
               context,
               theme,
-              list.items[i],
+              item,
               ordered: list.ordered,
               bulletGlyph: bulletGlyph,
               inQuote: inQuote,
               listDepth: listDepth,
               tight: list.tight,
             ),
-          ],
         ],
       ),
     );

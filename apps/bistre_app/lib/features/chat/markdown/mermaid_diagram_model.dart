@@ -306,9 +306,7 @@ void _parseSequenceLine(
   final toEnd = _scanSeqIdEnd(line, pos, work);
   if (toEnd == pos) return null;
   final colonPos = _skipMermaidSpaces(line, toEnd, work);
-  if (colonPos >= line.length || line.codeUnitAt(colonPos) != 0x3A) {
-    return null;
-  }
+  if (colonPos >= line.length || line.codeUnitAt(colonPos) != 0x3A) return null;
   work.steps += line.length - colonPos;
   return (
     line.substring(0, fromEnd),

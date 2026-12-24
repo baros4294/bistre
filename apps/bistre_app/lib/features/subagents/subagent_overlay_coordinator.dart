@@ -77,11 +77,8 @@ class _SubagentActionsInherited extends InheritedWidget {
 }
 
 /// Small status indicator dot shared by helper strip, inspector, and drawer steps.
-Widget subagentStatusDot(Color color, [double size = 8]) => Container(
-  width: size,
-  height: size,
-  decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-);
+Widget subagentStatusDot(Color color, [double size = 8]) =>
+    bistreDot(color, size);
 
 /// Shared controller/busy-state lifecycle for subagent strip and Studio inspector.
 mixin SubagentRunControlMixin<T extends StatefulWidget> on State<T> {

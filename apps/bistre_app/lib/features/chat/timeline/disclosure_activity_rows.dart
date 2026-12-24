@@ -118,16 +118,15 @@ class GroupedActionRowState extends State<GroupedActionRow> {
       leadingIcon: widget.icon,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
         children: [
-          for (var i = 0; i < widget.entries.length; i++) ...[
-            if (i > 0) const SizedBox(height: 4),
+          for (final entry in widget.entries)
             ToolTimelineRow(
-              key: ValueKey(widget.entries[i].id),
-              entry: widget.entries[i],
+              key: ValueKey(entry.id),
+              entry: entry,
               onOpenLink: widget.onOpenLink,
               onRewindCheckpoint: widget.onRewindCheckpoint,
             ),
-          ],
         ],
       ),
     );
@@ -145,31 +144,27 @@ Widget _disclosureActivityRow(
 }) {
   final chevron = (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
       .glyph(11, theme.inkMuted);
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      ActivityRowTap(
-        semanticsLabel: label,
-        expanded: open,
-        onPressed: onToggle,
-        child: BistreSpacing.symV(2).pad(
-          Row(
-            spacing: 6,
-            children: [
-              leadingIcon?.glyph(12, theme.inkMuted) ?? chevron,
-              InkText.caption(label, color: color, singleLine: true).exp,
-              if (leadingIcon != null) chevron,
-            ],
-          ),
+  return bistreColumn([
+    ActivityRowTap(
+      semanticsLabel: label,
+      expanded: open,
+      onPressed: onToggle,
+      child: BistreSpacing.symV(2).pad(
+        Row(
+          spacing: 6,
+          children: [
+            leadingIcon?.glyph(12, theme.inkMuted) ?? chevron,
+            InkText.caption(label, color: color, singleLine: true).exp,
+            if (leadingIcon != null) chevron,
+          ],
         ),
       ),
-      DisclosureReveal(
-        open: open,
-        child: BistreSpacing.only(s: 16, t: 4).pad(child),
-      ),
-    ],
-  );
+    ),
+    DisclosureReveal(
+      open: open,
+      child: BistreSpacing.only(s: 16, t: 4).pad(child),
+    ),
+  ]);
 }
 
 /// Zero-`saveLayer` top gradient fade over the live Markdown peek viewport.
@@ -211,18 +206,16 @@ class ToolResultImages extends StatelessWidget {
   final ValueChanged<EngineNodeAttachment>? onOpen;
 
   @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: BistreSpacing.s8,
-      runSpacing: BistreSpacing.s8,
-      children: [
-        for (final img in images)
-          SentPictureThumb(
-            path: pathResolver != null ? pathResolver!(img) : img.blobRelPath,
-            name: img.name,
-            onOpen: () => onOpen?.call(img),
-          ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Wrap(
+    spacing: BistreSpacing.s8,
+    runSpacing: BistreSpacing.s8,
+    children: [
+      for (final img in images)
+        SentPictureThumb(
+          path: pathResolver != null ? pathResolver!(img) : img.blobRelPath,
+          name: img.name,
+          onOpen: () => onOpen?.call(img),
+        ),
+    ],
+  );
 }

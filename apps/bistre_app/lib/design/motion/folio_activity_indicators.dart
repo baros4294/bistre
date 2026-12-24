@@ -298,11 +298,10 @@ class _FolioProgressBarState extends State<FolioProgressBar>
       value: pct,
       child: SizedBox(
         height: widget.height,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.bgSurface,
-            border: Border.all(color: theme.borderControl),
-          ),
+        child: bistrePanel(
+          theme.bgSurface,
+          border: theme.borderControl,
+          radius: BorderRadius.zero,
           child: RepaintBoundary(
             child: CustomPaint(
               size: Size.infinite,

@@ -36,6 +36,13 @@ pub(crate) fn collect_thread_artifacts(
         thread_id: thread_id.to_owned(),
         ..ThreadArtifactPlan::default()
     };
+    let warn = |err: bistre_protocol::BistreError, what: &str| {
+        tracing::warn!(
+            key = err.key.as_key(),
+            thread_id,
+            "failed to list thread {what} before forensic delete"
+        );
+    };
     match storage.list_background_tasks(Some(thread_id), 200) {
         Ok(tasks) => {
             for task in tasks {
@@ -45,13 +52,7 @@ pub(crate) fn collect_thread_artifacts(
                 }
             }
         }
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                thread_id,
-                "failed to list thread background tasks before forensic delete"
-            );
-        }
+        Err(err) => warn(err, "background tasks"),
     }
     let mut hashes = HashSet::new();
     match storage.list_attachment_refs(thread_id) {
@@ -69,13 +70,7 @@ pub(crate) fn collect_thread_artifacts(
                 }
             }
         }
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                thread_id,
-                "failed to list thread attachments before forensic delete"
-            );
-        }
+        Err(err) => warn(err, "attachments"),
     }
     match storage.list_thread_attachment_meta_jsons(thread_id) {
         Ok(meta_jsons) => {
@@ -87,13 +82,7 @@ pub(crate) fn collect_thread_artifacts(
                 }
             }
         }
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                thread_id,
-                "failed to list thread attachment metadata before forensic delete"
-            );
-        }
+        Err(err) => warn(err, "attachment metadata"),
     }
     plan.attachment_hashes = hashes.into_iter().collect();
     plan
@@ -331,6 +320,7 @@ impl crate::InProcessEngine {
             settings.active_model_id.clear();
             self.storage.save_settings(settings)?;
         }
+        prune_provider_model_refs(&self.storage, &provider_id)?;
         Ok(())
     }
 
@@ -393,4 +383,35 @@ impl crate::InProcessEngine {
         }
         Ok(deleted)
     }
+}
+
+/// Removes entries belonging to `provider_id` from persisted favorite and recent model lists.
+fn prune_provider_model_refs(
+    storage: &StorageHandle,
+    provider_id: &str,
+) -> bistre_protocol::BistreResult<()> {
+    use bistre_protocol::{BistreError, DiagnosticKey};
+    for key in ["settings.favorite_models", "settings.recent_models"] {
+        let Some(raw) = storage.get_kv_meta(key)?.filter(|s| !s.trim().is_empty()) else {
+            continue;
+        };
+        let mut items = match serde_json::from_str::<Vec<serde_json::Value>>(&raw) {
+            Ok(list) => list,
+            Err(err) => {
+                tracing::warn!(key = DiagnosticKey::InternalError.as_key(), kv_key = key, error = %err, "skipping corrupt model ref list during provider delete");
+                continue;
+            }
+        };
+        let before = items.len();
+        items.retain(|e| {
+            e.get("provider_id").and_then(serde_json::Value::as_str) != Some(provider_id)
+        });
+        if items.len() != before {
+            let encoded = serde_json::to_string(&items).map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::InternalError, "serialize_model_refs")
+            })?;
+            storage.set_kv_meta(key.to_owned(), encoded)?;
+        }
+    }
+    Ok(())
 }

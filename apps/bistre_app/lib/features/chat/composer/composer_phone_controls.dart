@@ -220,15 +220,7 @@ class ComposerTrayToggle extends StatelessWidget {
           PositionedDirectional(
             top: 6,
             end: 6,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: theme.accentBrass,
-                  shape: BoxShape.circle,
-                ),
-                child: const SizedBox.square(dimension: 6),
-              ),
-            ),
+            child: IgnorePointer(child: bistreDot(theme.accentBrass, 6)),
           ),
       ],
     );

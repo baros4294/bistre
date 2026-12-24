@@ -23,10 +23,7 @@ pub(crate) fn parse_models_payload(
                         .get("displayName")
                         .and_then(Value::as_str)
                         .unwrap_or(id);
-                    out.push(ProviderModelInfo {
-                        id: id.to_owned(),
-                        display_name: display.to_owned(),
-                    });
+                    out.push(ProviderModelInfo::basic(id.to_owned(), display.to_owned()));
                 }
             }
         }
@@ -40,10 +37,7 @@ pub(crate) fn parse_models_payload(
                         .get("display_name")
                         .and_then(Value::as_str)
                         .unwrap_or(id);
-                    out.push(ProviderModelInfo {
-                        id: id.to_owned(),
-                        display_name: display.to_owned(),
-                    });
+                    out.push(ProviderModelInfo::basic(id.to_owned(), display.to_owned()));
                 }
             } else if let Some(items) = body.get("models").and_then(Value::as_array) {
                 for item in items {
@@ -54,10 +48,7 @@ pub(crate) fn parse_models_payload(
                     else {
                         continue;
                     };
-                    out.push(ProviderModelInfo {
-                        id: id.to_owned(),
-                        display_name: id.to_owned(),
-                    });
+                    out.push(ProviderModelInfo::basic(id.to_owned(), id.to_owned()));
                 }
             }
         }

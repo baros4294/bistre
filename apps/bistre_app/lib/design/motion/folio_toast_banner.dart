@@ -76,15 +76,7 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
   }
 
   Widget _buildBody(BistreThemeData theme, {required bool hasExtend}) {
-    final dot = SizedBox.square(
-      dimension: 7,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: widget.dotColor ?? theme.accentBrass,
-          shape: BoxShape.circle,
-        ),
-      ),
-    );
+    final dot = bistreDot(widget.dotColor ?? theme.accentBrass, 7);
     final text = InkText.compact(
       widget.message,
       color: theme.inkPrimary,

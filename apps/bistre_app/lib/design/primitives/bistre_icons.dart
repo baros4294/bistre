@@ -432,9 +432,7 @@ class LabIconCatalog {
     String? modelId,
   }) {
     final s = iconSlug?.trim().toLowerCase() ?? '';
-    if (s.isNotEmpty && _bySlug.containsKey(s)) {
-      return _bySlug[s];
-    }
+    if (s.isNotEmpty && _bySlug.containsKey(s)) return _bySlug[s];
 
     final probe = '${modelId ?? ''} ${providerName ?? ''} ${dialect ?? ''}'
         .toLowerCase();

@@ -111,11 +111,10 @@ Widget buildQuickSetupFooterLink(
       null,
       border: focused ? theme.accentBrass : null,
       borderWidth: 2,
-      child: const EdgeInsetsDirectional.all(BistreSpacing.s4).pad(
-        InkText.label(
-          label,
-          color: hovered && onTap != null ? theme.inkPrimary : theme.inkMuted,
-        ),
+      padding: const EdgeInsetsDirectional.all(BistreSpacing.s4),
+      child: InkText.label(
+        label,
+        color: hovered && onTap != null ? theme.inkPrimary : theme.inkMuted,
       ),
     ),
   ),

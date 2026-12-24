@@ -42,6 +42,7 @@ fn is_work_rpc(method: &str) -> bool {
     matches!(
         method,
         "lookup_model_catalog_info"
+            | "resolve_provider_model_catalog"
             | "fetch_provider_models"
             | "send_and_stream_reply"
             | "send_and_stream_reply_with_attachments"
@@ -116,6 +117,7 @@ fn is_idempotent_rpc(method: &str) -> bool {
             | "list_providers"
             | "get_provider_api_keys"
             | "lookup_model_catalog_info"
+            | "resolve_provider_model_catalog"
             | "fetch_provider_models"
             | "list_assistants"
             | "list_threads"
