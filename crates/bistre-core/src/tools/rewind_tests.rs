@@ -10,6 +10,7 @@ use bistre_protocol::{
     lock_or_recover,
 };
 use bistre_storage::StorageHandle;
+use bistre_storage::failpoints::{FailAction, FailpointScope};
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -334,5 +335,187 @@ async fn checkpoint_diff_returns_forward_patch_readonly() -> TestResult {
         std::fs::read_to_string(ws.join("note.txt"))?,
         "alpha\ngamma\ndelta\n"
     );
+    Ok(())
+}
+
+#[test]
+fn preflight_conflict_aborts_before_disk_writes() -> TestResult {
+    let (_tmp, storage, ws, tid) = setup_workspace()?;
+    bistre_protocol::atomic_write_bytes(&ws.join("src/b.txt"), b"b0\n")?;
+    let (u1_id, a1_id) = append_turn(&storage, &tid, None, "Turn 1", "Multi-edit")?;
+    edit_file(
+        &storage,
+        &ws,
+        (&tid, Some("r1"), Some(&a1_id)),
+        ("src/a.txt", "v0", "v1"),
+    )?;
+    edit_file(
+        &storage,
+        &ws,
+        (&tid, Some("r1"), Some(&a1_id)),
+        ("src/b.txt", "b0", "b1"),
+    )?;
+    // Plans execute in reverse chronological order: src/b.txt first, src/a.txt second.
+    bistre_protocol::atomic_write_bytes(&ws.join("src/a.txt"), b"external-a\nkeep\n")?;
+    let cp_count_before = storage.list_checkpoints_metadata(&tid, 50)?.len();
+
+    let target = RewindTarget::Turn { node_id: u1_id };
+    let empty = HashSet::new();
+    let err = execute_workspace_rewind(&storage, &ws, &tid, &target, &empty, &empty);
+    assert_eq!(err.err().map(|e| e.key), Some(DiagnosticKey::ToolStaleRead));
+    assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "b1\n");
+    assert_eq!(
+        std::fs::read_to_string(ws.join("src/a.txt"))?,
+        "external-a\nkeep\n"
+    );
+    assert_eq!(
+        storage.list_checkpoints_metadata(&tid, 50)?.len(),
+        cp_count_before
+    );
+    Ok(())
+}
+
+#[test]
+fn preflight_missing_blob_leaves_files_untouched() -> TestResult {
+    let (_tmp, storage, ws, tid) = setup_workspace()?;
+    bistre_protocol::atomic_write_bytes(&ws.join("src/b.txt"), b"b0\n")?;
+    let (u1_id, a1_id) = append_turn(&storage, &tid, None, "Turn 1", "Multi-edit")?;
+    edit_file(
+        &storage,
+        &ws,
+        (&tid, Some("r1"), Some(&a1_id)),
+        ("src/a.txt", "v0", "v1"),
+    )?;
+    edit_file(
+        &storage,
+        &ws,
+        (&tid, Some("r1"), Some(&a1_id)),
+        ("src/b.txt", "b0", "b1"),
+    )?;
+    let cp_count_before = storage.list_checkpoints_metadata(&tid, 50)?.len();
+
+    let target = RewindTarget::Turn { node_id: u1_id };
+    let empty = HashSet::new();
+    let err = {
+        let mut fp = FailpointScope::new();
+        fp.arm_once_current_thread("rewind_missing_target_blob", FailAction::Hit, 1);
+        execute_workspace_rewind(&storage, &ws, &tid, &target, &empty, &empty)
+    };
+    assert_eq!(
+        err.err().map(|e| e.key),
+        Some(DiagnosticKey::StorageNotFound)
+    );
+    assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "b1\n");
+    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v1\nkeep\n");
+    assert_eq!(
+        storage.list_checkpoints_metadata(&tid, 50)?.len(),
+        cp_count_before
+    );
+    Ok(())
+}
+
+#[test]
+fn apply_failure_rolls_back_reverse_order() -> TestResult {
+    let (_tmp, storage, ws, tid) = setup_workspace()?;
+    let (u1_id, _) = seed_two_turn_edits(&storage, &ws, &tid)?;
+    // Reverse-chronological plan order: src/del.txt (absent -> recreate),
+    // src/moved.txt (present -> delete), src/a.txt (present -> restore, fails on 3rd apply).
+    assert!(std::fs::symlink_metadata(ws.join("src/del.txt")).is_err());
+    assert_eq!(
+        std::fs::read_to_string(ws.join("src/moved.txt"))?,
+        "created\n"
+    );
+
+    let target = RewindTarget::Turn { node_id: u1_id };
+    let empty = HashSet::new();
+    let err = {
+        let mut fp = FailpointScope::new();
+        fp.arm_once_current_thread("rewind_apply_file", FailAction::Error, 2);
+        execute_workspace_rewind(&storage, &ws, &tid, &target, &empty, &empty)
+    };
+    assert_eq!(err.err().map(|e| e.key), Some(DiagnosticKey::InternalError));
+    assert!(std::fs::symlink_metadata(ws.join("src/del.txt")).is_err());
+    assert_eq!(
+        std::fs::read_to_string(ws.join("src/moved.txt"))?,
+        "created\n"
+    );
+    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v2\nkeep\n");
+    Ok(())
+}
+
+#[tokio::test]
+async fn engine_rewind_failure_invalidates_read_ledger() -> TestResult {
+    let tmp = tempfile::tempdir()?;
+    let engine =
+        crate::InProcessEngine::open_for_test(tmp.path(), crate::http_clients::provider_client()?)?;
+    let ws = tmp.path().join("ws");
+    std::fs::create_dir_all(ws.join("src"))?;
+    bistre_protocol::atomic_write_bytes(&ws.join("src/engine_rb_fail.txt"), b"a0\n")?;
+    bistre_protocol::atomic_write_bytes(&ws.join("src/engine_rb_first.txt"), b"b0\n")?;
+    let thread = engine
+        .storage
+        .create_thread(None, "Rollback", ThreadMode::Act, None, None)?;
+    let (u1_id, a1_id) = append_turn(&engine.storage, &thread.id, None, "First", "Done")?;
+    edit_file(
+        &engine.storage,
+        &ws,
+        (&thread.id, Some("r1"), Some(&a1_id)),
+        ("src/engine_rb_fail.txt", "a0", "a1"),
+    )?;
+    edit_file(
+        &engine.storage,
+        &ws,
+        (&thread.id, Some("r1"), Some(&a1_id)),
+        ("src/engine_rb_first.txt", "b0", "b1"),
+    )?;
+    engine.read_ledger.record(
+        &thread.id,
+        "src/engine_rb_fail.txt",
+        &crate::tools::bytes_blake3(b"a1\n"),
+    );
+    engine.read_ledger.record(
+        &thread.id,
+        "src/engine_rb_first.txt",
+        &crate::tools::bytes_blake3(b"b1\n"),
+    );
+
+    let err = {
+        let mut fp = FailpointScope::new();
+        fp.arm_once(
+            "rewind_apply_file:src/engine_rb_fail.txt",
+            FailAction::Error,
+            0,
+        );
+        engine
+            .execute_rewind(
+                thread.id.clone(),
+                ws.to_string_lossy().into_owned(),
+                RewindTarget::Turn { node_id: u1_id },
+                RewindMode::CodeAndConversation,
+                Vec::new(),
+                Vec::new(),
+            )
+            .await
+    };
+    assert_eq!(err.err().map(|e| e.key), Some(DiagnosticKey::InternalError));
+    assert_eq!(
+        std::fs::read_to_string(ws.join("src/engine_rb_first.txt"))?,
+        "b1\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(ws.join("src/engine_rb_fail.txt"))?,
+        "a1\n"
+    );
+    assert!(
+        !engine
+            .read_ledger
+            .has_read(&thread.id, "src/engine_rb_first.txt")
+    );
+    assert!(
+        !engine
+            .read_ledger
+            .has_read(&thread.id, "src/engine_rb_fail.txt")
+    );
+    assert_eq!(engine.storage.list_nodes(&thread.id)?.len(), 2);
     Ok(())
 }
