@@ -52,7 +52,7 @@ lazy_re!(
 );
 lazy_re!(
     RE_README_POLICY_HEADER,
-    r"Platform & ABI policy \(v(\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?)\)"
+    r"Platform ABI policy \(v(\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?)\)"
 );
 lazy_re!(
     RE_README_POLICY_UNSUPPORTED,
