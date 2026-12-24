@@ -55,7 +55,7 @@ const fn replay_role(role: NodeRole) -> Option<bool> {
     match role {
         NodeRole::User | NodeRole::CompactionSummary => Some(true),
         NodeRole::Assistant => Some(false),
-        NodeRole::System | NodeRole::Tool => None,
+        NodeRole::System | NodeRole::Tool | NodeRole::Unknown => None,
     }
 }
 

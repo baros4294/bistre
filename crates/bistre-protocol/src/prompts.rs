@@ -6,11 +6,12 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PromptScope {
-    /// User-facing prompt template accessible from the chat composer `/` menu and picker.
-    #[default]
-    User,
     /// Assistant system instruction preset accessible from Settings > Assistants.
     System,
+    /// User-facing prompt template accessible from the chat composer `/` menu and picker.
+    #[default]
+    #[serde(other)]
+    User,
 }
 
 impl PromptScope {

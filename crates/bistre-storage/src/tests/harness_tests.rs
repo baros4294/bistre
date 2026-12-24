@@ -1,6 +1,7 @@
 //! Unit tests for `harness.rs`.
 
 use super::*;
+use bistre_protocol::{AppSettings, BackgroundTaskStatus, GoalStatus, NodeRole, TrustPreset};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -424,4 +425,111 @@ fn replay_ring_read_excludes_cursor_boundary() {
     assert_eq!(cursors(1), Some(vec![2, 3]));
     assert_eq!(cursors(2), Some(vec![3]));
     assert_eq!(cursors(3), Some(Vec::new()));
+}
+
+#[test]
+fn boot_snapshot_unknown_settings_enums() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("boot_unknown.sqlite"))?;
+    let mut settings_val = serde_json::to_value(AppSettings::default())?;
+    if let Some(obj) = settings_val.as_object_mut() {
+        obj.insert(
+            "trust_preset".to_owned(),
+            serde_json::json!("future_preset"),
+        );
+        obj.insert(
+            "unattended_policy".to_owned(),
+            serde_json::json!("future_policy"),
+        );
+    }
+    storage.set_kv_meta("app_settings_v1".to_owned(), settings_val.to_string())?;
+
+    let snap = storage.load_boot_snapshot(10)?;
+    assert_eq!(snap.settings.trust_preset, TrustPreset::Strict);
+    assert_eq!(
+        snap.settings.unattended_policy,
+        UnattendedPolicy::PauseAndNotify
+    );
+
+    if let Some(obj) = settings_val.as_object_mut() {
+        obj.insert("trust_preset".to_owned(), serde_json::json!(42));
+    }
+    storage.set_kv_meta("app_settings_v1".to_owned(), settings_val.to_string())?;
+    let non_string_err = storage
+        .load_boot_snapshot(10)
+        .err()
+        .ok_or("expected non-string enum value to fail")?;
+    assert_eq!(non_string_err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(
+        non_string_err.detail_code.as_deref(),
+        Some("settings_json_corrupt")
+    );
+
+    storage.set_kv_meta("app_settings_v1".to_owned(), "{corrupt json".to_owned())?;
+    let syntax_err = storage
+        .load_boot_snapshot(10)
+        .err()
+        .ok_or("expected malformed JSON to fail")?;
+    assert_eq!(syntax_err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(
+        syntax_err.detail_code.as_deref(),
+        Some("settings_json_corrupt")
+    );
+    Ok(())
+}
+
+#[test]
+fn event_log_replays_unknown_nested_enums() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("nested_unknown_events.db");
+    let storage = StorageHandle::open(&db_path)?;
+    let conn = crate::durability::open_writer_connection(&db_path, false)?;
+    let payloads = [
+        r#"{"kind":"goal_updated","thread_id":"t1","objective":"ship","status":"future_goal_state","completed":false,"summary":"s","verification":"v","check_count":1,"max_checks":3}"#,
+        r#"{"kind":"background_task_updated","task":{"id":"bg1","thread_id":"t1","run_id":null,"label":"build","command":"cargo test","status":"future_bg_state","is_daemon":false,"exit_code":null,"output_tail":"","output_overflow_path":null,"started_at_ms":1,"finished_at_ms":null}}"#,
+        r#"{"kind":"tool_approval_requested","thread_id":"t1","run_id":"r1","call_id":"c1","tool_name":"shell","arguments_json":"{}","risk_tier":"future_tier_4"}"#,
+        r#"{"kind":"node_committed","node":{"id":"n1","thread_id":"t1","parent_id":null,"role":"future_role","content":"hi","provider_meta_json":null,"created_at_ms":4}}"#,
+        r#"{"kind":"subagent_transcript_updated","thread_id":"t1","parent_run_id":"r1","sub_run_id":"sr1","role":"future_role","content":"step","step_index":1}"#,
+    ];
+    for (idx, payload) in payloads.iter().enumerate() {
+        let ts = i64::try_from(idx + 1).unwrap_or(1);
+        conn.execute(
+            "INSERT INTO engine_events_log (thread_id, event_json, created_at_ms) VALUES ('t1', ?1, ?2)",
+            rusqlite::params![payload, ts],
+        )?;
+    }
+
+    let replayed = storage.read_engine_events_after(0, 10)?;
+    assert_eq!(replayed.len(), payloads.len());
+    assert!(matches!(
+        replayed.first().map(|r| &r.event),
+        Some(EngineEvent::GoalUpdated {
+            status: GoalStatus::Active,
+            ..
+        })
+    ));
+    assert!(matches!(
+        replayed.get(1).map(|r| &r.event),
+        Some(EngineEvent::BackgroundTaskUpdated { task })
+            if task.status == BackgroundTaskStatus::Failed
+    ));
+    assert!(matches!(
+        replayed.get(2).map(|r| &r.event),
+        Some(EngineEvent::ToolApprovalRequested {
+            risk_tier: ToolRiskTier::Tier3Blocked,
+            ..
+        })
+    ));
+    assert!(matches!(
+        replayed.get(3).map(|r| &r.event),
+        Some(EngineEvent::NodeCommitted { node }) if node.role == NodeRole::Unknown
+    ));
+    assert!(matches!(
+        replayed.get(4).map(|r| &r.event),
+        Some(EngineEvent::SubagentTranscriptUpdated {
+            role: NodeRole::Unknown,
+            ..
+        })
+    ));
+    Ok(())
 }

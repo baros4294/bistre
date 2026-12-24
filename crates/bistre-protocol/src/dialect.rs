@@ -15,6 +15,8 @@ pub enum ProviderDialect {
     Anthropic,
     #[serde(alias = "custom_openai")]
     CustomOpenAi,
+    #[serde(other)]
+    Unknown,
 }
 
 /// Anthropic `anthropic-version` request header value (the Messages API version).
@@ -158,6 +160,7 @@ impl ProviderDialect {
             Self::GoogleGemini => "google_gemini",
             Self::Anthropic => "anthropic",
             Self::CustomOpenAi => "custom_openai",
+            Self::Unknown => "unknown",
         }
     }
 
@@ -177,6 +180,7 @@ impl ProviderDialect {
             Self::GoogleGemini => "https://generativelanguage.googleapis.com",
             Self::Anthropic => "https://api.anthropic.com/v1",
             Self::CustomOpenAi => "http://127.0.0.1:11434/v1",
+            Self::Unknown => "",
         }
     }
 
@@ -187,6 +191,7 @@ impl ProviderDialect {
             Self::GoogleGemini => "/v1beta/interactions",
             Self::Anthropic => "/messages",
             Self::CustomOpenAi => "/chat/completions",
+            Self::Unknown => "",
         }
     }
 
@@ -195,6 +200,7 @@ impl ProviderDialect {
         match self {
             Self::GoogleGemini => "/v1beta/models",
             Self::OpenAi | Self::Anthropic | Self::CustomOpenAi => "/models",
+            Self::Unknown => "",
         }
     }
 
@@ -219,7 +225,7 @@ impl ProviderDialect {
             Self::OpenAi => "openai",
             Self::GoogleGemini => "gemini",
             Self::Anthropic => "anthropic",
-            Self::CustomOpenAi => "server",
+            Self::CustomOpenAi | Self::Unknown => "server",
         }
     }
 

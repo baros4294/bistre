@@ -86,7 +86,7 @@ impl ToolIdPlan {
                         pairs.push((asst, res.call_id.clone(), idx));
                     }
                 }
-                NodeRole::System | NodeRole::User | NodeRole::CompactionSummary => {}
+                _ => {}
             }
         }
         let mut uses: HashMap<&str, usize> = HashMap::new();

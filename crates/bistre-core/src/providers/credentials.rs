@@ -11,6 +11,8 @@
 use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use bistre_protocol::ProviderDialect;
+use reqwest::header::{AUTHORIZATION, HeaderName, HeaderValue};
 use zeroize::Zeroizing;
 
 /// Maximum keys accepted per provider.
@@ -162,7 +164,7 @@ impl KeyRing {
 
 /// Applies the provider dialect's standard authentication header cleanly (zero secrets in URLs).
 pub fn apply_auth_header(
-    dialect: bistre_protocol::ProviderDialect,
+    dialect: ProviderDialect,
     api_key: &str,
     headers: &mut reqwest::header::HeaderMap,
 ) -> bistre_protocol::BistreResult<()> {
@@ -170,29 +172,21 @@ pub fn apply_auth_header(
     if clean.is_empty() {
         return Ok(());
     }
-    let invalid = |_| crate::tool_spill::err_invalid("api_key_header");
-    match dialect {
-        bistre_protocol::ProviderDialect::GoogleGemini => {
-            headers.insert(
-                "x-goog-api-key",
-                reqwest::header::HeaderValue::from_str(&clean).map_err(invalid)?,
-            );
+    let (header, value) = match dialect {
+        ProviderDialect::GoogleGemini => (HeaderName::from_static("x-goog-api-key"), clean),
+        ProviderDialect::Anthropic => (HeaderName::from_static("x-api-key"), clean),
+        ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => {
+            (AUTHORIZATION, format!("Bearer {clean}"))
         }
-        bistre_protocol::ProviderDialect::Anthropic => {
-            headers.insert(
-                "x-api-key",
-                reqwest::header::HeaderValue::from_str(&clean).map_err(invalid)?,
-            );
+        ProviderDialect::Unknown => {
+            return Err(crate::tool_spill::err_invalid(
+                "unsupported_provider_dialect",
+            ));
         }
-        bistre_protocol::ProviderDialect::OpenAi
-        | bistre_protocol::ProviderDialect::CustomOpenAi => {
-            headers.insert(
-                reqwest::header::AUTHORIZATION,
-                reqwest::header::HeaderValue::from_str(&format!("Bearer {clean}"))
-                    .map_err(invalid)?,
-            );
-        }
-    }
+    };
+    let val = HeaderValue::from_str(&value)
+        .map_err(|_| crate::tool_spill::err_invalid("api_key_header"))?;
+    headers.insert(header, val);
     Ok(())
 }
 
