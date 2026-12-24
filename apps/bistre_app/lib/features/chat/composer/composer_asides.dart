@@ -129,18 +129,17 @@ Widget buildComposerSteeringBanner(
   final items = controller.pendingSteering;
   return _composerBanner(
     t.bgSurface.withValues(alpha: 0.65),
-    Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      spacing: 5,
-      children: [
-        WaxSealBadge(
-          label: l.t(L10nKey.composerSteerQueued, {'count': items.length}),
-          status: WaxSealStatus.warn,
-        ).align(AlignmentDirectional.centerStart),
-        for (final item in items)
+    bistreColumn([
+      WaxSealBadge(
+        label: l.t(L10nKey.composerSteerQueued, {'count': items.length}),
+        status: WaxSealStatus.warn,
+      ).align(AlignmentDirectional.centerStart),
+      for (final (i, item) in items.indexed) ...[
+        if (i > 0) const FolioDivider(),
+        bistreColumn([
           Row(
-            spacing: 5,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 6,
             children: [
               WaxSealBadge(
                 key: ValueKey('steering_lane_${item.id}'),
@@ -156,8 +155,17 @@ Widget buildComposerSteeringBanner(
               InkText.caption(
                 item.content,
                 color: t.inkPrimary,
-                singleLine: true,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ).exp,
+            ],
+          ),
+          Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 4,
+            runSpacing: 4,
+            children: [
               EngravedButton(
                 key: ValueKey('steering_edit_${item.id}'),
                 label: l.t(L10nKey.chatActionEdit),
@@ -180,8 +188,9 @@ Widget buildComposerSteeringBanner(
               ),
             ],
           ),
+        ], spacing: 4),
       ],
-    ),
+    ], spacing: 5),
   );
 }
 
