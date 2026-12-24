@@ -145,29 +145,27 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
         ColoredBox(
           color: theme.bgSurface,
           child: BistreSpacing.steb(12, 6, 8, 6).pad(
-            Row(
-              children: [
-                const BistreIcon.accent(BistreUiIcon.diagram, size: 13),
-                const SizedBox(width: 7),
-                InkText.caption(headerText, color: theme.inkSecondary).exp,
-                BistreIconButton(
-                  icon: BistreUiIcon.code,
-                  size: 13,
-                  dimension: 26,
-                  active: _showSource,
-                  semanticsLabel: l10n.t(L10nKey.modeCode),
-                  onPressed: () => setState(() => _showSource = !_showSource),
-                ),
-                const SizedBox(width: 2),
-                BistreCopyIconButton(
-                  dimension: 26,
-                  color: theme.inkMuted,
-                  copiedColor: theme.statusOk,
-                  semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
-                  onCopy: () => widget.onCopySource(widget.source),
-                ),
-              ],
-            ),
+            bistreRow([
+              const BistreIcon.accent(BistreUiIcon.diagram, size: 13),
+              const SizedBox(width: 7),
+              InkText.caption(headerText, color: theme.inkSecondary).exp,
+              BistreIconButton(
+                icon: BistreUiIcon.code,
+                size: 13,
+                dimension: 26,
+                active: _showSource,
+                semanticsLabel: l10n.t(L10nKey.modeCode),
+                onPressed: () => setState(() => _showSource = !_showSource),
+              ),
+              const SizedBox(width: 2),
+              BistreCopyIconButton(
+                dimension: 26,
+                color: theme.inkMuted,
+                copiedColor: theme.statusOk,
+                semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
+                onCopy: () => widget.onCopySource(widget.source),
+              ),
+            ], max: true),
           ),
         ),
         const FolioDivider(),

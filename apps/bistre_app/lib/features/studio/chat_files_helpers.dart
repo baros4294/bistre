@@ -23,27 +23,20 @@ Widget buildChatFileRow(
   tone: FolioTone.elevated,
   borderRadius: BistreRadius.r8,
   padding: BistreSpacing.steb(10, 6, 4, 6),
-  child: Row(
-    spacing: 8,
-    children: [
+  child: bistreRow(
+    [
       attachmentIconFor(file.mimeType, file.name).glyph(14, theme.accentBrass),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          InkText.label(middleEllipsis(file.name, max: 40), singleLine: true),
-          InkText.caption(
-            l10n.joinMeta(<String>[
-              l10n.t(
-                file.fromUser
-                    ? L10nKey.studioFilesSent
-                    : L10nKey.studioFilesMade,
-              ),
-              if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
-            ]),
-          ),
-        ],
-      ).exp,
+      bistreColumn([
+        InkText.label(middleEllipsis(file.name, max: 40), singleLine: true),
+        InkText.caption(
+          l10n.joinMeta(<String>[
+            l10n.t(
+              file.fromUser ? L10nKey.studioFilesSent : L10nKey.studioFilesMade,
+            ),
+            if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
+          ]),
+        ),
+      ], start: true).exp,
       BistreIconButton(
         icon: BistreUiIcon.eye,
         size: 13,
@@ -57,6 +50,8 @@ Widget buildChatFileRow(
         onPressed: onShowInChat,
       ),
     ],
+    spacing: 8,
+    max: true,
   ),
 );
 

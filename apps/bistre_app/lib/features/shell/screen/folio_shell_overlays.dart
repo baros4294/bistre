@@ -84,11 +84,12 @@ class _ListenableSelectorState<T> extends State<ListenableSelector<T>> {
       widget.builder(context, _value, widget.child);
 }
 
-/// Switches to [BootFailedPage] when [ctrl.bootState] is [BootState.failed],
-/// forwarding retry options to [FolioController.retryBootstrap].
+/// Shared boot-state gate for the main shell and Quick Ask: renders a blank
+/// canvas while loading, [BootFailedPage] on failure (forwarding retry options
+/// to [FolioController.retryBootstrap]), and [readyBuilder] when ready.
 Widget buildBootStateGate(
   FolioController ctrl, {
-  required Widget Function(BuildContext context, BootState state) builder,
+  required WidgetBuilder readyBuilder,
   bool deferPostBoot = false,
   bool restoreMainWindowBounds = true,
 }) => ListenableSelector<(BootState, String?, String?)>(
@@ -96,19 +97,21 @@ Widget buildBootStateGate(
   selector: () => ctrl.bootState == BootState.failed
       ? (BootState.failed, ctrl.lastDiagnosticKey, ctrl.lastDiagnosticDetail)
       : (ctrl.bootState, null, null),
-  builder: (context, boot, _) => boot.$1 == BootState.failed
-      ? BootFailedPage(
-          diagnosticKey: boot.$2,
-          diagnosticDetail: boot.$3,
-          bootDataDir: ctrl.session.bootDataDir,
-          onRetry: () => unawaited(
-            ctrl.retryBootstrap(
-              deferPostBoot: deferPostBoot,
-              restoreMainWindowBounds: restoreMainWindowBounds,
-            ),
-          ),
-        )
-      : builder(context, boot.$1),
+  builder: (context, boot, _) => switch (boot.$1) {
+    BootState.loading => ColoredBox(color: BistreTheme.of(context).bgCanvas),
+    BootState.failed => BootFailedPage(
+      diagnosticKey: boot.$2,
+      diagnosticDetail: boot.$3,
+      bootDataDir: ctrl.session.bootDataDir,
+      onRetry: () => unawaited(
+        ctrl.retryBootstrap(
+          deferPostBoot: deferPostBoot,
+          restoreMainWindowBounds: restoreMainWindowBounds,
+        ),
+      ),
+    ),
+    BootState.ready => readyBuilder(context),
+  },
 );
 
 /// Leaf-scoped modal and drawer overlay layer for `FolioShellScreen`.
@@ -230,6 +233,15 @@ List<Widget> _buildDetailOverlays(
       key: ValueKey('assistant_editor_${ctrl.editingAssistantId}'),
       controller: ctrl,
     ),
+  ...buildFolioDetailOverlays(ctrl, l10n),
+];
+
+/// Shared Turn Details and Attachment Viewer modal overlays hosted by both
+/// `FolioShellScreen` and `QuickAskScreen`.
+List<Widget> buildFolioDetailOverlays(
+  FolioController ctrl,
+  BistreLocalizationController l10n,
+) => <Widget>[
   if (ctrl.inspectingTurnNode case final inspected?)
     TurnDetailsModal(
       node: inspected,
@@ -239,6 +251,26 @@ List<Widget> _buildDetailOverlays(
   if (ctrl.previewingAttachment case final att?)
     _buildAttachmentViewerModal(ctrl, l10n, att),
 ];
+
+/// Leaf-scoped detail overlay host for surfaces (such as `QuickAskScreen`) that
+/// mount only `TurnDetailsModal` and `AttachmentViewerModal`.
+Widget buildFolioDetailOverlayLayer(FolioController controller) =>
+    ListenableSelector<Object>(
+      listenable: controller,
+      selector: () => (
+        controller.inspectingTurnNode,
+        controller.previewingAttachment,
+        controller.reduceMotionOverride,
+      ),
+      builder: (context, _, _) {
+        final overlays = buildFolioDetailOverlays(
+          controller,
+          BistreLocalizations.of(context),
+        );
+        if (overlays.isEmpty) return const SizedBox.shrink();
+        return Stack(fit: StackFit.expand, children: overlays);
+      },
+    );
 
 Widget _buildAttachmentViewerModal(
   FolioController ctrl,
@@ -324,15 +356,25 @@ VoidCallback attachShellQuickAskListeners(
     if (isMounted()) composerFocus.requestFocus();
   };
 
+  void onCaptureFromQuickAsk(QuickAskCapturePayload payload) {
+    if (!isMounted() || ctrl.disposed) return;
+    if (payload.text.isNotEmpty) ctrl.insertDraftText(payload.text);
+    payload.attachmentPaths.forEach(ctrl.attachLocalFile);
+  }
+
   final detachQuickEntry = BistreDesktopHost.attachQuickEntryListener(
     onQuickEntry,
   );
   final detachOpen = BistreQuickAskHost.attachOpenThreadHandoffListener(
     ctrl.enqueueHostHandoff,
   );
+  final detachCapture = BistreQuickAskHost.attachCaptureToMainListener(
+    onCaptureFromQuickAsk,
+  );
   return () {
     ctrl.session.onFocusComposerRequested = null;
     detachQuickEntry();
     detachOpen();
+    detachCapture();
   };
 }

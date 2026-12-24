@@ -74,11 +74,8 @@ class InlineFindBar extends StatelessWidget {
           canRequestFocus: false,
           skipTraversal: true,
           onKeyEvent: (_, event) => _handleKeyEvent(event),
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
+          child: bistreWrap(
+            [
               QuillInput(
                 controller: textController,
                 focusNode: focusNode,
@@ -121,6 +118,8 @@ class InlineFindBar extends StatelessWidget {
               ),
               _iconBtn(BistreUiIcon.close, l10n.t(L10nKey.shellClose), onClose),
             ],
+            spacing: 6,
+            center: true,
           ),
         );
       },

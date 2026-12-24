@@ -43,39 +43,31 @@ Widget _sidebarRowFrame(
             hasFocusWithin ||
             forceShowActions ||
             (isTouchPlatform && isSelected));
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: isSelected
-            ? theme.bgElevated
-            : (hovered ? theme.hoverTint : null),
-        borderRadius: BistreRadius.card,
-        border: hasFocusWithin
-            ? Border.all(color: theme.accentBrass, width: 2)
-            : null,
-        boxShadow: isSelected ? theme.cardShadow : null,
-      ),
-      child: padding.pad(
-        Row(
-          children: [
-            BistreInteractive(
-              focusNode: focusNode,
-              selected: isSelected,
-              showDefaultFocusRing: false,
-              semanticsLabel: semanticsLabel,
-              shortcuts: _kEnterOnlyShortcut,
-              onTap: onTap,
-              builder: (_, _, _) => leading,
-            ).exp,
-            ?statusMark,
-            if (!hideActions)
-              RestAccessibleActions(
-                visible: showActions,
-                child: Row(mainAxisSize: MainAxisSize.min, children: actions),
-              ),
-            if (!showActions && restBadge != null) restBadge,
-          ],
-        ),
-      ),
+    return bistrePanel(
+      isSelected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
+      radius: BistreRadius.card,
+      border: hasFocusWithin ? theme.accentBrass : null,
+      borderWidth: 2,
+      boxShadow: isSelected ? theme.cardShadow : null,
+      padding: padding,
+      child: bistreRow([
+        BistreInteractive(
+          focusNode: focusNode,
+          selected: isSelected,
+          showDefaultFocusRing: false,
+          semanticsLabel: semanticsLabel,
+          shortcuts: _kEnterOnlyShortcut,
+          onTap: onTap,
+          builder: (_, _, _) => leading,
+        ).exp,
+        ?statusMark,
+        if (!hideActions)
+          RestAccessibleActions(
+            visible: showActions,
+            child: bistreRow(actions),
+          ),
+        if (!showActions && restBadge != null) restBadge,
+      ], max: true),
     );
   },
 );
@@ -113,9 +105,8 @@ class AssistantListTile extends StatelessWidget {
         padding: BistreSpacing.steb(10, 8, 8, 8),
         semanticsLabel: assistant.name,
         onTap: onTap,
-        leading: Row(
-          spacing: 10,
-          children: [
+        leading: bistreRow(
+          [
             SizedBox.square(
               dimension: 28,
               child: bistrePanel(
@@ -143,6 +134,8 @@ class AssistantListTile extends StatelessWidget {
                 InkText.caption(preview, singleLine: true),
             ], start: true).exp,
           ],
+          spacing: 10,
+          max: true,
         ),
         actions: [
           BistreIconButton(
@@ -252,30 +245,28 @@ class _ThreadListTileState extends State<ThreadListTile> {
             statusMark: widget.runState != ThreadRunState.idle
                 ? _runStateMark(theme, l10n, widget.runState)
                 : null,
-            leading: Row(
-              children: [
-                if (widget.selectionMode)
-                  buildSidebarSelectionCheckbox(theme, widget.isChecked)
-                // The single bold rubric mark (`docs/DESIGN.md` §1.1).
-                else if (widget.isSelected)
-                  const RubricMark.bar(),
-                bistreColumn([
-                  OwnDirection(
-                    text: widget.thread.title,
-                    child: InkText(
-                      widget.thread.title,
-                      role: widget.isSelected
-                          ? InkTextRole.labelStrong
-                          : InkTextRole.bodyCompact,
-                      color: theme.inkPrimary,
-                      singleLine: true,
-                    ),
+            leading: bistreRow([
+              if (widget.selectionMode)
+                buildSidebarSelectionCheckbox(theme, widget.isChecked)
+              // The single bold rubric mark (`docs/DESIGN.md` §1.1).
+              else if (widget.isSelected)
+                const RubricMark.bar(),
+              bistreColumn([
+                OwnDirection(
+                  text: widget.thread.title,
+                  child: InkText(
+                    widget.thread.title,
+                    role: widget.isSelected
+                        ? InkTextRole.labelStrong
+                        : InkTextRole.bodyCompact,
+                    color: theme.inkPrimary,
+                    singleLine: true,
                   ),
-                  if (widget.subtitle case final sub? when sub.isNotEmpty)
-                    InkText.caption(sub, singleLine: true),
-                ], start: true).exp,
-              ],
-            ),
+                ),
+                if (widget.subtitle case final sub? when sub.isNotEmpty)
+                  InkText.caption(sub, singleLine: true),
+              ], start: true).exp,
+            ], max: true),
             actions: [
               BistreOverflowMenuButton(
                 controller: _menu,
@@ -323,12 +314,13 @@ Widget quietSidebarAction(
     selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
     radius: BistreRadius.control,
     padding: BistreSpacing.xy(10, 8),
-    child: Row(
-      spacing: 9,
-      children: [
+    child: bistreRow(
+      [
         icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
         InkText.compact(label, color: theme.inkPrimary, singleLine: true).exp,
       ],
+      spacing: 9,
+      max: true,
     ),
   ),
 );

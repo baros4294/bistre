@@ -278,43 +278,41 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         pressScale: kRowPressScale,
         hoverScale: 1,
         child: BistreSpacing.symV(4).pad(
-          Row(
-            children: [
-              RepaintBoundary(
-                child: AnimatedRotation(
-                  turns: open ? (isRtl ? -0.25 : 0.25) : 0.0,
-                  curve: BistreMotion.easeOut,
-                  duration: BistreMotion.overlayDuration(
-                    context,
-                    reduceMotionOverride: widget.reduceMotionOverride,
-                  ),
-                  child: BistreUiIcon.chevronEnd.glyph(12, _t.inkMuted),
+          bistreRow([
+            RepaintBoundary(
+              child: AnimatedRotation(
+                turns: open ? (isRtl ? -0.25 : 0.25) : 0.0,
+                curve: BistreMotion.easeOut,
+                duration: BistreMotion.overlayDuration(
+                  context,
+                  reduceMotionOverride: widget.reduceMotionOverride,
+                ),
+                child: BistreUiIcon.chevronEnd.glyph(12, _t.inkMuted),
+              ),
+            ),
+            const SizedBox(width: 6),
+            if (widget.isStreaming)
+              BistreSpacing.only(e: 6).pad(
+                bistreDot(
+                  _hasPendingApproval ? _t.accentWax : _t.accentBrass,
+                  6,
                 ),
               ),
-              const SizedBox(width: 6),
-              if (widget.isStreaming)
-                BistreSpacing.only(e: 6).pad(
-                  bistreDot(
-                    _hasPendingApproval ? _t.accentWax : _t.accentBrass,
-                    6,
-                  ),
-                ),
-              metaText(label, color: _t.inkSecondary, flex: 2),
-              if (hasLiveStatus) ...[
-                const SizedBox(width: 8),
-                widget.liveStatusWidget!.flexible,
-              ] else if (durationLabel.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                metaText(durationLabel),
-              ],
-              if (widget.hasSignature) ...[
-                const SizedBox(width: 6),
-                BistreUiIcon.shield.glyph(11, _t.inkMuted),
-                const SizedBox(width: 3),
-                metaText(_l.t(L10nKey.chatPeekSignatureVerified)),
-              ],
+            metaText(label, color: _t.inkSecondary, flex: 2),
+            if (hasLiveStatus) ...[
+              const SizedBox(width: 8),
+              widget.liveStatusWidget!.flexible,
+            ] else if (durationLabel.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              metaText(durationLabel),
             ],
-          ),
+            if (widget.hasSignature) ...[
+              const SizedBox(width: 6),
+              BistreUiIcon.shield.glyph(11, _t.inkMuted),
+              const SizedBox(width: 3),
+              metaText(_l.t(L10nKey.chatPeekSignatureVerified)),
+            ],
+          ], max: true),
         ),
       ),
     );
@@ -459,18 +457,15 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
 
     final rows = <Widget>[
       if (hidden > 0)
-        Row(
-          children: [
-            InkText.caption(
-              _l.t(L10nKey.chatPeekHiddenSteps, {'count': hidden}),
-            ).exp,
-            EngravedButton(
-              label: _l.t(L10nKey.chatPeekShowAllSteps),
-              compact: true,
-              onPressed: () => setState(() => _showAllSteps = true),
-            ),
-          ],
-        ),
+        bistreRow([
+          InkText.caption(_l.t(L10nKey.chatPeekHiddenSteps, {'count': hidden}))
+              .exp,
+          EngravedButton(
+            label: _l.t(L10nKey.chatPeekShowAllSteps),
+            compact: true,
+            onPressed: () => setState(() => _showAllSteps = true),
+          ),
+        ], max: true),
     ];
 
     bool isSkill(String n) => n.toLowerCase() == 'skill_load';

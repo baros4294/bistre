@@ -271,9 +271,8 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
 
     return bistreColumn([
       if (showSearchRow) ...[
-        Row(
-          spacing: 6,
-          children: [
+        bistreRow(
+          [
             QuillInput(
               controller: _queryCtrl,
               focusNode: _queryFocus,
@@ -298,6 +297,8 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
               ),
             ?refreshBtn,
           ],
+          spacing: 6,
+          max: true,
         ),
         const SizedBox(height: BistreSpacing.s8),
       ] else if (refreshBtn != null && !showFilters) ...[
@@ -305,37 +306,31 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         const SizedBox(height: BistreSpacing.s4),
       ],
       if (showFilters) ...[
-        Row(
-          children: [
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                if (providerNames.length > 1)
-                  _filterButton(
-                    'provider',
-                    tr(L10nKey.modelsFilterProviderLabel, {
-                      'name':
-                          providerNames[_providerFilter] ??
-                          tr(L10nKey.chatModelAllProviders),
-                    }),
-                    theme,
-                  ),
-                if (vendorCounts.length >= 2)
-                  _filterButton(
-                    'family',
-                    tr(L10nKey.modelsFilterFamilyLabel, {
-                      'name': _vendorFilter.isEmpty
-                          ? tr(L10nKey.chatModelAllFamilies)
-                          : _vendorFilter,
-                    }),
-                    theme,
-                  ),
-              ],
-            ).exp,
-            if (!showSearchRow) ?refreshBtn,
-          ],
-        ),
+        bistreRow([
+          bistreWrap([
+            if (providerNames.length > 1)
+              _filterButton(
+                'provider',
+                tr(L10nKey.modelsFilterProviderLabel, {
+                  'name':
+                      providerNames[_providerFilter] ??
+                      tr(L10nKey.chatModelAllProviders),
+                }),
+                theme,
+              ),
+            if (vendorCounts.length >= 2)
+              _filterButton(
+                'family',
+                tr(L10nKey.modelsFilterFamilyLabel, {
+                  'name': _vendorFilter.isEmpty
+                      ? tr(L10nKey.chatModelAllFamilies)
+                      : _vendorFilter,
+                }),
+                theme,
+              ),
+          ], spacing: 6).exp,
+          if (!showSearchRow) ?refreshBtn,
+        ], max: true),
         _filterDrawer(
           'provider',
           providerNames.length > 1,

@@ -96,12 +96,7 @@ class _ComposerToolbarState extends State<ComposerToolbar> {
   Widget build(BuildContext context) {
     final form = _form, compact = form >= 2;
     Widget wrap(List<Widget> c, [WrapAlignment a = WrapAlignment.start]) =>
-        Wrap(
-          alignment: a,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          runSpacing: BistreSpacing.s4,
-          children: c,
-        );
+        bistreWrap(c, runSpacing: BistreSpacing.s4, alignment: a, center: true);
     return ComposerToolbarLayout(
       onMeasured: _onMeasured,
       leading: wrap(widget.leading(compact)),
@@ -184,9 +179,8 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
       radius: BistreRadius.surface,
       border: theme.statusWarn.withValues(alpha: 0.5),
       child: BistreSpacing.steb(12, 6, 6, 6).pad(
-        Row(
-          spacing: 8,
-          children: [
+        bistreRow(
+          [
             BistreUiIcon.refresh.glyph(13, theme.statusWarn),
             bistreColumn([
               InkText.caption(
@@ -207,6 +201,8 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
               onPressed: widget.onRetryNow,
             ),
           ],
+          spacing: 8,
+          max: true,
         ),
       ),
     );

@@ -372,33 +372,31 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                         boxShadow: theme.floatingShadow,
                         child: bistreColumn([
                           BistreListboxLiveAnnouncement(announcement: activeId),
-                          Row(
-                            children: [
-                              InkText.caption(
-                                l10n.t(
-                                  loading
-                                      ? L10nKey.providerActionLoadingModels
-                                      : L10nKey.providerFieldModel,
-                                ),
-                                color: theme.inkMuted,
-                              ).exp,
-                              EngravedButton(
-                                label: l10n.t(L10nKey.providerActionLoadModels),
-                                compact: true,
-                                onPressed: (loading || pid.isEmpty)
-                                    ? null
-                                    : () => unawaited(
-                                        ctrl.fetchModelsForProvider(pid),
-                                      ),
+                          bistreRow([
+                            InkText.caption(
+                              l10n.t(
+                                loading
+                                    ? L10nKey.providerActionLoadingModels
+                                    : L10nKey.providerFieldModel,
                               ),
-                              const SizedBox(width: 4),
-                              bistreCloseButton(
-                                l10n.t(L10nKey.shellClose),
-                                () => _close(restoreFocus: true),
-                                size: 12,
-                              ),
-                            ],
-                          ),
+                              color: theme.inkMuted,
+                            ).exp,
+                            EngravedButton(
+                              label: l10n.t(L10nKey.providerActionLoadModels),
+                              compact: true,
+                              onPressed: (loading || pid.isEmpty)
+                                  ? null
+                                  : () => unawaited(
+                                      ctrl.fetchModelsForProvider(pid),
+                                    ),
+                            ),
+                            const SizedBox(width: 4),
+                            bistreCloseButton(
+                              l10n.t(L10nKey.shellClose),
+                              () => _close(restoreFocus: true),
+                              size: 12,
+                            ),
+                          ], max: true),
                           const SizedBox(height: 6),
                           if (matches.isEmpty)
                             BistreLiveStatus.text(

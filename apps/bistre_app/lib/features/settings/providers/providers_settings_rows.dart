@@ -82,16 +82,14 @@ class SelectableModelRow extends StatelessWidget {
         border: hasFocusWithin ? theme.accentBrass : null,
         borderWidth: 1.5,
         padding: BistreSpacing.xy(10, 6),
-        child: Row(
-          spacing: 4,
-          children: [
+        child: bistreRow(
+          [
             BistreInteractive(
               semanticsLabel: model.id,
               selected: selected,
               onTap: onTap,
-              builder: (_, _, _) => Row(
-                spacing: 4,
-                children: [
+              builder: (_, _, _) => bistreRow(
+                [
                   InkText.caption(
                     model.id,
                     color: selected ? theme.inkPrimary : theme.inkSecondary,
@@ -100,6 +98,8 @@ class SelectableModelRow extends StatelessWidget {
                   if (selected)
                     const BistreIcon.accent(BistreUiIcon.check, size: 13),
                 ],
+                spacing: 4,
+                max: true,
               ),
             ).exp,
             iconBtn(
@@ -113,6 +113,8 @@ class SelectableModelRow extends StatelessWidget {
               onHide,
             ),
           ],
+          spacing: 4,
+          max: true,
         ),
       ),
     );
@@ -181,23 +183,19 @@ class ProviderIconRow extends StatelessWidget {
           : onUploadCustom == null
           ? picker
           : bistreColumn([
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
+              bistreWrap([
+                EngravedButton(
+                  label: l10n.t(L10nKey.providerIconCustomUpload),
+                  compact: true,
+                  onPressed: onUploadCustom,
+                ),
+                if (customIconPath.isNotEmpty && onClearCustom != null)
                   EngravedButton(
-                    label: l10n.t(L10nKey.providerIconCustomUpload),
+                    label: l10n.t(L10nKey.providerIconClearCustom),
                     compact: true,
-                    onPressed: onUploadCustom,
+                    onPressed: onClearCustom,
                   ),
-                  if (customIconPath.isNotEmpty && onClearCustom != null)
-                    EngravedButton(
-                      label: l10n.t(L10nKey.providerIconClearCustom),
-                      compact: true,
-                      onPressed: onClearCustom,
-                    ),
-                ],
-              ),
+              ], spacing: 6),
               picker,
             ], spacing: BistreSpacing.s8),
     );
@@ -226,24 +224,20 @@ Widget buildProviderEmptyState(
       color: theme.inkSecondary,
     ),
     const SizedBox(height: BistreSpacing.s16),
-    Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        EngravedButton(
-          label: l10n.t(L10nKey.providerAddButton),
-          primary: true,
-          icon: BistreUiIcon.plus,
-          onPressed: () => onOpenCreate(null),
-        ),
-        EngravedButton(
-          label: l10n.t(L10nKey.providerImportShareCode),
-          icon: BistreUiIcon.download,
-          iconSize: 13,
-          onPressed: onOpenImport,
-        ),
-      ],
-    ),
+    bistreWrap([
+      EngravedButton(
+        label: l10n.t(L10nKey.providerAddButton),
+        primary: true,
+        icon: BistreUiIcon.plus,
+        onPressed: () => onOpenCreate(null),
+      ),
+      EngravedButton(
+        label: l10n.t(L10nKey.providerImportShareCode),
+        icon: BistreUiIcon.download,
+        iconSize: 13,
+        onPressed: onOpenImport,
+      ),
+    ], spacing: 8),
   ], start: true),
 );
 
@@ -380,9 +374,8 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
             obs: true,
           ),
           (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
-            Row(
-              spacing: 10,
-              children: [
+            bistreRow(
+              [
                 EngravedButton(
                   label: l10n.t(L10nKey.providerAddButton),
                   primary: true,
@@ -404,6 +397,8 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
                     onPressed: widget.onCancel,
                   ),
               ],
+              spacing: 10,
+              max: true,
             ),
           ),
         ],

@@ -5882,9 +5882,23 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "quick_ask.context_loose": {
+      "message": "Loose",
+      "context": "Floating Quick Ask context selector option for chats not grouped in any project",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "quick_ask.empty_hint": {
       "message": "Ask anything. Press Esc to hide.",
       "context": "Floating Quick Ask mini-window empty state hint",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "quick_ask.nothing_to_send": {
+      "message": "Type a note or attach a file first.",
+      "context": "Floating Quick Ask notice when Send to active chat is clicked with no text or attachments",
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
@@ -5910,11 +5924,44 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "quick_ask.queue_message": {
+      "message": "Queue message",
+      "context": "Floating Quick Ask composer button that queues a follow-up while streaming",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "quick_ask.queued_item": {
+      "message": "Queued: {text}",
+      "context": "Floating Quick Ask compact chip showing a queued follow-up message above the composer",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "text": {
+          "type": "string",
+          "example": "Check timeout flag"
+        }
+      }
+    },
     "quick_ask.screenshot_failed": {
       "message": "Could not capture screenshot.",
       "context": "Floating Quick Ask mini-window notice when taking a screen capture fails or is cancelled",
       "tone": "calm_editorial",
       "max_chars": 48,
+      "placeholders": {}
+    },
+    "quick_ask.send_to_main": {
+      "message": "Send to active chat",
+      "context": "Floating Quick Ask header button that sends the current draft or attachments to the active main-window chat",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "quick_ask.sent_to_main": {
+      "message": "Sent to active chat.",
+      "context": "Floating Quick Ask confirmation toast after forwarding draft or attachments to the main window",
+      "tone": "calm_editorial",
+      "max_chars": 40,
       "placeholders": {}
     },
     "quick_ask.take_screenshot": {

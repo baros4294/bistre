@@ -94,27 +94,24 @@ class GfmTableCard extends StatelessWidget {
       theme,
       children: [
         SelectionContainer.disabled(
-          child: ColoredBox(
-            color: theme.bgSurface,
-            child: BistreSpacing.steb(12, 5, 8, 5).pad(
-              Row(
-                children: [
-                  const BistreIcon.accent(BistreUiIcon.tableGrid, size: 13),
-                  const Spacer(),
-                  BistreCopyIconButton(
-                    icon: BistreUiIcon.exportIcon,
-                    semanticsLabel: l10n.t(L10nKey.chatTableCopyCsv),
-                    copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-                    onCopy: () => onCopy(_buildCsv()),
-                  ),
-                  BistreCopyIconButton(
-                    semanticsLabel: l10n.t(L10nKey.chatTableCopyMd),
-                    copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-                    onCopy: () => onCopy(rawMarkdown),
-                  ),
-                ],
+          child: bistrePanel(
+            theme.bgSurface,
+            padding: BistreSpacing.steb(12, 5, 8, 5),
+            child: bistreRow([
+              const BistreIcon.accent(BistreUiIcon.tableGrid, size: 13),
+              const Spacer(),
+              BistreCopyIconButton(
+                icon: BistreUiIcon.exportIcon,
+                semanticsLabel: l10n.t(L10nKey.chatTableCopyCsv),
+                copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                onCopy: () => onCopy(_buildCsv()),
               ),
-            ),
+              BistreCopyIconButton(
+                semanticsLabel: l10n.t(L10nKey.chatTableCopyMd),
+                copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                onCopy: () => onCopy(rawMarkdown),
+              ),
+            ], max: true),
           ),
         ),
         const FolioDivider(),
@@ -238,9 +235,8 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
             builder: (_, hovered, _) => bistrePanel(
               hovered ? theme.hoverTint : null,
               padding: BistreSpacing.steb(12, 8, 12, 8),
-              child: Row(
-                spacing: 8,
-                children: [
+              child: bistreRow(
+                [
                   (_open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
                       .glyph(13, theme.inkSecondary),
                   InlineRichText(
@@ -251,6 +247,8 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
                     ),
                   ).exp,
                 ],
+                spacing: 8,
+                max: true,
               ),
             ),
           ),

@@ -670,10 +670,8 @@ class BistreSegmentedControl<T> extends StatelessWidget {
               opt.value == selected,
               () => onSelected(opt.value),
             );
-            Widget row(bool useExpand) => Row(
-              mainAxisSize: useExpand ? MainAxisSize.max : MainAxisSize.min,
-              spacing: _tileGap,
-              children: [
+            Widget row(bool useExpand) => bistreRow(
+              [
                 for (var i = 0; i < options.length; i++)
                   useExpand
                       ? Expanded(
@@ -682,6 +680,8 @@ class BistreSegmentedControl<T> extends StatelessWidget {
                         )
                       : tile(options[i]),
               ],
+              spacing: _tileGap,
+              max: useExpand,
             );
             final content = fitsSingleRow
                 ? row(expand)

@@ -89,11 +89,8 @@ class AssistantIconPickerRow extends StatelessWidget {
       onPressed: iconSlug.isEmpty ? null : () => onSelectPreset(''),
     ).align(AlignmentDirectional.centerStart),
     const SizedBox(height: BistreSpacing.s8),
-    Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
+    bistreWrap(
+      [
         for (final preset in AssistantPresetIcon.values)
           _tile(
             theme,
@@ -117,6 +114,8 @@ class AssistantIconPickerRow extends StatelessWidget {
             child: LabIcon(iconSlug: entry.slug, size: 18),
           ),
       ],
+      spacing: 6,
+      center: true,
     ),
     const SizedBox(height: BistreSpacing.s12),
     InkText.caption(l10n.t(L10nKey.settingsAssistantCustomEmoji)),

@@ -131,11 +131,8 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
             compact: true,
             onSubmitted: () => unawaited(_commitEdit(mem)),
           ),
-          Wrap(
-            spacing: BistreSpacing.s8,
-            runSpacing: BistreSpacing.s8,
-            alignment: WrapAlignment.end,
-            children: [
+          bistreWrap(
+            [
               EngravedButton(
                 label: l.t(L10nKey.threadCancel),
                 compact: true,
@@ -148,45 +145,44 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
                 onPressed: () => unawaited(_commitEdit(mem)),
               ),
             ],
+            spacing: BistreSpacing.s8,
+            alignment: WrapAlignment.end,
           ),
         ], spacing: BistreSpacing.s8),
       );
     }
     return widget.rowPadding.pad(
-      Row(
-        children: [
-          InkText.compact(mem.content, color: t.inkPrimary).exp,
-          const SizedBox(width: 6),
-          BistreIconButton(
-            icon: mem.pinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-            size: 14,
-            dimension: 28,
-            color: mem.pinned ? t.accentBrass : t.inkMuted,
-            semanticsLabel: l.t(
-              mem.pinned ? L10nKey.memoryUnpin : L10nKey.memoryPin,
-              {'content': mem.content},
-            ),
-            onPressed: () =>
-                unawaited(widget.controller.toggleMemoryPinned(mem)),
+      bistreRow([
+        InkText.compact(mem.content, color: t.inkPrimary).exp,
+        const SizedBox(width: 6),
+        BistreIconButton(
+          icon: mem.pinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+          size: 14,
+          dimension: 28,
+          color: mem.pinned ? t.accentBrass : t.inkMuted,
+          semanticsLabel: l.t(
+            mem.pinned ? L10nKey.memoryUnpin : L10nKey.memoryPin,
+            {'content': mem.content},
           ),
-          BistreIconButton(
-            key: ValueKey('memory_edit_${mem.id}'),
-            icon: BistreUiIcon.edit,
-            size: 14,
-            dimension: 28,
-            color: t.inkMuted,
-            semanticsLabel: l.t(L10nKey.memoryEdit, {'content': mem.content}),
-            onPressed: () => _beginEdit(mem),
-          ),
-          BistreTwoPressConfirmButton.icon(
-            key: ValueKey('memory_delete_${mem.id}'),
-            semanticsLabel: l.t(L10nKey.memoryDelete, {'content': mem.content}),
-            confirmLabel: l.t(L10nKey.memoryDeleteConfirm),
-            onConfirmed: () =>
-                unawaited(widget.controller.deleteMemoryEntry(mem.id)),
-          ),
-        ],
-      ),
+          onPressed: () => unawaited(widget.controller.toggleMemoryPinned(mem)),
+        ),
+        BistreIconButton(
+          key: ValueKey('memory_edit_${mem.id}'),
+          icon: BistreUiIcon.edit,
+          size: 14,
+          dimension: 28,
+          color: t.inkMuted,
+          semanticsLabel: l.t(L10nKey.memoryEdit, {'content': mem.content}),
+          onPressed: () => _beginEdit(mem),
+        ),
+        BistreTwoPressConfirmButton.icon(
+          key: ValueKey('memory_delete_${mem.id}'),
+          semanticsLabel: l.t(L10nKey.memoryDelete, {'content': mem.content}),
+          confirmLabel: l.t(L10nKey.memoryDeleteConfirm),
+          onConfirmed: () =>
+              unawaited(widget.controller.deleteMemoryEntry(mem.id)),
+        ),
+      ], max: true),
     );
   }
 }

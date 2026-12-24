@@ -197,13 +197,6 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     if (mounted) setState(() => _submitting = false);
   }
 
-  Widget _col(List<Widget> c, {double gap = 0, bool min = false}) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    mainAxisSize: min ? MainAxisSize.min : MainAxisSize.max,
-    spacing: gap,
-    children: c,
-  );
-
   Widget _btn(L10nKey l, VoidCallback? fn, {String? k, bool p = false}) =>
       EngravedButton(
         key: k == null ? null : ValueKey(k),
@@ -281,19 +274,20 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       maxWidth: split ? 960 : 720,
       maxHeight: 620,
       reduceMotionOverride: _ctrl.reduceMotionOverride,
-      child: _col([
+      child: bistreColumn([
         BistreLiveStatus.announcer(
           announcement: _statusAnnouncement(blocked, ready?.files.length ?? 0),
         ),
         if (split)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
-            children: [
+          bistreRow(
+            [
               _buildTurnRail(turns).exp,
               const FolioDivider(vertical: true),
               Expanded(flex: 2, child: _buildPreviewPane(blocked)),
             ],
+            spacing: 12,
+            max: true,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
           ).exp
         else ...[
           if (!_isCheckpointMode) ...[_buildTurnRail(turns, maxH: 168), _sep],
@@ -301,7 +295,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         ],
         _sep,
         _buildActionBar(blocked, ready),
-      ]),
+      ], max: true),
     );
   }
 
@@ -332,7 +326,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         );
       },
     );
-    return _col(
+    return bistreColumn(
       [
         InkText.label(
           _l.t(L10nKey.rewindTurnsHeading),
@@ -341,41 +335,46 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         ),
         maxH != null ? list.constrain(maxHeight: maxH) : list.exp,
       ],
-      gap: 8,
-      min: maxH != null,
+      spacing: 8,
+      max: maxH == null,
     );
   }
 
-  Widget _buildPreviewPane(bool blocked) => _col([
-    if (blocked)
-      FolioSurface(
-        child: Row(
-          spacing: 8,
-          children: [
-            InkText.compact(
-              _l.t(L10nKey.rewindActiveRunWarning),
-              color: _t.statusErr,
-            ).exp,
-            _btn(L10nKey.toolStop, () => unawaited(_ctrl.cancelStreaming())),
-          ],
+  Widget _buildPreviewPane(bool blocked) => bistreColumn(
+    [
+      if (blocked)
+        FolioSurface(
+          child: bistreRow(
+            [
+              InkText.compact(
+                _l.t(L10nKey.rewindActiveRunWarning),
+                color: _t.statusErr,
+              ).exp,
+              _btn(L10nKey.toolStop, () => unawaited(_ctrl.cancelStreaming())),
+            ],
+            spacing: 8,
+            max: true,
+          ),
         ),
-      ),
-    _buildPreviewBody().exp,
-    if (_executeError case final err?)
-      buildRewindErrorBanner(
-        _t,
-        _l,
-        _ctrl,
-        'execute',
-        err,
-        L10nKey.rewindExecuteError,
-        targetTag: _targetTag,
-        onRetry: _submitting || _lastExecuteMode == null
-            ? null
-            : () => unawaited(_confirm(_lastExecuteMode!)),
-        onDismiss: () => setState(() => _executeError = null),
-      ),
-  ], gap: 12);
+      _buildPreviewBody().exp,
+      if (_executeError case final err?)
+        buildRewindErrorBanner(
+          _t,
+          _l,
+          _ctrl,
+          'execute',
+          err,
+          L10nKey.rewindExecuteError,
+          targetTag: _targetTag,
+          onRetry: _submitting || _lastExecuteMode == null
+              ? null
+              : () => unawaited(_confirm(_lastExecuteMode!)),
+          onDismiss: () => setState(() => _executeError = null),
+        ),
+    ],
+    spacing: 12,
+    max: true,
+  );
 
   Widget _buildPreviewBody() {
     final files = _readyPreview?.files ?? const <EngineRewindFilePreview>[];
@@ -442,48 +441,51 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     ]) =>
         _btn(l, canAct && on ? () => unawaited(_confirm(m)) : null, k: k, p: p);
 
-    return _col([
-      if (_submitting)
-        _progress(
-          L10nKey.rewindSubmitting,
-          'rewind_submitting_indicator',
-          compact: true,
+    return bistreColumn(
+      [
+        if (_submitting)
+          _progress(
+            L10nKey.rewindSubmitting,
+            'rewind_submitting_indicator',
+            compact: true,
+          ),
+        bistreWrap(
+          _isCheckpointMode
+              ? [
+                  _btn(L10nKey.settingsClose, widget.onClose),
+                  act(
+                    EngineRewindMode.codeOnly,
+                    'rewind_confirm_code_only',
+                    L10nKey.rewindRestoreCode,
+                    true,
+                  ),
+                ]
+              : [
+                  act(
+                    EngineRewindMode.conversationOnly,
+                    'rewind_action_conversation_only',
+                    L10nKey.rewindRestoreConversation,
+                  ),
+                  act(
+                    EngineRewindMode.codeOnly,
+                    'rewind_action_code_only',
+                    L10nKey.rewindRestoreCode,
+                    false,
+                    files.isNotEmpty,
+                  ),
+                  act(
+                    EngineRewindMode.codeAndConversation,
+                    'rewind_action_both',
+                    L10nKey.rewindRestoreBoth,
+                    true,
+                  ),
+                ],
+          spacing: 8,
+          alignment: WrapAlignment.end,
         ),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        alignment: WrapAlignment.end,
-        children: _isCheckpointMode
-            ? [
-                _btn(L10nKey.settingsClose, widget.onClose),
-                act(
-                  EngineRewindMode.codeOnly,
-                  'rewind_confirm_code_only',
-                  L10nKey.rewindRestoreCode,
-                  true,
-                ),
-              ]
-            : [
-                act(
-                  EngineRewindMode.conversationOnly,
-                  'rewind_action_conversation_only',
-                  L10nKey.rewindRestoreConversation,
-                ),
-                act(
-                  EngineRewindMode.codeOnly,
-                  'rewind_action_code_only',
-                  L10nKey.rewindRestoreCode,
-                  false,
-                  files.isNotEmpty,
-                ),
-                act(
-                  EngineRewindMode.codeAndConversation,
-                  'rewind_action_both',
-                  L10nKey.rewindRestoreBoth,
-                  true,
-                ),
-              ],
-      ),
-    ], gap: 8);
+      ],
+      spacing: 8,
+      max: true,
+    );
   }
 }

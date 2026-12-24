@@ -38,9 +38,8 @@ Widget buildProviderModelConfigRow(
     onPressed: loadingModels ? null : onLoadModels,
   ),
   bottom: bistreColumn([
-    Row(
-      spacing: 6,
-      children: [
+    bistreRow(
+      [
         QuillInput(
           controller: modelCtrl,
           focusNode: modelFocus,
@@ -66,6 +65,8 @@ Widget buildProviderModelConfigRow(
           },
         ),
       ],
+      spacing: 6,
+      max: true,
     ),
     if (loadedModels.isNotEmpty)
       ProviderModelsList(

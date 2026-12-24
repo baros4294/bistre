@@ -136,9 +136,8 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
         padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
         child: bistreColumn([
           if (widget.showSearch) ...[
-            Row(
-              spacing: 4,
-              children: [
+            bistreRow(
+              [
                 QuillInput(
                   key: widget.searchFieldKey,
                   controller: _searchCtrl,
@@ -167,6 +166,8 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
                     size: 12,
                   ),
               ],
+              spacing: 4,
+              max: true,
             ),
             const SizedBox(height: 6),
           ],
@@ -225,27 +226,25 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
             : null,
         borderWidth: highlighted ? 2 : 1,
         padding: BistreSpacing.xy(10, 7),
-        child: Row(
-          children: [
-            if (leading != null) ...[leading, const SizedBox(width: 8)],
-            bistreColumn([
-              InkText(
-                label,
-                role: selected
-                    ? InkTextRole.labelStrong
-                    : InkTextRole.bodyCompact,
-                color: selected ? theme.accentWax : theme.inkPrimary,
-                singleLine: true,
-              ),
-              if (subtitle.isNotEmpty)
-                InkText.caption(subtitle, singleLine: true),
-            ], start: true).exp,
-            if (selected) ...[
-              const SizedBox(width: 6),
-              BistreUiIcon.check.glyph(13, theme.accentWax),
-            ],
+        child: bistreRow([
+          if (leading != null) ...[leading, const SizedBox(width: 8)],
+          bistreColumn([
+            InkText(
+              label,
+              role: selected
+                  ? InkTextRole.labelStrong
+                  : InkTextRole.bodyCompact,
+              color: selected ? theme.accentWax : theme.inkPrimary,
+              singleLine: true,
+            ),
+            if (subtitle.isNotEmpty)
+              InkText.caption(subtitle, singleLine: true),
+          ], start: true).exp,
+          if (selected) ...[
+            const SizedBox(width: 6),
+            BistreUiIcon.check.glyph(13, theme.accentWax),
           ],
-        ),
+        ], max: true),
       ),
     );
   }

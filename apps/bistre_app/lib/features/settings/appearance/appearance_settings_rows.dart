@@ -215,22 +215,18 @@ class ThemePresetChoices extends StatelessWidget {
         sampleAa = l10n.t(L10nKey.settingsAppearanceThemeSampleAa),
         theme = BistreTheme.of(context);
     return LayoutBuilder(
-      builder: (context, constraints) => Wrap(
-        spacing: BistreSpacing.s8,
-        runSpacing: BistreSpacing.s8,
-        children: [
-          for (final preset in BistreThemePreset.presets)
-            _themePreviewCard(
-              theme,
-              preset,
-              _presetLabel(l10n, preset.id),
-              sampleAa,
-              math.min(constraints.maxWidth, desired),
-              activePresetId == preset.id,
-              () => onSelectPreset(preset.id),
-            ),
-        ],
-      ),
+      builder: (context, constraints) => bistreWrap([
+        for (final preset in BistreThemePreset.presets)
+          _themePreviewCard(
+            theme,
+            preset,
+            _presetLabel(l10n, preset.id),
+            sampleAa,
+            math.min(constraints.maxWidth, desired),
+            activePresetId == preset.id,
+            () => onSelectPreset(preset.id),
+          ),
+      ], spacing: BistreSpacing.s8),
     );
   }
 }
@@ -272,9 +268,8 @@ Widget _themePreviewCard(
               child: ColoredBox(
                 color: preview.bgCanvas,
                 child: IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+                  child: bistreRow(
+                    [
                       SizedBox(
                         width: 24,
                         child: ColoredBox(color: preview.bgSurface),
@@ -302,6 +297,8 @@ Widget _themePreviewCard(
                         ),
                       )).exp,
                     ],
+                    max: true,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                   ),
                 ).constrain(minHeight: 56),
               ),

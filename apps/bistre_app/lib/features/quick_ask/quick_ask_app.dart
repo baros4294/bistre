@@ -91,17 +91,20 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp> {
   );
 
   @override
-  Widget build(BuildContext context) => BistreRootAppShell(
-    l10nController: widget.l10nController,
-    folioController: widget.folioController,
-    appTitle: () => widget.l10nController.t(L10nKey.quickAskTitle),
-    home: buildBootStateGate(
-      widget.folioController,
-      deferPostBoot: true,
-      restoreMainWindowBounds: false,
-      builder: (_, _) => QuickAskScreen(controller: widget.folioController),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final ctrl = widget.folioController;
+    return BistreRootAppShell(
+      l10nController: widget.l10nController,
+      folioController: ctrl,
+      appTitle: () => widget.l10nController.t(L10nKey.quickAskTitle),
+      home: buildBootStateGate(
+        ctrl,
+        deferPostBoot: true,
+        restoreMainWindowBounds: false,
+        readyBuilder: (_) => QuickAskScreen(controller: ctrl),
+      ),
+    );
+  }
 }
 
 /// Live-region status notice for global Quick Entry shortcut conflicts or

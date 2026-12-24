@@ -19,11 +19,8 @@ Widget buildPromptPresetsRow(
   TextEditingController prompt,
 ) {
   final l10n = BistreLocalizations.of(context);
-  return Wrap(
-    spacing: BistreSpacing.s8,
-    runSpacing: BistreSpacing.s8,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    children: [
+  return bistreWrap(
+    [
       ListenableBuilder(
         listenable: prompt,
         builder: (context, _) => EngravedButton(
@@ -37,11 +34,8 @@ Widget buildPromptPresetsRow(
         ),
       ),
       for (final p in controller.promptPresets)
-        Wrap(
-          spacing: 2,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
+        bistreWrap(
+          [
             EngravedButton(
               label: p.name,
               compact: true,
@@ -62,7 +56,12 @@ Widget buildPromptPresetsRow(
               onConfirmed: () => unawaited(controller.deletePromptPreset(p)),
             ),
           ],
+          spacing: 2,
+          runSpacing: 4,
+          center: true,
         ),
     ],
+    spacing: BistreSpacing.s8,
+    center: true,
   );
 }

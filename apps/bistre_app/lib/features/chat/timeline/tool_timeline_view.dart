@@ -280,13 +280,10 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
               padding: const EdgeInsetsDirectional.all(8),
               borderRadius: BistreRadius.control,
               child: IntrinsicWidth(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final line in unifiedLines)
-                      _diffLine(line, theme, unwrapped: true),
-                  ],
-                ),
+                child: bistreColumn([
+                  for (final line in unifiedLines)
+                    _diffLine(line, theme, unwrapped: true),
+                ], max: true),
               ),
             ),
           )
@@ -309,10 +306,10 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
     final inner = Directionality(
       textDirection: TextDirection.ltr,
       child: split && widget.fillHeight
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [_splitDiffColumnHeader(theme, l10n), listBody.exp],
-            )
+          ? bistreColumn([
+              _splitDiffColumnHeader(theme, l10n),
+              listBody.exp,
+            ], max: true)
           : listBody,
     );
     if (widget.fillHeight) {
@@ -355,31 +352,28 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
         final unifiedLines = split
             ? const <String>[]
             : memoizedDiffLines(widget.callId, widget.diffText);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (canSplit && widget.showModeToggle)
-              BistreSpacing.only(b: 6)
-                  .pad(
-                    EngravedButton(
-                      label: split
-                          ? l10n.t(L10nKey.toolDiffUnified)
-                          : l10n.t(L10nKey.toolDiffSplit),
-                      compact: true,
-                      onPressed: () => setState(() => _split = !split),
-                    ),
-                  )
-                  .align(AlignmentDirectional.centerEnd),
-            _buildDiffViewport(
-              theme: theme,
-              l10n: l10n,
-              split: split,
-              rowExtent: rowExtent,
-              splitRows: splitRows,
-              unifiedLines: unifiedLines,
-            ),
-          ],
-        );
+        return bistreColumn([
+          if (canSplit && widget.showModeToggle)
+            BistreSpacing.only(b: 6)
+                .pad(
+                  EngravedButton(
+                    label: split
+                        ? l10n.t(L10nKey.toolDiffUnified)
+                        : l10n.t(L10nKey.toolDiffSplit),
+                    compact: true,
+                    onPressed: () => setState(() => _split = !split),
+                  ),
+                )
+                .align(AlignmentDirectional.centerEnd),
+          _buildDiffViewport(
+            theme: theme,
+            l10n: l10n,
+            split: split,
+            rowExtent: rowExtent,
+            splitRows: splitRows,
+            unifiedLines: unifiedLines,
+          ),
+        ], max: true);
       },
     );
   }
@@ -394,9 +388,8 @@ Widget _splitDiffColumnHeader(
     border: Border(bottom: BorderSide(color: theme.borderHairline)),
   ),
   child: IntrinsicHeight(
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    child: bistreRow(
+      [
         BistreSpacing.xy(
           10,
           6,
@@ -407,6 +400,8 @@ Widget _splitDiffColumnHeader(
           6,
         ).pad(InkText.caption(l10n.t(L10nKey.toolDiffModified))).exp,
       ],
+      max: true,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
     ),
   ),
 );
@@ -414,13 +409,14 @@ Widget _splitDiffColumnHeader(
 Widget _splitDiffRowView(SplitDiffRow row, BistreThemeData theme) {
   Widget cell(String? line) =>
       (line == null ? const SizedBox.shrink() : _diffLine(line, theme)).exp;
-  return Row(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
+  return bistreRow(
+    [
       cell(row.left),
       SizedBox(width: 1, child: ColoredBox(color: theme.borderHairline)),
       cell(row.right),
     ],
+    max: true,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
   );
 }
 

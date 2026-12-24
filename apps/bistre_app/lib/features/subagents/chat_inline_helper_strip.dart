@@ -81,15 +81,16 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
         hovered ? theme.hoverTint : theme.bgSurface,
         radius: BistreRadius.card,
         padding: BistreSpacing.xy(12, 8),
-        child: Row(
-          spacing: 8,
-          children: [
+        child: bistreRow(
+          [
             InkText.label(label, color: theme.inkPrimary, singleLine: true).exp,
             (_open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
               12,
               theme.inkMuted,
             ),
           ],
+          spacing: 8,
+          max: true,
         ),
       ),
     );
@@ -111,12 +112,8 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
 
     return BistreSpacing.xy(12, 8).pad(
       bistreColumn([
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
+        bistreWrap(
+          [
             BistreInteractive(
               semanticsLabel: '$profile · $summary',
               focusBorderRadius: 6,
@@ -125,28 +122,28 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                 hovered ? theme.hoverTint : theme.bgSurface,
                 radius: BistreRadius.tiny,
                 padding: BistreSpacing.xy(2, 2),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 2,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
+                child: bistreWrap(
+                  [
                     subagentStatusDot(subagentStatusColor(theme, run.status)),
                     InkText.label(profile, color: theme.inkPrimary),
                     InkText.caption(summary, color: theme.inkMuted),
                   ],
+                  spacing: 8,
+                  runSpacing: 2,
+                  center: true,
                 ),
               ),
             ),
             if (approvals.isEmpty)
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  ...buildSubagentRunButtons(context, widget.controller, run),
-                  if (run.isActive) subagentControlBtn(l10n, run),
-                ],
-              ),
+              bistreWrap([
+                ...buildSubagentRunButtons(context, widget.controller, run),
+                if (run.isActive) subagentControlBtn(l10n, run),
+              ], spacing: 6),
           ],
+          spacing: 8,
+          runSpacing: 6,
+          alignment: WrapAlignment.spaceBetween,
+          center: true,
         ),
         for (final ap in approvals)
           buildSubagentApprovalCard(

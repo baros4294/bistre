@@ -268,44 +268,41 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
               start: BorderSide(color: theme.borderControl),
             ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              BistreLiveStatus.announcer(announcement: controlError),
-              buildSubagentDrawerHeader(
-                theme,
-                l10n,
-                run: run,
-                sendingControl: _sendingControl,
-                onControl: _sendControl,
-                onClose: widget.onClose,
-                onOpenConflict: widget.onOpenConflict,
-              ),
-              const FolioDivider(),
-              _buildTranscriptBody(theme, l10n, run).exp,
-              if (_statusNoteKey case final k?)
-                BistreSpacing.xy(
-                  14,
-                  6,
-                ).pad(InkText.caption(l10n.t(k), color: theme.inkSecondary)),
-              if (controlError.isNotEmpty)
-                BistreSpacing.xy(12, 8).pad(
-                  SubagentInlineErrorBanner(
-                    message: controlError,
-                    announce: false,
-                    onDismiss: () => setState(() => _controlErrorKey = null),
-                  ),
+          child: bistreColumn([
+            BistreLiveStatus.announcer(announcement: controlError),
+            buildSubagentDrawerHeader(
+              theme,
+              l10n,
+              run: run,
+              sendingControl: _sendingControl,
+              onControl: _sendControl,
+              onClose: widget.onClose,
+              onOpenConflict: widget.onOpenConflict,
+            ),
+            const FolioDivider(),
+            _buildTranscriptBody(theme, l10n, run).exp,
+            if (_statusNoteKey case final k?)
+              BistreSpacing.xy(
+                14,
+                6,
+              ).pad(InkText.caption(l10n.t(k), color: theme.inkSecondary)),
+            if (controlError.isNotEmpty)
+              BistreSpacing.xy(12, 8).pad(
+                SubagentInlineErrorBanner(
+                  message: controlError,
+                  announce: false,
+                  onDismiss: () => setState(() => _controlErrorKey = null),
                 ),
-              const FolioDivider(),
-              SubagentDirectComposer(
-                run: run,
-                controller: _inputCtrl,
-                focusNode: _inputFocus,
-                sendingControl: _sendingControl,
-                onSubmit: _submitComposer,
               ),
-            ],
-          ),
+            const FolioDivider(),
+            SubagentDirectComposer(
+              run: run,
+              controller: _inputCtrl,
+              focusNode: _inputFocus,
+              sendingControl: _sendingControl,
+              onSubmit: _submitComposer,
+            ),
+          ], max: true),
         ).constrain(maxWidth: 460),
       ),
     );
@@ -353,20 +350,17 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     );
     final th = run.partialThinkingBuffer, tx = run.partialTextBuffer;
     if (th.isEmpty && tx.isEmpty) return panel;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (text, top, col, cap) in [
-          if (th.isNotEmpty) (th, 14.0, t.inkMuted, true),
-          if (tx.isNotEmpty) (tx, 8.0, t.inkPrimary, false),
-        ])
-          BistreSpacing.only(s: 14, t: top, e: 14).pad(
-            cap
-                ? InkText.caption(text, color: col)
-                : InkText.compact(text, color: col),
-          ),
-        panel.exp,
-      ],
-    );
+    return bistreColumn([
+      for (final (text, top, col, cap) in [
+        if (th.isNotEmpty) (th, 14.0, t.inkMuted, true),
+        if (tx.isNotEmpty) (tx, 8.0, t.inkPrimary, false),
+      ])
+        BistreSpacing.only(s: 14, t: top, e: 14).pad(
+          cap
+              ? InkText.caption(text, color: col)
+              : InkText.compact(text, color: col),
+        ),
+      panel.exp,
+    ], max: true);
   }
 }

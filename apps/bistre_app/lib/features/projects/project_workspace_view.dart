@@ -40,14 +40,12 @@ class ProjectWorkspaceHeader extends StatelessWidget {
           BistreSpacing.s8,
         )
         .pad(
-          Row(
-            spacing: BistreSpacing.s8,
-            children: [
+          bistreRow(
+            [
               sidebarButton,
               BistreUiIcon.folder.glyph(17, t.inkSecondary),
-              Row(
-                spacing: BistreSpacing.s8,
-                children: [
+              bistreRow(
+                [
                   InkText.title(
                     project.name,
                     color: t.inkPrimary,
@@ -62,6 +60,8 @@ class ProjectWorkspaceHeader extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ).flexible,
                 ],
+                spacing: BistreSpacing.s8,
+                max: true,
               ).exp,
               EngravedButton(
                 label: l.t(L10nKey.sidebarNewFolio),
@@ -72,6 +72,8 @@ class ProjectWorkspaceHeader extends StatelessWidget {
                     unawaited(controller.createChatInProject(project.id)),
               ),
             ],
+            spacing: BistreSpacing.s8,
+            max: true,
           ),
         )
         .constrain(minHeight: 56);
@@ -185,12 +187,13 @@ class _ProjectWorkspaceViewState extends State<ProjectWorkspaceView> {
     String? trailing,
   }) => bistreColumn([
     BistreSpacing.only(b: BistreSpacing.s8).pad(
-      Row(
-        spacing: BistreSpacing.s8,
-        children: [
+      bistreRow(
+        [
           InkText.title(title, color: t.inkPrimary).exp,
           if (trailing != null) InkText.caption(trailing, color: t.inkMuted),
         ],
+        spacing: BistreSpacing.s8,
+        max: true,
       ),
     ),
     const FolioDivider(),
@@ -204,9 +207,8 @@ class _ProjectWorkspaceViewState extends State<ProjectWorkspaceView> {
       hovered ? t.hoverTint : null,
       radius: BistreRadius.control,
       padding: BistreSpacing.xy(BistreSpacing.s8, BistreSpacing.s12),
-      child: Row(
-        spacing: BistreSpacing.s12,
-        children: [
+      child: bistreRow(
+        [
           BistreUiIcon.chat.glyph(15, t.inkMuted),
           InkText.compact(
             th.title,
@@ -216,6 +218,8 @@ class _ProjectWorkspaceViewState extends State<ProjectWorkspaceView> {
           ).exp,
           BistreUiIcon.chevronEnd.glyph(14, t.inkMuted),
         ],
+        spacing: BistreSpacing.s12,
+        max: true,
       ),
     ).constrain(minHeight: minTapTarget),
   );
@@ -237,14 +241,10 @@ class _ProjectWorkspaceViewState extends State<ProjectWorkspaceView> {
         hovered ? t.hoverTint : null,
         radius: BistreRadius.control,
         padding: BistreSpacing.xy(BistreSpacing.s8, BistreSpacing.s12),
-        child: Row(
-          spacing: BistreSpacing.s8,
-          children: [
-            Wrap(
-              spacing: BistreSpacing.s8,
-              runSpacing: BistreSpacing.s4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
+        child: bistreRow(
+          [
+            bistreWrap(
+              [
                 InkText.title(
                   l.t(L10nKey.projectWorkspaceSettings),
                   color: t.inkPrimary,
@@ -263,12 +263,17 @@ class _ProjectWorkspaceViewState extends State<ProjectWorkspaceView> {
                     ),
                   ),
               ],
+              spacing: BistreSpacing.s8,
+              runSpacing: BistreSpacing.s4,
+              center: true,
             ).exp,
             (_settingsExpanded
                     ? BistreUiIcon.chevronUp
                     : BistreUiIcon.chevronDown)
                 .glyph(15, t.inkMuted),
           ],
+          spacing: BistreSpacing.s8,
+          max: true,
         ),
       ).constrain(minHeight: minTapTarget),
     );

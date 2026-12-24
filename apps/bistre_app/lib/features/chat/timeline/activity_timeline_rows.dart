@@ -132,21 +132,18 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
       Semantics(
         container: true,
         child: BistreSpacing.symV(2).pad(
-          Row(
-            spacing: 6,
-            children: [
+          bistreRow(
+            [
               ActivityRowTap(
                 semanticsLabel: target.isEmpty ? label : '$label $target',
                 expanded: canExpand ? _expanded : null,
                 onPressed: rowTap,
-                child: Row(
-                  spacing: 6,
-                  children: [
+                child: bistreRow(
+                  [
                     rowIcon.glyph(12, iconColor),
                     if (mcpNs != null) _pill(theme, mcpNs),
-                    Row(
-                      spacing: 6,
-                      children: [
+                    bistreRow(
+                      [
                         InkText.caption(
                           label,
                           color: failed ? theme.statusErr : theme.inkPrimary,
@@ -165,6 +162,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                             ),
                           ),
                       ],
+                      spacing: 6,
+                      max: true,
                     ).exp,
                     if (countPill != null) _pill(theme, countPill),
                     if (diffCounts != null &&
@@ -184,6 +183,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                               : BistreUiIcon.chevronEnd)
                           .glyph(11, theme.inkMuted),
                   ],
+                  spacing: 6,
+                  max: true,
                 ),
               ).exp,
               if (widget.subagentActions ??
@@ -202,6 +203,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                   onPressed: () => widget.onRewindCheckpoint!(cpId),
                 ),
             ],
+            spacing: 6,
+            max: true,
           ),
         ),
       ),
@@ -262,9 +265,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             label: joinSemanticsLabel(hit.title, hit.host),
             onPressed: () => widget.onOpenLink?.call(hit.url),
             child: BistreSpacing.xy(6, 3).pad(
-              Row(
-                spacing: 6,
-                children: [
+              bistreRow(
+                [
                   BistreUiIcon.globe.glyph(11, theme.inkMuted),
                   OwnDirection(
                     text: hit.title,
@@ -280,6 +282,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                     textDirection: TextDirection.ltr,
                   ),
                 ],
+                spacing: 6,
+                max: true,
               ),
             ),
           ),

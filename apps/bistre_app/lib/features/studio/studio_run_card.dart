@@ -93,12 +93,13 @@ Widget buildStudioRunCard(
                   l10n.t(L10nKey.diagRunIndeterminateHalt),
                   color: theme.statusErr,
                 ),
-                Row(
-                  spacing: 6,
-                  children: [
+                bistreRow(
+                  [
                     btn(L10nKey.studioConfirmCompleted, true),
                     btn(L10nKey.studioRetryStep, false),
                   ],
+                  spacing: 6,
+                  max: true,
                 ),
               ],
               spacing: 8,
@@ -142,9 +143,8 @@ Widget buildGroundingSourceRow(
     tone: FolioTone.elevated,
     borderRadius: BistreRadius.r8,
     padding: BistreSpacing.steb(10, 8, 4, 8),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
+    child: bistreRow(
+      [
         BistreSpacing.only(t: 2).pad(
           citationIndex != null
               ? InkText.caption('[$citationIndex]', color: theme.accentBrass)
@@ -160,9 +160,8 @@ Widget buildGroundingSourceRow(
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          Row(
-            spacing: 6,
-            children: [
+          bistreRow(
+            [
               InkText.caption(
                 source.host,
                 singleLine: true,
@@ -173,6 +172,8 @@ Widget buildGroundingSourceRow(
                   l10n.t(L10nKey.chatSourcesTurnLabel, {'turn': turnNumber}),
                 ),
             ],
+            spacing: 6,
+            max: true,
           ),
           if (cited != null && cited.isNotEmpty)
             BistreSpacing.only(t: 4).pad(
@@ -187,6 +188,8 @@ Widget buildGroundingSourceRow(
         btn(BistreUiIcon.globe, L10nKey.chatSourceOpen, onOpenLink),
         btn(BistreUiIcon.copy, L10nKey.chatSourcesCopyUrl, onCopyLink),
       ],
+      max: true,
+      crossAxisAlignment: CrossAxisAlignment.start,
     ),
   );
 }

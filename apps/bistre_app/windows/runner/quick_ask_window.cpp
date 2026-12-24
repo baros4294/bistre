@@ -80,9 +80,11 @@ struct ScopedAutoHideSuppress {
 QuickAskWindow::QuickAskWindow(
     const flutter::DartProject& base_project,
     std::function<void(const std::string& thread_id)> on_open_in_main,
+    std::function<bool(const flutter::EncodableMap& payload)> on_send_to_main,
     HostAudioChannel* audio_channel)
     : project_(MakeQuickAskProject(base_project)),
       on_open_in_main_(std::move(on_open_in_main)),
+      on_send_to_main_(std::move(on_send_to_main)),
       audio_channel_(audio_channel) {}
 
 QuickAskWindow::~QuickAskWindow() {}
@@ -242,6 +244,11 @@ void QuickAskWindow::HandleHostCall(
       on_open_in_main_(thread_id);
     }
     result->Success(flutter::EncodableValue(true));
+    return;
+  }
+  if (method == "sendToActiveMainChat" && args != nullptr) {
+    const bool sent = on_send_to_main_ && on_send_to_main_(*args);
+    result->Success(flutter::EncodableValue(sent));
     return;
   }
   if (method == "setWindowTheme" && args != nullptr) {
