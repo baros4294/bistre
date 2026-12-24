@@ -11646,13 +11646,6 @@
       "max_chars": 120,
       "placeholders": {}
     },
-    "studio.files.hide_diff": {
-      "message": "Ẩn diff",
-      "context": "Button label to collapse inline diff viewer on an edited file checkpoint card",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "studio.files.made": {
       "message": "Do AI tạo",
       "context": "Files tab filter and file label: files a reply or a tool made",
@@ -11686,60 +11679,11 @@
       "max_chars": 16,
       "placeholders": {}
     },
-    "studio.files.show_diff": {
-      "message": "Xem diff",
-      "context": "Button label to expand inline diff viewer on an edited file checkpoint card",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "studio.files.show_in_chat": {
       "message": "Xem trong cuộc trò chuyện",
       "context": "Button that scrolls the chat to the message a file came with",
       "tone": "concise_action",
       "max_chars": 32,
-      "placeholders": {}
-    },
-    "studio.goal.checks_progress": {
-      "message": "Kiểm tra {used}/{max}",
-      "context": "Goal verification check counter shown in Studio",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {
-        "used": {
-          "type": "int"
-        },
-        "max": {
-          "type": "int"
-        }
-      }
-    },
-    "studio.goal.decrease_max_checks": {
-      "message": "Giảm kiểm tra tối đa",
-      "context": "Accessible label for decreasing maximum verification checks in Studio goal section",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "studio.goal.edit_objective": {
-      "message": "Sửa mục tiêu",
-      "context": "Button to edit the active chat goal objective in Studio",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "studio.goal.increase_max_checks": {
-      "message": "Tăng kiểm tra tối đa",
-      "context": "Accessible label for increasing maximum verification checks in Studio goal section",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "studio.goal.max_checks": {
-      "message": "Kiểm tra tối đa",
-      "context": "Label for maximum verification checks in Studio goal section",
-      "tone": "concise_action",
-      "max_chars": 28,
       "placeholders": {}
     },
     "studio.goal.status_active": {
@@ -11926,6 +11870,13 @@
       "message": "Nguồn",
       "context": "Studio tab listing the web pages a reply used (search results and citations)",
       "tone": "calm_editorial",
+      "max_chars": 18,
+      "placeholders": {}
+    },
+    "studio.tab.work": {
+      "message": "Công việc",
+      "context": "Workbench tab for active runs, background tasks, sources, and next request",
+      "tone": "concise_action",
       "max_chars": 18,
       "placeholders": {}
     },
@@ -12158,34 +12109,6 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "subagent.cost_of_ceiling": {
-      "message": "{cost} trên hạn mức {limit}",
-      "context": "Subagent spend rolled up against the daily spend ceiling",
-      "tone": "diagnostic",
-      "max_chars": 40,
-      "placeholders": {
-        "cost": {
-          "type": "string",
-          "example": "$0.12"
-        },
-        "limit": {
-          "type": "string",
-          "example": "$5.00"
-        }
-      }
-    },
-    "subagent.depth_badge": {
-      "message": "Độ sâu {depth}",
-      "context": "Badge showing subagent nesting depth",
-      "tone": "diagnostic",
-      "max_chars": 18,
-      "placeholders": {
-        "depth": {
-          "type": "int",
-          "example": "1"
-        }
-      }
-    },
     "subagent.drawer.close": {
       "message": "Đóng ngăn trợ lý phụ",
       "context": "Accessible label for button closing the live subagent drawer",
@@ -12231,13 +12154,6 @@
       "context": "Indicator shown when a subagent transcript slice was trimmed to stay bounded",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "subagent.empty": {
-      "message": "Chưa có trợ lý phụ nào chạy trong cuộc trò chuyện này.",
-      "context": "Empty state in Subagent Inspector when no child runs exist",
-      "tone": "calm_editorial",
-      "max_chars": 80,
       "placeholders": {}
     },
     "subagent.event.assistant": {
@@ -12412,20 +12328,6 @@
       "message": "Đã hủy thay đổi",
       "context": "Subagent stop reason label when a preserved worktree was discarded",
       "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "subagent.title": {
-      "message": "Trợ lý phụ",
-      "context": "Header title for the Subagent Inspector section",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.other_chats.title": {
-      "message": "Trợ lý ở đoạn chat khác",
-      "context": "Collapsible Studio section title for subagents belonging to non-active threads",
-      "tone": "concise_action",
       "max_chars": 36,
       "placeholders": {}
     },
@@ -13130,6 +13032,20 @@
       "context": "Button that shows a code diff as two side-by-side columns (old | new)",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "tool.diff_modified": {
+      "message": "Đã sửa",
+      "context": "Column header for updated code in side-by-side split diff view",
+      "tone": "concise_action",
+      "max_chars": 18,
+      "placeholders": {}
+    },
+    "tool.diff_original": {
+      "message": "Bản gốc",
+      "context": "Column header for previous code in side-by-side split diff view",
+      "tone": "concise_action",
+      "max_chars": 18,
       "placeholders": {}
     },
     "tool.diff_unified": {

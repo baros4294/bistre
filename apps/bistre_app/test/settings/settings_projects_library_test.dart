@@ -216,6 +216,7 @@ void main() {
       await tapSettled(t, btn);
       expect(c.studioPaneOpen, isTrue);
       sem.dispose();
+      await tapSettled(t, f(L10nKey.studioTabFiles));
       expect(find.text('made.png'), findsOneWidget);
       expect(find.text('sent.png'), findsOneWidget);
       await _pickFilter(t, s.t(L10nKey.studioFilesSent));
@@ -223,6 +224,7 @@ void main() {
       expect(find.text('made.png'), findsNothing);
       await _pickFilter(t, s.t(L10nKey.studioFilesEdited));
       expect(f(L10nKey.studioFilesNoneOfKind), findsOneWidget);
+      await tapSettled(t, f(L10nKey.studioTabWork));
       await tapVisible(t, f(L10nKey.studioTabSources));
       expect(f(L10nKey.studioSourcesEmpty), findsOneWidget);
       expect(c.inspectedRequest, isNull);
@@ -289,11 +291,8 @@ void main() {
       c.toggleStudioPane();
       await t.pumpAndSettle();
       for (final x in [
-        app.t(L10nKey.studioSectionGoals),
         app.t(L10nKey.studioSectionBgTasks),
-        app.t(L10nKey.subagentTitle),
         'Run verification suite',
-        'Audit storage layer',
       ]) {
         expect(find.text(x), findsOneWidget);
       }
@@ -302,10 +301,7 @@ void main() {
       expect(find.text('Completed check 4'), findsOneWidget);
       ovGw.emit(makeWaitingTasksGoalEvent(tid));
       await t.pumpAndSettle();
-      expect(
-        find.text(app.t(L10nKey.studioGoalStatusWaitingForTasks)),
-        findsWidgets,
-      );
+      expect(c.threadGoal?.status, 'waiting_tasks');
       await tapSettled(t, find.text(app.t(L10nKey.studioBgTasksStop)).first);
       expect(ovGw.callsTo('killBackgroundTask'), hasLength(1));
       expect(
