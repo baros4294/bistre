@@ -11,7 +11,7 @@
 use bistre_protocol::BistreResult;
 use rusqlite::Transaction;
 
-use crate::durability::map_sqlite_err;
+use crate::durability::exec_batch;
 use crate::schema::add_column_if_missing;
 
 /// Dormant Story Studio indexes retired by Schema v19.
@@ -43,33 +43,7 @@ const REBUILD_TOOL_EXECUTION_INTENTS_CASCADE_SQL: &str = r"DELETE FROM tool_exec
 
 /// Applies the unified idempotent `v18 -> v19` migration inside the caller's `BEGIN IMMEDIATE` tx.
 pub(crate) fn apply_v18_to_v19_tx(tx: &Transaction<'_>) -> BistreResult<()> {
-    apply_subagent_schema_v19(tx)?;
-    ensure_tool_execution_intents_cascade(tx)?;
-    for (kind, names) in [
-        ("INDEX", RETIRED_STORY_INDEXES.as_slice()),
-        ("TABLE", RETIRED_STORY_TABLES.as_slice()),
-    ] {
-        for name in names {
-            tx.execute_batch(&format!("DROP {kind} IF EXISTS {name};"))
-                .map_err(map_sqlite_err)?;
-        }
-    }
-    if let Some(entry) = crate::maintenance::fts_repair::FTS5_MANIFEST
-        .iter()
-        .find(|e| e.table == "memory_entries_fts")
-    {
-        tx.execute_batch(&format!(
-            "{}; {}; INSERT INTO memory_entries_fts(memory_entries_fts) VALUES('rebuild');",
-            entry.create_vtab_sql, entry.create_triggers_sql
-        ))
-        .map_err(map_sqlite_err)?;
-    }
-    Ok(())
-}
-
-fn apply_subagent_schema_v19(tx: &Transaction<'_>) -> BistreResult<()> {
-    // Reuse existing `agent_runs.worktree_path` (added in v6); only add new subagent columns.
-    for (col, col_def) in [
+    for (col, def) in [
         ("spawn_depth", "INTEGER NOT NULL DEFAULT 0"),
         ("sub_run_id", "TEXT"),
         (
@@ -82,25 +56,40 @@ fn apply_subagent_schema_v19(tx: &Transaction<'_>) -> BistreResult<()> {
         ),
         ("stop_reason", "TEXT"),
     ] {
-        add_column_if_missing(tx, "agent_runs", col, col_def)?;
+        add_column_if_missing(tx, "agent_runs", col, def)?;
     }
-    tx.execute_batch(SCHEMA_V19_SUBAGENT_TABLES_SQL)
-        .map_err(map_sqlite_err)
-}
-
-fn ensure_tool_execution_intents_cascade(tx: &Transaction<'_>) -> BistreResult<()> {
+    exec_batch(tx, SCHEMA_V19_SUBAGENT_TABLES_SQL)?;
     let ddl: Option<String> = crate::query_opt(
         tx,
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tool_execution_intents'",
         [],
-        |row| row.get(0),
+        |r| r.get(0),
     )?;
     if ddl
         .as_deref()
         .is_some_and(|s| !s.to_ascii_uppercase().contains("ON DELETE CASCADE"))
     {
-        tx.execute_batch(REBUILD_TOOL_EXECUTION_INTENTS_CASCADE_SQL)
-            .map_err(map_sqlite_err)?;
+        exec_batch(tx, REBUILD_TOOL_EXECUTION_INTENTS_CASCADE_SQL)?;
+    }
+    for (kind, names) in [
+        ("INDEX", RETIRED_STORY_INDEXES.as_slice()),
+        ("TABLE", RETIRED_STORY_TABLES.as_slice()),
+    ] {
+        for name in names {
+            exec_batch(tx, &format!("DROP {kind} IF EXISTS {name};"))?;
+        }
+    }
+    if let Some(e) = crate::maintenance::fts_repair::FTS5_MANIFEST
+        .iter()
+        .find(|e| e.table == "memory_entries_fts")
+    {
+        exec_batch(
+            tx,
+            &format!(
+                "{}; {}; INSERT INTO memory_entries_fts(memory_entries_fts) VALUES('rebuild');",
+                e.create_vtab_sql, e.create_triggers_sql
+            ),
+        )?;
     }
     Ok(())
 }

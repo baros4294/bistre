@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 use rusqlite::{Connection, Error as SqlErr, ErrorCode, Transaction};
 
-use crate::durability::{FtsSecureDeleteStatus, fts_table_exists, map_sqlite_err, query_exists};
+use crate::durability::{
+    FtsSecureDeleteStatus, err_detail, exec_batch, fts_table_exists, map_sqlite_err, query_exists,
+};
 
 /// Idle coalescing window before the single-writer actor runs online FTS5 repair.
 pub(crate) const FTS_REPAIR_COALESCE_DELAY: Duration = Duration::from_millis(150);
@@ -142,7 +144,7 @@ pub(crate) fn compute_repair_backoff(attempt: u32) -> Option<Duration> {
 }
 
 fn fts_corrupt(detail: String) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::StorageSearchIndexCorrupt, detail)
+    err_detail(DiagnosticKey::StorageSearchIndexCorrupt, detail)
 }
 
 /// Read-only FTS5 manifest check: verifies virtual table existence, all sync triggers in
@@ -162,19 +164,10 @@ pub(crate) fn verify_fts5_read_only(conn: &Connection) -> BistreResult<()> {
                 return Err(fts_corrupt(format!("fts5_missing_trigger:{trigger}")));
             }
         }
-        let backing_count: i64 = crate::query_one(
-            conn,
-            &format!("SELECT COUNT(*) FROM {}", entry.backing_table),
-            [],
-            |r| r.get(0),
-        )?;
-        let fts_count: i64 = crate::query_one(
-            conn,
-            &format!("SELECT COUNT(*) FROM {}_docsize", entry.table),
-            [],
-            |r| r.get(0),
-        )
-        .map_err(|_| fts_corrupt(format!("fts5_docsize_unreadable:{}", entry.table)))?;
+        let q = |sql: &str| crate::query_one(conn, sql, [], |r| r.get::<_, i64>(0));
+        let backing_count = q(&format!("SELECT COUNT(*) FROM {}", entry.backing_table))?;
+        let fts_count = q(&format!("SELECT COUNT(*) FROM {}_docsize", entry.table))
+            .map_err(|_| fts_corrupt(format!("fts5_docsize_unreadable:{}", entry.table)))?;
         let drifted = if entry.external_content {
             backing_count != fts_count
         } else {
@@ -220,36 +213,33 @@ pub(crate) fn rebuild_fts5_manifest_tx(tx: &mut Transaction<'_>) -> BistreResult
         }
         if entry.external_content {
             let rebuild_sql = format!("INSERT INTO {t}({t}) VALUES('rebuild');", t = entry.table);
-            let fast_ok = if fts_table_exists(tx, entry.table)? {
+            let mut fast_ok = false;
+            if fts_table_exists(tx, entry.table)? {
                 let mut sp = tx.savepoint().map_err(map_sqlite_err)?;
                 match sp.execute_batch(&rebuild_sql) {
                     Ok(()) => {
                         sp.commit().map_err(map_sqlite_err)?;
-                        true
+                        fast_ok = true;
                     }
                     Err(err) => {
                         tracing::warn!(table = entry.table, error = %err, "FTS5 rebuild failed; falling back to DROP+CREATE");
                         if let Err(rb) = sp.rollback() {
                             tracing::debug!(table = entry.table, error = %rb, "FTS5 rebuild savepoint rollback failed");
                         }
-                        false
                     }
                 }
-            } else {
-                false
-            };
+            }
             if !fast_ok {
-                tx.execute_batch(&format!(
+                let sql = format!(
                     "DROP TABLE IF EXISTS {}; {}; {}",
                     entry.table, entry.create_vtab_sql, rebuild_sql
-                ))
-                .map_err(map_sqlite_err)?;
+                );
+                exec_batch(tx, &sql)?;
             }
         } else {
             crate::schema_v22::rebuild_cjk_index_tx(tx)?;
         }
-        tx.execute_batch(entry.create_triggers_sql)
-            .map_err(map_sqlite_err)?;
+        exec_batch(tx, entry.create_triggers_sql)?;
     }
     crate::boot_snapshot::delete_kv_meta_on(tx, crate::boot_snapshot::KV_BOOTSTRAP_VERSION_KEY)?;
     crate::boot_snapshot::delete_kv_meta_on(tx, "search.fts_stale")
