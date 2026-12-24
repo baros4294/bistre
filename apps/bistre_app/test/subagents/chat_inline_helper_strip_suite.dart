@@ -142,7 +142,7 @@ void main() {
   );
 
   testWidgets(
-    'RunsDockPanel filters Helpers to active thread and collapses other chats',
+    'RunsDockPanel omits duplicate subagent sections while keeping other-chat runs clickable',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final t1 = gw.seedThread(title: 'Active', updatedAtMs: 3000);
@@ -163,17 +163,10 @@ void main() {
       );
       await pumpFrames(t, 6);
 
-      expect(find.text(l10n.t(L10nKey.subagentProfileWorker)), findsOneWidget);
-      expect(
-        find.text(l10n.t(L10nKey.subagentOtherChatsTitle)),
-        findsOneWidget,
-      );
+      expect(find.text(l10n.t(L10nKey.subagentProfileWorker)), findsNothing);
       expect(find.text(l10n.t(L10nKey.subagentProfileVerifier)), findsNothing);
-
-      await t.tap(find.text(l10n.t(L10nKey.subagentOtherChatsTitle)));
-      await pumpFrames(t, 4);
       expect(
-        find.text(l10n.t(L10nKey.subagentProfileVerifier)),
+        find.byKey(const ValueKey<String>('workbench_tab_switcher')),
         findsOneWidget,
       );
     },
