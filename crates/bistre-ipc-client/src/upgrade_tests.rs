@@ -635,3 +635,49 @@ async fn spawn_daemon_with_retry_recovers_from_brief_lock_contention_race() -> T
     }
     Ok(())
 }
+
+/// When the Unix IPC socket path is already occupied by a non-socket file, `spawn_daemon_with_retry`
+/// must return `None` immediately without spawning or waiting through `start_wait`.
+#[cfg(unix)]
+#[tokio::test]
+async fn spawn_retry_skips_blocked_unix_socket() -> TestResult {
+    use std::io::Write as _;
+
+    let dir = tempdir()?;
+    let blocking_path = dir.path().join("d.sock");
+    let mut blocker = std::fs::File::create(&blocking_path)?;
+    blocker.write_all(b"not-a-socket")?;
+    drop(blocker);
+
+    let endpoint = blocking_path.to_string_lossy().into_owned();
+    let spawns = Arc::new(AtomicUsize::new(0));
+    let spawns_c = Arc::clone(&spawns);
+    let start_wait = Duration::from_secs(5);
+    let started = Instant::now();
+
+    let health = spawn_daemon_with_retry(
+        &endpoint,
+        dir.path(),
+        start_wait,
+        Duration::from_secs(1),
+        move || -> Result<(), String> {
+            spawns_c.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        },
+    )
+    .await;
+
+    let elapsed = started.elapsed();
+    assert!(health.is_none());
+    assert_eq!(
+        spawns.load(Ordering::SeqCst),
+        0,
+        "must not spawn daemon when socket path is blocked by a non-socket file"
+    );
+    assert!(
+        elapsed < Duration::from_secs(1),
+        "blocked socket path must fail fast well under start_wait ({start_wait:?}), took {elapsed:?}"
+    );
+    assert_eq!(std::fs::read(&blocking_path)?, b"not-a-socket");
+    Ok(())
+}
