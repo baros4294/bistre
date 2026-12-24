@@ -40,11 +40,9 @@ class CriticallyDampedSpringSimulation extends Simulation {
   }
 
   @override
-  bool isDone(double time) {
-    final dist = (x(time) - _end).abs();
-    final vel = dx(time).abs();
-    return dist <= tolerance.distance && vel <= tolerance.velocity;
-  }
+  bool isDone(double time) =>
+      (x(time) - _end).abs() <= tolerance.distance &&
+      dx(time).abs() <= tolerance.velocity;
 }
 
 /// Snaps a logical-pixel extent to the nearest physical pixel boundary for [dpr].
@@ -139,57 +137,56 @@ mixin _DisclosureSpringStateMixin<T extends _DisclosureWidget>
   );
   int _runToken = 0;
 
+  double get _target => widget.open ? 1.0 : 0.0;
+
   double _currentFactor(bool reduced) =>
-      reduced ? (widget.open ? 1.0 : 0.0) : _progress.value.clamp(0.0, 1.0);
+      reduced ? _target : _progress.value.clamp(0.0, 1.0);
 
   bool _reduceMotion() =>
       MediaQuery.disableAnimationsOf(context) || widget.reduceMotionOverride;
 
-  bool _snapIfAnimatingReduced() {
+  bool _snapIfReduced() {
     if (!_progress.isAnimating || !_reduceMotion()) return false;
     _runToken++;
-    _progress.value = widget.open ? 1.0 : 0.0;
+    _progress.value = _target;
     return true;
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _snapIfAnimatingReduced();
+    _snapIfReduced();
   }
 
   @override
   void didUpdateWidget(covariant T oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride &&
-        _snapIfAnimatingReduced()) {
+        _snapIfReduced()) {
       return;
     }
     if (oldWidget.open == widget.open) return;
-    final target = widget.open ? 1.0 : 0.0;
+    final target = _target;
     final token = ++_runToken;
     if (_reduceMotion()) {
       _progress.value = target;
       return;
     }
     final desc = BistreMotion.disclosureSpring;
-    final spring = CriticallyDampedSpringSimulation(
-      stiffness: desc.stiffness,
-      mass: desc.mass,
-      start: _progress.value,
-      end: target,
-      velocity: _progress.velocity,
-      tolerance: BistreMotion.springTolerance,
-    );
     final sim = _ClampedStartSimulation(
-      spring,
+      CriticallyDampedSpringSimulation(
+        stiffness: desc.stiffness,
+        mass: desc.mass,
+        start: _progress.value,
+        end: target,
+        velocity: _progress.velocity,
+        tolerance: BistreMotion.springTolerance,
+      ),
       firstStepSec: _displayFrameStepSec(context),
     );
     unawaited(
       _progress.animateWith(sim).then((_) {
-        if (mounted && token == _runToken) {
-          _progress.value = target;
-        }
+        if (mounted && token == _runToken) _progress.value = target;
       }),
     );
   }

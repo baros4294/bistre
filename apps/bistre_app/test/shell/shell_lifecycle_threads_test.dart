@@ -3,9 +3,15 @@ import 'dart:io';
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
+import 'package:bistre_app/design/motion/folio_toast_banner.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
+import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
+import 'package:bistre_app/features/shell/chrome/inline_editor_dialog.dart';
+import 'package:bistre_app/features/shell/chrome/inline_title_editor.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/crash_recorder.dart';
@@ -13,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/settings_fixtures.dart' show sendKeyChord;
 import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapVisible;
@@ -533,6 +540,191 @@ void main() {
             )
             .position;
         expect(pos.pixels, greaterThan(0));
+      });
+    },
+  );
+
+  testWidgets(
+    'Settings keeps FolioMessageFeed, FencedCodeCard state, and scroll offset mounted offstage',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Code Thread', updatedAtMs: 5000);
+      var parentId = '';
+      for (var i = 0; i < 6; i++) {
+        final u = gw.seedNode(
+          threadId: thread.id,
+          parentId: parentId.isEmpty ? null : parentId,
+          role: 'user',
+          content: 'Question $i\n${'detail line\n' * 8}',
+        );
+        final a = gw.seedNode(
+          threadId: thread.id,
+          parentId: u.id,
+          role: 'assistant',
+          content: i == 5
+              ? '```dart\nvoid main() {\n  print("hello");\n}\n```'
+              : 'Answer $i\n${'response line\n' * 8}',
+        );
+        parentId = a.id;
+      }
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        final feedFinder = find.byType(FolioMessageFeed);
+        final codeFinder = find.byType(FencedCodeCard);
+        final feedScroll = t.state<ScrollableState>(
+          find
+              .descendant(of: feedFinder, matching: find.byType(Scrollable))
+              .first,
+        );
+        final targetOffset = (feedScroll.position.maxScrollExtent - 24.0).clamp(
+          10.0,
+          feedScroll.position.maxScrollExtent,
+        );
+        feedScroll.position.jumpTo(targetOffset);
+        await t.pumpAndSettle();
+        final feedStateBefore = t.state(feedFinder);
+        final codeStateBefore = t.state(codeFinder);
+        final offsetBefore = feedScroll.position.pixels;
+
+        c.openSettings();
+        await t.pumpAndSettle();
+        expect(find.byType(SettingsWorkspace), findsOneWidget);
+        expect(feedFinder, findsNothing);
+        final offstageFeed = find.byType(FolioMessageFeed, skipOffstage: false);
+        final offstageCode = find.byType(FencedCodeCard, skipOffstage: false);
+        expect(offstageFeed, findsOneWidget);
+        expect(identical(t.state(offstageFeed), feedStateBefore), isTrue);
+        expect(identical(t.state(offstageCode), codeStateBefore), isTrue);
+        expect(TickerMode.valuesOf(t.element(offstageFeed)).enabled, isFalse);
+
+        c.closeSettings();
+        await t.pumpAndSettle();
+        expect(
+          find.byType(SettingsWorkspace, skipOffstage: false),
+          findsNothing,
+        );
+        expect(identical(t.state(feedFinder), feedStateBefore), isTrue);
+        expect(identical(t.state(codeFinder), codeStateBefore), isTrue);
+        expect(TickerMode.valuesOf(t.element(feedFinder)).enabled, isTrue);
+        expect(feedScroll.position.pixels, offsetBefore);
+      });
+    },
+  );
+
+  testWidgets(
+    'Settings excludes offstage chat from Tab focus and semantics, cancels title edit, and restores focus',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Original Title', updatedAtMs: 5000);
+      gw.seedNode(threadId: thread.id, role: 'user', content: 'Hello chat');
+      final semantics = t.ensureSemantics();
+      try {
+        await withShell(t, gw: gw, (s) async {
+          final c = s.controller;
+          final titleTrigger = find.descendant(
+            of: find.byType(InlineTitleEditor),
+            matching: find.text('Original Title'),
+          );
+          await t.tap(titleTrigger);
+          await t.pumpAndSettle();
+          final titleInput = find.descendant(
+            of: find.byType(InlineTitleEditor),
+            matching: find.byType(EditableText),
+          );
+          expect(titleInput, findsOneWidget);
+          await t.enterText(titleInput, 'Unsaved Draft');
+          await t.pump();
+
+          c.openSettings();
+          await t.pumpAndSettle();
+          expect(c.activeThread?.title, 'Original Title');
+          expect(find.bySemanticsLabel('Send'), findsNothing);
+          expect(
+            find.bySemanticsLabel(s.t(L10nKey.sidebarToggle)),
+            findsNothing,
+          );
+
+          final composerFocus = t
+              .widget<EditableText>(
+                find.descendant(
+                  of: find.byKey(
+                    const Key('composer_input'),
+                    skipOffstage: false,
+                  ),
+                  matching: find.byType(EditableText, skipOffstage: false),
+                ),
+              )
+              .focusNode;
+          for (var i = 0; i < 10; i++) {
+            await t.sendKeyEvent(LogicalKeyboardKey.tab);
+            await t.pump();
+            expect(composerFocus.hasFocus, isFalse);
+            final primary = FocusManager.instance.primaryFocus;
+            if (primary?.context case final ctx?) {
+              final inSettings =
+                  ctx.findAncestorWidgetOfExactType<SettingsWorkspace>() !=
+                  null;
+              final isRootScope =
+                  ctx.findAncestorWidgetOfExactType<SettingsWorkspace>() ==
+                      null &&
+                  primary is FocusScopeNode;
+              expect(inSettings || isRootScope, isTrue);
+            }
+          }
+
+          await t.sendKeyEvent(LogicalKeyboardKey.escape);
+          await t.pumpAndSettle();
+          expect(c.settingsOpen, isFalse);
+          expect(
+            find.descendant(
+              of: find.byType(InlineTitleEditor),
+              matching: find.byType(EditableText),
+            ),
+            findsNothing,
+          );
+          await sendKeyChord(t, const [
+            LogicalKeyboardKey.controlLeft,
+          ], LogicalKeyboardKey.keyK);
+          expect(find.byType(CommandPalette), findsOneWidget);
+          await t.sendKeyEvent(LogicalKeyboardKey.escape);
+          await t.pumpAndSettle();
+          expect(find.byType(CommandPalette), findsNothing);
+        });
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'InlineProjectEditorModal, InlineAssistantEditorModal, and FolioToastBanner render above SettingsWorkspace',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        c.openSettings();
+        await t.pumpAndSettle();
+        expect(find.byType(SettingsWorkspace), findsOneWidget);
+
+        c.openProjectEditor('');
+        await t.pumpAndSettle();
+        expect(find.byType(InlineProjectEditorModal), findsOneWidget);
+        c.dismissProjectEditor();
+        await t.pumpAndSettle();
+        expect(find.byType(InlineProjectEditorModal), findsNothing);
+
+        c.openAssistantEditor();
+        await t.pumpAndSettle();
+        expect(find.byType(InlineAssistantEditorModal), findsOneWidget);
+        c.dismissAssistantEditor();
+        await t.pumpAndSettle();
+        expect(find.byType(InlineAssistantEditorModal), findsNothing);
+
+        c.showToast(L10nKey.toastCopied);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 250));
+        expect(find.byType(FolioToastBanner), findsOneWidget);
+        expect(find.byType(SettingsWorkspace), findsOneWidget);
       });
     },
   );
