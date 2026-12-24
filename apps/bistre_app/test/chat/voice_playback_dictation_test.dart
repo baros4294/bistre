@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
+import 'package:bistre_app/features/chat/composer/composer_asides.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
@@ -264,6 +265,13 @@ void main() {
           findsOneWidget,
         );
         final followUp = s.controller.pendingSteering.last;
+        final laneRect = t.getRect(
+          find.byKey(ValueKey<String>('steering_lane_${followUp.id}')),
+        );
+        final editRect = t.getRect(
+          find.byKey(ValueKey<String>('steering_edit_${followUp.id}')),
+        );
+        expect(editRect.top, greaterThanOrEqualTo(laneRect.bottom - 1));
         await t.tap(
           find.byKey(ValueKey<String>('steering_promote_${followUp.id}')),
         );
@@ -281,6 +289,43 @@ void main() {
         await _pump50(t);
         expect(s.controller.pendingSteering, isEmpty);
       });
+    },
+  );
+
+  testWidgets(
+    'queued steering rows stack cleanly at 320dp phone width and 200% text scale',
+    (t) async {
+      final (gw, _) = _steeringStubGateway();
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('memory');
+      final tid = ctrl.activeThread!.id;
+      gw.emit(RunStartedEvent(threadId: tid, nodeId: 'assistant-live'));
+      await ctrl.enqueueSteeringMessage(
+        'Keep the migration backward compatible with existing SQLite snapshots.',
+        lane: 'follow_up',
+      );
+      await pumpThemed(
+        t,
+        SizedBox(
+          width: 320,
+          child: Builder(
+            builder: (ctx) => buildComposerSteeringBanner(ctx, ctrl, (_) {}),
+          ),
+        ),
+        textScale: 2.0,
+        settle: true,
+      );
+      final item = ctrl.pendingSteering.single;
+      final textRect = t.getRect(find.textContaining('SQLite snapshots'));
+      final editRect = t.getRect(
+        find.byKey(ValueKey<String>('steering_edit_${item.id}')),
+      );
+      expect(editRect.top, greaterThanOrEqualTo(textRect.bottom - 1));
+      expect(t.takeException(), isNull);
     },
   );
 

@@ -1,7 +1,6 @@
-# Windows-only Win32 FFI modules (`#[cfg(windows)]`) are not compiled on Linux CI runners;
-# mutating them on `ubuntu-24.04` produces unkillable dead-code mutants.
+# Windows-only Win32 FFI modules in `bistre-core` are not compiled on Linux CI runners;
+# `crates/bistre-crypto/src/*_win32.rs` is mutated on `windows-2025` and excluded via CLI on Linux.
 exclude_globs = [
-  "crates/bistre-crypto/src/*_win32.rs",
   "crates/bistre-core/src/platform/*_win32.rs",
 ]
 exclude_re = [

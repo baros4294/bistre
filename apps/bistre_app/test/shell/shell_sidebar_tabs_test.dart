@@ -243,7 +243,8 @@ void main() {
       expect(c.toolPermissionFor('shell'), 'off');
       await tapSettled(t, find.byType(ComposerToolsControl));
       expect(_txt(s.t(L10nKey.chatToolsTitle)), findsNWidgets(2));
-      expect(_txt(s.t(L10nKey.chatToolsPrefillLabel)), findsOne);
+      expect(_txt(s.t(L10nKey.chatToolsWebSearch)), findsOne);
+      expect(_txt(s.t(L10nKey.chatToolsPrefillLabel)), findsNothing);
     });
   });
 

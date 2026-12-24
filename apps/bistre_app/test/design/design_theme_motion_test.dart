@@ -652,6 +652,47 @@ void main() {
           expect(height(), 200.0);
         },
       );
+
+      testWidgets(
+        'DisclosureReveal omits RepaintBoundary when settled open and restores it while animating',
+        (tester) async {
+          Finder revealBoundary() => find.descendant(
+            of: find.byType(DisclosureReveal),
+            matching: find.byType(RepaintBoundary),
+          );
+
+          await pumpDisclosureReveal(tester, open: true, reduce: false);
+          expect(revealBoundary(), findsNothing);
+
+          await pumpDisclosureReveal(tester, open: false, reduce: false);
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(revealBoundary(), findsOneWidget);
+
+          await pumpDisclosureReveal(tester, open: true, reduce: false);
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(revealBoundary(), findsOneWidget);
+
+          await tester.pumpAndSettle();
+          expect(revealBoundary(), findsNothing);
+
+          // Lazy childBuilder path follows the same RepaintBoundary lifecycle.
+          Widget buildLazy(bool open) => Directionality(
+            textDirection: TextDirection.ltr,
+            child: MediaQuery(
+              data: const MediaQueryData(size: Size(400, 600)),
+              child: DisclosureReveal(
+                open: open,
+                childBuilder: (_) => const SizedBox(height: 120),
+              ),
+            ),
+          );
+          await tester.pumpWidget(buildLazy(true));
+          expect(revealBoundary(), findsNothing);
+          await tester.pumpWidget(buildLazy(false));
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(revealBoundary(), findsOneWidget);
+        },
+      );
     },
   );
 

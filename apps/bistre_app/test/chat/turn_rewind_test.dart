@@ -5,6 +5,7 @@ import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
@@ -112,7 +113,7 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         await s.controller.selectThread(gw.threads.first.id);
         await s.controller.refreshCheckpoints();
-        s.controller.toggleStudioPane();
+        s.controller.openWorkbenchTab(WorkbenchTab.files);
         await pumpFrames(t, 12);
         expect(find.byType(ChatFilesTab), findsOneWidget);
         final btn = find

@@ -21,12 +21,19 @@ mixin FolioBootMixin on FolioControllerBase {
   BootState get bootState => session.bootState;
 
   /// Retries a failed first load (the boot screen's "Try again").
-  Future<void> retryBootstrap() async {
+  Future<void> retryBootstrap({
+    bool deferPostBoot = false,
+    bool restoreMainWindowBounds = true,
+  }) async {
     final dir = session.bootDataDir;
     if (dir == null) return;
     session.bootState = BootState.loading;
     notify(StoreMask.session);
-    await bootstrap(dir);
+    await bootstrap(
+      dir,
+      deferPostBoot: deferPostBoot,
+      restoreMainWindowBounds: restoreMainWindowBounds,
+    );
   }
 
   /// Subscribes to engine events first, so nothing that happens during startup is missed, and
@@ -318,7 +325,8 @@ mixin FolioBootMixin on FolioControllerBase {
   /// Flushes pending work (deleted chats, window bounds, quiet settings) and shuts the engine
   /// down, which checkpoints the WAL and lets cancelled runs record their final state.
   /// Called once on app exit; later calls do nothing.
-  Future<void> shutdownEngine() async {
+  @override
+  Future<void> shutdownEngine() => session.engineShutdownFuture ??= () async {
     if (session.engineShutDown) return;
     session.engineShutDown = true;
     session.eventReconnectTimer?.cancel();
@@ -333,7 +341,7 @@ mixin FolioBootMixin on FolioControllerBase {
       if (unsaved != null) await gateway.saveSettings(unsaved);
     });
     await nonFatalVoid('engine_shutdown', gateway.shutdown);
-  }
+  }();
 
   AndroidPendingPickerResult? get lastRecoveredPickerResult =>
       session.lastRecoveredPickerResult;
