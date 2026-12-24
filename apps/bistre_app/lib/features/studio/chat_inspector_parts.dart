@@ -235,3 +235,50 @@ Widget buildInspectorProjectDropdown(
     ),
   ], spacing: 6);
 }
+
+/// Per-chat reply prefill input and Persistent continuation switch inside [ChatInspectorDrawer].
+Widget buildInspectorReplyBehavior(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  FolioController ctrl,
+  TextEditingController prefillCtrl,
+  FocusNode prefillFocus, {
+  required bool hasThread,
+}) => bistreColumn([
+  InkText.caption(
+    l10n.t(L10nKey.chatToolsPrefillLabel),
+    color: theme.inkSecondary,
+  ),
+  QuillInput(
+    controller: prefillCtrl,
+    focusNode: prefillFocus,
+    placeholder: l10n.t(L10nKey.chatToolsPrefillPlaceholder),
+    semanticsLabel: l10n.t(L10nKey.chatToolsPrefillLabel),
+    maxLines: 2,
+    compact: true,
+    submitOnEnter: false,
+    onSubmitted: () {},
+    onChanged: ctrl.setReplyPrefill,
+  ),
+  if (hasThread)
+    BistreSpacing.only(t: 6).pad(
+      Row(
+        spacing: 8,
+        children: [
+          bistreColumn([
+            InkText.caption(
+              l10n.t(L10nKey.chatPersistentMode),
+              color: theme.inkPrimary,
+            ),
+            InkText.caption(l10n.t(L10nKey.chatPersistentModeHint)),
+          ], spacing: 2).exp,
+          BistreSwitch(
+            value: ctrl.isPersistentMode,
+            semanticsLabel: l10n.t(L10nKey.chatPersistentMode),
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            onChanged: (v) => unawaited(ctrl.setThreadPersistentMode(v)),
+          ),
+        ],
+      ),
+    ),
+], spacing: 6);

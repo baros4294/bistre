@@ -3539,13 +3539,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "chat.tools.workspace": {
-      "message": "Tệp không gian làm việc",
-      "context": "Status row inside composer tools popover showing bound workspace folder",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "chat.tree.empty": {
       "message": "Chưa có tin nhắn nào trong đoạn chat này.",
       "context": "Empty state inside session tree overlay",
