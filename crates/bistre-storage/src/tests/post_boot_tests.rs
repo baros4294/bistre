@@ -8,9 +8,10 @@ use std::time::Duration;
 use bistre_protocol::{BackgroundTaskRecord, BackgroundTaskStatus, NodeRole, ThreadMode};
 use tempfile::tempdir;
 
+use crate::boot_snapshot::{KV_BOOTSTRAP_VERSION_KEY, parse_bootstrap_marker};
 use crate::durability::{
-    STORAGE_DETAIL_CORRUPT, StorageErrorKind, append_os_suffix, classify_storage_error,
-    enable_fts5_secure_delete, open_writer_connection,
+    FtsSecureDeleteStatus, STORAGE_DETAIL_CORRUPT, StorageErrorKind, append_os_suffix,
+    classify_storage_error, enable_fts5_secure_delete, open_writer_connection,
 };
 use crate::harness_recovery::EventReplayRing;
 use crate::maintenance::fts_repair::FtsRepairContext;
@@ -19,8 +20,8 @@ use crate::maintenance::post_boot::{
     PERIODIC_INTEGRITY_CHECK_INTERVAL_MS, POST_BOOT_SETTLE_DELAY, PostBootChecks, PostBootContext,
     PostBootSignal, is_wal_absent_or_empty, run_post_boot_pass,
 };
-use crate::read_pool::ReadPool;
-use crate::{StartupIntegrityMode, StorageHandle};
+use crate::read_pool::{INITIAL_READ_POOL_SIZE, ReadPool};
+use crate::{CURRENT_SCHEMA_VERSION, StartupIntegrityMode, StorageHandle};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -473,7 +474,7 @@ fn post_boot_pass_skips_when_idle() -> TestResult {
         storage.shutdown()?;
     }
 
-    let read_pool = ReadPool::new(db_path.clone())?;
+    let read_pool = ReadPool::new(db_path.clone());
     let signal = (Mutex::new(PostBootSignal::RunNow), Condvar::new());
     let (writer_tx, _writer_rx) = mpsc::sync_channel(4);
     let shared = IntegrityShared {
@@ -500,6 +501,7 @@ fn post_boot_pass_skips_when_idle() -> TestResult {
         PostBootChecks {
             deferred_integrity: true,
             fts_check: false,
+            harden_sidecars: false,
         },
         &shared,
     );
@@ -507,5 +509,136 @@ fn post_boot_pass_skips_when_idle() -> TestResult {
         !shared.verified.load(Ordering::Acquire),
         "post-boot pass must return early when task_logs is absent and fts_check is false"
     );
+    Ok(())
+}
+
+/// Clean-shutdown `StorageHandle::open` opens zero `ReadPool` connections synchronously,
+/// performs zero SQLite writes (WAL stays absent/empty), and warms `INITIAL_READ_POOL_SIZE`
+/// idle readers asynchronously during post-boot maintenance.
+#[test]
+fn clean_boot_lazy_pool_rewarm() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("clean_lazy_pool.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.create_thread(None, "Warmup", ThreadMode::Act, None, None)?;
+        storage.shutdown()?;
+    }
+    assert!(is_wal_absent_or_empty(&db_path));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&db_path, std::fs::Permissions::from_mode(0o644))?;
+    }
+
+    let reopened = StorageHandle::open(&db_path)?;
+    assert_eq!(
+        reopened.startup_integrity_mode(),
+        StartupIntegrityMode::CleanFastPath
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&db_path)?.permissions().mode() & 0o777,
+            0o644,
+            "clean steady-state open must defer sidecar permission hardening to post-boot"
+        );
+    }
+    assert_eq!(
+        reopened.read_pool.counts(),
+        (0, 0),
+        "clean open must not open pooled readers synchronously"
+    );
+    assert!(
+        is_wal_absent_or_empty(&db_path),
+        "clean open must not write WAL frames when bootstrap_version matches"
+    );
+    reopened.flush_post_boot_maintenance();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&db_path)?.permissions().mode() & 0o777,
+            0o600,
+            "post-boot maintenance must harden SQLite sidecar permissions to 0o600"
+        );
+    }
+    assert_eq!(
+        reopened.read_pool.counts(),
+        (INITIAL_READ_POOL_SIZE, 0),
+        "post-boot maintenance must asynchronously rewarm idle readers"
+    );
+    assert_eq!(
+        reopened.get_kv_meta(KV_BOOTSTRAP_VERSION_KEY)?,
+        Some(format!("{CURRENT_SCHEMA_VERSION}:7"))
+    );
+    reopened.shutdown()?;
+    Ok(())
+}
+
+/// Missing or outdated `storage.bootstrap_version` re-runs full bootstrap (including FTS5
+/// `secure-delete` repair) and persists the verified marker; marker parsing validates version
+/// and status bitmasks strictly.
+#[test]
+fn bootstrap_version_gate_repairs_drift() -> TestResult {
+    for bits in 0..=7_u8 {
+        let status = FtsSecureDeleteStatus::from_bits(bits);
+        let encoded = format!("{CURRENT_SCHEMA_VERSION}:{bits}");
+        assert_eq!(
+            parse_bootstrap_marker(&encoded),
+            Some((CURRENT_SCHEMA_VERSION, status))
+        );
+    }
+    assert_eq!(parse_bootstrap_marker("24"), None);
+    assert_eq!(parse_bootstrap_marker("24:8"), None);
+    assert_eq!(parse_bootstrap_marker("bad:7"), None);
+
+    let dir = tempdir()?;
+    let db_path = dir.path().join("bootstrap_gate.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+    {
+        let conn = open_writer_connection(&db_path, false)?;
+        conn.execute(
+            "INSERT INTO nodes_fts(nodes_fts, rank) VALUES('secure-delete', 0)",
+            [],
+        )?;
+        conn.execute(
+            "UPDATE kv_meta SET value = '23:7' WHERE key = ?1",
+            [KV_BOOTSTRAP_VERSION_KEY],
+        )?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&db_path, std::fs::Permissions::from_mode(0o644))?;
+    }
+
+    let reopened = StorageHandle::open(&db_path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&db_path)?.permissions().mode() & 0o777,
+            0o600,
+            "bootstrap open must harden SQLite sidecar permissions synchronously"
+        );
+    }
+    assert_eq!(
+        reopened.get_kv_meta(KV_BOOTSTRAP_VERSION_KEY)?,
+        Some(format!("{CURRENT_SCHEMA_VERSION}:7"))
+    );
+    let reader = reopened.open_reader()?;
+    let word_val: i64 = reader.query_row(
+        "SELECT v FROM nodes_fts_config WHERE k = 'secure-delete'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert_eq!(word_val, 1);
+    drop(reader);
+    reopened.shutdown()?;
     Ok(())
 }
