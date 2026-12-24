@@ -1,17 +1,12 @@
 //! `SyncBackend` port and shared URL/path normalization for remote snapshot sync.
 
 use bistre_protocol::{BistreError, BistreResult, RemoteSyncManifest, is_loopback_url};
+pub(crate) use bistre_protocol::{join_remote_key, normalize_remote_prefix};
 use reqwest::StatusCode;
 
+use crate::sync::archive::sync_err;
+use crate::tool_spill::err_invalid;
 use crate::{BoxFuture, http_clients::read_body_capped, sync::MANIFEST_OBJECT_NAME};
-
-fn invalid_err(detail: &str) -> BistreError {
-    crate::tool_spill::err_invalid(detail)
-}
-
-fn sync_err(detail: &str) -> BistreError {
-    crate::tool_spill::err_sync(detail)
-}
 
 /// Port implemented by remote object/file sync adapters (`WebDAV`, S3-compatible).
 pub(crate) trait SyncBackend: Send + Sync {
@@ -64,11 +59,11 @@ pub(crate) trait SyncBackend: Send + Sync {
 pub(crate) fn validate_sync_endpoint(raw: &str) -> BistreResult<reqwest::Url> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err(invalid_err("sync_endpoint_empty"));
+        return Err(err_invalid("sync_endpoint_empty"));
     }
-    let parsed = reqwest::Url::parse(trimmed).map_err(|_| invalid_err("sync_endpoint_invalid"))?;
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| err_invalid("sync_endpoint_invalid"))?;
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(invalid_err("sync_endpoint_embedded_creds"));
+        return Err(err_invalid("sync_endpoint_embedded_creds"));
     }
     match parsed.scheme() {
         "https" => {}
@@ -80,39 +75,9 @@ pub(crate) fn validate_sync_endpoint(raw: &str) -> BistreResult<reqwest::Url> {
         }
     }
     if parsed.host_str().is_none() {
-        return Err(invalid_err("sync_endpoint_invalid"));
+        return Err(err_invalid("sync_endpoint_invalid"));
     }
     Ok(parsed)
-}
-
-/// Normalizes a relative remote prefix (e.g. `"/bistre/sync/"` -> `"bistre/sync"`), rejecting
-/// traversal segments (`..`) or control characters.
-pub(crate) fn normalize_remote_prefix(raw: &str) -> BistreResult<String> {
-    let trimmed = raw.trim().replace('\\', "/");
-    let mut parts = Vec::new();
-    for seg in trimmed.split('/') {
-        if seg.is_empty() || seg == "." {
-            continue;
-        }
-        if seg == ".." || seg.chars().any(char::is_control) {
-            return Err(invalid_err("sync_prefix_invalid"));
-        }
-        parts.push(seg);
-    }
-    Ok(parts.join("/"))
-}
-
-/// Joins an optional normalized prefix and a validated relative key (`manifest.json`, `snapshots/...`).
-pub(crate) fn join_remote_key(prefix: &str, rel_key: &str) -> BistreResult<String> {
-    let clean_rel = normalize_remote_prefix(rel_key)?;
-    if clean_rel.is_empty() {
-        return Err(invalid_err("sync_key_empty"));
-    }
-    if prefix.is_empty() {
-        Ok(clean_rel)
-    } else {
-        Ok(format!("{prefix}/{clean_rel}"))
-    }
 }
 
 /// Maps a non-success HTTP status code from a remote sync backend to a typed `BistreError`.
@@ -132,13 +97,9 @@ pub(crate) fn append_path_segments(
     {
         let mut segs = url
             .path_segments_mut()
-            .map_err(|()| invalid_err("sync_endpoint_invalid"))?;
+            .map_err(|()| err_invalid("sync_endpoint_invalid"))?;
         segs.pop_if_empty();
-        for seg in joined.split('/') {
-            if !seg.is_empty() {
-                segs.push(seg);
-            }
-        }
+        segs.extend(joined.split('/').filter(|seg| !seg.is_empty()));
     }
     Ok(url)
 }
@@ -149,7 +110,7 @@ pub(crate) async fn read_sync_get_response(
     resp: reqwest::Response,
     max_bytes: usize,
     status_op: &str,
-    read_err_detail: &str,
+    read_err_detail: &'static str,
 ) -> BistreResult<Option<Vec<u8>>> {
     let status = resp.status();
     if status == StatusCode::NOT_FOUND {

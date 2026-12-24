@@ -15,14 +15,14 @@ use rusqlite::Connection;
 
 use crate::boot_snapshot::{delete_kv_meta_on, get_kv_meta_on, set_kv_meta_on};
 use crate::durability::{
-    STORAGE_DETAIL_CORRUPT, StorageErrorKind, append_os_suffix, map_sqlite_err,
-    open_readonly_connection, verify_db_integrity,
+    STORAGE_DETAIL_CORRUPT, StorageErrorKind, append_os_suffix, map_sqlite_err, verify_db_integrity,
 };
 use crate::harness_recovery::EventReplayRing;
 use crate::maintenance::backup::cleanup_orphaned_logs;
 use crate::maintenance::fts_repair::{
     FTS_REPAIR_COALESCE_DELAY, FtsRepairContext, verify_fts5_read_only,
 };
+use crate::read_pool::ReadPool;
 use crate::{StorageHandle, WriterMessage, now_unix_ms};
 
 pub(crate) const KV_CLEAN_SHUTDOWN_KEY: &str = "storage.clean_shutdown";
@@ -59,6 +59,13 @@ pub(crate) enum PostBootSignal {
 pub(crate) struct PostBootChecks {
     pub(crate) deferred_integrity: bool,
     pub(crate) fts_check: bool,
+}
+
+pub(crate) struct PostBootContext {
+    pub(crate) db_path: PathBuf,
+    pub(crate) read_pool: ReadPool,
+    pub(crate) writer_tx: mpsc::SyncSender<WriterMessage>,
+    pub(crate) fts_repair: FtsRepairContext,
 }
 
 pub(crate) struct IntegrityShared {
@@ -149,7 +156,7 @@ pub(crate) fn record_full_integrity_verified_on(
     )
 }
 
-fn verify_db_quick_check(conn: &Connection) -> BistreResult<()> {
+pub(crate) fn verify_db_quick_check(conn: &Connection) -> BistreResult<()> {
     let status: String = crate::query_one(conn, "PRAGMA quick_check(1)", [], |r| r.get(0))?;
     if !status.eq_ignore_ascii_case("ok") {
         return Err(BistreError::with_detail(
@@ -161,15 +168,13 @@ fn verify_db_quick_check(conn: &Connection) -> BistreResult<()> {
 }
 
 fn verify_clean_file_size(conn: &Connection, db_path: &Path) -> BistreResult<()> {
-    let pages: i64 = conn
-        .pragma_query_value(None, "page_count", |r| r.get(0))
-        .map_err(map_sqlite_err)?;
-    let psize: i64 = conn
-        .pragma_query_value(None, "page_size", |r| r.get(0))
-        .map_err(map_sqlite_err)?;
-    let expected = u64::try_from(pages)
-        .unwrap_or(0)
-        .saturating_mul(u64::try_from(psize).unwrap_or(0));
+    let pragma_u64 = |name| -> BistreResult<u64> {
+        let val: i64 = conn
+            .pragma_query_value(None, name, |r| r.get(0))
+            .map_err(map_sqlite_err)?;
+        Ok(u64::try_from(val).unwrap_or(0))
+    };
+    let expected = pragma_u64("page_count")?.saturating_mul(pragma_u64("page_size")?);
     let actual = std::fs::metadata(db_path)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageIoError, "stat_db_file"))?
         .len();
@@ -188,15 +193,18 @@ pub(crate) fn evaluate_startup_integrity(
     migrated: bool,
     wal_clean_before_open: bool,
 ) -> BistreResult<StartupCheckOutcome> {
+    let outcome = |mode, integrity_verified, need_deferred_integrity, clean_shutdown_active| {
+        Ok(StartupCheckOutcome {
+            mode,
+            integrity_verified,
+            need_deferred_integrity,
+            clean_shutdown_active,
+        })
+    };
     if migrated {
         clear_clean_shutdown_on(conn)?;
         record_full_integrity_verified_on(conn, now_unix_ms())?;
-        return Ok(StartupCheckOutcome {
-            mode: StartupIntegrityMode::FullMigrationCheck,
-            integrity_verified: true,
-            need_deferred_integrity: false,
-            clean_shutdown_active: false,
-        });
+        return outcome(StartupIntegrityMode::FullMigrationCheck, true, false, false);
     }
     let has_clean_marker = get_kv_meta_on(conn, KV_CLEAN_SHUTDOWN_KEY)?.as_deref() == Some("1");
     let last_check_ms =
@@ -214,30 +222,23 @@ pub(crate) fn evaluate_startup_integrity(
         let due = last_check_ms.is_none_or(|ts| {
             now_unix_ms().saturating_sub(ts) >= PERIODIC_INTEGRITY_CHECK_INTERVAL_MS
         });
-        return Ok(StartupCheckOutcome {
-            mode: StartupIntegrityMode::CleanFastPath,
-            integrity_verified: false,
-            need_deferred_integrity: due,
-            clean_shutdown_active: true,
-        });
+        return outcome(StartupIntegrityMode::CleanFastPath, false, due, true);
     }
     verify_db_quick_check(conn)?;
-    Ok(StartupCheckOutcome {
-        mode: StartupIntegrityMode::UncleanQuickCheck,
-        integrity_verified: false,
-        need_deferred_integrity: true,
-        clean_shutdown_active: has_clean_marker,
-    })
+    outcome(
+        StartupIntegrityMode::UncleanQuickCheck,
+        false,
+        true,
+        has_clean_marker,
+    )
 }
 
 impl PostBootState {
     pub(crate) fn spawn(
-        db_path: PathBuf,
+        ctx: PostBootContext,
         outcome: &StartupCheckOutcome,
-        writer_tx: mpsc::SyncSender<WriterMessage>,
         event_ring: Arc<EventReplayRing>,
         latest_cursor: Arc<AtomicU64>,
-        fts_repair: FtsRepairContext,
     ) -> Self {
         let shared = Arc::new(IntegrityShared {
             verified: AtomicBool::new(outcome.integrity_verified),
@@ -258,14 +259,7 @@ impl PostBootState {
         let thread = match thread::Builder::new()
             .name("bistre-sqlite-post-boot".to_owned())
             .spawn(move || {
-                run_post_boot_pass(
-                    &worker_signal,
-                    &db_path,
-                    checks,
-                    &writer_tx,
-                    &worker_shared,
-                    &fts_repair,
-                );
+                run_post_boot_pass(&worker_signal, &ctx, checks, &worker_shared);
             }) {
             Ok(handle) => Some(handle),
             Err(err) => {
@@ -312,11 +306,9 @@ fn is_cancelled(signal: &(Mutex<PostBootSignal>, Condvar)) -> bool {
 
 pub(crate) fn run_post_boot_pass(
     signal: &(Mutex<PostBootSignal>, Condvar),
-    db_path: &Path,
+    ctx: &PostBootContext,
     checks: PostBootChecks,
-    writer_tx: &mpsc::SyncSender<WriterMessage>,
     shared: &IntegrityShared,
-    fts_repair: &FtsRepairContext,
 ) {
     {
         let state = lock_or_recover(&signal.0, "post_boot_signal");
@@ -330,16 +322,16 @@ pub(crate) fn run_post_boot_pass(
             return;
         }
     }
-    let has_task_logs = db_path.parent().is_some_and(|dir| {
+    let has_task_logs = ctx.db_path.parent().is_some_and(|dir| {
         std::fs::symlink_metadata(dir.join("task_logs")).is_ok_and(|m| m.is_dir())
     });
     if !has_task_logs && !checks.fts_check || is_cancelled(signal) {
         return;
     }
-    let Ok(ro_conn) = open_readonly_connection(db_path).inspect_err(|err| {
+    let Ok(ro_conn) = ctx.read_pool.checkout().inspect_err(|err| {
         tracing::warn!(
             key = err.key.as_key(),
-            "post-boot could not open read-only conn"
+            "post-boot maintenance could not check out pooled reader"
         );
     }) else {
         return;
@@ -348,20 +340,20 @@ pub(crate) fn run_post_boot_pass(
         return;
     }
     if has_task_logs {
-        cleanup_orphaned_logs(&ro_conn, db_path);
+        cleanup_orphaned_logs(&ro_conn, &ctx.db_path);
     }
     if checks.fts_check {
-        run_post_boot_fts_verification(&ro_conn, writer_tx, fts_repair, signal);
+        run_post_boot_fts_verification(&ro_conn, &ctx.writer_tx, &ctx.fts_repair, signal);
     }
     if !checks.deferred_integrity || is_cancelled(signal) {
         return;
     }
-    let res = verify_db_integrity(&ro_conn, db_path);
+    let res = verify_db_integrity(&ro_conn, &ctx.db_path);
     drop(ro_conn);
     if shared.finish_verify(res).is_ok() && !is_cancelled(signal) {
         let now_ms = now_unix_ms();
         run_post_boot_writer_task(
-            writer_tx,
+            &ctx.writer_tx,
             "storage.last_full_integrity_check_ms",
             move |c| record_full_integrity_verified_on(c, now_ms),
         );

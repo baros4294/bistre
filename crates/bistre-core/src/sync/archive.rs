@@ -1,56 +1,50 @@
-//! Versioned sync archive packaging and bounded, path-confined unpacking.
+//! Versioned sync archive packaging and bounded, path-confined two-phase unpacking.
 //!
 //! Archive layout (ZIP):
 //! - `archive_meta.json`: format version, schema version, timestamp, provider flag.
 //! - `database.sqlite3`: WAL-consistent SQLite snapshot via `StorageHandle::backup_database`.
 //! - `attachments/<rel_path>`: live referenced attachment blobs under `<data_dir>/attachments/`.
-//! - `providers.json` (optional, opt-in only): provider IDs + vault API keys.
+//! - `providers.json` (optional, opt-in only): provider IDs + vault API keys and MCP secrets.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{Cursor, Read as _, Write as _};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use bistre_crypto::LocalSecretVault;
 use bistre_protocol::{
-    BistreResult, RestoreDatabaseResult, TempFileGuard, atomic_write_bytes_private,
-    ensure_private_dir, restrict_file_permissions, unique_sibling_tmp,
+    BistreError, BistreResult, DiagnosticKey, ProviderSecretEntry, RestoreDatabaseResult,
+    SyncArchiveMeta, SyncProviderBundle, TempDirGuard, TempFileGuard, VaultSecretEntry,
+    ensure_private_dir, open_private_new_file, sanitize_attachment_rel_path, unique_sibling_tmp,
 };
 use bistre_storage::StorageHandle;
-use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::{InProcessEngine, attachments::parse_node_attachments, sync::SYNC_FORMAT_VERSION};
+use super::archive_staging::{
+    commit_staged_attachments, rollback_attachments, stage_verified_attachments,
+};
+use crate::InProcessEngine;
+use crate::attachments::parse_node_attachments;
+use crate::sync::SYNC_FORMAT_VERSION;
 
 const ARCHIVE_META_NAME: &str = "archive_meta.json";
 const ARCHIVE_DB_NAME: &str = "database.sqlite3";
 const ARCHIVE_PROVIDERS_NAME: &str = "providers.json";
+const MCP_SECRET_PREFIXES: &[&str] = &["mcp_env:", "mcp_bearer:", "mcp_oauth:"];
 const MAX_ARCHIVE_ENTRIES: usize = 2_048;
-const MAX_SINGLE_ATTACHMENT_BYTES: usize = 50 * 1024 * 1024;
-const MAX_TOTAL_UNPACK_BYTES: u64 = 512 * 1024 * 1024;
+pub(super) const MAX_SINGLE_ATTACHMENT_BYTES: usize = 50 * 1024 * 1024;
+pub(super) const MAX_TOTAL_UNPACK_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_PROVIDER_BUNDLE_BYTES: usize = 1024 * 1024;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct SyncArchiveMeta {
-    format_version: u32,
-    schema_version: u32,
-    created_at_ms: i64,
-    includes_providers: bool,
+pub(super) fn sync_err(detail: &'static str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::SyncFailed, detail)
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-struct ProviderSecretEntry {
-    provider_id: String,
-    api_keys_text: String,
-}
-
-#[derive(Clone, Default, Serialize, Deserialize)]
-struct SyncProviderBundle {
-    format_version: u32,
-    secrets: Vec<ProviderSecretEntry>,
+pub(super) fn io_err(detail: &'static str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::StorageIoError, detail)
 }
 
 /// Packages the live SQLite snapshot, live referenced attachment blobs, and optional encrypted
-/// provider API key bundle into a versioned ZIP byte buffer.
+/// provider and MCP secret bundle into a versioned ZIP byte buffer.
 pub(crate) fn package_sync_archive(
     data_dir: &Path,
     storage: &StorageHandle,
@@ -62,8 +56,7 @@ pub(crate) fn package_sync_archive(
     let tmp_db = unique_sibling_tmp(&data_dir.join("sync-stage.sqlite3"));
     let _tmp_guard = TempFileGuard::new(tmp_db.clone());
     storage.backup_database(&tmp_db)?;
-    let db_bytes =
-        std::fs::read(&tmp_db).map_err(|_| crate::tool_spill::err_sync("sync_stage_read"))?;
+    let db_bytes = std::fs::read(&tmp_db).map_err(|_| sync_err("sync_stage_read"))?;
 
     let mut out = Cursor::new(Vec::new());
     let mut zip = zip::ZipWriter::new(&mut out);
@@ -76,11 +69,9 @@ pub(crate) fn package_sync_archive(
         created_at_ms: now_ms,
         includes_providers: include_providers,
     };
-    let meta_bytes =
-        serde_json::to_vec(&meta).map_err(|_| crate::tool_spill::err_sync("sync_meta_encode"))?;
+    let meta_bytes = serde_json::to_vec(&meta).map_err(|_| sync_err("sync_meta_encode"))?;
     write_zip_entry(&mut zip, ARCHIVE_META_NAME, &meta_bytes, opts)?;
     write_zip_entry(&mut zip, ARCHIVE_DB_NAME, &db_bytes, opts)?;
-
     write_referenced_attachments(&mut zip, data_dir, storage, opts)?;
 
     if include_providers {
@@ -88,45 +79,93 @@ pub(crate) fn package_sync_archive(
         write_zip_entry(&mut zip, ARCHIVE_PROVIDERS_NAME, &providers_json, opts)?;
     }
 
-    zip.finish()
-        .map_err(|_| crate::tool_spill::err_sync("sync_zip_finish"))?;
+    zip.finish().map_err(|_| sync_err("sync_zip_finish"))?;
     Ok((out.into_inner(), health.schema_version))
 }
 
-/// Unpacks a decrypted sync ZIP archive with strict path confinement and size bounds, restores
-/// the SQLite database (with pre-restore safety snapshot), restores attachments, and optionally
-/// imports provider API keys into the vault.
+/// Unpacks a decrypted sync ZIP archive in two phases:
+/// 1. Stage and verify the database (applying `kv_overrides`), verify every attachment blob
+///    against `attachments.sha256`, and parse/validate the secret bundle + vault writability.
+/// 2. Atomically commit SQLite, attachments, and vault entries, rolling back all stores on error.
 pub(crate) fn unpack_sync_archive(
     data_dir: &Path,
     storage: &StorageHandle,
     vault: &LocalSecretVault,
     archive_bytes: &[u8],
     allow_provider_restore: bool,
+    kv_overrides: &[(&str, &str)],
 ) -> BistreResult<RestoreDatabaseResult> {
     let mut zip = zip::ZipArchive::new(Cursor::new(archive_bytes))
-        .map_err(|_| crate::tool_spill::err_sync("sync_zip_invalid"))?;
+        .map_err(|_| sync_err("sync_zip_invalid"))?;
     if zip.len() > MAX_ARCHIVE_ENTRIES {
-        return Err(crate::tool_spill::err_sync("sync_zip_too_many_entries"));
+        return Err(sync_err("sync_zip_too_many_entries"));
     }
-
     let meta = read_archive_meta(&mut zip)?;
     if meta.format_version > SYNC_FORMAT_VERSION {
-        return Err(crate::tool_spill::err_sync(
-            "sync_archive_unsupported_version",
-        ));
+        return Err(sync_err("sync_archive_unsupported_version"));
     }
 
+    // Phase 1: Stage & verify every store without mutating live state.
     let tmp_db = unique_sibling_tmp(&data_dir.join("sync-pull.sqlite3"));
     let _tmp_guard = TempFileGuard::new(tmp_db.clone());
     let mut total_bytes = 0_u64;
     extract_entry_to_file(&mut zip, ARCHIVE_DB_NAME, &tmp_db, &mut total_bytes)?;
+    let staged_db = storage.stage_restore_database(&tmp_db, kv_overrides)?;
 
-    let mut report = storage.restore_database(&tmp_db)?;
-    report.restored_attachments = extract_attachments(&mut zip, data_dir, &mut total_bytes)?;
+    let expected_digests: HashMap<String, String> = staged_db
+        .attachment_digests()
+        .iter()
+        .filter_map(|(rel, sha)| sanitize_attachment_rel_path(rel).map(|c| (c, sha.clone())))
+        .collect();
 
-    if allow_provider_restore && meta.includes_providers {
-        report.restored_providers = restore_provider_secrets(&mut zip, vault, &mut total_bytes)?;
+    let stage_dir = unique_sibling_tmp(&data_dir.join("sync-att-stage"));
+    ensure_private_dir(&stage_dir).map_err(|_| io_err("sync_stage_dir"))?;
+    let _stage_dir_guard = TempDirGuard::new(stage_dir.clone());
+    let staged_attachments = stage_verified_attachments(
+        &mut zip,
+        data_dir,
+        &stage_dir,
+        &expected_digests,
+        &mut total_bytes,
+    )?;
+
+    let (staged_secrets, provider_count) = if allow_provider_restore && meta.includes_providers {
+        let parsed = parse_staged_secrets(&mut zip, &mut total_bytes)?;
+        vault.ensure_writable()?;
+        parsed
+    } else {
+        (Vec::new(), 0)
+    };
+
+    // Phase 2: Commit staged stores with rollback to pre-commit snapshots on failure.
+    let prior_vault = (!staged_secrets.is_empty())
+        .then(|| vault.snapshot_raw())
+        .transpose()?;
+    let mut report = storage.commit_staged_restore(staged_db)?;
+
+    let committed_attachments =
+        commit_staged_attachments(data_dir, &stage_dir, &staged_attachments)
+            .inspect_err(|_| rollback_database(storage, &report.safety_backup_path))?;
+
+    if !staged_secrets.is_empty() {
+        let batch: Vec<_> = staged_secrets
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_slice()))
+            .collect();
+        if let Err(err) = vault.put_batch(&batch) {
+            if let Some(snap) = &prior_vault
+                && let Err(rb_err) = vault.restore_snapshot(snap)
+            {
+                tracing::error!(key = rb_err.key.as_key(), "sync vault rollback failed");
+            }
+            rollback_attachments(&committed_attachments);
+            rollback_database(storage, &report.safety_backup_path);
+            return Err(err);
+        }
     }
+
+    report.restored_attachments = u32::try_from(committed_attachments.len()).unwrap_or(u32::MAX);
+    report.restored_providers = provider_count;
     Ok(report)
 }
 
@@ -137,9 +176,9 @@ fn write_zip_entry(
     opts: zip::write::SimpleFileOptions,
 ) -> BistreResult<()> {
     zip.start_file(name, opts)
-        .map_err(|_| crate::tool_spill::err_sync("sync_zip_write"))?;
+        .map_err(|_| sync_err("sync_zip_write"))?;
     zip.write_all(data)
-        .map_err(|_| crate::tool_spill::err_sync("sync_zip_write"))?;
+        .map_err(|_| sync_err("sync_zip_write"))?;
     Ok(())
 }
 
@@ -150,19 +189,16 @@ fn write_referenced_attachments(
     opts: zip::write::SimpleFileOptions,
 ) -> BistreResult<()> {
     let snap = storage.collect_live_storage_refs()?;
-    let mut rel_paths = BTreeSet::new();
-    for rel in snap.attachment_rel_paths {
-        if let Some(clean) = sanitize_attachment_rel_path(&rel) {
-            rel_paths.insert(clean);
-        }
-    }
-    for meta in &snap.node_meta_jsons {
-        for att in parse_node_attachments(Some(meta.as_str())) {
-            if let Some(clean) = sanitize_attachment_rel_path(&att.blob_rel_path) {
-                rel_paths.insert(clean);
-            }
-        }
-    }
+    let rel_paths: BTreeSet<String> = snap
+        .attachment_rel_paths
+        .into_iter()
+        .chain(snap.node_meta_jsons.iter().flat_map(|meta| {
+            parse_node_attachments(Some(meta.as_str()))
+                .into_iter()
+                .map(|att| att.blob_rel_path)
+        }))
+        .filter_map(|rel| sanitize_attachment_rel_path(&rel))
+        .collect();
 
     let mut total_bytes = 0_u64;
     for rel in rel_paths.into_iter().take(MAX_ARCHIVE_ENTRIES - 4) {
@@ -206,22 +242,49 @@ fn collect_provider_secrets_json(
             });
         }
     }
+    let mut mcp_secrets = Vec::new();
+    for vkey in vault.list_keys_with_prefixes(MCP_SECRET_PREFIXES)? {
+        if let Some(raw) = vault.get(&vkey)?
+            && let Ok(value) = String::from_utf8(raw.to_vec())
+            && !value.is_empty()
+        {
+            mcp_secrets.push(VaultSecretEntry {
+                vault_key: vkey,
+                value,
+            });
+        }
+    }
     let bundle = SyncProviderBundle {
         format_version: SYNC_FORMAT_VERSION,
         secrets,
+        mcp_secrets,
     };
-    serde_json::to_vec(&bundle).map_err(|_| crate::tool_spill::err_sync("sync_providers_encode"))
+    serde_json::to_vec(&bundle).map_err(|_| sync_err("sync_providers_encode"))
+}
+
+pub(super) fn read_bounded_zip_entry(
+    entry: impl std::io::Read,
+    cap: u64,
+    read_detail: &'static str,
+    large_detail: &'static str,
+) -> BistreResult<Vec<u8>> {
+    let mut buf = Vec::new();
+    let read_n = entry
+        .take(cap.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|_| sync_err(read_detail))?;
+    if u64::try_from(read_n).unwrap_or(u64::MAX) > cap {
+        return Err(sync_err(large_detail));
+    }
+    Ok(buf)
 }
 
 fn read_archive_meta(zip: &mut zip::ZipArchive<Cursor<&[u8]>>) -> BistreResult<SyncArchiveMeta> {
     let file = zip
         .by_name(ARCHIVE_META_NAME)
-        .map_err(|_| crate::tool_spill::err_sync("sync_meta_missing"))?;
-    let mut buf = Vec::new();
-    file.take(64 * 1024)
-        .read_to_end(&mut buf)
-        .map_err(|_| crate::tool_spill::err_sync("sync_meta_read"))?;
-    serde_json::from_slice(&buf).map_err(|_| crate::tool_spill::err_sync("sync_meta_invalid"))
+        .map_err(|_| sync_err("sync_meta_missing"))?;
+    let buf = read_bounded_zip_entry(file, 64 * 1024, "sync_meta_read", "sync_meta_read")?;
+    serde_json::from_slice(&buf).map_err(|_| sync_err("sync_meta_invalid"))
 }
 
 fn extract_entry_to_file(
@@ -232,130 +295,70 @@ fn extract_entry_to_file(
 ) -> BistreResult<()> {
     let entry = zip
         .by_name(entry_name)
-        .map_err(|_| crate::tool_spill::err_sync("sync_db_missing"))?;
-    let mut dst = std::fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(dest_path)
-        .map_err(|_| crate::tool_spill::err_io("sync_stage_open"))?;
-    restrict_file_permissions(dest_path)
-        .map_err(|_| crate::tool_spill::err_io("sync_stage_perms"))?;
+        .map_err(|_| sync_err("sync_db_missing"))?;
+    let mut dst = open_private_new_file(dest_path).map_err(|_| io_err("sync_stage_open"))?;
 
     let remaining = MAX_TOTAL_UNPACK_BYTES.saturating_sub(*total_bytes);
     let mut bounded = entry.take(remaining.saturating_add(1));
-    let copied = std::io::copy(&mut bounded, &mut dst)
-        .map_err(|_| crate::tool_spill::err_sync("sync_db_extract"))?;
+    let copied = std::io::copy(&mut bounded, &mut dst).map_err(|_| sync_err("sync_db_extract"))?;
     if copied > remaining {
-        return Err(crate::tool_spill::err_sync("sync_archive_too_large"));
+        return Err(sync_err("sync_archive_too_large"));
     }
     *total_bytes = total_bytes.saturating_add(copied);
-    dst.sync_all()
-        .map_err(|_| crate::tool_spill::err_io("sync_stage_sync"))?;
+    dst.sync_all().map_err(|_| io_err("sync_stage_sync"))?;
     Ok(())
 }
 
-fn extract_attachments(
-    zip: &mut zip::ZipArchive<Cursor<&[u8]>>,
-    data_dir: &Path,
-    total_bytes: &mut u64,
-) -> BistreResult<u32> {
-    let mut restored = 0_u32;
-    let count = zip.len();
-    for idx in 0..count {
-        let entry = zip
-            .by_index(idx)
-            .map_err(|_| crate::tool_spill::err_sync("sync_zip_entry"))?;
-        let name = entry
-            .name()
-            .map_err(|_| crate::tool_spill::err_sync("sync_zip_entry"))?
-            .into_owned();
-        let Some(clean_rel) = sanitize_attachment_rel_path(&name) else {
-            continue;
-        };
-        let remaining = MAX_TOTAL_UNPACK_BYTES.saturating_sub(*total_bytes);
-        let cap = remaining.min(MAX_SINGLE_ATTACHMENT_BYTES as u64);
-        let mut buf = Vec::new();
-        let read_n = entry
-            .take(cap.saturating_add(1))
-            .read_to_end(&mut buf)
-            .map_err(|_| crate::tool_spill::err_sync("sync_att_read"))?;
-        let read_u64 = u64::try_from(read_n).unwrap_or(u64::MAX);
-        if read_u64 > cap {
-            return Err(crate::tool_spill::err_sync("sync_archive_too_large"));
-        }
-        *total_bytes = total_bytes.saturating_add(read_u64);
-        let dest = confined_attachment_path(data_dir, &clean_rel)?;
-        if let Some(parent) = dest.parent() {
-            ensure_private_dir(parent).map_err(|_| crate::tool_spill::err_io("sync_att_dir"))?;
-        }
-        atomic_write_bytes_private(&dest, &buf)
-            .map_err(|_| crate::tool_spill::err_io("sync_att_write"))?;
-        restored = restored.saturating_add(1);
+fn rollback_database(storage: &StorageHandle, safety_backup_path: &str) {
+    if let Err(err) = storage.restore_database(Path::new(safety_backup_path)) {
+        tracing::error!(key = err.key.as_key(), "sync database rollback failed");
     }
-    Ok(restored)
 }
 
-fn restore_provider_secrets(
+type StagedVaultEntries = (Vec<(String, Zeroizing<Vec<u8>>)>, u32);
+
+fn parse_staged_secrets(
     zip: &mut zip::ZipArchive<Cursor<&[u8]>>,
-    vault: &LocalSecretVault,
     total_bytes: &mut u64,
-) -> BistreResult<u32> {
+) -> BistreResult<StagedVaultEntries> {
     let Ok(entry) = zip.by_name(ARCHIVE_PROVIDERS_NAME) else {
-        return Ok(0);
+        return Ok((Vec::new(), 0));
     };
-    let cap = MAX_PROVIDER_BUNDLE_BYTES as u64;
-    let mut buf = Zeroizing::new(Vec::new());
-    let read_n = entry
-        .take(cap.saturating_add(1))
-        .read_to_end(&mut buf)
-        .map_err(|_| crate::tool_spill::err_sync("sync_providers_read"))?;
-    let read_u64 = u64::try_from(read_n).unwrap_or(u64::MAX);
-    if read_u64 > cap {
-        return Err(crate::tool_spill::err_sync("sync_providers_too_large"));
-    }
-    *total_bytes = total_bytes.saturating_add(read_u64);
-    let bundle: SyncProviderBundle = serde_json::from_slice(&buf)
-        .map_err(|_| crate::tool_spill::err_sync("sync_providers_invalid"))?;
-    let mut restored = 0_u32;
-    for entry in bundle.secrets {
-        let id = entry.provider_id.trim();
-        let keys = Zeroizing::new(entry.api_keys_text.trim().to_owned());
+    let buf = Zeroizing::new(read_bounded_zip_entry(
+        entry,
+        MAX_PROVIDER_BUNDLE_BYTES as u64,
+        "sync_providers_read",
+        "sync_providers_too_large",
+    )?);
+    *total_bytes = total_bytes.saturating_add(u64::try_from(buf.len()).unwrap_or(u64::MAX));
+    let bundle: SyncProviderBundle =
+        serde_json::from_slice(&buf).map_err(|_| sync_err("sync_providers_invalid"))?;
+    let mut entries = Vec::new();
+    let mut provider_count = 0_u32;
+    for item in bundle.secrets {
+        let id = item.provider_id.trim();
+        let keys = Zeroizing::new(item.api_keys_text.trim().to_owned());
         if id.is_empty() || keys.is_empty() {
             continue;
         }
-        vault.put(&InProcessEngine::vault_key(id), keys.as_bytes())?;
-        restored = restored.saturating_add(1);
+        entries.push((
+            InProcessEngine::vault_key(id),
+            Zeroizing::new(keys.as_bytes().to_vec()),
+        ));
+        provider_count = provider_count.saturating_add(1);
     }
-    Ok(restored)
-}
-
-/// Validates that `raw` is a clean relative path strictly under `attachments/` with zero traversal.
-pub(crate) fn sanitize_attachment_rel_path(raw: &str) -> Option<String> {
-    let normalized = raw.trim().replace('\\', "/");
-    let stripped = normalized.strip_prefix("attachments/")?;
-    if stripped.is_empty() || stripped.contains(':') || stripped.chars().any(char::is_control) {
-        return None;
-    }
-    let mut parts = Vec::new();
-    for comp in Path::new(stripped).components() {
-        match comp {
-            Component::Normal(seg) => {
-                let s = seg.to_str()?;
-                if s.is_empty() {
-                    return None;
-                }
-                parts.push(s);
-            }
-            _ => return None,
+    for item in bundle.mcp_secrets {
+        let key = item.vault_key.trim();
+        let val = Zeroizing::new(item.value);
+        if !MCP_SECRET_PREFIXES.iter().any(|p| key.starts_with(p)) || val.is_empty() {
+            continue;
         }
+        entries.push((key.to_owned(), Zeroizing::new(val.as_bytes().to_vec())));
     }
-    if parts.is_empty() {
-        return None;
-    }
-    Some(format!("attachments/{}", parts.join("/")))
+    Ok((entries, provider_count))
 }
 
-fn confined_attachment_path(data_dir: &Path, clean_rel: &str) -> BistreResult<PathBuf> {
+pub(super) fn confined_attachment_path(data_dir: &Path, clean_rel: &str) -> BistreResult<PathBuf> {
     let dest = data_dir.join(clean_rel);
     if bistre_crypto::fs_confinement::is_path_reparse_or_symlink(&dest).unwrap_or(false) {
         return Err(crate::tool_spill::err_path_denied("sync_att_symlink"));

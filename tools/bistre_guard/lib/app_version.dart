@@ -238,14 +238,14 @@ final RegExp _readmeBadgeVersion = RegExp(
 );
 final RegExp _readmeBadgeAlt = RegExp('alt="Version v$_readmeSemverBody"');
 final RegExp _readmePolicyHeader = RegExp(
-  r'Platform & ABI policy \(v' + _readmeSemverBody + r'\)',
+  r'Platform ABI policy \(v' + _readmeSemverBody + r'\)',
 );
 final RegExp _readmePolicyUnsupported = RegExp(
   'unsupported in v$_readmeSemverBody',
 );
 
 /// Updates README.md release download URLs, checksum/asset links, version badge,
-/// and Platform & ABI policy version strings to match [nextVersion].
+/// and Platform ABI policy version strings to match [nextVersion].
 void _updateReadme(File readme, String nextVersion) {
   final text = readme.readAsStringSync();
   final updated = text
@@ -256,7 +256,7 @@ void _updateReadme(File readme, String nextVersion) {
       .replaceAll(_readmeReleaseDirUrl, '/releases/download/v$nextVersion/')
       .replaceAll(_readmeBadgeVersion, 'version-v$nextVersion-')
       .replaceAll(_readmeBadgeAlt, 'alt="Version v$nextVersion"')
-      .replaceAll(_readmePolicyHeader, 'Platform & ABI policy (v$nextVersion)')
+      .replaceAll(_readmePolicyHeader, 'Platform ABI policy (v$nextVersion)')
       .replaceAll(_readmePolicyUnsupported, 'unsupported in v$nextVersion');
   if (updated != text) {
     readme.writeAsStringSync(updated);

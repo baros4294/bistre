@@ -2962,6 +2962,28 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             verification_xml,
         )
 
+    def test_android_ci_installs_gradle_maven_mirror_init_script(self) -> None:
+        init_script_path = SCRIPTS_DIR / "gradle-maven-mirror.init.gradle.kts"
+        self.assertTrue(init_script_path.is_file())
+        init_script = init_script_path.read_text(encoding="utf-8")
+        self.assertIn("https://maven-central.storage-download.googleapis.com/maven2", init_script)
+        self.assertIn('excludeGroup("io.flutter")', init_script)
+        self.assertIn('excludeGroup("org.rustls")', init_script)
+        self.assertIn("pluginManagement", init_script)
+        self.assertIn("dependencyResolutionManagement", init_script)
+        self.assertIn("buildscript.repositories", init_script)
+
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        marker = "  android-arm64-16kb:\n"
+        self.assertIn(marker, ci_yml)
+        android_job = ci_yml.split(marker, 1)[1].split("\n  packaging-validate:\n", 1)[0]
+        install_cmd = (
+            'cp .github/scripts/gradle-maven-mirror.init.gradle.kts '
+            '"${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"'
+        )
+        self.assertIn(install_cmd, android_job)
+        self.assertLess(android_job.index(install_cmd), android_job.index("flutter build apk"))
+
 
 class ReleaseOtaManifestVerifyTests(unittest.TestCase):
     SCRIPT_PATH = SCRIPTS_DIR / "verify_release_manifest.py"
