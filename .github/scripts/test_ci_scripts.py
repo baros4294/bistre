@@ -116,6 +116,7 @@ def _gh_fast_jq(obj, expr: str) -> str | None:
 class _ReuseThreadingTCPServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 256
 
 
 @contextmanager
@@ -209,7 +210,17 @@ def _fake_gh_server(bin_dir: pathlib.Path, stub_body: str):
     gh_stub = bin_dir / "gh"
     gh_stub.write_text(
         "#!/usr/bin/env bash\n"
-        f"exec 3<>/dev/tcp/127.0.0.1/{port}\n"
+        "connected=0\n"
+        "for _attempt in 1 2 3 4 5; do\n"
+        f"  if exec 3<>/dev/tcp/127.0.0.1/{port} 2>/dev/null; then\n"
+        "    connected=1\n"
+        "    break\n"
+        "  fi\n"
+        "  /bin/sleep 0.02\n"
+        "done\n"
+        "if [ \"$connected\" -ne 1 ]; then\n"
+        f"  exec 3<>/dev/tcp/127.0.0.1/{port}\n"
+        "fi\n"
         "printf '%s\\n%s\\n%d\\n' \"${GH_TOKEN:-}\" \"${FAKE_GH_DIR:-}\" \"$#\" >&3\n"
         "for a in \"$@\"; do\n"
         "  a=\"${a//$'\\r'/}\"\n"
@@ -6307,9 +6318,10 @@ class PruneCachesTests(unittest.TestCase):
 
 class TestWorkflowRunBlockSize(unittest.TestCase):
     def test_workflow_run_blocks_stay_below_actionlint_pipe_limit(self) -> None:
-        # actionlint writes inline `run:` blocks to shellcheck's stdin pipe; exceeding
-        # Linux's 65,536-byte pipe buffer deadlocks actionlint when shellcheck is present.
-        max_bytes = 65536
+        # actionlint writes inline `run:` blocks (plus a short header) to shellcheck's
+        # stdin pipe; exceeding Linux's 65,536-byte pipe buffer deadlocks actionlint
+        # when shellcheck is present. Keep 1 KiB of headroom below 64 KiB.
+        max_bytes = 64512
         workflows_dir = REPO_ROOT / ".github" / "workflows"
         for wf_path in sorted(workflows_dir.glob("*.yml")):
             lines = wf_path.read_text(encoding="utf-8").splitlines()
