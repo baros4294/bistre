@@ -5,7 +5,7 @@ HSPLdev/bistre/bistre_app/BistreAgentService;->**(**)**
 Ldev/bistre/bistre_app/BistreAgentService;
 HSPLdev/bistre/bistre_app/VaultKeyStore;->**(**)**
 Ldev/bistre/bistre_app/VaultKeyStore;
-HSPLio/flutter/embedding/android/FlutterFragmentActivity;->**(**)**
+HSPLio/flutter/embedding/android/FlutterActivity;->**(**)**
 HSPLio/flutter/embedding/android/FlutterActivityAndFragmentDelegate;->**(**)**
 HSPLio/flutter/embedding/android/FlutterView;->**(**)**
 HSPLio/flutter/embedding/android/FlutterSurfaceView;->**(**)**

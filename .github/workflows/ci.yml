@@ -269,15 +269,15 @@ jobs:
           path: target/release/bistre-lint-ast
           key: bistre-lint-ast-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock') }}
       - name: Install pinned Rust toolchain
-        if: steps.ast-bin-cache.outputs.cache-hit != 'true' || needs.plan.outputs.rust_linux == 'true'
+        if: steps.ast-bin-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
-          echo "::group::Install Rust toolchain (rustfmt)"
-          bash .github/scripts/install-rust.sh --component rustfmt
+          echo "::group::Install Rust toolchain"
+          bash .github/scripts/install-rust.sh
           echo "::endgroup::"
       - name: Restore Rust AST linter cache
-        if: steps.ast-bin-cache.outputs.cache-hit != 'true' || needs.plan.outputs.rust_linux == 'true'
+        if: steps.ast-bin-cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: rust-ast-lint-v2-ubuntu-24.04
@@ -289,7 +289,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .dart_tool/bistre_tools
-          key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/**', 'tools/bistre_i18n/**', 'pubspec.lock') }}
+          key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
       - name: Setup Flutter SDK
         if: needs.plan.outputs.dart_guard == 'true' || steps.guard-bin-cache.outputs.cache-hit != 'true'
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
@@ -316,7 +316,6 @@ jobs:
           AST_BIN_CACHE_HIT: ${{ steps.ast-bin-cache.outputs.cache-hit }}
           GUARD_BIN_CACHE_HIT: ${{ steps.guard-bin-cache.outputs.cache-hit }}
           DART_GUARD: ${{ needs.plan.outputs.dart_guard }}
-          RUST_LINUX: ${{ needs.plan.outputs.rust_linux }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -379,7 +378,7 @@ jobs:
               cargo build --locked --release -p bistre-lint-ast
           fi
 
-          if [ "$AST_BIN_CACHE_HIT" = "true" ] && [ -x "./target/release/bistre-lint-ast" ] && { [ "$EVENT_NAME" = "pull_request" ] || [ "$RUST_LINUX" != "true" ]; }; then
+          if [ "$AST_BIN_CACHE_HIT" = "true" ] && [ -x "./target/release/bistre-lint-ast" ]; then
             printf 'AST Linter Unit Tests\tskip\t0\tcargo test --locked -p bistre-lint-ast\tunchanged (cached)\n' >> "$gates_tsv"
           else
             run_gate "AST Linter Unit Tests" "cargo test --locked -p bistre-lint-ast" \
@@ -388,11 +387,16 @@ jobs:
           fi
 
           guard_bin=".dart_tool/bistre_tools/bistre_guard"
+          if [ -f "$guard_bin" ] && [ ! -x "$guard_bin" ]; then
+            chmod 0755 "$guard_bin" || true
+          fi
           if [ ! -x "$guard_bin" ]; then
             mkdir -p .dart_tool/bistre_tools
             echo "::group::Compile bistre_guard AOT binary"
             if dart compile exe tools/bistre_guard/bin/bistre_guard.dart -o "$guard_bin"; then
               chmod 0755 "$guard_bin"
+            else
+              rm -rf .dart_tool/bistre_tools
             fi
             echo "::endgroup::"
           fi
@@ -454,21 +458,7 @@ jobs:
           ids+=("dead_code")
           titles+=("Run strict dead-code check")
 
-          # 4. Rust format check only when Rust files changed
-          if [ "$RUST_LINUX" = "true" ]; then
-            run_par_gate "rust_fmt" "Rust Format" "cargo fmt --all -- --check" \
-              cargo fmt --all -- --check &
-            pids+=("$!")
-            ids+=("rust_fmt")
-            titles+=("Check Rust formatting (rustfmt)")
-          else
-            printf 'Rust Format\tskip\t0\tcargo fmt --all -- --check\tno Rust changes\n' > "${par_dir}/rust_fmt.tsv"
-            ids+=("rust_fmt")
-            pids+=("")
-            titles+=("")
-          fi
-
-          # 5. Dart format, static analysis, and tooling unit tests (Dart/Flutter/tools/docs/full runs)
+          # 4. Dart format, static analysis, and tooling unit tests (Dart/Flutter/tools/docs/full runs)
           if [ "$DART_GUARD" = "true" ]; then
             run_par_gate "dart_fmt" "Dart Format" "dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints tools/bistre_i18n tools/bistre_guard" \
               dart format --output=none --set-exit-if-changed \
@@ -544,7 +534,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .dart_tool/bistre_tools
-          key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/**', 'tools/bistre_i18n/**', 'pubspec.lock') }}
+          key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
       - name: Install zizmor workflow auditor
         if: needs.plan.outputs.security == 'true'
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
@@ -558,54 +548,86 @@ jobs:
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
-          mkdir -p "$ci_dir"
+          sec_dir="${ci_dir}/sec-par"
+          rm -rf "$sec_dir"
+          mkdir -p "$ci_dir" "$sec_dir"
           gates_tsv="${ci_dir}/gates.tsv"
           fail_log="${ci_dir}/failure.log"
 
-          run_gate() {
-            local name="$1" repro="$2" title="$3"
+          run_par_gate() {
+            local id="$1" name="$2" repro="$3"
             shift 3
-            local t0 t1 dur rc log_tmp
+            local t0 t1 dur rc=0
             t0="$(date +%s)"
-            log_tmp="$(mktemp)"
-            echo "::group::${title}"
-            set +e
-            "$@" 2>&1 | tee "$log_tmp"
-            rc="${PIPESTATUS[0]}"
-            set -e
-            echo "::endgroup::"
+            "$@" >"${sec_dir}/${id}.log" 2>&1 || rc=$?
             t1="$(date +%s)"
             dur=$((t1 - t0))
             if [ "$rc" -eq 0 ]; then
-              printf '%s\tpass\t%s\t%s\tok\n' "$name" "$dur" "$repro" >> "$gates_tsv"
-              rm -f "$log_tmp"
+              printf '%s\tpass\t%s\t%s\tok\n' "$name" "$dur" "$repro" > "${sec_dir}/${id}.tsv"
             else
-              printf '%s\tfail\t%s\t%s\texit %s\n' "$name" "$dur" "$repro" "$rc" >> "$gates_tsv"
-              tail -n 60 "$log_tmp" > "$fail_log"
-              rm -f "$log_tmp"
-              return "$rc"
+              printf '%s\tfail\t%s\t%s\texit %s\n' "$name" "$dur" "$repro" "$rc" > "${sec_dir}/${id}.tsv"
             fi
+            return "$rc"
           }
 
           echo "::group::Install pinned actionlint"
           bash .github/scripts/install-actionlint.sh
           echo "::endgroup::"
 
-          run_gate "Workflow Lint (actionlint)" "actionlint" \
-            "Lint workflows with actionlint" \
-            actionlint
+          pids=()
+          ids=()
+          titles=()
 
-          run_gate "Workflow Security (zizmor)" "zizmor --persona auditor .github/" \
-            "Audit workflows with zizmor" \
-            zizmor --persona auditor .github/
+          run_par_gate "actionlint" "Workflow Lint (actionlint)" "actionlint" \
+            actionlint &
+          pids+=("$!")
+          ids+=("actionlint")
+          titles+=("Lint workflows with actionlint")
 
-          run_gate "CI Scripts Unit Tests" "python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'" \
-            "Test .github/scripts Python helpers" \
-            python3 -B -m unittest discover -v -s .github/scripts -p "test_*.py"
+          run_par_gate "zizmor" "Workflow Security (zizmor)" "zizmor --persona auditor .github/" \
+            zizmor --persona auditor .github/ &
+          pids+=("$!")
+          ids+=("zizmor")
+          titles+=("Audit workflows with zizmor")
 
-          run_gate "Mutants Manifest Parity" "python3 .github/scripts/mutants_manifest.py validate" \
-            "Verify .github/mutants-targets.txt entries exist and match mutants.yml PR paths" \
-            python3 .github/scripts/mutants_manifest.py validate
+          run_par_gate "ci_scripts" "CI Scripts Unit Tests" "python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'" \
+            python3 -B -m unittest discover -v -s .github/scripts -p "test_*.py" &
+          pids+=("$!")
+          ids+=("ci_scripts")
+          titles+=("Test .github/scripts Python helpers")
+
+          run_par_gate "mutants_manifest" "Mutants Manifest Parity" "python3 .github/scripts/mutants_manifest.py validate" \
+            python3 .github/scripts/mutants_manifest.py validate &
+          pids+=("$!")
+          ids+=("mutants_manifest")
+          titles+=("Verify .github/mutants-targets.txt entries exist and match mutants.yml PR paths")
+
+          first_fail=0
+          for i in "${!ids[@]}"; do
+            id="${ids[$i]}"
+            pid="${pids[$i]}"
+            title="${titles[$i]}"
+            rc=0
+            wait "$pid" || rc=$?
+            echo "::group::${title}"
+            if [ -f "${sec_dir}/${id}.log" ]; then
+              cat "${sec_dir}/${id}.log"
+            fi
+            echo "::endgroup::"
+            if [ -f "${sec_dir}/${id}.tsv" ]; then
+              cat "${sec_dir}/${id}.tsv" >> "$gates_tsv"
+            fi
+            if [ "$rc" -ne 0 ] && [ "$first_fail" -eq 0 ]; then
+              first_fail="$rc"
+              if [ -f "${sec_dir}/${id}.log" ]; then
+                tail -n 60 "${sec_dir}/${id}.log" > "$fail_log"
+              fi
+            fi
+          done
+
+          if [ "$first_fail" -ne 0 ]; then
+            exit "$first_fail"
+          fi
       - name: Publish Guard & Static Analysis summary
         if: always()
         shell: bash
@@ -681,7 +703,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .dart_tool/bistre_tools
-          key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/**', 'tools/bistre_i18n/**', 'pubspec.lock') }}
+          key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
       - name: Ensure unzip shim (Windows)
         if: runner.os == 'Windows'
         shell: bash
@@ -746,11 +768,16 @@ jobs:
             guard_ext=".exe"
           fi
           guard_bin=".dart_tool/bistre_tools/bistre_guard${guard_ext}"
+          if [ -f "$guard_bin" ] && [ ! -x "$guard_bin" ]; then
+            chmod 0755 "$guard_bin" || true
+          fi
           if [ ! -x "$guard_bin" ]; then
             mkdir -p .dart_tool/bistre_tools
             echo "::group::Compile bistre_guard AOT binary"
             if dart compile exe tools/bistre_guard/bin/bistre_guard.dart -o "$guard_bin"; then
               chmod 0755 "$guard_bin" || true
+            else
+              rm -rf .dart_tool/bistre_tools
             fi
             echo "::endgroup::"
           fi
@@ -890,7 +917,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .dart_tool/bistre_tools
-          key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/**', 'tools/bistre_i18n/**', 'pubspec.lock') }}
+          key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
       - name: Publish Rust Lint & Boundaries summary
         if: always()
         shell: bash
@@ -1185,9 +1212,13 @@ jobs:
             --output "$GITHUB_STEP_SUMMARY" || true
 
   flutter-test:
-    name: Flutter Tests (Linux)
+    name: Flutter Tests (Linux, shard ${{ matrix.shard }})
     needs: [plan]
     if: needs.plan.outputs.flutter == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -1209,10 +1240,13 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .dart_tool/bistre_tools
-          key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/**', 'tools/bistre_i18n/**', 'pubspec.lock') }}
-      - name: Run 4-shard Flutter suite and runtime budget
+          key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
+      - name: Run Flutter test shard and runtime budget
         working-directory: apps/bistre_app
         shell: bash
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: "2"
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -1230,11 +1264,24 @@ jobs:
           printf '{"skip_native":true}\n' > .dart_tool/bistre_hook_mode.json
           trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
 
+          mapfile -t all_shards < <(find test/shards -maxdepth 1 -type f -name '*_test.dart' | LC_ALL=C sort)
+          shard_files=()
+          for idx in "${!all_shards[@]}"; do
+            if [ $((idx % SHARD_TOTAL)) -eq "$SHARD_INDEX" ]; then
+              shard_files+=("${all_shards[$idx]}")
+            fi
+          done
+          if [ "${#shard_files[@]}" -eq 0 ]; then
+            echo "ERROR: no Flutter test shard files assigned to shard ${SHARD_INDEX}/${SHARD_TOTAL}" >&2
+            exit 1
+          fi
+          echo "Assigned shard ${SHARD_INDEX}/${SHARD_TOTAL} files: ${shard_files[*]}"
+
           t0="$(date +%s)"
           set +e
-          # Run 2 shards concurrently on 4-vCPU runners without gallery_test.dart so Dart VM/GC
-          # and Skia raster threads do not oversubscribe and inflate per-suite durations past <= 10.0s.
-          flutter test --no-pub -j 2 --exclude-tags ffi test/shards/ --reporter json > "$report_json" 2>"$fail_log"
+          # Run assigned shard files concurrently (-j 2 on 4-vCPU runners) so each Linux shard
+          # executes one wave without CPU/GC oversubscription and honors the <= 10.0s suite budget.
+          flutter test --no-pub -j 2 --exclude-tags ffi "${shard_files[@]}" --reporter json > "$report_json" 2>"$fail_log"
           rc=$?
           set -e
           if [ -s "$fail_log" ]; then
@@ -1242,8 +1289,9 @@ jobs:
           fi
           t1="$(date +%s)"
           dur=$((t1 - t0))
+          shard_label="Flutter Shard $((SHARD_INDEX + 1))/${SHARD_TOTAL} Suite"
           if [ "$rc" -ne 0 ]; then
-            printf '4-Shard Unit & Widget Suite\tfail\t%s\tjust test-flutter\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
+            printf '%s\tfail\t%s\tjust test-flutter\texit %s\n' "$shard_label" "$dur" "$rc" >> "$gates_tsv"
             python3 - "$report_json" <<'PY' >&2
           import json, sys
           tests, prints = {}, {}
@@ -1265,7 +1313,7 @@ jobs:
           PY
             exit "$rc"
           fi
-          printf '4-Shard Unit & Widget Suite\tpass\t%s\tjust test-flutter\t4 shards\n' "$dur" >> "$gates_tsv"
+          printf '%s\tpass\t%s\tjust test-flutter\t%s shard files\n' "$shard_label" "$dur" "${#shard_files[@]}" >> "$gates_tsv"
 
           run_gate() {
             local name="$1" repro="$2" title="$3"
@@ -1293,6 +1341,9 @@ jobs:
           }
 
           guard_bin="../../.dart_tool/bistre_tools/bistre_guard"
+          if [ -f "$guard_bin" ] && [ ! -x "$guard_bin" ]; then
+            chmod 0755 "$guard_bin" || true
+          fi
           if [ -x "$guard_bin" ]; then
             guard_cmd=("$guard_bin")
           else

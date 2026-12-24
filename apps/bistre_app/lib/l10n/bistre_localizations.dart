@@ -433,26 +433,35 @@ class BistreLocalizationController extends ChangeNotifier {
 
   static Future<(List<String>, Map<String, BistreLocaleCatalog>)>
   _readBundledCatalogs(AssetBundle bundle, String desiredLocale) async {
-    final manifestRaw = await bundle.loadString('assets/l10n/manifest.json');
-    final manifest = jsonDecode(manifestRaw) as Map<String, dynamic>;
-    final locales = (manifest['locales'] as List<dynamic>).cast<String>();
+    final (manifestRaw, enRaw) = await (
+      bundle.loadString('assets/l10n/manifest.json'),
+      bundle
+          .loadString('assets/l10n/en.bistre-l10n.json')
+          .then<String?>((raw) => raw, onError: (Object _) => null),
+    ).wait;
+    final locales =
+        ((jsonDecode(manifestRaw) as Map<String, dynamic>)['locales']
+                as List<dynamic>)
+            .cast<String>();
     final eager = <String>{
       if (locales.contains('en')) 'en',
       if (locales.contains(desiredLocale)) desiredLocale,
     };
     if (eager.isEmpty && locales.isNotEmpty) eager.add(locales.first);
-    final entries = await Future.wait<MapEntry<String, BistreLocaleCatalog>>(
-      eager.map((code) async {
-        final raw = await bundle.loadString(
-          'assets/l10n/$code.bistre-l10n.json',
-        );
-        return MapEntry<String, BistreLocaleCatalog>(
-          code,
-          BistreLocaleCatalog.fromJsonString(raw),
-        );
-      }),
+    final hasEn = enRaw != null && eager.remove('en');
+    final rest = await Future.wait([
+      for (final c in eager)
+        bundle
+            .loadString('assets/l10n/$c.bistre-l10n.json')
+            .then((r) => MapEntry(c, BistreLocaleCatalog.fromJsonString(r))),
+    ]);
+    return (
+      locales,
+      <String, BistreLocaleCatalog>{
+        if (hasEn) 'en': BistreLocaleCatalog.fromJsonString(enRaw),
+        for (final e in rest) e.key: e.value,
+      },
     );
-    return (locales, Map<String, BistreLocaleCatalog>.fromEntries(entries));
   }
 
   /// Asynchronously loads bundled `en` (and [_desiredLocale] when different)
