@@ -56,8 +56,10 @@ Future<(Directory, bool)> resolveBistreDataDir() async {
   if (Platform.isWindows) {
     final localAppData = Platform.environment['LOCALAPPDATA'] ?? '';
     if (localAppData.isNotEmpty) {
-      const suffix = kDebugMode ? 'Bistre-Dev' : 'Bistre';
-      return (_ensureDir('$localAppData\\$suffix'), kDebugMode);
+      return (
+        _ensureDir('$localAppData\\${kDebugMode ? 'Bistre-Dev' : 'Bistre'}'),
+        kDebugMode,
+      );
     }
   }
 

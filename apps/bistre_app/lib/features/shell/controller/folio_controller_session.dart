@@ -161,12 +161,13 @@ mixin FolioSessionMixin on FolioControllerBase {
         recordUiLog('warn', 'event_bus', 'events_lagged');
         unawaited(_reconcileEventsLagged());
       case WindowActionRequestedEvent():
-        unawaited(
-          BistreQuickAskHost.dispatchWindowAction(
+        unawaited(() async {
+          if (event.action == 'quit') await shutdownEngine();
+          await BistreQuickAskHost.dispatchWindowAction(
             event.action,
             activationToken: event.activationToken,
-          ),
-        );
+          );
+        }());
       case EventStreamRestoredEvent():
         session.markEventStreamRestored();
         unawaited(reconcileAfterReconnect());
