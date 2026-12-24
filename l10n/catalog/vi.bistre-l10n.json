@@ -2800,13 +2800,6 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "chat.mode.heading": {
-      "message": "Chế độ",
-      "context": "Heading for conversation mode selector",
-      "tone": "calm_editorial",
-      "max_chars": 18,
-      "placeholders": {}
-    },
     "chat.model.all_families": {
       "message": "Tất cả họ mô hình",
       "context": "Filter chip showing all model vendor families",
@@ -3544,13 +3537,6 @@
       "context": "Status row inside composer tools popover for configured web search",
       "tone": "calm_editorial",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "chat.tools.workspace": {
-      "message": "Tệp không gian làm việc",
-      "context": "Status row inside composer tools popover showing bound workspace folder",
-      "tone": "calm_editorial",
-      "max_chars": 28,
       "placeholders": {}
     },
     "chat.tree.empty": {

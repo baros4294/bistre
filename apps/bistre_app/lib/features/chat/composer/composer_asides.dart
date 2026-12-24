@@ -138,48 +138,69 @@ Widget buildComposerSteeringBanner(
           label: l.t(L10nKey.composerSteerQueued, {'count': items.length}),
           status: WaxSealStatus.warn,
         ).align(AlignmentDirectional.centerStart),
-        for (final item in items)
-          Row(
-            spacing: 5,
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) const FolioDivider(),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            spacing: 4,
             children: [
-              WaxSealBadge(
-                key: ValueKey('steering_lane_${item.id}'),
-                label: l.t(
-                  item.isSteerLane
-                      ? L10nKey.composerSteerLaneSteer
-                      : L10nKey.composerSteerLaneFollowUp,
-                ),
-                status: item.isSteerLane
-                    ? WaxSealStatus.warn
-                    : WaxSealStatus.neutral,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 6,
+                children: [
+                  WaxSealBadge(
+                    key: ValueKey('steering_lane_${items[i].id}'),
+                    label: l.t(
+                      items[i].isSteerLane
+                          ? L10nKey.composerSteerLaneSteer
+                          : L10nKey.composerSteerLaneFollowUp,
+                    ),
+                    status: items[i].isSteerLane
+                        ? WaxSealStatus.warn
+                        : WaxSealStatus.neutral,
+                  ),
+                  InkText.caption(
+                    items[i].content,
+                    color: t.inkPrimary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ).exp,
+                ],
               ),
-              InkText.caption(
-                item.content,
-                color: t.inkPrimary,
-                singleLine: true,
-              ).exp,
-              EngravedButton(
-                key: ValueKey('steering_edit_${item.id}'),
-                label: l.t(L10nKey.chatActionEdit),
-                compact: true,
-                onPressed: () => onEdit(item.id),
-              ),
-              if (!item.isSteerLane)
-                EngravedButton(
-                  key: ValueKey('steering_promote_${item.id}'),
-                  label: l.t(L10nKey.composerSteerNextAction),
-                  compact: true,
-                  onPressed: () =>
-                      unawaited(controller.promoteQueuedSteering(item)),
-                ),
-              bistreCloseButton(
-                l.t(L10nKey.shellRemove),
-                () => unawaited(controller.removeSteeringMessage(item.id)),
-                size: 12,
-                dimension: 22,
+              Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  EngravedButton(
+                    key: ValueKey('steering_edit_${items[i].id}'),
+                    label: l.t(L10nKey.chatActionEdit),
+                    compact: true,
+                    onPressed: () => onEdit(items[i].id),
+                  ),
+                  if (!items[i].isSteerLane)
+                    EngravedButton(
+                      key: ValueKey('steering_promote_${items[i].id}'),
+                      label: l.t(L10nKey.composerSteerNextAction),
+                      compact: true,
+                      onPressed: () =>
+                          unawaited(controller.promoteQueuedSteering(items[i])),
+                    ),
+                  bistreCloseButton(
+                    l.t(L10nKey.shellRemove),
+                    () => unawaited(
+                      controller.removeSteeringMessage(items[i].id),
+                    ),
+                    size: 12,
+                    dimension: 22,
+                  ),
+                ],
               ),
             ],
           ),
+        ],
       ],
     ),
   );
