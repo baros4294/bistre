@@ -332,11 +332,11 @@ void main() {
     }
 
     await withShell(t, (s) async {
-      await t.enterText(find.byType(EditableText).last, '/plan');
+      await t.enterText(find.byType(EditableText).last, '/diff');
       await t.pump(const Duration(milliseconds: 400));
       final tid = s.controller.activeThread!.id;
-      expect(await s.gateway.loadDraft(tid), '/plan');
-      await t.tap(find.text('/plan').first);
+      expect(await s.gateway.loadDraft(tid), '/diff');
+      await t.tap(find.text('/diff').first);
       await t.pumpAndSettle();
       await t.pump(const Duration(milliseconds: 400));
       expect(s.gateway.callsTo('sendAndStreamReply'), isEmpty);
@@ -363,12 +363,13 @@ void main() {
     });
 
     await withShell(t, (s) async {
-      await t.enterText(find.byType(EditableText).last, '/plan');
+      await t.enterText(find.byType(EditableText).last, '/diff');
       await t.pump();
       await t.sendKeyEvent(LogicalKeyboardKey.enter);
       await t.pumpAndSettle();
       expect(s.gateway.callsTo('sendAndStreamReply'), isEmpty);
-      expect(s.controller.activeThread!.mode, 'plan');
+      expect(s.controller.studioPaneOpen, isTrue);
+      expect(s.controller.studioFilesFilter, 'edited');
     });
   });
 
@@ -379,10 +380,10 @@ void main() {
       final f = find.byType(EditableText).last;
       await t.tap(f);
       await t.pump();
-      await _compose(t, '/pla', 2);
+      await _compose(t, '/dif', 2);
       await t.sendKeyEvent(LogicalKeyboardKey.enter);
       await t.pump(const Duration(milliseconds: 300));
-      expect(s.controller.activeThread?.mode, isNot('plan'));
+      expect(s.controller.studioPaneOpen, isFalse);
       expect(s.gateway.callsTo('sendAndStreamReply'), isEmpty);
 
       await _compose(t, 'xin ch\u00E0o', 4);

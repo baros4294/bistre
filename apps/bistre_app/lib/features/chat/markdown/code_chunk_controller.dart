@@ -50,30 +50,19 @@ final class OpenTailHighlightCache {
     final completeLines = painted.substring(0, lastNl + 1);
     final activeLine = painted.substring(lastNl + 1);
     if (completeLines != _linesText || _linesSpan == null) {
-      if (_linesText.isNotEmpty &&
+      final isAppend =
+          _linesText.isNotEmpty &&
           completeLines.length > _linesText.length &&
-          completeLines.startsWith(_linesText)) {
-        final deltaLines = completeLines.substring(_linesText.length);
-        _lineSpans.add(
-          highlightCodeSpans(
-            deltaLines,
-            theme,
-            language: language,
-            cacheResult: false,
-          ),
-        );
-      } else {
-        _lineSpans
-          ..clear()
-          ..add(
-            highlightCodeSpans(
-              completeLines,
-              theme,
-              language: language,
-              cacheResult: false,
-            ),
-          );
-      }
+          completeLines.startsWith(_linesText);
+      if (!isAppend) _lineSpans.clear();
+      _lineSpans.add(
+        highlightCodeSpans(
+          isAppend ? completeLines.substring(_linesText.length) : completeLines,
+          theme,
+          language: language,
+          cacheResult: false,
+        ),
+      );
       _linesText = completeLines;
       _linesSpan = _lineSpans.length == 1
           ? _lineSpans.first as TextSpan
