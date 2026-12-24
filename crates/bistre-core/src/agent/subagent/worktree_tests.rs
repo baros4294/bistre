@@ -390,6 +390,22 @@ fn subagent_summary_caps_utf8_boundary() {
     assert!(capped.ends_with("...[truncated]"));
 }
 
+fn make_test_agent_run_params(
+    thread_id: &str,
+    parent_run_id: Option<String>,
+    worktree_path: Option<String>,
+) -> bistre_storage::CreateAgentRunParams {
+    bistre_storage::CreateAgentRunParams {
+        thread_id: thread_id.to_owned(),
+        parent_run_id,
+        root_node_id: None,
+        mode: bistre_protocol::ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: bistre_protocol::UnattendedPolicy::DenyTier2AndContinue,
+        worktree_path,
+    }
+}
+
 #[tokio::test]
 async fn parent_worktree_tool_checks_ownership() -> TestResult {
     let dir = tempdir()?;
@@ -408,21 +424,14 @@ async fn parent_worktree_tool_checks_ownership() -> TestResult {
         engine
             .storage
             .create_thread(None, "WT", bistre_protocol::ThreadMode::Act, None, None)?;
-    let mk_run =
-        |parent: Option<String>, wt: Option<String>| bistre_storage::CreateAgentRunParams {
-            thread_id: thread.id.clone(),
-            parent_run_id: parent,
-            root_node_id: None,
-            mode: bistre_protocol::ThreadMode::Act,
-            max_steps: 4,
-            unattended_policy: bistre_protocol::UnattendedPolicy::DenyTier2AndContinue,
-            worktree_path: wt,
-        };
-    let parent = engine.storage.create_agent_run(mk_run(None, None))?;
+    let parent = engine
+        .storage
+        .create_agent_run(make_test_agent_run_params(&thread.id, None, None))?;
     let session = prepare_overlay_worktree(&repo, &data, "wt-tool-child").await?;
     let wt_path = Path::new(&session.worktree_path);
     write_files(wt_path, &[("base.txt", b"hello\nfrom-child\n")])?;
-    let child = engine.storage.create_agent_run(mk_run(
+    let child = engine.storage.create_agent_run(make_test_agent_run_params(
+        &thread.id,
         Some(parent.id.clone()),
         Some(session.worktree_path.clone()),
     ))?;
@@ -433,42 +442,31 @@ async fn parent_worktree_tool_checks_ownership() -> TestResult {
             ..bistre_storage::AgentRunUpdate::default()
         },
     )?;
-    let foreign = engine
-        .storage
-        .create_agent_run(mk_run(None, Some(session.worktree_path.clone())))?;
-    let dispatch = crate::agent::subagent::worktree_ops::dispatch_subagent_worktree_tool;
-    assert!(
-        dispatch(
+    let foreign = engine.storage.create_agent_run(make_test_agent_run_params(
+        &thread.id,
+        None,
+        Some(session.worktree_path.clone()),
+    ))?;
+    let call = |action: &'static str, sub_run_id: &str| {
+        let args = serde_json::json!({"action": action, "sub_run_id": sub_run_id});
+        let (storage, services, events_tx, tid, pid) = (
             &engine.storage,
             &services,
             &engine.events_tx,
             &thread.id,
             &parent.id,
-            &serde_json::json!({"action": "preview", "sub_run_id": foreign.id})
-        )
-        .await
-        .is_err()
-    );
-    let prev = dispatch(
-        &engine.storage,
-        &services,
-        &engine.events_tx,
-        &thread.id,
-        &parent.id,
-        &serde_json::json!({"action": "preview", "sub_run_id": child.id}),
-    )
-    .await?;
+        );
+        async move {
+            crate::agent::subagent::worktree_ops::dispatch_subagent_worktree_tool(
+                storage, services, events_tx, tid, pid, &args,
+            )
+            .await
+        }
+    };
+    assert!(call("preview", &foreign.id).await.is_err());
+    let prev = call("preview", &child.id).await?;
     assert!(prev.ok && prev.output_text.contains("from-child"));
-    let app = dispatch(
-        &engine.storage,
-        &services,
-        &engine.events_tx,
-        &thread.id,
-        &parent.id,
-        &serde_json::json!({"action": "apply", "sub_run_id": child.id}),
-    )
-    .await?;
-    assert!(app.ok);
+    assert!(call("apply", &child.id).await?.ok);
     assert_eq!(
         std::fs::read_to_string(repo.join("base.txt"))?,
         "hello\nfrom-child\n"
