@@ -53,6 +53,8 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   String? _lastWindowTitle;
   (AppAppearance, bool)? _themeKey;
   BistreThemeData? _theme;
+  bool _firstFrameDone = false;
+  BistreThemeData? _pendingChromeTheme;
 
   @override
   void initState() {
@@ -134,6 +136,23 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   }
 
   void _scheduleChromeSync(BistreThemeData theme) {
+    if (!_firstFrameDone) {
+      final schedule = _pendingChromeTheme == null;
+      _pendingChromeTheme = theme;
+      if (schedule) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _firstFrameDone = true;
+          final pending = _pendingChromeTheme;
+          _pendingChromeTheme = null;
+          if (mounted && pending != null) _applyChromeSync(pending);
+        });
+      }
+      return;
+    }
+    _applyChromeSync(theme);
+  }
+
+  void _applyChromeSync(BistreThemeData theme) {
     if (widget.syncAndroidSystemUi && Platform.isAndroid) {
       if (_lastSyncedAndroidDark == theme.isDark &&
           _lastSyncedAndroidNavBg == theme.bgCanvas) {

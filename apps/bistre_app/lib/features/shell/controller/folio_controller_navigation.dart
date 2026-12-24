@@ -375,7 +375,6 @@ mixin FolioNavigationMixin on FolioControllerBase {
         (
           prefs.workbenchOpen,
           () {
-            if (!prefs.workbenchOpen) return;
             prefs.workbenchOpen = false;
             notify(StoreMask.panel);
           },

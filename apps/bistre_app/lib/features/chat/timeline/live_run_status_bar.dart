@@ -40,12 +40,9 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
   Timer? _secondTimer;
   bool _wasStreaming = false;
   Duration? _lastWordFrameStamp;
-  int _shownWords = -1, _shownElapsedSeconds = -1;
-  bool _shownHasAnswer = false, _cachedCompactMetaOnly = false;
+  int _shownWords = -1;
   Widget? _cachedBody;
-  Object? _cachedBodyKey;
-  BistreLocaleCatalog? _cachedCatalog;
-  BistreThemeData? _cachedTheme;
+  Object? _cachedBodyKey, _fastKey;
 
   @override
   void initState() {
@@ -100,15 +97,10 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
         child: ValueListenableBuilder(
           valueListenable: ctrl.liveTurn,
           builder: (context, turn, _) {
+            final nowMs = DateTime.now().millisecondsSinceEpoch;
             final startedMs =
-                turn?.runStartedAtMs ??
-                turn?.thinkingStartedAtMs ??
-                DateTime.now().millisecondsSinceEpoch;
-            final elapsedMs =
-                (DateTime.now().millisecondsSinceEpoch - startedMs).clamp(
-                  0,
-                  864000000,
-                );
+                turn?.runStartedAtMs ?? turn?.thinkingStartedAtMs ?? nowMs;
+            final elapsedMs = (nowMs - startedMs).clamp(0, 864000000);
             final elapsedSec = elapsedMs ~/ 1000;
 
             ToolActivityEntry? awaiting;
@@ -126,7 +118,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
             final String phaseAnnouncement;
             var immediateAnnounce = false;
             if (awaiting != null) {
-              _shownElapsedSeconds = -1;
+              _fastKey = null;
               message = l10n.t(L10nKey.chatStatusWaitingApproval, {
                 'elapsed': l10n.formatDuration(elapsedMs),
               });
@@ -136,7 +128,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
               );
               immediateAnnounce = true;
             } else if (runningTool != null) {
-              _shownElapsedSeconds = -1;
+              _fastKey = null;
               final toolLabel = humanToolName(
                 runningTool.toolName,
                 l10n,
@@ -167,13 +159,16 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                   _lastWordFrameStamp == null ||
                   frameStamp < _lastWordFrameStamp! ||
                   frameStamp - _lastWordFrameStamp! >= _kWordCountInterval;
+              final fastKey = (
+                elapsedSec,
+                hasAnswer,
+                l10n.currentCatalog,
+                theme,
+                widget.compactMetaOnly,
+              );
               if (!due &&
                   _cachedBody != null &&
-                  _shownElapsedSeconds == elapsedSec &&
-                  hasAnswer == _shownHasAnswer &&
-                  _cachedCatalog == l10n.currentCatalog &&
-                  _cachedTheme == theme &&
-                  _cachedCompactMetaOnly == widget.compactMetaOnly &&
+                  _fastKey == fastKey &&
                   words >= _shownWords) {
                 return _cachedBody!;
               }
@@ -185,11 +180,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                 const {'meta': ''},
               );
               _shownWords = words;
-              _shownElapsedSeconds = elapsedSec;
-              _shownHasAnswer = hasAnswer;
-              _cachedCatalog = l10n.currentCatalog;
-              _cachedTheme = theme;
-              _cachedCompactMetaOnly = widget.compactMetaOnly;
+              _fastKey = fastKey;
               _lastWordFrameStamp = frameStamp;
               final parts = <String>[
                 if (words > 0)

@@ -13,8 +13,11 @@ abstract interface class EngineVaultGateway {
 
 /// Mixin implementing `unlock_vault`, `reset_vault`, and vault-keyed runtime init.
 mixin FrbVaultRpcMixin implements EngineVaultGateway {
-  Future<EngineHealth> initRuntimeWithVaultKey(String dataDir) async {
-    final keyResult = await obtainAndroidVaultKey();
+  Future<EngineHealth> initRuntimeWithVaultKey(
+    String dataDir, {
+    Future<AndroidVaultKeyResult>? preloadedKey,
+  }) async {
+    final keyResult = await (preloadedKey ?? obtainAndroidVaultKey());
     final key = keyResult is AndroidVaultKeyReady ? keyResult.bytes : null;
     try {
       final raw = jsonDecode(

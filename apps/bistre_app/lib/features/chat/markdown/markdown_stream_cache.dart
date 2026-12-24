@@ -176,15 +176,12 @@ abstract final class MarkdownStreamCache {
     }
     var hitFence = delta.contains('\r');
     if (!hitFence && delta.contains(last.fenceChar)) {
-      final marker = last.fenceLen == 3 && last.fenceChar == '`'
-          ? '```'
-          : last.fenceChar * last.fenceLen;
       final start = math.max(
         codeStart,
         memo.consumedLength - last.fenceLen + 1,
       );
-      hitFence = (start < memo.consumedLength ? rope.sliceFrom(start) : delta)
-          .contains(marker);
+      final scan = start < memo.consumedLength ? rope.sliceFrom(start) : delta;
+      hitFence = scan.contains(last.fenceChar * last.fenceLen);
     }
     if (hitFence) {
       memo.openFenceCodeStart = -1;

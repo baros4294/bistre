@@ -135,6 +135,7 @@ mixin FolioBootMixin on FolioControllerBase {
     String dataDir, {
     bool deferPostBoot = false,
     bool restoreMainWindowBounds = true,
+    Future<void>? l10nReady,
   }) async {
     session.bootDataDir = dataDir;
     session.workspaceConfigHydrated = false;
@@ -166,6 +167,7 @@ mixin FolioBootMixin on FolioControllerBase {
       prefs.settings = snap.settings;
       prefs.sidebarOpen = prefs.settings.sidebarOpen;
       sidebarOpenNotifier.value = prefs.sidebarOpen;
+      if (l10nReady != null) await l10nReady;
       await onLocaleSynced?.call(prefs.settings.locale);
       catalog.providers = snap.providers;
       catalog.assistants = snap.assistants;

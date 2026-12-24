@@ -85,7 +85,6 @@ Future<void> main(List<String> args) async {
   PaintingBinding.instance.imageCache
     ..maximumSize = 32
     ..maximumSizeBytes = 8 << 20;
-  unawaited(configureGpuResourceCacheCap(lowMemory: false));
 
   // Mount immediately with zero pre-runApp I/O while inferring initial platform locale & RTL.
   final l10nController = BistreLocalizationController.deferred();
@@ -164,11 +163,10 @@ Future<void> _bootstrapAfterFirstFrame({
   required BistrePerfProbe? perfProbe,
   bool isQuickAsk = false,
 }) async {
+  unawaited(configureGpuResourceCacheCap(lowMemory: false));
   final dirSw = perfProbe == null ? null : (Stopwatch()..start());
-  final (_, (dataDir, isDevEnv)) = await (
-    l10nController.hydrateBundled(),
-    resolveBistreDataDir(),
-  ).wait;
+  final l10nFuture = l10nController.hydrateBundled();
+  final (dataDir, isDevEnv) = await resolveBistreDataDir();
   if (dirSw != null) perfProbe?.recordL10nAndDir(dirSw.elapsedMilliseconds);
 
   // Local-only redacted crash recorder (zero telemetry; scrubs API keys/bearer tokens).
@@ -191,13 +189,13 @@ Future<void> _bootstrapAfterFirstFrame({
 
   folioController
     ..isDevEnvironment = isDevEnv
-    ..defaultThreadTitle = l10nController.t(L10nKey.sidebarNewFolio)
     ..attachPendingCrashReport(CrashRecorder.readAndClearPending(dataDir.path));
 
   await folioController.bootstrap(
     dataDir.path,
     deferPostBoot: true,
     restoreMainWindowBounds: !isQuickAsk,
+    l10nReady: l10nFuture,
   );
   if (!isQuickAsk && Platform.isLinux) _syncTrayLabels(l10nController);
   if (perfProbe != null) {
@@ -265,11 +263,14 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
       onPendingPicker: ctrl.handlePendingPickerResult,
       ensureHandler: BistreDesktopHost.ensureChannelHandler,
     );
-    unawaited(
-      BistreAndroidHostCallbacks.consumePendingHandoffs().then((xs) {
-        if (mounted) xs.forEach(ctrl.enqueueHostHandoff);
-      }),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        BistreAndroidHostCallbacks.consumePendingHandoffs().then((xs) {
+          if (mounted) xs.forEach(ctrl.enqueueHostHandoff);
+        }),
+      );
+    });
   }
 
   @override
