@@ -4,9 +4,10 @@ use super::MoneyMicros;
 use serde::{Deserialize, Serialize};
 
 /// Trust preset governing automatic tool execution tiers (Spec 06).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TrustPreset {
+    #[default]
     Off,
     GuidedCraft,
     UnchainedSandbox,
