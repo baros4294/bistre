@@ -4,13 +4,13 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_color_picker.dart';
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_rows.dart';
 
 typedef _TokenSpec = (String key, L10nKey labelKey, bool checkContrast);
 
@@ -64,27 +64,16 @@ Color _readTokenColor(BistreThemeData t, String key) => switch (key) {
   _ => t.statusErr,
 };
 
-/// Collapsible per-surface custom theme editor inside Settings > Appearance.
-class AppearanceThemeCustomizer extends StatefulWidget {
+/// Dedicated per-surface custom theme editor subpage inside Settings > Appearance.
+class AppearanceThemeCustomizer extends StatelessWidget {
   const AppearanceThemeCustomizer({super.key, required this.controller});
 
   final FolioController controller;
 
-  @override
-  State<AppearanceThemeCustomizer> createState() =>
-      _AppearanceThemeCustomizerState();
-}
-
-class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
-  bool _open = false;
-
   void _updateOverrides(BistreCustomThemeOverrides next) {
-    final prefs = widget.controller.uiPrefs;
+    final prefs = controller.uiPrefs;
     unawaited(
-      widget.controller.saveUiPrefs(
-        prefs.copyWith(customTheme: next),
-        quiet: true,
-      ),
+      controller.saveUiPrefs(prefs.copyWith(customTheme: next), quiet: true),
     );
   }
 
@@ -92,71 +81,44 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    final overrides = ctrl.uiPrefs.customTheme;
+    final overrides = controller.uiPrefs.customTheme;
 
-    return BistreSettingRow(
-      label: l10n.t(L10nKey.settingsAppearanceCustomizeSurfaces),
-      trailing: EngravedButton(
-        key: const ValueKey<String>('appearance_customize_surfaces_toggle'),
-        label: l10n.t(L10nKey.settingsAppearancePickColor),
-        compact: true,
-        expanded: _open,
-        trailing: (_open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
-            .glyph(12, theme.inkSecondary),
-        onPressed: () => setState(() => _open = !_open),
+    return bistreColumn([
+      BistreSettingsSection(
+        children: [
+          settingsToggleRow(
+            label: l10n.t(L10nKey.settingsAppearanceAutoContrast),
+            value: overrides.autoContrast,
+            reduceMotionOverride: controller.reduceMotionOverride,
+            onChanged: (v) =>
+                _updateOverrides(overrides.copyWithAutoContrast(v)),
+            bottom: overrides.isEmpty
+                ? null
+                : EngravedButton(
+                    key: const ValueKey<String>('appearance_reset_all_colors'),
+                    label: l10n.t(L10nKey.settingsAppearanceResetAllColors),
+                    compact: true,
+                    onPressed: () => _updateOverrides(
+                      BistreCustomThemeOverrides(
+                        autoContrast: overrides.autoContrast,
+                      ),
+                    ),
+                  ).align(AlignmentDirectional.centerStart),
+          ),
+        ],
       ),
-      bottomSpacing: 0,
-      bottom: DisclosureReveal(
-        open: _open,
-        reduceMotionOverride: ctrl.reduceMotionOverride,
-        child: BistreSpacing.only(t: BistreSpacing.s12).pad(
-          bistreColumn([
-            Row(
-              children: [
-                InkText.compact(
-                  l10n.t(L10nKey.settingsAppearanceAutoContrast),
-                  color: theme.inkPrimary,
-                ).exp,
-                BistreSwitch(
-                  value: overrides.autoContrast,
-                  semanticsLabel: l10n.t(
-                    L10nKey.settingsAppearanceAutoContrast,
-                  ),
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  onChanged: (v) =>
-                      _updateOverrides(overrides.copyWithAutoContrast(v)),
-                ),
-              ],
-            ),
-            if (!overrides.isEmpty) ...[
-              const SizedBox(height: BistreSpacing.s8),
-              EngravedButton(
-                key: const ValueKey<String>('appearance_reset_all_colors'),
-                label: l10n.t(L10nKey.settingsAppearanceResetAllColors),
-                compact: true,
-                onPressed: () => _updateOverrides(
-                  BistreCustomThemeOverrides(
-                    autoContrast: overrides.autoContrast,
-                  ),
-                ),
-              ).align(AlignmentDirectional.centerStart),
-            ],
-            const SizedBox(height: BistreSpacing.s12),
-            for (final (titleKey, tokens) in _kSurfaceGroups) ...[
-              BistreSpacing.steb(
-                0,
-                BistreSpacing.s8,
-                0,
-                BistreSpacing.s4,
-              ).pad(InkText.caption(l10n.t(titleKey))),
-              for (final token in tokens)
-                _buildTokenRow(theme, l10n, overrides, token),
-            ],
-          ]),
+      for (final (titleKey, tokens) in _kSurfaceGroups)
+        BistreSettingsSection(
+          title: l10n.t(titleKey),
+          children: [
+            for (final token in tokens)
+              BistreSpacing.xy(
+                BistreSpacing.s16,
+                8,
+              ).pad(_buildTokenRow(theme, l10n, overrides, token)),
+          ],
         ),
-      ),
-    );
+    ], spacing: BistreSpacing.s16);
   }
 
   Widget _buildTokenRow(
@@ -170,75 +132,69 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
     final customHex = overrides.token(tokenKey);
     final isOverridden = customHex != null && customHex.isNotEmpty;
     final hexLabel = isOverridden ? customHex : BistreHsv.colorToHex(liveColor);
-    final ctrl = widget.controller;
 
-    return BistreSpacing.only(b: 6).pad(
-      BistreColorPickerButton(
-        color: liveColor,
-        semanticsLabel: l10n.t(labelKey),
-        contrastAgainst: checkContrast ? theme.bgCanvas : null,
-        alignStart: false,
-        reduceMotionOverride: ctrl.reduceMotionOverride,
-        onChanged: (hex) =>
-            _updateOverrides(overrides.withToken(tokenKey, hex)),
-        triggerBuilder: (context, isOpen, toggle) => BistreActionRow(
-          builder: (_, hovered, hasFocusWithin) => bistrePanel(
-            isOpen || hovered ? theme.hoverTint : theme.bgElevated,
-            radius: BistreRadius.control,
-            border: isOpen || hasFocusWithin
-                ? theme.accentBrass
-                : theme.borderHairline,
-            padding: BistreSpacing.steb(10, 8, 6, 8),
-            child: Row(
-              spacing: 4,
-              children: [
-                PressableArea(
-                  key: ValueKey<String>('surface_token_$tokenKey'),
-                  label: '${l10n.t(labelKey)}, $hexLabel',
-                  expanded: isOpen,
-                  onPressed: toggle,
-                  child: Row(
-                    children: [
-                      SizedBox.square(
-                        dimension: 22,
-                        child: bistrePanel(
-                          liveColor,
-                          radius: BistreRadius.chip,
-                          border: theme.borderHairline,
-                        ),
+    return BistreColorPickerButton(
+      color: liveColor,
+      semanticsLabel: l10n.t(labelKey),
+      contrastAgainst: checkContrast ? theme.bgCanvas : null,
+      alignStart: false,
+      reduceMotionOverride: controller.reduceMotionOverride,
+      onChanged: (hex) => _updateOverrides(overrides.withToken(tokenKey, hex)),
+      triggerBuilder: (context, isOpen, toggle) => BistreActionRow(
+        builder: (_, hovered, hasFocusWithin) => bistrePanel(
+          isOpen || hovered ? theme.hoverTint : theme.bgElevated,
+          radius: BistreRadius.control,
+          border: isOpen || hasFocusWithin
+              ? theme.accentBrass
+              : theme.borderHairline,
+          padding: BistreSpacing.steb(10, 8, 6, 8),
+          child: Row(
+            spacing: 4,
+            children: [
+              PressableArea(
+                key: ValueKey<String>('surface_token_$tokenKey'),
+                label: '${l10n.t(labelKey)}, $hexLabel',
+                expanded: isOpen,
+                onPressed: toggle,
+                child: Row(
+                  children: [
+                    SizedBox.square(
+                      dimension: 22,
+                      child: bistrePanel(
+                        liveColor,
+                        radius: BistreRadius.chip,
+                        border: theme.borderHairline,
                       ),
-                      const SizedBox(width: 10),
-                      InkText.compact(
-                        l10n.t(labelKey),
-                        color: theme.inkPrimary,
-                      ).exp,
-                      InkText.caption(
-                        hexLabel,
-                        color: isOverridden ? theme.accentWax : theme.inkMuted,
-                        textDirection: TextDirection.ltr,
-                      ),
-                      const SizedBox(width: 6),
-                      (isOpen
-                              ? BistreUiIcon.chevronUp
-                              : BistreUiIcon.chevronDown)
-                          .glyph(12, theme.inkMuted),
-                    ],
-                  ),
-                ).exp,
-                if (isOverridden)
-                  BistreIconButton(
-                    icon: BistreUiIcon.refresh,
-                    size: 12,
-                    dimension: 28,
-                    semanticsLabel: l10n.t(
-                      L10nKey.settingsAppearanceResetColor,
-                      <String, Object?>{'name': l10n.t(labelKey)},
                     ),
-                    onPressed: () =>
-                        _updateOverrides(overrides.withToken(tokenKey, null)),
+                    const SizedBox(width: 10),
+                    InkText.compact(
+                      l10n.t(labelKey),
+                      color: theme.inkPrimary,
+                    ).exp,
+                    InkText.caption(
+                      hexLabel,
+                      color: isOverridden ? theme.accentWax : theme.inkMuted,
+                      textDirection: TextDirection.ltr,
+                    ),
+                    const SizedBox(width: 6),
+                    (isOpen ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
+                        .glyph(12, theme.inkMuted),
+                  ],
+                ),
+              ).exp,
+              if (isOverridden)
+                BistreIconButton(
+                  icon: BistreUiIcon.refresh,
+                  size: 12,
+                  dimension: 28,
+                  semanticsLabel: l10n.t(
+                    L10nKey.settingsAppearanceResetColor,
+                    <String, Object?>{'name': l10n.t(labelKey)},
                   ),
-              ],
-            ),
+                  onPressed: () =>
+                      _updateOverrides(overrides.withToken(tokenKey, null)),
+                ),
+            ],
           ),
         ),
       ),

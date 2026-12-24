@@ -1,6 +1,5 @@
-//! Isolated subagent step loop with RAII registry cleanup, combined parent/child stop
-//! cancellation, wall-clock deadline enforcement, mailbox draining, stop reconciliation,
-//! approval-broker routing, and scheduler build environment propagation.
+//! Isolated subagent step loop driven by `AgentRunMachine` with RAII registry cleanup,
+//! combined parent/child stop cancellation, boundary steer-interrupts, and transport retries.
 
 use std::{
     sync::Arc,
@@ -12,30 +11,28 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, GenerationParams, MoneyMicros,
     NodeRecord, NodeRole,
 };
-use bistre_storage::{AgentRunUpdate, StorageHandle};
-use serde_json::{Value, json};
+use bistre_storage::StorageHandle;
+use serde_json::Value;
 use tokio::sync::{Notify, broadcast};
-use uuid::Uuid;
 
 use crate::agent::delegate::{HelperConfig, HelperContext, HelperRunOutcome};
-use crate::agent::subagent::journal::{journal_subagent_tool_finish, journal_subagent_tool_start};
 use crate::engine::run_machine::interpreter::{
-    RunEffectAdapter, compute_retry_backoff, persist_live_status, persist_status_patch,
-    run_effect_loop, wait_persisted_backoff,
+    RunEffectAdapter, compute_retry_backoff, persist_live_status, run_effect_loop,
+    wait_persisted_backoff,
 };
 use crate::engine::run_machine::{
-    RunEffect, RunEvent, RunKind, RunMachineConfig, RunMachineState, StreamHopResult,
-    ToolBatchResult,
+    AgentRunMachine, RunEffect, RunEvent, RunKind, RunMachineConfig, RunMachineState,
+    StreamHopResult, ToolBatchResult,
 };
 use crate::{
     agent_tools::ActiveToolCatalog,
-    compaction::{compact_subagent_history_summary, format_subagent_task_prompt},
+    compaction::format_subagent_task_prompt,
     engine_runs::{StreamServices, reserve_paid_request},
     provider_backoff::ProviderBackoff,
     provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides},
     providers::StreamRequestOptions,
-    replay_policy::{ReplayContext, StoredToolCall, StoredToolResult},
-    tool_spill::{err_internal, err_step_limit, err_stream, spill_off_worker},
+    replay_policy::ReplayContext,
+    tool_spill::{err_internal, err_step_limit, err_stream},
     turn_context::PromptBudget,
 };
 
@@ -45,8 +42,19 @@ const SUBAGENT_MAX_TRANSPORT_RETRIES: u32 = 2;
 pub(crate) struct ChildStopScope<'a> {
     pub(crate) scope: &'a str,
     pub(crate) stop: &'a Arc<AtomicBool>,
+    pub(crate) interrupt: &'a Arc<AtomicBool>,
     pub(crate) notify: &'a Arc<Notify>,
     pub(crate) combined: Arc<AtomicBool>,
+}
+
+impl ChildStopScope<'_> {
+    pub(crate) fn is_interrupted(&self) -> bool {
+        self.interrupt.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn take_interrupt(&self) -> bool {
+        self.interrupt.swap(false, Ordering::SeqCst)
+    }
 }
 
 pub(crate) fn cancelled() -> BistreError {
@@ -92,14 +100,15 @@ impl Helper<'_> {
         start_step: u32,
     ) -> HelperRunOutcome {
         let child_scope = self.sub_run_id.unwrap_or(&self.child_run_id).to_owned();
-        let (stop, notify, _guard) = self
+        let sig = self
             .services
             .subagent_registry
-            .register_guarded(&child_scope);
+            .register_guarded(self.thread_id, &child_scope);
         let stop_scope = ChildStopScope {
             scope: &child_scope,
-            stop: &stop,
-            notify: &notify,
+            stop: &sig.stop,
+            interrupt: &sig.interrupt,
+            notify: &sig.notify,
             combined: Arc::new(AtomicBool::new(false)),
         };
         let mut total_cost = self.cfg.initial_cost;
@@ -148,41 +157,24 @@ impl Helper<'_> {
         };
         HelperRunOutcome {
             result,
-            child_stopped: stop.load(Ordering::SeqCst),
+            child_stopped: sig.stop.load(Ordering::SeqCst),
             total_cost,
         }
-    }
-
-    pub(crate) fn node(&self, role: NodeRole, content: String, meta: Option<Value>) -> NodeRecord {
-        crate::events::make_node(
-            (Uuid::now_v7().to_string(), self.thread_id, None),
-            role,
-            content,
-            meta.map(|m| m.to_string()),
-            self.services.now_unix_ms(),
-        )
     }
 
     pub(crate) fn is_cancelled(&self, stop_scope: &ChildStopScope<'_>) -> bool {
         self.ctx.cancel_flag.load(Ordering::SeqCst) || stop_scope.stop.load(Ordering::SeqCst)
     }
 
-    fn prepare_step(&self, history: &mut Vec<NodeRecord>, step: u32, cost: MoneyMicros) {
-        self.drain_mailbox(history, step);
-        if history.len() > 24 {
-            let keep_tail = history.split_off(history.len().saturating_sub(10));
-            let summary = compact_subagent_history_summary(history, &self.cfg.handoff_ledgers);
-            *history = vec![self.node(NodeRole::User, summary, None)];
-            history.extend(keep_tail);
-        }
-        if let Some(sub_id) = self.sub_run_id {
-            let p = AgentRunUpdate {
-                step_index: Some(step.saturating_add(1)),
-                cost_micros: Some(cost),
-                ..AgentRunUpdate::default()
-            };
-            persist_status_patch(self.storage, Some((self.events_tx, None, false)), sub_id, p);
-        }
+    pub(crate) fn step_machine(
+        &self,
+        machine: &mut RunMachineState,
+        event: RunEvent,
+    ) -> Vec<RunEffect> {
+        let (next_m, effects) = AgentRunMachine::step(machine.clone(), event);
+        *machine = next_m;
+        self.apply_machine_effects(&effects);
+        effects
     }
 
     async fn stream_one_step(
@@ -256,66 +248,6 @@ impl Helper<'_> {
         };
         Ok((res, step_cost))
     }
-
-    fn record_assistant_tool_turn(
-        &self,
-        history: &mut Vec<NodeRecord>,
-        res: &crate::providers::StreamOutcome,
-        step_index: u32,
-    ) {
-        let mut meta = json!({ "tool_calls": &res.tool_calls });
-        if !res.reasoning_blocks.is_empty()
-            && let Some(obj) = meta.as_object_mut()
-            && let Ok(blocks) = serde_json::to_value(&res.reasoning_blocks)
-        {
-            obj.insert("reasoning_blocks".to_owned(), blocks);
-        }
-        let asst_node = self.node(NodeRole::Assistant, res.full_text.clone(), Some(meta));
-        self.persist_transcript_node(&asst_node, step_index);
-        history.push(asst_node);
-    }
-
-    async fn append_tool_results(
-        &self,
-        history: &mut Vec<NodeRecord>,
-        calls: Vec<StoredToolCall>,
-        step_index: u32,
-        stop_scope: &ChildStopScope<'_>,
-    ) -> (bool, bool, bool) {
-        let (mut any_ok, mut any_failed) = (false, false);
-        for call in calls {
-            if self.is_cancelled(stop_scope) {
-                stop_scope.combined.store(true, Ordering::SeqCst);
-                return (true, any_ok, any_failed && !any_ok);
-            }
-            journal_subagent_tool_start(self.storage, self.sub_run_id, step_index, &call);
-            let (raw_text, is_error) =
-                match self.execute_subagent_tool_call(&call, stop_scope).await {
-                    Ok(out) => (out.output_text, !out.ok),
-                    Err(err) => (format!("Error: {}", err.key.as_key()), true),
-                };
-            any_failed |= is_error;
-            any_ok |= !is_error;
-            journal_subagent_tool_finish(self.storage, self.sub_run_id, &call.call_id, is_error);
-            let text = spill_off_worker(
-                &self.services.data_dir,
-                self.thread_id,
-                &call.call_id,
-                &raw_text,
-            )
-            .await;
-            let result = StoredToolResult {
-                call_id: call.call_id,
-                name: call.name,
-                is_error,
-                media_attachments: Vec::new(),
-            };
-            let tool_node = self.node(NodeRole::Tool, text, Some(json!({ "tool_result": result })));
-            self.persist_transcript_node(&tool_node, step_index);
-            history.push(tool_node);
-        }
-        (false, any_ok, any_failed && !any_ok)
-    }
 }
 
 struct SubagentAdapter<'a, 'b> {
@@ -345,7 +277,6 @@ impl SubagentAdapter<'_, '_> {
                 detail_code: Some("helper_deadline".to_owned()),
             });
         };
-        let next = step_index.saturating_add(1);
         let budget = (step_index, state.config.max_steps, rem);
         match self
             .helper
@@ -358,52 +289,89 @@ impl SubagentAdapter<'_, '_> {
             )
             .await
         {
-            Ok((res, cost_delta)) => {
-                self.retry_started = None;
-                let cancelled = res.cancelled || self.is_cancelled();
-                if !cancelled && res.tool_calls.is_empty() {
-                    let n = self
-                        .helper
-                        .node(NodeRole::Assistant, res.full_text.clone(), None);
-                    self.helper.persist_transcript_node(&n, next);
-                    self.final_text = Some(res.full_text);
-                } else if !cancelled {
-                    self.helper
-                        .record_assistant_tool_turn(self.history, &res, next);
-                }
-                Ok(RunEvent::StreamCompleted(StreamHopResult {
-                    assistant_node_id: Some(format!("{}:asst:{step_index}", self.stop_scope.scope)),
-                    pending_tool_calls: if cancelled {
-                        Vec::new()
-                    } else {
-                        res.tool_calls
-                    },
-                    cancelled,
-                    cost_delta,
-                    ..StreamHopResult::default()
-                }))
-            }
-            Err(err) => {
-                let wait = (!self.is_cancelled())
-                    .then(|| {
-                        compute_retry_backoff(
-                            &err,
-                            state.retry_attempt,
-                            state.config.max_transport_retries,
-                            &mut self.retry_started,
-                            self.stop_scope.scope,
-                        )
-                    })
-                    .flatten()
-                    .map(|ms| ms.min(u64::try_from(rem.as_millis()).unwrap_or(u64::MAX)));
-                *(if wait.is_some() {
-                    &mut self.pending_retry_err
-                } else {
-                    &mut self.terminal_err
-                }) = Some(err.clone());
-                Ok(RunEvent::stream_failed(err.key, err.detail_code, wait))
-            }
+            Ok((res, cost_delta)) => Ok(self.handle_stream_ok(step_index, res, cost_delta)),
+            Err(err) => Ok(self.handle_stream_err(state, step_index, rem, err)),
         }
+    }
+
+    fn handle_stream_ok(
+        &mut self,
+        step_index: u32,
+        res: crate::providers::StreamOutcome,
+        cost_delta: MoneyMicros,
+    ) -> RunEvent {
+        let next = step_index.saturating_add(1);
+        self.retry_started = None;
+        let interrupted = !self.is_cancelled() && self.stop_scope.take_interrupt();
+        let cancelled = (res.cancelled && !interrupted) || self.is_cancelled();
+        if interrupted {
+            self.helper
+                .pause_for_interrupt(self.stop_scope, self.history, next);
+            return RunEvent::StreamCompleted(StreamHopResult {
+                assistant_node_id: Some(format!("{}:asst:{step_index}", self.stop_scope.scope)),
+                paused_turn: true,
+                cost_delta,
+                ..StreamHopResult::default()
+            });
+        }
+        if !cancelled && res.tool_calls.is_empty() {
+            let n = self
+                .helper
+                .node(NodeRole::Assistant, res.full_text.clone(), None);
+            self.helper.persist_transcript_node(&n, next);
+            self.final_text = Some(res.full_text);
+        } else if !cancelled {
+            self.helper
+                .record_assistant_tool_turn(self.history, &res, next);
+        }
+        RunEvent::StreamCompleted(StreamHopResult {
+            assistant_node_id: Some(format!("{}:asst:{step_index}", self.stop_scope.scope)),
+            pending_tool_calls: if cancelled {
+                Vec::new()
+            } else {
+                res.tool_calls
+            },
+            cancelled,
+            cost_delta,
+            ..StreamHopResult::default()
+        })
+    }
+
+    fn handle_stream_err(
+        &mut self,
+        state: &RunMachineState,
+        step_index: u32,
+        rem: Duration,
+        err: BistreError,
+    ) -> RunEvent {
+        if self.is_cancelled() {
+            self.helper
+                .persist_reconciled_stop(self.history, None, step_index);
+            self.terminal_err = Some(cancelled());
+            return RunEvent::CancelRequested;
+        }
+        if self.stop_scope.take_interrupt() {
+            self.helper
+                .pause_for_interrupt(self.stop_scope, self.history, step_index);
+            return RunEvent::StreamCompleted(StreamHopResult {
+                paused_turn: true,
+                ..StreamHopResult::default()
+            });
+        }
+        let wait = compute_retry_backoff(
+            &err,
+            state.retry_attempt,
+            state.config.max_transport_retries,
+            &mut self.retry_started,
+            self.stop_scope.scope,
+        )
+        .map(|ms| ms.min(u64::try_from(rem.as_millis()).unwrap_or(u64::MAX)));
+        *(if wait.is_some() {
+            &mut self.pending_retry_err
+        } else {
+            &mut self.terminal_err
+        }) = Some(err.clone());
+        RunEvent::stream_failed(err.key, err.detail_code, wait)
     }
     async fn wait_backoff(&mut self, wait_ms: u64, retry_attempt: u32) -> RunEvent {
         self.stop_scope
@@ -413,15 +381,24 @@ impl SubagentAdapter<'_, '_> {
         let scope =
             ProviderBackoff::scope_key(&h.ctx.provider.id, h.ctx.model, h.ctx.keys.primary());
         let err = self.pending_retry_err.take();
-        wait_persisted_backoff(
-            h.storage,
-            h.services,
-            h.events_tx,
-            &self.stop_scope.combined,
-            (h.thread_id, h.sub_run_id, scope.as_str(), false),
-            (err.as_ref(), wait_ms, retry_attempt),
-        )
-        .await
+        tokio::select! {
+            ev = wait_persisted_backoff(
+                h.storage,
+                h.services,
+                h.events_tx,
+                &self.stop_scope.combined,
+                (h.thread_id, h.sub_run_id, scope.as_str(), false),
+                (err.as_ref(), wait_ms, retry_attempt),
+            ) => ev,
+            () = h.wait_stop_or_interrupt(self.stop_scope) => {
+                if self.is_cancelled() {
+                    self.stop_scope.combined.store(true, Ordering::SeqCst);
+                    RunEvent::CancelRequested
+                } else {
+                    RunEvent::BackoffElapsed
+                }
+            }
+        }
     }
 }
 
@@ -449,18 +426,22 @@ impl RunEffectAdapter for SubagentAdapter<'_, '_> {
             }
             RunEffect::ExecuteToolBatch { calls, .. } => {
                 let next = state.step_index.saturating_add(1);
-                let (stopped, any_succeeded, all_failed) = self
+                let (stopped, interrupted_tool, any_succeeded, all_failed) = self
                     .helper
-                    .append_tool_results(self.history, calls, next, self.stop_scope)
+                    .append_tool_results(state, self.history, calls, next, self.stop_scope)
                     .await;
                 if stopped {
                     self.helper
                         .persist_reconciled_stop(self.history, Some(""), next);
+                } else if interrupted_tool {
+                    self.stop_scope.combined.store(false, Ordering::SeqCst);
+                    self.helper.drain_mailbox(self.history, next);
                 }
                 Ok(Some(RunEvent::ToolBatchCompleted(ToolBatchResult {
                     any_succeeded,
                     all_failed,
                     cancelled: stopped || self.is_cancelled(),
+                    steered: interrupted_tool,
                     ..ToolBatchResult::default()
                 })))
             }

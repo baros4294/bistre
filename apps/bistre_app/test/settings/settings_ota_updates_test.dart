@@ -38,12 +38,17 @@ void main() {
       expect(
         kSettingsSearchRegistry.any(
           (e) =>
-              e.tab == SettingsTab.updates &&
+              e.tab == SettingsTab.data &&
               e.labelKey == L10nKey.settingsStorageAppLogTitle,
         ),
         isTrue,
       );
-      await openSettingsTab(t, s.controller, SettingsTab.updates);
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.data,
+        sectionKey: 'updates',
+      );
       await tapVisible(t, switchByLabel(s.t(L10nKey.settingsOtaAutoCheck)));
       expect(s.controller.settings.otaAutoCheck, isTrue);
       await s.controller.checkForUpdates();
@@ -53,7 +58,7 @@ void main() {
       await openSettingsTab(
         t,
         s.controller,
-        SettingsTab.updates,
+        SettingsTab.data,
         sectionKey: 'storage',
       );
       final lc = await scrollToDiagnosticLog(t);
@@ -124,7 +129,7 @@ void main() {
         (c.lastDiagnosticKey, c.lastOtaDiagnostic, c.lastOtaDetail),
         (null, 'diag.ota.integrity_failed', 'asset_mismatch'),
       );
-      await openSettingsTab(t, c, SettingsTab.updates);
+      await openSettingsTab(t, c, SettingsTab.data, sectionKey: 'updates');
       final msg = s.l10n.tRawKey('diag.ota.integrity_failed');
       expect(find.text(msg), findsOneWidget);
       expect(find.textContaining('diag.ota.'), findsNothing);
@@ -155,7 +160,7 @@ void main() {
         (c.lastDiagnosticKey, tv?.key, tv?.actionKey),
         (null, L10nKey.toastUpdateStageFailed, L10nKey.settingsOtaOpenUpdates),
       );
-      await openSettingsTab(t, c, SettingsTab.updates);
+      await openSettingsTab(t, c, SettingsTab.data, sectionKey: 'updates');
       expect(
         f(L10nKey.settingsOtaStagedReady, {'version': '9.0.0'}),
         findsOneWidget,
@@ -301,7 +306,7 @@ void main() {
       );
       await withShell(t, (s) async {
         final c = s.controller;
-        await openSettingsTab(t, c, SettingsTab.updates);
+        await openSettingsTab(t, c, SettingsTab.data, sectionKey: 'updates');
         final feedInput = inputByPlaceholder(s.t(L10nKey.placeholderOwnerRepo));
         await scrollSettingsTo(t, feedInput);
         final checksBefore = s.gateway.callsTo('checkForUpdates').length;
@@ -367,7 +372,7 @@ void main() {
       await openSettingsTab(
         t,
         s.controller,
-        SettingsTab.updates,
+        SettingsTab.data,
         sectionKey: 'sync',
       );
       final scroller = find
@@ -461,7 +466,7 @@ void main() {
         await openSettingsTab(
           t,
           s.controller,
-          SettingsTab.updates,
+          SettingsTab.data,
           sectionKey: 'sync',
         );
         final scroller = find
@@ -506,7 +511,12 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         await s.controller.checkForUpdates();
         await t.pump();
-        await openSettingsTab(t, s.controller, SettingsTab.updates);
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.data,
+          sectionKey: 'updates',
+        );
         final node = t.getSemantics(find.byType(SettingsNoticeBox));
         expect(node.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
         expect(node.label, contains(s.t(L10nKey.settingsOtaCheckErrorTitle)));
@@ -536,7 +546,7 @@ void main() {
       await openSettingsTab(
         t,
         s.controller,
-        SettingsTab.updates,
+        SettingsTab.data,
         sectionKey: 'storage',
       );
       final row = find.byType(StorageFileManagerRow);

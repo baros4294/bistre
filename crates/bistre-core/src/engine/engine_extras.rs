@@ -113,24 +113,10 @@ impl InProcessEngine {
     }
 
     super::engine_impl::async_methods! {
-        self.reset_user_settings() -> AppSettings => {
-            let (storage, data_dir) = (Arc::clone(&self.storage), self.data_dir.clone());
-            let reset = blocking(move || storage_files::reset_user_settings(&storage, &data_dir)).await?;
-            self.revoke_approvals();
-            Ok(reset)
-        };
-        self.list_storage_files() -> Vec<StorageFileEntry> => {
-            let data_dir = self.data_dir.clone();
-            blocking(move || Ok(storage_files::list_storage_files(&data_dir))).await
-        };
-        self.delete_storage_file(rel_path: String) -> bool => {
-            let data_dir = self.data_dir.clone();
-            blocking(move || storage_files::delete_storage_file(&data_dir, &rel_path)).await
-        };
-        self.clean_unused_storage_files() -> u64 => {
-            let (data_dir, storage) = (self.data_dir.clone(), Arc::clone(&self.storage));
-            blocking(move || storage_files::clean_unused_storage_files(&data_dir, &storage)).await
-        };
+        self.reset_user_settings() -> AppSettings => { let (storage, data_dir) = (Arc::clone(&self.storage), self.data_dir.clone()); let reset = blocking(move || storage_files::reset_user_settings(&storage, &data_dir)).await?; self.revoke_approvals(); Ok(reset) };
+        self.list_storage_files() -> Vec<StorageFileEntry> => { let data_dir = self.data_dir.clone(); blocking(move || Ok(storage_files::list_storage_files(&data_dir))).await };
+        self.delete_storage_file(rel_path: String) -> bool => { let data_dir = self.data_dir.clone(); blocking(move || storage_files::delete_storage_file(&data_dir, &rel_path)).await };
+        self.clean_unused_storage_files() -> u64 => { let (data_dir, storage) = (self.data_dir.clone(), Arc::clone(&self.storage)); blocking(move || storage_files::clean_unused_storage_files(&data_dir, &storage)).await };
     }
 
     pub(crate) fn require_hydrated_provider(
@@ -337,12 +323,7 @@ impl InProcessEngine {
         if wav_bytes.is_empty() {
             return Err(crate::tool_spill::err_invalid("dictation_empty"));
         }
-        let profiles: Vec<bistre_protocol::ProviderProfile> = self
-            .storage
-            .list_providers()?
-            .into_iter()
-            .map(|p| self.hydrate_provider(p))
-            .collect();
+        let profiles = self.hydrated_providers()?;
         let snap = self.pricing.snapshot();
         let (chosen, model) = resolve_dictation_provider(&self.storage, &profiles, &snap)?;
         let keys = self.load_key_ring(&chosen.id)?;

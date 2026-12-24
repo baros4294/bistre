@@ -263,6 +263,43 @@ pub(crate) fn record_approval_grants(
     }
 }
 
+/// Registers a pending interactive tool approval request and returns `(key, rx, event)` so both
+/// parent `tool_batch` and subagent `tool_exec` share the exact same approval wire registration.
+pub(crate) fn register_pending_approval(
+    pending: &crate::agent_approvals::PendingApprovalMap,
+    ids: (&str, &str, &str),
+    call: (&str, &str, bistre_protocol::ToolRiskTier, Option<String>),
+) -> (
+    crate::agent_approvals::ApprovalKey,
+    tokio::sync::oneshot::Receiver<bistre_protocol::ToolApprovalResponse>,
+    bistre_protocol::EngineEvent,
+) {
+    let ((tid, rid, cid), (tool_name, raw_args, risk_tier, allowlist_prefix)) = (ids, call);
+    let key = crate::agent_approvals::ApprovalKey {
+        thread_id: tid.to_owned(),
+        run_id: rid.to_owned(),
+        call_id: cid.to_owned(),
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let request = bistre_protocol::EngineEvent::ToolApprovalRequested {
+        thread_id: tid.to_owned(),
+        run_id: rid.to_owned(),
+        call_id: cid.to_owned(),
+        tool_name: tool_name.to_owned(),
+        arguments_json: raw_args.to_owned(),
+        risk_tier,
+        allowlist_prefix,
+    };
+    bistre_protocol::lock_or_recover(pending, "pending_approvals").insert(
+        key.clone(),
+        crate::agent_approvals::PendingApproval {
+            reply: tx,
+            request: request.clone(),
+        },
+    );
+    (key, rx, request)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

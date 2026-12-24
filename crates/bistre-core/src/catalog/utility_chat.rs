@@ -9,6 +9,7 @@ use bistre_protocol::{
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::engine::engine_impl::async_methods;
 use crate::{
     BoxFuture, InProcessEngine, compaction, context_exclusion, goal, providers, raw_exchange,
     wallet,
@@ -212,204 +213,17 @@ impl InProcessEngine {
         crate::turn_context::project_turn_history(&self.storage, thread_id, &head, true)
     }
 
-    /// Leaves `node_id` out of the chat's context, or brings it back; returns the new list.
-    pub fn set_node_excluded(
-        &self,
-        thread_id: String,
-        node_id: String,
-        excluded: bool,
-    ) -> BoxFuture<'_, BistreResult<Vec<String>>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            context_exclusion::set(s, &thread_id, &node_id, excluded)
-        }))
-    }
-
-    /// The ids of the chat's left-out messages.
-    pub fn list_excluded_nodes(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<String>>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            context_exclusion::load(s, &thread_id)
-        }))
-    }
-
-    /// Saves `content` as a new version of the reply `node_id` (a sibling on its parent, the
-    /// chat's new head), stopping the chat's reply first. The new version keeps who wrote
-    /// the reply and drops its tool calls, thinking, and provider state.
-    pub fn edit_reply(
-        &self,
-        thread_id: String,
-        node_id: String,
-        content: String,
-    ) -> BoxFuture<'_, BistreResult<NodeRecord>> {
-        Box::pin(async move {
-            let text = content.trim();
-            if text.is_empty() || text.chars().count() > MAX_EDITED_REPLY_CHARS {
-                return Err(invalid("edited_reply_length"));
-            }
-            self.stop_previous_run(&thread_id).await;
-            let source = self
-                .storage
-                .list_branch(&thread_id, &node_id)?
-                .pop()
-                .filter(|n| n.id == node_id && n.role == NodeRole::Assistant)
-                .ok_or_else(|| invalid("not_a_reply"))?;
-            let old = match source
-                .provider_meta_json
-                .as_deref()
-                .map(serde_json::from_str)
-            {
-                Some(Ok(v)) => v,
-                Some(Err(err)) => {
-                    tracing::warn!(%err, "reply metadata unreadable; the edit names no author");
-                    Value::Null
-                }
-                None => Value::Null,
-            };
-            let mut meta = serde_json::Map::new();
-            for field in KEPT_REPLY_FIELDS {
-                if let Some(v) = old.get(field) {
-                    meta.insert(field.to_owned(), v.clone());
-                }
-            }
-            meta.insert("edited_from".to_owned(), Value::String(source.id.clone()));
-            let node = self.storage.append_node(
-                thread_id,
-                source.parent_id,
-                NodeRole::Assistant,
-                text.to_owned(),
-                Some(Value::Object(meta).to_string()),
-            )?;
-            emit(
-                &self.events_tx,
-                EngineEvent::NodeCommitted { node: node.clone() },
-            );
-            Ok(node)
-        })
-    }
-
-    /// Answers `question` about the chat with its own model, from the history its next reply
-    /// reads. Nothing is saved to the chat; the spend is booked on it.
-    pub fn ask_side_question(
-        &self,
-        thread_id: String,
-        question: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
-            let q = question.trim();
-            if q.is_empty() || q.chars().count() > MAX_SIDE_QUESTION_CHARS {
-                return Err(invalid("side_question_length"));
-            }
-            let transcript = latest_transcript(&self.active_history(&thread_id)?);
-            let prompt = format!("{transcript}\n\n[Side question]\n{q}");
-            let out = self
-                .run_utility_completion(
-                    UtilitySlot::SideQuestion,
-                    Some(&thread_id),
-                    SIDE_QUESTION_PROMPT,
-                    &prompt,
-                    2048,
-                )
-                .await?;
-            if out.text.is_empty() {
-                return Err(crate::tool_spill::err_provider("empty_answer"));
-            }
-            Ok(out.text)
-        })
-    }
-
-    /// Summarizes the chat (Default models > Summary) into a new chat that opens with the
-    /// summary, keeping the chat's title, settings, and open goal. A failed summary is an
-    /// error: no chat opens with a partial one.
-    pub fn summarize_into_new_chat(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<ThreadSummary>> {
-        Box::pin(async move {
-            let transcript = latest_transcript(&self.active_history(&thread_id)?);
-            if transcript.is_empty() {
-                return Err(invalid("empty_chat"));
-            }
-            let out = self
-                .run_utility_completion(
-                    UtilitySlot::Summary,
-                    Some(&thread_id),
-                    RESUME_SUMMARY_PROMPT,
-                    &transcript,
-                    2048,
-                )
-                .await?;
-            if out.text.is_empty() {
-                return Err(crate::tool_spill::err_provider("empty_summary"));
-            }
-            let meta = serde_json::json!({
-                "compaction": true,
-                "summarized_from": thread_id,
-                "provider_id": out.provider.id,
-                "provider_name": out.provider.name,
-                "model_id": out.model_id,
-                "cost_micros": out.usage.estimated_cost_micros.as_micros(),
-                "cost_known": out.cost_known,
-            })
-            .to_string();
-            let thread = self
-                .storage
-                .resume_from_summary(&thread_id, &out.text, &meta)?;
-            if let Some(open) = goal::load(&self.storage, &thread_id)?.filter(|g| !g.completed) {
-                goal::set_objective(&self.storage, &thread.id, &open.objective)?;
-            }
-            Ok(thread)
-        })
-    }
-
-    /// The chat's goal, if one is set.
-    pub fn get_thread_goal(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Option<goal::ThreadGoal>>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            goal::load(s, &thread_id)
-        }))
-    }
-
-    /// Sets a new open goal for the chat; blank text clears it.
-    pub fn set_thread_goal(
-        &self,
-        thread_id: String,
-        objective: String,
-    ) -> BoxFuture<'_, BistreResult<Option<goal::ThreadGoal>>> {
-        let events_tx = self.events_tx.clone();
-        let tid = thread_id.clone();
-        Box::pin(async move {
-            let goal = off_worker(&self.storage, move |s| {
-                goal::set_objective(s, &thread_id, &objective)
-            })
-            .await?;
-            goal::emit_goal_updated(&events_tx, &tid, goal.as_ref());
-            Ok(goal)
-        })
-    }
-
-    /// The raw request and response of the reply whose `request_id` is given, while it is
-    /// among the latest kept in memory.
-    pub fn raw_exchange(
-        &self,
-        request_id: String,
-    ) -> BoxFuture<'_, BistreResult<Option<raw_exchange::RawExchange>>> {
-        Box::pin(async move { Ok(raw_exchange::get(&request_id)) })
-    }
-
-    /// Formatted, secret-redacted in-memory diagnostic log lines from core.
-    pub fn diagnostic_log(&self) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move { Ok(crate::diag_log::snapshot_text()) })
-    }
-
-    pub fn clear_diagnostic_log(&self) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            crate::diag_log::clear();
-            Ok(())
-        })
+    async_methods! {
+        self.set_node_excluded(thread_id: String, node_id: String, excluded: bool) -> Vec<String> => off_worker(&self.storage, move |s| context_exclusion::set(s, &thread_id, &node_id, excluded)).await;
+        self.list_excluded_nodes(thread_id: String) -> Vec<String> => off_worker(&self.storage, move |s| context_exclusion::load(s, &thread_id)).await;
+        self.edit_reply(thread_id: String, node_id: String, content: String) -> NodeRecord => { let text = content.trim(); if text.is_empty() || text.chars().count() > MAX_EDITED_REPLY_CHARS { return Err(invalid("edited_reply_length")); } self.stop_previous_run(&thread_id).await; let source = self.storage.list_branch(&thread_id, &node_id)?.pop().filter(|n| n.id == node_id && n.role == NodeRole::Assistant).ok_or_else(|| invalid("not_a_reply"))?; let old = match source.provider_meta_json.as_deref().map(serde_json::from_str) { Some(Ok(v)) => v, Some(Err(err)) => { tracing::warn!(%err, "reply metadata unreadable; the edit names no author"); Value::Null } None => Value::Null }; let mut meta: serde_json::Map<String, Value> = KEPT_REPLY_FIELDS.iter().filter_map(|&f| old.get(f).map(|v| (f.to_owned(), v.clone()))).collect(); meta.insert("edited_from".to_owned(), Value::String(source.id.clone())); let node = self.storage.append_node(thread_id, source.parent_id, NodeRole::Assistant, text.to_owned(), Some(Value::Object(meta).to_string()))?; emit(&self.events_tx, EngineEvent::NodeCommitted { node: node.clone() }); Ok(node) };
+        self.ask_side_question(thread_id: String, question: String) -> String => { let q = question.trim(); if q.is_empty() || q.chars().count() > MAX_SIDE_QUESTION_CHARS { return Err(invalid("side_question_length")); } let prompt = format!("{}\n\n[Side question]\n{q}", latest_transcript(&self.active_history(&thread_id)?)); let out = self.run_utility_completion(UtilitySlot::SideQuestion, Some(&thread_id), SIDE_QUESTION_PROMPT, &prompt, 2048).await?; if out.text.is_empty() { return Err(crate::tool_spill::err_provider("empty_answer")); } Ok(out.text) };
+        self.summarize_into_new_chat(thread_id: String) -> ThreadSummary => { let transcript = latest_transcript(&self.active_history(&thread_id)?); if transcript.is_empty() { return Err(invalid("empty_chat")); } let out = self.run_utility_completion(UtilitySlot::Summary, Some(&thread_id), RESUME_SUMMARY_PROMPT, &transcript, 2048).await?; if out.text.is_empty() { return Err(crate::tool_spill::err_provider("empty_summary")); } let meta = serde_json::json!({ "compaction": true, "summarized_from": thread_id, "provider_id": out.provider.id, "provider_name": out.provider.name, "model_id": out.model_id, "cost_micros": out.usage.estimated_cost_micros.as_micros(), "cost_known": out.cost_known }).to_string(); let thread = self.storage.resume_from_summary(&thread_id, &out.text, &meta)?; if let Some(open) = goal::load(&self.storage, &thread_id)?.filter(|g| !g.completed) { goal::set_objective(&self.storage, &thread.id, &open.objective)?; } Ok(thread) };
+        self.get_thread_goal(thread_id: String) -> Option<goal::ThreadGoal> => off_worker(&self.storage, move |s| goal::load(s, &thread_id)).await;
+        self.set_thread_goal(thread_id: String, objective: String) -> Option<goal::ThreadGoal> => { let tid = thread_id.clone(); let goal = off_worker(&self.storage, move |s| goal::set_objective(s, &thread_id, &objective)).await?; goal::emit_goal_updated(&self.events_tx, &tid, goal.as_ref()); Ok(goal) };
+        self.raw_exchange(request_id: String) -> Option<raw_exchange::RawExchange> => Ok(raw_exchange::get(&request_id));
+        self.diagnostic_log() -> String => Ok(crate::diag_log::snapshot_text());
+        self.clear_diagnostic_log() -> () => { crate::diag_log::clear(); Ok(()) };
     }
 }
 

@@ -20,9 +20,15 @@ import 'settings_mobile.dart';
 import 'settings_rows.dart' show buildSettingsSearchField;
 import 'settings_search_registry.dart';
 
-/// Settings pages in list order (wide nav and phone list): 7 focused pages (ADR-0022).
+/// Settings pages in list order (wide nav and phone list): 8 focused pages.
 const List<(SettingsTab, L10nKey, BistreUiIcon)> kSettingsTabs =
     <(SettingsTab, L10nKey, BistreUiIcon)>[
+      (SettingsTab.general, L10nKey.settingsTabGeneral, BistreUiIcon.sliders),
+      (
+        SettingsTab.appearance,
+        L10nKey.settingsTabAppearance,
+        BistreUiIcon.palette,
+      ),
       (SettingsTab.providers, L10nKey.settingsTabProviders, BistreUiIcon.key),
       (
         SettingsTab.assistants,
@@ -30,14 +36,9 @@ const List<(SettingsTab, L10nKey, BistreUiIcon)> kSettingsTabs =
         BistreUiIcon.assistant,
       ),
       (SettingsTab.projects, L10nKey.settingsTabProjects, BistreUiIcon.folder),
-      (
-        SettingsTab.appearance,
-        L10nKey.settingsTabAppearance,
-        BistreUiIcon.palette,
-      ),
       (SettingsTab.trust, L10nKey.settingsTabTrust, BistreUiIcon.shield),
-      (SettingsTab.agent, L10nKey.settingsTabAgent, BistreUiIcon.code),
-      (SettingsTab.updates, L10nKey.settingsTabUpdates, BistreUiIcon.download),
+      (SettingsTab.agent, L10nKey.settingsTabAgent, BistreUiIcon.terminal),
+      (SettingsTab.data, L10nKey.settingsTabData, BistreUiIcon.server),
     ];
 
 /// Full-window Studio Atelier Settings Workspace replacing the cramped modal popup.

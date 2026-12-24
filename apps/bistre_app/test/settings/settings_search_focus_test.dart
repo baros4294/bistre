@@ -44,8 +44,16 @@ void main() {
     'kSettingsSearchRegistry covers all 7 Settings tabs and subsections',
     () {
       final l10n = loadShellCatalogs();
-      expect(kSettingsTabs, hasLength(7));
+      expect(kSettingsTabs, hasLength(8));
       final probes = <SettingsTab, List<L10nKey>>{
+        SettingsTab.general: [
+          L10nKey.settingsTabShortcuts,
+          L10nKey.settingsLanguageHeading,
+        ],
+        SettingsTab.appearance: [
+          L10nKey.settingsAppearanceChatDensity,
+          L10nKey.settingsAppearanceTheme,
+        ],
         SettingsTab.providers: [
           L10nKey.settingsDefaultModelsThinkingLevelsHeading,
           L10nKey.settingsHistoryLimit,
@@ -55,10 +63,6 @@ void main() {
           L10nKey.settingsAssistantsGreeting,
         ],
         SettingsTab.projects: [L10nKey.settingsProjectsInstructions],
-        SettingsTab.appearance: [
-          L10nKey.settingsTabShortcuts,
-          L10nKey.settingsLanguageHeading,
-        ],
         SettingsTab.trust: [
           L10nKey.settingsTrustMaskTitles,
           L10nKey.settingsPricesHeading,
@@ -68,7 +72,7 @@ void main() {
           L10nKey.memoryTitle,
           L10nKey.skillsTitle,
         ],
-        SettingsTab.updates: [
+        SettingsTab.data: [
           L10nKey.settingsStorageAppLogTitle,
           L10nKey.settingsOtaFeedUrl,
           L10nKey.settingsSyncTitle,
@@ -152,12 +156,12 @@ void main() {
       await withShell(t, (s) async {
         s.controller.openSettings();
         await t.pumpAndSettle();
-        await t.enterText(_searchInput(), 'show');
+        await t.enterText(_searchInput(), 'chat');
         await t.pumpAndSettle();
         final allShow = settingsMatchingEntries(
           s.l10n,
-          SettingsTab.appearance,
-          'show',
+          SettingsTab.general,
+          'chat',
         );
         expect(allShow.length, greaterThan(kSettingsSearchCollapsedLimit));
         final moreLabel = s.l10n.t(
@@ -174,7 +178,7 @@ void main() {
         await t.pumpAndSettle();
         final lang = settingsMatchingEntries(
           s.l10n,
-          SettingsTab.appearance,
+          SettingsTab.general,
           'language',
         ).first;
         final pulseKey = ValueKey<String>(
@@ -220,8 +224,8 @@ void main() {
           () => t.platformDispatcher.clearAccessibilityFeaturesTestValue(),
         );
         s.controller.openSettingsAt(
-          SettingsTab.appearance,
-          sectionKey: 'language',
+          SettingsTab.general,
+          sectionKey: 'general',
           anchorKey: 'appearance.language',
         );
         await pumpFrames(t, 6);
@@ -238,19 +242,13 @@ void main() {
         for (final (tab, sec, anchor, disc)
             in const <(SettingsTab, String, String, String)>[
               (
-                SettingsTab.appearance,
-                'more_display',
-                'appearance.prefs.show_model_icon',
-                SettingsDisclosureIds.moreDisplay,
-              ),
-              (
                 SettingsTab.agent,
                 'mcp',
                 'agent.mcp.registry',
                 SettingsDisclosureIds.mcpRegistry,
               ),
               (
-                SettingsTab.updates,
+                SettingsTab.data,
                 'storage',
                 'updates.diagnostic_log_clear',
                 SettingsDisclosureIds.diagnosticLog,
@@ -289,12 +287,12 @@ void main() {
       await withShell(t, layout: ShellLayout.phone, (s) async {
         s.controller.openSettings();
         await t.pumpAndSettle();
-        await t.enterText(_searchInput(), 'show');
+        await t.enterText(_searchInput(), 'font');
         await t.pumpAndSettle();
         final matches = settingsMatchingEntries(
           s.l10n,
           SettingsTab.appearance,
-          'show',
+          'font',
         );
         await tapVisible(t, find.text(matches[1].label).first);
         await t.pumpAndSettle();
@@ -670,35 +668,41 @@ void main() {
         }
 
         await openSettingsTab(t, c, SettingsTab.agent);
-        expect(_anchorFinder('agent.persistent_mode'), findsOneWidget);
+        expect(
+          find.text(s.t(L10nKey.settingsSubtabAgentWorkspaceTools)),
+          findsOneWidget,
+        );
         expect(_anchorFinder('agent.mcp'), findsNothing);
         await go(
           L10nKey.settingsSubtabAgentMcpRuntime,
           _anchorFinder('agent.mcp'),
           _anchorFinder('agent.persistent_mode'),
         );
+        await tapSettled(t, find.text(s.t(L10nKey.settingsBack)));
         await go(
           L10nKey.settingsSubtabAgentMemorySchedules,
           find.byType(MemorySkillsSettingsView),
         );
-        await openSettingsTab(t, c, SettingsTab.appearance);
-        expect(find.byType(AppearancePreviewCard), findsOneWidget);
-        expect(find.byType(LanguageSettingsView), findsNothing);
-        await go(
-          L10nKey.settingsSubtabAppearanceProfileLanguage,
-          find.byType(LanguageSettingsView),
-        );
+        await openSettingsTab(t, c, SettingsTab.general);
+        expect(find.byType(LanguageSettingsView), findsOneWidget);
         await go(
           L10nKey.settingsTabShortcuts,
           find.byType(ShortcutsSettingsView),
         );
-        await openSettingsTab(t, c, SettingsTab.updates);
-        expect(_anchorFinder('updates.current_version'), findsOneWidget);
+        await openSettingsTab(t, c, SettingsTab.appearance);
+        expect(find.byType(AppearancePreviewCard), findsOneWidget);
+        expect(find.byType(LanguageSettingsView), findsNothing);
+        await openSettingsTab(t, c, SettingsTab.data);
+        expect(
+          find.text(s.t(L10nKey.settingsSubtabUpdatesStorageBackup)),
+          findsOneWidget,
+        );
         expect(_anchorFinder('updates.data_dir'), findsNothing);
         await go(
           L10nKey.settingsSubtabUpdatesStorageBackup,
           _anchorFinder('updates.data_dir'),
         );
+        await tapSettled(t, find.text(s.t(L10nKey.settingsBack)));
         await go(
           L10nKey.settingsSubtabUpdatesSync,
           find.byType(SnapshotSyncSection),
