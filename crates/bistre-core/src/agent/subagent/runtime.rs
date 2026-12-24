@@ -15,23 +15,24 @@ use serde_json::Value;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::agent::agent_tools::ActiveToolCatalog;
-use crate::agent::delegate::{HelperConfig, HelperContext, HelperRunOutcome, build_child_catalog};
-use crate::agent::subagent::journal::{HelperFinishMeta, finish_helper_run_record};
-use crate::agent::subagent::profiles::{
+use super::journal::{HelperFinishMeta, finish_helper_run_record};
+use super::profiles::{
     ChildCapabilities, SubagentIsolation, SubagentProfile, attenuate_capabilities,
     load_subagent_profile,
 };
-use crate::agent::subagent::runner::Helper;
-use crate::agent::subagent::scheduler::{EnvProbeStatus, HostResources};
-use crate::agent::subagent::worktree::{
+use super::runner::Helper;
+use super::scheduler::{EnvProbeStatus, HostResources};
+use super::worktree::{
     SubagentWorktreeState, WorktreeApplyOutcome, check_worktree_diff, cleanup_subagent_worktree,
     prepare_overlay_worktree,
 };
+use crate::agent::agent_tools::ActiveToolCatalog;
+use crate::agent::delegate::{HelperConfig, HelperContext, HelperRunOutcome, build_child_catalog};
 use crate::bg_tasks::{CompletedWakeup, WakeupKind};
 use crate::engine::run_machine::transitions::{apply_run_metadata_update, transition_agent_run};
 use crate::engine_runs::StreamServices;
 use crate::events::{emit, note_write};
+use crate::tool_spill::{err_internal, err_not_found};
 
 /// Persists an `AgentRunUpdate` and emits `RunStateChanged`, logging typed `DiagnosticKey` on error.
 pub(crate) fn persist_run_state(
@@ -180,6 +181,7 @@ pub(crate) fn resolve_subagent_spec(
 
 /// Probes git availability once per parent run and prepares an isolated overlay worktree,
 /// persisting `worktree_path` and `base_commit_sha` onto the child `agent_runs` record.
+/// Fails closed with a typed error if workspace root, subagent run ID, or worktree creation fails.
 pub(crate) async fn prepare_child_worktree_session(
     infra: (
         &StorageHandle,
@@ -189,15 +191,18 @@ pub(crate) async fn prepare_child_worktree_session(
     parent_run_id: &str,
     sub_run_id: Option<&str>,
     child_tools: &mut ActiveToolCatalog,
-) -> Option<SubagentWorktreeState> {
+) -> BistreResult<SubagentWorktreeState> {
     let (storage, services, events_tx) = infra;
-    let (repo_root, srid) = (child_tools.workspace_root.clone()?, sub_run_id?);
+    let repo_root = child_tools
+        .workspace_root
+        .clone()
+        .ok_or_else(|| err_not_found("workspace_root_missing"))?;
+    let srid = sub_run_id.ok_or_else(|| err_internal("subagent_run_id_missing"))?;
     let svc = &services.workspace_env;
     if svc.lookup(parent_run_id, "git").is_none() {
-        let gp = repo_root.join(".git");
-        let ok = tokio::task::spawn_blocking(move || std::fs::symlink_metadata(gp))
+        let ok = tokio::fs::symlink_metadata(repo_root.join(".git"))
             .await
-            .is_ok_and(|res| res.is_ok());
+            .is_ok();
         let st = if ok {
             EnvProbeStatus::Available
         } else {
@@ -205,17 +210,15 @@ pub(crate) async fn prepare_child_worktree_session(
         };
         svc.record(parent_run_id, "git", st);
     }
-    let state = match prepare_overlay_worktree(&repo_root, &services.data_dir, srid).await {
-        Ok(state) => state,
-        Err(e) => {
+    let state = prepare_overlay_worktree(&repo_root, &services.data_dir, srid)
+        .await
+        .inspect_err(|e| {
             tracing::warn!(
                 key = e.key.as_key(),
                 sub_run_id = srid,
                 "overlay worktree failed"
             );
-            return None;
-        }
-    };
+        })?;
     let wt_pb = PathBuf::from(&state.worktree_path);
     child_tools.workspace_root = Some(wt_pb.clone());
     child_tools.workspace_roots = vec![wt_pb];
@@ -226,7 +229,7 @@ pub(crate) async fn prepare_child_worktree_session(
         ..AgentRunUpdate::default()
     };
     persist_run_state(storage, events_tx, srid, patch, "persist_worktree_meta");
-    Some(state)
+    Ok(state)
 }
 
 pub(crate) type Infra<'a> = (
@@ -288,7 +291,12 @@ pub(crate) async fn run_worktree_helper_task(
     let ((storage, services, events_tx), (mut tools, cfg), (tid, pid, srid, idx, use_wt, task)) =
         (infra, tools_cfg, ids);
     let wt = if use_wt {
-        prepare_child_worktree_session((storage, services, events_tx), pid, srid, &mut tools).await
+        match prepare_child_worktree_session((storage, services, events_tx), pid, srid, &mut tools)
+            .await
+        {
+            Ok(state) => Some(state),
+            Err(err) => return (HelperRunOutcome::err(err, cfg.initial_cost), None),
+        }
     } else {
         None
     };
@@ -302,9 +310,9 @@ pub(crate) async fn run_worktree_helper_task(
 async fn attach_or_prepare_resume_worktree(
     env: &SubagentResumeEnv,
     run: &AgentRunRecord,
-    parent_run_id: &str,
+    pid: &str,
     spec: &mut ResolvedSubagentSpec,
-) -> Option<SubagentWorktreeState> {
+) -> BistreResult<Option<SubagentWorktreeState>> {
     if let Some(ref wt_path) = run.worktree_path
         && tokio::fs::metadata(wt_path).await.is_ok_and(|m| m.is_dir())
         && let Some(repo_root) = env.catalog.workspace_root.as_ref()
@@ -312,25 +320,22 @@ async fn attach_or_prepare_resume_worktree(
         let wt_pb = PathBuf::from(wt_path);
         spec.tools.workspace_root = Some(wt_pb.clone());
         spec.tools.workspace_roots = vec![wt_pb];
-        return Some(SubagentWorktreeState::new(
+        let state = SubagentWorktreeState::new(
             &run.id,
             repo_root,
             Path::new(wt_path),
             run.base_commit_sha.clone(),
             true,
-        ));
+        );
+        return Ok(Some(state));
     }
     if spec.use_worktree {
         let infra = (env.storage.as_ref(), &env.services, &env.events_tx);
-        return prepare_child_worktree_session(
-            infra,
-            parent_run_id,
-            Some(&run.id),
-            &mut spec.tools,
-        )
-        .await;
+        return prepare_child_worktree_session(infra, pid, Some(&run.id), &mut spec.tools)
+            .await
+            .map(Some);
     }
-    None
+    Ok(None)
 }
 
 fn load_resume_history(storage: &StorageHandle, sub_run_id: &str) -> Vec<NodeRecord> {
@@ -368,28 +373,22 @@ async fn run_resumed_subagent_task(
         Some(run.max_steps.max(run.step_index.saturating_add(1))),
         run.cost_micros,
     );
-    let spec = resolve_subagent_spec(
-        st,
-        svc,
-        &env.catalog,
-        (&run.thread_id, pid, &env.model),
-        pd,
-        (&Value::Null, Vec::new()),
-    );
-    let (out, wt) = match spec {
-        Ok(mut s) => {
-            let wt = attach_or_prepare_resume_worktree(&env, &run, pid, &mut s).await;
+    let scope = (run.thread_id.as_str(), pid, env.model.as_str());
+    let spec = resolve_subagent_spec(st, svc, &env.catalog, scope, pd, (&Value::Null, Vec::new()));
+    let prepared = match spec {
+        Ok(mut s) => attach_or_prepare_resume_worktree(&env, &run, pid, &mut s)
+            .await
+            .map(|wt| (s, wt)),
+        Err(err) => Err(err),
+    };
+    let (out, wt) = match prepared {
+        Ok((s, wt)) => {
             let history = load_resume_history(st, &run.id);
             let h_ctx = env.helper_ctx(&s.effective_model);
-            let out = make_helper(
-                (st, svc, tx),
-                &h_ctx,
-                &s.tools,
-                s.cfg,
-                (&run.thread_id, pid, Some(&run.id), 1),
-            )
-            .run_loop(history, run.step_index)
-            .await;
+            let ids = (run.thread_id.as_str(), pid, Some(run.id.as_str()), 1);
+            let out = make_helper((st, svc, tx), &h_ctx, &s.tools, s.cfg, ids)
+                .run_loop(history, run.step_index)
+                .await;
             (out, wt)
         }
         Err(err) => (HelperRunOutcome::err(err, run.cost_micros), None),
@@ -454,3 +453,7 @@ pub(crate) fn spawn_resumed_subagent(env: SubagentResumeEnv, run: AgentRunRecord
         .track_async_subagent_start(&run.thread_id);
     tokio::spawn(run_resumed_subagent_task(env, run, guard));
 }
+
+#[cfg(test)]
+#[path = "runtime_tests.rs"]
+mod tests;
