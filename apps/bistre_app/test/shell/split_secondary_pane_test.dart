@@ -24,6 +24,7 @@ import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart';
 import '../support/test_helpers.dart';
+import 'workbench_split_diff_suite.dart';
 
 Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
 Finder _btn(String label) => find.widgetWithText(EngravedButton, label);
@@ -674,6 +675,8 @@ void main() {
     expect(gw.callsTo('deleteCronJob'), hasLength(1));
     expect(c.toast.value, isNull);
   });
+
+  registerWorkbenchSplitDiffTests();
 }
 
 EngineAssistant _makeAssistant(String id, String name) => EngineAssistant(
