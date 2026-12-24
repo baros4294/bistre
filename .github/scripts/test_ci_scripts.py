@@ -2990,6 +2990,47 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             self.assertIn(install_cmd, android_job)
             self.assertLess(android_job.index(install_cmd), android_job.index("flutter build apk"))
 
+    def test_release_workflow_restores_caches_on_tag_dispatch_and_installs_gradle_mirror(self) -> None:
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        release_yml = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+
+        desktop_job = release_yml.split("  build-desktop-and-attest:\n", 1)[1].split(
+            "\n  verify-daemon-reproducible:\n", 1
+        )[0]
+        android_job = release_yml.split("  build-android:\n", 1)[1].split("\n  sign-android:\n", 1)[0]
+        sign_job = release_yml.split("  sign-android:\n", 1)[1].split("\n  sbom-cyclonedx:\n", 1)[0]
+
+        ci_android_job = ci_yml.split("  android-arm64-16kb:\n", 1)[1].split("\n  packaging-validate:\n", 1)[0]
+        gradle_key = (
+            "key: setup-java-${{ runner.os }}-x64-gradle-"
+            "${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', "
+            "'apps/bistre_app/android/gradle/verification-metadata.xml') }}"
+        )
+        gradle_restore_prefix = "setup-java-${{ runner.os }}-x64-gradle-"
+        self.assertIn(gradle_key, ci_android_job)
+        self.assertIn(gradle_key, android_job)
+        self.assertIn(f"restore-keys: |\n            {gradle_restore_prefix}", android_job)
+        self.assertIn("~/.gradle/caches\n            ~/.gradle/wrapper", android_job)
+        self.assertNotIn("cache-dependency-path:", android_job)
+        self.assertNotIn("actions/cache/save@", release_yml)
+
+        install_cmd = (
+            'cp .github/scripts/gradle-maven-mirror.init.gradle.kts '
+            '"${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"'
+        )
+        self.assertIn(install_cmd, android_job)
+        self.assertLess(android_job.index(install_cmd), android_job.index("flutter build apk"))
+
+        self.assertIn("pub-cache: ${{ github.ref_type == 'tag' }}", desktop_job)
+        self.assertIn("pub-cache: ${{ github.ref_type == 'tag' }}", android_job)
+        self.assertNotIn("github.event_name != 'workflow_dispatch'", desktop_job)
+        self.assertNotIn("github.event_name != 'workflow_dispatch'", android_job)
+
+        self.assertIn("cache: false", sign_job)
+        self.assertIn("pub-cache: false", sign_job)
+        self.assertNotIn("actions/cache/restore@", sign_job)
+        self.assertNotIn("cache: gradle", sign_job)
+
 
 class ReleaseOtaManifestVerifyTests(unittest.TestCase):
     SCRIPT_PATH = SCRIPTS_DIR / "verify_release_manifest.py"
