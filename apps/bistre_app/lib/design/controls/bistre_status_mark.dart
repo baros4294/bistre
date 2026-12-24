@@ -60,15 +60,11 @@ Widget buildDiagnosticBannerSurface(
             gap: BistreSpacing.s8,
             label: Semantics(
               liveRegion: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  InkText.compact(message),
-                  if (reason case final r? when r.isNotEmpty)
-                    InkText.caption(r, color: theme.inkSecondary),
-                ],
-              ),
+              child: bistreColumn([
+                InkText.compact(message),
+                if (reason case final r? when r.isNotEmpty)
+                  InkText.caption(r, color: theme.inkSecondary),
+              ], start: true),
             ),
             control: allActions.isEmpty
                 ? const SizedBox.shrink()

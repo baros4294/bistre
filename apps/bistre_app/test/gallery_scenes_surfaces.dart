@@ -169,6 +169,75 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
       await s.tester.pumpAndSettle();
     },
   );
+  await g.shoot(
+    'surface-project-workspace-desktop',
+    theme: 'day',
+    fixtures: _seedProjectWorkspace,
+    prepare: (s) async {
+      s.ctrl.openProjectWorkspace('proj-bistre');
+      await s.tester.pumpAndSettle();
+    },
+  );
+  await g.shoot(
+    'surface-project-workspace-phone',
+    size: GallerySize.phone,
+    theme: 'day',
+    fixtures: _seedProjectWorkspace,
+    prepare: (s) async {
+      s.ctrl.openProjectWorkspace('proj-bistre');
+      await s.tester.pumpAndSettle();
+    },
+  );
+}
+
+void _seedProjectWorkspace(GalleryGateway gw) {
+  final now = galleryClock().millisecondsSinceEpoch;
+  const project = EngineProject(
+    id: 'proj-bistre',
+    name: 'bistre',
+    folderPath: '/work/bistre',
+    instructions:
+        'Follow Sepia Book ink primitives and keep schema zero-migration.',
+  );
+  gw.threads[0] = gw.threads[0].withWorkspace(project.id);
+  gw.threads[1] = gw.threads[1].withWorkspace(project.id);
+  gw
+    ..on<List<EngineProject>>('listProjects', (_) => const [project])
+    ..on<List<EngineMemoryEntry>>(
+      'listMemoryEntries',
+      (_) => <EngineMemoryEntry>[
+        EngineMemoryEntry(
+          id: 'pm-1',
+          scope: 'project',
+          scopeId: project.id,
+          key: 'guards',
+          content: 'Keep all repository guards green before pushing.',
+          pinned: true,
+          updatedAtMs: now - 3600000,
+        ),
+        EngineMemoryEntry(
+          id: 'pm-2',
+          scope: 'project',
+          scopeId: project.id,
+          key: 'schema',
+          content: 'Reuse existing workspaces, memory_entries, and cron_jobs tables.',
+          updatedAtMs: now - 7200000,
+        ),
+      ],
+    )
+    ..on<List<EngineCronJob>>(
+      'listCronJobs',
+      (_) => <EngineCronJob>[
+        EngineCronJob(
+          id: 'pc-1',
+          name: 'Nightly workspace audit',
+          scheduleExpr: '0 2 * * *',
+          prompt: 'Run cargo test and flutter analyze on /work/bistre.',
+          workspaceId: project.id,
+          nextRunMs: now + 21600000,
+        ),
+      ],
+    );
 }
 
 /// Seeds global-search hits for both LTR and RTL GlobalSearchModal captures.

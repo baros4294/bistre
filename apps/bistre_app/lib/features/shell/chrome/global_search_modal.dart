@@ -205,42 +205,33 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         children: [
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: BistreSpacing.s8,
-              children: [
-                _filterDropdown<String>(
-                  'global_search_project_filter',
-                  _selectedProjectId,
-                  [
-                    (null, t(L10nKey.searchFilterAllProjects)),
-                    for (final p in ctrl.projects) (p.id, p.name),
-                  ],
-                  (v) => _selectedProjectId = v,
-                ).constrain(maxWidth: 220),
-                _filterDropdown<String>(
-                  'global_search_role_filter',
-                  _selectedRole,
-                  [
-                    (null, t(L10nKey.searchFilterAllRoles)),
-                    ('user', t(L10nKey.shellRoleUser)),
-                    ('assistant', t(L10nKey.shellRoleAssistant)),
-                  ],
-                  (v) => _selectedRole = v,
-                ),
-                _filterDropdown<int>(
-                  'global_search_date_filter',
-                  _selectedDays,
-                  [
-                    (null, t(L10nKey.searchFilterAnyTime)),
-                    (7, t(L10nKey.searchFilterLast7Days)),
-                    (30, t(L10nKey.searchFilterLast30Days)),
-                    (90, t(L10nKey.searchFilterLast90Days)),
-                  ],
-                  (v) => _selectedDays = v,
-                ),
-              ],
-            ),
+            child: bistreRow([
+              _filterDropdown<String>(
+                'global_search_project_filter',
+                _selectedProjectId,
+                [
+                  (null, t(L10nKey.searchFilterAllProjects)),
+                  for (final p in ctrl.projects) (p.id, p.name),
+                ],
+                (v) => _selectedProjectId = v,
+              ).constrain(maxWidth: 220),
+              _filterDropdown<String>(
+                'global_search_role_filter',
+                _selectedRole,
+                [
+                  (null, t(L10nKey.searchFilterAllRoles)),
+                  ('user', t(L10nKey.shellRoleUser)),
+                  ('assistant', t(L10nKey.shellRoleAssistant)),
+                ],
+                (v) => _selectedRole = v,
+              ),
+              _filterDropdown<int>('global_search_date_filter', _selectedDays, [
+                (null, t(L10nKey.searchFilterAnyTime)),
+                (7, t(L10nKey.searchFilterLast7Days)),
+                (30, t(L10nKey.searchFilterLast30Days)),
+                (90, t(L10nKey.searchFilterLast90Days)),
+              ], (v) => _selectedDays = v),
+            ], spacing: BistreSpacing.s8),
           ).exp,
           if ((_selectedProjectId ?? _selectedRole ?? _selectedDays) != null)
             EngravedButton(

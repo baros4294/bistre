@@ -1,12 +1,28 @@
 //! Thread and project scope isolation tests for `agent_memory` and prompt memory injection.
 
-use bistre_protocol::{DiagnosticKey, ThreadMode};
+use bistre_protocol::{DiagnosticKey, ProjectRecord, ThreadMode};
 use bistre_storage::StorageHandle;
 use serde_json::json;
 
-use crate::agent_context::{append_agent_prompt_context, run_agent_memory};
+use crate::agent_context::{
+    append_agent_prompt_context, resolve_thread_project, run_agent_memory,
+    saved_memory_delta_section, snapshot_saved_memory_entries,
+};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn seed_project(
+    storage: &StorageHandle,
+    name: &str,
+) -> Result<ProjectRecord, Box<dyn std::error::Error>> {
+    Ok(storage.save_project(ProjectRecord {
+        id: String::new(),
+        name: name.to_owned(),
+        folder_path: String::new(),
+        instructions: String::new(),
+        created_at_ms: 0,
+    })?)
+}
 
 fn seed_mem(
     storage: &StorageHandle,
@@ -27,20 +43,23 @@ fn seed_mem(
     )?)
 }
 
+type SeededScopes = (String, String, String, String, String, String);
+
 fn seed_isolated_fixture(
     storage: &StorageHandle,
-) -> Result<(String, String, String, String), Box<dyn std::error::Error>> {
-    let thread_a = storage.create_thread(None, "A", ThreadMode::Act, Some("private"), None)?;
-    let thread_b = storage.create_thread(None, "B", ThreadMode::Act, None, None)?;
+) -> Result<SeededScopes, Box<dyn std::error::Error>> {
+    let proj_alpha = seed_project(storage, "Alpha")?;
+    let proj_beta = seed_project(storage, "Beta")?;
+    let thread_a = storage.create_thread(
+        Some(proj_alpha.id.clone()),
+        "A",
+        ThreadMode::Act,
+        Some("private"),
+        None,
+    )?;
+    let thread_b =
+        storage.create_thread(Some(proj_beta.id.clone()), "B", ThreadMode::Act, None, None)?;
     let thread_c = storage.create_thread(None, "C", ThreadMode::Act, None, None)?;
-    storage.set_kv_meta(
-        format!("thread_project:{}", thread_a.id),
-        "proj-alpha".into(),
-    )?;
-    storage.set_kv_meta(
-        format!("thread_project:{}", thread_b.id),
-        "proj-beta".into(),
-    )?;
     let mem_ta = seed_mem(
         storage,
         "thread",
@@ -52,7 +71,7 @@ fn seed_isolated_fixture(
     seed_mem(
         storage,
         "project",
-        "proj-alpha",
+        &proj_alpha.id,
         "pa_key",
         "CANARY_PROJECT_ALPHA_SECRET",
         true,
@@ -73,14 +92,39 @@ fn seed_isolated_fixture(
         "CANARY_GLOBAL_OK",
         false,
     )?;
-    Ok((thread_a.id, thread_b.id, thread_c.id, mem_ta.id))
+    Ok((
+        thread_a.id,
+        thread_b.id,
+        thread_c.id,
+        mem_ta.id,
+        proj_alpha.id,
+        proj_beta.id,
+    ))
 }
 
 #[test]
 fn agent_memory_list_and_search_isolate_threads_and_projects() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_read.sqlite"))?;
-    let (_thread_a, thread_b, thread_c, _mem_ta_id) = seed_isolated_fixture(&storage)?;
+    let (thread_a, thread_b, thread_c, _mem_ta_id, proj_alpha, proj_beta) =
+        seed_isolated_fixture(&storage)?;
+
+    assert_eq!(
+        resolve_thread_project(&storage, &thread_a)?,
+        Some(proj_alpha.clone())
+    );
+    assert_eq!(
+        resolve_thread_project(&storage, &thread_b)?,
+        Some(proj_beta)
+    );
+    assert_eq!(resolve_thread_project(&storage, &thread_c)?, None);
+
+    let list_a = run_agent_memory(
+        &storage,
+        &thread_a,
+        &json!({"action": "list", "scope": "project"}),
+    )?;
+    assert!(list_a.output_text.contains("CANARY_PROJECT_ALPHA_SECRET"));
 
     let list_b = run_agent_memory(
         &storage,
@@ -107,7 +151,26 @@ fn agent_memory_list_and_search_isolate_threads_and_projects() -> TestResult {
 fn agent_memory_save_and_delete_block_cross_scope_mutation() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_write.sqlite"))?;
-    let (_thread_a, thread_b, thread_c, mem_ta_id) = seed_isolated_fixture(&storage)?;
+    let (thread_a, thread_b, thread_c, mem_ta_id, proj_alpha, _proj_beta) =
+        seed_isolated_fixture(&storage)?;
+
+    // A project-bound thread saves and recalls scope="project" memories under its project ID.
+    let save_proj = run_agent_memory(
+        &storage,
+        &thread_a,
+        &json!({"action": "save", "scope": "project", "key": "conv", "content": "ALPHA_CONVENTION"}),
+    )?;
+    assert!(save_proj.output_text.contains("scope=project"));
+    let stored = storage.list_memory_entries(Some("project"))?;
+    assert!(stored.iter().any(|m| {
+        m.scope == "project" && m.scope_id == proj_alpha && m.content == "ALPHA_CONVENTION"
+    }));
+    let list_b = run_agent_memory(
+        &storage,
+        &thread_b,
+        &json!({"action": "list", "scope": "project"}),
+    )?;
+    assert!(!list_b.output_text.contains("ALPHA_CONVENTION"));
 
     let save_hijack = run_agent_memory(
         &storage,
@@ -146,19 +209,20 @@ fn agent_memory_save_and_delete_block_cross_scope_mutation() -> TestResult {
 }
 
 #[test]
-fn prompt_context_isolates_pinned_entries_across_threads_and_projects() -> TestResult {
+fn prompt_context_and_prefix_delta_isolate_project_memories() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_prompt.sqlite"))?;
-    let thread_a = storage.create_thread(None, "A", ThreadMode::Act, Some("private"), None)?;
-    let thread_b = storage.create_thread(None, "B", ThreadMode::Act, None, None)?;
-    storage.set_kv_meta(
-        format!("thread_project:{}", thread_a.id),
-        "proj-alpha".into(),
+    let proj_alpha = seed_project(&storage, "Alpha")?;
+    let proj_beta = seed_project(&storage, "Beta")?;
+    let thread_a = storage.create_thread(
+        Some(proj_alpha.id.clone()),
+        "A",
+        ThreadMode::Act,
+        Some("private"),
+        None,
     )?;
-    storage.set_kv_meta(
-        format!("thread_project:{}", thread_b.id),
-        "proj-beta".into(),
-    )?;
+    let thread_b =
+        storage.create_thread(Some(proj_beta.id.clone()), "B", ThreadMode::Act, None, None)?;
 
     seed_mem(
         &storage,
@@ -171,7 +235,7 @@ fn prompt_context_isolates_pinned_entries_across_threads_and_projects() -> TestR
     seed_mem(
         &storage,
         "project",
-        "proj-alpha",
+        &proj_alpha.id,
         "pin_pa",
         "PINNED_PROJECT_ALPHA_SECRET",
         true,
@@ -179,7 +243,7 @@ fn prompt_context_isolates_pinned_entries_across_threads_and_projects() -> TestR
     seed_mem(
         &storage,
         "project",
-        "proj-beta",
+        &proj_beta.id,
         "pin_pb",
         "PINNED_PROJECT_BETA_VISIBLE",
         true,
@@ -208,5 +272,22 @@ fn prompt_context_isolates_pinned_entries_across_threads_and_projects() -> TestR
     assert!(prompt.contains("PINNED_PROJECT_BETA_VISIBLE"));
     assert!(!prompt.contains("PINNED_THREAD_A_SECRET"));
     assert!(!prompt.contains("PINNED_PROJECT_ALPHA_SECRET"));
+
+    let baseline_a = snapshot_saved_memory_entries(&storage, &thread_a.id);
+    let baseline_b = snapshot_saved_memory_entries(&storage, &thread_b.id);
+    seed_mem(
+        &storage,
+        "project",
+        &proj_beta.id,
+        "delta_pb",
+        "DELTA_PROJECT_BETA_NEW",
+        false,
+    )?;
+    let delta_b =
+        saved_memory_delta_section(&storage, &thread_b.id, &baseline_b).unwrap_or_default();
+    let delta_a =
+        saved_memory_delta_section(&storage, &thread_a.id, &baseline_a).unwrap_or_default();
+    assert!(delta_b.contains("DELTA_PROJECT_BETA_NEW"));
+    assert!(!delta_a.contains("DELTA_PROJECT_BETA_NEW"));
     Ok(())
 }

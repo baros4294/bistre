@@ -22,3 +22,5 @@ pub(crate) use supervisor::SubagentRuntimeRegistry;
 mod crash_resilience_tests;
 #[cfg(test)]
 mod supervision_tests;
+#[cfg(test)]
+mod tool_exec_policy_tests;

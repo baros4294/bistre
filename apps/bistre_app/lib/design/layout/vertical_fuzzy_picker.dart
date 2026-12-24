@@ -228,22 +228,18 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
         child: Row(
           children: [
             if (leading != null) ...[leading, const SizedBox(width: 8)],
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                InkText(
-                  label,
-                  role: selected
-                      ? InkTextRole.labelStrong
-                      : InkTextRole.bodyCompact,
-                  color: selected ? theme.accentWax : theme.inkPrimary,
-                  singleLine: true,
-                ),
-                if (subtitle.isNotEmpty)
-                  InkText.caption(subtitle, singleLine: true),
-              ],
-            ).exp,
+            bistreColumn([
+              InkText(
+                label,
+                role: selected
+                    ? InkTextRole.labelStrong
+                    : InkTextRole.bodyCompact,
+                color: selected ? theme.accentWax : theme.inkPrimary,
+                singleLine: true,
+              ),
+              if (subtitle.isNotEmpty)
+                InkText.caption(subtitle, singleLine: true),
+            ], start: true).exp,
             if (selected) ...[
               const SizedBox(width: 6),
               BistreUiIcon.check.glyph(13, theme.accentWax),

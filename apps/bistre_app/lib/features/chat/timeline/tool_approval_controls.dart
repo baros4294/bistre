@@ -217,28 +217,24 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _buildActionBar(t, l),
-        if (_commentOpen) ...[
-          const SizedBox(height: 8),
-          QuillInput(
-            controller: _fbCtrl,
-            focusNode: _fbFocus,
-            placeholder: l.t(L10nKey.toolFeedbackPlaceholder),
-            semanticsLabel: l.t(L10nKey.toolFeedbackLabel),
-            minLines: 2,
-            maxLines: 3,
-            submitOnEnter: false,
-            onSubmitted: () {},
-          ),
-          const SizedBox(height: 4),
-          InkText.caption(l.t(L10nKey.toolFeedbackHint), color: t.inkMuted),
-        ],
+    return bistreColumn([
+      _buildActionBar(t, l),
+      if (_commentOpen) ...[
+        const SizedBox(height: 8),
+        QuillInput(
+          controller: _fbCtrl,
+          focusNode: _fbFocus,
+          placeholder: l.t(L10nKey.toolFeedbackPlaceholder),
+          semanticsLabel: l.t(L10nKey.toolFeedbackLabel),
+          minLines: 2,
+          maxLines: 3,
+          submitOnEnter: false,
+          onSubmitted: () {},
+        ),
+        const SizedBox(height: 4),
+        InkText.caption(l.t(L10nKey.toolFeedbackHint), color: t.inkMuted),
       ],
-    );
+    ]);
   }
 }
 

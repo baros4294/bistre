@@ -9,7 +9,7 @@ use std::{
 
 use bistre_protocol::{
     BistreResult, GenerationParams, MoneyMicros, NodeRecord, ToolApprovalDecision, ToolRiskTier,
-    lock_or_recover,
+    TrustPreset, lock_or_recover,
 };
 use serde_json::Value;
 
@@ -197,10 +197,9 @@ impl Helper<'_> {
         {
             return Err(err_tier("helper_tool_not_allowed"));
         }
-        if risk != ToolRiskTier::Tier0ReadOnly {
-            self.approve_tool_call(machine, call, (raw, &args), risk, stop_scope)
-                .await?;
-        }
+        self.approve_tool_call(machine, call, (raw, &args), risk, stop_scope)
+            .await?;
+        self.enforce_pre_tool_hooks(name, &args, stop_scope).await?;
         let child_run_id = self.sub_run_id.unwrap_or(&self.child_run_id);
         let child_ctx = HelperContext { ..*self.ctx };
         match name {
@@ -269,14 +268,7 @@ impl Helper<'_> {
             .workspace_root
             .as_deref()
             .ok_or_else(|| err_not_found("no_workspace"))?;
-        let cmd = args
-            .get("command")
-            .and_then(Value::as_str)
-            .ok_or_else(|| err_invalid("missing_command"))?;
-        let timeout = args
-            .get("timeout_secs")
-            .and_then(Value::as_u64)
-            .unwrap_or(60);
+        let (cmd, timeout) = crate::agent_tools::parse_shell_args(args)?;
         let _permit = if crate::agent::subagent::AdaptiveScheduler::is_heavy_build_command(cmd) {
             Some(
                 self.services
@@ -287,14 +279,11 @@ impl Helper<'_> {
         } else {
             None
         };
-        let jobs = self
-            .cfg
-            .build_env
-            .as_ref()
-            .map(|b| b.cargo_build_jobs.to_string());
+        let jobs;
         let mut env_pairs: Vec<(&str, &OsStr)> = Vec::new();
-        if let (Some(env), Some(j)) = (self.cfg.build_env.as_ref(), jobs.as_deref()) {
-            env_pairs.push(("CARGO_BUILD_JOBS", OsStr::new(j)));
+        if let Some(env) = self.cfg.build_env.as_ref() {
+            jobs = env.cargo_build_jobs.to_string();
+            env_pairs.push(("CARGO_BUILD_JOBS", OsStr::new(&jobs)));
             env_pairs.push(("CARGO_TARGET_DIR", env.cargo_target_dir.as_os_str()));
         }
         let (cancel, _guard) = self.build_tool_cancel_token(stop_scope);
@@ -366,7 +355,40 @@ impl Helper<'_> {
         }
     }
 
-    async fn approve_tool_call(
+    async fn enforce_pre_tool_hooks(
+        &self,
+        tool_name: &str,
+        args: &Value,
+        stop_scope: &ChildStopScope<'_>,
+    ) -> BistreResult<()> {
+        for ws in crate::agent_approvals::resolve_hook_roots_for_call(
+            self.tools.effective_hook_roots(),
+            tool_name,
+            args,
+        ) {
+            let verdict = if self.is_cancelled(stop_scope) {
+                None
+            } else {
+                tokio::select! {
+                    biased;
+                    () = stop_scope.notify.notified() => None,
+                    () = crate::providers::until_cancelled(self.ctx.cancel_flag) => None,
+                    v = crate::agent_tools::pre_tool_hook_verdict(self.storage, self.events_tx, &ws, tool_name) => Some(v),
+                }
+            };
+            let Some(verdict) = verdict else {
+                stop_scope.combined.store(true, Ordering::SeqCst);
+                return Err(cancelled());
+            };
+            if let Some(msg) = verdict {
+                tracing::warn!(tool = tool_name, reason = %msg, "subagent tool blocked by pre-tool hook");
+                return Err(err_tier("helper_hook_blocked"));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) async fn approve_tool_call(
         &self,
         machine: &mut RunMachineState,
         call: &StoredToolCall,
@@ -377,7 +399,8 @@ impl Helper<'_> {
         let child_id = self.sub_run_id.unwrap_or(&self.child_run_id);
         let (tool_name, explicit_perm) =
             crate::mcp::agent_dispatch::effective_policy_tool(self.tools, &call.name, parsed_args);
-        if explicit_perm == Some(ToolPermission::Off)
+        if self.tools.trust_preset == TrustPreset::Off
+            || explicit_perm == Some(ToolPermission::Off)
             || (self.tools.policy_unreadable && risk != ToolRiskTier::Tier0ReadOnly)
         {
             return Err(err_tier("helper_tool_policy_blocked"));

@@ -14,7 +14,7 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, MoneyMicros, NodeRecord, NodeRole, ThreadSummary,
 };
 pub use bistre_protocol::{
-    CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
+    CheckpointMetadata, LiveStorageRefSnapshot, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
 use rusqlite::{Connection, params};
 
@@ -24,15 +24,6 @@ use crate::{MAX_BRANCH_DEPTH, StorageHandle, map_thread_row};
 const MAX_PINNED_NODES: usize = 512;
 const MAX_CHECKPOINT_LIST: u32 = 500;
 const MAX_WINDOW_SIDE: u32 = 250;
-
-/// Snapshot of every live storage reference across SQLite tables for safe garbage collection.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct LiveStorageRefSnapshot {
-    pub attachment_rel_paths: HashSet<String>,
-    pub node_meta_jsons: Vec<String>,
-    pub steering_attachments_jsons: Vec<String>,
-    pub background_overflow_paths: HashSet<String>,
-}
 
 pub(crate) const UNREAD_DONE_SUMMARY_SQL: &str = "SELECT v.thread_id, v.latest_rev, v.viewed_rev, 1 AS has_viewed FROM ( SELECT substr(kv.key, 24) AS thread_id, (SELECT MAX(n.rowid) FROM nodes n WHERE n.thread_id = substr(kv.key, 24)) AS latest_rev, COALESCE(CAST(kv.value AS INTEGER), 0) AS viewed_rev FROM kv_meta kv WHERE kv.key >= 'thread.last_viewed_rev:' AND kv.key < 'thread.last_viewed_rev;' ) v WHERE v.latest_rev > v.viewed_rev AND EXISTS ( SELECT 1 FROM agent_runs ar WHERE ar.thread_id = v.thread_id AND ar.status NOT IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt', 'cancelled') ) ORDER BY v.latest_rev DESC";
 
@@ -172,6 +163,27 @@ impl StorageHandle {
     pub fn collect_live_storage_refs(&self) -> BistreResult<LiveStorageRefSnapshot> {
         crate::node_lookup::with_deferred_snapshot(self, "live_refs", collect_live_refs_in_snapshot)
     }
+
+    /// Walks the active branch ancestry from `leaf_id` back to the root node (chronological order).
+    pub fn list_branch(&self, thread_id: &str, leaf_id: &str) -> BistreResult<Vec<NodeRecord>> {
+        list_branch_on(&*self.open_reader()?, thread_id, leaf_id)
+    }
+
+    /// Bounded effective-branch projection stopping at the latest `CompactionSummary` and its
+    /// `first_kept_node_id`, while preserving any `pinned_start_node_id` prefix verbatim.
+    pub fn list_effective_branch(
+        &self,
+        thread_id: &str,
+        leaf_id: &str,
+        pinned_start_node_id: Option<&str>,
+    ) -> BistreResult<Vec<NodeRecord>> {
+        list_effective_branch_on(
+            &*self.open_reader()?,
+            thread_id,
+            leaf_id,
+            pinned_start_node_id,
+        )
+    }
 }
 
 pub(crate) fn list_threads_on(
@@ -225,15 +237,88 @@ pub(crate) fn list_branch_on(
     thread_id: &str,
     leaf_id: &str,
 ) -> BistreResult<Vec<NodeRecord>> {
-    // Recursive CTE yields leaf-to-root (depth 0, 1, ...); reversing in Rust avoids a temp B-tree sort.
+    walk_branch_until_on(conn, thread_id, leaf_id, None, None, None)
+}
+
+pub(crate) fn clear_frontier_on(conn: &Connection, thread_id: &str) -> BistreResult<()> {
+    crate::boot_snapshot::delete_kv_meta_on(
+        conn,
+        &format!("{}{thread_id}", crate::COMPACTION_FRONTIER_KV_PREFIX),
+    )
+}
+
+fn walk_branch_until_on(
+    conn: &Connection,
+    tid: &str,
+    start: &str,
+    stop_a: Option<&str>,
+    stop_b: Option<&str>,
+    stop_role: Option<&str>,
+) -> BistreResult<Vec<NodeRecord>> {
     let mut nodes = crate::query_all(
         conn,
-        "WITH RECURSIVE branch(id, depth) AS ( SELECT id, 0 FROM nodes WHERE id = ?2 AND thread_id = ?1 UNION ALL SELECT n.parent_id, b.depth + 1 FROM branch b JOIN nodes n ON n.id = b.id WHERE n.parent_id IS NOT NULL AND b.depth < ?3 ) SELECT n.id, n.thread_id, n.parent_id, n.role, n.content, n.provider_meta_json, n.created_at_ms FROM branch b CROSS JOIN nodes n ON n.id = b.id AND n.thread_id = ?1",
-        params![thread_id, leaf_id, MAX_BRANCH_DEPTH],
+        "WITH RECURSIVE suffix(id, parent_id, role, depth) AS ( SELECT id, parent_id, role, 0 FROM nodes WHERE id = ?2 AND thread_id = ?1 UNION ALL SELECT n.id, n.parent_id, n.role, s.depth + 1 FROM suffix s JOIN nodes n ON n.id = s.parent_id AND n.thread_id = ?1 WHERE s.parent_id IS NOT NULL AND s.depth < ?3 AND (?4 IS NULL OR s.id != ?4) AND (?5 IS NULL OR s.id != ?5) AND (?6 IS NULL OR s.role != ?6) ) SELECT n.id, n.thread_id, n.parent_id, n.role, n.content, n.provider_meta_json, n.created_at_ms FROM suffix s CROSS JOIN nodes n ON n.id = s.id AND n.thread_id = ?1",
+        params![tid, start, MAX_BRANCH_DEPTH, stop_a, stop_b, stop_role],
         map_node_row,
     )?;
     nodes.reverse();
     Ok(nodes)
+}
+
+fn node_parent_on(conn: &Connection, tid: &str, node_id: &str) -> BistreResult<Option<String>> {
+    crate::query_opt(
+        conn,
+        "SELECT COALESCE(parent_id, '') FROM nodes WHERE id = ?1 AND thread_id = ?2",
+        params![node_id, tid],
+        |row| row.get(0),
+    )
+}
+
+/// Bounded recursive CTE projection that stops at the latest `CompactionSummary` and its
+/// `first_kept_node_id`, preserving any `pinned_start_node_id` prefix verbatim so the result
+/// is byte-identical to `project_effective_history`.
+pub(crate) fn list_effective_branch_on(
+    conn: &Connection,
+    tid: &str,
+    leaf_id: &str,
+    pin: Option<&str>,
+) -> BistreResult<Vec<NodeRecord>> {
+    let is_sum = |n: &NodeRecord| n.role == NodeRole::CompactionSummary;
+    let role = Some(NodeRole::CompactionSummary.as_str());
+    let mut suffix = walk_branch_until_on(conn, tid, leaf_id, pin, None, role)?;
+    if !suffix.first().is_some_and(is_sum) {
+        return Ok(suffix);
+    }
+    let summary = suffix.remove(0);
+    let (first_kept, cover_first) =
+        bistre_protocol::compaction::summary_meta_bounds(summary.provider_meta_json.as_deref());
+    let (mut kept_before, mut after) = (Vec::new(), suffix);
+    if let Some(kid) = first_kept.as_deref().filter(|&k| k != summary.id) {
+        if let Some(pos) = after.iter().position(|n| n.id == kid) {
+            after = after.split_off(pos);
+        } else if let Some(sp) = summary.parent_id.as_deref()
+            && node_parent_on(conn, tid, kid)?.is_some()
+        {
+            let pre = walk_branch_until_on(conn, tid, sp, Some(kid), pin, None)?;
+            if pre.first().is_some_and(|n| n.id == kid) {
+                kept_before.extend(pre.into_iter().filter(|n| !is_sum(n)));
+            }
+        }
+    }
+    let mut effective = Vec::with_capacity(1 + kept_before.len() + after.len());
+    if let Some(cf) = cover_first.as_deref()
+        && cf != summary.id
+        && pin != Some(cf)
+        && !kept_before.iter().chain(&after).any(|n| n.id == cf)
+        && let Some(cf_parent) = node_parent_on(conn, tid, cf)?.filter(|p| !p.is_empty())
+    {
+        let prefix = walk_branch_until_on(conn, tid, &cf_parent, pin, None, None)?;
+        effective.extend(prefix.into_iter().filter(|n| !is_sum(n)));
+    }
+    effective.push(summary);
+    effective.extend(kept_before);
+    effective.extend(after);
+    Ok(effective)
 }
 
 pub(crate) fn list_checkpoints_metadata_on(

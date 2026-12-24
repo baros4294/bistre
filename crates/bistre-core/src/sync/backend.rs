@@ -1,12 +1,17 @@
 //! `SyncBackend` port and shared URL/path normalization for remote snapshot sync.
 
 use bistre_protocol::{BistreError, BistreResult, RemoteSyncManifest, is_loopback_url};
-pub(crate) use bistre_protocol::{join_remote_key, normalize_remote_prefix};
+pub(crate) use bistre_protocol::{
+    PutOutcome, PutPrecondition, RemoteObject, join_remote_key, normalize_remote_prefix,
+};
 use reqwest::StatusCode;
 
 use crate::sync::archive::sync_err;
 use crate::tool_spill::err_invalid;
 use crate::{BoxFuture, http_clients::read_body_capped, sync::MANIFEST_OBJECT_NAME};
+
+/// Parsed remote manifest alongside its optional HTTP `ETag` validator.
+pub(crate) type RemoteManifestEntry = (RemoteSyncManifest, Option<String>);
 
 /// Port implemented by remote object/file sync adapters (`WebDAV`, S3-compatible).
 pub(crate) trait SyncBackend: Send + Sync {
@@ -18,37 +23,42 @@ pub(crate) trait SyncBackend: Send + Sync {
         &self,
         rel_key: &str,
         max_bytes: usize,
-    ) -> BoxFuture<'_, BistreResult<Option<Vec<u8>>>>;
+    ) -> BoxFuture<'_, BistreResult<Option<RemoteObject>>>;
 
-    /// Writes `bytes` to `rel_key` under the configured prefix.
+    /// Writes `bytes` to `rel_key` under the configured prefix with an optional CAS precondition.
     fn put_object(
         &self,
         rel_key: &str,
         bytes: Vec<u8>,
         content_type: &'static str,
-    ) -> BoxFuture<'_, BistreResult<()>>;
+        precondition: PutPrecondition,
+    ) -> BoxFuture<'_, BistreResult<PutOutcome>>;
 
     /// Reads and parses `manifest.json` from the remote backend, or `Ok(None)` if not yet synced.
-    fn get_manifest(&self) -> BoxFuture<'_, BistreResult<Option<RemoteSyncManifest>>> {
+    fn get_manifest(&self) -> BoxFuture<'_, BistreResult<Option<RemoteManifestEntry>>> {
         Box::pin(async move {
-            let Some(raw) = self
+            let Some(obj) = self
                 .get_object(MANIFEST_OBJECT_NAME, crate::sync::MAX_MANIFEST_BYTES)
                 .await?
             else {
                 return Ok(None);
             };
-            let manifest: RemoteSyncManifest =
-                serde_json::from_slice(&raw).map_err(|_| sync_err("sync_manifest_invalid"))?;
-            Ok(Some(manifest))
+            let manifest = serde_json::from_slice(&obj.bytes)
+                .map_err(|_| sync_err("sync_manifest_invalid"))?;
+            Ok(Some((manifest, obj.etag)))
         })
     }
 
-    /// Serializes and uploads `manifest.json` to the remote backend.
-    fn put_manifest(&self, manifest: &RemoteSyncManifest) -> BoxFuture<'_, BistreResult<()>> {
+    /// Serializes and uploads `manifest.json` to the remote backend with a CAS precondition.
+    fn put_manifest(
+        &self,
+        manifest: &RemoteSyncManifest,
+        precondition: PutPrecondition,
+    ) -> BoxFuture<'_, BistreResult<PutOutcome>> {
         let encoded = serde_json::to_vec_pretty(manifest);
         Box::pin(async move {
             let body = encoded.map_err(|_| sync_err("sync_manifest_encode"))?;
-            self.put_object(MANIFEST_OBJECT_NAME, body, "application/json")
+            self.put_object(MANIFEST_OBJECT_NAME, body, "application/json", precondition)
                 .await
         })
     }
@@ -105,13 +115,13 @@ pub(crate) fn append_path_segments(
 }
 
 /// Handles a remote sync `GET` response: maps `404` to `Ok(None)`, maps other non-success
-/// statuses via [`map_sync_http_status`], and reads the body with a hard size cap.
+/// statuses via [`map_sync_http_status`], extracts `ETag`, and reads the body with a hard size cap.
 pub(crate) async fn read_sync_get_response(
     resp: reqwest::Response,
     max_bytes: usize,
     status_op: &str,
     read_err_detail: &'static str,
-) -> BistreResult<Option<Vec<u8>>> {
+) -> BistreResult<Option<RemoteObject>> {
     let status = resp.status();
     if status == StatusCode::NOT_FOUND {
         return Ok(None);
@@ -119,20 +129,49 @@ pub(crate) async fn read_sync_get_response(
     if !status.is_success() {
         return Err(map_sync_http_status(status, status_op));
     }
-    let body = read_body_capped(
+    let etag = resp
+        .headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|v| match v.to_str() {
+            Ok(raw) => Some(raw.trim())
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+            Err(_) => None,
+        });
+    let bytes = read_body_capped(
         resp,
         max_bytes,
         sync_err(read_err_detail),
         sync_err("sync_snapshot_too_large"),
     )
     .await?;
-    Ok(Some(body))
+    Ok(Some(RemoteObject { bytes, etag }))
 }
 
-/// Verifies a remote sync `PUT` response status, delegating non-success codes to [`map_sync_http_status`].
-pub(crate) fn check_sync_put_response(status: StatusCode, op: &str) -> BistreResult<()> {
+/// Evaluates a remote sync `PUT` response status, recognizing `412 Precondition Failed`
+/// (and S3 `409 Conflict` when `allow_s3_conflict` is true) on conditional writes.
+pub(crate) fn check_sync_conditional_put_response(
+    status: StatusCode,
+    op: &str,
+    precondition: &PutPrecondition,
+    allow_s3_conflict: bool,
+) -> BistreResult<PutOutcome> {
     if status.is_success() {
-        return Ok(());
+        return Ok(PutOutcome::Written);
+    }
+    let is_conditional = !matches!(precondition, PutPrecondition::Unconditional);
+    if is_conditional
+        && (status == StatusCode::PRECONDITION_FAILED
+            || (allow_s3_conflict && status == StatusCode::CONFLICT))
+    {
+        return Ok(PutOutcome::PreconditionFailed);
     }
     Err(map_sync_http_status(status, op))
+}
+
+/// Verifies an unconditional remote sync response status, delegating non-success codes to
+/// [`map_sync_http_status`].
+pub(crate) fn check_sync_put_response(status: StatusCode, op: &str) -> BistreResult<()> {
+    check_sync_conditional_put_response(status, op, &PutPrecondition::Unconditional, false)?;
+    Ok(())
 }

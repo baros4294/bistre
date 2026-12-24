@@ -15,6 +15,7 @@ pub mod dpapi;
 pub mod env_scrub;
 pub mod fs_confinement;
 pub mod pipe_identity;
+pub mod s3_sigv4;
 pub mod sealed;
 pub mod snapshot_cipher;
 #[cfg(unix)]

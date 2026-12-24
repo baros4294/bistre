@@ -115,7 +115,7 @@ fn test_catalog(ws: &Path) -> ActiveToolCatalog {
     ActiveToolCatalog {
         canonical_schemas: schemas,
         permissions: HashMap::from([("agent_delegate".to_owned(), ToolPermission::Allow)]),
-        trust_preset: TrustPreset::Strict,
+        trust_preset: TrustPreset::GuidedCraft,
         workspace_root: Some(ws.to_path_buf()),
         workspace_roots: vec![ws.to_path_buf()],
         ..ActiveToolCatalog::default()

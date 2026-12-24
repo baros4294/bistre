@@ -154,6 +154,9 @@ pub(crate) fn resolve_subagent_spec(
 }
 
 fn bind_worktree_root(tools: &mut ActiveToolCatalog, wt_path: &str) {
+    if tools.hook_roots.is_empty() {
+        tools.hook_roots = tools.workspace_roots.clone();
+    }
     let wt_pb = PathBuf::from(wt_path);
     tools.workspace_root = Some(wt_pb.clone());
     tools.workspace_roots = vec![wt_pb];

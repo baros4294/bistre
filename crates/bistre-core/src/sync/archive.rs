@@ -11,10 +11,12 @@ use std::io::{Cursor, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use bistre_crypto::LocalSecretVault;
+pub(super) use bistre_protocol::read_bounded_sync_entry as read_bounded_zip_entry;
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, ProviderSecretEntry, RestoreDatabaseResult,
-    SyncArchiveMeta, SyncProviderBundle, TempDirGuard, TempFileGuard, VaultSecretEntry,
-    ensure_private_dir, open_private_new_file, sanitize_attachment_rel_path, unique_sibling_tmp,
+    SyncArchiveBudget as ArchiveBudget, SyncArchiveMeta, SyncProviderBundle, TempDirGuard,
+    TempFileGuard, VaultSecretEntry, ensure_private_dir, open_private_new_file,
+    sanitize_attachment_rel_path, unique_sibling_tmp,
 };
 use bistre_storage::StorageHandle;
 use zeroize::Zeroizing;
@@ -34,6 +36,11 @@ const MAX_ARCHIVE_ENTRIES: usize = 2_048;
 pub(super) const MAX_SINGLE_ATTACHMENT_BYTES: usize = 50 * 1024 * 1024;
 pub(super) const MAX_TOTAL_UNPACK_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_PROVIDER_BUNDLE_BYTES: usize = 1024 * 1024;
+const DEFAULT_ARCHIVE_BUDGET: ArchiveBudget = ArchiveBudget {
+    entries_left: MAX_ARCHIVE_ENTRIES,
+    bytes_left: MAX_TOTAL_UNPACK_BYTES,
+    single_cap: MAX_SINGLE_ATTACHMENT_BYTES as u64,
+};
 
 pub(super) fn sync_err(detail: &'static str) -> BistreError {
     BistreError::with_detail(DiagnosticKey::SyncFailed, detail)
@@ -52,16 +59,29 @@ pub(crate) fn package_sync_archive(
     include_providers: bool,
     now_ms: i64,
 ) -> BistreResult<(Vec<u8>, u32)> {
+    package_sync_archive_with_budget(
+        data_dir,
+        storage,
+        vault,
+        include_providers,
+        now_ms,
+        DEFAULT_ARCHIVE_BUDGET,
+    )
+}
+
+fn package_sync_archive_with_budget(
+    data_dir: &Path,
+    storage: &StorageHandle,
+    vault: &LocalSecretVault,
+    include_providers: bool,
+    now_ms: i64,
+    mut budget: ArchiveBudget,
+) -> BistreResult<(Vec<u8>, u32)> {
     let health = storage.health()?;
     let tmp_db = unique_sibling_tmp(&data_dir.join("sync-stage.sqlite3"));
     let _tmp_guard = TempFileGuard::new(tmp_db.clone());
     storage.backup_database(&tmp_db)?;
     let db_bytes = std::fs::read(&tmp_db).map_err(|_| sync_err("sync_stage_read"))?;
-
-    let mut out = Cursor::new(Vec::new());
-    let mut zip = zip::ZipWriter::new(&mut out);
-    let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
 
     let meta = SyncArchiveMeta {
         format_version: SYNC_FORMAT_VERSION,
@@ -70,13 +90,32 @@ pub(crate) fn package_sync_archive(
         includes_providers: include_providers,
     };
     let meta_bytes = serde_json::to_vec(&meta).map_err(|_| sync_err("sync_meta_encode"))?;
+    let providers_json = if include_providers {
+        let encoded = Zeroizing::new(collect_provider_secrets_json(storage, vault)?);
+        if encoded.len() > MAX_PROVIDER_BUNDLE_BYTES {
+            return Err(sync_err("sync_providers_too_large"));
+        }
+        Some(encoded)
+    } else {
+        None
+    };
+
+    budget.consume_entries(2 + usize::from(providers_json.is_some()))?;
+    budget.consume_bytes(u64::try_from(meta_bytes.len()).unwrap_or(u64::MAX))?;
+    budget.consume_bytes(u64::try_from(db_bytes.len()).unwrap_or(u64::MAX))?;
+    if let Some(ref encoded) = providers_json {
+        budget.consume_bytes(u64::try_from(encoded.len()).unwrap_or(u64::MAX))?;
+    }
+
+    let mut out = Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(&mut out);
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
     write_zip_entry(&mut zip, ARCHIVE_META_NAME, &meta_bytes, opts)?;
     write_zip_entry(&mut zip, ARCHIVE_DB_NAME, &db_bytes, opts)?;
-    write_referenced_attachments(&mut zip, data_dir, storage, opts)?;
-
-    if include_providers {
-        let providers_json = Zeroizing::new(collect_provider_secrets_json(storage, vault)?);
-        write_zip_entry(&mut zip, ARCHIVE_PROVIDERS_NAME, &providers_json, opts)?;
+    write_referenced_attachments(&mut zip, data_dir, storage, opts, &mut budget)?;
+    if let Some(ref encoded) = providers_json {
+        write_zip_entry(&mut zip, ARCHIVE_PROVIDERS_NAME, encoded, opts)?;
     }
 
     zip.finish().map_err(|_| sync_err("sync_zip_finish"))?;
@@ -187,6 +226,7 @@ fn write_referenced_attachments(
     data_dir: &Path,
     storage: &StorageHandle,
     opts: zip::write::SimpleFileOptions,
+    budget: &mut ArchiveBudget,
 ) -> BistreResult<()> {
     let snap = storage.collect_live_storage_refs()?;
     let rel_paths: BTreeSet<String> = snap
@@ -199,28 +239,25 @@ fn write_referenced_attachments(
         }))
         .filter_map(|rel| sanitize_attachment_rel_path(&rel))
         .collect();
+    budget.consume_entries(rel_paths.len())?;
 
-    let mut total_bytes = 0_u64;
-    for rel in rel_paths.into_iter().take(MAX_ARCHIVE_ENTRIES - 4) {
-        let full = data_dir.join(&rel);
-        let Ok(file) = bistre_crypto::fs_confinement::open_file_nofollow(&full, false) else {
-            continue;
-        };
-        let Ok(meta) = file.metadata() else {
-            continue;
-        };
-        if !meta.is_file() || meta.len() > MAX_SINGLE_ATTACHMENT_BYTES as u64 {
-            continue;
+    for rel in rel_paths {
+        let (file, file_len) =
+            bistre_crypto::fs_confinement::open_regular_file_nofollow(&data_dir.join(&rel))?;
+        if file_len > budget.single_cap {
+            return Err(sync_err("sync_att_too_large"));
         }
-        total_bytes = total_bytes.saturating_add(meta.len());
-        if total_bytes > MAX_TOTAL_UNPACK_BYTES {
-            break;
+        if file_len > budget.bytes_left {
+            return Err(sync_err("sync_archive_too_large"));
         }
-        let mut buf = Vec::new();
-        let cap = u64::try_from(MAX_SINGLE_ATTACHMENT_BYTES).unwrap_or(u64::MAX);
-        if file.take(cap).read_to_end(&mut buf).is_ok() {
-            write_zip_entry(zip, &rel, &buf, opts)?;
-        }
+        let buf = read_bounded_zip_entry(
+            file,
+            budget.single_cap,
+            "sync_att_read",
+            "sync_att_too_large",
+        )?;
+        budget.consume_bytes(u64::try_from(buf.len()).unwrap_or(u64::MAX))?;
+        write_zip_entry(zip, &rel, &buf, opts)?;
     }
     Ok(())
 }
@@ -260,23 +297,6 @@ fn collect_provider_secrets_json(
         mcp_secrets,
     };
     serde_json::to_vec(&bundle).map_err(|_| sync_err("sync_providers_encode"))
-}
-
-pub(super) fn read_bounded_zip_entry(
-    entry: impl std::io::Read,
-    cap: u64,
-    read_detail: &'static str,
-    large_detail: &'static str,
-) -> BistreResult<Vec<u8>> {
-    let mut buf = Vec::new();
-    let read_n = entry
-        .take(cap.saturating_add(1))
-        .read_to_end(&mut buf)
-        .map_err(|_| sync_err(read_detail))?;
-    if u64::try_from(read_n).unwrap_or(u64::MAX) > cap {
-        return Err(sync_err(large_detail));
-    }
-    Ok(buf)
 }
 
 fn read_archive_meta(zip: &mut zip::ZipArchive<Cursor<&[u8]>>) -> BistreResult<SyncArchiveMeta> {

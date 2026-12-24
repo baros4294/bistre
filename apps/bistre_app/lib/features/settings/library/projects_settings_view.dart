@@ -11,12 +11,11 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
+import '../../projects/shared_project_config.dart';
 import '../../shell/chrome/inline_editor_dialog.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../agent/workspace_hooks_card.dart';
 import '../shell/settings_helpers.dart';
-import '../shell/settings_rows.dart'
-    show SettingsInputRow, buildSettingsEntityList;
+import '../shell/settings_rows.dart' show buildSettingsEntityList;
 
 /// Settings > Projects: each project's name, the folder its chats work in, and the
 /// instructions every reply in it reads. The project list sits beside the editor at 680 px
@@ -234,10 +233,9 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
     unawaited(_loadHooks(p.id, p.folderPath));
   }
 
-  /// Reads the hooks of [folder] for [projectId], kept only while that project is shown.
-  Future<void> _loadHooks(String projectId, String folder) async {
-    final hooks = await widget.controller.projectHooks(folder);
-    if (mounted && _selectedId == projectId) setState(() => _hooks = hooks);
+  Future<void> _loadHooks(String id, String folder) async {
+    final h = await widget.controller.projectHooks(folder);
+    if (mounted && _selectedId == id) setState(() => _hooks = h);
   }
 
   void _startNew() {
@@ -251,17 +249,16 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
       _fields.focus[0].requestFocus();
       return;
     }
-    final ctrl = widget.controller;
-    final saved = await ctrl.saveProject(_draftProject(ctrl));
+    final c = widget.controller, saved = await c.saveProject(_draftProject(c));
     if (saved == null || !mounted) return;
     widget.inlineModal
-        ? ctrl.closeInlineEditor(project: true)
+        ? c.closeInlineEditor(project: true)
         : setState(() => _load(saved));
   }
 
-  Future<void> _pickFolder(BistreLocalizationController l10n) async {
+  Future<void> _pickFolder(BistreLocalizationController l) async {
     final picked = await BistreDesktopHost.pickLocalFolder(
-      title: l10n.t(L10nKey.settingsProjectsFolder),
+      title: l.t(L10nKey.settingsProjectsFolder),
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -272,15 +269,15 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
   }
 
   Future<void> _delete() async {
-    final ctrl = widget.controller;
-    await ctrl.deleteProject(_selectedId);
+    final c = widget.controller;
+    await c.deleteProject(_selectedId);
     if (!mounted) return;
     if (widget.inlineModal) {
-      ctrl.closeInlineEditor(project: true);
+      c.closeInlineEditor(project: true);
       return;
     }
     setState(() {
-      final next = ctrl.projects.firstOrNull;
+      final next = c.projects.firstOrNull;
       next != null ? _load(next) : _startNew();
       _mobileShowingDetail = next == null;
     });
@@ -323,48 +320,44 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
     BistreLocalizationController l10n,
     FolioController ctrl, {
     bool phone = false,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: BistreSpacing.s12,
-    children: [
-      EngravedButton(
-        label: l10n.t(L10nKey.settingsProjectsNew),
-        icon: BistreUiIcon.plus,
-        iconColor: theme.accentBrass,
-        onPressed: () {
-          _flushDirtyExisting();
-          setState(() {
-            _startNew();
-            _mobileShowingDetail = true;
-          });
-        },
-      ),
-      if (ctrl.projects.isNotEmpty)
-        ...buildSettingsEntityList<EngineProject>(
-          ctrl.projects,
-          phone: phone,
-          itemBuilder: (p, cardRow) => SettingsEntityTile(
-            label: p.name,
-            selected: !cardRow && p.id == _selectedId,
-            cardRow: cardRow,
-            leading: BistreUiIcon.folder.glyph(
-              15,
-              cardRow || p.id == _selectedId
-                  ? theme.accentBrass
-                  : theme.inkSecondary,
-            ),
-            onTap: () {
-              if (!cardRow && p.id == _selectedId) return;
-              _flushDirtyExisting();
-              setState(() {
-                _load(p);
-                if (cardRow) _mobileShowingDetail = true;
-              });
-            },
+  }) => bistreColumn([
+    EngravedButton(
+      label: l10n.t(L10nKey.settingsProjectsNew),
+      icon: BistreUiIcon.plus,
+      iconColor: theme.accentBrass,
+      onPressed: () {
+        _flushDirtyExisting();
+        setState(() {
+          _startNew();
+          _mobileShowingDetail = true;
+        });
+      },
+    ),
+    if (ctrl.projects.isNotEmpty)
+      ...buildSettingsEntityList<EngineProject>(
+        ctrl.projects,
+        phone: phone,
+        itemBuilder: (p, cardRow) => SettingsEntityTile(
+          label: p.name,
+          selected: !cardRow && p.id == _selectedId,
+          cardRow: cardRow,
+          leading: BistreUiIcon.folder.glyph(
+            15,
+            cardRow || p.id == _selectedId
+                ? theme.accentBrass
+                : theme.inkSecondary,
           ),
+          onTap: () {
+            if (!cardRow && p.id == _selectedId) return;
+            _flushDirtyExisting();
+            setState(() {
+              _load(p);
+              if (cardRow) _mobileShowingDetail = true;
+            });
+          },
         ),
-    ],
-  );
+      ),
+  ], spacing: BistreSpacing.s12);
 
   Widget _buildEditor(
     BistreThemeData theme,
@@ -372,83 +365,49 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
     FolioController ctrl,
   ) {
     final creating = _selectedId.isEmpty;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (!widget.inlineModal) ...[
-          SettingsPageHeader(title: _editorTitle(l10n)),
-          const SizedBox(height: BistreSpacing.s16),
-        ],
-        if (widget.inlineModal ? _confirmDiscard : (!creating && _isDirty))
-          SettingsDirtyBar(
-            onSave: () => unawaited(_save()),
-            onDiscard: widget.inlineModal
-                ? () => ctrl.closeInlineEditor(project: true)
-                : _discardDirty,
-          ),
-        BistreSettingsSection(
-          children: [
-            SettingsInputRow(
-              anchorKey: 'projects.name',
-              label: l10n.t(L10nKey.settingsAssistantsNameLabel),
-              controller: _fields.ctrls[0],
-              focusNode: _fields.focus[0],
-              placeholder: l10n.t(L10nKey.settingsProjectsNamePlaceholder),
-              errorText: _nameRequiredError
-                  ? l10n.t(L10nKey.diagValidationInvalidInput)
-                  : null,
-              onChanged: (_) => setState(() {
-                if (_nameRequiredError &&
-                    _fields.ctrls[0].text.trim().isNotEmpty) {
-                  _nameRequiredError = false;
-                }
-              }),
-              onSubmitted: () => unawaited(_save()),
-            ),
-            buildProjectFolderRow(
-              theme: theme,
-              l10n: l10n,
-              folder: _folderPath.trim(),
-              onChoose: () => unawaited(_pickFolder(l10n)),
-              onClear: () => setState(() {
-                _folderPath = '';
-                _confirmDiscard = false;
-              }),
-            ),
-            SettingsInputRow(
-              anchorKey: 'projects.instructions',
-              label: l10n.t(L10nKey.settingsProjectsInstructions),
-              description: l10n.t(L10nKey.settingsProjectsInstructionsHint),
-              controller: _fields.ctrls[1],
-              focusNode: _fields.focus[1],
-              placeholder: l10n.t(
-                L10nKey.settingsProjectsInstructionsPlaceholder,
-              ),
-              maxLines: 5,
-              minLines: 4,
-              onChanged: (_) => setState(() {}),
-            ),
-          ],
-        ),
-        if (_hooks case final hooks? when !creating) ...[
-          const SizedBox(height: BistreSpacing.s16),
-          buildWorkspaceHooksCard(
-            l10n,
-            hooks: hooks,
-            onAllow: () => unawaited(() async {
-              final saved = _selectedProject(ctrl);
-              if (saved == null) return;
-              await ctrl.approveProjectHooks(saved.folderPath, hooks.digest);
-              await _loadHooks(saved.id, saved.folderPath);
-            }()),
-          ),
-        ],
-        if (!widget.inlineModal) ...[
-          const SizedBox(height: BistreSpacing.s16),
-          _buildActionBar(l10n, ctrl),
-        ],
+    return bistreColumn([
+      if (!widget.inlineModal) ...[
+        SettingsPageHeader(title: _editorTitle(l10n)),
+        const SizedBox(height: BistreSpacing.s16),
       ],
-    );
+      if (widget.inlineModal ? _confirmDiscard : (!creating && _isDirty))
+        SettingsDirtyBar(
+          onSave: () => unawaited(_save()),
+          onDiscard: widget.inlineModal
+              ? () => ctrl.closeInlineEditor(project: true)
+              : _discardDirty,
+        ),
+      buildProjectConfigFields(
+        context,
+        fields: _fields,
+        folderPath: _folderPath,
+        nameRequiredError: _nameRequiredError,
+        hooks: _hooks,
+        showHooks: !creating,
+        onNameChanged: (_) => setState(() {
+          if (_nameRequiredError && _fields.ctrls[0].text.trim().isNotEmpty) {
+            _nameRequiredError = false;
+          }
+        }),
+        onInstructionsChanged: (_) => setState(() {}),
+        onSubmitName: () => unawaited(_save()),
+        onChooseFolder: () => unawaited(_pickFolder(l10n)),
+        onClearFolder: () => setState(() {
+          _folderPath = '';
+          _confirmDiscard = false;
+        }),
+        onAllowHooks: () => unawaited(() async {
+          final saved = _selectedProject(ctrl), h = _hooks;
+          if (saved == null || h == null) return;
+          await ctrl.approveProjectHooks(saved.folderPath, h.digest);
+          await _loadHooks(saved.id, saved.folderPath);
+        }()),
+      ),
+      if (!widget.inlineModal) ...[
+        const SizedBox(height: BistreSpacing.s16),
+        _buildActionBar(l10n, ctrl),
+      ],
+    ]);
   }
 
   Widget _buildActionBar(

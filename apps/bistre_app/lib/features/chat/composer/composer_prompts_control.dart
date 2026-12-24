@@ -377,22 +377,18 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
               border: highlighted ? BorderDirectional(start: bar) : null,
             ),
             child: BistreSpacing.sym(8, 6).pad(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    spacing: 6,
-                    children: [
-                      InkText.label(p.title, color: tc, singleLine: true).exp,
-                      if (badge != null)
-                        InkText.caption(badge, color: theme.accentBrass),
-                    ],
-                  ),
-                  if (sub.isNotEmpty)
-                    InkText.caption(sub, color: muted, singleLine: true),
-                ],
-              ),
+              bistreColumn([
+                Row(
+                  spacing: 6,
+                  children: [
+                    InkText.label(p.title, color: tc, singleLine: true).exp,
+                    if (badge != null)
+                      InkText.caption(badge, color: theme.accentBrass),
+                  ],
+                ),
+                if (sub.isNotEmpty)
+                  InkText.caption(sub, color: muted, singleLine: true),
+              ], start: true),
             ),
           ),
         ),

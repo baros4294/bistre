@@ -22,6 +22,7 @@ pub use atomic_io::{
     unique_sibling_tmp,
 };
 pub mod civil_date;
+pub mod compaction;
 pub mod dialect;
 pub mod failpoints;
 pub mod mime_sniff;
@@ -33,7 +34,10 @@ pub use dialect::{
     resolve_endpoint,
 };
 pub mod export;
-pub use export::{ExportBranchScope, ThreadExportOptions};
+pub use export::{
+    ExportBranchScope, ImportedNodeInput, ImportedThreadInput, SettingsBundleTxInput,
+    ThreadExportOptions, toposort_imported_nodes,
+};
 pub mod export_format;
 pub use export_format::{
     format_exported_thread_json, format_thread_export, sanitize_portable_meta,
@@ -69,9 +73,10 @@ mod subagent;
 mod sync;
 mod text_utils;
 pub use queries::{
-    BootSnapshot, CheckpointMetadata, ProjectedNodeMeta, SteeringLane, SteeringMessage,
-    ThreadNodeSummary, TreeOutlineNode, UI_HIDDEN_META_KEYS, UnreadDoneEntry,
-    project_node_meta_single_pass, ui_node_meta,
+    AttachmentRef, BootSnapshot, CheckpointMetadata, CheckpointStats, LiveAttachmentRefs,
+    LiveStorageRefSnapshot, MAX_NODE_ROLE_LOOKUP_IDS, ProjectedNodeMeta, SteeringLane,
+    SteeringMessage, StorageHealth, ThreadNodeSummary, TreeOutlineNode, UI_HIDDEN_META_KEYS,
+    UnreadDoneEntry, project_node_meta_single_pass, ui_node_meta,
 };
 pub use records::{
     AssistantPatch, AssistantRecord, AttachmentInput, CronJobRecord, DraftRecord,

@@ -205,10 +205,8 @@ Widget _treeNodeRow(
         spacing: 9,
         children: [
           bistreDot(onActivePath ? theme.accentBrass : theme.inkMuted, 7),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 2,
-            children: [
+          bistreColumn(
+            [
               InkText.caption(
                 roleLabel,
                 color: onActivePath ? theme.accentBrass : theme.inkMuted,
@@ -220,6 +218,8 @@ Widget _treeNodeRow(
                 overflow: TextOverflow.ellipsis,
               ),
             ],
+            spacing: 2,
+            start: true,
           ).exp,
           if (onFork != null)
             BistreIconButton(

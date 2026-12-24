@@ -6,7 +6,8 @@ use zeroize::Zeroizing;
 
 use crate::sync::archive::sync_err;
 use crate::sync::backend::{
-    SyncBackend, append_path_segments, check_sync_put_response, join_remote_key,
+    PutOutcome, PutPrecondition, RemoteObject, SyncBackend, append_path_segments,
+    check_sync_conditional_put_response, check_sync_put_response, join_remote_key,
     normalize_remote_prefix, read_sync_get_response, validate_sync_endpoint,
 };
 use crate::sync::s3_sigv4::sign_s3_headers;
@@ -91,14 +92,14 @@ impl S3Backend {
         method: &str,
         url: &reqwest::Url,
         body: &[u8],
+        extra_headers: &[(&str, &str)],
     ) -> BistreResult<reqwest::header::HeaderMap> {
         sign_s3_headers(
             method,
             url,
-            &self.region,
-            &self.access_key,
-            self.secret_key.as_str(),
+            (&self.region, &self.access_key, self.secret_key.as_str()),
             body,
+            extra_headers,
         )
     }
 }
@@ -107,7 +108,7 @@ impl SyncBackend for S3Backend {
     fn test_connection(&self) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move {
             let url = self.bucket_url()?;
-            let headers = self.sign("HEAD", &url, &[])?;
+            let headers = self.sign("HEAD", &url, &[], &[])?;
             let resp = self
                 .client
                 .head(url)
@@ -123,11 +124,11 @@ impl SyncBackend for S3Backend {
         &self,
         rel_key: &str,
         max_bytes: usize,
-    ) -> BoxFuture<'_, BistreResult<Option<Vec<u8>>>> {
+    ) -> BoxFuture<'_, BistreResult<Option<RemoteObject>>> {
         let rel_key = rel_key.to_owned();
         Box::pin(async move {
             let url = self.object_url(&rel_key)?;
-            let headers = self.sign("GET", &url, &[])?;
+            let headers = self.sign("GET", &url, &[], &[])?;
             let resp = self
                 .client
                 .get(url)
@@ -144,11 +145,14 @@ impl SyncBackend for S3Backend {
         rel_key: &str,
         bytes: Vec<u8>,
         content_type: &'static str,
-    ) -> BoxFuture<'_, BistreResult<()>> {
+        precondition: PutPrecondition,
+    ) -> BoxFuture<'_, BistreResult<PutOutcome>> {
         let rel_key = rel_key.to_owned();
         Box::pin(async move {
             let url = self.object_url(&rel_key)?;
-            let headers = self.sign("PUT", &url, &bytes)?;
+            let extra = precondition.header_pair();
+            let extra_slice = extra.as_slice();
+            let headers = self.sign("PUT", &url, &bytes, extra_slice)?;
             let resp = self
                 .client
                 .put(url)
@@ -158,7 +162,7 @@ impl SyncBackend for S3Backend {
                 .send()
                 .await
                 .map_err(|_| sync_err("s3_put_network"))?;
-            check_sync_put_response(resp.status(), "s3_put")
+            check_sync_conditional_put_response(resp.status(), "s3_put", &precondition, true)
         })
     }
 }
