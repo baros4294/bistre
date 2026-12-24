@@ -4,6 +4,8 @@
 pub(crate) mod cache_metrics;
 mod history_projection;
 
+#[cfg(test)]
+pub(crate) use crate::compaction::scaled_keep_recent_tokens;
 use crate::events::{emit, emit_logged, note_write};
 use crate::wallet;
 use crate::{
@@ -12,15 +14,15 @@ use crate::{
     ToolRiskTier, UNIX_EPOCH, Uuid, broadcast, compaction, providers,
 };
 use bistre_protocol::{BistreResult, UsageMetrics};
+#[cfg(test)]
+pub(crate) use history_projection::project_turn_history_with_options;
 pub(crate) use history_projection::{
     TurnHistoryOptions, append_ephemeral_goal_reminder, append_ephemeral_trailing_context,
-    build_frozen_system_prompt, compact_before_send, has_goal_chain_drift,
-    history_has_client_filter, history_open_permitted, is_ephemeral_trailing_context,
-    is_human_user_turn, load_thread_mode, load_turn_context, project_turn_history,
-    project_turn_history_with_mode, resolve_turn_tool_catalog_strict, tools_wire_has_tool,
+    build_frozen_system_prompt, has_goal_chain_drift, history_has_client_filter,
+    history_open_permitted, is_ephemeral_trailing_context, is_human_user_turn, load_thread_mode,
+    load_turn_context, project_turn_history, project_turn_history_with_frontier,
+    resolve_turn_tool_catalog_strict, tools_wire_has_tool,
 };
-#[cfg(test)]
-pub(crate) use history_projection::{project_turn_history_with_options, scaled_keep_recent_tokens};
 
 /// System prompt input for [`reserve_paid_request`]: either raw text to count or a precomputed
 /// branch token estimate (system prompt plus active branch history).

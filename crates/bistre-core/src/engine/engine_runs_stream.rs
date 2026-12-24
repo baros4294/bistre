@@ -18,7 +18,7 @@ use crate::engine::stream_stitch::HopLeadingEdgeBuffer;
 use crate::events::{emit, note_write};
 use crate::turn_context::{DELTA_FRAME, emit_delta, reserve_paid_request};
 use crate::wallet::SpendReservation;
-use crate::{Arc, DiagnosticKey, EngineEvent, compaction, providers};
+use crate::{Arc, DiagnosticKey, EngineEvent, providers};
 
 impl DurableRun<'_> {
     fn build_stream_options<'a>(
@@ -391,19 +391,13 @@ impl DurableRun<'_> {
             self.reset_turn_wal();
         }
         self.complete_error_step(step_rec_id, "retrying", &err, elapsed_ms, None);
-        match compaction::recover_overflow_compaction(
-            self.storage,
-            self.events_tx,
-            self.thread_id,
-            &self.current_parent_id,
+        if self.compact_branch_auto(
+            step.ctx_window,
+            "overflow compaction could not shrink branch",
         ) {
-            Ok(Some(summary_id)) => {
-                self.current_parent_id = summary_id;
-                RunEvent::ContextCompacted
-            }
-            Ok(None) => RunEvent::stream_failed(err.key, err.detail_code, None),
-            Err(read_err) => RunEvent::stream_failed(read_err.key, read_err.detail_code, None),
+            return RunEvent::ContextCompacted;
         }
+        RunEvent::stream_failed(err.key, err.detail_code, None)
     }
 
     #[expect(

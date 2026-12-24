@@ -9,34 +9,46 @@
 //! - Stale tool outputs compact in 16-step batches so prompt-cache prefixes remain stable between
 //!   compaction boundaries, and cross-provider reasoning handoffs preserve up to 8,000 chars.
 
+mod frontier;
 mod handoff_ledger;
+mod service;
 mod tool_break_even;
 mod tool_compaction;
 mod turn_groups;
 
+use bistre_protocol::compaction as proto_compaction;
 use bistre_protocol::{BistreResult, NodeRecord, NodeRole};
 use bistre_storage::StorageHandle;
-use serde_json::{Value, json};
 
 use crate::tokenizer::{count_node_tokens, count_tokens};
+pub use frontier::CompactionFrontier;
 pub(crate) use handoff_ledger::{
-    STAGE_HANDOFF_META_KEY, StageHandoffLedgers, apply_ledgers_to_summary_body,
-    collect_branch_ledgers, compact_subagent_history_summary, format_subagent_task_prompt,
+    StageHandoffLedgers, compact_subagent_history_summary, format_subagent_task_prompt,
     prepare_subagent_handoff,
 };
+pub use proto_compaction::project_effective_history;
+#[cfg(test)]
+pub(crate) use proto_compaction::{
+    AUTO_COMPACT_MAX_PERCENT, AUTO_COMPACT_MIN_PERCENT, CompactionPolicy, cache_break_even_allows,
+    scaled_keep_recent_tokens,
+};
+pub(crate) use proto_compaction::{
+    CompactionBudget, DEFAULT_KEEP_RECENT_TOKENS, DEFAULT_MIN_RECENT_TURN_GROUPS,
+    auto_compact_reserve_percent, compute_frontier_policy_hash, condensed_messages,
+    format_cross_provider_reasoning_handoff, from_pin, history_opens_with_summary, parse_meta_json,
+    plan_image_retention, should_auto_compact,
+};
+pub(crate) use service::{CompactionRequest, CompactionService};
 pub use tool_compaction::{
     TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
 };
-use tool_compaction::{append_provenance_footer, extract_provenance_refs};
 #[cfg(test)]
-pub(crate) use tool_compaction::{cache_break_even_allows, compact_tool_outputs_quantized};
 pub(crate) use tool_compaction::{
-    compact_tool_outputs_for_turn_parsed, evict_superseded_reads_for_summary,
+    compact_tool_outputs_for_turn_parsed, compact_tool_outputs_quantized,
+    evict_superseded_reads_for_summary, read_index_full_build_count,
+    reset_read_index_full_build_count,
 };
-pub(crate) use turn_groups::{
-    CompactionPolicy, DEFAULT_MIN_RECENT_TURN_GROUPS, enforce_role_alternation_parsed,
-    partition_atomic_turn_groups, split_branch_with_policy,
-};
+pub(crate) use turn_groups::enforce_role_alternation_parsed;
 #[cfg(test)]
 pub(crate) use turn_groups::{enforce_role_alternation, enforce_role_alternation_with};
 
@@ -70,351 +82,18 @@ pub(crate) fn estimate_history_tokens_for_model(
     history: &[NodeRecord],
     model_id: Option<&str>,
 ) -> u64 {
-    history.iter().fold(0_u64, |acc, node| {
-        acc.saturating_add(estimate_node_tokens_for_model(node, model_id))
+    history.iter().fold(0_u64, |acc, n| {
+        acc.saturating_add(estimate_node_tokens_for_model(n, model_id))
     })
 }
 
-/// What replay sends besides the text: tool calls (name + arguments), a tool result's
-/// output, and reasoning blocks (their text, or their opaque payload, which the provider counts
-/// too). Over-counting an opaque payload only makes compaction start a little early.
 fn replayed_meta_tokens(node: &NodeRecord) -> u64 {
     let meta = crate::replay_policy::parse_turn_wire_meta(node.provider_meta_json.as_deref());
     tool_break_even::replayed_meta_tokens_from_parsed(&meta)
 }
 
-/// The lowest and highest fill (percent of the context window) the user may pick for auto
-/// compaction; the highest still leaves room for the reply.
-pub(crate) const AUTO_COMPACT_MIN_PERCENT: u8 = 50;
-pub(crate) const AUTO_COMPACT_MAX_PERCENT: u8 = 95;
-
-/// The share of the context window kept free when a run shortens the chat once a request
-/// would fill `at_percent` of it (Settings), clamped to the allowed range.
-pub(crate) fn auto_compact_reserve_percent(at_percent: u8) -> u8 {
-    100 - at_percent.clamp(AUTO_COMPACT_MIN_PERCENT, AUTO_COMPACT_MAX_PERCENT)
-}
-
-/// Returns `true` when estimated tokens cross the configurable compaction reserve threshold
-/// (e.g., `reserve_percent = 20` triggers compaction once 80% of `context_window_tokens` is full).
-pub(crate) fn should_auto_compact(
-    estimated_tokens: u64,
-    context_window_tokens: u64,
-    reserve_percent: u8,
-) -> bool {
-    if context_window_tokens == 0 {
-        return false;
-    }
-    let clamped_reserve = reserve_percent.min(50);
-    let active_limit = context_window_tokens.saturating_mul(100 - u64::from(clamped_reserve)) / 100;
-    estimated_tokens >= active_limit
-}
-
-fn parse_meta_json(raw: Option<&str>) -> Option<Value> {
-    match serde_json::from_str::<Value>(raw?) {
-        Ok(v) => Some(v),
-        Err(_) => None,
-    }
-}
-
-/// Projects raw branch ancestry into the effective prompt window, honoring:
-/// 1. Any user-pinned **Fixed Context Start** node (`pinned_start_node_id`), AND
-/// 2. The latest active `NodeRole::CompactionSummary` node (preserving any pinned start prefix
-///    before `covered_span[0]` + `[CompactionSummary]` + kept suffix).
-pub fn project_effective_history(
-    branch: &[NodeRecord],
-    pinned_start_node_id: Option<&str>,
-) -> Vec<NodeRecord> {
-    let start_slice = from_pin(branch, pinned_start_node_id);
-    let Some((summary_pos, kept_pos, cover_start)) = latest_summary_split(start_slice) else {
-        return start_slice.to_vec();
-    };
-    let Some(summary) = start_slice.get(summary_pos) else {
-        return start_slice.to_vec();
-    };
-    let mut effective = Vec::new();
-    let push_non_summary = |out: &mut Vec<NodeRecord>, slice: Option<&[NodeRecord]>| {
-        out.extend(
-            slice
-                .unwrap_or_default()
-                .iter()
-                .filter(|n| n.role != NodeRole::CompactionSummary)
-                .cloned(),
-        );
-    };
-    if cover_start > 0 {
-        push_non_summary(&mut effective, start_slice.get(..cover_start));
-    }
-    effective.push(summary.clone());
-    push_non_summary(&mut effective, start_slice.get(kept_pos..));
-    effective
-}
-
-/// The messages the latest summary stands in for: on the branch from the context-start pin,
-/// every message in the compacted span before the summary's first kept one. Their full text
-/// stays saved; the prompt carries only the summary. Empty when nothing is condensed.
-pub(crate) fn condensed_messages(
-    branch: &[NodeRecord],
-    pinned_start_node_id: Option<&str>,
-) -> Vec<NodeRecord> {
-    let start_slice = from_pin(branch, pinned_start_node_id);
-    let Some((_, kept_pos, cover_start)) = latest_summary_split(start_slice) else {
-        return Vec::new();
-    };
-    let span = start_slice.get(cover_start..kept_pos).unwrap_or_default();
-    span.iter()
-        .filter(|n| n.role != NodeRole::CompactionSummary)
-        .cloned()
-        .collect()
-}
-
-/// Whether a summary is active in the history about to be sent. Role alternation may have merged
-/// it with an adjacent user message, so its `compaction` mark counts as well as its role.
-pub(crate) fn history_opens_with_summary(history: &[NodeRecord]) -> bool {
-    history.iter().any(|n| {
-        n.role == NodeRole::CompactionSummary
-            || parse_meta_json(n.provider_meta_json.as_deref())
-                .is_some_and(|v| v.get("compaction") == Some(&Value::Bool(true)))
-    })
-}
-
-fn from_pin<'a>(branch: &'a [NodeRecord], pinned_start_node_id: Option<&str>) -> &'a [NodeRecord] {
-    pinned_start_node_id
-        .and_then(|pin| branch.iter().position(|n| n.id == pin))
-        .and_then(|pos| branch.get(pos..))
-        .unwrap_or(branch)
-}
-
-/// Returns `(summary_pos, kept_pos, cover_start)` inside `nodes`. `cover_start > 0` when a
-/// Fixed Context Start pin was preserved verbatim before `covered_span[0]`.
-fn latest_summary_split(nodes: &[NodeRecord]) -> Option<(usize, usize, usize)> {
-    let summary_pos = nodes
-        .iter()
-        .rposition(|n| n.role == NodeRole::CompactionSummary)?;
-    let meta = parse_meta_json(nodes.get(summary_pos)?.provider_meta_json.as_deref());
-    let kept_pos = meta
-        .as_ref()
-        .and_then(|v| v.get("first_kept_node_id").and_then(Value::as_str))
-        .and_then(|kept_id| nodes.iter().position(|n| n.id == kept_id))
-        .unwrap_or(summary_pos + 1);
-    let cover_start = meta
-        .as_ref()
-        .filter(|v| {
-            v.get("pinned_start_node_id")
-                .and_then(Value::as_str)
-                .is_some()
-        })
-        .and_then(|v| v.get("covered_span")?.as_array()?.first()?.as_str())
-        .and_then(|first_id| nodes.get(..kept_pos)?.iter().position(|n| n.id == first_id))
-        .unwrap_or(0);
-    Some((summary_pos, kept_pos, cover_start))
-}
-
-/// Default token budget retained verbatim at the tail during compaction.
-pub(crate) const DEFAULT_KEEP_RECENT_TOKENS: u64 = 15_000;
-
-/// Character budget for cross-provider reasoning handoff (head + tail, never opaque signatures).
-pub(crate) const MAX_CROSS_PROVIDER_REASONING_CHARS: usize = 8_000;
-
-/// Formats reasoning text for replay when switching providers or wire dialects: preserves up to
-/// [`MAX_CROSS_PROVIDER_REASONING_CHARS`] (head + tail) and never forwards opaque signatures.
-#[must_use]
-pub(crate) fn format_cross_provider_reasoning_handoff(reasoning: &str) -> String {
-    let trimmed = reasoning.trim();
-    let char_count = trimmed.chars().count();
-    if char_count <= MAX_CROSS_PROVIDER_REASONING_CHARS {
-        return trimmed.to_owned();
-    }
-    let half = MAX_CROSS_PROVIDER_REASONING_CHARS / 2;
-    let head: String = trimmed.chars().take(half).collect();
-    let tail: String = trimmed.chars().skip(char_count - half).collect();
-    format!(
-        "{head}\n[... {} chars omitted ...]\n{tail}",
-        char_count - (half * 2)
-    )
-}
-
-fn prepare_compactable_slice<'a>(
-    storage: &StorageHandle,
-    thread_id: &str,
-    branch: &'a [NodeRecord],
-) -> BistreResult<(Option<String>, Vec<&'a NodeRecord>)> {
-    let pin = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
-    let active = from_pin(branch, pin.as_deref());
-    let regular: Vec<&NodeRecord> = active
-        .iter()
-        .filter(|n| n.role != NodeRole::CompactionSummary)
-        .collect();
-    if let Some(pin_id) = pin.as_deref()
-        && regular.first().is_some_and(|n| n.id == pin_id)
-    {
-        let groups = partition_atomic_turn_groups(&regular);
-        let after_pin = groups.first().map_or(1, |&(_, end)| end);
-        return Ok((
-            Some(pin_id.to_owned()),
-            regular.get(after_pin..).unwrap_or_default().to_vec(),
-        ));
-    }
-    Ok((None, regular))
-}
-
-fn prior_summary_lineage(branch: &[NodeRecord], hierarchical: bool) -> (u64, Vec<String>) {
-    if !hierarchical {
-        return (1, Vec::new());
-    }
-    let (mut max_lvl, mut ids) = (0_u64, Vec::new());
-    for s in branch
-        .iter()
-        .filter(|n| n.role == NodeRole::CompactionSummary)
-    {
-        if let Some(lvl) = parse_meta_json(s.provider_meta_json.as_deref())
-            .and_then(|v| v.get("summary_level")?.as_u64())
-        {
-            max_lvl = max_lvl.max(lvl);
-        }
-        ids.push(s.id.clone());
-    }
-    (max_lvl.saturating_add(1), ids)
-}
-
-fn commit_compaction_summary(
-    storage: &StorageHandle,
-    thread_id: &str,
-    branch: &[NodeRecord],
-    hierarchical: bool,
-    custom_summary_text: Option<&str>,
-    split_fn: impl FnOnce(&[&NodeRecord]) -> Option<usize>,
-) -> BistreResult<NodeRecord> {
-    let (pin_id, regular) = prepare_compactable_slice(storage, thread_id, branch)?;
-    let Some((to_compact, [first_kept, ..])) =
-        split_fn(&regular).and_then(|i| regular.split_at_checked(i))
-    else {
-        return Err(crate::tool_spill::err_invalid(
-            "not_enough_messages_to_compact",
-        ));
-    };
-    let (summary_level, child_summary_ids) = prior_summary_lineage(branch, hierarchical);
-    let (touched_files, blob_refs) = extract_provenance_refs(to_compact);
-    let first_id = to_compact.first().map_or("", |n| n.id.as_str());
-    let last_id = to_compact.last().map_or("", |n| n.id.as_str());
-    let custom = custom_summary_text.map(str::trim).filter(|s| !s.is_empty());
-    let base_body = custom.map_or_else(
-        || synthesize_local_summary(&evict_superseded_reads_for_summary(to_compact)),
-        str::to_owned,
-    );
-    let (ledger_body, merged_ledgers) = apply_ledgers_to_summary_body(
-        base_body,
-        &collect_branch_ledgers(from_pin(branch, pin_id.as_deref())),
-    );
-    let recall_on = crate::events::ok_or_warn(
-        storage.load_settings(),
-        "settings unreadable; omitting recall hint",
-    )
-    .is_some_and(|s| s.trust_preset != bistre_protocol::TrustPreset::Off);
-    let summary_body = append_provenance_footer(
-        ledger_body,
-        to_compact.len(),
-        (first_id, last_id),
-        &touched_files,
-        &blob_refs,
-        recall_on,
-    );
-    let mut meta = json!({
-        "compaction": true,
-        "compacted_count": to_compact.len(),
-        "first_kept_node_id": first_kept.id,
-        "reversible": true,
-        "summary_level": summary_level,
-        "covered_span": [first_id, last_id],
-        "touched_files": touched_files,
-        "blob_refs": blob_refs,
-    });
-    if let Some(obj) = meta.as_object_mut() {
-        if hierarchical {
-            obj.insert("child_summary_ids".to_owned(), json!(child_summary_ids));
-        }
-        if let Some(pin) = pin_id.as_deref() {
-            obj.insert("pinned_start_node_id".to_owned(), json!(pin));
-        }
-        if !merged_ledgers.is_empty() {
-            obj.insert(STAGE_HANDOFF_META_KEY.to_owned(), json!(merged_ledgers));
-        }
-    }
-    storage.append_node(
-        thread_id.to_owned(),
-        branch.last().map(|n| n.id.clone()),
-        NodeRole::CompactionSummary,
-        summary_body,
-        Some(meta.to_string()),
-    )
-}
-
-/// Creates a hierarchical, reversible `CompactionSummary` DAG node honoring [`CompactionPolicy`],
-/// atomic tool-call pairing, and any Fixed Context Start pin (`D4-3`).
-pub(crate) fn create_hierarchical_compaction_with_policy(
-    storage: &StorageHandle,
-    thread_id: &str,
-    branch: &[NodeRecord],
-    policy: CompactionPolicy,
-    custom_summary_text: Option<&str>,
-) -> BistreResult<NodeRecord> {
-    commit_compaction_summary(storage, thread_id, branch, true, custom_summary_text, |r| {
-        split_branch_with_policy(r, policy)
-    })
-}
-
-/// Creates a hierarchical, reversible `CompactionSummary` DAG node retaining `keep_recent_tokens`
-/// verbatim and recording full provenance (`summary_level`, `child_summary_ids`, `covered_span`,
-/// `touched_files`, `blob_refs`).
-pub(crate) fn create_hierarchical_compaction(
-    storage: &StorageHandle,
-    thread_id: &str,
-    branch: &[NodeRecord],
-    keep_recent_tokens: u64,
-    custom_summary_text: Option<&str>,
-) -> BistreResult<NodeRecord> {
-    create_hierarchical_compaction_with_policy(
-        storage,
-        thread_id,
-        branch,
-        CompactionPolicy::for_cache_ratio(keep_recent_tokens, DEFAULT_MIN_RECENT_TURN_GROUPS, 100),
-        custom_summary_text,
-    )
-}
-
-/// Creates a deterministic local reversible `CompactionSummary` DAG node without deleting prior
-/// nodes, honoring atomic tool-call pairing and any Fixed Context Start pin.
-pub(crate) fn create_reversible_compaction(
-    storage: &StorageHandle,
-    thread_id: &str,
-    branch: &[NodeRecord],
-    keep_recent_turns: usize,
-    custom_summary_text: Option<&str>,
-) -> BistreResult<NodeRecord> {
-    commit_compaction_summary(
-        storage,
-        thread_id,
-        branch,
-        false,
-        custom_summary_text,
-        |regular| {
-            let groups = partition_atomic_turn_groups(regular);
-            let min_keep = keep_recent_turns.max(2);
-            let (mut kept_nodes, mut split_group) = (0_usize, groups.len());
-            for (g_idx, &(start, end)) in groups.iter().enumerate().rev() {
-                if kept_nodes >= min_keep {
-                    break;
-                }
-                kept_nodes = kept_nodes.saturating_add(end.saturating_sub(start));
-                split_group = g_idx;
-            }
-            groups
-                .get(split_group)
-                .and_then(|&(s, _)| (split_group > 0 && s > 0).then_some(s))
-        },
-    )
-}
-
-/// Reverts a reversible `CompactionSummary` node, restoring 100% of original history cleanly.
+/// Reverts a reversible `CompactionSummary` node, restoring 100% of original history cleanly
+/// and invalidating any persisted frontier checkpoint for `thread_id`.
 pub(crate) fn undo_compaction(
     storage: &StorageHandle,
     thread_id: &str,
@@ -426,76 +105,15 @@ pub(crate) fn undo_compaction(
     if !is_summary {
         return Err(crate::tool_spill::err_not_found("not_a_compaction_node"));
     }
-    storage.delete_node(thread_id.to_owned(), compaction_node_id.to_owned())
+    storage.delete_node(thread_id.to_owned(), compaction_node_id.to_owned())?;
+    CompactionFrontier::invalidate_checkpoint(storage, thread_id);
+    Ok(())
 }
 
 /// Deterministic Level-3 extractive fallback summary (guaranteed convergence without an LLM):
 /// preserves user objectives, salient diagnostics/symbols, and source node IDs within ~1,500 tokens.
 pub(crate) fn synthesize_local_summary(nodes: &[&NodeRecord]) -> String {
     crate::compaction_salience::synthesize_local_summary_evolved(nodes, 6_000)
-}
-
-/// Returns the set of node IDs whose image attachments should remain attached on replay,
-/// keeping at most `max_recent_images` most-recent image-bearing user/tool turns so long
-/// multimodal chats do not exhaust context windows.
-#[must_use]
-pub(crate) fn plan_image_retention(
-    history: &[NodeRecord],
-    max_recent_images: usize,
-) -> std::collections::HashSet<String> {
-    let mut keep = std::collections::HashSet::new();
-    if max_recent_images == 0 {
-        return keep;
-    }
-    let mut image_ids: Vec<String> = Vec::new();
-    for node in history {
-        let has_image = parse_meta_json(node.provider_meta_json.as_deref())
-            .and_then(|v| v.get("attachments")?.as_array().cloned())
-            .is_some_and(|arr| {
-                arr.iter().any(|a| {
-                    let mime = a.get("mime_type").and_then(Value::as_str);
-                    mime.is_some_and(|m| m.starts_with("image/"))
-                })
-            });
-        if has_image {
-            image_ids.push(node.id.clone());
-        }
-    }
-    // F-11a: quantize eviction to 2-image batches (rounding up so `keep.len() <= max_recent_images`)
-    // so alternating screenshot turns keep the prompt KV prefix byte-identical.
-    let drop_count = if image_ids.len() <= max_recent_images {
-        0
-    } else if max_recent_images >= 4 {
-        let excess = image_ids.len() - max_recent_images;
-        excess.div_ceil(2).saturating_mul(2).min(image_ids.len())
-    } else {
-        image_ids.len() - max_recent_images
-    };
-    keep.extend(image_ids.into_iter().skip(drop_count));
-    keep
-}
-
-/// Performs one-shot overflow recovery by compacting the active branch into a hierarchical
-/// summary node (falling back to reversible turn compaction) and emitting `NodeCommitted`.
-pub(crate) fn recover_overflow_compaction(
-    storage: &StorageHandle,
-    events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
-    thread_id: &str,
-    parent_id: &str,
-) -> BistreResult<Option<String>> {
-    let branch = storage.list_branch(thread_id, parent_id)?;
-    let keep = DEFAULT_KEEP_RECENT_TOKENS;
-    let recovered = create_hierarchical_compaction(storage, thread_id, &branch, keep, None)
-        .or_else(|_| create_reversible_compaction(storage, thread_id, &branch, 4, None));
-    let Some(summary) =
-        crate::events::ok_or_warn(recovered, "overflow compaction could not shrink branch")
-    else {
-        return Ok(None);
-    };
-    let id = summary.id.clone();
-    let ev = bistre_protocol::EngineEvent::NodeCommitted { node: summary };
-    crate::events::emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
-    Ok(Some(id))
 }
 
 #[cfg(test)]

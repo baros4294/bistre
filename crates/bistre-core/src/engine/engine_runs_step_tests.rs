@@ -190,6 +190,7 @@ impl StepTestHarness {
             resume_paused: false,
             last_workspace_root: None,
             frozen_prefix: super::prefix::FrozenPrefixState::default(),
+            compaction_frontier: None,
             wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
             last_wal_backpressure_warn: Mutex::new(None),
             run_finalized_in_commit: false,
@@ -544,5 +545,79 @@ fn maybe_precompact_counts_success_resets_ctx() -> Result<(), Box<dyn std::error
     assert_eq!(run_large.compaction_count, 1);
     assert_eq!(run_large.last_compaction_step, Some(0));
     assert_eq!(run_large.last_ctx_tokens, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn prepare_step_reuses_frontier_cache() -> Result<(), Box<dyn std::error::Error>> {
+    let harness = StepTestHarness::new(2, 0)?;
+    let mut parent = harness.leaf_id.clone();
+    for idx in 0..20_usize {
+        let a = harness.storage.append_node(
+            harness.thread_id.clone(),
+            Some(parent),
+            NodeRole::Assistant,
+            format!("Calling tool {idx}"),
+            Some(
+                json!({ "tool_calls": [{ "id": format!("call-{idx}"), "name": "read", "arguments": r#"{"path":"src/lib.rs"}"# }] })
+                    .to_string(),
+            ),
+        )?;
+        let t = harness.storage.append_node(
+            harness.thread_id.clone(),
+            Some(a.id),
+            NodeRole::Tool,
+            format!("# src/lib.rs (lines 1..80)\n{}", "line content ".repeat(180)),
+            Some(json!({ "tool_result": { "call_id": format!("call-{idx}"), "name": "read", "is_error": false } }).to_string()),
+        )?;
+        parent = t.id;
+    }
+    let tail_asst = harness.storage.append_node(
+        harness.thread_id.clone(),
+        Some(parent),
+        NodeRole::Assistant,
+        "Analyzed reads.".to_owned(),
+        None,
+    )?;
+    let u_next = harness.storage.append_node(
+        harness.thread_id.clone(),
+        Some(tail_asst.id),
+        NodeRole::User,
+        "Continue step 1.".to_owned(),
+        None,
+    )?;
+    harness.storage.set_kv_meta(
+        format!("provider.adv:{}", harness.provider.id),
+        json!({ "modelOverrides": { TEST_CHAT_MODEL: { "contextLimit": 8_000 } } }).to_string(),
+    )?;
+    let mut run = harness.durable_run();
+    run.current_parent_id = u_next.id;
+
+    crate::compaction::reset_read_index_full_build_count();
+    let _step1 = prepare_ready(&mut run).await?;
+    let frontier1 = run.compaction_frontier.as_ref().ok_or("frontier1")?;
+    let frozen_upto = frontier1.compact_upto_idx().ok_or("frozen_upto")?;
+    let frozen_arcs: Vec<Arc<bistre_protocol::NodeRecord>> = frontier1
+        .nodes()
+        .get(..=frozen_upto)
+        .ok_or("frozen_arcs")?
+        .to_vec();
+    assert_eq!(crate::compaction::read_index_full_build_count(), 0);
+
+    let u_step2 = harness.storage.append_node(
+        harness.thread_id.clone(),
+        Some(run.current_parent_id.clone()),
+        NodeRole::User,
+        "Continue step 2.".to_owned(),
+        None,
+    )?;
+    run.current_parent_id = u_step2.id;
+    let _step2 = prepare_ready(&mut run).await?;
+    assert_eq!(crate::compaction::read_index_full_build_count(), 0);
+    let frontier2 = run.compaction_frontier.as_ref().ok_or("frontier2")?;
+    for (idx, prev) in frozen_arcs.iter().enumerate() {
+        let cur = frontier2.nodes().get(idx).ok_or("cur node")?;
+        assert!(Arc::ptr_eq(prev, cur));
+    }
     Ok(())
 }

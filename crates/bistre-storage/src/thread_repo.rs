@@ -12,7 +12,7 @@ pub(crate) const THREAD_COLUMNS: &str = "id, workspace_id, title, mode, topic, a
 pub(crate) const THREAD_SELECT: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads";
 
 /// Canonical per-thread `kv_meta` key prefixes removed via indexed PK lookups on `delete_thread`.
-pub(crate) const THREAD_KV_PREFIXES: [&str; 10] = [
+pub(crate) const THREAD_KV_PREFIXES: [&str; 11] = [
     "thread_todos:",
     "thread_reply_prefill:",
     "thread.last_viewed_rev:",
@@ -23,6 +23,7 @@ pub(crate) const THREAD_KV_PREFIXES: [&str; 10] = [
     "thread_masked_tools:",
     "thread_goal:",
     "thread_persistent:",
+    crate::COMPACTION_FRONTIER_KV_PREFIX,
 ];
 
 fn apply_thread_patch(
@@ -334,13 +335,6 @@ impl StorageHandle {
         )
     }
 
-    /// The branch that ends at `leaf_id`, root first: a recursive walk up the parent
-    /// links in SQLite, so a step reads only its own branch, not every node of the thread.
-    /// Bounded by [`MAX_BRANCH_DEPTH`]; a cycle stops at the depth cap.
-    pub fn list_branch(&self, thread_id: &str, leaf_id: &str) -> BistreResult<Vec<NodeRecord>> {
-        crate::thread_queries::list_branch_on(&*self.open_reader()?, thread_id, leaf_id)
-    }
-
     /// Deletes a single DAG node cleanly, reparenting direct children and updating `active_head_node_id`.
     pub fn delete_node(&self, thread_id: String, node_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
@@ -385,6 +379,7 @@ impl StorageHandle {
                 "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
                 params![next_head, now, &thread_id],
             )?;
+            crate::thread_queries::clear_frontier_on(tx, &thread_id)?;
             Ok(true)
         })
     }
@@ -417,6 +412,7 @@ impl StorageHandle {
                 "UPDATE threads SET updated_at_ms = ?1 WHERE id = ?2",
                 params![now, &thread_id],
             )?;
+            crate::thread_queries::clear_frontier_on(tx, &thread_id)?;
             Ok(node)
         })
     }

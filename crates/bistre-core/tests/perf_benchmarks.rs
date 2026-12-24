@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use bistre_core::daemon_serve::{AttachedApps, serve_ipc_connection_with_shutdown};
 use bistre_core::ipc_client::daemon_ipc_endpoint;
 use bistre_core::{
-    InProcessEngine, SseFramer, StreamState, VaultKey, bench_count_tokens,
-    compact_tool_outputs_with_policy, extract_markdown_link_sources, project_effective_history,
+    CompactionFrontier, InProcessEngine, SseFramer, StreamState, VaultKey, bench_count_tokens,
+    extract_markdown_link_sources,
 };
 use bistre_ipc_client::pool::IpcMuxPool;
 use bistre_ipc_client::relaunch::RelaunchCoordinator;
@@ -422,53 +422,54 @@ fn bench_grounding_and_compaction_scaling() {
         "adversarial ratio={ratio:.2}x max={max_adv_us}us"
     );
 
-    let build_turns = |n: usize| -> Vec<NodeRecord> {
-        (0..n)
-            .map(|i| NodeRecord {
-                id: format!("c-{i:04}"),
-                thread_id: "t-comp".to_owned(),
-                parent_id: i.checked_sub(1).map(|p| format!("c-{p:04}")),
-                role: match i % 3 {
-                    0 => NodeRole::User,
-                    1 => NodeRole::Assistant,
-                    _ => NodeRole::Tool,
-                },
-                content: format!("Payload line #{i} {}", "data ".repeat(24)),
-                provider_meta_json: None,
-                created_at_ms: i64::try_from(i).unwrap_or(0),
+    let build_turns = |tag: &str, start: usize, count: usize| -> Vec<Arc<NodeRecord>> {
+        (start..start + count)
+            .map(|i| {
+                Arc::new(NodeRecord {
+                    id: format!("{tag}-{i:04}"),
+                    thread_id: format!("t-comp-{tag}"),
+                    parent_id: i.checked_sub(1).map(|p| format!("{tag}-{p:04}")),
+                    role: match i % 3 {
+                        0 => NodeRole::User,
+                        1 => NodeRole::Assistant,
+                        _ => NodeRole::Tool,
+                    },
+                    content: format!("Payload {tag} line #{i:04} {}", "data ".repeat(24)),
+                    provider_meta_json: None,
+                    created_at_ms: i64::try_from(i).unwrap_or(0),
+                })
             })
             .collect()
     };
-    let h200 = build_turns(200);
-    let h1600 = build_turns(1_600);
-    let t200 = Instant::now();
-    let out200 = compact_tool_outputs_with_policy(
-        &project_effective_history(&h200, None),
-        256,
-        100,
-        true,
-        false,
-    );
-    let us200 = t200.elapsed().as_micros().max(1);
-    let t1600 = Instant::now();
-    let out1600 = compact_tool_outputs_with_policy(
-        &project_effective_history(&h1600, None),
-        256,
-        100,
-        true,
-        false,
-    );
-    let us1600 = t1600.elapsed().as_micros().max(1);
+    let (mut f200, mut f1600) = (CompactionFrontier::new(1), CompactionFrontier::new(1));
+    f200.advance(&build_turns("a0200", 0, 200), 256, 100, true, false);
+    f1600.advance(&build_turns("b1600", 0, 1_600), 256, 100, true, false);
+    let (mut s200_us, mut s1600_us) = (Vec::with_capacity(5), Vec::with_capacity(5));
+    let (mut out200_len, mut out1600_len) = (0_usize, 0_usize);
+    for step in 0..5_usize {
+        let d200 = build_turns("a0200", 200 + step * 64, 64);
+        let d1600 = build_turns("b1600", 1_600 + step * 64, 64);
+        let t200 = Instant::now();
+        out200_len = f200.advance(&d200, 256, 100, true, false).len();
+        s200_us.push(t200.elapsed().as_micros().max(1));
+        let t1600 = Instant::now();
+        out1600_len = f1600.advance(&d1600, 256, 100, true, false).len();
+        s1600_us.push(t1600.elapsed().as_micros().max(1));
+    }
+    s200_us.sort_unstable();
+    s1600_us.sort_unstable();
+    let us200 = s200_us.get(2).copied().unwrap_or(1);
+    let us1600 = s1600_us.get(2).copied().unwrap_or(1);
     let comp_ratio = f64::from(u32::try_from(us1600).unwrap_or(u32::MAX))
         / f64::from(u32::try_from(us200).unwrap_or(u32::MAX));
     emit_line(&format!(
         "[PERF_BENCH] compaction_scaling: 200={us200}us 1600={us1600}us ratio={comp_ratio:.2}x"
     ));
-    assert_eq!(out200.len(), 200);
-    assert_eq!(out1600.len(), 1_600);
+    assert_eq!(out200_len, 200 + 5 * 64);
+    assert_eq!(out1600_len, 1_600 + 5 * 64);
     assert!(
-        comp_ratio <= 20.0 || us1600 < 25_000,
-        "comp_ratio={comp_ratio:.2}x"
+        comp_ratio <= 1.25 || us1600 <= us200.saturating_add(150),
+        "comp_ratio={comp_ratio:.2}x (200={us200}us, 1600={us1600}us)"
     );
 }
 

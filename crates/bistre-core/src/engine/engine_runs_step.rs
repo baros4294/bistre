@@ -10,12 +10,13 @@ use crate::agent_tools::ActiveToolCatalog;
 use crate::engine::continuation_plan::{ContinuationPlan, ContinuationTier};
 use crate::engine::run_machine::RunMachineState;
 use crate::engine::run_machine::continuation::ContinuationDispatch;
+use crate::engine::run_machine::transitions::apply_run_metadata_update;
 use crate::events::note_write;
-use crate::provider_prefs::ProviderAdvancedPrefs;
+use crate::provider_prefs::{ProviderAdvancedPrefs, load_provider_overrides};
 use crate::replay_policy::{ChainPlan, ReplayContext};
 use crate::turn_context::{
-    PromptBudget, TurnHistoryOptions, compact_before_send, history_open_permitted,
-    load_thread_mode, near_context_limit, project_turn_history_with_mode, reserve_paid_request,
+    PromptBudget, TurnHistoryOptions, apply_media_fallbacks, history_open_permitted,
+    load_thread_mode, near_context_limit, project_turn_history_with_frontier, reserve_paid_request,
     resolve_turn_tool_catalog_strict, utc_day_start_unix_ms, utc_now_unix_ms,
 };
 use crate::wallet::{SpendReservation, estimate_preflight_surcharge};
@@ -189,22 +190,14 @@ impl DurableRun<'_> {
         &mut self,
         ctx_window: Option<u64>,
     ) -> Result<(LoadedStep, ActiveToolCatalog), (BistreError, Option<String>)> {
-        let mode = self.map_fatal(load_thread_mode(self.storage, self.thread_id), false)?;
-        let catalog = self.map_fatal(
-            resolve_turn_tool_catalog_strict(self.storage, self.thread_id, mode),
-            false,
-        )?;
-        let overrides = self.map_fatal(
-            crate::provider_prefs::load_provider_overrides(self.storage, &self.provider.id),
-            false,
-        )?;
-        let resolved = self.frozen_prefix.resolve_system_prompt(
-            self.storage,
-            self.thread_id,
-            mode,
-            self.system_prompt,
-        );
-        let (prompt, base_tokens) = self.map_fatal(resolved, false)?;
+        let (st, tid) = (self.storage, self.thread_id);
+        let mode = self.map_fatal(load_thread_mode(st, tid), false)?;
+        let catalog = self.map_fatal(resolve_turn_tool_catalog_strict(st, tid, mode), false)?;
+        let overrides = self.map_fatal(load_provider_overrides(st, &self.provider.id), false)?;
+        let r = self
+            .frozen_prefix
+            .resolve_system_prompt(st, tid, mode, self.system_prompt);
+        let (prompt, base_tokens) = self.map_fatal(r, false)?;
         let opts = TurnHistoryOptions {
             keep_assistant_tail: core::mem::take(&mut self.resume_paused),
             is_continuing: self.accumulated_res.is_some(),
@@ -214,25 +207,17 @@ impl DurableRun<'_> {
             history_open_available: None,
             history_open_permitted: Some(history_open_permitted(&catalog)),
         };
-        let mut history = self.map_fatal(
-            project_turn_history_with_mode(
-                self.storage,
-                self.thread_id,
-                &self.current_parent_id,
-                mode,
-                opts,
-            ),
-            false,
-        )?;
+        let p = project_turn_history_with_frontier(
+            st,
+            tid,
+            &self.current_parent_id,
+            mode,
+            opts,
+            &mut self.compaction_frontier,
+        );
+        let mut history = self.map_fatal(p, false)?;
         crate::media_wire::carry_generated_media(&mut history, self.reads);
-        crate::turn_context::apply_media_fallbacks(
-            self.storage,
-            self.services,
-            self.provider,
-            self.reads,
-            &mut history,
-        )
-        .await;
+        apply_media_fallbacks(st, self.services, self.provider, self.reads, &mut history).await;
         let loaded = LoadedStep {
             mode,
             history,
@@ -356,13 +341,28 @@ impl DurableRun<'_> {
             partial_text_buffer: Some(String::new()),
             ..AgentRunUpdate::default()
         };
-        let r = crate::engine::run_machine::transitions::apply_run_metadata_update(
-            self.storage,
-            self.run_id,
-            patch,
-        );
+        let r = apply_run_metadata_update(self.storage, self.run_id, patch);
         note_write("agent_run_clear_abandoned_wal", r);
         self.accumulated_res = None;
+    }
+
+    pub(super) fn compact_branch_auto(&mut self, ctx_window: Option<u64>, warn_ctx: &str) -> bool {
+        let req = compaction::CompactionRequest::auto(
+            self.thread_id,
+            &self.current_parent_id,
+            ctx_window,
+            self.cache_ratio_permille(),
+            self.events_tx,
+        );
+        let Some(summary) = crate::events::ok_or_warn(
+            compaction::CompactionService::compact(self.storage, req),
+            warn_ctx,
+        ) else {
+            return false;
+        };
+        self.compaction_frontier = None;
+        self.current_parent_id = summary.id;
+        true
     }
 
     pub(super) fn maybe_precompact(
@@ -378,19 +378,11 @@ impl DurableRun<'_> {
         if !near_context_limit(self.storage, est, ctx_limit) {
             return false;
         }
-        let Some(id) = compact_before_send(
-            self.storage,
-            self.events_tx,
-            self.thread_id,
-            &self.current_parent_id,
-            Some(ctx_limit),
-            self.cache_ratio_permille(),
-        ) else {
+        if !self.compact_branch_auto(Some(ctx_limit), "proactive compaction skipped") {
             return false;
-        };
+        }
         self.record_compaction(step_index);
         self.last_ctx_tokens = 0;
-        self.current_parent_id = id;
         true
     }
 
