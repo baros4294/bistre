@@ -3427,7 +3427,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 sys.argv = orig_argv
 
         # Run representative solo_first / solo_second e2e bash simulations alongside Cases 1, 2, 4, and 5 in parallel.
-        e2e_solo_cases = [c for c in solo_cases if c[0] in {"workflow", "truncated_file_list"}]
+        e2e_solo_cases = [c for c in solo_cases if c[0] in {"workflow", "cargo_toml", "truncated_file_list"}]
         e2e_tasks: list[tuple[str, object]] = [
             ("case1_disjoint", lambda: run_batch(twenty_one_disjoint)),
             ("case2_overlap", lambda: run_batch(overlap_prs)),
@@ -3558,25 +3558,45 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             proc, actions = e2e_results[f"solo_second:{label}"]
             with self.subTest(solo_second=label):
                 self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-                self.assertEqual(
-                    actions,
-                    [
-                        {"op": "merge", "pr": 323, "head_sha": f"{323:040x}"},
-                        {"op": "merge", "pr": 325, "head_sha": f"{325:040x}"},
-                        {"op": "check_main_ci", "head_sha": f"{2:040x}"},
-                        {
-                            "op": "workflow_run",
-                            "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"],
-                            "main_sha": f"{2:040x}",
-                        },
-                        {
-                            "op": "update_branch",
-                            "pr": 324,
-                            "token": "pat-update-token",
-                            "fields": {"expected_head_sha": f"{324:040x}"},
-                        },
-                    ],
-                )
+                if label == "workflow":
+                    # Non-release .github/workflows/ PRs are prioritized ahead of regular feature PRs
+                    # while strictly preserving solo-only merge isolation.
+                    self.assertEqual(
+                        actions[:3],
+                        [
+                            {"op": "merge", "pr": 324, "head_sha": f"{324:040x}"},
+                            {"op": "check_main_ci", "head_sha": f"{1:040x}"},
+                            {
+                                "op": "workflow_run",
+                                "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"],
+                                "main_sha": f"{1:040x}",
+                            },
+                        ],
+                    )
+                    self.assertEqual(
+                        sorted(a["pr"] for a in actions[3:] if a["op"] == "update_branch"),
+                        [323, 325],
+                    )
+                else:
+                    self.assertEqual(
+                        actions,
+                        [
+                            {"op": "merge", "pr": 323, "head_sha": f"{323:040x}"},
+                            {"op": "merge", "pr": 325, "head_sha": f"{325:040x}"},
+                            {"op": "check_main_ci", "head_sha": f"{2:040x}"},
+                            {
+                                "op": "workflow_run",
+                                "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"],
+                                "main_sha": f"{2:040x}",
+                            },
+                            {
+                                "op": "update_branch",
+                                "pr": 324,
+                                "token": "pat-update-token",
+                                "fields": {"expected_head_sha": f"{324:040x}"},
+                            },
+                        ],
+                    )
 
         # 4. Graceful stop on mid-batch merge failure: #331 merges, #332 fails, #333 is not attempted;
         # main CI dispatches once and all 3 disjoint remaining stale PRs (#332, #333, #334) refresh in parallel.
@@ -4004,10 +4024,10 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             ],
         )
 
-        # 1. 45 disjoint stale PRs: Wave 1 evaluates only 12 PRs, batch-refreshes 10, and stops early without touching PRs #13..#45.
+        # 1. 45 disjoint stale PRs: Wave 1 evaluates only 12 PRs, batch-refreshes 4, and stops early without touching PRs #13..#45.
         self.assertEqual(proc1.returncode, 0, msg=proc1.stderr)
         refreshed_prs = sorted(a["pr"] for a in actions1 if a["op"] == "update_branch")
-        self.assertEqual(refreshed_prs, list(range(401, 411)))
+        self.assertEqual(refreshed_prs, list(range(401, 405)))
         fetched_pull_nums = {
             int(c.rsplit("/", 1)[1])
             for c in api_calls1
@@ -4050,6 +4070,314 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         # 4e. Ready PR #601 merges immediately without waiting on queued sibling #604 with null startedAt.
         self.assertEqual(proc4e.returncode, 0, msg=proc4e.stderr)
         self.assertEqual([a["pr"] for a in actions4e if a["op"] == "merge"], [601])
+
+    def test_stitch_automerge_active_ci_cap_and_workflow_pr_priority(self) -> None:
+        if os.name == "nt":
+            self.skipTest("bash workflow simulation runs on POSIX hosts")
+
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        marker = "        run: |\n"
+        start = wf.index(marker) + len(marker)
+        script_src = "\n".join(
+            ln[10:] if ln.startswith(" " * 10) else ln for ln in wf[start:].splitlines()
+        ) + "\n"
+
+        def run_sim(
+            prs: list[dict[str, object]],
+            *,
+            event_name: str = "schedule",
+            tested_sha: str = "",
+            active_ci_runs: list[dict[str, object]] | None = None,
+        ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]], list[str]]:
+            with tempfile.TemporaryDirectory() as td:
+                td_path = pathlib.Path(td)
+                bin_dir = td_path / "bin"
+                bin_dir.mkdir()
+                actions_log = td_path / "actions.jsonl"
+                api_log = td_path / "api_calls.log"
+                state_path = td_path / "state.json"
+                state_path.write_text(
+                    json.dumps({"prs": prs, "main_sha": "f" * 40, "active_ci_runs": active_ci_runs or []}),
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                (td_path / "mutants.yml").write_text(
+                    (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
+                _write_sleep_stub(bin_dir)
+                gh_stub_body = (
+                    "args = sys.argv[1:]\n"
+                    "td = os.environ['FAKE_GH_DIR']\n"
+                    "state_file = os.path.join(td, 'state.json')\n"
+                    "state = _load_state(state_file)\n"
+                    "def log_action(entry):\n"
+                    "    _append_line(os.path.join(td, 'actions.jsonl'), json.dumps(entry))\n"
+                    "def log_api(line):\n"
+                    "    _append_line(os.path.join(td, 'api_calls.log'), line)\n"
+                    "def emit(obj):\n"
+                    "    _emit(obj, args)\n"
+                    "if args[:2] == ['pr', 'merge']:\n"
+                    "    merged_num = int(args[2])\n"
+                    "    log_action({'op': 'merge', 'pr': merged_num})\n"
+                    "    def _adv(st):\n"
+                    "        for p in st['prs']:\n"
+                    "            if p['number'] != merged_num:\n"
+                    "                p['behind_by'] = int(p.get('behind_by', 0)) + 1\n"
+                    "    _mutate_state(state_file, _adv)\n"
+                    "    sys.exit(0)\n"
+                    "if args[:2] == ['workflow', 'run']:\n"
+                    "    log_action({'op': 'workflow_run', 'args': args[2:]})\n"
+                    "    sys.exit(0)\n"
+                    "if args[:2] == ['api', 'graphql']:\n"
+                    "    log_api('graphql')\n"
+                    "    gql_nodes = []\n"
+                    "    for p in state['prs']:\n"
+                    "        login = (p.get('user') or {}).get('login') or 'google-labs-stitch[bot]'\n"
+                    "        gql_author = {'__typename': 'Bot', 'login': 'google-labs-stitch'} if login == 'google-labs-stitch[bot]' else {'__typename': 'User', 'login': login}\n"
+                    "        gql_commits = [{'commit': {'author': {'name': login, 'email': '315546542+google-labs-stitch[bot]@users.noreply.github.com', 'user': None if login == 'google-labs-stitch[bot]' else {'login': login}}}}]\n"
+                    "        gql_nodes.append({\n"
+                    "            'number': p['number'], 'state': 'OPEN', 'title': p['title'], 'isDraft': False,\n"
+                    "            'baseRefName': 'main', 'headRefName': p['head']['ref'], 'headRefOid': p['head']['sha'],\n"
+                    "            'headRepository': {'nameWithOwner': 'baros4294/bistre'}, 'author': gql_author,\n"
+                    "            'labels': {'nodes': []}, 'mergeable': 'MERGEABLE', 'mergeStateStatus': p['mergeable_state'].upper(),\n"
+                    "            'files': {'nodes': [{'path': f['filename']} for f in p['files']]},\n"
+                    "            'commits': {'totalCount': len(gql_commits), 'nodes': gql_commits},\n"
+                    "            'headCommit': {'nodes': [{'commit': {'statusCheckRollup': {'contexts': {'nodes': p['gql_contexts']}}}}]},\n"
+                    "        })\n"
+                    "    emit({'data': {'repository': {'pullRequests': {'pageInfo': {'hasNextPage': False, 'endCursor': None}, 'nodes': gql_nodes}}}})\n"
+                    "    sys.exit(0)\n"
+                    "method = 'GET'\n"
+                    "idx = 1\n"
+                    "while idx < len(args):\n"
+                    "    if args[idx] == '-X':\n"
+                    "        method = args[idx + 1]; idx += 2\n"
+                    "    elif args[idx] in ('-H', '--header'):\n"
+                    "        idx += 2\n"
+                    "    else:\n"
+                    "        break\n"
+                    "endpoint = args[idx]\n"
+                    "log_api(f'{method} {endpoint}')\n"
+                    "if '/contents/.github/workflows/mutants.yml?ref=main' in endpoint:\n"
+                    "    sys.stdout.write(pathlib.Path(td, 'mutants.yml').read_text(encoding='utf-8'))\n"
+                    "    sys.exit(0)\n"
+                    "prs_by_num = {p['number']: p for p in state['prs']}\n"
+                    "prs_by_sha = {p['head']['sha']: p for p in state['prs']}\n"
+                    "m_commits = re.fullmatch(r'repos/baros4294/bistre/commits/([0-9a-f]{40})/pulls', endpoint)\n"
+                    "if m_commits:\n"
+                    "    sha = m_commits.group(1)\n"
+                    "    emit([p for p in state['prs'] if p['head']['sha'] == sha])\n"
+                    "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)', endpoint):\n"
+                    "    emit(prs_by_num[int(endpoint.rsplit('/', 1)[1])])\n"
+                    "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/commits.*', endpoint):\n"
+                    "    num = int(endpoint.split('/')[-2])\n"
+                    "    login = prs_by_num[num]['user']['login']\n"
+                    "    emit([{'author': {'login': login}}])\n"
+                    "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/files.*', endpoint):\n"
+                    "    num = int(endpoint.split('/')[-2])\n"
+                    "    emit(prs_by_num[num]['files'])\n"
+                    "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/update-branch', endpoint) and method == 'PUT':\n"
+                    "    num = int(endpoint.split('/')[-2])\n"
+                    "    log_action({'op': 'update_branch', 'pr': num})\n"
+                    "elif '/actions/workflows/ci.yml/runs?branch=main' in endpoint:\n"
+                    "    emit({'workflow_runs': []})\n"
+                    "elif '/actions/workflows/ci.yml/runs?status=' in endpoint:\n"
+                    "    st_q = _qs_get(endpoint, 'status')\n"
+                    "    runs = [r for r in state['active_ci_runs'] if r.get('query_status', r.get('status')) == st_q]\n"
+                    "    emit({'workflow_runs': runs})\n"
+                    "elif '/actions/workflows/' in endpoint and '/runs?' in endpoint:\n"
+                    "    if '/actions/workflows/mutants.yml/runs?' in endpoint:\n"
+                    "        emit({'workflow_runs': []})\n"
+                    "    else:\n"
+                    "        emit({'workflow_runs': [{'created_at': '2026-12-22T20:05:00Z', 'event': 'pull_request', 'status': 'completed', 'conclusion': 'success'}]})\n"
+                    "elif '/compare/main...' in endpoint:\n"
+                    "    sha = endpoint.split('...', 1)[1]\n"
+                    "    emit({'behind_by': prs_by_sha[sha]['behind_by']})\n"
+                    "elif endpoint == 'repos/baros4294/bistre/git/ref/heads/main':\n"
+                    "    emit({'object': {'sha': state['main_sha']}})\n"
+                    "else:\n"
+                    "    raise SystemExit(f'unexpected gh api call: {method} {endpoint}')\n"
+                )
+                env = {
+                    **os.environ,
+                    "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+                    "FAKE_GH_DIR": str(td_path),
+                    "GH_TOKEN": "gh-default-token",
+                    "UPDATE_BRANCH_TOKEN": "pat-update-token",
+                    "REPO": "baros4294/bistre",
+                    "EVENT_NAME": event_name,
+                    "TESTED_SHA": tested_sha,
+                    "WORKFLOW_RUN_CONCLUSION": "success",
+                    "INPUT_PR_NUMBER": "",
+                }
+                with _fake_gh_server(bin_dir, gh_stub_body):
+                    proc = subprocess.run(["bash", "-c", script_src], env=env, capture_output=True, text=True, check=False)
+                actions = (
+                    [json.loads(line) for line in actions_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+                    if actions_log.exists()
+                    else []
+                )
+                api_calls = api_log.read_text(encoding="utf-8").splitlines() if api_log.exists() else []
+                return proc, actions, api_calls
+
+        def make_pr(
+            number: int,
+            files: list[dict[str, str]],
+            *,
+            state: str = "behind",
+            behind_by: int = 2,
+            author_login: str = "google-labs-stitch[bot]",
+        ) -> dict[str, object]:
+            contexts = [
+                {
+                    "__typename": "CheckRun",
+                    "name": "CI Gate",
+                    "status": "COMPLETED",
+                    "conclusion": "SUCCESS",
+                    "startedAt": "2026-12-22T20:00:00Z",
+                    "completedAt": "2026-12-22T20:05:00Z",
+                    "checkSuite": {"workflowRun": {"event": "pull_request", "workflow": {"name": "CI"}}},
+                },
+                {
+                    "__typename": "CheckRun",
+                    "name": "Analyze (rust)",
+                    "status": "COMPLETED",
+                    "conclusion": "SUCCESS",
+                    "startedAt": "2026-12-22T20:00:00Z",
+                    "completedAt": "2026-12-22T20:05:00Z",
+                    "checkSuite": {"workflowRun": {"event": "pull_request", "workflow": {"name": "CodeQL"}}},
+                },
+            ]
+            return {
+                "number": number,
+                "state": "open",
+                "draft": False,
+                "title": f"fix: pr {number}",
+                "user": {"login": author_login},
+                "base": {"ref": "main"},
+                "head": {
+                    "ref": f"stitch/pr-{number}",
+                    "sha": f"{number:040x}",
+                    "repo": {"full_name": "baros4294/bistre"},
+                },
+                "labels": [],
+                "mergeable": True,
+                "mergeable_state": state,
+                "behind_by": behind_by,
+                "changed_files": len(files),
+                "files": files,
+                "gql_contexts": contexts,
+            }
+
+        stale_six = [make_pr(700 + i, [{"filename": f"docs/f_{i}.md", "patch": "+ok"}]) for i in range(1, 7)]
+        four_active_runs = [
+            {"id": 9001, "event": "pull_request", "head_branch": "stitch/a", "status": "in_progress"},
+            {"id": 9002, "event": "workflow_dispatch", "head_branch": "stitch/b", "status": "in_progress"},
+            {"id": 9003, "event": "pull_request", "head_branch": "stitch/c", "status": "queued"},
+            {"id": 9004, "event": "workflow_dispatch", "head_branch": "stitch/d", "status": "queued"},
+        ]
+        # 2 unique PR runs (9101 duplicated across in_progress and queued + 9102 queued) plus 1 main run (excluded).
+        two_active_plus_main = [
+            {"id": 9101, "event": "pull_request", "head_branch": "stitch/x", "status": "in_progress", "query_status": "in_progress"},
+            {"id": 9101, "event": "pull_request", "head_branch": "stitch/x", "status": "queued", "query_status": "queued"},
+            {"id": 9102, "event": "workflow_dispatch", "head_branch": "stitch/y", "status": "queued", "query_status": "queued"},
+            {"id": 9103, "event": "workflow_dispatch", "head_branch": "main", "status": "in_progress", "query_status": "in_progress"},
+        ]
+        # Post-merge thrashing prevention: 1 CLEAN PR merges while 4 other PRs are actively running CI (now behind_by=1).
+        merge_with_full_ci = [
+            make_pr(710, [{"filename": "docs/ready.md", "patch": "+ok"}], state="clean", behind_by=0),
+            *stale_six,
+        ]
+        # 30 CLEAN feature PRs ahead of 1 CLEAN .github/workflows/ci.yml PR (#750).
+        backlog_clean_with_wf = [
+            make_pr(720 + i, [{"filename": f"docs/feat_{i}.md", "patch": "+ok"}], state="clean", behind_by=0)
+            for i in range(1, 31)
+        ] + [
+            make_pr(755, [{"filename": ".github/workflows/ci.yml", "patch": "+# speedup"}], state="clean", behind_by=0),
+        ]
+        # 30 STALE feature PRs ahead of 1 STALE .github/workflows/codeql.yml PR (#760).
+        backlog_stale_with_wf = [
+            make_pr(760 + i, [{"filename": f"docs/sfeat_{i}.md", "patch": "+ok"}], state="behind", behind_by=3)
+            for i in range(1, 31)
+        ] + [
+            make_pr(795, [{"filename": ".github/workflows/codeql.yml", "patch": "+# speedup"}], state="behind", behind_by=3),
+        ]
+        # workflow_run triggered for regular CLEAN PR #721 while CLEAN workflow PR #755 is also ready.
+        wf_run_regular_with_wf = [
+            make_pr(721, [{"filename": "docs/feat_1.md", "patch": "+ok"}], state="clean", behind_by=0),
+            make_pr(755, [{"filename": ".github/workflows/ci.yml", "patch": "+# speedup"}], state="clean", behind_by=0),
+        ]
+        # Security fail-closed: unauthorized author workflow PR (#798) and stale workflow PR (#799) must not merge.
+        wf_fail_closed = [
+            make_pr(
+                798,
+                [{"filename": ".github/workflows/ci.yml", "patch": "+# bad"}],
+                state="clean",
+                behind_by=0,
+                author_login="external-attacker",
+            ),
+            make_pr(
+                799,
+                [{"filename": ".github/workflows/ci.yml", "patch": "+# stale"}],
+                state="behind",
+                behind_by=1,
+            ),
+            make_pr(800, [{"filename": "docs/ok.md", "patch": "+ok"}], state="clean", behind_by=0),
+        ]
+
+        (
+            (p_cap_full, a_cap_full, _),
+            (p_cap_part, a_cap_part, _),
+            (p_post_full, a_post_full, _),
+            (p_wf_clean, a_wf_clean, _),
+            (p_wf_stale, a_wf_stale, _),
+            (p_wf_wfrun, a_wf_wfrun, _),
+            (p_wf_guard, a_wf_guard, _),
+        ) = _run_parallel(
+            lambda fn: fn(),
+            [
+                lambda: run_sim(stale_six, active_ci_runs=four_active_runs),
+                lambda: run_sim(stale_six, active_ci_runs=two_active_plus_main),
+                lambda: run_sim(merge_with_full_ci, active_ci_runs=four_active_runs),
+                lambda: run_sim(backlog_clean_with_wf),
+                lambda: run_sim(backlog_stale_with_wf),
+                lambda: run_sim(wf_run_regular_with_wf, event_name="workflow_run", tested_sha=f"{721:040x}"),
+                lambda: run_sim(wf_fail_closed),
+            ],
+        )
+
+        # 1. Global active PR CI cap reached (4/4): skips all stale refreshes with clear message.
+        self.assertEqual(p_cap_full.returncode, 0, msg=p_cap_full.stderr)
+        self.assertEqual([a["pr"] for a in a_cap_full if a["op"] == "update_branch"], [])
+        self.assertIn("Active PR CI concurrency cap reached (4/4 active ci.yml runs)", p_cap_full.stdout)
+
+        # 2. Partial active PR CI load (2 unique PR runs; main excluded, dup ID deduped): caps refreshes to 2.
+        self.assertEqual(p_cap_part.returncode, 0, msg=p_cap_part.stderr)
+        self.assertEqual(sorted(a["pr"] for a in a_cap_part if a["op"] == "update_branch"), [701, 702])
+        self.assertIn("Capping stale branch refresh from 4 to 2 PR(s)", p_cap_part.stdout)
+
+        # 3. Post-merge handoff with 4 active PR CI runs: merges ready PR #710, dispatches main CI, skips stale refreshes.
+        self.assertEqual(p_post_full.returncode, 0, msg=p_post_full.stderr)
+        self.assertEqual([a["pr"] for a in a_post_full if a["op"] == "merge"], [710])
+        self.assertEqual([a["pr"] for a in a_post_full if a["op"] == "update_branch"], [])
+        self.assertIn("Active PR CI concurrency cap reached (4/4 active ci.yml runs)", p_post_full.stdout)
+
+        # 4. Ready green CLEAN .github/workflows/ PR behind 30 CLEAN feature PRs merges solo first.
+        self.assertEqual(p_wf_clean.returncode, 0, msg=p_wf_clean.stderr)
+        self.assertEqual([a["pr"] for a in a_wf_clean if a["op"] == "merge"], [755])
+
+        # 5. Ready green STALE .github/workflows/ PR behind 30 STALE feature PRs refreshes solo first.
+        self.assertEqual(p_wf_stale.returncode, 0, msg=p_wf_stale.stderr)
+        self.assertEqual([a["pr"] for a in a_wf_stale if a["op"] == "update_branch"], [795])
+
+        # 6. workflow_run for regular PR #721 still prioritizes ready CLEAN workflow PR #755 solo first.
+        self.assertEqual(p_wf_wfrun.returncode, 0, msg=p_wf_wfrun.stderr)
+        self.assertEqual([a["pr"] for a in a_wf_wfrun if a["op"] == "merge"], [755])
+
+        # 7. Fail-closed security guards: unauthorized #798 and behind_by=1 #799 never merge; #800 merges and #799 refreshes solo.
+        self.assertEqual(p_wf_guard.returncode, 0, msg=p_wf_guard.stderr)
+        self.assertEqual([a["pr"] for a in a_wf_guard if a["op"] == "merge"], [800])
+        self.assertEqual([a["pr"] for a in a_wf_guard if a["op"] == "update_branch"], [799])
 
     def test_sync_goldens_restricts_to_main_and_dispatches_pr_scoped_ci(self) -> None:
         wf = (REPO_ROOT / ".github" / "workflows" / "sync-goldens.yml").read_text(encoding="utf-8")
