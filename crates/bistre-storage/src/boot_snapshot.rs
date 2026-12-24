@@ -160,14 +160,14 @@ pub(crate) fn delete_thread_kv_meta_batched(
     tx: &rusqlite::Transaction<'_>,
     thread_id: &str,
 ) -> BistreResult<()> {
-    let keys: [String; 10] =
+    let keys: [String; 11] =
         crate::thread_repo::THREAD_KV_PREFIXES.map(|prefix| format!("{prefix}{thread_id}"));
     crate::thread_repo::exec_cached(
         tx,
-        "DELETE FROM kv_meta WHERE key IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "DELETE FROM kv_meta WHERE key IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         rusqlite::params![
             &keys[0], &keys[1], &keys[2], &keys[3], &keys[4], &keys[5], &keys[6], &keys[7],
-            &keys[8], &keys[9]
+            &keys[8], &keys[9], &keys[10]
         ],
     )
     .map(|_| ())

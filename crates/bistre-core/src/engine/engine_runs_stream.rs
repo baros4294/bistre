@@ -403,20 +403,26 @@ impl DurableRun<'_> {
             self.reset_turn_wal();
         }
         self.complete_error_step(step_rec_id, "retrying", &err, elapsed_ms);
-        let fatal = match compaction::recover_overflow_compaction(
-            self.storage,
-            self.events_tx,
+        let cache_ratio = crate::registry::effective_cache_ratio_permille(
+            self.model_rates.as_ref(),
+            self.is_local,
+        );
+        let req = compaction::CompactionRequest::auto(
             self.thread_id,
             &self.current_parent_id,
+            step.ctx_window,
+            cache_ratio,
+            self.events_tx,
+        );
+        if let Some(summary) = crate::events::ok_or_warn(
+            compaction::CompactionService::compact(self.storage, req),
+            "overflow compaction could not shrink branch",
         ) {
-            Ok(Some(summary_id)) => {
-                self.current_parent_id = summary_id;
-                return StreamErrOutcome::RetryLoop;
-            }
-            Ok(None) => err,
-            Err(read_err) => read_err,
-        };
-        self.emit_fatal(fatal, None);
+            self.compaction_frontier = None;
+            self.current_parent_id = summary.id;
+            return StreamErrOutcome::RetryLoop;
+        }
+        self.emit_fatal(err, None);
         StreamErrOutcome::Stop
     }
 

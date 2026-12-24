@@ -12,9 +12,9 @@ use crate::events::note_write;
 use crate::provider_prefs::ProviderAdvancedPrefs;
 use crate::replay_policy::{ChainPlan, ReplayContext};
 use crate::turn_context::{
-    PromptBudget, TurnHistoryOptions, compact_before_send, history_open_permitted,
-    load_thread_mode, near_context_limit, project_turn_history_with_mode, reserve_paid_request,
-    resolve_turn_tool_catalog_strict, utc_day_start_unix_ms, utc_now_unix_ms,
+    PromptBudget, TurnHistoryOptions, history_open_permitted, load_thread_mode, near_context_limit,
+    project_turn_history_with_frontier, reserve_paid_request, resolve_turn_tool_catalog_strict,
+    utc_day_start_unix_ms, utc_now_unix_ms,
 };
 use crate::wallet::{SpendReservation, estimate_preflight_surcharge};
 use crate::{AgentRunUpdate, compaction};
@@ -210,16 +210,15 @@ impl DurableRun<'_> {
             history_open_available: None,
             history_open_permitted: Some(history_open_permitted(&catalog)),
         };
-        let mut history = self.ok_or_fatal(
-            project_turn_history_with_mode(
-                self.storage,
-                self.thread_id,
-                &self.current_parent_id,
-                mode,
-                opts,
-            ),
-            false,
-        )?;
+        let projected_res = project_turn_history_with_frontier(
+            self.storage,
+            self.thread_id,
+            &self.current_parent_id,
+            mode,
+            opts,
+            &mut self.compaction_frontier,
+        );
+        let mut history = self.ok_or_fatal(projected_res, false)?;
         crate::media_wire::carry_generated_media(&mut history, self.reads);
         crate::turn_context::apply_media_fallbacks(
             self.storage,
@@ -366,19 +365,23 @@ impl DurableRun<'_> {
         if !near_context_limit(self.storage, est, ctx_limit) {
             return false;
         }
-        let Some(id) = compact_before_send(
-            self.storage,
-            self.events_tx,
+        let req = compaction::CompactionRequest::auto(
             self.thread_id,
             &self.current_parent_id,
             Some(ctx_limit),
             self.cache_ratio_permille(),
+            self.events_tx,
+        );
+        let Some(summary) = crate::events::ok_or_warn(
+            compaction::CompactionService::compact(self.storage, req),
+            "proactive compaction skipped",
         ) else {
             return false;
         };
         self.record_compaction();
+        self.compaction_frontier = None;
         self.last_ctx_tokens = 0;
-        self.current_parent_id = id;
+        self.current_parent_id = summary.id;
         true
     }
 

@@ -650,35 +650,39 @@ impl InProcessEngine {
             .storage
             .get_thread(thread_id)?
             .and_then(|t| t.active_head_node_id);
-        let branch = self.active_thread_branch(thread_id, active_leaf.as_deref())?;
         let keep = usize::try_from(keep_recent_turns).unwrap_or(4);
         let resolved_summary = match custom_summary {
             Some(text) if !text.trim().is_empty() => Some(text),
             _ => {
+                let effective = if let Some(leaf) = active_leaf.as_deref() {
+                    let pin = self
+                        .storage
+                        .get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
+                    self.storage
+                        .list_effective_branch(thread_id, leaf, pin.as_deref())?
+                } else {
+                    self.active_thread_branch(thread_id, None)?
+                };
                 self.summarize_for_compaction_inner(
                     thread_id,
-                    &branch,
+                    &effective,
                     keep,
                     instructions.as_deref(),
                 )
                 .await
             }
         };
-        let node = compaction::create_reversible_compaction(
+        compaction::CompactionService::compact(
             &self.storage,
-            thread_id,
-            &branch,
-            keep,
-            resolved_summary.as_deref(),
-        )?;
-        let ev = EngineEvent::NodeCommitted { node: node.clone() };
-        crate::events::emit_logged(
-            &self.storage,
-            &self.events_tx,
-            Some(thread_id.to_owned()),
-            ev,
-        );
-        Ok(node)
+            compaction::CompactionRequest {
+                thread_id,
+                leaf_id: active_leaf.as_deref(),
+                budget: compaction::CompactionBudget::RecentTurns(keep),
+                custom_summary_text: resolved_summary.as_deref(),
+                extra_ledgers: None,
+                events_tx: Some(&self.events_tx),
+            },
+        )
     }
 
     /// Translates `node_id` into `target_language` (or Settings > Default models > Target

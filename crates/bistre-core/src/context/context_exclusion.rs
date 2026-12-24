@@ -34,9 +34,7 @@ pub(crate) fn set(
     ids.retain(|id| id != node_id);
     if excluded {
         let node = storage
-            .list_branch(thread_id, node_id)?
-            .pop()
-            .filter(|n| n.id == node_id)
+            .get_node(thread_id, node_id)?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         if !matches!(node.role, NodeRole::User | NodeRole::Assistant) {
             return Err(crate::tool_spill::err_invalid("exclude_role"));

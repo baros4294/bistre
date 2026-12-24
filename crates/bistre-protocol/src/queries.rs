@@ -1,6 +1,8 @@
 //! Lightweight read-only query projections and single-pass UI node metadata projection
 //! shared across `bistre-storage`, `bistre-core`, `bistre-ipc-client`, and `bistre-ffi`.
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -196,6 +198,50 @@ pub fn project_node_meta_single_pass(raw: Option<&str>) -> ProjectedNodeMeta {
 #[must_use]
 pub fn ui_node_meta(raw: Option<&str>) -> Option<String> {
     project_node_meta_single_pass(raw).slim_meta_json
+}
+
+/// Snapshot of every live storage reference across SQLite tables for safe garbage collection.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LiveStorageRefSnapshot {
+    pub attachment_rel_paths: HashSet<String>,
+    pub node_meta_jsons: Vec<String>,
+    pub steering_attachments_jsons: Vec<String>,
+    pub background_overflow_paths: HashSet<String>,
+}
+
+/// Lightweight attachment hash and storage path reference without `extracted_text`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachmentRef {
+    pub sha256: String,
+    pub storage_rel_path: String,
+}
+
+/// Result of a `PRAGMA wal_checkpoint(TRUNCATE)` invocation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CheckpointStats {
+    pub busy: i64,
+    pub log_frames: i64,
+    pub checkpointed_frames: i64,
+}
+
+/// Maximum node IDs accepted in a single `StorageHandle::get_node_roles` lookup.
+pub const MAX_NODE_ROLE_LOOKUP_IDS: usize = 64;
+
+/// Live attachment references across `attachments` and attachment-bearing `nodes` inside one
+/// consistent SQLite read snapshot, used by forensic cleanup to preserve shared fallback caches.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LiveAttachmentRefs {
+    pub attachment_rel_paths: HashSet<String>,
+    pub node_meta_jsons: Vec<String>,
+}
+
+/// Summary metrics reported by storage for engine health snapshots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StorageHealth {
+    pub schema_version: u32,
+    pub wal_mode_active: bool,
+    pub thread_count: u64,
+    pub node_count: u64,
 }
 
 #[cfg(test)]

@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
 use crate::compaction::{
-    DEFAULT_KEEP_RECENT_TOKENS, StageHandoffLedgers, apply_ledgers_to_summary_body,
-    create_hierarchical_compaction,
+    CompactionBudget, CompactionRequest, CompactionService, DEFAULT_KEEP_RECENT_TOKENS,
+    DEFAULT_MIN_RECENT_TURN_GROUPS, StageHandoffLedgers,
 };
 use crate::tools::ToolExecutionOutput;
 
@@ -260,19 +260,22 @@ fn dispatch_fold(
         .and_then(Value::as_u64)
         .unwrap_or(DEFAULT_KEEP_RECENT_TOKENS)
         .clamp(2_000, 32_000);
-    let head = storage
-        .get_thread(thread_id)?
-        .and_then(|t| t.active_head_node_id)
-        .ok_or_else(|| crate::tool_spill::err_not_found("no_messages"))?;
-    let branch = storage.list_branch(thread_id, &head)?;
     let arg_ledgers = StageHandoffLedgers::from_tool_args(args);
-    let (merged_summary, _) = apply_ledgers_to_summary_body(summary.to_owned(), &arg_ledgers);
-    let node = create_hierarchical_compaction(
+    let node = CompactionService::compact(
         storage,
-        thread_id,
-        &branch,
-        keep_tokens,
-        Some(&merged_summary),
+        CompactionRequest {
+            thread_id,
+            leaf_id: None,
+            budget: CompactionBudget::Tokens {
+                keep_recent_tokens: keep_tokens,
+                min_recent_turn_groups: DEFAULT_MIN_RECENT_TURN_GROUPS,
+                cache_ratio_permille: 100,
+                fallback_keep_turns: None,
+            },
+            custom_summary_text: Some(summary),
+            extra_ledgers: Some(&arg_ledgers),
+            events_tx: None,
+        },
     )?;
     Ok(prune_output(
         true,

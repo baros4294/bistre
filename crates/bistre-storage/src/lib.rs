@@ -104,6 +104,8 @@ pub use thread_commit::{
 pub use thread_queries::{
     CheckpointMetadata, LiveStorageRefSnapshot, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
+/// `kv_meta` prefix storing persisted incremental `CompactionFrontier` checkpoints per thread.
+pub const COMPACTION_FRONTIER_KV_PREFIX: &str = "thread_compaction_frontier:";
 pub use tool_commit::{AtomicToolPostDispatch, AtomicToolPreDispatch, ToolStepSettlement};
 
 /// Current canonical SQLite schema version (`PRAGMA user_version`).
@@ -121,22 +123,7 @@ const KV_APP_SETTINGS_KEY: &str = "app_settings_v1";
 const KV_PROVIDERS_SEEDED_KEY: &str = "providers_seeded_v1";
 const KV_OPENROUTER_SEEDED_KEY: &str = "providers_seeded_openrouter";
 
-/// Result of a `PRAGMA wal_checkpoint(TRUNCATE)` invocation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CheckpointStats {
-    pub busy: i64,
-    pub log_frames: i64,
-    pub checkpointed_frames: i64,
-}
-
-/// Summary metrics reported by storage for engine health snapshots.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct StorageHealth {
-    pub schema_version: u32,
-    pub wal_mode_active: bool,
-    pub thread_count: u64,
-    pub node_count: u64,
-}
+pub use bistre_protocol::{CheckpointStats, StorageHealth};
 
 pub(crate) type WriteTask = Box<dyn FnOnce(&mut Option<Connection>) + Send + 'static>;
 
@@ -454,6 +441,17 @@ impl StorageHandle {
         })
     }
 
+    fn clear_kv_frontier_on(conn: &Connection, key: &str) -> BistreResult<()> {
+        let tid = key
+            .strip_prefix("thread_context_start:")
+            .or_else(|| key.strip_prefix("thread_excluded:"))
+            .or_else(|| key.strip_prefix("thread_masked_tools:"));
+        if let Some(tid) = tid.filter(|t| !t.is_empty()) {
+            thread_queries::clear_frontier_on(conn, tid)?;
+        }
+        Ok(())
+    }
+
     /// Reads an arbitrary JSON/text metadata value from `kv_meta`.
     pub fn get_kv_meta(&self, key: &str) -> BistreResult<Option<String>> {
         let val = get_kv_meta_on(&*self.open_reader()?, key)?;
@@ -466,12 +464,18 @@ impl StorageHandle {
             return Err(BistreError::new(DiagnosticKey::InvalidInput));
         }
         let stored = rewrite_relocatable_kv(&key, value, self.data_dir(), true);
-        self.write(move |conn| upsert_kv_meta_on(conn, &key, &stored))
+        self.write(move |conn| {
+            upsert_kv_meta_on(conn, &key, &stored)?;
+            Self::clear_kv_frontier_on(conn, &key)
+        })
     }
 
     /// Deletes a key from `kv_meta`.
     pub fn delete_kv_meta(&self, key: String) -> BistreResult<()> {
-        self.write(move |conn| boot_snapshot::delete_kv_meta_on(conn, &key))
+        self.write(move |conn| {
+            boot_snapshot::delete_kv_meta_on(conn, &key)?;
+            Self::clear_kv_frontier_on(conn, &key)
+        })
     }
 
     /// Cleanly cancels deferred post-boot maintenance, flushes any pending forensic scrub,
