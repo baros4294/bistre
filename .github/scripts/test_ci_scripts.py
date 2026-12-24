@@ -736,7 +736,9 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertNotIn(".github/workflows/*", automerge_wf)
 
         self.assertIn('workflows: ["CI", "CodeQL", "Mutation Testing (Diff-Scoped)"]', stitch_wf)
-        self.assertIn("for wf in ci.yml codeql.yml;", stitch_wf)
+        self.assertIn("required_workflows=(ci.yml)", stitch_wf)
+        self.assertIn("required_workflows+=(codeql.yml)", stitch_wf)
+        self.assertIn('required=(pr_kind != "golden_sync")', stitch_wf)
         self.assertIn("workflows/mutants.yml/runs", stitch_wf)
         self.assertIn("GH_TOKEN: ${{ github.token }}", stitch_wf)
         self.assertNotIn("GH_TOKEN=\"$UPDATE_BRANCH_TOKEN\" gh pr merge", stitch_wf)
@@ -2281,6 +2283,13 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "if args[:2] == ['api', 'graphql']:\n"
                     "    gql_nodes = []\n"
                     "    for p in state['prs']:\n"
+                    "        gql_login = p['user']['login'].removesuffix('[bot]')\n"
+                    "        commit_name = p['user']['login']\n"
+                    "        commit_email = (\n"
+                    "            '41898282+github-actions[bot]@users.noreply.github.com'\n"
+                    "            if commit_name == 'github-actions[bot]'\n"
+                    "            else '315546542+google-labs-stitch[bot]@users.noreply.github.com'\n"
+                    "        )\n"
                     "        gql_nodes.append({\n"
                     "            'number': p['number'],\n"
                     "            'state': 'OPEN',\n"
@@ -2290,11 +2299,11 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "            'headRefName': p['head']['ref'],\n"
                     "            'headRefOid': p['head']['sha'],\n"
                     "            'headRepository': {'nameWithOwner': p['head']['repo']['full_name']},\n"
-                    "            'author': {'__typename': 'Bot', 'login': 'google-labs-stitch'},\n"
+                    "            'author': {'__typename': 'Bot', 'login': gql_login},\n"
                     "            'labels': {'nodes': p['labels']},\n"
                     "            'mergeable': 'MERGEABLE' if p['mergeable'] else 'CONFLICTING',\n"
                     "            'mergeStateStatus': p['mergeable_state'].upper(),\n"
-                    "            'commits': {'totalCount': 1, 'nodes': [{'commit': {'author': {'name': 'google-labs-stitch[bot]', 'email': '315546542+google-labs-stitch[bot]@users.noreply.github.com', 'user': None}}}]},\n"
+                    "            'commits': {'totalCount': 1, 'nodes': [{'commit': {'author': {'name': commit_name, 'email': commit_email, 'user': None}}}]},\n"
                     "            'headCommit': {'nodes': [{'commit': {'statusCheckRollup': {'contexts': {'nodes': p['gql_contexts']}}}}]},\n"
                     "        })\n"
                     "    emit({'data': {'repository': {'pullRequests': {'pageInfo': {'hasNextPage': False, 'endCursor': None}, 'nodes': gql_nodes}}}})\n"
@@ -2323,7 +2332,8 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)', endpoint):\n"
                     "    emit(prs_by_num[int(endpoint.rsplit('/', 1)[1])])\n"
                     "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/commits.*', endpoint):\n"
-                    "    emit([{'author': {'login': 'google-labs-stitch[bot]'}}])\n"
+                    "    num = int(endpoint.split('/')[-2])\n"
+                    "    emit([{'author': {'login': prs_by_num[num]['user']['login']}}])\n"
                     "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/files.*', endpoint):\n"
                     "    num = int(endpoint.split('/')[-2])\n"
                     "    emit(prs_by_num[num]['files'])\n"
@@ -2388,6 +2398,8 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             *,
             state: str = "clean",
             behind_by: int = 0,
+            user_login: str = "google-labs-stitch[bot]",
+            head_ref: str | None = None,
             files: list[dict[str, str]] | None = None,
             gql_contexts: list[dict[str, object]] | None = None,
             workflow_runs: dict[str, list[dict[str, object]]] | None = None,
@@ -2439,10 +2451,10 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 "state": "open",
                 "draft": False,
                 "title": f"fix: stitch pr {number}",
-                "user": {"login": "google-labs-stitch[bot]"},
+                "user": {"login": user_login},
                 "base": {"ref": "main"},
                 "head": {
-                    "ref": f"stitch/pr-{number}",
+                    "ref": head_ref if head_ref is not None else f"stitch/pr-{number}",
                     "sha": sha_char * 40,
                     "repo": {"full_name": "baros4294/bistre"},
                 },
@@ -2618,6 +2630,96 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         self.assertEqual(actions, [])
         self.assertIn("Queue serialization: PR #208", proc.stdout)
+
+        # 6. Verified golden_sync PR with workflow_dispatch CI and no CodeQL merges on both schedule and workflow_run.
+        golden_ci_only_contexts: list[dict[str, object]] = [
+            {
+                "__typename": "CheckRun",
+                "name": "CI Gate",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-22T20:00:00Z",
+                "completedAt": "2026-12-22T20:05:00Z",
+                "checkSuite": {"workflowRun": {"event": "workflow_dispatch", "workflow": {"name": "CI"}}},
+            }
+        ]
+        golden_ci_only_runs: dict[str, list[dict[str, object]]] = {
+            "ci.yml": [
+                {
+                    "id": 901,
+                    "created_at": "2026-12-22T20:05:00Z",
+                    "event": "workflow_dispatch",
+                    "status": "completed",
+                    "conclusion": "success",
+                }
+            ],
+            "codeql.yml": [],
+            "mutants.yml": [],
+        }
+        golden_pr = make_scenario_pr(
+            209,
+            "9",
+            user_login="github-actions[bot]",
+            head_ref="chore/sync-linux-goldens-a1b2c3d",
+            files=[{"filename": "apps/bistre_app/test/goldens/linux/chat_dark.png"}],
+            gql_contexts=golden_ci_only_contexts,
+            workflow_runs=golden_ci_only_runs,
+        )
+        for ev, sha in (("schedule", ""), ("workflow_run", "9" * 40)):
+            with self.subTest(golden_sync_event=ev):
+                proc, actions = run_scenario([golden_pr], event_name=ev, tested_sha=sha)
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+                self.assertEqual(
+                    actions,
+                    [
+                        {"op": "merge", "pr": 209, "token": "gh-default-token"},
+                        {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]},
+                    ],
+                )
+
+        # 7. Stitch PR without CodeQL remains strictly blocked on both schedule and workflow_run.
+        stitch_no_codeql = make_scenario_pr(
+            210,
+            "a",
+            gql_contexts=golden_ci_only_contexts,
+            workflow_runs=golden_ci_only_runs,
+        )
+        for ev, sha in (("schedule", ""), ("workflow_run", "a" * 40)):
+            with self.subTest(stitch_missing_codeql_event=ev):
+                proc, actions = run_scenario([stitch_no_codeql], event_name=ev, tested_sha=sha)
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+                self.assertEqual(actions, [])
+
+        # 8. Stale golden_sync PR refreshed via GITHUB_TOKEN fallback dispatches only ci.yml (no codeql.yml).
+        stale_golden_pr = make_scenario_pr(
+            211,
+            "e",
+            state="behind",
+            behind_by=1,
+            user_login="github-actions[bot]",
+            head_ref="chore/sync-linux-goldens-1234567",
+            files=[{"filename": "apps/bistre_app/test/goldens/linux/chat_dark.png"}],
+            gql_contexts=golden_ci_only_contexts,
+            workflow_runs=golden_ci_only_runs,
+            post_update_sha="0" * 40,
+        )
+        proc, actions = run_scenario([stale_golden_pr], event_name="workflow_run", tested_sha="e" * 40, update_token="")
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(
+            actions,
+            [
+                {
+                    "op": "update_branch",
+                    "pr": 211,
+                    "token": "gh-default-token",
+                    "fields": {"expected_head_sha": "e" * 40},
+                },
+                {
+                    "op": "workflow_run",
+                    "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "chore/sync-linux-goldens-1234567"],
+                },
+            ],
+        )
 
     def test_sync_goldens_supports_main_pr_and_feature_branch_dispatch(self) -> None:
         wf = (REPO_ROOT / ".github" / "workflows" / "sync-goldens.yml").read_text(encoding="utf-8")

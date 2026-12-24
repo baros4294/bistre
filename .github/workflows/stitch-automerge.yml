@@ -9,14 +9,15 @@ name: Stitch auto-merge
 # `apps/bistre_app/test/goldens/linux/*.png`. Version bumps in Cargo.toml or
 # apps/bistre_app/pubspec.yaml are allowed only for metadata-only Stitch release PRs touching the
 # strict release allowlist with matching, strictly increasing SemVer 2.0.0 versions in both
-# manifests and a matching `## v<version>` section in CHANGELOG.md. Requires `ci.yml`, `codeql.yml`,
-# and applicable `mutants.yml` to succeed on the exact head SHA (via `pull_request` or
-# `workflow_dispatch`), plus strict base freshness (`mergeable == true`,
-# `mergeable_state == "clean"`, `behind_by == 0`), before squash-merging at most one PR per sweep,
-# deleting its branch, and coalescing post-merge CI on `main`. When no eligible PR is up to date
-# with `main` or actively refreshing on a refreshed head, refreshes at most one green stale
-# candidate via the `update-branch` API using `STITCH_AUTOMERGE_TOKEN` (if configured) or
-# `GITHUB_TOKEN` followed by `workflow_dispatch` on the PR head branch.
+# manifests and a matching `## v<version>` section in CHANGELOG.md. Requires `ci.yml`, `codeql.yml`
+# (for Stitch PRs; PNG-only golden-sync PRs dispatch only `ci.yml`), and applicable `mutants.yml` to
+# succeed on the exact head SHA (via `pull_request` or `workflow_dispatch`), plus strict base
+# freshness (`mergeable == true`, `mergeable_state == "clean"`, `behind_by == 0`), before
+# squash-merging at most one PR per sweep, deleting its branch, and coalescing post-merge CI on
+# `main`. When no eligible PR is up to date with `main` or actively refreshing on a refreshed head,
+# refreshes at most one green stale candidate via the `update-branch` API using
+# `STITCH_AUTOMERGE_TOKEN` (if configured) or `GITHUB_TOKEN` followed by `workflow_dispatch` on the
+# PR head branch.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL/mutants-tested Stitch PR SHAs
     workflows: ["CI", "CodeQL", "Mutation Testing (Diff-Scoped)"]
@@ -336,7 +337,7 @@ jobs:
               contexts = [c for c in contexts if isinstance(c, dict)]
               if not workflow_checks_pass(contexts, "CI", required=True):
                   continue
-              if not workflow_checks_pass(contexts, "CodeQL", required=True):
+              if not workflow_checks_pass(contexts, "CodeQL", required=(pr_kind != "golden_sync")):
                   continue
               if not workflow_checks_pass(contexts, "Mutation Testing (Diff-Scoped)", required=False):
                   continue
@@ -867,8 +868,17 @@ jobs:
                 exit 0
               fi
 
+              is_golden_sync=false
+              if [[ "$verdict" == "ALLOW:verified golden-sync PR "* ]]; then
+                is_golden_sync=true
+              fi
+
               ready=true
-              for wf in ci.yml codeql.yml; do
+              required_workflows=(ci.yml)
+              if [ "$is_golden_sync" != "true" ]; then
+                required_workflows+=(codeql.yml)
+              fi
+              for wf in "${required_workflows[@]}"; do
                 conclusion="$(gh api "repos/${REPO}/actions/workflows/${wf}/runs?head_sha=${head_sha}&per_page=20" \
                   --jq '[.workflow_runs[] | select(.event == "pull_request" or .event == "workflow_dispatch")] | sort_by(.created_at) | reverse | first | if . == null then "missing" elif .status != "completed" then "pending" else (.conclusion // "unknown") end')"
                 echo "PR #${number} workflow ${wf} on ${head_sha}: ${conclusion}"
@@ -950,7 +960,7 @@ jobs:
               elif [ "$mergeable" = "true" ] && { [ "$mergeable_state" = "behind" ] || [ "$mergeable_state" = "clean" ]; } && [[ "$behind_by" =~ ^[0-9]+$ ]] && [ "$behind_by" -gt 0 ]; then
                 echo "PR #${number} is behind main by ${behind_by} commit(s) (state=${mergeable_state}); refusing stale-base merge."
                 if [ ! -f "$stale_candidate_file" ]; then
-                  printf '%s\t%s\t%s\t%s\n' "$number" "$head_sha" "$head_ref" "$mutants_required" > "$stale_candidate_file"
+                  printf '%s\t%s\t%s\t%s\t%s\n' "$number" "$head_sha" "$head_ref" "$mutants_required" "$is_golden_sync" > "$stale_candidate_file"
                 fi
               else
                 echo "PR #${number} is not clean/up-to-date (mergeable=${mergeable}, state=${mergeable_state}, behind_by=${behind_by}); leaving open for Stitch Loop."
@@ -984,7 +994,7 @@ jobs:
               gh workflow run ci.yml --repo "$REPO" --ref main
             fi
           elif [ -f "$stale_candidate_file" ]; then
-            IFS=$'\t' read -r stale_number stale_head_sha stale_head_ref stale_mutants_required < "$stale_candidate_file"
+            IFS=$'\t' read -r stale_number stale_head_sha stale_head_ref stale_mutants_required stale_is_golden_sync < "$stale_candidate_file"
             if queue_has_fresh_or_active_pr "$stale_number"; then
               echo "Skipping stale branch refresh for PR #${stale_number}; another eligible PR is already up to date or actively testing."
             elif [ -n "${UPDATE_BRANCH_TOKEN:-}" ]; then
@@ -1009,7 +1019,10 @@ jobs:
                 done
                 if [[ "$new_head_sha" =~ $valid_sha ]] && [ "$new_head_sha" != "$stale_head_sha" ] && [ -n "$stale_head_ref" ]; then
                   echo "Updated PR #${stale_number} branch (${stale_head_ref}) to ${new_head_sha}; dispatching workflow_dispatch checks."
-                  dispatch_workflows=(ci.yml codeql.yml)
+                  dispatch_workflows=(ci.yml)
+                  if [ "$stale_is_golden_sync" != "true" ]; then
+                    dispatch_workflows+=(codeql.yml)
+                  fi
                   if [ "$stale_mutants_required" = "true" ]; then
                     dispatch_workflows+=(mutants.yml)
                   fi
