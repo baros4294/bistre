@@ -26,6 +26,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'quick_ask_capture_cases.dart';
+import 'support/fake_context.dart' show testHealth;
 import 'support/shell_harness.dart';
 import 'support/test_helpers.dart';
 
@@ -851,20 +852,49 @@ void registerQuickAskTests() {
   );
 
   testWidgets(
-    'BistreQuickAskApp renders loading canvas, BootFailedPage on failure, and retries bootstrap',
+    'BistreQuickAskApp shows loading canvas, BootFailedPage on failed boot, and retries without main-window bounds',
     (tester) async {
       tester.view.physicalSize = const Size(480, 440);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      var failInit = true;
-      gw.on<EngineHealth>('init', (call) {
-        if (failInit) {
-          throw StateError('diag.boot.storage_locked');
+      final desktopCalls = <String>[];
+      const desktopChannel = MethodChannel('bistre/desktop_host');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(desktopChannel, (call) async {
+            desktopCalls.add(call.method);
+            return true;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(desktopChannel, null),
+      );
+      final quickAskCalls = _recordHostCalls();
+
+      var initAttempts = 0;
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..settings = const EngineSettings(
+          activeProviderId: 'openai',
+          activeModelId: kTestChatModel,
+          windowBoundsJson: '{"x":100,"y":80,"width":1200,"height":800}',
+        )
+        ..kvMeta[kQuickAskBoundsKvKey] = const QuickAskWindowBounds(
+          x: 200,
+          y: 120,
+          width: 480,
+          height: 440,
+        ).toJsonString();
+      gw.on<EngineHealth>('init', (_) {
+        initAttempts++;
+        if (initAttempts == 1) {
+          throw StateError('diag.storage.unavailable: first failure');
         }
-        return gw.getHealth();
+        if (initAttempts == 2) {
+          throw StateError('diag.daemon.unavailable: second failure');
+        }
+        return testHealth(gw);
       });
+
       final l10n = loadShellCatalogs();
       final ctrl = FolioController(
         gateway: gw,
@@ -884,17 +914,45 @@ void registerQuickAskTests() {
       expect(find.byType(QuickAskScreen), findsNothing);
       expect(find.byType(BootFailedPage), findsNothing);
 
-      await ctrl.bootstrap('memory');
+      await ctrl.bootstrap(
+        'memory',
+        deferPostBoot: true,
+        restoreMainWindowBounds: false,
+      );
       await tester.pumpAndSettle();
+
       expect(ctrl.bootState, BootState.failed);
       expect(find.byType(BootFailedPage), findsOneWidget);
+      expect(find.byType(QuickAskScreen), findsNothing);
+      final firstPage = tester.widget<BootFailedPage>(
+        find.byType(BootFailedPage),
+      );
+      expect(firstPage.diagnosticKey, 'diag.storage.unavailable');
+      expect(firstPage.diagnosticDetail, contains('first failure'));
+      expect(firstPage.bootDataDir, 'memory');
 
-      failInit = false;
       await tester.tap(find.text(l10n.t(L10nKey.bootTryAgain)));
       await tester.pumpAndSettle();
+
+      expect(initAttempts, 2);
+      expect(ctrl.bootState, BootState.failed);
+      expect(find.byType(BootFailedPage), findsOneWidget);
+      final secondPage = tester.widget<BootFailedPage>(
+        find.byType(BootFailedPage),
+      );
+      expect(secondPage.diagnosticKey, 'diag.daemon.unavailable');
+      expect(secondPage.diagnosticDetail, contains('second failure'));
+      expect(secondPage.bootDataDir, 'memory');
+
+      await tester.tap(find.text(l10n.t(L10nKey.bootTryAgain)));
+      await tester.pumpAndSettle();
+
+      expect(initAttempts, 3);
       expect(ctrl.bootState, BootState.ready);
       expect(find.byType(BootFailedPage), findsNothing);
       expect(find.byType(QuickAskScreen), findsOneWidget);
+      expect(desktopCalls.contains('setWindowBounds'), isFalse);
+      expect(quickAskCalls.any((c) => c.$1 == 'setQuickAskBounds'), isTrue);
     },
   );
 

@@ -329,9 +329,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _handleBackNavigation();
       },
-      child: buildFolioBootGate(
+      child: buildBootStateGate(
         ctrl,
-        (context) => _buildReadyShell(context, theme, l10n, ctrl),
+        readyBuilder: (context) => _buildReadyShell(context, theme, l10n, ctrl),
       ),
     );
   }

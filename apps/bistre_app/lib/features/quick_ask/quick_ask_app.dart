@@ -10,7 +10,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/desktop_host.dart';
 import '../shell/controller/folio_controller.dart';
-import '../shell/screen/folio_shell_overlays.dart' show buildFolioBootGate;
+import '../shell/screen/folio_shell_overlays.dart' show buildBootStateGate;
 import 'quick_ask_screen.dart';
 
 const String kQuickAskBoundsKvKey = 'ui.quick_ask_window_bounds';
@@ -97,7 +97,12 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp> {
       l10nController: widget.l10nController,
       folioController: ctrl,
       appTitle: () => widget.l10nController.t(L10nKey.quickAskTitle),
-      home: buildFolioBootGate(ctrl, (_) => QuickAskScreen(controller: ctrl)),
+      home: buildBootStateGate(
+        ctrl,
+        deferPostBoot: true,
+        restoreMainWindowBounds: false,
+        readyBuilder: (_) => QuickAskScreen(controller: ctrl),
+      ),
     );
   }
 }
