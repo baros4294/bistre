@@ -22,6 +22,7 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.work.Configuration
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
@@ -489,10 +490,18 @@ class BistreAgentService : Service() {
         }
 
         fun scheduleRecoveryWorker(context: Context) {
+            val appContext = context.applicationContext
+            if (!WorkManager.isInitialized()) {
+                synchronized(this) {
+                    if (!WorkManager.isInitialized()) {
+                        WorkManager.initialize(appContext, Configuration.Builder().build())
+                    }
+                }
+            }
             val req = OneTimeWorkRequestBuilder<AgentRecoveryWorker>()
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(
+            WorkManager.getInstance(appContext).enqueueUniqueWork(
                 "bistre_agent_recovery",
                 ExistingWorkPolicy.REPLACE,
                 req,

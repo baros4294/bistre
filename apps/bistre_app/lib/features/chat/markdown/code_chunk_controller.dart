@@ -50,30 +50,19 @@ final class OpenTailHighlightCache {
     final completeLines = painted.substring(0, lastNl + 1);
     final activeLine = painted.substring(lastNl + 1);
     if (completeLines != _linesText || _linesSpan == null) {
-      if (_linesText.isNotEmpty &&
+      final isAppend =
+          _linesText.isNotEmpty &&
           completeLines.length > _linesText.length &&
-          completeLines.startsWith(_linesText)) {
-        final deltaLines = completeLines.substring(_linesText.length);
-        _lineSpans.add(
-          highlightCodeSpans(
-            deltaLines,
-            theme,
-            language: language,
-            cacheResult: false,
-          ),
-        );
-      } else {
-        _lineSpans
-          ..clear()
-          ..add(
-            highlightCodeSpans(
-              completeLines,
-              theme,
-              language: language,
-              cacheResult: false,
-            ),
-          );
-      }
+          completeLines.startsWith(_linesText);
+      if (!isAppend) _lineSpans.clear();
+      _lineSpans.add(
+        highlightCodeSpans(
+          isAppend ? completeLines.substring(_linesText.length) : completeLines,
+          theme,
+          language: language,
+          cacheResult: false,
+        ),
+      );
       _linesText = completeLines;
       _linesSpan = _lineSpans.length == 1
           ? _lineSpans.first as TextSpan
@@ -163,7 +152,7 @@ final class CodeChunkController {
   int _completeOffset = 0;
   String _completeHead = '', _completeTail = '';
   int lineCount = 1;
-  int completedVersion = 0, tailVersion = 0;
+  int completedVersion = 0, resetVersion = 0, tailVersion = 0;
   String _tailText = '';
   bool _tailWasOpen = false;
   Widget? tailWidget;
@@ -191,14 +180,16 @@ final class CodeChunkController {
     _openTailCache.reset();
     tailWidget = null;
     completedVersion++;
+    resetVersion++;
     tailVersion++;
   }
 
   void _ensureStyle(BistreThemeData theme, bool wrap, String language) {
     final styleKey = (theme, wrap, language);
     if (styleKey != _chunkStyleKey) {
+      final hadStyle = _chunkStyleKey != null;
       _chunkStyleKey = styleKey;
-      reset();
+      if (hadStyle) reset();
     }
   }
 
@@ -274,6 +265,7 @@ final class CodeChunkController {
       _completedTexts.removeRange(keep, _completedTexts.length);
       completedChunks.removeRange(keep, completedChunks.length);
       completedChanged = true;
+      resetVersion++;
     }
     final (consumed, totalLines, appended) = _appendCompletedChunks(
       buf,
@@ -311,7 +303,7 @@ final class CodeChunkController {
     final len = end - base;
     _ensureStyle(theme, wrap, language);
     final prefixOk =
-        identical(_lastRope, rope) &&
+        rope.sameSource(_lastRope) &&
         _lastRopeBase == base &&
         len >= _completeOffset &&
         (_completeHead.isEmpty ||
