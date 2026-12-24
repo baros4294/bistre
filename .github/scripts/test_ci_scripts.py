@@ -735,9 +735,11 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertNotIn("pubspec.lock", automerge_wf)
         self.assertNotIn(".github/workflows/*", automerge_wf)
 
-        self.assertIn('workflows: ["CI"]', stitch_wf)
+        self.assertIn('workflows: ["CI", "Mutation Testing (Diff-Scoped)"]', stitch_wf)
         self.assertIn("for wf in ci.yml codeql.yml;", stitch_wf)
         self.assertIn("workflows/mutants.yml/runs", stitch_wf)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", stitch_wf)
+        self.assertNotIn("GH_TOKEN=\"$UPDATE_BRANCH_TOKEN\" gh pr merge", stitch_wf)
         self.assertNotIn("statuses: read", stitch_wf)
 
         self.assertNotIn("policy-gate.yml", sync_wf)
@@ -1330,7 +1332,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             self.assertNotIn("Policy Gate (Lane 2)", wf, f"{name} must not trigger on or branch on Policy Gate (Lane 2)")
             self.assertIn("permissions: {}", wf)
 
-        self.assertIn('workflows: ["CI"]', stitch_wf)
+        self.assertIn('workflows: ["CI", "Mutation Testing (Diff-Scoped)"]', stitch_wf)
         self.assertIn('workflows: ["CI", "CodeQL"]', dep_wf)
         self.assertNotIn("list_open_stitch_prs", stitch_wf)
 
@@ -1907,6 +1909,33 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             self.assertIn(f"'{pathspec}'", detect_job)
             self.assertIn(f"'{pathspec}'", win_paths_block)
             self.assertIn(f"--file '{pathspec}'", scheduled_block)
+
+    def test_mutants_pr_diff_uses_sharded_matrix_and_linux_diff_gate(self) -> None:
+        mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
+        validate_job = mutants_yml.split("\n  validate-manifest:\n", 1)[1].split(
+            "\n  cargo-mutants:\n", 1
+        )[0]
+        pr_job = mutants_yml.split("\n  cargo-mutants:\n", 1)[1].split(
+            "\n  cargo-mutants-nightly:\n", 1
+        )[0]
+
+        self.assertIn("run_linux: ${{ steps.detect-linux.outputs.run_linux }}", validate_job)
+        self.assertIn("fetch-depth: 0", validate_job)
+        self.assertIn("id: detect-linux", validate_job)
+        self.assertIn("echo \"run_linux=true\" >> \"$GITHUB_OUTPUT\"", validate_job)
+        self.assertIn("echo \"run_linux=false\" >> \"$GITHUB_OUTPUT\"", validate_job)
+
+        self.assertIn("name: cargo-mutants (PR diff shard ${{ matrix.shard }})", pr_job)
+        self.assertIn(
+            "if: github.event_name == 'pull_request' && needs.validate-manifest.outputs.run_linux == 'true'",
+            pr_job,
+        )
+        self.assertIn("fail-fast: false", pr_job)
+        self.assertIn("shard: [0, 1, 2, 3]", pr_job)
+        self.assertIn("timeout-minutes: 60", pr_job)
+        self.assertIn("SHARD_INDEX: ${{ matrix.shard }}", pr_job)
+        self.assertIn('SHARD_TOTAL: "4"', pr_job)
+        self.assertIn('--shard "${SHARD_INDEX}/${SHARD_TOTAL}"', pr_job)
 
     def test_android_unit_tests_retries_only_robolectric_maven_network_errors(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
