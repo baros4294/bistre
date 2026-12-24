@@ -1370,7 +1370,10 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = pathlib.Path(tmpdir)
             files = self._make_release_files(
-                extra_files=[{"filename": "docs/specs/10-silent-ota-and-distribution.md", "patch": "+note"}]
+                extra_files=[
+                    {"filename": "CONTRIBUTING.md", "patch": "+doc sync"},
+                    {"filename": "docs/specs/10-silent-ota-and-distribution.md", "patch": "+note"},
+                ]
             )
             self.assertEqual(
                 self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files),
@@ -1411,9 +1414,12 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 {"filename": ".guard/policy.lock.json", "patch": "+{}"},
                 {"filename": ".github/workflows/ci.yml", "patch": "+# wf"},
                 {"filename": "justfile", "patch": "+# recipe"},
+                {"filename": "SECURITY.md", "patch": "+# security"},
+                {"filename": "AGENTS.md", "patch": "+# agents"},
                 {"filename": "docs/diagram.png", "patch": "+binary"},
                 {"filename": "docs/../README.md", "patch": "+escape"},
                 {"filename": "docs/notes.md", "previous_filename": "crates/bistre-core/src/lib.rs", "patch": "+mv"},
+                {"filename": "CONTRIBUTING.md", "previous_filename": "SECURITY.md", "patch": "+mv"},
             ):
                 with self.subTest(disallowed=disallowed["filename"]):
                     files = self._make_release_files(extra_files=[disallowed])

@@ -794,6 +794,7 @@ jobs:
               "Cargo.lock",
               "apps/bistre_app/pubspec.yaml",
               "CHANGELOG.md",
+              "CONTRIBUTING.md",
               "README.md",
               "packaging/windows/bistre.iss",
               "packaging/linux/dev.bistre.bistre_app.metainfo.xml",
