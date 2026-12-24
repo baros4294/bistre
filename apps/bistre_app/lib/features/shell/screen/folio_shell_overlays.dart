@@ -145,10 +145,9 @@ Widget buildFolioModalOverlays({
     controller.reduceMotionOverride,
   ),
   builder: (context, _, _) {
-    final ctrl = controller;
     final overlays = <Widget>[
       ..._buildNavigationOverlays(
-        ctrl,
+        controller,
         isWide,
         canDockInspector,
         onTriggerFindInChat,
@@ -156,30 +155,10 @@ Widget buildFolioModalOverlays({
         onSelectGlobalSearchHit,
         globalSearchInitialQuery: globalSearchInitialQuery,
       ),
-      if (ctrl.pinnedPanelOpen)
-        PinnedRepliesModal(controller: ctrl, onClose: ctrl.closePinnedPanel),
-      if (ctrl.projectEditorOpen)
-        InlineProjectEditorModal(
-          key: ValueKey('project_editor_${ctrl.editingProjectId}'),
-          controller: ctrl,
-        ),
-      if (ctrl.assistantEditorOpen)
-        InlineAssistantEditorModal(
-          key: ValueKey('assistant_editor_${ctrl.editingAssistantId}'),
-          controller: ctrl,
-        ),
-      if (ctrl.inspectingTurnNode case final inspected?)
-        TurnDetailsModal(
-          node: inspected,
-          controller: ctrl,
-          onClose: ctrl.closeTurnDetails,
-        ),
-      if (ctrl.previewingAttachment case final att?)
-        _buildAttachmentViewerModal(ctrl, context, att),
+      ..._buildDetailOverlays(controller, BistreLocalizations.of(context)),
     ];
-    return overlays.isEmpty
-        ? const SizedBox.shrink()
-        : Stack(fit: StackFit.expand, children: overlays);
+    if (overlays.isEmpty) return const SizedBox.shrink();
+    return Stack(fit: StackFit.expand, children: overlays);
   },
 );
 
@@ -238,29 +217,55 @@ List<Widget> _buildNavigationOverlays(
   ];
 }
 
+List<Widget> _buildDetailOverlays(
+  FolioController ctrl,
+  BistreLocalizationController l10n,
+) => <Widget>[
+  if (ctrl.pinnedPanelOpen)
+    PinnedRepliesModal(controller: ctrl, onClose: ctrl.closePinnedPanel),
+  if (ctrl.projectEditorOpen)
+    InlineProjectEditorModal(
+      key: ValueKey('project_editor_${ctrl.editingProjectId}'),
+      controller: ctrl,
+    ),
+  if (ctrl.assistantEditorOpen)
+    InlineAssistantEditorModal(
+      key: ValueKey('assistant_editor_${ctrl.editingAssistantId}'),
+      controller: ctrl,
+    ),
+  if (ctrl.inspectingTurnNode case final inspected?)
+    TurnDetailsModal(
+      node: inspected,
+      controller: ctrl,
+      onClose: ctrl.closeTurnDetails,
+    ),
+  if (ctrl.previewingAttachment case final att?)
+    _buildAttachmentViewerModal(ctrl, l10n, att),
+];
+
 Widget _buildAttachmentViewerModal(
   FolioController ctrl,
-  BuildContext context,
+  BistreLocalizationController l10n,
   ComposerAttachment att,
 ) {
   VoidCallback? when(bool ok, Future<void> Function() fn) =>
       ok ? () => unawaited(fn()) : null;
-  VoidCallback? forAtt(bool ok, Future<void> Function(ComposerAttachment) fn) =>
-      when(ok, () => fn(att));
   final canPlay = ctrl.canPlayOf(att);
-  final saveLabel = BistreLocalizations.of(context).t(L10nKey.viewerSaveCopy);
   return AttachmentViewerModal(
     attachment: att,
     reduceMotionOverride: ctrl.reduceMotionOverride,
     onClose: ctrl.closeAttachmentPreview,
-    onOpenFolder: forAtt(ctrl.canOpenFolderOf(att), ctrl.openFolderOf),
-    onOpenInApp: forAtt(ctrl.canOpenInAppOf(att), ctrl.openInAppOf),
+    onOpenFolder: when(ctrl.canOpenFolderOf(att), () => ctrl.openFolderOf(att)),
+    onOpenInApp: when(ctrl.canOpenInAppOf(att), () => ctrl.openInAppOf(att)),
     onSaveCopy: when(
       ctrl.canSaveCopyOf(att),
-      () => ctrl.saveCopyOf(att, saveLabel),
+      () => ctrl.saveCopyOf(att, l10n.t(L10nKey.viewerSaveCopy)),
     ),
-    onCopyPicture: forAtt(ctrl.canCopyPictureOf(att), ctrl.copyPictureOf),
-    onPlay: forAtt(canPlay, ctrl.playOf),
+    onCopyPicture: when(
+      ctrl.canCopyPictureOf(att),
+      () => ctrl.copyPictureOf(att),
+    ),
+    onPlay: when(canPlay, () => ctrl.playOf(att)),
     onStop: when(canPlay, ctrl.stopPlayback),
     onCopied: () => ctrl.showToast(L10nKey.toastCopied),
   );
