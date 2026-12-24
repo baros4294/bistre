@@ -6,17 +6,21 @@
 //! or a `4xx`, or fails [`MAX_LISTEN_FAILURES`] opens in a row is not asked again until its
 //! address or token changes. Stdio servers get the same request on their session (`mcp_stdio`).
 
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, LazyLock, Mutex},
+    time::{Duration, Instant},
+};
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
+use bistre_protocol::{BistreError, BistreResult, lock_or_recover};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
-use crate::mcp::{McpHttpTransport, McpServerConfig};
-use crate::mcp_era::{HttpEra, auth_epoch, cached_http_era, http_era_key};
+use crate::{
+    mcp::{McpHttpTransport, McpServerConfig},
+    mcp_era::{HttpEra, auth_epoch, cached_http_era, http_era_key},
+};
 
 /// Longest one listen stream stays open before it is opened again (its request timeout).
 pub(crate) const LISTEN_STREAM_MAX: Duration = Duration::from_hours(1);
@@ -324,7 +328,7 @@ async fn listen_loop(
 }
 
 fn listen_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
+    crate::tool_spill::err_mcp(detail)
 }
 
 /// What one stream message means: `None` to keep reading.

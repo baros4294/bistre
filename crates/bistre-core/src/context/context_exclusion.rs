@@ -19,8 +19,7 @@ pub(crate) fn load(storage: &StorageHandle, thread_id: &str) -> BistreResult<Vec
     let Some(raw) = storage.get_kv_meta(&format!("{KEY_PREFIX}{thread_id}"))? else {
         return Ok(Vec::new());
     };
-    serde_json::from_str(&raw)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "excluded_decode"))
+    serde_json::from_str(&raw).map_err(|_| crate::tool_spill::err_invalid("excluded_decode"))
 }
 
 /// Leaves `node_id` out of the context (`excluded`) or brings it back, and returns the new
@@ -48,7 +47,7 @@ pub(crate) fn set(
         ids.push(node_id.to_owned());
     }
     let encoded = serde_json::to_string(&ids)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "excluded_encode"))?;
+        .map_err(|_| crate::tool_spill::err_internal("excluded_encode"))?;
     storage.set_kv_meta(format!("{KEY_PREFIX}{thread_id}"), encoded)?;
     Ok(ids)
 }

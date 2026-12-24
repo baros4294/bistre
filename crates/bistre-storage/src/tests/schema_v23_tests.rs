@@ -40,7 +40,7 @@ fn v22_v23_migration_defaults_follow_up() -> TestResult {
              VALUES ('legacy-1', ?1, NULL, 'Finish tests after reply', '[]', 'pending', 1000)",
             [&thread_id],
         )?;
-        conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
+        conn.pragma_update(None, "user_version", 22_u32)?;
     }
 
     let upgraded = StorageHandle::open(&db_path)?;

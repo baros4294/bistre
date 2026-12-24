@@ -74,32 +74,38 @@ pub(crate) async fn tool_shell_with_progress(
     timeout_secs: u64,
     progress: Option<mpsc::Sender<Vec<u8>>>,
 ) -> bistre_protocol::BistreResult<crate::tools::ToolExecutionOutput> {
+    tool_shell_with_progress_and_env(workspace_root, command_str, timeout_secs, progress, &[]).await
+}
+
+/// Runs a bounded workspace shell command with optional extra environment variables
+/// (e.g. `CARGO_BUILD_JOBS`, `CARGO_TARGET_DIR` for isolated subagent workers).
+pub(crate) async fn tool_shell_with_progress_and_env(
+    workspace_root: &std::path::Path,
+    command_str: &str,
+    timeout_secs: u64,
+    progress: Option<mpsc::Sender<Vec<u8>>>,
+    extra_env: &[(&str, &std::ffi::OsStr)],
+) -> bistre_protocol::BistreResult<crate::tools::ToolExecutionOutput> {
     let started = Instant::now();
     if crate::tools::classify_tool_risk("shell", &serde_json::json!({ "command": command_str }))
         == ToolRiskTier::Tier3Blocked
     {
-        return Err(bistre_protocol::BistreError::with_detail(
-            bistre_protocol::DiagnosticKey::ToolTierBlocked,
-            "tier3_shell_blocked",
-        ));
+        return Err(crate::tool_spill::err_tier("tier3_shell_blocked"));
     }
 
     let clamped_timeout = Duration::from_secs(timeout_secs.clamp(1, 3_600));
-    let (cmd, shell_kind) =
+    let (mut cmd, shell_kind) =
         crate::agent::shell_exec::build_shell_or_direct_command(command_str, workspace_root);
+    for (k, v) in extra_env {
+        cmd.env(k, v);
+    }
     let output = crate::process_util::run_bounded_with_progress(cmd, clamped_timeout, progress)
         .await
         .map_err(|err| {
             if err.detail_code.as_deref() == Some("process_timeout") {
-                bistre_protocol::BistreError::with_detail(
-                    bistre_protocol::DiagnosticKey::ProviderRequestFailed,
-                    "shell_timeout",
-                )
+                crate::tool_spill::err_provider("shell_timeout")
             } else {
-                bistre_protocol::BistreError::with_detail(
-                    bistre_protocol::DiagnosticKey::InternalError,
-                    "shell_spawn",
-                )
+                crate::tool_spill::err_internal("shell_spawn")
             }
         })?;
 
@@ -219,7 +225,7 @@ mod tests {
 
     /// Output reaches the timeline while the command runs, coalesced and bounded.
     #[tokio::test]
-    async fn progress_is_coalesced_and_bounded() -> Result<(), Box<dyn std::error::Error>> {
+    async fn progress_coalesced_bounded() -> Result<(), Box<dyn std::error::Error>> {
         let (events_tx, mut events_rx) = broadcast::channel(64);
         let (tx, rx) = mpsc::channel(SHELL_PROGRESS_QUEUE);
         let forward = forward_shell_progress(

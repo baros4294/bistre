@@ -4,14 +4,13 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use reqwest::header::CONTENT_TYPE;
 use zeroize::Zeroizing;
 
-use crate::BoxFuture;
-use crate::http_clients::sync_client;
 use crate::sync::archive::sync_err;
 use crate::sync::backend::{
     SyncBackend, append_path_segments, check_sync_put_response, join_remote_key,
     normalize_remote_prefix, read_sync_get_response, validate_sync_endpoint,
 };
 use crate::sync::s3_sigv4::sign_s3_headers;
+use crate::{BoxFuture, http_clients::sync_client};
 
 /// Path-style S3-compatible object storage adapter (AWS S3, `MinIO`, Cloudflare R2, Backblaze B2).
 #[derive(Clone)]

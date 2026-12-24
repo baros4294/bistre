@@ -731,9 +731,8 @@ class BistreDesktopHost {
   static Future<bool> startMicCapture() async =>
       canCaptureMic && await _invokeBool('startMicCapture');
 
-  static Future<void> stopMicCapture() async {
-    if (canCaptureMic) await _invokeBool('stopMicCapture');
-  }
+  static Future<void> stopMicCapture() async =>
+      canCaptureMic ? await _invokeBool('stopMicCapture') : null;
 
   /// Native OS speech-to-text dictation (Windows SAPI, Android `SpeechRecognizer`).
   static Future<String?> dictateVoiceOnce() => canDictate
@@ -741,9 +740,8 @@ class BistreDesktopHost {
       : Future<String?>.value();
 
   /// Ends a dictation early so it completes with what was heard so far.
-  static Future<void> stopVoiceDictation() async {
-    if (canDictate) await _invokeBool('stopVoiceDictation');
-  }
+  static Future<void> stopVoiceDictation() async =>
+      canDictate ? await _invokeBool('stopVoiceDictation') : null;
 
   /// Reads [text] with the system voice (Windows SAPI, Android TextToSpeech, Linux `spd-say` /
   /// `espeak-ng` / `espeak`); returns whether a system voice accepted the utterance.

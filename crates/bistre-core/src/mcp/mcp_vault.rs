@@ -3,15 +3,16 @@
 //! key names on `McpServerConfig` and hashing resolved env maps with BLAKE3 for session
 //! fingerprinting.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+};
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use serde::{Deserialize, Serialize};
 
-use crate::mcp::McpServerConfig;
-use crate::process_util::is_blocked_overlay_env_key;
+use crate::{mcp::McpServerConfig, process_util::is_blocked_overlay_env_key};
 
 /// Maximum environment variable key length accepted for stdio overlays.
 const MAX_ENV_KEY_BYTES: usize = 128;
@@ -89,9 +90,8 @@ pub fn save_oauth_tokens(
     server_id: &str,
     tokens: &OAuthTokenSet,
 ) -> BistreResult<()> {
-    let encoded = serde_json::to_vec(tokens).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_oauth_serialize")
-    })?;
+    let encoded = serde_json::to_vec(tokens)
+        .map_err(|_| crate::tool_spill::err_mcp("mcp_oauth_serialize"))?;
     vault.put(&oauth_vault_key(server_id), &encoded)?;
     vault.delete(&crate::mcp::bearer_vault_key(server_id))
 }
@@ -104,9 +104,8 @@ pub fn load_oauth_tokens(
     let Some(bytes) = vault.get(&oauth_vault_key(server_id))? else {
         return Ok(None);
     };
-    let tokens: OAuthTokenSet = serde_json::from_slice(&bytes).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_oauth_vault_corrupt")
-    })?;
+    let tokens: OAuthTokenSet = serde_json::from_slice(&bytes)
+        .map_err(|_| crate::tool_spill::err_mcp("mcp_oauth_vault_corrupt"))?;
     Ok(Some(tokens))
 }
 

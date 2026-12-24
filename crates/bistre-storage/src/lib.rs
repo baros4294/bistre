@@ -107,7 +107,7 @@ pub use thread_queries::{
 pub use tool_commit::{AtomicToolPostDispatch, AtomicToolPreDispatch, ToolStepSettlement};
 
 /// Current canonical SQLite schema version (`PRAGMA user_version`).
-pub const CURRENT_SCHEMA_VERSION: u32 = 23;
+pub const CURRENT_SCHEMA_VERSION: u32 = 24;
 
 /// Default assistant identifier seeded strictly when a fresh install has zero assistants.
 pub const DEFAULT_ASSISTANT_ID: &str = "default_assistant";

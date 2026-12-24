@@ -318,9 +318,10 @@ pub(super) async fn dispatch_shell_tool(
         let explicit_wait_ms = args.get("wait_ms").and_then(Value::as_u64);
         let explicit_timeout = args.get("timeout_secs").and_then(Value::as_u64);
         if force_bg || is_daemon || explicit_wait_ms.is_some() || explicit_timeout.is_none() {
-            let ws = catalog.workspace_root.as_ref().ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace")
-            })?;
+            let ws = catalog
+                .workspace_root
+                .as_ref()
+                .ok_or_else(|| crate::tool_spill::err_not_found("no_workspace"))?;
             let cmd = args
                 .get("command")
                 .and_then(Value::as_str)

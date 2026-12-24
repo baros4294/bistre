@@ -9,11 +9,13 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use bistre_storage::StorageHandle;
 use uuid::Uuid;
 
-use crate::skills::{self, SkillIndexEntry};
-use crate::tools::secret_paths::{is_forbidden_secret_path, read_open_file_bounded};
 use crate::tools::skill_archive::{
     MAX_SKILL_BYTES, MAX_SKILL_FILES, MAX_SKILL_NAME_CHARS, SKILL_FILE, SkillFiles,
     parse_skill_zip, validate_skill_slug,
+};
+use crate::{
+    skills::{self, SkillIndexEntry},
+    tools::secret_paths::{is_forbidden_secret_path, read_open_file_bounded},
 };
 
 /// Largest zip (a file or a GitHub download) read for a skill.
@@ -24,13 +26,13 @@ const MAX_SAVED_DESCRIPTION_CHARS: usize = 200;
 const MAX_NAME_SUFFIX: u32 = 99;
 
 fn invalid(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    crate::tool_spill::err_invalid(detail)
 }
 
 fn io_err(detail: &str) -> impl Fn(std::io::Error) -> BistreError + '_ {
     move |err| {
         tracing::warn!(error = %err, detail, "skill file operation failed");
-        BistreError::with_detail(DiagnosticKey::InternalError, detail)
+        crate::tool_spill::err_internal(detail)
     }
 }
 

@@ -146,27 +146,29 @@ impl StorageHandle {
         self.commit_staged_restore(staged)
     }
 
+    fn checkpoint_wal(&self, optimize: bool) -> BistreResult<CheckpointStats> {
+        let read_pool = self.read_pool.clone();
+        self.write(move |conn| {
+            if optimize {
+                conn.execute_batch("PRAGMA optimize;")
+                    .map_err(map_sqlite_err)?;
+            }
+            let _quiesce = read_pool.quiesce();
+            durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(&read_pool))
+        })
+    }
+
     /// `reclaim_storage()`: flushes any pending forensic scrub, then runs `PRAGMA optimize` and
     /// `wal_checkpoint(TRUNCATE)` (acquiring `ReadPool::quiesce` only around WAL truncation).
     pub fn reclaim_storage(&self) -> BistreResult<CheckpointStats> {
         self.flush_forensic_scrub()?;
-        let read_pool = self.read_pool.clone();
-        self.write(move |conn| {
-            conn.execute_batch("PRAGMA optimize;")
-                .map_err(map_sqlite_err)?;
-            let _quiesce = read_pool.quiesce();
-            durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(&read_pool))
-        })
+        self.checkpoint_wal(true)
     }
 
     /// Lightweight WAL-only checkpoint (`PRAGMA wal_checkpoint(TRUNCATE)`) for bounded lifecycle
     /// hooks such as Android FGS `onTimeout`. Skips `flush_forensic_scrub()` and `PRAGMA optimize`
     /// so pending WAL frames flush quickly without detaching heavy maintenance work.
     pub fn checkpoint_wal_lightweight(&self) -> BistreResult<CheckpointStats> {
-        let read_pool = self.read_pool.clone();
-        self.write(move |conn| {
-            let _quiesce = read_pool.quiesce();
-            durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(&read_pool))
-        })
+        self.checkpoint_wal(false)
     }
 }

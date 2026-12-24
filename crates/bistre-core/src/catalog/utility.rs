@@ -6,8 +6,7 @@
 //! - validates custom headers/body and reserves spend through Wallet Shield (fail closed)
 //!   before sending, settling exact micro-USD usage into `wallet_ledger`.
 
-use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::{sync::atomic::AtomicBool, time::Duration};
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, GenerationParams, MoneyMicros,
@@ -16,14 +15,12 @@ use bistre_protocol::{
 };
 use uuid::Uuid;
 
-use crate::credentials::KeyRing;
-use crate::engine_runs::utc_now_unix_ms;
-use crate::events::emit;
 use crate::provider_prefs::{
     DefaultModelsPrefs, ProviderAdvancedPrefs, load_default_models, load_provider_advanced,
     load_provider_overrides,
 };
 use crate::{InProcessEngine, compaction, net, providers, wallet};
+use crate::{credentials::KeyRing, engine_runs::utc_now_unix_ms, events::emit};
 
 /// The built-in title prompt; a non-empty Default models title prompt replaces it.
 pub use bistre_protocol::DEFAULT_TITLE_PROMPT;
@@ -79,24 +76,25 @@ impl UtilitySlot {
     }
 
     fn slot_override(self, prefs: &DefaultModelsPrefs) -> (bool, &str, &str) {
-        match self {
+        let (f, p, m) = match self {
             Self::Title => (
                 prefs.title_follow_global,
-                prefs.title_provider_id.trim(),
-                prefs.title_model_id.trim(),
+                &prefs.title_provider_id,
+                &prefs.title_model_id,
             ),
             Self::Summary => (
                 prefs.summary_follow_global,
-                prefs.summary_provider_id.trim(),
-                prefs.summary_model_id.trim(),
+                &prefs.summary_provider_id,
+                &prefs.summary_model_id,
             ),
             Self::Translation => (
                 prefs.translation_follow_global,
-                prefs.translation_provider_id.trim(),
-                prefs.translation_model_id.trim(),
+                &prefs.translation_provider_id,
+                &prefs.translation_model_id,
             ),
-            Self::SideQuestion => (true, "", ""),
-        }
+            Self::SideQuestion => return (true, "", ""),
+        };
+        (f, p.trim(), m.trim())
     }
 }
 
@@ -239,30 +237,36 @@ impl InProcessEngine {
             .then(|| non_empty(slot_model))
             .flatten()
             .or_else(|| {
-                match_model(
-                    &selected.id,
-                    &defaults.global_provider_id,
-                    &defaults.global_model_id,
-                )
-            })
-            .or_else(|| {
-                let t = thread.as_ref()?;
-                match_model(
-                    &selected.id,
-                    t.provider_id_override.as_deref().unwrap_or(""),
-                    t.model_id_override.as_deref().unwrap_or(""),
-                )
-            })
-            .or_else(|| {
-                let a = assistant.as_ref()?;
-                match_model(&selected.id, &a.default_provider_id, &a.default_model_id)
-            })
-            .or_else(|| {
-                match_model(
-                    &selected.id,
-                    &settings.active_provider_id,
-                    &settings.active_model_id,
-                )
+                [
+                    (
+                        defaults.global_provider_id.as_str(),
+                        defaults.global_model_id.as_str(),
+                    ),
+                    (
+                        thread
+                            .as_ref()
+                            .and_then(|t| t.provider_id_override.as_deref())
+                            .unwrap_or(""),
+                        thread
+                            .as_ref()
+                            .and_then(|t| t.model_id_override.as_deref())
+                            .unwrap_or(""),
+                    ),
+                    (
+                        assistant
+                            .as_ref()
+                            .map_or("", |a| a.default_provider_id.as_str()),
+                        assistant
+                            .as_ref()
+                            .map_or("", |a| a.default_model_id.as_str()),
+                    ),
+                    (
+                        settings.active_provider_id.as_str(),
+                        settings.active_model_id.as_str(),
+                    ),
+                ]
+                .into_iter()
+                .find_map(|(pid, mdl)| match_model(&selected.id, pid, mdl))
             })
             .unwrap_or_else(|| selected.default_model.trim())
             .to_owned();
@@ -308,15 +312,17 @@ impl InProcessEngine {
         let overrides = load_provider_overrides(&self.storage, &provider.id)?;
         let is_local = net::is_loopback_url(&provider.base_url);
 
-        let user_node = NodeRecord {
-            id: Uuid::now_v7().to_string(),
-            thread_id: thread_id.unwrap_or("utility").to_owned(),
-            parent_id: None,
-            role: NodeRole::User,
-            content: user_prompt.to_owned(),
-            provider_meta_json: None,
-            created_at_ms: utc_now_unix_ms(),
-        };
+        let user_node = crate::events::make_node(
+            (
+                Uuid::now_v7().to_string(),
+                thread_id.unwrap_or("utility"),
+                None,
+            ),
+            NodeRole::User,
+            user_prompt.to_owned(),
+            None,
+            utc_now_unix_ms(),
+        );
         let history = [user_node];
         let est_input =
             compaction::estimate_branch_tokens_for_model(system_prompt, &history, Some(&model));
@@ -390,20 +396,9 @@ impl InProcessEngine {
                     providers::trigger_cancel(&cancel);
                     let partial = bistre_protocol::lock_or_recover(&partial_out, "utility_partial").clone();
                     self.settle_utility_timeout(
-                        reservation,
-                        slot,
-                        thread_id,
-                        &provider,
-                        &model,
-                        rates.clone(),
-                        est_input,
-                        &partial,
-                        is_local,
+                        reservation, slot, thread_id, &provider, &model, rates.clone(), est_input, &partial, is_local,
                     );
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::ProviderStreamInterrupted,
-                        "title_timeout",
-                    ));
+                    return Err(crate::tool_spill::err_stream("title_timeout"));
                 }
             }
         } else {
@@ -469,9 +464,7 @@ impl InProcessEngine {
         let first_user = branch
             .iter()
             .find(|n| n.role == NodeRole::User && !n.content.trim().is_empty())
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "no_user_message")
-            })?;
+            .ok_or_else(|| crate::tool_spill::err_invalid("no_user_message"))?;
         let first_assistant = branch
             .iter()
             .find(|n| n.role == NodeRole::Assistant && !n.content.trim().is_empty());
@@ -487,7 +480,7 @@ impl InProcessEngine {
 
         let defaults = load_default_models(&self.storage);
         let prompt = title_prompt(&defaults.title_prompt_template);
-        let out = match self
+        let out = self
             .run_utility_completion(
                 UtilitySlot::Title,
                 Some(thread_id),
@@ -496,21 +489,14 @@ impl InProcessEngine {
                 TITLE_MAX_OUTPUT_TOKENS,
             )
             .await
-        {
-            Ok(out) => out,
-            Err(err) => {
+            .inspect_err(|err| {
+                let d = err.detail_code.as_deref().unwrap_or("");
                 crate::diag_log::record(
                     "warn",
                     "title",
-                    &format!(
-                        "generate failed key={} detail={}",
-                        err.key.as_key(),
-                        err.detail_code.as_deref().unwrap_or("")
-                    ),
+                    &format!("generate failed key={} detail={d}", err.key.as_key()),
                 );
-                return Err(err);
-            }
-        };
+            })?;
         let clean = sanitize_generated_title(&out.text);
         if clean.is_empty() {
             crate::diag_log::record(
@@ -732,19 +718,7 @@ impl InProcessEngine {
         if out.text.is_empty() {
             return Err(crate::tool_spill::err_provider("empty_translation"));
         }
-        let meta = serde_json::json!({
-            "provider_id": out.provider.id,
-            "provider_name": out.provider.name,
-            "icon_slug": out.provider.icon_slug,
-            "model_id": out.model_id,
-            "input_tokens": out.usage.input_tokens,
-            "output_tokens": out.usage.output_tokens,
-            "cost_micros": out.usage.estimated_cost_micros.as_micros(),
-            "cost_known": out.cost_known,
-            "translated_from": source.id,
-            "target_language": lang,
-        })
-        .to_string();
+        let meta = serde_json::json!({ "provider_id": out.provider.id, "provider_name": out.provider.name, "icon_slug": out.provider.icon_slug, "model_id": out.model_id, "input_tokens": out.usage.input_tokens, "output_tokens": out.usage.output_tokens, "cost_micros": out.usage.estimated_cost_micros.as_micros(), "cost_known": out.cost_known, "translated_from": source.id, "target_language": lang }).to_string();
         let node = self.storage.append_node(
             thread_id.to_owned(),
             source.parent_id,

@@ -5,15 +5,19 @@
 //! plus JSON-RPC request-ID demuxing so caller cancellation never corrupts `BufReader` framing
 //! and concurrent calls never head-of-line block.
 
-use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
+use bistre_protocol::{BistreError, BistreResult, lock_or_recover};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::sync::{Notify, mpsc, oneshot};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    sync::{Notify, mpsc, oneshot},
+};
 
 use crate::mcp::{MAX_MCP_HTTP_RESPONSE_BYTES, McpServerConfig};
 use crate::process_util::{
@@ -30,7 +34,7 @@ pub(crate) const STDIO_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 pub(crate) const STDIO_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(crate) fn stdio_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
+    crate::tool_spill::err_mcp(detail)
 }
 
 type PendingMap = Mutex<HashMap<u64, oneshot::Sender<BistreResult<Value>>>>;
@@ -126,12 +130,14 @@ impl StdioTransport {
         let (mut child, containment) =
             spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::ALL_PIPED)
                 .map_err(|_| stdio_err("mcp_stdio_spawn"))?;
-        let stdin = child.stdin.take().ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "mcp_stdio_stdin")
-        })?;
-        let stdout = child.stdout.take().ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "mcp_stdio_stdout")
-        })?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| crate::tool_spill::err_internal("mcp_stdio_stdin"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| crate::tool_spill::err_internal("mcp_stdio_stdout"))?;
         if let Some(stderr) = child.stderr.take() {
             spawn_stderr_drain(stderr);
         }

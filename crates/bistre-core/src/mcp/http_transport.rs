@@ -3,16 +3,20 @@
 //! builds fail-closed headers, streams incremental `text/event-stream` replies, and enforces
 //! bounded post-decompression reads (`D2-4`).
 
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::{
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use reqwest::{Method, StatusCode, Url};
 use serde_json::Value;
 
-use crate::mcp::client::{MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, json_rpc_result};
-use crate::ssrf::{PublicBody, PublicWebTransport};
+use crate::{
+    mcp::client::{MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, json_rpc_result},
+    ssrf::{PublicBody, PublicWebTransport},
+};
 
 const MCP_SESSION_HEADER: &str = "Mcp-Session-Id";
 
@@ -46,9 +50,7 @@ impl McpHttpTransport {
         self.local
             .get_or_init(|| {
                 crate::http_clients::loopback_client(Duration::from_secs(5), MCP_CALL_TIMEOUT)
-                    .map_err(|_| {
-                        BistreError::with_detail(DiagnosticKey::InternalError, "mcp_client_init")
-                    })
+                    .map_err(|_| crate::tool_spill::err_internal("mcp_client_init"))
             })
             .as_ref()
             .map_err(Clone::clone)
@@ -163,7 +165,7 @@ async fn read_local_strict(
     let bytes = crate::http_clients::read_body_capped(
         resp,
         max_bytes,
-        BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_read"),
+        crate::tool_spill::err_mcp("mcp_read"),
         mcp_too_large_err(),
     )
     .await?;
@@ -213,15 +215,13 @@ pub(super) fn mcp_headers(
                 || (parsed.scheme() == "http" && crate::net::is_loopback_url(parsed.as_str()))
         });
         if !safe_scheme {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::NetworkDestinationBlocked,
+            return Err(crate::tool_spill::err_blocked(
                 "mcp_bearer_requires_https_or_loopback",
             ));
         }
         let clean: String = tok.chars().filter(|c| !c.is_control()).collect();
-        let val = HeaderValue::from_str(&format!("Bearer {clean}")).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "mcp_bearer_not_a_header_value")
-        })?;
+        let val = HeaderValue::from_str(&format!("Bearer {clean}"))
+            .map_err(|_| crate::tool_spill::err_invalid("mcp_bearer_not_a_header_value"))?;
         headers.insert(reqwest::header::AUTHORIZATION, val);
     }
     Ok(headers)
@@ -271,14 +271,9 @@ pub(super) fn handle_http_error(
                 .is_some()
         })
     {
-        return Err(crate::tool_spill::err_mcp(
-            "mcp_http_401;oauth_metadata_advertised",
-        ));
+        return Err(mcp_err("mcp_http_401;oauth_metadata_advertised"));
     }
-    Err(BistreError::with_detail(
-        DiagnosticKey::McpRequestFailed,
-        format!("mcp_http_{}", status.as_u16()),
-    ))
+    Err(mcp_err(format!("mcp_http_{}", status.as_u16())))
 }
 
 pub(super) async fn read_http_body_bounded(
@@ -291,17 +286,13 @@ pub(super) async fn read_http_body_bounded(
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
-            return Err(crate::tool_spill::err_mcp("mcp_timeout"));
+            return Err(mcp_err("mcp_timeout"));
         }
         let chunk = match tokio::time::timeout(remaining, resp.chunk()).await {
             Ok(Ok(Some(c))) => c,
             Ok(Ok(None)) => return Ok(body),
-            Ok(Err(_)) => {
-                return Err(crate::tool_spill::err_mcp("mcp_read"));
-            }
-            Err(_) => {
-                return Err(crate::tool_spill::err_mcp("mcp_timeout"));
-            }
+            Ok(Err(_)) => return Err(mcp_err("mcp_read")),
+            Err(_) => return Err(mcp_err("mcp_timeout")),
         };
         if body.len().saturating_add(chunk.len()) > max_bytes {
             return Err(mcp_too_large_err());
@@ -324,12 +315,8 @@ pub(super) async fn stream_mcp_sse_response(
         let chunk = match tokio::time::timeout(MCP_CALL_TIMEOUT, resp.chunk()).await {
             Ok(Ok(Some(c))) => c,
             Ok(Ok(None)) => break,
-            Ok(Err(_)) => {
-                return Err(crate::tool_spill::err_mcp("mcp_sse_read"));
-            }
-            Err(_) => {
-                return Err(crate::tool_spill::err_mcp("mcp_sse_timeout"));
-            }
+            Ok(Err(_)) => return Err(mcp_err("mcp_sse_read")),
+            Err(_) => return Err(mcp_err("mcp_sse_timeout")),
         };
         read_bytes = read_bytes.saturating_add(chunk.len());
         if read_bytes > MAX_MCP_HTTP_RESPONSE_BYTES {
@@ -348,8 +335,7 @@ pub(super) async fn stream_mcp_sse_response(
             return Ok(matched);
         }
     }
-    fallback
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_sse_empty"))
+    fallback.ok_or_else(|| mcp_err("mcp_sse_empty"))
 }
 
 fn inspect_sse_event(
@@ -392,20 +378,23 @@ pub(crate) fn validate_remote_mcp_url(raw: &str, allow_loopback: bool) -> Bistre
         if allow_loopback {
             return Ok(parsed);
         }
-        return Err(BistreError::with_detail(
-            DiagnosticKey::NetworkDestinationBlocked,
+        return Err(crate::tool_spill::err_blocked(
             "mcp_loopback_requires_confirmation",
         ));
     }
     crate::ssrf::validate_public_url(parsed.as_str())
 }
 
+fn mcp_err(detail: impl Into<String>) -> BistreError {
+    crate::tool_spill::err_mcp(detail)
+}
+
 fn mcp_connect_err() -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_connect")
+    mcp_err("mcp_connect")
 }
 
 fn mcp_too_large_err() -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_response_too_large")
+    mcp_err("mcp_response_too_large")
 }
 
 fn map_too_large(err: BistreError) -> BistreError {

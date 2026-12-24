@@ -1,21 +1,29 @@
 //! Symmetric dual-actor resumable subagent control (`stop`, `continue`, `steer`, `inspect`),
 //! clean boundary stop tombstones, two-stage transcript forensics, and `v19` mailbox (`4B-2`).
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::HashMap,
+    sync::atomic::{AtomicBool, Ordering},
+    sync::{Arc, Mutex},
+};
 
 use bistre_protocol::{
     AgentRunRecord, BackgroundTaskStatus, BistreError, BistreResult, DiagnosticKey, EngineEvent,
     NodeRecord, NodeRole, RunStatus, SubagentControlAction, SubagentControlRequest,
-    SubagentControlResult, lock_or_recover,
+    SubagentControlResult, ToolRiskTier, lock_or_recover,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle};
 use serde_json::{Value, json};
-use tokio::sync::broadcast;
+use tokio::sync::{Notify, broadcast};
 
-use crate::bg_tasks::{BackgroundTaskManager, CompletedWakeup, WakeupKind};
-use crate::events::emit;
+use crate::{
+    agent::subagent::runtime::{SubagentResumeEnv, spawn_resumed_subagent, subagent_wakeup},
+    bg_tasks::BackgroundTaskManager,
+    engine::run_machine::transitions::transition_agent_run,
+    events::emit,
+    tool_spill::{err_internal, err_invalid},
+    tools::ToolExecutionOutput,
+};
 
 pub(crate) use super::transcript::list_subagent_transcript;
 
@@ -37,29 +45,61 @@ impl ControlActor<'_> {
     }
 }
 
-/// Live per-child stop token registry keyed by `sub_run_id`.
+type StopTokenMap = HashMap<String, (Arc<AtomicBool>, Arc<Notify>)>;
+
+/// Live per-child stop token + wake notifier registry keyed by `sub_run_id`.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SubagentRuntimeRegistry {
-    stop_tokens: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    stop_tokens: Arc<Mutex<StopTokenMap>>,
+}
+
+/// RAII guard that removes a `SubagentRuntimeRegistry` entry on every exit path.
+pub(crate) struct SubagentRegistryGuard<'a> {
+    registry: &'a SubagentRuntimeRegistry,
+    sub_run_id: String,
+}
+
+impl Drop for SubagentRegistryGuard<'_> {
+    fn drop(&mut self) {
+        self.registry.unregister(&self.sub_run_id);
+    }
 }
 
 impl SubagentRuntimeRegistry {
-    /// Registers and returns an independent per-child stop token for `sub_run_id`.
-    pub(crate) fn register(&self, sub_run_id: &str) -> Arc<AtomicBool> {
-        let token = Arc::new(AtomicBool::new(false));
-        lock_or_recover(&self.stop_tokens, "subagent_stop_tokens")
-            .insert(sub_run_id.to_owned(), Arc::clone(&token));
-        token
+    /// Registers and returns an independent `(stop_flag, stop_notify, raii_guard)` for `sub_run_id`.
+    pub(crate) fn register_guarded(
+        &self,
+        sub_run_id: &str,
+    ) -> (Arc<AtomicBool>, Arc<Notify>, SubagentRegistryGuard<'_>) {
+        let (token, notify) = (Arc::new(AtomicBool::new(false)), Arc::new(Notify::new()));
+        lock_or_recover(&self.stop_tokens, "subagent_stop_tokens").insert(
+            sub_run_id.to_owned(),
+            (Arc::clone(&token), Arc::clone(&notify)),
+        );
+        let guard = SubagentRegistryGuard {
+            registry: self,
+            sub_run_id: sub_run_id.to_owned(),
+        };
+        (token, notify, guard)
     }
 
-    /// Signals a running child's stop token. Returns `true` if a live token was found.
+    /// Returns whether `sub_run_id` currently has a live registered worker.
+    #[must_use]
+    pub(crate) fn is_active(&self, sub_run_id: &str) -> bool {
+        lock_or_recover(&self.stop_tokens, "subagent_stop_tokens").contains_key(sub_run_id)
+    }
+
+    /// Signals a running child's stop token and wakes its stream immediately.
+    /// Returns `true` if a live token was found.
     pub(crate) fn signal_stop(&self, sub_run_id: &str) -> bool {
         let map = lock_or_recover(&self.stop_tokens, "subagent_stop_tokens");
-        let Some(tok) = map.get(sub_run_id) else {
-            return false;
-        };
-        tok.store(true, Ordering::SeqCst);
-        true
+        if let Some((tok, notify)) = map.get(sub_run_id) {
+            tok.store(true, Ordering::SeqCst);
+            notify.notify_waiters();
+            true
+        } else {
+            false
+        }
     }
 
     pub(crate) fn unregister(&self, sub_run_id: &str) {
@@ -102,30 +142,28 @@ pub(crate) fn reconcile_stopped_transcript(
 
     if let Some(partial) = partial_tool_output {
         let bounded: String = partial.chars().take(MAX_TOMBSTONE_OUTPUT_CHARS).collect();
-        let thread_id = last.thread_id.clone();
+        let tid = last.thread_id.clone();
+        let content = if bounded.is_empty() {
+            "[stopped_by_user]".to_owned()
+        } else {
+            format!("[stopped_by_user]\n{bounded}")
+        };
+        let now = crate::engine_runs::utc_now_unix_ms();
         for call in calls {
-            let result_meta = json!({
-                "tool_result": {
-                    "call_id": call.get("call_id").and_then(Value::as_str).unwrap_or("stopped_call"),
-                    "name": call.get("name").and_then(Value::as_str).unwrap_or("tool"),
-                    "is_error": true,
-                    "status": "stopped_by_user",
-                    "media_attachments": []
-                }
-            });
-            history.push(NodeRecord {
-                id: uuid::Uuid::now_v7().to_string(),
-                thread_id: thread_id.clone(),
-                parent_id: None,
-                role: NodeRole::Tool,
-                content: if bounded.is_empty() {
-                    "[stopped_by_user]".to_owned()
-                } else {
-                    format!("[stopped_by_user]\n{bounded}")
-                },
-                provider_meta_json: Some(result_meta.to_string()),
-                created_at_ms: crate::engine_runs::utc_now_unix_ms(),
-            });
+            let cid = call
+                .get("call_id")
+                .and_then(Value::as_str)
+                .unwrap_or("stopped_call");
+            let cname = call.get("name").and_then(Value::as_str).unwrap_or("tool");
+            let rmeta = json!({ "tool_result": { "call_id": cid, "name": cname, "is_error": true, "status": "stopped_by_user", "media_attachments": [] } });
+            let ids = (uuid::Uuid::now_v7().to_string(), tid.as_str(), None);
+            history.push(crate::events::make_node(
+                ids,
+                NodeRole::Tool,
+                content.clone(),
+                Some(rmeta.to_string()),
+                now,
+            ));
         }
     } else if let Some(obj) = meta.as_object_mut() {
         obj.remove("tool_calls");
@@ -163,11 +201,16 @@ fn is_owned_descendant(
 }
 
 /// Executes symmetric dual-actor control (`stop`, `continue`, `steer`, `inspect`) on a child run.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit storage, event bus, runtime registry, bg tasks, resume env, actor, and request."
+)]
 pub(crate) fn control_subagent(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     registry: &SubagentRuntimeRegistry,
     bg_tasks: &BackgroundTaskManager,
+    resume_env: Option<SubagentResumeEnv>,
     actor: ControlActor<'_>,
     req: &SubagentControlRequest,
 ) -> BistreResult<SubagentControlResult> {
@@ -184,6 +227,7 @@ pub(crate) fn control_subagent(
         events_tx,
         registry,
         bg_tasks,
+        resume_env,
         actor,
     };
     match req.action {
@@ -212,6 +256,7 @@ struct ControlCtx<'a> {
     events_tx: &'a broadcast::Sender<EngineEvent>,
     registry: &'a SubagentRuntimeRegistry,
     bg_tasks: &'a BackgroundTaskManager,
+    resume_env: Option<SubagentResumeEnv>,
     actor: ControlActor<'a>,
 }
 
@@ -262,11 +307,7 @@ impl ControlCtx<'_> {
     }
 
     fn update_run(&self, id: &str, update: AgentRunUpdate) -> BistreResult<AgentRunRecord> {
-        let run = crate::engine::run_machine::transitions::transition_agent_run(
-            self.storage,
-            id,
-            update,
-        )?;
+        let run = transition_agent_run(self.storage, id, update)?;
         emit(
             self.events_tx,
             EngineEvent::RunStateChanged { run: run.clone() },
@@ -287,7 +328,14 @@ impl ControlCtx<'_> {
             },
         )?;
         if matches!(self.actor, ControlActor::User) {
-            emit_user_control_wakeup(self.bg_tasks, &updated, "User stopped child subagent.");
+            let w = subagent_wakeup(
+                updated.id.clone(),
+                "subagent_control".to_owned(),
+                BackgroundTaskStatus::Killed,
+                std::time::Instant::now(),
+                "User stopped child subagent.".to_owned(),
+            );
+            self.bg_tasks.enqueue_external_wakeup(&updated.thread_id, w);
         }
         Ok(ok_result(
             updated,
@@ -298,7 +346,7 @@ impl ControlCtx<'_> {
     }
 
     fn continue_run(
-        &self,
+        self,
         run: AgentRunRecord,
         req: &SubagentControlRequest,
     ) -> BistreResult<SubagentControlResult> {
@@ -317,6 +365,18 @@ impl ControlCtx<'_> {
         let seq = trimmed_message(req)
             .map(|text| self.enqueue_mailbox(&run, "continue", text.to_owned()))
             .transpose()?;
+        if self.registry.is_active(&run.id) {
+            return Ok(ok_result(
+                run,
+                req.action,
+                seq,
+                "already_running".to_owned(),
+            ));
+        }
+        let env = self
+            .resume_env
+            .clone()
+            .ok_or_else(|| err_internal("subagent_resume_unavailable"))?;
         let updated = self.update_run(
             &req.sub_run_id,
             AgentRunUpdate {
@@ -326,6 +386,7 @@ impl ControlCtx<'_> {
                 ..AgentRunUpdate::default()
             },
         )?;
+        spawn_resumed_subagent(env, updated.clone());
         Ok(ok_result(updated, req.action, seq, "continued".to_owned()))
     }
 
@@ -334,8 +395,7 @@ impl ControlCtx<'_> {
         run: AgentRunRecord,
         req: &SubagentControlRequest,
     ) -> BistreResult<SubagentControlResult> {
-        let content = trimmed_message(req)
-            .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "steer_empty"))?;
+        let content = trimmed_message(req).ok_or_else(|| err_invalid("steer_empty"))?;
         let mode = if req.interrupt {
             "interrupt"
         } else {
@@ -361,71 +421,48 @@ fn trimmed_message(req: &SubagentControlRequest) -> Option<&str> {
         .filter(|s| !s.is_empty())
 }
 
-fn emit_user_control_wakeup(bg_tasks: &BackgroundTaskManager, run: &AgentRunRecord, summary: &str) {
-    bg_tasks.enqueue_external_wakeup(
-        &run.thread_id,
-        CompletedWakeup {
-            kind: WakeupKind::Subagent,
-            id: run.id.clone(),
-            label: "subagent_control".to_owned(),
-            status: BackgroundTaskStatus::Killed,
-            exit_code: None,
-            duration_ms: 0,
-            output_tail: summary.to_owned(),
-            overflow_path: None,
-        },
-    );
-}
-
-/// Persists a newly created subagent worktree path/owner onto its `agent_runs` row so boot
-/// recovery and GC can find and prune leaked worktrees even if the process crashes immediately.
-pub(crate) fn record_subagent_worktree(
-    storage: &StorageHandle,
-    sub_run_id: &str,
-    worktree_path: &str,
-) {
-    crate::events::note_write(
-        "subagent_worktree_path",
-        crate::engine::run_machine::transitions::apply_run_metadata_update(
-            storage,
-            sub_run_id,
-            AgentRunUpdate {
-                worktree_path: Some(Some(worktree_path.to_owned())),
-                worktree_owner: Some(Some("subagent".to_owned())),
-                ..AgentRunUpdate::default()
-            },
-        ),
-    );
-}
-
-/// Evaluates a finished subagent worktree: retains it as `ReviewPending` or `ConflictPreserved`
-/// when changes exist, or cleans it up automatically on failure or empty diff.
-pub(crate) async fn finish_subagent_worktree(
-    state: &super::worktree::SubagentWorktreeState,
-    succeeded: bool,
-) -> Option<RunStatus> {
-    if succeeded {
-        match super::worktree::check_worktree_diff(state).await {
-            Ok(super::worktree::WorktreeApplyOutcome::ConflictPreserved { .. }) => {
-                return Some(RunStatus::ConflictPreserved);
-            }
-            Ok(super::worktree::WorktreeApplyOutcome::Clean { .. }) => {
-                return Some(RunStatus::ReviewPending);
-            }
-            Ok(super::worktree::WorktreeApplyOutcome::NoChanges) => {}
-            Err(err) => {
-                tracing::warn!(key = err.key.as_key(), "worktree diff check failed");
-                return None;
-            }
-        }
-    }
-    if let Err(err) = super::worktree::cleanup_subagent_worktree(
-        std::path::Path::new(&state.source_root),
-        std::path::Path::new(&state.worktree_path),
-    )
-    .await
-    {
-        tracing::warn!(key = err.key.as_key(), succeeded, "worktree cleanup failed");
-    }
-    None
+/// Dispatches the parent-agent `subagent_control` tool call, attaching `SubagentResumeEnv` on Continue.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit storage, services, events, helper context, catalog, caller identity, and args."
+)]
+pub(crate) fn dispatch_subagent_control_tool(
+    storage: &Arc<StorageHandle>,
+    services: &crate::engine_runs::StreamServices,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    helper: &crate::agent::delegate::HelperContext<'_>,
+    catalog: &crate::agent::agent_tools::ActiveToolCatalog,
+    thread_id: &str,
+    run_id: &str,
+    args: &Value,
+) -> BistreResult<ToolExecutionOutput> {
+    let req: SubagentControlRequest = serde_json::from_value(args.clone())
+        .map_err(|_| err_invalid("invalid_subagent_control"))?;
+    let resume_env = (req.action == SubagentControlAction::Continue).then(|| SubagentResumeEnv {
+        storage: Arc::clone(storage),
+        services: services.clone(),
+        events_tx: events_tx.clone(),
+        provider: helper.provider.clone(),
+        keys: helper.keys.clone(),
+        model: helper.model.to_owned(),
+        catalog: catalog.clone(),
+        parent_cancel_flag: Arc::clone(helper.cancel_flag),
+    });
+    let res = control_subagent(
+        storage,
+        events_tx,
+        &services.subagent_registry,
+        &services.bg_tasks,
+        resume_env,
+        ControlActor::Parent { thread_id, run_id },
+        &req,
+    )?;
+    let out = serde_json::to_string_pretty(&res).unwrap_or_else(|_| res.message.clone());
+    Ok(ToolExecutionOutput::simple(
+        "subagent_control",
+        ToolRiskTier::Tier1ReversibleEdit,
+        res.ok,
+        res.message,
+        out,
+    ))
 }

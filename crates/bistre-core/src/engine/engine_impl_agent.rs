@@ -160,6 +160,7 @@ impl InProcessEngine {
         let s = crate::ok_opt(String::from_utf8(raw?.to_vec()))?;
         (!s.trim().is_empty()).then_some(s)
     }
+
     pub fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
         self.events_tx.subscribe()
     }

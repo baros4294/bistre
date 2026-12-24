@@ -258,6 +258,7 @@ void _seedSubagentRunsAndTranscript(GalleryGateway gw) {
       '+    conn.pragma_update(None, "wal_autocheckpoint", 1000)?;\n'
       '     Ok(())\n'
       ' }';
+  gw.on<String>('getSubagentConflictDiff', (_) => conflictDiff);
   gw.on<EngineWorktreePreviewResult>(
     'previewSubagentWorktree',
     (c) => EngineWorktreePreviewResult(

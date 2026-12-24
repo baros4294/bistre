@@ -1,18 +1,17 @@
 //! `WebDAV` HTTP adapter implementing [`SyncBackend`] over `reqwest`.
 
 use base64::Engine as _;
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue};
 use reqwest::{Method, StatusCode};
 use zeroize::Zeroizing;
 
-use crate::BoxFuture;
-use crate::http_clients::sync_client;
 use crate::sync::archive::sync_err;
 use crate::sync::backend::{
     SyncBackend, append_path_segments, check_sync_put_response, join_remote_key,
     map_sync_http_status, normalize_remote_prefix, read_sync_get_response, validate_sync_endpoint,
 };
+use crate::{BoxFuture, http_clients::sync_client};
 
 /// `WebDAV` snapshot sync adapter using HTTP Basic authentication.
 #[derive(Clone)]
@@ -71,9 +70,8 @@ impl WebDavBackend {
         let Some(auth) = &self.auth_header else {
             return Ok(builder);
         };
-        let val = HeaderValue::from_str(auth.as_str()).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "sync_auth_header_invalid")
-        })?;
+        let val = HeaderValue::from_str(auth.as_str())
+            .map_err(|_| crate::tool_spill::err_invalid("sync_auth_header_invalid"))?;
         Ok(builder.header(AUTHORIZATION, val))
     }
 
@@ -84,7 +82,7 @@ impl WebDavBackend {
             return Ok(());
         }
         let mkcol = Method::from_bytes(b"MKCOL")
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "webdav_mkcol"))?;
+            .map_err(|_| crate::tool_spill::err_internal("webdav_mkcol"))?;
         let mut current = String::new();
         for seg in segments.iter().take(segments.len().saturating_sub(1)) {
             if !current.is_empty() {
@@ -113,9 +111,8 @@ impl WebDavBackend {
 impl SyncBackend for WebDavBackend {
     fn test_connection(&self) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move {
-            let propfind = Method::from_bytes(b"PROPFIND").map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "webdav_propfind")
-            })?;
+            let propfind = Method::from_bytes(b"PROPFIND")
+                .map_err(|_| crate::tool_spill::err_internal("webdav_propfind"))?;
             let url = self.collection_url(&self.prefix)?;
             let req = self.apply_auth(self.client.request(propfind, url).header("Depth", "0"))?;
             let resp = req

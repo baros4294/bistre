@@ -6,11 +6,9 @@ use bistre_protocol::{
 pub(crate) use bistre_protocol::{join_remote_key, normalize_remote_prefix};
 use reqwest::StatusCode;
 
-use crate::BoxFuture;
-use crate::http_clients::read_body_capped;
-use crate::sync::MANIFEST_OBJECT_NAME;
 use crate::sync::archive::sync_err;
 use crate::tool_spill::err_invalid;
+use crate::{BoxFuture, http_clients::read_body_capped, sync::MANIFEST_OBJECT_NAME};
 
 /// Port implemented by remote object/file sync adapters (`WebDAV`, S3-compatible).
 pub(crate) trait SyncBackend: Send + Sync {
@@ -73,8 +71,7 @@ pub(crate) fn validate_sync_endpoint(raw: &str) -> BistreResult<reqwest::Url> {
         "https" => {}
         "http" if is_loopback_url(trimmed) => {}
         _ => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::NetworkDestinationBlocked,
+            return Err(crate::tool_spill::err_blocked(
                 "sync_endpoint_https_required",
             ));
         }
@@ -90,10 +87,7 @@ pub(crate) fn map_sync_http_status(status: StatusCode, op: &str) -> BistreError 
     if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
         return BistreError::with_detail(DiagnosticKey::ProviderAuthFailed, format!("{op}_auth"));
     }
-    BistreError::with_detail(
-        DiagnosticKey::SyncFailed,
-        format!("{op}_http_{}", status.as_u16()),
-    )
+    crate::tool_spill::err_sync(format!("{op}_http_{}", status.as_u16()))
 }
 
 /// Appends non-empty slash-separated path segments from `joined` onto a cloned base URL.

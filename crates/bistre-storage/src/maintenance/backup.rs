@@ -16,9 +16,10 @@ use rusqlite::{
 };
 
 use crate::durability::{
-    STORAGE_DETAIL_CORRUPT, STORAGE_DETAIL_READONLY, StorageErrorKind, append_os_suffix,
-    classify_storage_error, map_sqlite_err, open_readonly_connection,
+    STORAGE_DETAIL_READONLY, StorageErrorKind, append_os_suffix, classify_storage_error,
+    map_sqlite_err, open_readonly_connection,
 };
+use crate::maintenance::post_boot::verify_db_quick_check;
 
 /// Maximum orphaned `task_logs/` files removed in a single bounded maintenance pass (`D3-04`).
 const MAX_PRUNED_TASK_LOGS_PER_PASS: usize = 2_000;
@@ -105,31 +106,15 @@ pub(crate) fn finalize_backup_temp_file(
     dest: &Path,
     err_key: DiagnosticKey,
 ) -> BistreResult<()> {
-    if let Err(err) = verify_backup_quick_check(tmp) {
+    if let Err(err) = open_readonly_connection(tmp).and_then(|conn| verify_db_quick_check(&conn)) {
         remove_sqlite_sidecars(tmp);
         return Err(err);
     }
-    restrict_file_permissions(tmp)
-        .map_err(|err| map_io_backup_err(&err, err_key, "backup_perms"))?;
-    sync_file(tmp).map_err(|err| map_io_backup_err(&err, err_key, "backup_sync"))?;
-    rename_retry(tmp, dest).map_err(|err| map_io_backup_err(&err, err_key, "backup_rename"))?;
-    sync_parent_dir(dest).map_err(|err| map_io_backup_err(&err, err_key, "backup_dir_sync"))?;
-    Ok(())
-}
-
-fn verify_backup_quick_check(tmp_path: &Path) -> BistreResult<()> {
-    let status: String = open_readonly_connection(tmp_path)?
-        .pragma_query_value(None, "quick_check", |r| r.get(0))
-        .map_err(map_sqlite_err)?;
-    status
-        .eq_ignore_ascii_case("ok")
-        .then_some(())
-        .ok_or_else(|| {
-            BistreError::with_detail(
-                DiagnosticKey::StorageIoError,
-                format!("{STORAGE_DETAIL_CORRUPT}_quick_check"),
-            )
-        })
+    let map_io = |detail| move |err: std::io::Error| map_io_backup_err(&err, err_key, detail);
+    restrict_file_permissions(tmp).map_err(map_io("backup_perms"))?;
+    sync_file(tmp).map_err(map_io("backup_sync"))?;
+    rename_retry(tmp, dest).map_err(map_io("backup_rename"))?;
+    sync_parent_dir(dest).map_err(map_io("backup_dir_sync"))
 }
 
 pub(crate) fn record_backup_stall(busy_retries: &mut u32, max: u32) -> BistreResult<()> {
@@ -170,8 +155,7 @@ fn run_online_backup_with_budget(
     let backup = Backup::new(src_conn, &mut dst_conn)
         .map_err(|err| map_backup_sqlite_err(err, err_key, "backup_init"))?;
     let start = Instant::now();
-    let mut busy_retries = 0_u32;
-    let mut prev_remaining: Option<i32> = None;
+    let (mut busy_retries, mut prev_remaining) = (0_u32, None);
     loop {
         if start.elapsed() >= max_duration {
             return Err(BistreError::with_detail(
@@ -180,16 +164,13 @@ fn run_online_backup_with_budget(
             ));
         }
         match backup.step(BACKUP_PAGES_PER_STEP) {
-            Ok(StepResult::Done) => break,
-            Ok(_) => {
-                check_backup_progress(
-                    &mut prev_remaining,
-                    backup.progress().remaining,
-                    &mut busy_retries,
-                    max_busy_retries,
-                )?;
-                std::thread::park_timeout(BACKUP_STEP_PAUSE);
-            }
+            Ok(StepResult::Done) => return Ok(()),
+            Ok(_) => check_backup_progress(
+                &mut prev_remaining,
+                backup.progress().remaining,
+                &mut busy_retries,
+                max_busy_retries,
+            )?,
             Err(rusqlite::Error::SqliteFailure(ffi_err, _))
                 if matches!(
                     ffi_err.code,
@@ -197,14 +178,11 @@ fn run_online_backup_with_budget(
                 ) =>
             {
                 record_backup_stall(&mut busy_retries, max_busy_retries)?;
-                std::thread::park_timeout(BACKUP_STEP_PAUSE);
             }
             Err(err) => return Err(map_backup_sqlite_err(err, err_key, "backup_step")),
         }
+        std::thread::park_timeout(BACKUP_STEP_PAUSE);
     }
-    drop(backup);
-    drop(dst_conn);
-    Ok(())
 }
 
 fn is_fatal_storage_err(err: &BistreError) -> bool {
@@ -253,16 +231,14 @@ fn map_io_backup_err(
     fallback_key: DiagnosticKey,
     detail: &str,
 ) -> BistreError {
-    if err.kind() == std::io::ErrorKind::StorageFull || matches!(err.raw_os_error(), Some(28 | 112))
-    {
-        return BistreError::with_detail(DiagnosticKey::StorageDiskFull, detail);
+    use std::io::ErrorKind as K;
+    if err.kind() == K::StorageFull || matches!(err.raw_os_error(), Some(28 | 112)) {
+        BistreError::with_detail(DiagnosticKey::StorageDiskFull, detail)
+    } else if matches!(err.kind(), K::PermissionDenied | K::ReadOnlyFilesystem) {
+        BistreError::with_detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_READONLY)
+    } else {
+        BistreError::with_detail(fallback_key, detail)
     }
-    if err.kind() == std::io::ErrorKind::PermissionDenied
-        || err.kind() == std::io::ErrorKind::ReadOnlyFilesystem
-    {
-        return BistreError::with_detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_READONLY);
-    }
-    BistreError::with_detail(fallback_key, detail)
 }
 
 /// Creates a pre-migration `.pre-v{from+1}.bak` snapshot strictly outside any SQLite transaction.

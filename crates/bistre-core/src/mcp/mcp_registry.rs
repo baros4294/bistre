@@ -9,13 +9,15 @@
 
 use std::sync::LazyLock;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::mcp::McpServerConfig;
-use crate::ssrf::{PublicWebTransport, validate_public_url};
+use crate::{
+    mcp::McpServerConfig,
+    ssrf::{PublicWebTransport, validate_public_url},
+};
 
 /// The registry's server search endpoint.
 const REGISTRY_SERVERS_URL: &str = "https://registry.modelcontextprotocol.io/v0.1/servers";
@@ -76,7 +78,7 @@ pub(crate) async fn search_registry(
     cursor: Option<&str>,
 ) -> BistreResult<McpRegistryPage> {
     let mut url = reqwest::Url::parse(REGISTRY_SERVERS_URL)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "registry_url"))?;
+        .map_err(|_| crate::tool_spill::err_invalid("registry_url"))?;
     {
         let mut q = url.query_pairs_mut();
         q.append_pair("limit", &PAGE_SIZE.to_string());
@@ -98,7 +100,7 @@ pub(crate) async fn search_registry(
 
 /// Parses one registry response; a body that is not the registry's shape is an error.
 pub(crate) fn parse_registry_page(body: &[u8]) -> BistreResult<McpRegistryPage> {
-    let bad = || BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_registry");
+    let bad = || crate::tool_spill::err_mcp("mcp_registry");
     let root: Value = serde_json::from_slice(body).map_err(|_| bad())?;
     let servers = root
         .get("servers")

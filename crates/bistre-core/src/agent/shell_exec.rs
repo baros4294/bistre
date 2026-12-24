@@ -181,7 +181,9 @@ fn validate_safe_subcommand_and_flags(exe: &str, argv: &[&str]) -> Option<String
         "git" => validate_git_args(argv),
         "cargo" => validate_cargo_args(argv),
         "go" => validate_go_args(argv),
-        "make" | "just" | "cmake" => validate_build_runner_args(exe, argv),
+        "make" => validate_make_args(argv),
+        "just" => validate_just_args(argv),
+        "cmake" => validate_cmake_args(argv),
         "pytest" => validate_pytest_args(argv),
         _ => validate_other_scoped_tool(exe, argv),
     }
@@ -247,16 +249,48 @@ fn validate_go_args(argv: &[&str]) -> Option<String> {
     Some(format!("go {sub}"))
 }
 
-fn validate_build_runner_args(exe: &str, argv: &[&str]) -> Option<String> {
-    const BLOCKED_LONG: &str =
-        "--file --justfile --eval --environment-overrides --directory --working-directory";
+fn validate_build_runner_flags(
+    exe: &str,
+    argv: &[&str],
+    blocked_long: &str,
+    blocked_short: &[char],
+) -> Option<String> {
     let sub = argv.first().copied().filter(|s| !s.starts_with('-'))?;
     let bad = argv.iter().any(|a| {
         a.contains('=')
-            || has_long_flag_or_abbrev(a, BLOCKED_LONG, &[])
-            || has_short_flag(a, &['f', 'e', 'C', 'P', 'S', 'B', 'd'])
+            || has_long_flag_or_abbrev(a, blocked_long, &[])
+            || has_short_flag(a, blocked_short)
     });
     (!bad).then(|| format!("{exe} {sub}"))
+}
+
+fn validate_make_args(argv: &[&str]) -> Option<String> {
+    const BLOCKED_LONG: &str = "--makefile --file --eval --include-dir --directory \
+        --environment-overrides --old-file --assume-old --what-if --new-file --assume-new";
+    validate_build_runner_flags(
+        "make",
+        argv,
+        BLOCKED_LONG,
+        &['f', 'e', 'E', 'C', 'I', 'o', 'W'],
+    )
+}
+
+fn validate_just_args(argv: &[&str]) -> Option<String> {
+    const BLOCKED_LONG: &str = "--justfile --working-directory --directory --shell --shell-arg \
+        --shell-command --command --set --dotenv-path --dotenv-filename --dotenv-load \
+        --global-justfile --search-directory --evaluate --chooser --tempdir";
+    validate_build_runner_flags("just", argv, BLOCKED_LONG, &['f', 'd', 'c', 'e', 'g', 's'])
+}
+
+fn validate_cmake_args(argv: &[&str]) -> Option<String> {
+    const BLOCKED_LONG: &str = "--toolchain --build --install --open --preset --install-prefix \
+        --trace-redirect --profiling-output --profiling-format --graphviz --fresh --file";
+    validate_build_runner_flags(
+        "cmake",
+        argv,
+        BLOCKED_LONG,
+        &['P', 'S', 'B', 'C', 'D', 'U', 'G', 'T', 'A', 'E'],
+    )
 }
 
 fn validate_pytest_args(argv: &[&str]) -> Option<String> {

@@ -73,7 +73,7 @@ pub use queries::{
     project_node_meta_single_pass, ui_node_meta,
 };
 pub use records::{
-    AgentRunRecord, AssistantPatch, AssistantRecord, AttachmentInput, CronJobRecord, DraftRecord,
+    AssistantPatch, AssistantRecord, AttachmentInput, CronJobRecord, DraftRecord,
     MemoryEntryRecord, ModelCatalogInfo, NodeRecord, PowerGuardStatus, ProviderModelInfo,
     ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord, StorageFileEntry,
     StorageStats, StoredAttachment, StreamChunk, SystemPowerEvent, ThreadPatch, ThreadSummary,
@@ -92,9 +92,10 @@ pub use spend::{
     DailySpendRow, PurposeUsage, SpendBreakdownRow, SpendPurpose, WalletSpendBreakdown,
 };
 pub use subagent::{
-    SkillStateEntry, SubagentControlAction, SubagentControlRequest, SubagentControlResult,
-    SubagentInspectMode, SubagentTranscriptEntry, SubagentTranscriptIndexRow,
-    SubagentTranscriptSlice, WorktreeConflictResult, WorktreePreviewResult,
+    AgentRunRecord, SkillStateEntry, SubagentControlAction, SubagentControlRequest,
+    SubagentControlResult, SubagentInspectMode, SubagentTranscriptEntry,
+    SubagentTranscriptIndexRow, SubagentTranscriptSlice, WorktreeConflictResult,
+    WorktreePreviewResult,
 };
 pub use sync::*;
 pub use text_utils::{

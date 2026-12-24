@@ -546,17 +546,17 @@ pub(crate) fn tool_edit_with_mode(
 
     atomic_write_in_workspace(workspace_root, &dir, rel_path, after_text.as_bytes())?;
 
-    Ok(ToolExecutionOutput {
-        tool_name: "edit".to_owned(),
-        risk_tier: ToolRiskTier::Tier1ReversibleEdit,
-        ok: true,
-        summary: format!("edited {rel_path}"),
-        output_text: format!("Edited {rel_path} (checkpoint {})", cp.id),
-        diff_text: Some(unified),
-        checkpoint_id: Some(cp.id),
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
-        media_attachments: Vec::new(),
-    })
+    let mut out = ToolExecutionOutput::simple(
+        "edit",
+        ToolRiskTier::Tier1ReversibleEdit,
+        true,
+        format!("edited {rel_path}"),
+        format!("Edited {rel_path} (checkpoint {})", cp.id),
+    )
+    .with_duration(started);
+    out.diff_text = Some(unified);
+    out.checkpoint_id = Some(cp.id);
+    Ok(out)
 }
 
 /// Parses arguments and runs a single-target workspace edit with read-ledger freshness checks.

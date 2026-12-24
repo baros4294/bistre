@@ -2,9 +2,11 @@
 //! 16 kHz -> 24 kHz `OpenAI` Realtime resampling, GA event handling, task-abort teardown, and
 //! Wallet Shield usage settlement (`D3-2`).
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use base64::Engine as _;
 use bistre_protocol::{
@@ -13,10 +15,12 @@ use bistre_protocol::{
 use rustls::pki_types::ServerName;
 use rustls_platform_verifier::ConfigVerifierExt as _;
 use serde_json::{Value, json};
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpStream;
-use tokio::sync::{broadcast, mpsc};
-use tokio::task::JoinHandle;
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    net::TcpStream,
+    sync::{broadcast, mpsc},
+    task::JoinHandle,
+};
 use tokio_rustls::TlsConnector;
 use uuid::Uuid;
 
@@ -26,12 +30,11 @@ use super::live_voice_ws::{WsReaderMsg, run_ws_reader, write_ws_frame, ws_handsh
 use super::media_gen_http::key_attempt_slots;
 use super::pcm_audio::{DEFAULT_PCM_SAMPLE_RATE_HZ, resample_pcm16_16k_to_24k};
 use super::stt_billing::LiveVoiceBilling;
-use crate::credentials::is_key_failover_status;
-use crate::events::emit;
 use crate::voice::{
     LIVE_VOICE_CHANNEL_CAP, LiveTarget, live_ws_target_with_auth, voice_or_default,
     wrap_pcm16_as_wav,
 };
+use crate::{credentials::is_key_failover_status, events::emit};
 
 /// Upper bound for TCP connect, TLS handshake, and `WebSocket` HTTP upgrade.
 const LIVE_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -112,9 +115,7 @@ impl LiveVoiceManager {
         let tx = lock_or_recover(&self.sessions, "live_voice_sessions")
             .get(session_id)
             .map(|s| s.tx.clone())
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "live_no_session")
-            })?;
+            .ok_or_else(|| crate::tool_spill::err_invalid("live_no_session"))?;
         if tx.try_send(LiveOutbound::PcmChunk(pcm_base64)).is_err() {
             tracing::debug!(
                 session_id,
@@ -212,10 +213,8 @@ async fn connect_and_drive(
         TcpStream::connect((target.host.as_str(), target.port)),
     )
     .await
-    .map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "live_tcp_timeout")
-    })?
-    .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "live_tcp"))?;
+    .map_err(|_| crate::tool_spill::err_provider("live_tcp_timeout"))?
+    .map_err(|_| crate::tool_spill::err_provider("live_tcp"))?;
 
     macro_rules! drive {
         ($stream:expr) => {
@@ -236,21 +235,17 @@ async fn connect_and_drive(
     }
 
     if target.is_tls {
-        let mut tls_cfg = rustls::ClientConfig::with_platform_verifier().map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "live_tls_config")
-        })?;
+        let mut tls_cfg = rustls::ClientConfig::with_platform_verifier()
+            .map_err(|_| crate::tool_spill::err_internal("live_tls_config"))?;
         tls_cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
         let connector = TlsConnector::from(Arc::new(tls_cfg));
-        let server_name = ServerName::try_from(target.host.clone()).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "live_server_name")
-        })?;
+        let server_name = ServerName::try_from(target.host.clone())
+            .map_err(|_| crate::tool_spill::err_invalid("live_server_name"))?;
         let stream =
             tokio::time::timeout(LIVE_CONNECT_TIMEOUT, connector.connect(server_name, tcp))
                 .await
                 .map_err(|_| crate::tool_spill::err_provider("live_tls_timeout"))?
-                .map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "live_tls")
-                })?;
+                .map_err(|_| crate::tool_spill::err_provider("live_tls"))?;
         drive!(stream)
     } else {
         drive!(tcp)
@@ -271,19 +266,7 @@ pub(crate) fn build_live_setup_frame(
         } else {
             format!("models/{model}")
         };
-        let mut setup = json!({
-            "model": clean_model,
-            "generationConfig": {
-                "responseModalities": ["AUDIO"],
-                "speechConfig": {
-                    "voiceConfig": {
-                        "prebuiltVoiceConfig": { "voiceName": voice_name }
-                    }
-                }
-            },
-            "inputAudioTranscription": {},
-            "outputAudioTranscription": {}
-        });
+        let mut setup = json!({ "model": clean_model, "generationConfig": { "responseModalities": ["AUDIO"], "speechConfig": { "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": voice_name } } } }, "inputAudioTranscription": {}, "outputAudioTranscription": {} });
         if !system_prompt.trim().is_empty()
             && let Some(obj) = setup.as_object_mut()
         {
@@ -294,24 +277,7 @@ pub(crate) fn build_live_setup_frame(
         }
         json!({ "setup": setup }).to_string()
     } else {
-        json!({
-            "type": "session.update",
-            "session": {
-                "type": "realtime",
-                "instructions": system_prompt,
-                "output_modalities": ["audio"],
-                "audio": {
-                    "input": {
-                        "format": { "type": "audio/pcm", "rate": 24_000 }
-                    },
-                    "output": {
-                        "format": { "type": "audio/pcm", "rate": 24_000 },
-                        "voice": voice_name
-                    }
-                }
-            }
-        })
-        .to_string()
+        json!({ "type": "session.update", "session": { "type": "realtime", "instructions": system_prompt, "output_modalities": ["audio"], "audio": { "input": { "format": { "type": "audio/pcm", "rate": 24_000 } }, "output": { "format": { "type": "audio/pcm", "rate": 24_000 }, "voice": voice_name } } } }).to_string()
     }
 }
 
@@ -322,25 +288,13 @@ pub(crate) fn build_live_audio_payload(
 ) -> BistreResult<(String, usize)> {
     let raw_16k = base64::engine::general_purpose::STANDARD
         .decode(pcm16_16k_base64.trim())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "live_pcm_b64"))?;
+        .map_err(|_| crate::tool_spill::err_invalid("live_pcm_b64"))?;
     let payload = if dialect == ProviderDialect::GoogleGemini {
-        json!({
-            "realtimeInput": {
-                "mediaChunks": [{
-                    "mimeType": "audio/pcm;rate=16000",
-                    "data": pcm16_16k_base64.trim()
-                }]
-            }
-        })
-        .to_string()
+        json!({ "realtimeInput": { "mediaChunks": [{ "mimeType": "audio/pcm;rate=16000", "data": pcm16_16k_base64.trim() }] } }).to_string()
     } else {
         let resampled = resample_pcm16_16k_to_24k(&raw_16k);
         let b64_24k = base64::engine::general_purpose::STANDARD.encode(resampled);
-        json!({
-            "type": "input_audio_buffer.append",
-            "audio": b64_24k
-        })
-        .to_string()
+        json!({ "type": "input_audio_buffer.append", "audio": b64_24k }).to_string()
     };
     Ok((payload, raw_16k.len()))
 }

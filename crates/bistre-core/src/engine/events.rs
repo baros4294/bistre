@@ -3,9 +3,40 @@
 //! `let _ =` is banned (`AGENTS.md` §2, `just guard`); these helpers name *why* an outcome may be
 //! ignored and make every non-fatal failure visible in the trace log.
 
-use bistre_protocol::{BistreResult, EngineEvent};
+use bistre_protocol::{BistreResult, DiagnosticKey, EngineEvent, NodeRecord, NodeRole};
 use bistre_storage::StorageHandle;
 use tokio::sync::broadcast;
+
+/// Broadcasts `EngineEvent::DiagnosticRaised`.
+pub(crate) fn emit_diag(
+    events_tx: &broadcast::Sender<EngineEvent>,
+    key: DiagnosticKey,
+    detail_code: Option<String>,
+) {
+    emit(
+        events_tx,
+        EngineEvent::DiagnosticRaised { key, detail_code },
+    );
+}
+
+/// Constructs a `NodeRecord` from explicit fields.
+pub(crate) fn make_node(
+    ids: (String, &str, Option<String>),
+    role: NodeRole,
+    content: String,
+    provider_meta_json: Option<String>,
+    created_at_ms: i64,
+) -> NodeRecord {
+    NodeRecord {
+        id: ids.0,
+        thread_id: ids.1.to_owned(),
+        parent_id: ids.2,
+        role,
+        content,
+        provider_meta_json,
+        created_at_ms,
+    }
+}
 
 /// Broadcasts `ev`. A broadcast send fails only when no UI is subscribed, which is not an error.
 pub(crate) fn emit(events_tx: &broadcast::Sender<EngineEvent>, ev: EngineEvent) {
