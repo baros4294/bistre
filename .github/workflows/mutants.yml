@@ -57,9 +57,12 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+    outputs:
+      run_linux: ${{ steps.detect-linux.outputs.run_linux }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Verify manifest entries exist and match PR trigger paths
         shell: bash
@@ -113,13 +116,41 @@ jobs:
               sys.exit("Paths missing from mutants.yml on.pull_request.paths:\n" + "\n".join(missing))
           print(f"OK: {len(targets)} manifest targets verified on disk and in PR trigger paths.")
           PY
+      - name: Detect Linux manifest diff
+        id: detect-linux
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "run_linux=true" >> "$GITHUB_OUTPUT"
+            echo "Invalid PR commit SHAs; deferring fail-closed check to cargo-mutants."
+            exit 0
+          fi
+          mapfile -t paths < <(grep -Ev '^\s*(#|$)' .github/mutants-targets.txt)
+          changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- "${paths[@]}")"
+          if [ -n "$changed" ]; then
+            echo "run_linux=true" >> "$GITHUB_OUTPUT"
+            echo "Linux manifest diff detected:"
+            echo "$changed"
+          else
+            echo "run_linux=false" >> "$GITHUB_OUTPUT"
+            echo "No Linux manifest diff detected."
+          fi
 
   cargo-mutants:
-    name: cargo-mutants (PR diff)
+    name: cargo-mutants (PR diff shard ${{ matrix.shard }})
     needs: [validate-manifest]
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && needs.validate-manifest.outputs.run_linux == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
@@ -154,6 +185,8 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: "4"
         run: |
           set -euo pipefail
           if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
@@ -183,6 +216,7 @@ jobs:
             exit 0
           fi
           cargo mutants --in-diff "$diff_file" \
+            --shard "${SHARD_INDEX}/${SHARD_TOTAL}" \
             --copy-target=true -j 2 --cargo-arg=--locked \
             --test-tool nextest --timeout 90 \
             "${pkg_args[@]}" \

@@ -1,21 +1,23 @@
 name: Stitch auto-merge
 
-# Zero-checkout Stitch Loop auto-merge driven by workflow_run (CI), periodic schedule fallback,
-# and manual workflow_dispatch:
+# Zero-checkout Stitch Loop auto-merge driven by workflow_run (CI, Mutation Testing (Diff-Scoped)),
+# periodic schedule fallback, and manual workflow_dispatch:
 # Inspects PR metadata, commit authors, labels, and changed files strictly via the GitHub API,
-# refusing forks, drafts, non-Stitch PRs, third-party commits, and do-not-merge/hold/wip labels
-# fail-closed. Version bumps in Cargo.toml or apps/bistre_app/pubspec.yaml are allowed only for
-# metadata-only release PRs touching the strict release allowlist with matching, strictly
-# increasing SemVer 2.0.0 versions in both manifests and a matching `## v<version>` section in
-# CHANGELOG.md. Requires `ci.yml`, `codeql.yml`, and applicable `mutants.yml` to succeed on the
-# exact head SHA, plus strict base freshness (`mergeable == true`, `mergeable_state == "clean"`,
-# `behind_by == 0`), before squash-merging at most one PR per sweep, deleting its branch, and
-# coalescing post-merge CI on `main`. When no eligible PR is up to date with `main`, refreshes at
-# most one green stale candidate via the `update-branch` API using `STITCH_AUTOMERGE_TOKEN` so
-# fresh `pull_request` checks trigger.
+# refusing forks, drafts, unauthorized PR authors, third-party commits, and do-not-merge/hold/wip
+# labels fail-closed. Accepts same-repo `google-labs-stitch[bot]` PRs, plus `github-actions[bot]`
+# golden-sync PRs strictly on `chore/sync-linux-goldens-<7-hex-sha>` branches that touch only
+# `apps/bistre_app/test/goldens/linux/*.png`. Version bumps in Cargo.toml or
+# apps/bistre_app/pubspec.yaml are allowed only for metadata-only Stitch release PRs touching the
+# strict release allowlist with matching, strictly increasing SemVer 2.0.0 versions in both
+# manifests and a matching `## v<version>` section in CHANGELOG.md. Requires `ci.yml`, `codeql.yml`,
+# and applicable `mutants.yml` to succeed on the exact head SHA, plus strict base freshness
+# (`mergeable == true`, `mergeable_state == "clean"`, `behind_by == 0`), before squash-merging at
+# most one PR per sweep, deleting its branch, and coalescing post-merge CI on `main`. When no
+# eligible PR is up to date with `main`, refreshes at most one green stale candidate via the
+# `update-branch` API using `STITCH_AUTOMERGE_TOKEN` so fresh `pull_request` checks trigger.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI-tested Stitch PR SHAs
-    workflows: ["CI"]
+    workflows: ["CI", "Mutation Testing (Diff-Scoped)"]
     types: [completed]
   schedule:
     - cron: "*/15 * * * *"
@@ -48,7 +50,11 @@ jobs:
         github.event.workflow_run.event == 'pull_request' &&
         (
           github.event.workflow_run.actor.login == 'google-labs-stitch[bot]' ||
-          github.event.workflow_run.actor.login == github.repository_owner
+          github.event.workflow_run.actor.login == github.repository_owner ||
+          (
+            github.event.workflow_run.actor.login == 'github-actions[bot]' &&
+            startsWith(github.event.workflow_run.head_branch, 'chore/sync-linux-goldens-')
+          )
         )
       )
     concurrency:
@@ -190,10 +196,18 @@ jobs:
               prs.extend(n for n in nodes if isinstance(n, dict))
 
           blocked_labels = {"do-not-merge", "hold", "wip"}
-          bot_email_re = re.compile(r"^(?:\d+\+)?google-labs-stitch\[bot\]@users\.noreply\.github\.com$", re.IGNORECASE)
-          allowed_users = {"google-labs-stitch[bot]", "google-labs-stitch"}
+          golden_sync_branch_re = re.compile(r"^chore/sync-linux-goldens-[0-9a-f]{7}$")
+          stitch_bot_email_re = re.compile(
+              r"^(?:\d+\+)?google-labs-stitch\[bot\]@users\.noreply\.github\.com$", re.IGNORECASE
+          )
+          actions_bot_email_re = re.compile(
+              r"^(?:\d+\+)?github-actions\[bot\]@users\.noreply\.github\.com$", re.IGNORECASE
+          )
+          stitch_allowed_users = {"google-labs-stitch[bot]", "google-labs-stitch"}
+          golden_sync_allowed_users = {"github-actions[bot]", "github-actions"}
           if owner:
-              allowed_users.add(owner)
+              stitch_allowed_users.add(owner)
+              golden_sync_allowed_users.add(owner)
           ok_conclusions = {"SUCCESS", "SKIPPED", "NEUTRAL"}
 
           def is_stitch_pr_author(author: dict) -> bool:
@@ -203,10 +217,25 @@ jobs:
                   return True
               return login == "google-labs-stitch" and (typename == "Bot" or not typename)
 
-          def commits_pass_prefilter(commits_conn: dict) -> bool:
+          def is_golden_sync_pr_author(author: dict) -> bool:
+              login = str((author or {}).get("login") or "")
+              typename = str((author or {}).get("__typename") or "")
+              if login == "github-actions[bot]":
+                  return True
+              return login == "github-actions" and (typename == "Bot" or not typename)
+
+          def commits_pass_prefilter(commits_conn: dict, pr_kind: str) -> bool:
               nodes = (commits_conn or {}).get("nodes") or []
               if not nodes:
                   return False
+              if pr_kind == "golden_sync":
+                  allowed_users = golden_sync_allowed_users
+                  bot_name = "github-actions[bot]"
+                  bot_email_re = actions_bot_email_re
+              else:
+                  allowed_users = stitch_allowed_users
+                  bot_name = "google-labs-stitch[bot]"
+                  bot_email_re = stitch_bot_email_re
               for item in nodes:
                   author = ((item or {}).get("commit") or {}).get("author") or {}
                   user_login = str(((author.get("user") or {}).get("login")) or "").strip()
@@ -216,7 +245,7 @@ jobs:
                   else:
                       name = str(author.get("name") or "").strip()
                       email = str(author.get("email") or "").strip()
-                      if name != "google-labs-stitch[bot]" and not bot_email_re.match(email):
+                      if name != bot_name and not bot_email_re.match(email):
                           return False
               return True
 
@@ -263,7 +292,13 @@ jobs:
               head_repo = str(((pr.get("headRepository") or {}).get("nameWithOwner")) or "")
               if not repo or head_repo != repo:
                   continue
-              if not is_stitch_pr_author(pr.get("author") or {}):
+              author = pr.get("author") or {}
+              head_ref = str(pr.get("headRefName") or "")
+              if is_stitch_pr_author(author):
+                  pr_kind = "stitch"
+              elif is_golden_sync_pr_author(author) and golden_sync_branch_re.fullmatch(head_ref):
+                  pr_kind = "golden_sync"
+              else:
                   continue
               labels = {
                   str((lbl or {}).get("name") or "").strip().lower()
@@ -273,7 +308,7 @@ jobs:
                   continue
               if str(pr.get("mergeable") or "").upper() == "CONFLICTING":
                   continue
-              if not commits_pass_prefilter(pr.get("commits") or {}):
+              if not commits_pass_prefilter(pr.get("commits") or {}, pr_kind):
                   continue
               head_nodes = ((pr.get("headCommit") or {}).get("nodes")) or []
               rollup = ((head_nodes[0].get("commit") or {}).get("statusCheckRollup")) if head_nodes else None
@@ -311,7 +346,7 @@ jobs:
             fi
             pr_numbers="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/pulls" \
               | jq -r --arg repo "$REPO" --arg sha "$TESTED_SHA" \
-                '.[] | select(.state == "open" and .base.ref == "main" and .user.login == "google-labs-stitch[bot]" and (.head.repo.full_name // "") == $repo and .head.sha == $sha and .draft == false) | .number' || true)"
+                '.[] | select(.state == "open" and .base.ref == "main" and (.user.login == "google-labs-stitch[bot]" or (.user.login == "github-actions[bot]" and ((.head.ref // "") | test("^chore/sync-linux-goldens-[0-9a-f]{7}$")))) and (.head.repo.full_name // "") == $repo and .head.sha == $sha and .draft == false) | .number' || true)"
           fi
 
           if [ -z "$pr_numbers" ]; then
@@ -401,8 +436,18 @@ jobs:
           if pr.get("state") != "open":
               print("REJECT:pull request is not open")
               sys.exit(0)
-          if (pr.get("user") or {}).get("login") != "google-labs-stitch[bot]":
-              print("REJECT:pull request author is not google-labs-stitch[bot]")
+          golden_sync_branch_re = re.compile(r"^chore/sync-linux-goldens-[0-9a-f]{7}$")
+          pr_author = str((pr.get("user") or {}).get("login") or "")
+          head_ref = str((pr.get("head") or {}).get("ref") or "")
+          if pr_author == "google-labs-stitch[bot]":
+              is_golden_sync = False
+          elif pr_author == "github-actions[bot]":
+              if not golden_sync_branch_re.fullmatch(head_ref):
+                  print(f"REJECT:github-actions[bot] branch '{head_ref}' is not an allowed golden-sync branch")
+                  sys.exit(0)
+              is_golden_sync = True
+          else:
+              print(f"REJECT:pull request author '{pr_author or 'unknown'}' is not allowed")
               sys.exit(0)
           if (pr.get("base") or {}).get("ref") != "main":
               print("REJECT:pull request base branch is not main")
@@ -425,10 +470,13 @@ jobs:
           if not isinstance(commits, list) or not commits:
               print("REJECT:pull request has no commits")
               sys.exit(0)
-          allowed_authors = {"google-labs-stitch[bot]"}
+          allowed_authors = {"github-actions[bot]"} if is_golden_sync else {"google-labs-stitch[bot]"}
           if owner:
               allowed_authors.add(owner)
           for c in commits:
+              if not isinstance(c, dict):
+                  print("REJECT:malformed commit entry")
+                  sys.exit(0)
               author_login = (c.get("author") or {}).get("login") or ""
               if author_login not in allowed_authors:
                   print(f"REJECT:disallowed commit author {author_login or 'unknown'}")
@@ -436,6 +484,32 @@ jobs:
 
           if not isinstance(files, list) or not files:
               print("REJECT:pull request has no changed files")
+              sys.exit(0)
+
+          if is_golden_sync:
+              golden_prefix = "apps/bistre_app/test/goldens/linux/"
+
+              def is_allowed_golden_png_path(path):
+                  if not path.startswith(golden_prefix) or not path.endswith(".png") or "\\" in path:
+                      return False
+                  rel = path[len(golden_prefix) :]
+                  if not rel or "/" in rel or rel in (".", "..", ".png"):
+                      return False
+                  return True
+
+              for f in files:
+                  if not isinstance(f, dict):
+                      print("REJECT:malformed file entry")
+                      sys.exit(0)
+                  fname = str(f.get("filename") or "")
+                  prev_fname = str(f.get("previous_filename") or "")
+                  if not is_allowed_golden_png_path(fname):
+                      print(f"REJECT:golden-sync PR modifies disallowed file '{fname}'")
+                      sys.exit(0)
+                  if prev_fname and not is_allowed_golden_png_path(prev_fname):
+                      print(f"REJECT:golden-sync PR renames disallowed file '{prev_fname}'")
+                      sys.exit(0)
+              print(f"ALLOW:verified golden-sync PR ({len(files)} file(s))")
               sys.exit(0)
 
           version_files = {"Cargo.toml", "apps/bistre_app/pubspec.yaml"}
