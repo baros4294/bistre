@@ -272,8 +272,10 @@ fn validate_build_runner_args(exe: &str, argv: &[&str]) -> Option<String> {
     while let Some(arg) = it.next() {
         let is_val = match (exe, arg) {
             ("make", "--jobs" | "-j") => it.next().is_some_and(is_num),
-            ("make", a) if a.starts_with("--jobs=") => is_num(&a[7..]),
-            ("make", a) if a.starts_with("-j") => is_num(&a[2..]),
+            ("make", a) => a
+                .strip_prefix("--jobs=")
+                .or_else(|| a.strip_prefix("-j"))
+                .is_some_and(is_num),
             ("gradle" | "gradlew", "--console") => it.next().is_some_and(is_con),
             ("gradle" | "gradlew", a) => a.strip_prefix("--console=").is_some_and(is_con),
             _ => false,
