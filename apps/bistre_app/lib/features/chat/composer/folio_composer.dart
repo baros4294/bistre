@@ -533,8 +533,7 @@ class _FolioComposerState extends State<FolioComposer> {
       BistreSpacing.readingWidthMax,
     );
     final scale = textScaleOf(context), compact = isCompactViewport(context);
-    // The Thinking chip names the chosen level, so it shortens only after Tools and Live.
-    List<Widget> leadingFor(bool c, [bool shortThinking = false]) => <Widget>[
+    List<Widget> leadingFor(bool c) => <Widget>[
       ..._baseLeadingButtons(l10n),
       const SizedBox(width: 4),
       ComposerToolsControl(controller: ctrl, compact: c),
@@ -548,7 +547,7 @@ class _FolioComposerState extends State<FolioComposer> {
         ),
       ],
       const SizedBox(width: 4),
-      ...buildComposerModelControls(ctrl, info, compact: shortThinking),
+      ...buildComposerModelControls(ctrl, info, compact: c),
     ];
 
     List<Widget> trailingFor(bool compact) => <Widget>[
