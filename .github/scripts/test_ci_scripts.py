@@ -1709,10 +1709,8 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             for line in (REPO_ROOT / ".github" / "mutants-targets.txt").read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.strip().startswith("#")
         ]
-        self.assertEqual(len(manifest_targets), 26)
+        self.assertEqual(len(manifest_targets), 28)
         expected_required = set(manifest_targets) | {
-            "crates/bistre-crypto/src/pipe_identity.rs",
-            "crates/bistre-crypto/src/*_win32.rs",
             ".github/mutants-targets.txt",
             ".github/workflows/mutants.yml",
         }
@@ -3347,9 +3345,9 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
 
         # 1-5. Run all independent e2e batching scenarios in parallel, and directly verify all 7 solo-only
         # classifier rules against the extracted workflow Python block.
-        six_disjoint = [
+        twenty_one_disjoint = [
             make_batch_pr(300 + i, [{"filename": f"docs/batch_{i}.md", "patch": "+ok"}])
-            for i in range(1, 7)
+            for i in range(1, 22)
         ]
         overlap_prs = [
             make_batch_pr(311, [{"filename": "docs/shared.md", "patch": "+a"}]),
@@ -3431,7 +3429,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         # Run representative solo_first / solo_second e2e bash simulations alongside Cases 1, 2, 4, and 5 in parallel.
         e2e_solo_cases = [c for c in solo_cases if c[0] in {"workflow", "truncated_file_list"}]
         e2e_tasks: list[tuple[str, object]] = [
-            ("case1_disjoint", lambda: run_batch(six_disjoint)),
+            ("case1_disjoint", lambda: run_batch(twenty_one_disjoint)),
             ("case2_overlap", lambda: run_batch(overlap_prs)),
             *[
                 (
@@ -3489,28 +3487,24 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         ]
         e2e_results = dict(zip([name for name, _ in e2e_tasks], _run_parallel(lambda item: item[1](), e2e_tasks)))
 
-        # 1. Disjoint-file batching merges up to cap of 5 PRs, dispatches main CI once at final main SHA, and refreshes #306.
+        # 1. Disjoint-file batching merges up to cap of 20 PRs, dispatches main CI once at final main SHA, and refreshes #321.
         proc, actions = e2e_results["case1_disjoint"]
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         self.assertEqual(
             actions,
             [
-                {"op": "merge", "pr": 301, "head_sha": f"{301:040x}"},
-                {"op": "merge", "pr": 302, "head_sha": f"{302:040x}"},
-                {"op": "merge", "pr": 303, "head_sha": f"{303:040x}"},
-                {"op": "merge", "pr": 304, "head_sha": f"{304:040x}"},
-                {"op": "merge", "pr": 305, "head_sha": f"{305:040x}"},
-                {"op": "check_main_ci", "head_sha": f"{5:040x}"},
+                *[{"op": "merge", "pr": 300 + i, "head_sha": f"{300 + i:040x}"} for i in range(1, 21)],
+                {"op": "check_main_ci", "head_sha": f"{20:040x}"},
                 {
                     "op": "workflow_run",
                     "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"],
-                    "main_sha": f"{5:040x}",
+                    "main_sha": f"{20:040x}",
                 },
                 {
                     "op": "update_branch",
-                    "pr": 306,
+                    "pr": 321,
                     "token": "pat-update-token",
-                    "fields": {"expected_head_sha": f"{306:040x}"},
+                    "fields": {"expected_head_sha": f"{321:040x}"},
                 },
             ],
         )
@@ -3684,7 +3678,13 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "def emit(obj):\n"
                     "    _emit(obj, args)\n"
                     "if args[:2] == ['pr', 'merge']:\n"
-                    "    log_action({'op': 'merge', 'pr': int(args[2])})\n"
+                    "    merged_num = int(args[2])\n"
+                    "    log_action({'op': 'merge', 'pr': merged_num})\n"
+                    "    def _adv(st):\n"
+                    "        for p in st['prs']:\n"
+                    "            if p['number'] != merged_num:\n"
+                    "                p['behind_by'] = int(p.get('behind_by', 0)) + 1\n"
+                    "    _mutate_state(state_file, _adv)\n"
                     "    sys.exit(0)\n"
                     "if args[:2] == ['workflow', 'run']:\n"
                     "    log_action({'op': 'workflow_run', 'args': args[2:]})\n"
@@ -3887,6 +3887,8 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 ci_conclusion=None,
                 started_at=recent_ts,
             ),
+            make_opt_pr(611, [{"filename": "docs/s1.md", "patch": "+11"}], state="behind", behind_by=2),
+            make_opt_pr(612, [{"filename": "docs/s2.md", "patch": "+12"}], state="behind", behind_by=2),
         ]
         failed_sibling_prs = [
             make_opt_pr(601, [{"filename": "docs/c1.md", "patch": "+1"}], state="clean", behind_by=0),
@@ -4002,16 +4004,16 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             ],
         )
 
-        # 1. 45 disjoint stale PRs: Wave 1 evaluates only 6 PRs, batch-refreshes 5, and stops early without touching PRs #7..#45.
+        # 1. 45 disjoint stale PRs: Wave 1 evaluates only 12 PRs, batch-refreshes 10, and stops early without touching PRs #13..#45.
         self.assertEqual(proc1.returncode, 0, msg=proc1.stderr)
         refreshed_prs = sorted(a["pr"] for a in actions1 if a["op"] == "update_branch")
-        self.assertEqual(refreshed_prs, [401, 402, 403, 404, 405])
+        self.assertEqual(refreshed_prs, list(range(401, 411)))
         fetched_pull_nums = {
             int(c.rsplit("/", 1)[1])
             for c in api_calls1
             if re.fullmatch(r"GET repos/baros4294/bistre/pulls/\d+", c)
         }
-        self.assertEqual(fetched_pull_nums, {401, 402, 403, 404, 405, 406})
+        self.assertEqual(fetched_pull_nums, set(range(401, 413)))
         self.assertIn("stopping sweep early", proc1.stdout)
 
         # 2. Solo-only stale PR first refreshes alone; solo-only stale PR second is skipped while disjoint PRs batch-refresh.
@@ -4025,31 +4027,29 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertEqual(proc3.returncode, 0, msg=proc3.stderr)
         self.assertEqual([a["pr"] for a in actions3 if a["op"] == "merge"], [541, 542])
 
-        # 4. Active sibling coalescing: on workflow_run, partial non-solo batch holds while a recent active fresh sibling runs CI.
+        # 4a. No sibling coalesce stall: on workflow_run, ready PR #601 merges immediately even while
+        # slow sibling #602 is still IN_PROGRESS, and post-merge handoff immediately refreshes stale #611/#612 in the same sweep.
         self.assertEqual(proc4a.returncode, 0, msg=proc4a.stderr)
-        self.assertEqual(actions4a, [])
-        self.assertIn("Coalescing disjoint batch", proc4a.stdout)
+        self.assertEqual([a["pr"] for a in actions4a if a["op"] == "merge"], [601])
+        self.assertEqual(sorted(a["pr"] for a in actions4a if a["op"] == "update_branch"), [611, 612])
 
-        # 4b. On schedule, same queue merges immediately without coalescing delay.
+        # 4b. On schedule, same queue also merges #601 immediately and refreshes stale #611/#612 in the same sweep.
         self.assertEqual(proc4b.returncode, 0, msg=proc4b.stderr)
         self.assertEqual([a["pr"] for a in actions4b if a["op"] == "merge"], [601])
+        self.assertEqual(sorted(a["pr"] for a in actions4b if a["op"] == "update_branch"), [611, 612])
 
         # 4c. On workflow_run failure completion (sibling #602 failed so no longer active), #601 merges immediately.
         self.assertEqual(proc4c.returncode, 0, msg=proc4c.stderr)
         self.assertEqual([a["pr"] for a in actions4c if a["op"] == "merge"], [601])
         self.assertFalse(any("/commits/" in c for c in api_calls4c))
 
-        # 4d. Coalescing preserves sibling refreshed via GITHUB_TOKEN update-branch fallback (verified github-actions[bot] + web-flow merge commit).
+        # 4d. Ready PR #601 merges immediately without waiting on fallback-refreshed active sibling #603.
         self.assertEqual(proc4d.returncode, 0, msg=proc4d.stderr)
-        self.assertEqual(actions4d, [])
-        self.assertIn("Coalescing disjoint batch", proc4d.stdout)
-        self.assertIn("#603", proc4d.stdout)
+        self.assertEqual([a["pr"] for a in actions4d if a["op"] == "merge"], [601])
 
-        # 4e. Coalescing falls back to REST created_at when a queued CheckRun has null/empty startedAt.
+        # 4e. Ready PR #601 merges immediately without waiting on queued sibling #604 with null startedAt.
         self.assertEqual(proc4e.returncode, 0, msg=proc4e.stderr)
-        self.assertEqual(actions4e, [])
-        self.assertIn("Coalescing disjoint batch", proc4e.stdout)
-        self.assertIn("#604", proc4e.stdout)
+        self.assertEqual([a["pr"] for a in actions4e if a["op"] == "merge"], [601])
 
     def test_sync_goldens_restricts_to_main_and_dispatches_pr_scoped_ci(self) -> None:
         wf = (REPO_ROOT / ".github" / "workflows" / "sync-goldens.yml").read_text(encoding="utf-8")
@@ -4115,41 +4115,170 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertLess(shim_idx, install_idx)
 
     def test_mutants_windows_paths_cover_win32_modules_and_reject_dead_path(self) -> None:
+        import tomllib
+
         mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
-        manifest_txt = (REPO_ROOT / ".github" / "mutants-targets.txt").read_text(encoding="utf-8")
-        manifest_targets = {
-            line.strip()
-            for line in manifest_txt.splitlines()
-            if line.strip() and not line.strip().startswith("#")
-        }
+        mutants_cfg = tomllib.loads((REPO_ROOT / ".cargo" / "mutants.toml").read_text(encoding="utf-8"))
 
         self.assertNotIn("pipe_identity_win32.rs", mutants_yml)
+        self.assertNotIn("crates/bistre-crypto/src/*_win32.rs", mutants_cfg.get("exclude_globs", []))
 
         win32_files = sorted(
             path.relative_to(REPO_ROOT).as_posix()
             for path in (REPO_ROOT / "crates" / "bistre-crypto" / "src").glob("*_win32.rs")
         )
         self.assertIn("crates/bistre-crypto/src/fs_confinement_win32.rs", win32_files)
-        for win_file in ["crates/bistre-crypto/src/pipe_identity.rs", *win32_files]:
-            self.assertNotIn(win_file, manifest_targets)
 
-        expected_paths = (
-            "crates/bistre-crypto/src/pipe_identity.rs",
-            "crates/bistre-crypto/src/*_win32.rs",
+        manifest_script = REPO_ROOT / ".github" / "scripts" / "mutants_manifest.py"
+        linux_proc = subprocess.run(
+            [sys.executable, str(manifest_script), "--repo-root", str(REPO_ROOT), "list", "--platform", "linux"],
+            capture_output=True,
+            text=True,
+            check=True,
         )
+        win_proc = subprocess.run(
+            [sys.executable, str(manifest_script), "--repo-root", str(REPO_ROOT), "list", "--platform", "windows"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        linux_targets = linux_proc.stdout.splitlines()
+        win_targets = win_proc.stdout.splitlines()
+        self.assertEqual(len(linux_targets), 26)
+        self.assertEqual(
+            win_targets,
+            [
+                "crates/bistre-crypto/src/pipe_identity.rs",
+                "crates/bistre-crypto/src/*_win32.rs",
+            ],
+        )
+        for win_file in ["crates/bistre-crypto/src/pipe_identity.rs", *win32_files]:
+            self.assertNotIn(win_file, linux_targets)
+
         pr_block = mutants_yml.split("\n  pull_request:\n", 1)[1].split("\n  schedule:\n", 1)[0]
         detect_job = mutants_yml.split("\n  detect-windows-diff:\n", 1)[1].split(
-            "\n  cargo-mutants-windows:\n", 1
+            "\n  cargo-mutants-windows:\n", 1,
         )[0]
         win_job = mutants_yml.split("\n  cargo-mutants-windows:\n", 1)[1]
-        win_paths_block = win_job.split("win_paths=(", 1)[1].split(")", 1)[0]
-        scheduled_block = win_job.split("\n          else\n", 1)[1]
 
-        for pathspec in expected_paths:
+        for pathspec in win_targets:
             self.assertIn(f'"{pathspec}"', pr_block)
-            self.assertIn(f"'{pathspec}'", detect_job)
-            self.assertIn(f"'{pathspec}'", win_paths_block)
-            self.assertIn(f"--file '{pathspec}'", scheduled_block)
+            self.assertNotIn(pathspec, detect_job)
+            self.assertNotIn(pathspec, win_job)
+
+        self.assertIn("mutants_manifest.py list --platform windows", detect_job)
+        self.assertIn("mutants_manifest.py list --platform windows", win_job)
+        self.assertIn("--exclude-re 'pipe_identity\\.rs:.*current_uid'", win_job)
+
+    def test_mutants_nightly_uses_eight_shards_and_manifest_validator(self) -> None:
+        mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
+        nightly_job = mutants_yml.split("\n  cargo-mutants-nightly:\n", 1)[1].split(
+            "\n  detect-windows-diff:\n", 1,
+        )[0]
+        self.assertIn("shard: [0, 1, 2, 3, 4, 5, 6, 7]", nightly_job)
+        self.assertIn("timeout-minutes: 60", nightly_job)
+        self.assertIn('SHARD_TOTAL: "8"', nightly_job)
+        self.assertIn("mutants_manifest.py shard", nightly_job)
+
+        manifest_script = REPO_ROOT / ".github" / "scripts" / "mutants_manifest.py"
+        validate_proc = subprocess.run(
+            [sys.executable, str(manifest_script), "--repo-root", str(REPO_ROOT), "validate"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertIn("26 linux and 2 windows", validate_proc.stdout)
+
+        seen_targets: list[str] = []
+        for idx in range(8):
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(manifest_script),
+                    "--repo-root",
+                    str(REPO_ROOT),
+                    "shard",
+                    "--platform",
+                    "linux",
+                    "--index",
+                    str(idx),
+                    "--total",
+                    "8",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            shard_items = proc.stdout.splitlines()
+            self.assertIn(len(shard_items), (3, 4))
+            seen_targets.extend(shard_items)
+        self.assertEqual(len(seen_targets), 26)
+        self.assertEqual(len(set(seen_targets)), 26)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+            (tmp / ".github" / "workflows").mkdir(parents=True)
+            (tmp / "crates" / "demo" / "src").mkdir(parents=True)
+            (tmp / "crates" / "demo" / "src" / "a.rs").write_text("", encoding="utf-8")
+            (tmp / "crates" / "demo" / "src" / "b_win32.rs").write_text("", encoding="utf-8")
+            wf_path = tmp / ".github" / "workflows" / "mutants.yml"
+            wf_path.write_text(
+                "on:\n"
+                "  pull_request:\n"
+                "    paths:\n"
+                '      - ".github/mutants-targets.txt"\n'
+                '      - ".github/workflows/mutants.yml"\n'
+                '      - "crates/demo/src/a.rs"\n'
+                '      - "crates/demo/src/*_win32.rs"\n',
+                encoding="utf-8",
+            )
+            manifest_path = tmp / ".github" / "mutants-targets.txt"
+            manifest_path.write_text(
+                "# [linux]\ncrates/demo/src/a.rs\n# [windows]\ncrates/demo/src/*_win32.rs\n",
+                encoding="utf-8",
+            )
+            ok = subprocess.run(
+                [sys.executable, str(manifest_script), "--repo-root", str(tmp), "validate"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+
+            manifest_path.write_text(
+                "# [linux]\ncrates/demo/src/missing.rs\n# [windows]\ncrates/demo/src/*_win32.rs\n",
+                encoding="utf-8",
+            )
+            missing_disk = subprocess.run(
+                [sys.executable, str(manifest_script), "--repo-root", str(tmp), "validate"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(missing_disk.returncode, 0)
+            self.assertIn("missing on disk", missing_disk.stderr)
+
+            manifest_path.write_text(
+                "# [linux]\ncrates/demo/src/a.rs\n# [windows]\ncrates/demo/src/*_nope.rs\n",
+                encoding="utf-8",
+            )
+            missing_glob = subprocess.run(
+                [sys.executable, str(manifest_script), "--repo-root", str(tmp), "validate"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(missing_glob.returncode, 0)
+            self.assertIn("matches no files", missing_glob.stderr)
+
+            manifest_path.write_text(
+                "# [linux]\ncrates/demo/src/a.rs\n# [windows]\ncrates/demo/src/b_win32.rs\n",
+                encoding="utf-8",
+            )
+            missing_pr = subprocess.run(
+                [sys.executable, str(manifest_script), "--repo-root", str(tmp), "validate"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(missing_pr.returncode, 0)
+            self.assertIn("on.pull_request.paths", missing_pr.stderr)
 
     def test_mutants_pr_diff_uses_sharded_matrix_and_linux_diff_gate(self) -> None:
         mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")

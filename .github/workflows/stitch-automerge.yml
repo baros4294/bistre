@@ -17,20 +17,18 @@ name: Stitch auto-merge
 # coalescing post-merge CI on `main`. Every surviving `workflow_run` sweep prioritizes
 # `TESTED_SHA` (when conclusion is `success`) and then falls back across open eligible PRs from
 # GraphQL ordered non-BEHIND first without duplicates, evaluating PRs in bounded parallel waves
-# (`EVAL_CONCURRENCY=6`) with concurrent per-PR REST fetches and early stopping once batch targets
-# are filled. Within a single sweep, up to 5 green `CLEAN` PRs whose changed files (including
-# `previous_filename` on renames) have zero overlap may squash-merge sequentially; any PR touching
-# solo-only files (`.github/workflows/**`, `Cargo.toml`, `Cargo.lock`,
-# `apps/bistre_app/pubspec.yaml`, `justfile`, renamed/deleted shared config files, or an
-# incomplete/unverifiable file list) always merges solo (1 PR in that sweep). On `workflow_run`,
-# partial non-solo batches (`< 5` PRs) coalesce while recent (`< 15m`) active `behind_by == 0`
-# sibling PRs finish CI so parallel refreshes merge together without thrashing; `workflow_run`
+# (`EVAL_CONCURRENCY=12`) with concurrent per-PR REST fetches and early stopping once batch targets
+# are filled. Within a single sweep, up to 20 green `CLEAN` PRs whose changed files (including
+# `previous_filename` on renames) have zero overlap squash-merge immediately without waiting on
+# slower active siblings; any PR touching solo-only files (`.github/workflows/**`, `Cargo.toml`,
+# `Cargo.lock`, `apps/bistre_app/pubspec.yaml`, `justfile`, renamed/deleted shared config files, or
+# an incomplete/unverifiable file list) always merges solo (1 PR in that sweep). `workflow_run`
 # also wakes on `failure`/`cancelled`/`timed_out` completions so a failing sibling never stalls
 # passing siblings. If any batch merge fails, the batch stops immediately without failing
 # post-merge steps for already-merged PRs. After the batch finishes (or when no eligible PR is up
 # to date with `main` or actively testing on a refreshed head), coalesces a single post-merge
-# `ci.yml` dispatch on `main` and batch-refreshes up to 5 disjoint non-solo stale green candidates
-# (or 1 solo-only stale candidate) in parallel via the `update-branch` API using
+# `ci.yml` dispatch on `main` and batch-refreshes up to 10 disjoint non-solo stale green candidates
+# (or 1 solo-only stale candidate) in parallel in the same sweep via the `update-branch` API using
 # `STITCH_AUTOMERGE_TOKEN` (if configured) or `GITHUB_TOKEN` followed by `workflow_dispatch` on
 # each refreshed PR head branch.
 on:
@@ -109,10 +107,9 @@ jobs:
         run: |
           set -euo pipefail
           valid_sha='^[0-9a-f]{40}$'
-          MAX_BATCH_MERGES=5
-          MAX_REFRESH_BATCH=5
-          EVAL_CONCURRENCY=6
-          COALESCE_WAIT_MINUTES=15
+          MAX_BATCH_MERGES=20
+          MAX_REFRESH_BATCH=10
+          EVAL_CONCURRENCY=12
           work_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/stitch-automerge-XXXXXX")"
           trap 'rm -rf "$work_dir"' EXIT
           batch_plan_file="${work_dir}/batch-plan.tsv"
@@ -233,21 +230,17 @@ jobs:
 
           gql_filter_py="${work_dir}/gql_filter.py"
           cat <<'PY' > "$gql_filter_py"
-          import datetime, json, os, pathlib, re, sys
+          import json, os, pathlib, re, sys
 
           mode = sys.argv[1]
           gql_path = pathlib.Path(sys.argv[2])
           skip_nums = {int(arg) for arg in sys.argv[3:] if arg and arg.isdigit()}
           repo = os.environ.get("REPO", "").strip()
           owner = repo.split("/", 1)[0] if "/" in repo else ""
-          max_age_secs = int(os.environ.get("COALESCE_WAIT_MINUTES", "15")) * 60
-          now_utc = datetime.datetime.now(datetime.timezone.utc)
 
           try:
               raw = json.loads(gql_path.read_text(encoding="utf-8"))
           except (OSError, json.JSONDecodeError) as exc:
-              if mode == "siblings":
-                  sys.exit(0)
               print(f"ERROR: malformed GraphQL response: {exc}", file=sys.stderr)
               sys.exit(1)
 
@@ -257,8 +250,6 @@ jobs:
               if not isinstance(page, dict):
                   continue
               if page.get("errors"):
-                  if mode == "siblings":
-                      continue
                   print(f"ERROR: GraphQL returned errors: {page['errors']}", file=sys.stderr)
                   sys.exit(1)
               nodes = (((page.get("data") or {}).get("repository") or {}).get("pullRequests") or {}).get("nodes") or []
@@ -385,18 +376,6 @@ jobs:
                       return True
               return False
 
-          def is_recent_iso(ts: str) -> bool:
-              if not ts:
-                  return False
-              try:
-                  dt = datetime.datetime.fromisoformat(ts.replace("Z", "+00:00"))
-                  if dt.tzinfo is None:
-                      dt = dt.replace(tzinfo=datetime.timezone.utc)
-                  age = (now_utc - dt).total_seconds()
-                  return -300 <= age <= max_age_secs
-              except ValueError:
-                  return False
-
           ready_non_behind: list[int] = []
           ready_behind: list[int] = []
           for pr in prs:
@@ -456,32 +435,6 @@ jobs:
               if mode == "queue":
                   active_flag = "true" if has_active_tracked_check(contexts) else "false"
                   print(f"{num}\t{head_sha}\t{merge_state}\t{active_flag}")
-              elif mode == "siblings":
-                  tracked_seen = False
-                  recent_active = False
-                  active_without_start = False
-                  for ctx in contexts:
-                      if ctx.get("__typename") != "CheckRun":
-                          continue
-                      wf_run = ((ctx.get("checkSuite") or {}).get("workflowRun")) or {}
-                      wf_name = str(((wf_run.get("workflow") or {}).get("name")) or "")
-                      if wf_name not in tracked_workflows:
-                          continue
-                      event = str(wf_run.get("event") or "")
-                      if event and event not in {"pull_request", "workflow_dispatch"}:
-                          continue
-                      tracked_seen = True
-                      if str(ctx.get("status") or "").upper() != "COMPLETED":
-                          started_at = str(ctx.get("startedAt") or "").strip()
-                          if not started_at:
-                              active_without_start = True
-                          elif is_recent_iso(started_at):
-                              recent_active = True
-                              break
-                  if recent_active:
-                      print(f"{num}\t{head_sha}\trecent")
-                  elif active_without_start or (not tracked_seen and merge_state in {"BLOCKED", "UNKNOWN", "UNSTABLE"}):
-                      print(f"{num}\t{head_sha}\tcheck_rest")
 
           if mode == "ready":
               behind_set = sorted(set(ready_behind))
@@ -577,81 +530,6 @@ jobs:
                 fi
               done
             done
-            return 1
-          }
-
-          find_recent_active_fresh_siblings() {
-            local candidates
-            local -a cand_lines=()
-            fetch_open_prs_graphql
-            candidates="$(COALESCE_WAIT_MINUTES="$COALESCE_WAIT_MINUTES" python3 "$gql_filter_py" siblings "$gql_file" "$@")"
-            [ -z "$candidates" ] && return 1
-            mapfile -t cand_lines <<<"$candidates"
-            local -a found_siblings=()
-            local total="${#cand_lines[@]}"
-            local idx=0
-            local cutoff_iso
-            cutoff_iso="$(python3 -c "import datetime; print((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=${COALESCE_WAIT_MINUTES})).strftime('%Y-%m-%dT%H:%M:%SZ'))")"
-            while [ "$idx" -lt "$total" ]; do
-              local -a wave_pids=()
-              local -a wave_nums=()
-              local w=0
-              while [ "$w" -lt "$EVAL_CONCURRENCY" ] && [ "$idx" -lt "$total" ]; do
-                local line="${cand_lines[$idx]}"
-                idx=$((idx + 1))
-                [ -z "$line" ] && continue
-                local other_num other_sha check_mode
-                IFS=$'\t' read -r other_num other_sha check_mode <<<"$line"
-                [ -z "$other_num" ] && continue
-                local sib_file="${work_dir}/sib-${other_num}.txt"
-                wave_nums+=("$other_num")
-                (
-                  set -euo pipefail
-                  other_behind="$(gh api "repos/${REPO}/compare/main...${other_sha}" --jq '.behind_by // -1')"
-                  if ! [[ "$other_behind" =~ ^[0-9]+$ ]] || [ "$other_behind" -ne 0 ]; then
-                    exit 0
-                  fi
-                  if [ "$check_mode" = "recent" ]; then
-                    printf '%s\n' "$other_num" > "$sib_file"
-                    exit 0
-                  fi
-                  local -a wf_pids=()
-                  local wf
-                  for wf in ci.yml codeql.yml mutants.yml; do
-                    gh api "repos/${REPO}/actions/workflows/${wf}/runs?head_sha=${other_sha}&per_page=10" \
-                      --jq "[.workflow_runs[] | select((.event == \"pull_request\" or .event == \"workflow_dispatch\") and (.status == \"queued\" or .status == \"in_progress\" or .status == \"waiting\" or .status == \"pending\" or .status == \"requested\") and ((.created_at // \"\") >= \"${cutoff_iso}\"))] | first | .id // empty" \
-                      > "${work_dir}/sib-${other_num}-${wf}.txt" &
-                    wf_pids+=($!)
-                  done
-                  local pid
-                  for pid in "${wf_pids[@]}"; do
-                    wait "$pid"
-                  done
-                  for wf in ci.yml codeql.yml mutants.yml; do
-                    if [ -s "${work_dir}/sib-${other_num}-${wf}.txt" ]; then
-                      printf '%s\n' "$other_num" > "$sib_file"
-                      exit 0
-                    fi
-                  done
-                ) &
-                wave_pids+=($!)
-                w=$((w + 1))
-              done
-              local pid
-              for pid in "${wave_pids[@]}"; do
-                wait "$pid" || true
-              done
-              local sn
-              for sn in "${wave_nums[@]}"; do
-                if [ -s "${work_dir}/sib-${sn}.txt" ]; then
-                  found_siblings+=("#${sn}")
-                fi
-              done
-            done
-            if [ "${#found_siblings[@]}" -gt 0 ]; then
-              printf '%s\n' "${found_siblings[*]}"
-              return 0
-            fi
             return 1
           }
 
@@ -1142,7 +1020,7 @@ jobs:
               if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$wf" = "ci.yml" ] && [ "$conclusion" = "pending" ]; then
                 for ((attempt = 1; attempt <= 12; attempt++)); do
                   echo "Waiting for dispatched ci.yml run on PR #${number} (${head_sha}) to finish recording completion (${attempt}/12)..."
-                  sleep 5
+                  sleep 2
                   conclusion="$(gh api "repos/${REPO}/actions/workflows/${wf}/runs?head_sha=${head_sha}&per_page=20" --jq "$wf_jq")"
                   if [ "$conclusion" != "pending" ]; then
                     break
@@ -1173,7 +1051,7 @@ jobs:
 
             if [ "$mergeable" = "null" ]; then
               for _ in 1 2 3 4; do
-                sleep 2
+                sleep 1
                 gh api "repos/${REPO}/pulls/${number}" > "$pr_file"
                 mapfile -t pr_meta < <(jq -r '(.mergeable | tostring), (.mergeable_state // "unknown")' "$pr_file")
                 mergeable="${pr_meta[0]:-null}"
@@ -1474,7 +1352,7 @@ jobs:
                   if [[ "$new_head_sha" =~ $valid_sha ]] && [ "$new_head_sha" != "$stale_head_sha" ]; then
                     break
                   fi
-                  sleep 2
+                  sleep 1
                 done
                 if [[ "$new_head_sha" =~ $valid_sha ]] && [ "$new_head_sha" != "$stale_head_sha" ] && [ -n "$stale_head_ref" ]; then
                   echo "Updated PR #${stale_number} branch (${stale_head_ref}) to ${new_head_sha}; dispatching workflow_dispatch checks."
@@ -1486,7 +1364,10 @@ jobs:
                     gh workflow run "$wf" --repo "$REPO" --ref "$stale_head_ref"
                   done
                   if [ "$stale_mutants_required" = "true" ]; then
-                    main_sha="$(gh api "repos/${REPO}/git/ref/heads/main" --jq '.object.sha // ""')"
+                    main_sha="${MAIN_HEAD_SHA:-}"
+                    if ! [[ "$main_sha" =~ $valid_sha ]]; then
+                      main_sha="$(gh api "repos/${REPO}/git/ref/heads/main" --jq '.object.sha // ""')"
+                    fi
                     if [[ "$main_sha" =~ $valid_sha ]]; then
                       gh workflow run mutants.yml --repo "$REPO" --ref "$stale_head_ref" \
                         -f base_sha="$main_sha" -f head_sha="$new_head_sha"
@@ -1515,6 +1396,22 @@ jobs:
               return 0
             fi
             echo "Batch-refreshing ${count} disjoint stale candidate PR(s) in parallel."
+            if [ -z "${UPDATE_BRANCH_TOKEN:-}" ] && ! [[ "${MAIN_HEAD_SHA:-}" =~ $valid_sha ]]; then
+              local needs_mutants=false
+              local line _sn _sha _ref mut _gold
+              for line in "${stale_lines[@]}"; do
+                [ -z "$line" ] && continue
+                IFS=$'\t' read -r _sn _sha _ref mut _gold _ <<<"$line"
+                if [ "$mut" = "true" ]; then
+                  needs_mutants=true
+                  break
+                fi
+              done
+              if [ "$needs_mutants" = "true" ]; then
+                MAIN_HEAD_SHA="$(gh api "repos/${REPO}/git/ref/heads/main" --jq '.object.sha // ""' || true)"
+                export MAIN_HEAD_SHA
+              fi
+            fi
             local -a refresh_pids=()
             local line sn sha ref mut gold
             for line in "${stale_lines[@]}"; do
@@ -1620,20 +1517,6 @@ jobs:
               fi
             fi
           done
-
-          # On workflow_run, coalesce partial non-solo batches while recent active behind_by == 0
-          # sibling PRs finish CI so parallel refreshes merge together instead of thrashing.
-          if [ "$EVENT_NAME" = "workflow_run" ] && [ -s "$batch_plan_file" ] && [ ! -f "$solo_batch_flag" ]; then
-            batch_count="$(wc -l < "$batch_plan_file" | tr -d '[:space:]')"
-            if [ "$batch_count" -lt "$MAX_BATCH_MERGES" ]; then
-              mapfile -t planned_batch_nums < <(cut -f1 "$batch_plan_file")
-              active_siblings=""
-              if active_siblings="$(find_recent_active_fresh_siblings "${planned_batch_nums[@]}")"; then
-                echo "Coalescing disjoint batch: ${batch_count} ready PR(s) (${planned_batch_nums[*]}), waiting for recent active fresh sibling PR(s) (${active_siblings}) to finish before merging."
-                exit 0
-              fi
-            fi
-          fi
 
           unmerged_batch_prs=""
           if [ -s "$batch_plan_file" ]; then
@@ -1746,7 +1629,7 @@ jobs:
                 fi
               fi
               if [ -s "$stale_plan_file" ]; then
-                refresh_stale_candidates
+                MAIN_HEAD_SHA="$main_sha" refresh_stale_candidates
               fi
             fi
           elif [ -s "$stale_plan_file" ]; then

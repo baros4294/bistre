@@ -47,9 +47,24 @@ pub(crate) const fn peer_identity_allowed(
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 fn denied(detail: &'static str) -> BistreError {
     BistreError::with_detail(DiagnosticKey::DaemonUnavailable, detail)
+}
+
+/// Maximum byte size accepted from Win32 `GetTokenInformation` size probes.
+#[cfg(any(windows, test))]
+const MAX_TOKEN_INFO_BYTES: u32 = 4096;
+
+/// Validates a `GetTokenInformation` byte count and returns `(u64_word_count, aligned_byte_len)`.
+#[cfg(any(windows, test))]
+fn token_info_buffer_layout(needed_bytes: u32) -> BistreResult<(usize, u32)> {
+    if needed_bytes == 0 || needed_bytes > MAX_TOKEN_INFO_BYTES {
+        return Err(denied("pipe_token_size"));
+    }
+    let words = needed_bytes.div_ceil(8);
+    let byte_len = words * 8;
+    Ok((words as usize, byte_len))
 }
 
 /// A self-relative security descriptor granting the pipe to the current user and `SYSTEM`.
@@ -108,22 +123,6 @@ impl OwnerOnlyPipeSecurity {
     }
 }
 
-/// Owned Win32 `HANDLE`, closed on drop.
-#[cfg(windows)]
-struct OwnedHandle(windows_sys::Win32::Foundation::HANDLE);
-
-#[cfg(windows)]
-#[expect(
-    unsafe_code,
-    reason = "Audited: closes an owned Win32 handle exactly once."
-)]
-impl Drop for OwnedHandle {
-    fn drop(&mut self) {
-        // SAFETY: the handle was returned open by OpenProcess/OpenProcessToken and is owned here.
-        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
-    }
-}
-
 /// Opens `process`'s primary token for read-only security queries.
 #[cfg(windows)]
 #[expect(
@@ -132,16 +131,18 @@ impl Drop for OwnedHandle {
 )]
 fn open_process_token(
     process: windows_sys::Win32::Foundation::HANDLE,
-) -> BistreResult<OwnedHandle> {
+) -> BistreResult<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
     use windows_sys::Win32::Security::TOKEN_QUERY;
     use windows_sys::Win32::System::Threading::OpenProcessToken;
 
     let mut token: windows_sys::Win32::Foundation::HANDLE = core::ptr::null_mut();
     // SAFETY: `process` is a live process handle with query access; `token` is a valid out-pointer.
-    if unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) } == 0 || token.is_null() {
+    if unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) } == 0 {
         return Err(denied("pipe_token_open"));
     }
-    Ok(OwnedHandle(token))
+    // SAFETY: `OpenProcessToken` succeeded, returning a valid non-null owned handle.
+    Ok(unsafe { OwnedHandle::from_raw_handle(token.cast()) })
 }
 
 /// Queries a variable-sized `TOKEN_INFORMATION_CLASS` into an 8-byte-aligned buffer.
@@ -159,12 +160,8 @@ fn query_token_info(
     let mut needed = 0_u32;
     // SAFETY: a null buffer with length 0 asks only for the required size.
     unsafe { GetTokenInformation(token, class, core::ptr::null_mut(), 0, &raw mut needed) };
-    if needed == 0 || needed > 4096 {
-        return Err(denied("pipe_token_size"));
-    }
-    let words = (needed as usize).div_ceil(8);
+    let (words, byte_len) = token_info_buffer_layout(needed)?;
     let mut buf = vec![0_u64; words];
-    let byte_len = u32::try_from(words * 8).map_err(|_| denied("pipe_token_size"))?;
     // SAFETY: `buf` is writable, 8-byte aligned, and at least `needed` bytes long.
     let ok = unsafe {
         GetTokenInformation(
@@ -259,6 +256,7 @@ fn token_integrity_rid(token: windows_sys::Win32::Foundation::HANDLE) -> BistreR
     reason = "Audited Win32 peer token identity, IL, and AppContainer FFI (R29, A-032)."
 )]
 fn peer_pid_is_trusted_current_user(peer_pid: u32) -> BistreResult<bool> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Win32::Security::{EqualSid, TOKEN_USER, TokenUser};
     use windows_sys::Win32::System::SystemServices::SECURITY_MANDATORY_MEDIUM_RID;
     use windows_sys::Win32::System::Threading::{
@@ -270,13 +268,14 @@ fn peer_pid_is_trusted_current_user(peer_pid: u32) -> BistreResult<bool> {
     if process.is_null() {
         return Err(denied("pipe_peer_open"));
     }
-    let process = OwnedHandle(process);
-    let peer_token = open_process_token(process.0)?;
+    // SAFETY: `process` is a non-null owned handle returned by `OpenProcess`.
+    let process = unsafe { OwnedHandle::from_raw_handle(process.cast()) };
+    let peer_token = open_process_token(process.as_raw_handle().cast())?;
     // SAFETY: GetCurrentProcess returns a pseudo-handle that needs no closing.
     let self_token = open_process_token(unsafe { GetCurrentProcess() })?;
 
-    let theirs = query_token_info(peer_token.0, TokenUser)?;
-    let mine = query_token_info(self_token.0, TokenUser)?;
+    let theirs = query_token_info(peer_token.as_raw_handle().cast(), TokenUser)?;
+    let mine = query_token_info(self_token.as_raw_handle().cast(), TokenUser)?;
     // SAFETY: both buffers hold aligned TOKEN_USER values that stay alive for these reads.
     let same_user = unsafe {
         let ua = &*theirs.as_ptr().cast::<TOKEN_USER>();
@@ -286,8 +285,8 @@ fn peer_pid_is_trusted_current_user(peer_pid: u32) -> BistreResult<bool> {
     if !same_user {
         return Ok(false);
     }
-    let is_app_container = token_is_app_container(peer_token.0)?;
-    let peer_il = token_integrity_rid(peer_token.0)?;
+    let is_app_container = token_is_app_container(peer_token.as_raw_handle().cast())?;
+    let peer_il = token_integrity_rid(peer_token.as_raw_handle().cast())?;
     let min_il = u32::try_from(SECURITY_MANDATORY_MEDIUM_RID).unwrap_or(MIN_REQUIRED_INTEGRITY_RID);
     Ok(peer_identity_allowed(
         same_user,
@@ -426,6 +425,15 @@ mod win32_tests {
         assert!(peer_pid_is_trusted_current_user(std::process::id())?);
         assert!(peer_pid_is_trusted_current_user(0).is_err());
         Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn token_helpers_reject_null_handle() {
+        use windows_sys::Win32::Security::TokenUser;
+
+        assert!(open_process_token(core::ptr::null_mut()).is_err());
+        assert!(query_token_info(core::ptr::null_mut(), TokenUser).is_err());
     }
 
     #[cfg(windows)]
