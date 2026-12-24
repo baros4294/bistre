@@ -397,7 +397,15 @@ fn package_rejects_invalid_attachment_files() -> TestResult {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
+        use std::os::unix::net::UnixListener;
         std::fs::remove_dir(&att_path)?;
+        let _sock = UnixListener::bind(&att_path)?;
+        let sock_err = package_sync_archive(dir.path(), &storage, &vault, false, 1_000)
+            .err()
+            .ok_or("expected socket non-file error")?;
+        assert_eq!(sock_err.detail_code.as_deref(), Some("sync_att_not_file"));
+
+        std::fs::remove_file(&att_path)?;
         let outside = dir.path().join("outside.bin");
         bistre_protocol::atomic_write_bytes_private(&outside, b"secret")?;
         std::os::unix::fs::symlink(&outside, &att_path)?;

@@ -41,21 +41,26 @@ pub fn random_hex(byte_len: usize) -> io::Result<String> {
 
 pub use bistre_protocol::normalize_windows_verbatim;
 
-/// Returns `true` when `path` is a symlink or (on Windows) any NTFS reparse point (including
-/// directory junctions).
-pub fn is_path_reparse_or_symlink(path: &Path) -> io::Result<bool> {
-    let meta = std::fs::symlink_metadata(path)?;
+fn is_metadata_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-        Ok(meta.file_type().is_symlink()
-            || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+        meta.file_type().is_symlink()
+            || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
     }
     #[cfg(not(windows))]
     {
-        Ok(meta.file_type().is_symlink())
+        meta.file_type().is_symlink()
     }
+}
+
+/// Returns `true` when `path` is a symlink or (on Windows) any NTFS reparse point (including
+/// directory junctions).
+pub fn is_path_reparse_or_symlink(path: &Path) -> io::Result<bool> {
+    Ok(is_metadata_reparse_or_symlink(&std::fs::symlink_metadata(
+        path,
+    )?))
 }
 
 /// Returns the number of hard links pointing to `file`'s underlying inode / file index.
@@ -194,11 +199,18 @@ pub fn open_regular_file_nofollow(full: &Path) -> bistre_protocol::BistreResult<
             detail,
         )
     };
-    match is_path_reparse_or_symlink(full) {
-        Ok(true) => return Err(err("sync_att_symlink")),
-        Ok(false) => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(err("sync_att_missing")),
-        Err(_) => return Err(err("sync_att_unreadable")),
+    let pre_meta = std::fs::symlink_metadata(full).map_err(|e| {
+        if e.kind() == io::ErrorKind::NotFound {
+            err("sync_att_missing")
+        } else {
+            err("sync_att_unreadable")
+        }
+    })?;
+    if is_metadata_reparse_or_symlink(&pre_meta) {
+        return Err(err("sync_att_symlink"));
+    }
+    if !pre_meta.is_file() {
+        return Err(err("sync_att_not_file"));
     }
     let file = open_file_nofollow(full, false).map_err(|e| {
         if e.kind() == io::ErrorKind::NotFound {
