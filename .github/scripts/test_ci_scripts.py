@@ -4523,24 +4523,24 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             self.assertNotIn(win_file, linux_targets)
 
         pr_block = mutants_yml.split("\n  pull_request:\n", 1)[1].split("\n  schedule:\n", 1)[0]
-        detect_job = mutants_yml.split("\n  detect-windows-diff:\n", 1)[1].split(
-            "\n  cargo-mutants-windows:\n", 1,
+        validate_job = mutants_yml.split("\n  validate-manifest:\n", 1)[1].split(
+            "\n  cargo-mutants:\n", 1,
         )[0]
         win_job = mutants_yml.split("\n  cargo-mutants-windows:\n", 1)[1]
 
         for pathspec in win_targets:
             self.assertIn(f'"{pathspec}"', pr_block)
-            self.assertNotIn(pathspec, detect_job)
+            self.assertNotIn(pathspec, validate_job)
             self.assertNotIn(pathspec, win_job)
 
-        self.assertIn("mutants_manifest.py list --platform windows", detect_job)
+        self.assertIn("mutants_manifest.py list --platform windows", validate_job)
         self.assertIn("mutants_manifest.py list --platform windows", win_job)
         self.assertIn("--exclude-re 'pipe_identity\\.rs:.*current_uid'", win_job)
 
     def test_mutants_nightly_uses_eight_shards_and_manifest_validator(self) -> None:
         mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
         nightly_job = mutants_yml.split("\n  cargo-mutants-nightly:\n", 1)[1].split(
-            "\n  detect-windows-diff:\n", 1,
+            "\n  cargo-mutants-windows:\n", 1,
         )[0]
         self.assertIn("shard: [0, 1, 2, 3, 4, 5, 6, 7]", nightly_job)
         self.assertIn("timeout-minutes: 60", nightly_job)
@@ -4656,11 +4656,14 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             "\n  cargo-mutants-nightly:\n", 1
         )[0]
 
-        self.assertIn("run_linux: ${{ steps.detect-linux.outputs.run_linux }}", validate_job)
-        self.assertIn("fetch-depth: 0", validate_job)
-        self.assertIn("id: detect-linux", validate_job)
-        self.assertIn("echo \"run_linux=true\" >> \"$GITHUB_OUTPUT\"", validate_job)
-        self.assertIn("echo \"run_linux=false\" >> \"$GITHUB_OUTPUT\"", validate_job)
+        self.assertIn("run_linux: ${{ steps.detect-diff.outputs.run_linux }}", validate_job)
+        self.assertIn("run_windows: ${{ steps.detect-diff.outputs.run_windows }}", validate_job)
+        self.assertIn("linux_shards: ${{ steps.detect-diff.outputs.linux_shards }}", validate_job)
+        self.assertIn("fetch-depth: 1", validate_job)
+        self.assertNotIn("fetch-depth: 0", validate_job)
+        self.assertIn("id: detect-diff", validate_job)
+        self.assertIn('echo "run_linux=true"', validate_job)
+        self.assertIn('echo "run_linux=false"', validate_job)
 
         self.assertIn("name: cargo-mutants (PR diff shard ${{ matrix.shard }})", pr_job)
         self.assertIn(
@@ -4669,10 +4672,10 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         )
         self.assertIn("needs.validate-manifest.outputs.run_linux == 'true'", pr_job)
         self.assertIn("fail-fast: false", pr_job)
-        self.assertIn("shard: [0, 1, 2, 3]", pr_job)
+        self.assertIn("shard: ${{ fromJSON(needs.validate-manifest.outputs.linux_shards) }}", pr_job)
         self.assertIn("timeout-minutes: 60", pr_job)
         self.assertIn("SHARD_INDEX: ${{ matrix.shard }}", pr_job)
-        self.assertIn('SHARD_TOTAL: "4"', pr_job)
+        self.assertIn("SHARD_TOTAL: ${{ needs.validate-manifest.outputs.linux_shard_total }}", pr_job)
         self.assertIn('--shard "${SHARD_INDEX}/${SHARD_TOTAL}"', pr_job)
 
     def test_stitch_automerge_fallback_merge_commit_end_to_end_and_negative_guards(self) -> None:
@@ -5270,7 +5273,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
 
         job_ifs = {
             name: extract_job_if(name)
-            for name in ("cargo-mutants", "cargo-mutants-nightly", "detect-windows-diff", "cargo-mutants-windows")
+            for name in ("cargo-mutants", "cargo-mutants-nightly", "cargo-mutants-windows")
         }
         sha_a = "a" * 40
         sha_b = "b" * 40
@@ -5280,20 +5283,17 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             "github": {"event_name": "pull_request"},
             "inputs": {"base_sha": "", "head_sha": ""},
             "needs": {
-                "validate-manifest": {"outputs": {"run_linux": "true"}},
-                "detect-windows-diff": {"outputs": {"run_windows": "true"}},
+                "validate-manifest": {"outputs": {"run_linux": "true", "run_windows": "true"}},
             },
         }
         self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants"], pr_ctx))
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-nightly"], pr_ctx))
-        self.assertTrue(eval_gha_expr(job_ifs["detect-windows-diff"], pr_ctx))
         self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants-windows"], pr_ctx))
 
         pr_no_diff_ctx = {
             **pr_ctx,
             "needs": {
-                "validate-manifest": {"outputs": {"run_linux": "false"}},
-                "detect-windows-diff": {"outputs": {"run_windows": "false"}},
+                "validate-manifest": {"outputs": {"run_linux": "false", "run_windows": "false"}},
             },
         }
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants"], pr_no_diff_ctx))
@@ -5304,20 +5304,17 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             "github": {"event_name": "workflow_dispatch"},
             "inputs": {"base_sha": sha_a, "head_sha": sha_b},
             "needs": {
-                "validate-manifest": {"outputs": {"run_linux": "true"}},
-                "detect-windows-diff": {"outputs": {"run_windows": "false"}},
+                "validate-manifest": {"outputs": {"run_linux": "true", "run_windows": "false"}},
             },
         }
         self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants"], param_wd_ctx))
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-nightly"], param_wd_ctx))
-        self.assertTrue(eval_gha_expr(job_ifs["detect-windows-diff"], param_wd_ctx))
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-windows"], param_wd_ctx))
 
         param_wd_win_ctx = {
             **param_wd_ctx,
             "needs": {
-                "validate-manifest": {"outputs": {"run_linux": "false"}},
-                "detect-windows-diff": {"outputs": {"run_windows": "true"}},
+                "validate-manifest": {"outputs": {"run_linux": "false", "run_windows": "true"}},
             },
         }
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants"], param_wd_win_ctx))
@@ -5330,14 +5327,12 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 "github": {"event_name": ev},
                 "inputs": {"base_sha": "", "head_sha": ""},
                 "needs": {
-                    "validate-manifest": {"outputs": {"run_linux": ""}},
-                    "detect-windows-diff": {"outputs": {"run_windows": ""}},
+                    "validate-manifest": {"outputs": {"run_linux": "", "run_windows": ""}},
                 },
             }
             with self.subTest(full_event=ev):
                 self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants"], full_ctx))
                 self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants-nightly"], full_ctx))
-                self.assertFalse(eval_gha_expr(job_ifs["detect-windows-diff"], full_ctx))
                 self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants-windows"], full_ctx))
 
         # Context 4: half-parameterized workflow_dispatch never triggers nightly or full Windows
@@ -5345,18 +5340,16 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             "github": {"event_name": "workflow_dispatch"},
             "inputs": {"base_sha": sha_a, "head_sha": ""},
             "needs": {
-                "validate-manifest": {"outputs": {"run_linux": ""}},
-                "detect-windows-diff": {"outputs": {"run_windows": ""}},
+                "validate-manifest": {"outputs": {"run_linux": "", "run_windows": ""}},
             },
         }
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants"], partial_ctx))
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-nightly"], partial_ctx))
-        self.assertFalse(eval_gha_expr(job_ifs["detect-windows-diff"], partial_ctx))
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-windows"], partial_ctx))
 
-        # Verify fail-closed SHA validation in detect-linux when head_sha != github.sha or malformed
+        # Verify fail-closed SHA validation in detect-diff when head_sha != github.sha or malformed
         if os.name != "nt":
-            detect_marker = "      - name: Detect Linux manifest diff\n"
+            detect_marker = "      - name: Detect Linux and Windows manifest diffs\n"
             detect_block = mutants_yml.split(detect_marker, 1)[1].split("\n  cargo-mutants:\n", 1)[0]
             run_marker = "        run: |\n"
             detect_script = "\n".join(
