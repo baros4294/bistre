@@ -3787,37 +3787,9 @@
       "max_chars": 16,
       "placeholders": {}
     },
-    "composer.mention.file_desc": {
-      "message": "Reference a file from your folder",
-      "context": "Description for @file mention",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.mention.mcp_desc": {
-      "message": "Call a connected MCP tool",
-      "context": "Description for @mcp mention",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.mention.memory_desc": {
-      "message": "Pull from saved memory",
-      "context": "Description for @memory mention",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
     "composer.mention.mount_desc": {
       "message": "Choose a workspace folder",
       "context": "Description for @mount mention",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.mention.thread_desc": {
-      "message": "Reference another chat",
-      "context": "Description for @thread mention",
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}

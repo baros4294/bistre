@@ -299,7 +299,16 @@ void registerPlanModeTests() {
             .items
             .map((i) => i.token.trim())
             .toList();
-        expect(mentionTokens, isNot(contains('@diff')));
+        expect(mentionTokens, contains('@mount'));
+        for (final dead in const [
+          '@diff',
+          '@file',
+          '@memory',
+          '@thread',
+          '@mcp',
+        ]) {
+          expect(mentionTokens, isNot(contains(dead)));
+        }
 
         final tc = TextEditingController();
         addTearDown(tc.dispose);
