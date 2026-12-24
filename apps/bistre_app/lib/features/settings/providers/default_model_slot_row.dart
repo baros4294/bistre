@@ -103,39 +103,35 @@ class ThinkingLevelsChecklist extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (i, (level, labelKey)) in kThinkingSliderStops.indexed) ...[
-          if (i > 0) const FolioDivider(),
-          BistreSpacing.xy(0, 8).pad(
-            LabelControlLayout(
-              key: ValueKey('thinking_level_row_$level'),
-              label: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                spacing: 2,
-                children: [
-                  InkText.compact(
-                    l10n.t(labelKey),
-                    color: controller.disabledThinkingLevels.contains(level)
-                        ? theme.inkMuted
-                        : theme.inkPrimary,
-                  ),
-                  InkText.caption(l10n.t(_descriptionKey(level))),
-                ],
-              ),
-              control: BistreSwitch(
-                value: !controller.disabledThinkingLevels.contains(level),
-                semanticsLabel: l10n.t(labelKey),
-                reduceMotionOverride: controller.reduceMotionOverride,
-                onChanged: (_) =>
-                    unawaited(controller.toggleDisabledThinkingLevel(level)),
-              ),
+    return bistreColumn([
+      for (final (i, (level, labelKey)) in kThinkingSliderStops.indexed) ...[
+        if (i > 0) const FolioDivider(),
+        BistreSpacing.xy(0, 8).pad(
+          LabelControlLayout(
+            key: ValueKey('thinking_level_row_$level'),
+            label: bistreColumn(
+              [
+                InkText.compact(
+                  l10n.t(labelKey),
+                  color: controller.disabledThinkingLevels.contains(level)
+                      ? theme.inkMuted
+                      : theme.inkPrimary,
+                ),
+                InkText.caption(l10n.t(_descriptionKey(level))),
+              ],
+              spacing: 2,
+              start: true,
+            ),
+            control: BistreSwitch(
+              value: !controller.disabledThinkingLevels.contains(level),
+              semanticsLabel: l10n.t(labelKey),
+              reduceMotionOverride: controller.reduceMotionOverride,
+              onChanged: (_) =>
+                  unawaited(controller.toggleDisabledThinkingLevel(level)),
             ),
           ),
-        ],
+        ),
       ],
-    );
+    ]);
   }
 }

@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../projects/project_workspace_cases.dart';
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart';
@@ -49,6 +50,16 @@ void main() {
           final loX = rtl ? t.getTopRight(loose).dx : t.getTopLeft(loose).dx;
           expect(rtl ? inX < loX : inX > loX, isTrue);
           await tapSettled(t, proj);
+          expect(s.controller.activeProjectWorkspaceId, 'p1');
+          await tapSettled(
+            t,
+            _in(
+              sb,
+              iconButtonByLabel(
+                s.t(L10nKey.sidebarProjectToggleCollapse, {'name': 'Novel'}),
+              ),
+            ),
+          );
           expect(inside, findsNothing);
           expect(
             s.controller.threads.any((x) => x.title == 'Draft chapter'),
@@ -61,15 +72,22 @@ void main() {
                 s.t(L10nKey.sidebarProjectNewChatIn, {'name': 'Novel'}),
               ),
             );
-            final c = s.controller;
             expect(
-              (c.activeThread?.workspaceId, c.workspaceRootPath),
+              (
+                s.controller.activeThread?.workspaceId,
+                s.controller.workspaceRootPath,
+              ),
               ('p1', ''),
             );
           }
         });
       }
+    },
+  );
 
+  testWidgets(
+    'Projects mount project folders with hooks and @mount updates folder',
+    (t) async {
       final (hGw, _) = seedProjectGateway(
         folderPath: '/books/novel',
         withHook: true,
@@ -692,4 +710,5 @@ void main() {
       });
     },
   );
+  registerProjectWorkspaceTests();
 }

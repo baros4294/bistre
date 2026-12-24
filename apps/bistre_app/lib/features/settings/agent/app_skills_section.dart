@@ -125,19 +125,16 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
             BistreSpacing.steb(BistreSpacing.s16, 12, 10, 12).pad(
               Row(
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      InkText.label(sk.name),
-                      if (sk.description.isNotEmpty)
-                        InkText.caption(
-                          sk.description,
-                          color: theme.inkSecondary,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                    ],
-                  ).exp,
+                  bistreColumn([
+                    InkText.label(sk.name),
+                    if (sk.description.isNotEmpty)
+                      InkText.caption(
+                        sk.description,
+                        color: theme.inkSecondary,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ], start: true).exp,
                   buildSkillEnableSwitch(ctrl, l10n, sk.name),
                   const SizedBox(width: 6),
                   BistreTwoPressConfirmButton.icon(

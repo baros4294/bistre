@@ -248,48 +248,40 @@ Widget buildSubagentApprovalCard(
         color: theme.bgElevated,
         radius: BistreRadius.tiny,
         borderColor: theme.statusWarn,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 6,
-          children: [
-            Row(
-              spacing: 6,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                BistreUiIcon.shield.glyph(13, theme.statusWarn),
-                InkText.caption(banner, color: theme.inkPrimary).exp,
-              ],
-            ),
-            ToolApprovalPreview(entry: ap, compact: true),
-            ToolApprovalControls(
-              entry: ap,
-              isActiveApproval: false,
-              onToolApproval: (id, d, {feedback, saveAllowlist = false}) =>
-                  ctrl.respondToolApproval(
-                    id,
-                    d,
-                    threadId: ap.threadId,
-                    runId: ap.runId,
-                    scoped: true,
-                    feedback: feedback,
-                    saveAllowlist: saveAllowlist,
-                  ),
-            ),
-            if (onInspect != null)
-              PressableArea(
-                label: inspectLbl,
-                onPressed: onInspect,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 4,
-                  children: [
-                    InkText.caption(inspectLbl, color: theme.accentWax),
-                    BistreUiIcon.chevronEnd.glyph(11, theme.accentWax),
-                  ],
+        child: bistreColumn([
+          Row(
+            spacing: 6,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              BistreUiIcon.shield.glyph(13, theme.statusWarn),
+              InkText.caption(banner, color: theme.inkPrimary).exp,
+            ],
+          ),
+          ToolApprovalPreview(entry: ap, compact: true),
+          ToolApprovalControls(
+            entry: ap,
+            isActiveApproval: false,
+            onToolApproval: (id, d, {feedback, saveAllowlist = false}) =>
+                ctrl.respondToolApproval(
+                  id,
+                  d,
+                  threadId: ap.threadId,
+                  runId: ap.runId,
+                  scoped: true,
+                  feedback: feedback,
+                  saveAllowlist: saveAllowlist,
                 ),
-              ).align(AlignmentDirectional.centerEnd),
-          ],
-        ),
+          ),
+          if (onInspect != null)
+            PressableArea(
+              label: inspectLbl,
+              onPressed: onInspect,
+              child: bistreRow([
+                InkText.caption(inspectLbl, color: theme.accentWax),
+                BistreUiIcon.chevronEnd.glyph(11, theme.accentWax),
+              ], spacing: 4),
+            ).align(AlignmentDirectional.centerEnd),
+        ], spacing: 6),
       ),
     ),
   );

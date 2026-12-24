@@ -48,18 +48,14 @@ class AccentSwatchPill extends StatelessWidget {
           selectedBorderColor: swatch,
           checkColor: theme.inkPrimary,
           padding: BistreSpacing.steb(10, 6, 10, 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 7,
-            children: [
-              bistreDot(swatch, 12),
-              InkText.caption(
-                label,
-                singleLine: true,
-                color: selected ? theme.inkPrimary : theme.inkSecondary,
-              ).flexible,
-            ],
-          ),
+          child: bistreRow([
+            bistreDot(swatch, 12),
+            InkText.caption(
+              label,
+              singleLine: true,
+              color: selected ? theme.inkPrimary : theme.inkSecondary,
+            ).flexible,
+          ], spacing: 7),
         ),
       ),
     );
@@ -82,29 +78,26 @@ class AppearancePreviewCard extends StatelessWidget {
       padding: const EdgeInsetsDirectional.all(20),
       borderRadius: BistreRadius.r14,
       boxShadow: theme.cardShadow,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          InkText.caption(
-            l10n.t(L10nKey.settingsAppearancePreviewTitle),
-            color: theme.accentBrass,
+      child: bistreColumn([
+        InkText.caption(
+          l10n.t(L10nKey.settingsAppearancePreviewTitle),
+          color: theme.accentBrass,
+        ),
+        const SizedBox(height: 10),
+        InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
+        const SizedBox(height: 12),
+        bistrePanel(
+          theme.bgSurface,
+          radius: BistreRadius.control,
+          border: theme.borderHairline,
+          padding: BistreSpacing.sym(12, 9),
+          child: InkText(
+            _kPreviewCode,
+            role: InkTextRole.codeBlock,
+            color: theme.inkPrimary,
           ),
-          const SizedBox(height: 10),
-          InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
-          const SizedBox(height: 12),
-          bistrePanel(
-            theme.bgSurface,
-            radius: BistreRadius.control,
-            border: theme.borderHairline,
-            padding: BistreSpacing.sym(12, 9),
-            child: InkText(
-              _kPreviewCode,
-              role: InkTextRole.codeBlock,
-              color: theme.inkPrimary,
-            ),
-          ),
-        ],
-      ),
+        ),
+      ], start: true),
     );
   }
 }
@@ -131,67 +124,63 @@ Widget buildAppearanceFontPickerList(
             .where((f) => f.familyName.toLowerCase().contains(filter))
             .toList(growable: false);
   final count = 2 + (visible.isNotEmpty ? 1 + visible.length : 0);
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 8,
-    children: [
-      SettingsInputActionBar(
-        controller: filterCtrl,
-        focusNode: filterFocus,
-        placeholder: l10n.t(L10nKey.settingsAppearanceFontSearch),
-        actionLabel: l10n.t(L10nKey.settingsAppearanceFontBrowse),
-        onChanged: onFilterChanged,
-        onSubmit: () {},
-        onAction: onBrowse,
+  return bistreColumn([
+    SettingsInputActionBar(
+      controller: filterCtrl,
+      focusNode: filterFocus,
+      placeholder: l10n.t(L10nKey.settingsAppearanceFontSearch),
+      actionLabel: l10n.t(L10nKey.settingsAppearanceFontBrowse),
+      onChanged: onFilterChanged,
+      onSubmit: () {},
+      onAction: onBrowse,
+    ),
+    SizedBox(
+      height: math.min(
+        204.0,
+        math.max(72.0, count * 34.0 * textScaleOf(context)),
       ),
-      SizedBox(
-        height: math.min(
-          204.0,
-          math.max(72.0, count * 34.0 * textScaleOf(context)),
-        ),
-        child: ScrollEdgeFade(
-          fadeColor: theme.bgElevated,
-          child: ListView.builder(
-            itemCount: count,
-            itemBuilder: (_, i) {
-              Widget tile(String label, bool sel, VoidCallback onTap) =>
-                  TapTargetExpander(
-                    minSize: minTapTarget,
-                    child: buildSettingsOptionTile(
-                      context,
-                      label: label,
-                      selected: sel,
-                      minHeight: 32,
-                      onTap: onTap,
-                    ),
-                  );
-              return switch (i) {
-                0 => sectionLabel(
-                  l10n.t(L10nKey.settingsAppearanceFontsBundled),
-                  theme.accentBrass,
-                ),
-                1 => tile(
-                  l10n.t(L10nKey.settingsAppearanceFontDefault),
-                  selectedFamily.isEmpty,
-                  onReset,
-                ),
-                2 => sectionLabel(
-                  l10n.t(L10nKey.settingsAppearanceFontsSystem),
-                  theme.inkMuted,
-                  top: 8,
-                ),
-                _ => tile(
-                  visible[i - 3].familyName,
-                  selectedFamily == visible[i - 3].familyName,
-                  () => onPickFont(visible[i - 3]),
-                ),
-              };
-            },
-          ),
+      child: ScrollEdgeFade(
+        fadeColor: theme.bgElevated,
+        child: ListView.builder(
+          itemCount: count,
+          itemBuilder: (_, i) {
+            Widget tile(String label, bool sel, VoidCallback onTap) =>
+                TapTargetExpander(
+                  minSize: minTapTarget,
+                  child: buildSettingsOptionTile(
+                    context,
+                    label: label,
+                    selected: sel,
+                    minHeight: 32,
+                    onTap: onTap,
+                  ),
+                );
+            return switch (i) {
+              0 => sectionLabel(
+                l10n.t(L10nKey.settingsAppearanceFontsBundled),
+                theme.accentBrass,
+              ),
+              1 => tile(
+                l10n.t(L10nKey.settingsAppearanceFontDefault),
+                selectedFamily.isEmpty,
+                onReset,
+              ),
+              2 => sectionLabel(
+                l10n.t(L10nKey.settingsAppearanceFontsSystem),
+                theme.inkMuted,
+                top: 8,
+              ),
+              _ => tile(
+                visible[i - 3].familyName,
+                selectedFamily == visible[i - 3].familyName,
+                () => onPickFont(visible[i - 3]),
+              ),
+            };
+          },
         ),
       ),
-    ],
-  );
+    ),
+  ], spacing: 8);
 }
 
 /// Visual gallery of the color theme presets.
@@ -348,19 +337,15 @@ Widget appearanceSliderSettingRow({
 }) => BistreSettingRow(
   anchorKey: anchorKey,
   label: label,
-  trailing: Row(
-    mainAxisSize: MainAxisSize.min,
-    spacing: 8,
-    children: [
-      InkText.caption(valueText, color: theme.inkSecondary),
-      if (onReset != null)
-        EngravedButton(
-          label: l10n.t(L10nKey.settingsAppearanceFontReset),
-          compact: true,
-          onPressed: onReset,
-        ),
-    ],
-  ),
+  trailing: bistreRow([
+    InkText.caption(valueText, color: theme.inkSecondary),
+    if (onReset != null)
+      EngravedButton(
+        label: l10n.t(L10nKey.settingsAppearanceFontReset),
+        compact: true,
+        onPressed: onReset,
+      ),
+  ], spacing: 8),
   bottom: BistreSlider(
     value: value,
     min: min,

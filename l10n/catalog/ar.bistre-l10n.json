@@ -4880,6 +4880,18 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "memory.edit": {
+      "message": "تعديل الذاكرة: {content}",
+      "context": "Accessible label for editing a saved memory row",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {
+        "content": {
+          "type": "string",
+          "example": "Run check-fast"
+        }
+      }
+    },
     "memory.empty": {
       "message": "لا توجد ذكريات محفوظة بعد. أضف معلومات تريد تذكرها عبر المحادثات.",
       "context": "Empty state for cross-chat memory",
@@ -5108,6 +5120,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "palette.section.projects": {
+      "message": "المشاريع",
+      "context": "Command menu project list heading",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "palette.split_view": {
       "message": "تبديل العرض المنقسم",
       "context": "Command palette action to toggle side-by-side split view",
@@ -5198,6 +5217,91 @@
       "tone": "calm_editorial",
       "max_chars": 40,
       "placeholders": {}
+    },
+    "project.workspace.add_schedule": {
+      "message": "إضافة جدول",
+      "context": "Disclosure button to open the new scheduled task form in a project workspace",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "project.workspace.chats": {
+      "message": "محادثات المشروع",
+      "context": "Section heading for chats belonging to the open project workspace",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "project.workspace.chats_empty": {
+      "message": "لا توجد محادثات في هذا المشروع بعد. ابدأ محادثة جديدة لاستخدام هذا المجلد وتعليماته.",
+      "context": "Empty state for the chats section in a project workspace",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {}
+    },
+    "project.workspace.instructions_set": {
+      "message": "تم تعيين التعليمات",
+      "context": "Status badge showing that the project has custom instructions configured",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "project.workspace.memories": {
+      "message": "ذاكرة المشروع",
+      "context": "Section heading for project-scoped memories in a project workspace",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "project.workspace.memories_empty": {
+      "message": "لا توجد ذاكرة لهذا المشروع بعد. أضف ملاحظة أعلاه لتتذكرها كل محادثة في هذا المشروع.",
+      "context": "Empty state for the memories section in a project workspace",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {}
+    },
+    "project.workspace.memory_count": {
+      "message": "{count, plural, =0{0 عناصر} one{عنصر واحد} two{عنصران} few{{count} عناصر} many{{count} عنصرًا} other{{count} عنصر}}",
+      "context": "Count of saved memories in the project workspace header",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "project.workspace.memory_placeholder": {
+      "message": "أضف ذاكرة لمشروع {name}...",
+      "context": "Placeholder in the project memory input field",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "bistre"
+        }
+      }
+    },
+    "project.workspace.settings": {
+      "message": "إعدادات المشروع",
+      "context": "Collapsible section heading for project folder, instructions, and hooks",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "project.workspace.thread_count": {
+      "message": "{count, plural, =0{0 محادثات} one{محادثة واحدة} two{محادثتان} few{{count} محادثات} many{{count} محادثة} other{{count} محادثة}}",
+      "context": "Count of chats in the project workspace header",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
     },
     "provider.action.clear_key": {
       "message": "حذف المفتاح",
@@ -11398,6 +11502,18 @@
         }
       }
     },
+    "sidebar.project.toggle_collapse": {
+      "message": "تبديل محادثات {name}",
+      "context": "Sidebar: accessible label for the chevron button that expands or collapses a project's chats",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Novel"
+        }
+      }
+    },
     "sidebar.run.awaiting": {
       "message": "بانتظارك",
       "context": "Spoken label of the small dot on a chat in the sidebar: the reply is waiting for the user to allow a tool",
@@ -12338,6 +12454,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "subagent.other_chats.title": {
+      "message": "المساعدون في محادثات أخرى",
+      "context": "Collapsible Studio section title for subagents belonging to non-active threads",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "subagent.profile.explore": {
       "message": "استكشاف (للقراءة فقط)",
       "context": "Subagent profile badge for read-only exploration",
@@ -12450,20 +12573,6 @@
       "max_chars": 36,
       "placeholders": {}
     },
-    "subagent.title": {
-      "message": "المساعدون",
-      "context": "Header title for the Subagent Inspector section",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.other_chats.title": {
-      "message": "المساعدون في محادثات أخرى",
-      "context": "Collapsible Studio section title for subagents belonging to non-active threads",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
     "subagent.strip.header": {
       "message": "المساعدون في هذه المحادثة · {count} نشط",
       "context": "Header of the collapsible inline helper strip docked above the chat composer",
@@ -12491,6 +12600,13 @@
           "example": "2"
         }
       }
+    },
+    "subagent.title": {
+      "message": "المساعدون",
+      "context": "Header title for the Subagent Inspector section",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
     },
     "subagent.wakeup.finished": {
       "message": "انتهى المساعد · {name}",

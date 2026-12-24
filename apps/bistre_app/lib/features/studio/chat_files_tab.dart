@@ -103,26 +103,21 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     BuildContext context,
     FolioController ctrl,
     _ChatFilesData data,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    mainAxisSize: MainAxisSize.min,
-    spacing: BistreSpacing.s8,
-    children: [
-      for (final f in data.files)
-        _chatFileRow(
-          BistreTheme.of(context),
-          BistreLocalizations.of(context),
-          f,
-          onOpen: () => ctrl.openSentAttachment(f.attachment),
-          onShowInChat: () {
-            if (ctrl.activeThread?.id case final threadId?) {
-              unawaited(ctrl.revealNode(threadId, f.nodeId));
-            }
-          },
-        ),
-      for (final cp in data.checkpoints) _buildCheckpointCard(context, cp),
-    ],
-  );
+  ) => bistreColumn([
+    for (final f in data.files)
+      _chatFileRow(
+        BistreTheme.of(context),
+        BistreLocalizations.of(context),
+        f,
+        onOpen: () => ctrl.openSentAttachment(f.attachment),
+        onShowInChat: () {
+          if (ctrl.activeThread?.id case final threadId?) {
+            unawaited(ctrl.revealNode(threadId, f.nodeId));
+          }
+        },
+      ),
+    for (final cp in data.checkpoints) _buildCheckpointCard(context, cp),
+  ], spacing: BistreSpacing.s8);
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -170,40 +165,36 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
       padding: const EdgeInsetsDirectional.all(14),
       child: InkText.compact(emptyLabel, color: theme.inkSecondary),
     );
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: BistreSpacing.s12,
-      children: [
-        BistreDropdown<ChatFileFilter>(
-          key: const ValueKey<String>('studio_files_filter_dropdown'),
-          alignStart: true,
-          semanticsLabel: l10n.t(L10nKey.studioTabFiles),
-          selected: _filter,
-          onSelected: (v) => ctrl.setStudioFilesFilter(v.name),
-          options: [
-            for (final (v, k) in const [
-              (ChatFileFilter.all, L10nKey.studioFilesAll),
-              (ChatFileFilter.sent, L10nKey.studioFilesSent),
-              (ChatFileFilter.made, L10nKey.studioFilesMade),
-              (ChatFileFilter.edited, L10nKey.studioFilesEdited),
-            ])
-              BistreDropdownOption(value: v, label: l10n.t(k)),
-          ],
-        ).align(AlignmentDirectional.centerStart),
-        FolioAsyncPanel<_ChatFilesData>(
-          state: panelState,
-          skeletonStyle: FolioSkeletonStyle.cards,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          wrapErrorInSurface: true,
-          emptyAnnouncement: emptyLabel,
-          onRetry: _refresh,
-          emptyBuilder: (_) => emptyCard(),
-          builder: (ctx, data) => data.files.isEmpty && data.checkpoints.isEmpty
-              ? emptyCard()
-              : _buildItems(ctx, ctrl, data),
-        ),
-      ],
-    );
+    final content = bistreColumn([
+      BistreDropdown<ChatFileFilter>(
+        key: const ValueKey<String>('studio_files_filter_dropdown'),
+        alignStart: true,
+        semanticsLabel: l10n.t(L10nKey.studioTabFiles),
+        selected: _filter,
+        onSelected: (v) => ctrl.setStudioFilesFilter(v.name),
+        options: [
+          for (final (v, k) in const [
+            (ChatFileFilter.all, L10nKey.studioFilesAll),
+            (ChatFileFilter.sent, L10nKey.studioFilesSent),
+            (ChatFileFilter.made, L10nKey.studioFilesMade),
+            (ChatFileFilter.edited, L10nKey.studioFilesEdited),
+          ])
+            BistreDropdownOption(value: v, label: l10n.t(k)),
+        ],
+      ).align(AlignmentDirectional.centerStart),
+      FolioAsyncPanel<_ChatFilesData>(
+        state: panelState,
+        skeletonStyle: FolioSkeletonStyle.cards,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        wrapErrorInSurface: true,
+        emptyAnnouncement: emptyLabel,
+        onRetry: _refresh,
+        emptyBuilder: (_) => emptyCard(),
+        builder: (ctx, data) => data.files.isEmpty && data.checkpoints.isEmpty
+            ? emptyCard()
+            : _buildItems(ctx, ctrl, data),
+      ),
+    ], spacing: BistreSpacing.s12);
     if (widget.embedded) return content;
     return ScrollEdgeFade.singleChild(
       fadeColor: theme.bgSurface,
@@ -248,10 +239,8 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     );
     return FolioSurface(
       tone: FolioTone.elevated,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 6,
-        children: [
+      child: bistreColumn(
+        [
           Row(
             spacing: 7,
             children: [
@@ -327,6 +316,8 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           if (expanded)
             ToolDiffViewer(diffText: diff, callId: cp.id, maxHeight: 240),
         ],
+        spacing: 6,
+        start: true,
       ),
     );
   }
@@ -347,23 +338,17 @@ Widget _chatFileRow(
     spacing: 8,
     children: [
       attachmentIconFor(file.mimeType, file.name).glyph(14, theme.accentBrass),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          InkText.label(middleEllipsis(file.name, max: 40), singleLine: true),
-          InkText.caption(
-            l10n.joinMeta(<String>[
-              l10n.t(
-                file.fromUser
-                    ? L10nKey.studioFilesSent
-                    : L10nKey.studioFilesMade,
-              ),
-              if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
-            ]),
-          ),
-        ],
-      ).exp,
+      bistreColumn([
+        InkText.label(middleEllipsis(file.name, max: 40), singleLine: true),
+        InkText.caption(
+          l10n.joinMeta(<String>[
+            l10n.t(
+              file.fromUser ? L10nKey.studioFilesSent : L10nKey.studioFilesMade,
+            ),
+            if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
+          ]),
+        ),
+      ], start: true).exp,
       BistreIconButton(
         icon: BistreUiIcon.eye,
         size: 13,

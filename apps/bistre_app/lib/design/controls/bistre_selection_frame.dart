@@ -42,20 +42,16 @@ class BistreSelectionFrame extends StatelessWidget {
     final accent = selectedBorderColor ?? theme.accentBrass;
     final inline = placement == BistreSelectionCheckPlacement.inline;
     final body = inline
-        ? Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 4,
-            children: [
-              child.flexible,
-              if (selected)
-                ExcludeSemantics(
-                  child: BistreUiIcon.check.glyph(
-                    checkSize,
-                    checkColor ?? theme.inkPrimary,
-                  ),
+        ? bistreRow([
+            child.flexible,
+            if (selected)
+              ExcludeSemantics(
+                child: BistreUiIcon.check.glyph(
+                  checkSize,
+                  checkColor ?? theme.inkPrimary,
                 ),
-            ],
-          )
+              ),
+          ], spacing: 4)
         : child;
     final frame = bistrePanel(
       backgroundColor,

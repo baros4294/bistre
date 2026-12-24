@@ -380,6 +380,13 @@ mixin FolioNavigationMixin on FolioControllerBase {
       (prefs.commandPaletteOpen, closeCommandPalette),
       if (includeWorkspace) ...[
         (prefs.settingsOpen, closeSettings),
+        (
+          prefs.activeProjectWorkspaceId != null,
+          () {
+            prefs.activeProjectWorkspaceId = null;
+            notify(StoreMask.prefs);
+          },
+        ),
         (threadStore.quotedExcerpt != null, clearQuote),
         (prefs.searchPanelOpen, toggleSearchPanel),
         (prefs.inspectorOpen, toggleInspector),

@@ -339,39 +339,29 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         _t.accentBrass.withValues(alpha: 0.45),
         1.5,
         10,
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (peek.isToolActive && headline.isNotEmpty)
-              BistreSpacing.only(b: 4).pad(
-                InkText.caption(
-                  headline,
-                  color: _t.inkPrimary,
-                  singleLine: true,
-                ),
+        bistreColumn([
+          if (peek.isToolActive && headline.isNotEmpty)
+            BistreSpacing.only(b: 4).pad(
+              InkText.caption(headline, color: _t.inkPrimary, singleLine: true),
+            ),
+          if (bodyMarkdown.isNotEmpty)
+            ClipRect(
+              child: Stack(
+                children: [
+                  SingleChildScrollView(
+                    reverse: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    child: _resolvePeekMarkdownView(bodyMarkdown),
+                  ),
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(painter: TopPeekFadePainter(fadeBase)),
+                    ),
+                  ),
+                ],
               ),
-            if (bodyMarkdown.isNotEmpty)
-              ClipRect(
-                child: Stack(
-                  children: [
-                    SingleChildScrollView(
-                      reverse: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      child: _resolvePeekMarkdownView(bodyMarkdown),
-                    ),
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: CustomPaint(
-                          painter: TopPeekFadePainter(fadeBase),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ).constrain(maxHeight: 128),
-          ],
-        ),
+            ).constrain(maxHeight: 128),
+        ], start: true),
       ),
     );
   }
@@ -423,44 +413,41 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     final showBottomCollapse =
         (useRopeStream ? rope.length : merged.length) > 600;
     return _railBody(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          MarkdownFolioView(
-            markdown: merged,
-            streamRope: useRopeStream ? rope : null,
-            streamId: useRopeStream
-                ? (widget.liveThinkingStreamId!, 'thinking')
-                : null,
-            streamVersion: useRopeStream ? widget.liveThinkingVersion : 0,
-            onCopyCode: widget.onCopyCode,
-            onOpenLink: widget.onOpenLink,
-            renderMath: widget.renderMath,
-            foldCodeBlocks: widget.foldCodeBlocks,
-            compact: true,
-            isStreaming: widget.isStreaming,
-          ),
-          if (widget.onQuoteThinking != null || showBottomCollapse)
-            BistreSpacing.only(t: 4).pad(
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                spacing: 6,
-                children: [
-                  if (showBottomCollapse) _collapseBtn(),
-                  if (widget.onQuoteThinking case final onQuote?)
-                    BistreIconButton(
-                      icon: BistreUiIcon.reply,
-                      size: 12,
-                      dimension: 26,
-                      semanticsLabel: _l.t(L10nKey.chatActionReply),
-                      onPressed: () =>
-                          onQuote(useRopeStream ? rope.text.trim() : merged),
-                    ),
-                ],
-              ),
+      bistreColumn([
+        MarkdownFolioView(
+          markdown: merged,
+          streamRope: useRopeStream ? rope : null,
+          streamId: useRopeStream
+              ? (widget.liveThinkingStreamId!, 'thinking')
+              : null,
+          streamVersion: useRopeStream ? widget.liveThinkingVersion : 0,
+          onCopyCode: widget.onCopyCode,
+          onOpenLink: widget.onOpenLink,
+          renderMath: widget.renderMath,
+          foldCodeBlocks: widget.foldCodeBlocks,
+          compact: true,
+          isStreaming: widget.isStreaming,
+        ),
+        if (widget.onQuoteThinking != null || showBottomCollapse)
+          BistreSpacing.only(t: 4).pad(
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              spacing: 6,
+              children: [
+                if (showBottomCollapse) _collapseBtn(),
+                if (widget.onQuoteThinking case final onQuote?)
+                  BistreIconButton(
+                    icon: BistreUiIcon.reply,
+                    size: 12,
+                    dimension: 26,
+                    semanticsLabel: _l.t(L10nKey.chatActionReply),
+                    onPressed: () =>
+                        onQuote(useRopeStream ? rope.text.trim() : merged),
+                  ),
+              ],
             ),
-        ],
-      ),
+          ),
+      ]),
     );
   }
 

@@ -24,51 +24,48 @@ Widget buildInspectorDisclosure(
   required VoidCallback onToggle,
   required Widget child,
   String? badge,
-}) => Column(
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  children: [
-    Semantics(
-      header: true,
-      child: BistreInteractive(
-        semanticsLabel: badge != null ? '$label, $badge' : label,
-        expanded: open,
-        onTap: onToggle,
-        builder: (_, hovered, _) => bistrePanel(
-          hovered ? theme.hoverTint : null,
-          radius: BistreRadius.control,
-          padding: BistreSpacing.xy(4, 8),
-          child: Row(
-            spacing: 6,
-            children: [
-              InkText.label(
-                label,
-                color: theme.inkPrimary,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ).exp,
-              if (badge != null)
-                InkText.caption(
-                  badge,
-                  color: theme.accentBrass,
-                  maxLines: 1,
-                  tabularFigures: true,
-                ),
-              (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
-                12,
-                theme.inkMuted,
+}) => bistreColumn([
+  Semantics(
+    header: true,
+    child: BistreInteractive(
+      semanticsLabel: badge != null ? '$label, $badge' : label,
+      expanded: open,
+      onTap: onToggle,
+      builder: (_, hovered, _) => bistrePanel(
+        hovered ? theme.hoverTint : null,
+        radius: BistreRadius.control,
+        padding: BistreSpacing.xy(4, 8),
+        child: Row(
+          spacing: 6,
+          children: [
+            InkText.label(
+              label,
+              color: theme.inkPrimary,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ).exp,
+            if (badge != null)
+              InkText.caption(
+                badge,
+                color: theme.accentBrass,
+                maxLines: 1,
+                tabularFigures: true,
               ),
-            ],
-          ),
+            (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
+              12,
+              theme.inkMuted,
+            ),
+          ],
         ),
       ),
     ),
-    DisclosureReveal(
-      open: open,
-      reduceMotionOverride: reduceMotionOverride,
-      child: BistreSpacing.only(t: 10, b: 6).pad(child),
-    ),
-  ],
-);
+  ),
+  DisclosureReveal(
+    open: open,
+    reduceMotionOverride: reduceMotionOverride,
+    child: BistreSpacing.only(t: 10, b: 6).pad(child),
+  ),
+]);
 
 Widget _buildUsageReadout(
   BistreThemeData theme,
@@ -78,10 +75,8 @@ Widget _buildUsageReadout(
   tone: FolioTone.canvas,
   padding: const EdgeInsetsDirectional.all(10),
   borderRadius: BistreRadius.r8,
-  child: Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: 2,
-    children: [
+  child: bistreColumn(
+    [
       InkText.caption(
         l10n.t(L10nKey.chatTokensMeta, {'input': u.$1, 'output': u.$2}),
         color: theme.inkSecondary,
@@ -94,6 +89,8 @@ Widget _buildUsageReadout(
           tabularFigures: true,
         ),
     ],
+    spacing: 2,
+    start: true,
   ),
 );
 
@@ -109,67 +106,58 @@ Widget buildInspectorUsageSpend(
   required VoidCallback onLimitChanged,
   required VoidCallback onApplyLimit,
   required VoidCallback onRemoveLimit,
-}) => Column(
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  children: [
-    InkText.caption(
-      l10n.t(L10nKey.chatInspectorUsageSpendLimit),
-      isHeader: true,
-    ),
-    if (usage.$1 > 0 || usage.$2 > 0) ...[
-      const SizedBox(height: 8),
-      _buildUsageReadout(theme, l10n, usage),
-    ],
-    const SizedBox(height: 10),
-    InkText.caption(
-      l10n.t(L10nKey.settingsBudgetChatLimit),
-      color: theme.inkSecondary,
-    ),
-    const SizedBox(height: 6),
-    LayoutBuilder(
-      builder: (_, constraints) => Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        crossAxisAlignment: limitInvalid
-            ? WrapCrossAlignment.start
-            : WrapCrossAlignment.center,
-        children: [
-          SizedBox(
-            width: math.min(
-              constraints.maxWidth,
-              hasActiveLimit ? 112.0 : 164.0,
-            ),
-            child: QuillInput(
-              controller: limitCtrl,
-              focusNode: limitFocus,
-              placeholder: l10n.t(L10nKey.placeholderAmountUsd),
-              semanticsLabel: l10n.t(L10nKey.settingsBudgetChatLimit),
-              errorText: limitInvalid
-                  ? l10n.t(L10nKey.settingsBudgetInvalidAmount)
-                  : null,
-              maxLines: 1,
-              compact: true,
-              submitOnEnter: false,
-              onChanged: (_) => onLimitChanged(),
-              onSubmitted: onApplyLimit,
-            ),
-          ),
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsBudgetApplyAmount),
-            compact: true,
-            onPressed: onApplyLimit,
-          ),
-          if (hasActiveLimit)
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsProfileAvatarClear),
-              compact: true,
-              onPressed: onRemoveLimit,
-            ),
-        ],
-      ),
-    ),
+}) => bistreColumn([
+  InkText.caption(l10n.t(L10nKey.chatInspectorUsageSpendLimit), isHeader: true),
+  if (usage.$1 > 0 || usage.$2 > 0) ...[
+    const SizedBox(height: 8),
+    _buildUsageReadout(theme, l10n, usage),
   ],
-);
+  const SizedBox(height: 10),
+  InkText.caption(
+    l10n.t(L10nKey.settingsBudgetChatLimit),
+    color: theme.inkSecondary,
+  ),
+  const SizedBox(height: 6),
+  LayoutBuilder(
+    builder: (_, constraints) => Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: limitInvalid
+          ? WrapCrossAlignment.start
+          : WrapCrossAlignment.center,
+      children: [
+        SizedBox(
+          width: math.min(constraints.maxWidth, hasActiveLimit ? 112.0 : 164.0),
+          child: QuillInput(
+            controller: limitCtrl,
+            focusNode: limitFocus,
+            placeholder: l10n.t(L10nKey.placeholderAmountUsd),
+            semanticsLabel: l10n.t(L10nKey.settingsBudgetChatLimit),
+            errorText: limitInvalid
+                ? l10n.t(L10nKey.settingsBudgetInvalidAmount)
+                : null,
+            maxLines: 1,
+            compact: true,
+            submitOnEnter: false,
+            onChanged: (_) => onLimitChanged(),
+            onSubmitted: onApplyLimit,
+          ),
+        ),
+        EngravedButton(
+          label: l10n.t(L10nKey.settingsBudgetApplyAmount),
+          compact: true,
+          onPressed: onApplyLimit,
+        ),
+        if (hasActiveLimit)
+          EngravedButton(
+            label: l10n.t(L10nKey.settingsProfileAvatarClear),
+            compact: true,
+            onPressed: onRemoveLimit,
+          ),
+      ],
+    ),
+  ),
+]);
 
 /// Maintenance actions grouped inside the collapsible `Conversation actions` disclosure.
 Widget buildInspectorActions(
@@ -185,33 +173,29 @@ Widget buildInspectorActions(
     leading: icon.glyph(13, theme.inkSecondary),
     onPressed: fn,
   );
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 8,
-    children: [
-      act(
-        L10nKey.chatCompactAction,
-        BistreUiIcon.document,
-        !controller.isStreaming && controller.visibleBranchNodes.length > 4
-            ? () => unawaited(controller.compactActiveThread())
-            : null,
-      ),
-      act(
-        L10nKey.chatInspectorSummarizeNewChat,
-        BistreUiIcon.newChat,
-        canMutate ? () => unawaited(controller.summarizeIntoNewChat()) : null,
-      ),
-      BistreTwoPressConfirmButton.labeled(
-        key: ValueKey<String?>(controller.activeThread?.id),
-        label: l10n.t(L10nKey.chatInspectorClearMessages),
-        confirmLabel: l10n.t(L10nKey.chatInspectorClearConfirm),
-        icon: BistreUiIcon.trash,
-        iconSize: 13,
-        enabled: canMutate,
-        onConfirmed: () => unawaited(controller.clearActiveMessages()),
-      ),
-    ],
-  );
+  return bistreColumn([
+    act(
+      L10nKey.chatCompactAction,
+      BistreUiIcon.document,
+      !controller.isStreaming && controller.visibleBranchNodes.length > 4
+          ? () => unawaited(controller.compactActiveThread())
+          : null,
+    ),
+    act(
+      L10nKey.chatInspectorSummarizeNewChat,
+      BistreUiIcon.newChat,
+      canMutate ? () => unawaited(controller.summarizeIntoNewChat()) : null,
+    ),
+    BistreTwoPressConfirmButton.labeled(
+      key: ValueKey<String?>(controller.activeThread?.id),
+      label: l10n.t(L10nKey.chatInspectorClearMessages),
+      confirmLabel: l10n.t(L10nKey.chatInspectorClearConfirm),
+      icon: BistreUiIcon.trash,
+      iconSize: 13,
+      enabled: canMutate,
+      onConfirmed: () => unawaited(controller.clearActiveMessages()),
+    ),
+  ], spacing: 8);
 }
 
 /// Project assignment dropdown shown in [ChatInspectorDrawer].
@@ -222,36 +206,32 @@ Widget buildInspectorProjectDropdown(
   EngineThread thread,
 ) {
   final selectedId = ctrl.projectOf(thread)?.id ?? '';
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 6,
-    children: [
-      InkText.caption(l10n.t(L10nKey.chatInspectorProject), isHeader: true),
-      BistreDropdown<String>(
-        options: [
-          BistreDropdownOption(
-            value: '',
-            label: l10n.t(L10nKey.chatInspectorNoProject),
-          ),
-          for (final p in ctrl.projects)
-            BistreDropdownOption(
-              value: p.id,
-              label: p.name,
-              leading: BistreUiIcon.folder.glyph(
-                13,
-                selectedId == p.id ? theme.accentBrass : theme.inkMuted,
-              ),
-            ),
-        ],
-        selected: selectedId,
-        semanticsLabel: l10n.t(L10nKey.chatInspectorProject),
-        alignStart: true,
-        expand: true,
-        minMenuWidth: 240,
-        onSelected: (id) => unawaited(
-          ctrl.moveThreadToProject(thread.id, id.isEmpty ? null : id),
+  return bistreColumn([
+    InkText.caption(l10n.t(L10nKey.chatInspectorProject), isHeader: true),
+    BistreDropdown<String>(
+      options: [
+        BistreDropdownOption(
+          value: '',
+          label: l10n.t(L10nKey.chatInspectorNoProject),
         ),
+        for (final p in ctrl.projects)
+          BistreDropdownOption(
+            value: p.id,
+            label: p.name,
+            leading: BistreUiIcon.folder.glyph(
+              13,
+              selectedId == p.id ? theme.accentBrass : theme.inkMuted,
+            ),
+          ),
+      ],
+      selected: selectedId,
+      semanticsLabel: l10n.t(L10nKey.chatInspectorProject),
+      alignStart: true,
+      expand: true,
+      minMenuWidth: 240,
+      onSelected: (id) => unawaited(
+        ctrl.moveThreadToProject(thread.id, id.isEmpty ? null : id),
       ),
-    ],
-  );
+    ),
+  ], spacing: 6);
 }

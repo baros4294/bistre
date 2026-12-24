@@ -237,22 +237,18 @@ class CodeChunkColumn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LineSelection(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Semantics(
-          container: true,
-          child: const LineSelection(
-            appendOrder: true,
-            child: _CompletedCodeChunks(),
-          ),
+    child: bistreColumn([
+      Semantics(
+        container: true,
+        child: const LineSelection(
+          appendOrder: true,
+          child: _CompletedCodeChunks(),
         ),
-        RepaintBoundary(
-          child: Semantics(container: true, child: const _LiveTailCodeChunk()),
-        ),
-      ],
-    ),
+      ),
+      RepaintBoundary(
+        child: Semantics(container: true, child: const _LiveTailCodeChunk()),
+      ),
+    ], start: true),
   );
 }
 

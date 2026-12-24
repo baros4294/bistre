@@ -16,35 +16,27 @@ Widget buildContextNotSentSkillsSection(
       .toList();
   if (skipped.isEmpty) return const SizedBox.shrink();
   final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 6,
-    children: [
-      const SizedBox.shrink(),
-      const FolioDivider(),
-      InkText.caption(
-        l10n.t(L10nKey.chatContextNotSentSkills, {'count': skipped.length}),
-        isHeader: true,
-      ),
-      for (final sk in skipped)
-        Row(
-          spacing: 8,
-          children: [
-            InkText.compact(
-              sk.name,
-              color: theme.inkMuted,
-              singleLine: true,
-            ).exp,
-            InkText.caption(
-              l10n.t(
-                !sk.effectiveEnabled
-                    ? L10nKey.skillsStateDisabled
-                    : L10nKey.skillsStateNotSent,
-              ),
-              color: theme.inkMuted,
+  return bistreColumn([
+    const SizedBox.shrink(),
+    const FolioDivider(),
+    InkText.caption(
+      l10n.t(L10nKey.chatContextNotSentSkills, {'count': skipped.length}),
+      isHeader: true,
+    ),
+    for (final sk in skipped)
+      Row(
+        spacing: 8,
+        children: [
+          InkText.compact(sk.name, color: theme.inkMuted, singleLine: true).exp,
+          InkText.caption(
+            l10n.t(
+              !sk.effectiveEnabled
+                  ? L10nKey.skillsStateDisabled
+                  : L10nKey.skillsStateNotSent,
             ),
-          ],
-        ),
-    ],
-  );
+            color: theme.inkMuted,
+          ),
+        ],
+      ),
+  ], spacing: 6);
 }

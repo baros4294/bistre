@@ -258,54 +258,46 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
               },
               builder: (_, _, _) =>
                   const EdgeInsetsDirectional.all(BistreSpacing.s12).pad(
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        BistreSpacing.only(e: 30).pad(
-                          InkText.label(
-                            thread.title,
-                            color: selected
-                                ? theme.accentBrass
-                                : theme.inkPrimary,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                    bistreColumn([
+                      BistreSpacing.only(e: 30).pad(
+                        InkText.label(
+                          thread.title,
+                          color: selected
+                              ? theme.accentBrass
+                              : theme.inkPrimary,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        const SizedBox(height: BistreSpacing.s4),
+                      ),
+                      const SizedBox(height: BistreSpacing.s4),
+                      InkText.caption(
+                        assistantName,
+                        color: theme.accentBrass,
+                        singleLine: true,
+                      ),
+                      if (modelLabel.isNotEmpty) ...[
+                        const SizedBox(height: 2),
                         InkText.caption(
-                          assistantName,
-                          color: theme.accentBrass,
+                          modelLabel,
+                          color: theme.inkMuted,
                           singleLine: true,
                         ),
-                        if (modelLabel.isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          InkText.caption(
-                            modelLabel,
-                            color: theme.inkMuted,
-                            singleLine: true,
-                          ),
-                        ],
-                        if (streaming) ...[
-                          const SizedBox(height: BistreSpacing.s8),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 6,
-                            children: [
-                              StreamingPulseDot(
-                                color: theme.accentBrass,
-                                reduceMotionOverride: ctrl.reduceMotionOverride,
-                              ),
-                              InkText.caption(
-                                l10n.t(L10nKey.shellTabsReplyingBackground),
-                                color: theme.accentBrass,
-                                singleLine: true,
-                              ).flexible,
-                            ],
-                          ),
-                        ],
                       ],
-                    ),
+                      if (streaming) ...[
+                        const SizedBox(height: BistreSpacing.s8),
+                        bistreRow([
+                          StreamingPulseDot(
+                            color: theme.accentBrass,
+                            reduceMotionOverride: ctrl.reduceMotionOverride,
+                          ),
+                          InkText.caption(
+                            l10n.t(L10nKey.shellTabsReplyingBackground),
+                            color: theme.accentBrass,
+                            singleLine: true,
+                          ).flexible,
+                        ], spacing: 6),
+                      ],
+                    ], start: true),
                   ),
             ),
             PositionedDirectional(

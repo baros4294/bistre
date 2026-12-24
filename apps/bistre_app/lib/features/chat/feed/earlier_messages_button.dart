@@ -85,34 +85,31 @@ Widget buildPassageBranchPager(
   radius: BistreRadius.full,
   border: theme.borderHairline,
   padding: BistreSpacing.xy(3, 1),
-  child: Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      BistreIconButton(
-        icon: BistreUiIcon.chevronStart,
-        size: 12,
-        dimension: 22,
-        semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
-        onPressed: index > 0 ? () => onDelta(-1) : null,
+  child: bistreRow([
+    BistreIconButton(
+      icon: BistreUiIcon.chevronStart,
+      size: 12,
+      dimension: 22,
+      semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
+      onPressed: index > 0 ? () => onDelta(-1) : null,
+    ),
+    BistreSpacing.sym(3).pad(
+      InkText.caption(
+        l10n.t(L10nKey.chatBranchIndicator, {
+          'current': index + 1,
+          'total': total,
+        }),
+        color: theme.accentBrass,
       ),
-      BistreSpacing.sym(3).pad(
-        InkText.caption(
-          l10n.t(L10nKey.chatBranchIndicator, {
-            'current': index + 1,
-            'total': total,
-          }),
-          color: theme.accentBrass,
-        ),
-      ),
-      BistreIconButton(
-        icon: BistreUiIcon.chevronEnd,
-        size: 12,
-        dimension: 22,
-        semanticsLabel: l10n.t(L10nKey.chatBranchNext),
-        onPressed: index + 1 < total ? () => onDelta(1) : null,
-      ),
-    ],
-  ),
+    ),
+    BistreIconButton(
+      icon: BistreUiIcon.chevronEnd,
+      size: 12,
+      dimension: 22,
+      semanticsLabel: l10n.t(L10nKey.chatBranchNext),
+      onPressed: index + 1 < total ? () => onDelta(1) : null,
+    ),
+  ]),
 );
 
 (BistreUiIcon, L10nKey) _excludeAction(bool excluded) => excluded

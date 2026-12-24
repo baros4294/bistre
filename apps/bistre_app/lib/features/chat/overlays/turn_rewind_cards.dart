@@ -161,55 +161,48 @@ Widget buildRewindFileCard(
   };
   return BistreSpacing.only(b: 8).pad(
     FolioSurface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          Row(
-            spacing: 6,
+      child: bistreColumn([
+        Row(
+          spacing: 6,
+          children: [
+            BistreUiIcon.document.glyph(13, color),
+            InkText.label(file.filePath, singleLine: true).exp,
+            InkText.caption(l.t(key), color: color),
+          ],
+        ),
+        if (file.hasExternalConflict)
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              BistreUiIcon.document.glyph(13, color),
-              InkText.label(file.filePath, singleLine: true).exp,
-              InkText.caption(l.t(key), color: color),
+              InkText.caption(
+                l.t(L10nKey.rewindConflictWarning),
+                color: t.statusErr,
+              ),
+              for (final (lbl, prim, add) in [
+                (L10nKey.rewindConflictSkip, !overwrite, false),
+                (L10nKey.rewindConflictOverwrite, overwrite, true),
+              ])
+                EngravedButton(
+                  label: l.t(lbl),
+                  compact: true,
+                  primary: prim,
+                  selected: prim,
+                  inMutuallyExclusiveGroup: true,
+                  onPressed: () => onToggle(add),
+                ),
             ],
           ),
-          if (file.hasExternalConflict)
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                InkText.caption(
-                  l.t(L10nKey.rewindConflictWarning),
-                  color: t.statusErr,
-                ),
-                for (final (lbl, prim, add) in [
-                  (L10nKey.rewindConflictSkip, !overwrite, false),
-                  (L10nKey.rewindConflictOverwrite, overwrite, true),
-                ])
-                  EngravedButton(
-                    label: l.t(lbl),
-                    compact: true,
-                    primary: prim,
-                    selected: prim,
-                    inMutuallyExclusiveGroup: true,
-                    onPressed: () => onToggle(add),
-                  ),
-              ],
-            ),
-          if (file.isBinary)
-            InkText.caption(
-              l.t(L10nKey.rewindBinaryDiffNote),
-              color: t.inkMuted,
-            )
-          else if (file.diffText.isNotEmpty)
-            ToolDiffViewer(
-              diffText: file.diffText,
-              callId: 'rewind:${file.filePath}',
-              maxHeight: 200,
-            ),
-        ],
-      ),
+        if (file.isBinary)
+          InkText.caption(l.t(L10nKey.rewindBinaryDiffNote), color: t.inkMuted)
+        else if (file.diffText.isNotEmpty)
+          ToolDiffViewer(
+            diffText: file.diffText,
+            callId: 'rewind:${file.filePath}',
+            maxHeight: 200,
+          ),
+      ], spacing: 8),
     ),
   );
 }

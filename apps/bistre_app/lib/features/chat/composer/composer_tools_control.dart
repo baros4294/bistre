@@ -83,17 +83,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         semanticsLabel: label,
         active: active,
         expanded: isOpen,
-        leading: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 4,
-          children: [
-            BistreUiIcon.terminal.glyph(
-              14,
-              active ? theme.accentBrass : theme.inkSecondary,
-            ),
-            if (active) bistreDot(theme.accentBrass, 6),
-          ],
-        ),
+        leading: bistreRow([
+          BistreUiIcon.terminal.glyph(
+            14,
+            active ? theme.accentBrass : theme.inkSecondary,
+          ),
+          if (active) bistreDot(theme.accentBrass, 6),
+        ], spacing: 4),
         onPressed: () {
           _prefillCtrl.text = ctrl.replyPrefill;
           _popover.toggle();
@@ -162,14 +158,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           ),
           const SizedBox(height: BistreSpacing.s8),
           row(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              spacing: 2,
-              children: [
+            bistreColumn(
+              [
                 cap(L10nKey.chatPersistentMode, color: theme.inkPrimary),
                 cap(L10nKey.chatPersistentModeHint),
               ],
+              spacing: 2,
+              start: true,
             ),
             BistreSwitch(
               value: ctrl.isPersistentMode,
@@ -321,15 +316,12 @@ Widget _statusRow(
     spacing: BistreSpacing.s8,
     children: [
       BistreIcon(icon, size: 13, color: accent),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          line(label, muted ? theme.inkMuted : theme.inkPrimary),
-          // A folder path keeps its own order in RTL.
-          if (detail case final text?)
-            OwnDirection(text: text, child: line(text, accent)),
-        ],
-      ).exp,
+      bistreColumn([
+        line(label, muted ? theme.inkMuted : theme.inkPrimary),
+        // A folder path keeps its own order in RTL.
+        if (detail case final text?)
+          OwnDirection(text: text, child: line(text, accent)),
+      ], start: true).exp,
     ],
   );
 }

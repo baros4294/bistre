@@ -257,40 +257,36 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final label = l10n.t(labelKey);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: BistreSpacing.s8,
-      children: [
-        InkText.label(label, color: theme.inkPrimary),
-        QuillInput(
-          key: Key(keyName),
-          controller: _ctrls[i],
-          focusNode: _focus[i],
-          placeholder: ph,
-          semanticsLabel: label,
-          errorText: _fieldError?.$1 == i ? _fieldError!.$2 : null,
-          obscureText: revealed == false,
-          maxLines: 1,
-          textDirection: TextDirection.ltr,
-          onChanged: (_) => _clearFieldError(i),
-          onSubmitted: () => unawaited(_submit()),
-          trailing: onToggle == null
-              ? null
-              : BistreIconButton(
-                  key: Key(toggleKey!),
-                  icon: revealed! ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
-                  size: 16,
-                  dimension: 28,
-                  semanticsLabel: l10n.t(
-                    revealed
-                        ? L10nKey.providerActionHideKey
-                        : L10nKey.providerActionShowKey,
-                  ),
-                  onPressed: onToggle,
+    return bistreColumn([
+      InkText.label(label, color: theme.inkPrimary),
+      QuillInput(
+        key: Key(keyName),
+        controller: _ctrls[i],
+        focusNode: _focus[i],
+        placeholder: ph,
+        semanticsLabel: label,
+        errorText: _fieldError?.$1 == i ? _fieldError!.$2 : null,
+        obscureText: revealed == false,
+        maxLines: 1,
+        textDirection: TextDirection.ltr,
+        onChanged: (_) => _clearFieldError(i),
+        onSubmitted: () => unawaited(_submit()),
+        trailing: onToggle == null
+            ? null
+            : BistreIconButton(
+                key: Key(toggleKey!),
+                icon: revealed! ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
+                size: 16,
+                dimension: 28,
+                semanticsLabel: l10n.t(
+                  revealed
+                      ? L10nKey.providerActionHideKey
+                      : L10nKey.providerActionShowKey,
                 ),
-        ),
-      ],
-    );
+                onPressed: onToggle,
+              ),
+      ),
+    ], spacing: BistreSpacing.s8);
   }
 
   List<Widget> _buildFields(
@@ -409,36 +405,33 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       padding: EdgeInsetsDirectional.all(
         isPhoneWidth(context) ? BistreSpacing.s16 : BistreSpacing.s24,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          BistrePanelHeader(
-            title: l10n.t(L10nKey.providerSetupTitle),
-            role: InkTextRole.titleMedium,
-            leading: const BistreIcon.accent(BistreUiIcon.key),
-          ),
-          const SizedBox(height: BistreSpacing.s8),
-          InkText.compact(
-            l10n.t(L10nKey.providerSetupBody),
-            color: theme.inkSecondary,
-          ),
-          const SizedBox(height: BistreSpacing.s24),
-          buildQuickSetupProviderChips(
-            theme,
-            l10n,
-            starters: starters,
-            selected: selected,
-            customId: _kCustomId,
-            onSelected: _selectOption,
-          ),
-          const SizedBox(height: BistreSpacing.s24),
-          ..._buildFields(theme, l10n, selected),
-          const SizedBox(height: BistreSpacing.s12),
-          buildQuickSetupErrorBanner(theme, _errorMessage),
-          const SizedBox(height: BistreSpacing.s12),
-          _buildFooter(theme, l10n),
-        ],
-      ),
+      child: bistreColumn([
+        BistrePanelHeader(
+          title: l10n.t(L10nKey.providerSetupTitle),
+          role: InkTextRole.titleMedium,
+          leading: const BistreIcon.accent(BistreUiIcon.key),
+        ),
+        const SizedBox(height: BistreSpacing.s8),
+        InkText.compact(
+          l10n.t(L10nKey.providerSetupBody),
+          color: theme.inkSecondary,
+        ),
+        const SizedBox(height: BistreSpacing.s24),
+        buildQuickSetupProviderChips(
+          theme,
+          l10n,
+          starters: starters,
+          selected: selected,
+          customId: _kCustomId,
+          onSelected: _selectOption,
+        ),
+        const SizedBox(height: BistreSpacing.s24),
+        ..._buildFields(theme, l10n, selected),
+        const SizedBox(height: BistreSpacing.s12),
+        buildQuickSetupErrorBanner(theme, _errorMessage),
+        const SizedBox(height: BistreSpacing.s12),
+        _buildFooter(theme, l10n),
+      ]),
     );
   }
 }

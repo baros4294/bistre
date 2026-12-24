@@ -176,11 +176,9 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     Widget listOrEmpty(int count, L10nKey emptyKey, Widget Function(int) row) =>
         count == 0
         ? InkText.compact(l10n.t(emptyKey), color: theme.inkMuted)
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: BistreSpacing.s8,
-            children: [for (var i = 0; i < count; i++) row(i)],
-          );
+        : bistreColumn([
+            for (var i = 0; i < count; i++) row(i),
+          ], spacing: BistreSpacing.s8);
     final sections = <Widget>[
       if (goal != null)
         padded(
@@ -210,28 +208,24 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         section(
           'queued',
           l10n.t(L10nKey.composerSteerQueued, {'count': steering.length}),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 6,
-            children: [
-              for (final s in steering)
-                Row(
-                  children: [
-                    InkText.compact(
-                      s.content,
-                      color: theme.inkPrimary,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                    ).exp,
-                    bistreCloseButton(
-                      l10n.t(L10nKey.shellRemove),
-                      () => unawaited(ctrl.removeSteeringMessage(s.id)),
-                      size: 12,
-                    ),
-                  ],
-                ),
-            ],
-          ),
+          bistreColumn([
+            for (final s in steering)
+              Row(
+                children: [
+                  InkText.compact(
+                    s.content,
+                    color: theme.inkPrimary,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ).exp,
+                  bistreCloseButton(
+                    l10n.t(L10nKey.shellRemove),
+                    () => unawaited(ctrl.removeSteeringMessage(s.id)),
+                    size: 12,
+                  ),
+                ],
+              ),
+          ], spacing: 6),
           count: steering.length,
           defaultOpen: true,
         ),
@@ -303,15 +297,12 @@ class _RunsDockPanelState extends State<RunsDockPanel>
           ScrollEdgeFade.singleChild(
             fadeColor: theme.bgSurface,
             padding: BistreSpacing.only(b: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < sections.length; i++) ...[
-                  if (i > 0) const FolioDivider(),
-                  sections[i],
-                ],
+            child: bistreColumn([
+              for (var i = 0; i < sections.length; i++) ...[
+                if (i > 0) const FolioDivider(),
+                sections[i],
               ],
-            ),
+            ]),
           ).exp,
           if (showFooter) ...[
             const FolioDivider(),
@@ -351,44 +342,40 @@ Widget _nextRequestSectionBody(
       onPressed: () => unawaited(controller.refreshPromptInspector()),
     ).align(AlignmentDirectional.centerStart);
   }
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 6,
-    children: [
-      Row(
-        children: [
-          InkText.caption(
-            '${req.method} ${req.model}',
-            color: theme.inkSecondary,
-            singleLine: true,
-          ).exp,
-          _dockIconBtn(
-            BistreUiIcon.copy,
-            l10n.t(L10nKey.chatActionCopy),
-            () => unawaited(controller.copyText(req.bodyJson)),
-          ),
-          _dockIconBtn(
-            BistreUiIcon.refresh,
-            l10n.t(L10nKey.studioTabPrompt),
-            () => unawaited(controller.refreshPromptInspector()),
-          ),
-        ],
-      ),
-      InkText.caption(req.url, maxLines: 2, overflow: TextOverflow.ellipsis),
-      ColoredBox(
-        color: theme.bgCanvas,
-        child: ScrollEdgeFade.singleChild(
-          fadeColor: theme.bgCanvas,
-          padding: const EdgeInsetsDirectional.all(8),
-          child: InkText(
-            req.bodyJson,
-            role: InkTextRole.codeBlock,
-            color: theme.inkSecondary,
-          ),
+  return bistreColumn([
+    Row(
+      children: [
+        InkText.caption(
+          '${req.method} ${req.model}',
+          color: theme.inkSecondary,
+          singleLine: true,
+        ).exp,
+        _dockIconBtn(
+          BistreUiIcon.copy,
+          l10n.t(L10nKey.chatActionCopy),
+          () => unawaited(controller.copyText(req.bodyJson)),
         ),
-      ).constrain(maxHeight: 240),
-    ],
-  );
+        _dockIconBtn(
+          BistreUiIcon.refresh,
+          l10n.t(L10nKey.studioTabPrompt),
+          () => unawaited(controller.refreshPromptInspector()),
+        ),
+      ],
+    ),
+    InkText.caption(req.url, maxLines: 2, overflow: TextOverflow.ellipsis),
+    ColoredBox(
+      color: theme.bgCanvas,
+      child: ScrollEdgeFade.singleChild(
+        fadeColor: theme.bgCanvas,
+        padding: const EdgeInsetsDirectional.all(8),
+        child: InkText(
+          req.bodyJson,
+          role: InkTextRole.codeBlock,
+          color: theme.inkSecondary,
+        ),
+      ),
+    ).constrain(maxHeight: 240),
+  ], spacing: 6);
 }
 
 Widget _keepAwakeFooter(

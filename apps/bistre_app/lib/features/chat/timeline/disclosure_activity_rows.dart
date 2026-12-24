@@ -58,27 +58,24 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
       open: _open,
       onToggle: () => setState(() => _open = !_open),
       color: theme.inkMuted,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          MarkdownFolioView(
-            markdown: widget.text,
-            onCopyCode: widget.onCopyCode,
-            onOpenLink: widget.onOpenLink,
-            renderMath: widget.renderMath,
-            foldCodeBlocks: widget.foldCodeBlocks,
-            compact: true,
-          ),
-          if (widget.onQuote != null)
-            BistreIconButton(
-              icon: BistreUiIcon.reply,
-              size: 12,
-              dimension: 24,
-              semanticsLabel: l10n.t(L10nKey.chatActionReply),
-              onPressed: () => widget.onQuote!(widget.text),
-            ).align(AlignmentDirectional.centerEnd),
-        ],
-      ),
+      child: bistreColumn([
+        MarkdownFolioView(
+          markdown: widget.text,
+          onCopyCode: widget.onCopyCode,
+          onOpenLink: widget.onOpenLink,
+          renderMath: widget.renderMath,
+          foldCodeBlocks: widget.foldCodeBlocks,
+          compact: true,
+        ),
+        if (widget.onQuote != null)
+          BistreIconButton(
+            icon: BistreUiIcon.reply,
+            size: 12,
+            dimension: 24,
+            semanticsLabel: l10n.t(L10nKey.chatActionReply),
+            onPressed: () => widget.onQuote!(widget.text),
+          ).align(AlignmentDirectional.centerEnd),
+      ]),
     );
   }
 }
@@ -116,19 +113,15 @@ class GroupedActionRowState extends State<GroupedActionRow> {
       onToggle: () => setState(() => _open = !_open),
       color: theme.inkSecondary,
       leadingIcon: widget.icon,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 4,
-        children: [
-          for (final entry in widget.entries)
-            ToolTimelineRow(
-              key: ValueKey(entry.id),
-              entry: entry,
-              onOpenLink: widget.onOpenLink,
-              onRewindCheckpoint: widget.onRewindCheckpoint,
-            ),
-        ],
-      ),
+      child: bistreColumn([
+        for (final entry in widget.entries)
+          ToolTimelineRow(
+            key: ValueKey(entry.id),
+            entry: entry,
+            onOpenLink: widget.onOpenLink,
+            onRewindCheckpoint: widget.onRewindCheckpoint,
+          ),
+      ], spacing: 4),
     );
   }
 }

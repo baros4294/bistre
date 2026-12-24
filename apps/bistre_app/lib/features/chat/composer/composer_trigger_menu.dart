@@ -178,24 +178,20 @@ Widget _triggerRow(
       children: [
         item.icon.glyph(14, selected ? theme.accentBrass : theme.inkSecondary),
         const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            InkText.label(
-              item.label,
-              color: selected ? theme.accentBrass : theme.inkPrimary,
+        bistreColumn([
+          InkText.label(
+            item.label,
+            color: selected ? theme.accentBrass : theme.inkPrimary,
+            singleLine: true,
+            textDirection: item.labelDirection,
+          ),
+          if (item.description.isNotEmpty)
+            InkText.caption(
+              item.description,
               singleLine: true,
-              textDirection: item.labelDirection,
+              textDirection: item.descriptionDirection,
             ),
-            if (item.description.isNotEmpty)
-              InkText.caption(
-                item.description,
-                singleLine: true,
-                textDirection: item.descriptionDirection,
-              ),
-          ],
-        ).exp,
+        ], start: true).exp,
         if (item.badge != null && item.badge!.isNotEmpty) ...[
           const SizedBox(width: 8),
           bistrePanel(
