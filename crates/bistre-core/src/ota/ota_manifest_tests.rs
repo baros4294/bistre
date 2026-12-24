@@ -181,3 +181,11 @@ fn manifest_parses_rfc3339_expiry_and_enforces_freshness_and_strict_semver()
     assert!(OtaManifestV2::parse(bad_ver.as_bytes()).is_err());
     Ok(())
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn linux_outside_package_dir_returns_none() {
+    if std::env::var_os("APPIMAGE").is_none_or(|v| v.is_empty()) {
+        assert_eq!(OtaTarget::current(), None);
+    }
+}
