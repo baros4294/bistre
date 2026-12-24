@@ -136,7 +136,7 @@ pub fn eligible_server_chain_id<'a>(
     match target.dialect {
         ProviderDialect::OpenAi => st.response_id.as_deref().filter(|s| !s.is_empty()),
         ProviderDialect::GoogleGemini => st.interaction_id.as_deref().filter(|s| !s.is_empty()),
-        ProviderDialect::Anthropic | ProviderDialect::CustomOpenAi => None,
+        _ => None,
     }
 }
 

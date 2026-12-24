@@ -52,7 +52,7 @@ pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHashe
         .skip(prep.chain_skip)
     {
         match node.role {
-            NodeRole::System => {}
+            NodeRole::System | NodeRole::Unknown => {}
             NodeRole::User | NodeRole::CompactionSummary => {
                 let (text, atts) = prepare_user_turn_attachments(
                     node,
@@ -417,7 +417,7 @@ pub(crate) fn build_gemini_generate_contents_with_opts<S: std::hash::BuildHasher
 
     for (idx, (node, meta)) in history.iter().zip(&prep.metas).enumerate() {
         match node.role {
-            NodeRole::System => {}
+            NodeRole::System | NodeRole::Unknown => {}
             NodeRole::User | NodeRole::CompactionSummary => {
                 if crate::turn_context::is_ephemeral_trailing_context(node)
                     && let Some(prev) = out.last_mut()

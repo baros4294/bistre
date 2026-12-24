@@ -845,7 +845,13 @@ class WithDownloadRetryTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def _run_retry(self, messages: list[str], exit_code: int = 1, succeed_after: int | None = None) -> tuple[subprocess.CompletedProcess[str], int, list[str]]:
+    def _run_retry(
+        self,
+        messages: list[str],
+        exit_code: int = 1,
+        succeed_after: int | None = None,
+        extra_env: dict[str, str] | None = None,
+    ) -> tuple[subprocess.CompletedProcess[str], int, list[str]]:
         attempts_file = self.tmp / "attempts.txt"
         attempts_file.write_text("0\n", encoding="utf-8", newline="\n")
         payload_file = self.tmp / "messages.json"
@@ -872,6 +878,9 @@ class WithDownloadRetryTests(unittest.TestCase):
             "" if succeed_after is None else str(succeed_after),
         ]
         env = dict(os.environ)
+        env.pop("WITH_DOWNLOAD_RETRY_JITTER_SECONDS", None)
+        if extra_env:
+            env.update(extra_env)
         env["PATH"] = f"{self.bin_dir}{os.pathsep}{env.get('PATH', '')}"
         proc = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
         attempts = int(attempts_file.read_text(encoding="utf-8").strip())
@@ -888,10 +897,40 @@ class WithDownloadRetryTests(unittest.TestCase):
             'Post "https://uploads.github.com/repos/o/r/releases/1/assets": dial tcp 140.82.114.13:443: i/o timeout',
             'Post "https://uploads.github.com/repos/o/r/releases/1/assets": read tcp 10.0.0.1:443: connection reset by peer',
         ]
-        proc, attempts, sleeps = self._run_retry(transient_errors, exit_code=1, succeed_after=3)
+        proc, attempts, sleeps = self._run_retry(
+            transient_errors,
+            exit_code=1,
+            succeed_after=3,
+            extra_env={"WITH_DOWNLOAD_RETRY_JITTER_SECONDS": "0"},
+        )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         self.assertEqual(attempts, 4)
-        self.assertEqual(sleeps, ["10", "20", "30"])
+        self.assertEqual(sleeps, ["10", "20", "40"])
+
+        self.sleep_log.unlink(missing_ok=True)
+        proc_j, attempts_j, sleeps_j = self._run_retry(
+            transient_errors,
+            exit_code=1,
+            succeed_after=3,
+            extra_env={"WITH_DOWNLOAD_RETRY_JITTER_SECONDS": "7"},
+        )
+        self.assertEqual(proc_j.returncode, 0, msg=proc_j.stderr)
+        self.assertEqual(attempts_j, 4)
+        self.assertEqual(sleeps_j, ["17", "27", "47"])
+
+        self.sleep_log.unlink(missing_ok=True)
+        proc_rand, attempts_rand, sleeps_rand = self._run_retry(
+            transient_errors,
+            exit_code=1,
+            succeed_after=3,
+        )
+        self.assertEqual(proc_rand.returncode, 0, msg=proc_rand.stderr)
+        self.assertEqual(attempts_rand, 4)
+        self.assertEqual(len(sleeps_rand), 3)
+        for sleep_val, base in zip(sleeps_rand, (10, 20, 40), strict=True):
+            delay = int(sleep_val)
+            self.assertGreaterEqual(delay, base)
+            self.assertLessEqual(delay, base + 9)
 
     def test_fails_fast_on_http_422_and_403_errors(self) -> None:
         for err_msg in (
@@ -5169,6 +5208,179 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             android_job = ci_yml.split(marker, 1)[1].split(next_marker, 1)[0]
             self.assertIn(install_cmd, android_job)
             self.assertLess(android_job.index(install_cmd), android_job.index("flutter build apk"))
+
+    def test_ci_cache_restore_and_save_pairs_match_paths_and_keys(self) -> None:
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        lines = ci_yml.splitlines()
+
+        def parse_step_cache_config(step_lines: list[str]) -> dict[str, object]:
+            step_id = ""
+            if_expr = ""
+            uses = ""
+            key = ""
+            paths: list[str] = []
+            idx = 0
+            while idx < len(step_lines):
+                stripped = step_lines[idx].strip()
+                if stripped.startswith("id:"):
+                    step_id = stripped.split(":", 1)[1].strip()
+                elif stripped.startswith("if:"):
+                    if_expr = stripped.split(":", 1)[1].strip()
+                elif stripped.startswith("uses:"):
+                    uses = stripped.split(":", 1)[1].strip()
+                elif stripped.startswith("key:"):
+                    key = stripped.split(":", 1)[1].strip()
+                elif stripped.startswith("path:"):
+                    val = stripped.split(":", 1)[1].strip()
+                    if val == "|":
+                        base_indent = len(step_lines[idx]) - len(step_lines[idx].lstrip(" "))
+                        idx += 1
+                        while idx < len(step_lines):
+                            nxt = step_lines[idx]
+                            if not nxt.strip():
+                                idx += 1
+                                continue
+                            nxt_indent = len(nxt) - len(nxt.lstrip(" "))
+                            if nxt_indent <= base_indent:
+                                idx -= 1
+                                break
+                            paths.append(nxt.strip())
+                            idx += 1
+                    elif val:
+                        paths.append(val)
+                idx += 1
+            return {"id": step_id, "if": if_expr, "uses": uses, "key": key, "paths": paths}
+
+        restores_by_job: dict[tuple[str, str], dict[str, object]] = {}
+        saves: list[tuple[str, dict[str, object]]] = []
+        current_job = ""
+        job_for_line: dict[int, str] = {}
+        in_jobs = False
+        for i, ln in enumerate(lines):
+            if ln == "jobs:":
+                in_jobs = True
+                continue
+            if in_jobs:
+                job_match = re.match(r"^  ([a-zA-Z0-9_-]+):\s*$", ln)
+                if job_match:
+                    current_job = job_match.group(1)
+            job_for_line[i] = current_job
+
+        step_starts = [i for i, ln in enumerate(lines) if ln.startswith("      - name: ")]
+        for pos, start in enumerate(step_starts):
+            end = step_starts[pos + 1] if pos + 1 < len(step_starts) else len(lines)
+            step_block = lines[start:end]
+            cfg = parse_step_cache_config(step_block)
+            uses = str(cfg["uses"])
+            job_name = job_for_line[start]
+            if uses.startswith("actions/cache/restore@"):
+                self.assertTrue(cfg["id"], f"restore step at line {start + 1} missing id")
+                pair_key = (job_name, str(cfg["id"]))
+                self.assertNotIn(pair_key, restores_by_job, f"duplicate restore id {pair_key}")
+                restores_by_job[pair_key] = cfg
+            elif uses.startswith("actions/cache/save@"):
+                saves.append((job_name, cfg))
+
+        self.assertGreaterEqual(len(saves), 4)
+        self.assertIn(("android-apk-verify", "gradle-cache"), restores_by_job)
+        self.assertIn(("android-emulator-perf", "gradle-cache"), restores_by_job)
+        saves_by_key: dict[str, dict[str, object]] = {}
+        for job_name, save in saves:
+            match = re.search(r"steps\.([A-Za-z0-9_-]+)\.outputs\.cache-hit", str(save["if"]))
+            self.assertIsNotNone(match, f"save step missing restore cache-hit guard: {save}")
+            assert match is not None
+            restore_id = match.group(1)
+            pair_key = (job_name, restore_id)
+            self.assertIn(pair_key, restores_by_job)
+            restore = restores_by_job[pair_key]
+            self.assertEqual(restore["paths"], save["paths"], f"path mismatch for {pair_key}")
+            self.assertEqual(restore["key"], save["key"], f"key mismatch for {pair_key}")
+            saves_by_key[str(save["key"])] = save
+
+        for pair_key, restore in restores_by_job.items():
+            restore_key = str(restore["key"])
+            self.assertIn(restore_key, saves_by_key, f"restore {pair_key} has no matching save key")
+            self.assertEqual(
+                restore["paths"],
+                saves_by_key[restore_key]["paths"],
+                f"cross-job path mismatch for {pair_key}",
+            )
+
+    def test_android_unit_tests_tries_offline_on_exact_gradle_cache_hit(self) -> None:
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        step_marker = "      - name: Run Android Kotlin unit tests\n"
+        step_block = ci_yml.split(step_marker, 1)[1].split("\n      - name: ", 1)[0]
+        self.assertIn("GRADLE_CACHE_HIT: ${{ steps.gradle-cache.outputs.cache-hit }}", step_block)
+        self.assertIn("./gradlew --offline testDebugUnitTest", step_block)
+
+        loop_start = step_block.index("          max_attempts=3\n")
+        loop_end = step_block.index('          echo "::endgroup::"\n', loop_start)
+        loop_lines = [
+            ln[10:] if ln.startswith(" " * 10) else ln
+            for ln in step_block[loop_start:loop_end].splitlines()
+        ]
+        harness = (
+            "set -euo pipefail\n"
+            'log_tmp="$(mktemp)"\n'
+            'trap \'rm -f "$log_tmp"\' EXIT\n'
+            + "\n".join(loop_lines)
+            + '\nexit "$rc"\n'
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+
+            def run_case(mode: str) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+                args_file = tmp / f"args-{mode}.log"
+                args_file.write_text("", encoding="utf-8", newline="\n")
+                gradlew = tmp / "gradlew"
+                gradlew.write_text(
+                    "#!/usr/bin/env bash\n"
+                    f'printf "%s\\n" "$*" >> "{args_file}"\n'
+                    f'if [ "{mode}" = "offline-hit" ]; then\n'
+                    "  exit 0\n"
+                    f'elif [ "{mode}" = "offline-miss" ] && [[ "$*" == *"--offline"* ]]; then\n'
+                    '  echo "No cached version of org.example:dep:1.0 available for offline mode." >&2\n'
+                    "  exit 1\n"
+                    f'elif [ "{mode}" = "offline-miss" ]; then\n'
+                    "  exit 0\n"
+                    "else\n"
+                    '  echo "SecurityStorageTest > fails FAILED" >&2\n'
+                    "  exit 1\n"
+                    "fi\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                gradlew.chmod(0o755)
+                env = {**os.environ, "GRADLE_CACHE_HIT": "true"}
+                proc = subprocess.run(
+                    ["bash", "-c", harness],
+                    cwd=tmp,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                invocations = [
+                    ln for ln in args_file.read_text(encoding="utf-8").splitlines() if ln.strip()
+                ]
+                return proc, invocations
+
+            hit_proc, hit_invocations = run_case("offline-hit")
+            self.assertEqual(hit_proc.returncode, 0, msg=hit_proc.stderr)
+            self.assertEqual(len(hit_invocations), 1)
+            self.assertIn("--offline", hit_invocations[0])
+
+            miss_proc, miss_invocations = run_case("offline-miss")
+            self.assertEqual(miss_proc.returncode, 0, msg=miss_proc.stderr)
+            self.assertEqual(len(miss_invocations), 2)
+            self.assertIn("--offline", miss_invocations[0])
+            self.assertNotIn("--offline", miss_invocations[1])
+
+            fail_proc, fail_invocations = run_case("test-fail")
+            self.assertEqual(fail_proc.returncode, 1)
+            self.assertEqual(len(fail_invocations), 1)
+            self.assertIn("--offline", fail_invocations[0])
 
     def test_release_workflow_restores_caches_on_tag_dispatch_and_installs_gradle_mirror(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")

@@ -16,6 +16,7 @@ use crate::{
 pub enum SteeringLane {
     Steer,
     #[default]
+    #[serde(other)]
     FollowUp,
 }
 

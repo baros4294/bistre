@@ -122,7 +122,7 @@ impl MediaCollector {
                 self.absorb_gemini(frame);
                 None
             }
-            ProviderDialect::Anthropic => None,
+            ProviderDialect::Anthropic | ProviderDialect::Unknown => None,
         }
     }
 

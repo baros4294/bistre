@@ -565,6 +565,7 @@ impl InProcessEngine {
                 NodeRole::Tool => "Tool",
                 NodeRole::System => "System",
                 NodeRole::CompactionSummary => "Summary",
+                NodeRole::Unknown => "Unknown",
             };
             if !transcript.is_empty() {
                 transcript.push_str("\n\n");
