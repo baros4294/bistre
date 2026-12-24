@@ -17,6 +17,7 @@ use tempfile::tempdir;
 use super::{
     bundle_requires_confirmation, loosens_app_safety, mcp_servers_changed, memories_changed,
     projects_changed, schedules_changed, scrub_exported_mcp_server, trust_looseness,
+    unattended_looseness,
 };
 use crate::catalog::settings_bundle::SettingsBundleV2;
 use crate::mcp::McpServerConfig;
@@ -34,17 +35,29 @@ fn arb_wallet_cap() -> impl Strategy<Value = Option<i64>> {
     prop_oneof![Just(None), (0_i64..=100_000_000).prop_map(Some)]
 }
 
+fn arb_unattended_policy() -> impl Strategy<Value = UnattendedPolicy> {
+    prop_oneof![
+        Just(UnattendedPolicy::DenyTier2AndContinue),
+        Just(UnattendedPolicy::PauseAndNotify),
+        Just(UnattendedPolicy::SandboxWorktreeAuto),
+    ]
+}
+
 fn settings_with(
     preset: TrustPreset,
     cap: Option<i64>,
     stateless: bool,
     ota_url: String,
+    unattended_policy: UnattendedPolicy,
+    termux_bridge_enabled: bool,
 ) -> AppSettings {
     AppSettings {
         trust_preset: preset,
         wallet_daily_ceiling_micros: cap.map(MoneyMicros),
         provider_stateless_default: stateless,
         ota_feed_url: ota_url,
+        unattended_policy,
+        termux_bridge_enabled,
         ..AppSettings::default()
     }
 }
@@ -66,17 +79,42 @@ proptest! {
         inc_priv in any::<bool>(),
         cur_ota in "https://[a-z]{3,10}\\.example\\.invalid/[a-z0-9]{1,8}",
         ota_changed in any::<bool>(),
+        cur_unattended in arb_unattended_policy(),
+        inc_unattended in arb_unattended_policy(),
+        cur_termux in any::<bool>(),
+        inc_termux in any::<bool>(),
     ) {
         let inc_ota = if ota_changed {
             format!("{cur_ota}/alt")
         } else {
             format!("  {cur_ota}  ")
         };
-        let cur = settings_with(cur_preset, cur_cap, cur_priv, cur_ota.clone());
-        let same = settings_with(cur_preset, cur_cap, cur_priv, format!(" {cur_ota} "));
+        let cur = settings_with(
+            cur_preset,
+            cur_cap,
+            cur_priv,
+            cur_ota.clone(),
+            cur_unattended,
+            cur_termux,
+        );
+        let same = settings_with(
+            cur_preset,
+            cur_cap,
+            cur_priv,
+            format!(" {cur_ota} "),
+            cur_unattended,
+            cur_termux,
+        );
         prop_assert!(!loosens_app_safety(&cur, &same));
 
-        let inc = settings_with(inc_preset, inc_cap, inc_priv, inc_ota);
+        let inc = settings_with(
+            inc_preset,
+            inc_cap,
+            inc_priv,
+            inc_ota,
+            inc_unattended,
+            inc_termux,
+        );
         let expected_trust = trust_looseness(inc_preset) > trust_looseness(cur_preset);
         let expected_cap = match (cur_cap, inc_cap) {
             (Some(_), None) => true,
@@ -84,13 +122,21 @@ proptest! {
             (None, _) => false,
         };
         let expected_priv = cur_priv && !inc_priv;
-        let expected = expected_trust || expected_cap || expected_priv || ota_changed;
+        let expected_unattended =
+            unattended_looseness(inc_unattended) > unattended_looseness(cur_unattended);
+        let expected_termux = !cur_termux && inc_termux;
+        let expected = expected_trust
+            || expected_cap
+            || expected_priv
+            || ota_changed
+            || expected_unattended
+            || expected_termux;
         prop_assert_eq!(loosens_app_safety(&cur, &inc), expected);
     }
 
     #[test]
     fn high_risk_ui_prefs_keys_and_computer_use_always_require_confirmation(
-        key_kind in 0_u8..=7,
+        key_kind in 0_u8..=9,
         suffix in "[a-z0-9_]{1,12}",
     ) {
         let dir = tempdir().map_err(|e| TestCaseError::fail(e.to_string()))?;
@@ -108,6 +154,8 @@ proptest! {
             4 => "agent.tool_permissions".to_owned(),
             5 => "shell_allowlist".to_owned(),
             6 => "trust_preset".to_owned(),
+            7 => "unattended_policy".to_owned(),
+            8 => "termux_bridge_enabled".to_owned(),
             _ => "computerUseEnabled".to_owned(),
         };
         let mut prefs = Map::new();
