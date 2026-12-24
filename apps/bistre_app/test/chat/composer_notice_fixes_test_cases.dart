@@ -44,15 +44,15 @@ void registerComposerNoticeFixTests() {
         'mcp': L10nKey.chatFixMcpServers,
       };
       for (final row in const [
-        'diag.storage.disk_full|storage|updates|updates.db_size',
-        'diag.storage.search_index_corrupt|storage|updates|updates.db_size',
+        'diag.storage.disk_full|storage|data|updates.db_size',
+        'diag.storage.search_index_corrupt|storage|data|updates.db_size',
         'diag.crypto.vault_unavailable|prov|providers|providers.enabled',
         'diag.network.destination_blocked|prov|providers|providers.base_url',
         'diag.tool.path_denied|ws|agent|agent.workspace_dir',
         'diag.tool.tier_blocked|perm|agent|agent.permissions',
         'diag.tool.approval_required|perm|agent|agent.permissions',
-        'diag.sync.conflict|sync|updates|updates.sync',
-        'diag.sync.failed|sync|updates|updates.sync',
+        'diag.sync.conflict|sync|data|updates.sync',
+        'diag.sync.failed|sync|data|updates.sync',
         'diag.mcp.request_failed|mcp|agent|agent.mcp',
       ]) {
         final [diagKey, lbl, tabName, anchor] = row.split('|');

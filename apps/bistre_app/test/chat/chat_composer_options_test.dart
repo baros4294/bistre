@@ -752,7 +752,7 @@ void main() {
       for (final fmt in ChatExportFormat.values) {
         expect(find.text(s.t(fmt.inspectorKey)), findsNothing);
       }
-      s.controller.openSettings(SettingsTab.updates);
+      s.controller.openSettings(SettingsTab.data);
       await t.pumpAndSettle();
       await tapVisible(
         t,

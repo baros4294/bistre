@@ -1,5 +1,3 @@
-import 'dart:ui' show Tristate;
-
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
@@ -69,17 +67,6 @@ Future<void> _withSemantics(
   } finally {
     handle.dispose();
   }
-}
-
-SemanticsData _buttonDataOf(WidgetTester tester, Finder finder) {
-  final matches = find.descendant(
-    of: finder,
-    matching: find.byWidgetPredicate(
-      (w) => w is Semantics && (w.properties.button ?? false),
-    ),
-    matchRoot: true,
-  );
-  return tester.getSemantics(matches.first).getSemanticsData();
 }
 
 void _focusButton(WidgetTester tester, Finder buttonFinder) {
@@ -375,20 +362,7 @@ void main() {
           _assertNoNestedButtons(
             tester.getSemantics(find.byType(ToolTimelineRow)),
           );
-
-          final customizerToggle = find.byKey(
-            const ValueKey<String>('appearance_customize_surfaces_toggle'),
-          );
-          expect(
-            _buttonDataOf(tester, customizerToggle).flagsCollection.isExpanded,
-            Tristate.isFalse,
-          );
-          await tester.tap(customizerToggle);
-          await tester.pumpAndSettle();
-          expect(
-            _buttonDataOf(tester, customizerToggle).flagsCollection.isExpanded,
-            Tristate.isTrue,
-          );
+          expect(find.byType(AppearanceThemeCustomizer), findsOneWidget);
           _assertNoNestedButtons(
             tester.getSemantics(find.byType(AppearanceThemeCustomizer)),
           );

@@ -379,6 +379,14 @@ abstract class FolioControllerBase extends ChangeNotifier {
   });
   void dismissToast({bool triggerExpire = false});
   void openSettings([SettingsTab? tab]);
+  void openSettingsAt(
+    SettingsTab tab, {
+    String? sectionKey,
+    String? anchorKey,
+    String? disclosureId,
+    String? settingKey,
+    String? providerId,
+  });
   void closeSettings();
   Future<void> openWebLink(String url);
   void openLink(String url) => unawaited(openWebLink(url));

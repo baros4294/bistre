@@ -334,7 +334,7 @@ void main() {
           locale: 'ar',
         );
         final moreFinder = find.text(
-          s.t(L10nKey.settingsAppearanceMoreOptions),
+          s.t(L10nKey.settingsAppearanceCustomizeSurfaces),
         );
         await tester.scrollUntilVisible(
           moreFinder,
@@ -346,7 +346,9 @@ void main() {
           matching: find.byType(Row),
         );
         final moreChevron = tester.widget<BistreIcon>(
-          find.descendant(of: moreRow.first, matching: find.byType(BistreIcon)),
+          find
+              .descendant(of: moreRow.first, matching: find.byType(BistreIcon))
+              .last,
         );
         expect(moreChevron.icon, BistreUiIcon.chevronEnd);
 
@@ -533,7 +535,7 @@ void main() {
             activeProvider: null,
             layoutMode: FolioLayoutMode.openFolio,
             showTokenMetrics: false,
-            prefs: const UiDisplayPrefs(showUserTimestamp: true),
+            prefs: const UiDisplayPrefs(chatDensity: ChatDensity.detailed),
             branchInfo: null,
             showBottomDivider: false,
             reduceMotionOverride: true,

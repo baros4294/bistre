@@ -54,7 +54,7 @@ void main() {
           t.getTopLeft(f(L10nKey.settingsTitle).first).dy,
           greaterThanOrEqualTo(44),
         );
-        final upd = f(L10nKey.settingsTabUpdates);
+        final upd = f(L10nKey.settingsTabData);
         await t.scrollUntilVisible(
           upd,
           200,
@@ -409,7 +409,7 @@ void main() {
         final c = s.controller;
         await pumpAct(t, c.openSettings);
         final app = f(L10nKey.settingsTabAppearance);
-        final upd = f(L10nKey.settingsTabUpdates);
+        final upd = f(L10nKey.settingsTabData);
         expect(f(L10nKey.settingsChat), findsOne);
         expect(f(L10nKey.settingsSearchPlaceholder), findsOne);
         expect(f(L10nKey.settingsSubUpdates), findsOne);

@@ -49,7 +49,7 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
   await g.shoot(
     'settings-appearance-profile',
     theme: 'clean_paper',
-    prepare: (s) => _openSubTab(s, SettingsTab.appearance, 'profile'),
+    prepare: (s) => _openTab(s, SettingsTab.general),
   );
   await g.shoot(
     'settings-trust-capped',
@@ -97,17 +97,17 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
   await g.shoot(
     'settings-updates',
     theme: 'warm_ivory',
-    prepare: (s) => _openTab(s, SettingsTab.updates),
+    prepare: (s) => _openSubTab(s, SettingsTab.data, 'updates'),
   );
   await g.shoot(
     'settings-updates-storage',
     theme: 'warm_ivory',
-    prepare: (s) => _openSubTab(s, SettingsTab.updates, 'storage'),
+    prepare: (s) => _openSubTab(s, SettingsTab.data, 'storage'),
   );
   await g.shoot(
     'settings-updates-sync',
     theme: 'blue_cream',
-    prepare: (s) => _openSubTab(s, SettingsTab.updates, 'sync'),
+    prepare: (s) => _openSubTab(s, SettingsTab.data, 'sync'),
   );
 }
 

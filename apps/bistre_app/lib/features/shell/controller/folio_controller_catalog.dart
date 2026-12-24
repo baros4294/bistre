@@ -406,7 +406,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
         L10nKey.toastUpdateStageFailed,
         tone: ToastTone.error,
         actionKey: L10nKey.settingsOtaOpenUpdates,
-        onAction: () => openSettings(SettingsTab.updates),
+        onAction: () => openSettingsAt(SettingsTab.data, sectionKey: 'updates'),
         duration: const Duration(seconds: 6),
       );
     } finally {
