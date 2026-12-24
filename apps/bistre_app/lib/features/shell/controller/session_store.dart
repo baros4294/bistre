@@ -29,8 +29,7 @@ final class BackgroundTurnBuffer {
   final String threadId, nodeId;
   final int? runStartedAtMs;
   int? thinkingStartedAtMs;
-  final StringBuffer _textBuf = StringBuffer();
-  final StringBuffer _thinkingBuf = StringBuffer();
+  final _textBuf = StringBuffer(), _thinkingBuf = StringBuffer();
 
   String get text => _textBuf.toString();
   String get thinking => _thinkingBuf.toString();
@@ -175,33 +174,31 @@ class SessionStore extends ChangeNotifier {
 
   static const int kMaxEventResubscribes = 3, kAgentRunsPageLimit = 30;
   static const int kMaxResolvedApprovals = 512;
+  static const Duration kDeferredOtaCheckDelay = Duration(seconds: 15);
 
   static final RegExp _reRetryMs = RegExp(r'retry_in_ms=(\d+)');
   static final RegExp _reReason = RegExp(r'reason=([^;]+)');
   static final RegExp _reAttempt = RegExp(r'(?:^|;)attempt=(\d+)');
 
   BootState bootState = BootState.loading;
-  String? bootDataDir;
+  String? bootDataDir, activeThreadId, pendingCrashReport;
   EngineHealth? health;
   bool lowMemoryMode = false, safeMode = false, postBootDeferred = false;
   bool contextUsageDeferred = false;
   int? engineInitMs, bootSnapshotMs, threadActivateMs, bootEventCursor;
-  bool disposed = false, engineShutDown = false;
+  bool disposed = false,
+      engineShutDown = false,
+      eventStreamDisconnected = false;
   Future<void>? engineShutdownFuture;
-  bool eventStreamDisconnected = false;
   int eventResubscribesLeft = kMaxEventResubscribes;
   StreamSubscription<BistreEvent>? eventSub;
-  Timer? eventReconnectTimer;
+  Timer? eventReconnectTimer, otaAutoCheckTimer;
 
   /// Monotonic IPC event watermark per daemon epoch.
   int? daemonEpoch;
   int lastAppliedEventSeq = -1;
   final Set<String> resolvedApprovalKeys = <String>{};
 
-  /// Mirrors the active thread ID so thread-scoped diagnostics stay isolated.
-  String? activeThreadId;
-
-  String? pendingCrashReport;
   final pendingHostHandoffs = <HostHandoff>[];
   final seenHostHandoffIds = <String>{};
   int localHostHandoffSeq = 0;
@@ -214,12 +211,10 @@ class SessionStore extends ChangeNotifier {
   final backoffByThread = <String, ThreadBackoffState>{};
   final pendingSteeringByThread = <String, List<EngineSteeringMessage>>{};
 
-  final liveRuns = <String, String>{};
+  final liveRuns = <String, String>{}, parentRunIdByRunId = <String, String>{};
   final liveRunsByRunId = <String, LiveRunRecord>{};
-  final parentRunIdByRunId = <String, String>{};
-  final startingRuns = <String>{};
+  final startingRuns = <String>{}, unreadDone = <String>{};
   final backgroundTurns = <String, BackgroundTurnBuffer>{};
-  final unreadDone = <String>{};
   final toolActivitiesByThread = <String, List<ToolActivityEntry>>{};
   final dismissedInterruptions = <String>{};
 
@@ -264,9 +259,8 @@ class SessionStore extends ChangeNotifier {
 
   void clearDisconnectDiagnostic() {
     final key = globalDiagnostic?.key;
-    if (key == 'diag.daemon.disconnected' || key == 'diag.daemon.unavailable') {
+    if (key == 'diag.daemon.disconnected' || key == 'diag.daemon.unavailable')
       globalDiagnostic = null;
-    }
   }
 
   void markEventStreamDisconnected(String key, {String? detail}) {
@@ -307,9 +301,8 @@ class SessionStore extends ChangeNotifier {
       detail: event.detailCode,
       reason: extractReason(event.detailCode),
     );
-    if (targetTid == activeTid) {
+    if (targetTid == activeTid)
       chatState.lastDiagnosticDetail = event.detailCode;
-    }
   }
 
   static List<EngineAgentRun> mergeActiveAndRecentRuns(
@@ -406,11 +399,10 @@ class SessionStore extends ChangeNotifier {
     String? reason,
   }) {
     if (key == null) {
-      if (threadId != null) {
+      if (threadId != null)
         diagnosticsByThread.remove(threadId);
-      } else {
+      else
         globalDiagnostic = null;
-      }
       return;
     }
     final state = ThreadDiagnosticState(
@@ -418,11 +410,10 @@ class SessionStore extends ChangeNotifier {
       detail: detail,
       reason: reason,
     );
-    if (threadId != null && threadId.isNotEmpty) {
+    if (threadId != null && threadId.isNotEmpty)
       diagnosticsByThread[threadId] = state;
-    } else {
+    else
       globalDiagnostic = state;
-    }
   }
 
   void clearDiagnosticFor(String? threadId) {
@@ -465,11 +456,10 @@ class SessionStore extends ChangeNotifier {
     String threadId,
     List<EngineSteeringMessage> items,
   ) {
-    if (items.isEmpty) {
+    if (items.isEmpty)
       pendingSteeringByThread.remove(threadId);
-    } else {
+    else
       pendingSteeringByThread[threadId] = items;
-    }
   }
 
   /// Returns the subset of [candidateIds] with an active/starting run, active
@@ -497,17 +487,13 @@ class SessionStore extends ChangeNotifier {
     if (liveTurn.value?.threadId == threadId) liveTurn.clear();
   }
 
-  void notifyFeed() {
-    if (!disposed) feedRevision.value++;
+  void _bump(ValueNotifier<int> n) {
+    if (!disposed) n.value++;
   }
 
-  void notifySidebarRun() {
-    if (!disposed) sidebarRunRevision.value++;
-  }
-
-  void notifyComposer() {
-    if (!disposed) composerRevision.value++;
-  }
+  void notifyFeed() => _bump(feedRevision);
+  void notifySidebarRun() => _bump(sidebarRunRevision);
+  void notifyComposer() => _bump(composerRevision);
 
   void bumpSubagentTranscriptRevision([String? subRunId]) {
     if (disposed) return;
@@ -530,6 +516,7 @@ class SessionStore extends ChangeNotifier {
     composerRevision.dispose();
     subagentTranscriptRevision.dispose();
     eventReconnectTimer?.cancel();
+    otaAutoCheckTimer?.cancel();
     unawaited(eventSub?.cancel());
     super.dispose();
   }

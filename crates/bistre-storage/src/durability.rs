@@ -34,22 +34,33 @@ pub const FULL_INTEGRITY_CHECK_MAX_BYTES: u64 = 256 * 1024 * 1024;
 /// Builds a fail-closed typed error when an on-disk database has a newer `user_version`.
 #[must_use]
 pub(crate) fn storage_downgrade_error(found: u32, supported: u32) -> BistreError {
-    BistreError::with_detail(
-        DiagnosticKey::StorageMigrationFailed,
-        format!("{STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED}:v{found}>v{supported}"),
-    )
+    let detail = format!("{STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED}:v{found}>v{supported}");
+    BistreError::with_detail(DiagnosticKey::StorageMigrationFailed, detail)
+}
+
+/// Returns the SQLite `PRAGMA cache_size` value (negative KiB) for `role` and target OS.
+#[must_use]
+pub(crate) const fn sqlite_cache_size(role: ConnectionRole, is_android: bool) -> i32 {
+    match (role, is_android) {
+        (ConnectionRole::ReadWrite, true) | (ConnectionRole::ReadOnly, false) => -2000,
+        (ConnectionRole::ReadWrite, false) => -8000,
+        (ConnectionRole::ReadOnly, true) => -512,
+    }
 }
 
 /// Applies role-aware SQLite PRAGMAs on every connection open (`D3-01..D3-05`, `D4-05`).
 pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> BistreResult<()> {
     // `synchronous = FULL` guarantees WAL commit durability across SIGKILL and OS crash/power loss.
-    const RW_SQL: &str = "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA cache_size = -8000;";
-    const RO_SQL: &str = "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA query_only = ON; PRAGMA cache_size = -2000;";
-    conn.execute_batch(match role {
-        ConnectionRole::ReadWrite => RW_SQL,
-        ConnectionRole::ReadOnly => RO_SQL,
-    })
-    .map_err(map_sqlite_err)
+    const COMMON: &str =
+        "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;";
+    const RW: &str = "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON;";
+    let mode = match role {
+        ConnectionRole::ReadWrite => RW,
+        ConnectionRole::ReadOnly => "PRAGMA query_only = ON;",
+    };
+    let cache = sqlite_cache_size(role, cfg!(target_os = "android"));
+    conn.execute_batch(&format!("{COMMON} {mode} PRAGMA cache_size = {cache};"))
+        .map_err(map_sqlite_err)
 }
 
 /// Opens a writer connection without `SQLITE_OPEN_URI`, configures RW PRAGMAs, and sets statement cache.
@@ -66,7 +77,7 @@ pub(crate) fn open_configured_writer(
     }
     let conn = open_writer_connection(db_path, create_if_missing)?;
     configure_sqlite_connection(&conn, ConnectionRole::ReadWrite)?;
-    conn.set_prepared_statement_cache_capacity(64);
+    conn.set_prepared_statement_cache_capacity(if cfg!(target_os = "android") { 32 } else { 64 });
     Ok(conn)
 }
 
@@ -114,26 +125,25 @@ pub fn map_sqlite_err(err: SqlErr) -> BistreError {
     let detail = |k, d: &str| BistreError::with_detail(k, d);
     let corrupt = || detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_CORRUPT);
     match err {
-        SqlErr::SqliteFailure(e, _) => match e.code {
-            ErrorCode::DiskFull => detail(DiagnosticKey::StorageDiskFull, "sqlite_full"),
-            ErrorCode::ReadOnly => detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_READONLY),
-            // SQLITE_CORRUPT_VTAB (267): FTS5 virtual table corruption, distinct from canonical DB.
-            ErrorCode::DatabaseCorrupt if e.extended_code == 267 => {
-                BistreError::new(DiagnosticKey::StorageSearchIndexCorrupt)
+        SqlErr::SqliteFailure(e, _) => {
+            let code = || format!("sqlite_{}", e.extended_code);
+            match e.code {
+                ErrorCode::DiskFull => detail(DiagnosticKey::StorageDiskFull, "sqlite_full"),
+                ErrorCode::ReadOnly => {
+                    detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_READONLY)
+                }
+                // SQLITE_CORRUPT_VTAB (267): FTS5 virtual table corruption, distinct from canonical DB.
+                ErrorCode::DatabaseCorrupt if e.extended_code == 267 => {
+                    BistreError::new(DiagnosticKey::StorageSearchIndexCorrupt)
+                }
+                ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => corrupt(),
+                ErrorCode::SystemIoFailure => detail(DiagnosticKey::StorageIoError, &code()),
+                ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked => {
+                    BistreError::new(DiagnosticKey::StorageBusy)
+                }
+                _ => detail(DiagnosticKey::InternalError, &code()),
             }
-            ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => corrupt(),
-            ErrorCode::SystemIoFailure => detail(
-                DiagnosticKey::StorageIoError,
-                &format!("sqlite_{}", e.extended_code),
-            ),
-            ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked => {
-                BistreError::new(DiagnosticKey::StorageBusy)
-            }
-            _ => detail(
-                DiagnosticKey::InternalError,
-                &format!("sqlite_{}", e.extended_code),
-            ),
-        },
+        }
         SqlErr::FromSqlConversionFailure(..)
         | SqlErr::InvalidColumnType(..)
         | SqlErr::IntegralValueOutOfRange(..)
@@ -183,8 +193,7 @@ pub(crate) fn finalize_forensic_delete(
     has_pre_migration_backups: Option<&AtomicBool>,
 ) -> BistreResult<()> {
     checkpoint_truncate_checked_with_pool(conn, 8, read_pool)?;
-    let should_prune = has_pre_migration_backups.is_none_or(|flag| flag.load(Ordering::Acquire));
-    if should_prune {
+    if has_pre_migration_backups.is_none_or(|flag| flag.load(Ordering::Acquire)) {
         crate::backup::prune_all_forensic_backups(db_path);
         if let Some(flag) = has_pre_migration_backups {
             flag.store(false, Ordering::Release);
@@ -230,9 +239,9 @@ impl FtsSecureDeleteStatus {
 
     pub(crate) const fn from_bits(bits: u8) -> Self {
         Self {
-            nodes_word: (bits & 1) != 0,
-            memory_entries: (bits & 2) != 0,
-            nodes_cjk: (bits & 4) != 0,
+            nodes_word: bits & 1 != 0,
+            memory_entries: bits & 2 != 0,
+            nodes_cjk: bits & 4 != 0,
         }
     }
 }
@@ -312,18 +321,16 @@ pub(crate) fn checkpoint_truncate_checked_with_pool(
 /// `PRAGMA quick_check` for multi-GB databases.
 pub fn verify_db_integrity(conn: &Connection, db_path: &Path) -> BistreResult<()> {
     let corrupt = |tag| {
-        BistreError::with_detail(
-            DiagnosticKey::StorageIoError,
-            format!("{STORAGE_DETAIL_CORRUPT}_{tag}"),
-        )
+        let detail = format!("{STORAGE_DETAIL_CORRUPT}_{tag}");
+        BistreError::with_detail(DiagnosticKey::StorageIoError, detail)
     };
-    let fk_violations: i64 = crate::query_one(
+    if crate::query_one(
         conn,
         "SELECT COUNT(*) FROM pragma_foreign_key_check",
         [],
-        |r| r.get(0),
-    )?;
-    if fk_violations != 0 {
+        |r| r.get::<_, i64>(0),
+    )? != 0
+    {
         return Err(corrupt("foreign_key"));
     }
     let db_bytes = ["", "-wal"].into_iter().fold(0_u64, |acc, s| {

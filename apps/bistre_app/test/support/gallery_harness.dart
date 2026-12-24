@@ -193,6 +193,9 @@ bootGalleryController({
     clock: clock ?? DateTime.now,
   );
   await ctrl.bootstrap('memory');
+  if (ctrl.settings.otaAutoCheck) {
+    await ctrl.checkForUpdates(background: true);
+  }
   return (ctrl, gw, l10n);
 }
 
