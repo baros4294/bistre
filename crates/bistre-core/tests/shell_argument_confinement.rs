@@ -2,7 +2,7 @@
 //! secret-path risk classification for `shell` commands.
 
 use bistre_core::classify_tool_risk;
-use bistre_core::shell_exec::parse_direct_invocation_syntax;
+use bistre_core::shell_exec::{parse_direct_invocation_syntax, resolve_direct_shell_invocation};
 use bistre_protocol::ToolRiskTier;
 use serde_json::json;
 
@@ -355,6 +355,137 @@ fn build_runners_allow_benign_invocations() {
         let win = parse_direct_invocation_syntax(cmd, true);
         assert_eq!(
             win.as_ref().map(|p| p.scope_key.as_str()),
+            Some(expected_scope),
+            "{cmd}"
+        );
+    }
+}
+
+#[test]
+fn git_ref_listings_reject_mutating_flags() {
+    let repo = std::env::temp_dir();
+    for cmd in [
+        "git branch -D test-branch",
+        "git branch -d test-branch",
+        "git branch -f main HEAD",
+        "git branch -m main main-renamed",
+        "git branch -M main main-renamed",
+        "git branch -c main copy",
+        "git branch -C main copy",
+        "git branch -aD test-branch",
+        "git branch -ld test-branch",
+        "git branch unapproved-new-branch",
+        "git branch --delete test-branch",
+        "git branch --force main HEAD",
+        "git branch --move main other",
+        "git branch --copy main other",
+        "git branch --set-upstream-to=origin/main",
+        "git branch --unset-upstream",
+        "git branch --edit-description",
+        "git branch --create-reflog",
+        "git branch --track new-branch",
+        "git branch --no-track new-branch",
+        "git branch --color new-branch",
+        "git branch --abbrev new-branch",
+        "git branch --contains HEAD extra",
+        "git branch --points-at HEAD extra",
+        "git branch --sort=-committerdate extra",
+        "git branch --sort",
+        "git branch -- new-branch",
+        "git branch -",
+        "git tag -d v0.0.1-test",
+        "git tag --delete v0.0.1-test",
+        "git tag -f v0.0.1-test",
+        "git tag --force v0.0.1-test",
+        "git tag -a v0.0.2",
+        "git tag --annotate v0.0.2",
+        "git tag -s v0.0.2",
+        "git tag --sign v0.0.2",
+        "git tag -u key v0.0.2",
+        "git tag --local-user=key v0.0.2",
+        "git tag -m msg v0.0.2",
+        "git tag --message=msg v0.0.2",
+        "git tag -F msg.txt v0.0.2",
+        "git tag --file=msg.txt v0.0.2",
+        "git tag -v v0.0.1",
+        "git tag --verify v0.0.1",
+        "git tag -ld v0.0.1-test",
+        "git tag -nd v0.0.1-test",
+        "git tag -n5d v0.0.1-test",
+        "git tag -n new-tag",
+        "git tag --column new-tag",
+        "git tag --contains HEAD extra",
+        "git tag unapproved-new-tag",
+        "git tag -- new-tag",
+    ] {
+        assert_eq!(parse_direct_invocation_syntax(cmd, false), None, "{cmd}");
+        assert_eq!(parse_direct_invocation_syntax(cmd, true), None, "{cmd}");
+        assert_eq!(
+            resolve_direct_shell_invocation(cmd, Some(&repo)),
+            None,
+            "{cmd}"
+        );
+    }
+}
+
+#[test]
+fn git_ref_listings_allow_readonly_flags() {
+    let repo = std::env::temp_dir();
+    for (cmd, expected_scope) in [
+        ("git branch", "git branch"),
+        ("git branch -a", "git branch"),
+        ("git branch -r", "git branch"),
+        ("git branch -v", "git branch"),
+        ("git branch -vv", "git branch"),
+        ("git branch -avv", "git branch"),
+        ("git branch --all --verbose", "git branch"),
+        ("git branch --remotes --no-color", "git branch"),
+        ("git branch --show-current", "git branch"),
+        ("git branch --list main", "git branch"),
+        ("git branch -l release", "git branch"),
+        ("git branch -al release", "git branch"),
+        ("git branch --list -- main", "git branch"),
+        ("git branch --merged", "git branch"),
+        ("git branch --merged main", "git branch"),
+        ("git branch --no-merged=main", "git branch"),
+        ("git branch --contains HEAD", "git branch"),
+        ("git branch --no-contains HEAD", "git branch"),
+        ("git branch --points-at HEAD", "git branch"),
+        ("git branch --sort=-committerdate", "git branch"),
+        ("git branch --sort -committerdate", "git branch"),
+        ("git branch --color=never --abbrev=7", "git branch"),
+        ("git branch --no-abbrev", "git branch"),
+        ("git tag", "git tag"),
+        ("git tag -l v1.0.0", "git tag"),
+        ("git tag --list release-1", "git tag"),
+        ("git tag -n", "git tag"),
+        ("git tag -n5", "git tag"),
+        ("git tag -ln10 v1.0.0", "git tag"),
+        ("git tag --contains HEAD", "git tag"),
+        ("git tag --no-contains HEAD", "git tag"),
+        ("git tag --merged main", "git tag"),
+        ("git tag --no-merged main", "git tag"),
+        ("git tag --points-at HEAD", "git tag"),
+        ("git tag --sort=-creatordate", "git tag"),
+        ("git tag --sort -creatordate", "git tag"),
+        ("git tag --no-color --column=dense", "git tag"),
+        ("git tag --color --no-column", "git tag"),
+    ] {
+        let unix = parse_direct_invocation_syntax(cmd, false);
+        assert_eq!(
+            unix.as_ref().map(|p| p.scope_key.as_str()),
+            Some(expected_scope),
+            "{cmd}"
+        );
+        let win = parse_direct_invocation_syntax(cmd, true);
+        assert_eq!(
+            win.as_ref().map(|p| p.scope_key.as_str()),
+            Some(expected_scope),
+            "{cmd}"
+        );
+        let resolved = resolve_direct_shell_invocation(cmd, Some(&repo));
+        assert_eq!(
+            resolved.as_ref().map(|p| p.scope_key.as_str()),
             Some(expected_scope),
             "{cmd}"
         );

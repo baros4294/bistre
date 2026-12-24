@@ -79,13 +79,12 @@ fn normalize_exe_stem(exe_raw: &str) -> String {
     lower.strip_suffix(".exe").unwrap_or(&lower).to_owned()
 }
 
+fn has_word(list: &str, word: &str) -> bool {
+    list.split_ascii_whitespace().any(|w| w == word)
+}
+
 fn has_flag_prefix(arg: &str, flags: &str) -> bool {
-    flags.split_ascii_whitespace().any(|flag| {
-        arg == flag
-            || arg
-                .strip_prefix(flag)
-                .is_some_and(|rest| rest.starts_with('='))
-    })
+    has_word(flags, arg.split('=').next().unwrap_or(arg))
 }
 
 fn has_short_flag(arg: &str, blocked_shorts: &[char]) -> bool {
@@ -139,16 +138,13 @@ fn is_unsafe_path_token(exe: &str, raw: &str) -> bool {
     }
     match exe {
         "go" if cand == "..." => return false,
-        "go" => {
-            if let Some(prefix) = cand.strip_suffix("/...") {
-                return is_unsafe_path_prefix(prefix);
-            }
+        "go" if cand.ends_with("/...") => {
+            return is_unsafe_path_prefix(cand.strip_suffix("/...").unwrap_or(""));
         }
         "cargo" if cand.contains("::") => return !cand.split("::").all(is_safe_colon_segment),
-        "pytest" => {
-            if let Some((path, tail)) = cand.split_once("::") {
-                return is_unsafe_path_prefix(path) || !tail.split("::").all(is_safe_colon_segment);
-            }
+        "pytest" if cand.contains("::") => {
+            let (path, tail) = cand.split_once("::").unwrap_or(("", ""));
+            return is_unsafe_path_prefix(path) || !tail.split("::").all(is_safe_colon_segment);
         }
         "gradle" | "gradlew" => {
             if let Some(rest) = cand.strip_prefix(':') {
@@ -179,33 +175,95 @@ fn validate_safe_subcommand_and_flags(exe: &str, argv: &[&str]) -> Option<String
         "rg" => (!has_blocked_flag(argv, RG_LONG, &['L', 'z'])).then(|| "rg".to_owned()),
         "fd" => (!has_blocked_flag(argv, FD_LONG, &['x', 'X', 'L'])).then(|| "fd".to_owned()),
         "git" => validate_git_args(argv),
-        "cargo" => validate_cargo_args(argv),
         "go" => validate_go_args(argv),
-        "make" => validate_make_args(argv),
-        "just" => validate_just_args(argv),
-        "cmake" => validate_cmake_args(argv),
-        "pytest" => validate_pytest_args(argv),
+        "make" | "just" | "cmake" => validate_build_runner_args(exe, argv),
         _ => validate_other_scoped_tool(exe, argv),
     }
 }
 
-fn validate_git_args(argv: &[&str]) -> Option<String> {
-    const SAFE_SUBS: &str =
-        "status diff log show branch rev-parse ls-files grep blame describe shortlog tag";
-    let sub = *argv.first()?;
-    (SAFE_SUBS.split_ascii_whitespace().any(|s| s == sub) && !has_dangerous_git_arg(argv))
-        .then(|| format!("git {sub}"))
+fn validate_git_readonly_long(
+    arg: &str,
+    iter: &mut std::iter::Peekable<std::slice::Iter<'_, &str>>,
+    bools: &str,
+    eq_opts: &str,
+    has_list: &mut bool,
+) -> bool {
+    const FILTERS: &str = "--merged --no-merged --contains --no-contains --points-at";
+    let (name, val) = arg
+        .split_once('=')
+        .map_or((arg, None), |(n, v)| (n, Some(v)));
+    if has_word(bools, name) {
+        *has_list |= name == "--list";
+        return val.is_none();
+    }
+    if has_word(eq_opts, name) {
+        return val.is_none_or(|v| !v.is_empty());
+    }
+    if has_word(FILTERS, name) {
+        if val.is_none() && iter.peek().is_some_and(|n| !n.starts_with('-')) {
+            iter.next();
+        }
+        return val.is_none_or(|v| !v.is_empty());
+    }
+    name == "--sort"
+        && val.map_or_else(
+            || iter.next().is_some_and(|n| !n.is_empty() && *n != "--"),
+            |v| !v.is_empty(),
+        )
 }
 
-fn validate_cargo_args(argv: &[&str]) -> Option<String> {
-    const BLOCKED_CARGO: &str = "--config --config-env --target-dir --manifest-path --out-dir \
-        --artifact-dir --lockfile-path --target";
+fn validate_git_readonly_short(arg: &str, is_tag: bool, has_list: &mut bool) -> bool {
+    let mut chars = arg.strip_prefix('-').unwrap_or("").chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    for ch in std::iter::once(first).chain(&mut chars) {
+        match (is_tag, ch) {
+            (_, 'l') => *has_list = true,
+            (true, 'n') => return chars.all(|c| c.is_ascii_digit()),
+            (false, 'a' | 'r' | 'v') => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn validate_git_readonly_list_args(sub: &str, args: &[&str]) -> bool {
+    let is_tag = sub == "tag";
+    let (bools, eq_opts) = if is_tag {
+        ("--list --no-color --no-column", "--color --column")
+    } else {
+        (
+            "--all --remotes --verbose --show-current --list --no-color --no-abbrev",
+            "--color --abbrev",
+        )
+    };
+    let (mut has_list, mut saw_pos, mut after_dd) = (false, false, false);
+    let mut iter = args.iter().peekable();
+    while let Some(&arg) = iter.next() {
+        if after_dd || !arg.starts_with('-') {
+            saw_pos = true;
+        } else if arg == "--" {
+            after_dd = true;
+        } else if arg.starts_with("--") {
+            if !validate_git_readonly_long(arg, &mut iter, bools, eq_opts, &mut has_list) {
+                return false;
+            }
+        } else if !validate_git_readonly_short(arg, is_tag, &mut has_list) {
+            return false;
+        }
+    }
+    !saw_pos || has_list
+}
+
+fn validate_git_args(argv: &[&str]) -> Option<String> {
+    const SAFE_SUBS: &str = "status diff log show rev-parse ls-files grep blame describe shortlog";
     let sub = *argv.first()?;
-    let safe_sub = matches!(
-        sub,
-        "test" | "check" | "clippy" | "build" | "doc" | "fmt" | "tree" | "metadata" | "nextest"
-    );
-    (safe_sub && !has_blocked_flag(argv, BLOCKED_CARGO, &['Z'])).then(|| format!("cargo {sub}"))
+    let allowed = match sub {
+        "branch" | "tag" => validate_git_readonly_list_args(sub, argv.get(1..).unwrap_or(&[])),
+        _ => has_word(SAFE_SUBS, sub) && !has_dangerous_git_arg(argv),
+    };
+    allowed.then(|| format!("git {sub}"))
 }
 
 fn validate_go_args(argv: &[&str]) -> Option<String> {
@@ -230,9 +288,9 @@ fn validate_go_args(argv: &[&str]) -> Option<String> {
         if let Some(flag) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) {
             let mut kv = flag.splitn(2, '=');
             let (name, val) = (kv.next().unwrap_or(""), kv.next());
-            let ok = if bools.split_ascii_whitespace().any(|f| f == name) {
+            let ok = if has_word(bools, name) {
                 matches!(val, None | Some("true" | "false"))
-            } else if vals.split_ascii_whitespace().any(|f| f == name) {
+            } else if has_word(vals, name) {
                 val.is_some_and(|v| !v.is_empty())
                     || (val.is_none() && iter.next().is_some_and(|v| !v.starts_with('-')))
             } else {
@@ -249,12 +307,26 @@ fn validate_go_args(argv: &[&str]) -> Option<String> {
     Some(format!("go {sub}"))
 }
 
-fn validate_build_runner_flags(
-    exe: &str,
-    argv: &[&str],
-    blocked_long: &str,
-    blocked_short: &[char],
-) -> Option<String> {
+fn validate_build_runner_args(exe: &str, argv: &[&str]) -> Option<String> {
+    let (blocked_long, blocked_short): (&str, &[char]) = match exe {
+        "make" => (
+            "--makefile --file --eval --include-dir --directory --environment-overrides \
+             --old-file --assume-old --what-if --new-file --assume-new",
+            &['f', 'e', 'E', 'C', 'I', 'o', 'W'],
+        ),
+        "just" => (
+            "--justfile --working-directory --directory --shell --shell-arg --shell-command \
+             --command --set --dotenv-path --dotenv-filename --dotenv-load --global-justfile \
+             --search-directory --evaluate --chooser --tempdir",
+            &['f', 'd', 'c', 'e', 'g', 's'],
+        ),
+        "cmake" => (
+            "--toolchain --build --install --open --preset --install-prefix --trace-redirect \
+             --profiling-output --profiling-format --graphviz --fresh --file",
+            &['P', 'S', 'B', 'C', 'D', 'U', 'G', 'T', 'A', 'E'],
+        ),
+        _ => return None,
+    };
     let sub = argv.first().copied().filter(|s| !s.starts_with('-'))?;
     let bad = argv.iter().any(|a| {
         a.contains('=')
@@ -264,58 +336,15 @@ fn validate_build_runner_flags(
     (!bad).then(|| format!("{exe} {sub}"))
 }
 
-fn validate_make_args(argv: &[&str]) -> Option<String> {
-    const BLOCKED_LONG: &str = "--makefile --file --eval --include-dir --directory \
-        --environment-overrides --old-file --assume-old --what-if --new-file --assume-new";
-    validate_build_runner_flags(
-        "make",
-        argv,
-        BLOCKED_LONG,
-        &['f', 'e', 'E', 'C', 'I', 'o', 'W'],
-    )
-}
-
-fn validate_just_args(argv: &[&str]) -> Option<String> {
-    const BLOCKED_LONG: &str = "--justfile --working-directory --directory --shell --shell-arg \
-        --shell-command --command --set --dotenv-path --dotenv-filename --dotenv-load \
-        --global-justfile --search-directory --evaluate --chooser --tempdir";
-    validate_build_runner_flags("just", argv, BLOCKED_LONG, &['f', 'd', 'c', 'e', 'g', 's'])
-}
-
-fn validate_cmake_args(argv: &[&str]) -> Option<String> {
-    const BLOCKED_LONG: &str = "--toolchain --build --install --open --preset --install-prefix \
-        --trace-redirect --profiling-output --profiling-format --graphviz --fresh --file";
-    validate_build_runner_flags(
-        "cmake",
-        argv,
-        BLOCKED_LONG,
-        &['P', 'S', 'B', 'C', 'D', 'U', 'G', 'T', 'A', 'E'],
-    )
-}
-
-fn validate_pytest_args(argv: &[&str]) -> Option<String> {
-    const BLOCKED_PYTEST: &str =
-        "--override-ini --confcutdir --rootdir --basetemp --junitxml --log-file --cache-clear";
-    let bad = argv.iter().any(|a| {
-        has_long_flag_or_abbrev(a, BLOCKED_PYTEST, &[]) || has_short_flag(a, &['o', 'c', 'p'])
-    });
-    let first = argv.first().copied().filter(|s| !s.starts_with('-'))?;
-    (!bad).then(|| format!("pytest {first}"))
-}
-
 fn has_dangerous_dotnet_arg(argv: &[&str]) -> bool {
-    let is_long = |s: &str| {
-        "property target logger filelogger dl output artifacts-path"
-            .split_ascii_whitespace()
-            .any(|f| f == s)
-    };
+    const LONG: &str = "property target logger filelogger dl output artifacts-path";
     argv.iter().any(|arg| {
         let lower = arg.to_ascii_lowercase();
         if let Some(r) = lower.strip_prefix("--") {
-            is_long(r.split([':', '=']).next().unwrap_or(r))
+            has_word(LONG, r.split([':', '=']).next().unwrap_or(r))
         } else if let Some(r) = lower.strip_prefix('-').or_else(|| lower.strip_prefix('/')) {
             let n = r.split([':', '=']).next().unwrap_or(r);
-            is_long(n)
+            has_word(LONG, n)
                 || matches!(n, "p" | "t" | "l" | "fl" | "flp" | "o")
                 || (lower.starts_with('-') && n.contains(['p', 't', 'o']))
         } else {
@@ -325,6 +354,10 @@ fn has_dangerous_dotnet_arg(argv: &[&str]) -> bool {
 }
 
 fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
+    const BLOCKED_CARGO: &str = "--config --config-env --target-dir --manifest-path --out-dir \
+        --artifact-dir --lockfile-path --target";
+    const BLOCKED_PYTEST: &str =
+        "--override-ini --confcutdir --rootdir --basetemp --junitxml --log-file --cache-clear";
     const BLOCKED_NPM: &str = "--script-shell --scripts-prepend-node-path --userconfig \
         --globalconfig --registry --prefix --dir --cwd --cache";
     const BLOCKED_GRADLE: &str = "--init-script --build-file --project-dir --gradle-user-home --settings-file --include-build";
@@ -332,6 +365,13 @@ fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
         "--out-dir --extern --emit --dep-info --sysroot --remap-path-prefix --codegen --target";
     let sub = argv.first().copied().filter(|s| !s.starts_with('-'))?;
     let blocked = match exe {
+        "cargo" => {
+            !has_word("test check clippy build doc fmt tree metadata nextest", sub)
+                || has_blocked_flag(argv, BLOCKED_CARGO, &['Z'])
+        }
+        "pytest" => argv.iter().any(|a| {
+            has_long_flag_or_abbrev(a, BLOCKED_PYTEST, &[]) || has_short_flag(a, &['o', 'c', 'p'])
+        }),
         "npm" | "pnpm" | "yarn" => {
             !matches!(sub, "test" | "ls" | "list" | "outdated" | "why" | "info")
                 || has_blocked_flag(argv, BLOCKED_NPM, &['C'])
