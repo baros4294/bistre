@@ -182,35 +182,27 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     final kSt = _hasNote ? L10nKey.toolStopWithNote : L10nKey.toolStop;
     return CallbackShortcuts(
       bindings: _scopedBindings(),
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          if (_can('approve_once')) b('approve_once', kOk, 'Ctrl+Enter', 1),
-          if (_can('approve_for_thread'))
-            b(
-              'approve_for_thread',
-              L10nKey.toolApproveChat,
-              'Ctrl+Shift+Enter',
-            ),
-          if (px.isNotEmpty && _can('approve_once'))
-            _actionBtn(
-              t,
-              l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
-              () => go('approve_once', true),
-            ),
+      child: bistreWrap([
+        if (_can('approve_once')) b('approve_once', kOk, 'Ctrl+Enter', 1),
+        if (_can('approve_for_thread'))
+          b('approve_for_thread', L10nKey.toolApproveChat, 'Ctrl+Shift+Enter'),
+        if (px.isNotEmpty && _can('approve_once'))
           _actionBtn(
             t,
-            l.t(L10nKey.toolComment),
-            _toggleComment,
-            null,
-            0,
-            _commentOpen,
+            l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
+            () => go('approve_once', true),
           ),
-          if (_can('deny')) b('deny', kNo),
-          if (_can('stop')) b('stop', kSt, null, 2),
-        ],
-      ),
+        _actionBtn(
+          t,
+          l.t(L10nKey.toolComment),
+          _toggleComment,
+          null,
+          0,
+          _commentOpen,
+        ),
+        if (_can('deny')) b('deny', kNo),
+        if (_can('stop')) b('stop', kSt, null, 2),
+      ], spacing: 6),
     );
   }
 
@@ -345,9 +337,10 @@ Widget toolMonoScrollBox(
     child: padding.pad(
       trailing == null
           ? content
-          : Row(
+          : bistreRow(
+              [content.exp, trailing],
+              max: true,
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [content.exp, trailing],
             ),
     ),
   );

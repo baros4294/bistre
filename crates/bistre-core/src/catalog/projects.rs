@@ -111,50 +111,12 @@ impl InProcessEngine {
 
     crate::engine::engine_impl::async_methods! {
         self.list_projects() -> Vec<ProjectRecord> => self.storage.list_projects();
-        self.delete_project(project_id: String) -> () => {
-            self.storage.delete_project(project_id)?;
-            self.revoke_approvals();
-            Ok(())
-        };
-        self.move_thread_to_project(thread_id: String, project_id: Option<String>) -> () => {
-            self.storage.move_thread_to_project(thread_id, project_id)?;
-            self.revoke_approvals();
-            Ok(())
-        };
-    }
-
-    /// Creates (empty id) or updates a project. The name is required; the name, folder, and
-    /// instructions are trimmed and bounded.
-    pub fn save_project(
-        &self,
-        project: ProjectRecord,
-    ) -> BoxFuture<'_, BistreResult<ProjectRecord>> {
-        Box::pin(async move {
-            let name = project.name.trim();
-            if name.is_empty() || name.chars().count() > MAX_PROJECT_NAME_CHARS {
-                return Err(err_invalid("project_name_length"));
-            }
-            let instructions = project.instructions.trim();
-            if instructions.chars().count() > MAX_PROJECT_INSTRUCTIONS_CHARS {
-                return Err(err_invalid("project_instructions_length"));
-            }
-            let folder_path = project.folder_path.trim();
-            if !folder_path.is_empty() && crate::net::is_windows_unc_path(folder_path) {
-                return Err(err_invalid("project_folder_unc_blocked"));
-            }
-            if project.id.trim().is_empty() && self.storage.list_projects()?.len() >= MAX_PROJECTS {
-                return Err(err_invalid("too_many_projects"));
-            }
-            let saved = self.storage.save_project(ProjectRecord {
-                id: project.id.trim().to_owned(),
-                name: name.to_owned(),
-                folder_path: folder_path.to_owned(),
-                instructions: instructions.to_owned(),
-                created_at_ms: project.created_at_ms,
-            })?;
-            self.revoke_approvals();
-            Ok(saved)
-        })
+        self.delete_project(project_id: String) -> () => { self.storage.delete_project(project_id)?; self.revoke_approvals(); Ok(()) };
+        self.move_thread_to_project(thread_id: String, project_id: Option<String>) -> () => { self.storage.move_thread_to_project(thread_id, project_id)?; self.revoke_approvals(); Ok(()) };
+        self.save_project(project: ProjectRecord) -> ProjectRecord => { let (name, instructions, folder_path) = (project.name.trim(), project.instructions.trim(), project.folder_path.trim()); if name.is_empty() || name.chars().count() > MAX_PROJECT_NAME_CHARS { return Err(err_invalid("project_name_length")); }
+            if instructions.chars().count() > MAX_PROJECT_INSTRUCTIONS_CHARS { return Err(err_invalid("project_instructions_length")); }
+            if !folder_path.is_empty() && crate::net::is_windows_unc_path(folder_path) { return Err(err_invalid("project_folder_unc_blocked")); }
+            if project.id.trim().is_empty() && self.storage.list_projects()?.len() >= MAX_PROJECTS { return Err(err_invalid("too_many_projects")); } let saved = self.storage.save_project(ProjectRecord { id: project.id.trim().to_owned(), name: name.to_owned(), folder_path: folder_path.to_owned(), instructions: instructions.to_owned(), created_at_ms: project.created_at_ms })?; self.revoke_approvals(); Ok(saved) };
     }
 }
 

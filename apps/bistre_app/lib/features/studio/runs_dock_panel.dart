@@ -147,10 +147,10 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     Widget listOrEmpty(int count, L10nKey emptyKey, Widget Function(int) row) =>
         count == 0
         ? InkText.compact(l10n.t(emptyKey), color: theme.inkMuted)
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        : bistreColumn(
+            [for (var i = 0; i < count; i++) row(i)],
             spacing: BistreSpacing.s8,
-            children: [for (var i = 0; i < count; i++) row(i)],
+            max: true,
           );
 
     final sections = <Widget>[
@@ -203,15 +203,12 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     return ScrollEdgeFade.singleChild(
       fadeColor: theme.bgSurface,
       padding: BistreSpacing.only(b: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < sections.length; i++) ...[
-            if (i > 0) const FolioDivider(),
-            sections[i],
-          ],
+      child: bistreColumn([
+        for (var i = 0; i < sections.length; i++) ...[
+          if (i > 0) const FolioDivider(),
+          sections[i],
         ],
-      ),
+      ], max: true),
     );
   }
 
@@ -239,53 +236,50 @@ class _RunsDockPanelState extends State<RunsDockPanel>
 
     return ColoredBox(
       color: theme.bgSurface,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          BistreSpacing.steb(14, 10, 8, 10).pad(
-            BistrePanelHeader(
-              title: l10n.t(L10nKey.studioTitle),
-              titleColor: theme.inkPrimary,
-              leading: const BistreIcon.accent(BistreUiIcon.server, size: 15),
-              trailing: bistreCloseButton(
-                l10n.t(L10nKey.shellClose),
-                ctrl.closeWorkbench,
-                size: 14,
-                dimension: 30,
+      child: bistreColumn([
+        BistreSpacing.steb(14, 10, 8, 10).pad(
+          BistrePanelHeader(
+            title: l10n.t(L10nKey.studioTitle),
+            titleColor: theme.inkPrimary,
+            leading: const BistreIcon.accent(BistreUiIcon.server, size: 15),
+            trailing: bistreCloseButton(
+              l10n.t(L10nKey.shellClose),
+              ctrl.closeWorkbench,
+              size: 14,
+              dimension: 30,
+            ),
+          ),
+        ),
+        const FolioDivider(),
+        BistreSpacing.steb(12, 10, 12, 10).pad(
+          BistreSegmentedControl<WorkbenchTab>(
+            key: const ValueKey<String>('workbench_tab_switcher'),
+            expand: true,
+            selected: ctrl.workbenchTab,
+            onSelected: ctrl.setWorkbenchTab,
+            options: <BistreSegmentedOption<WorkbenchTab>>[
+              BistreSegmentedOption<WorkbenchTab>(
+                value: WorkbenchTab.work,
+                label: l10n.t(L10nKey.studioTabWork),
               ),
-            ),
+              BistreSegmentedOption<WorkbenchTab>(
+                value: WorkbenchTab.files,
+                label: l10n.t(L10nKey.studioTabFiles),
+              ),
+              BistreSegmentedOption<WorkbenchTab>(
+                value: WorkbenchTab.chat,
+                label: l10n.t(L10nKey.sidebarTabChat),
+              ),
+            ],
           ),
+        ),
+        const FolioDivider(),
+        body.exp,
+        if (showFooter) ...[
           const FolioDivider(),
-          BistreSpacing.steb(12, 10, 12, 10).pad(
-            BistreSegmentedControl<WorkbenchTab>(
-              key: const ValueKey<String>('workbench_tab_switcher'),
-              expand: true,
-              selected: ctrl.workbenchTab,
-              onSelected: ctrl.setWorkbenchTab,
-              options: <BistreSegmentedOption<WorkbenchTab>>[
-                BistreSegmentedOption<WorkbenchTab>(
-                  value: WorkbenchTab.work,
-                  label: l10n.t(L10nKey.studioTabWork),
-                ),
-                BistreSegmentedOption<WorkbenchTab>(
-                  value: WorkbenchTab.files,
-                  label: l10n.t(L10nKey.studioTabFiles),
-                ),
-                BistreSegmentedOption<WorkbenchTab>(
-                  value: WorkbenchTab.chat,
-                  label: l10n.t(L10nKey.sidebarTabChat),
-                ),
-              ],
-            ),
-          ),
-          const FolioDivider(),
-          body.exp,
-          if (showFooter) ...[
-            const FolioDivider(),
-            _keepAwakeFooter(theme, l10n, isAwake, needsBatteryAction, ctrl),
-          ],
+          _keepAwakeFooter(theme, l10n, isAwake, needsBatteryAction, ctrl),
         ],
-      ),
+      ], max: true),
     ).constrain(
       maxWidth: (MediaQuery.sizeOf(context).width - 32.0).clamp(240.0, 320.0),
     );
@@ -318,29 +312,25 @@ Widget _nextRequestSectionBody(
       onPressed: () => unawaited(controller.refreshPromptInspector()),
     ).align(AlignmentDirectional.centerStart);
   }
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 6,
-    children: [
-      Row(
-        children: [
-          InkText.caption(
-            '${req.method} ${req.model}',
-            color: theme.inkSecondary,
-            singleLine: true,
-          ).exp,
-          _dockIconBtn(
-            BistreUiIcon.copy,
-            l10n.t(L10nKey.chatActionCopy),
-            () => unawaited(controller.copyText(req.bodyJson)),
-          ),
-          _dockIconBtn(
-            BistreUiIcon.refresh,
-            l10n.t(L10nKey.studioTabPrompt),
-            () => unawaited(controller.refreshPromptInspector()),
-          ),
-        ],
-      ),
+  return bistreColumn(
+    [
+      bistreRow([
+        InkText.caption(
+          '${req.method} ${req.model}',
+          color: theme.inkSecondary,
+          singleLine: true,
+        ).exp,
+        _dockIconBtn(
+          BistreUiIcon.copy,
+          l10n.t(L10nKey.chatActionCopy),
+          () => unawaited(controller.copyText(req.bodyJson)),
+        ),
+        _dockIconBtn(
+          BistreUiIcon.refresh,
+          l10n.t(L10nKey.studioTabPrompt),
+          () => unawaited(controller.refreshPromptInspector()),
+        ),
+      ], max: true),
       InkText.caption(req.url, maxLines: 2, overflow: TextOverflow.ellipsis),
       ColoredBox(
         color: theme.bgCanvas,
@@ -355,6 +345,8 @@ Widget _nextRequestSectionBody(
         ),
       ).constrain(maxHeight: 240),
     ],
+    spacing: 6,
+    max: true,
   );
 }
 
@@ -365,9 +357,8 @@ Widget _keepAwakeFooter(
   bool needsBatteryAction,
   FolioController controller,
 ) => BistreSpacing.steb(14, 8, 12, 8).pad(
-  Row(
-    spacing: 8,
-    children: [
+  bistreRow(
+    [
       BistreUiIcon.awake.glyph(
         13,
         isAwake ? theme.accentBrass : theme.inkMuted,
@@ -387,5 +378,7 @@ Widget _keepAwakeFooter(
               unawaited(controller.requestAndroidBatteryUnrestricted()),
         ),
     ],
+    spacing: 8,
+    max: true,
   ),
 );

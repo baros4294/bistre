@@ -74,17 +74,27 @@ pub(crate) async fn tool_shell_with_progress(
     timeout_secs: u64,
     progress: Option<mpsc::Sender<Vec<u8>>>,
 ) -> bistre_protocol::BistreResult<crate::tools::ToolExecutionOutput> {
-    tool_shell_with_progress_and_env(workspace_root, command_str, timeout_secs, progress, &[]).await
+    tool_shell_with_progress_and_env(
+        workspace_root,
+        command_str,
+        timeout_secs,
+        progress,
+        &[],
+        None,
+    )
+    .await
 }
 
 /// Runs a bounded workspace shell command with optional extra environment variables
-/// (e.g. `CARGO_BUILD_JOBS`, `CARGO_TARGET_DIR` for isolated subagent workers).
+/// (e.g. `CARGO_BUILD_JOBS`, `CARGO_TARGET_DIR` for isolated subagent workers) and
+/// cooperative cancellation.
 pub(crate) async fn tool_shell_with_progress_and_env(
     workspace_root: &std::path::Path,
     command_str: &str,
     timeout_secs: u64,
     progress: Option<mpsc::Sender<Vec<u8>>>,
     extra_env: &[(&str, &std::ffi::OsStr)],
+    cancel: Option<&crate::mcp::mcp_cancel::CancellationToken>,
 ) -> bistre_protocol::BistreResult<crate::tools::ToolExecutionOutput> {
     let started = Instant::now();
     if crate::tools::classify_tool_risk("shell", &serde_json::json!({ "command": command_str }))
@@ -99,15 +109,18 @@ pub(crate) async fn tool_shell_with_progress_and_env(
     for (k, v) in extra_env {
         cmd.env(k, v);
     }
-    let output = crate::process_util::run_bounded_with_progress(cmd, clamped_timeout, progress)
-        .await
-        .map_err(|err| {
-            if err.detail_code.as_deref() == Some("process_timeout") {
-                crate::tool_spill::err_provider("shell_timeout")
-            } else {
-                crate::tool_spill::err_internal("shell_spawn")
-            }
-        })?;
+    let output = crate::process_util::run_bounded_cancellable_progress(
+        cmd,
+        clamped_timeout,
+        progress,
+        cancel,
+    )
+    .await
+    .map_err(|err| match err.detail_code.as_deref() {
+        Some("process_timeout") => crate::tool_spill::err_provider("shell_timeout"),
+        Some("cancelled") => err,
+        _ => crate::tool_spill::err_internal("shell_spawn"),
+    })?;
 
     let ok = output.status.success();
     let code = output.status.code().unwrap_or(-1);

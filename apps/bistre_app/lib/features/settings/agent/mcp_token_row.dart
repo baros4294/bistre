@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
@@ -80,11 +81,8 @@ class _McpTokenRowState extends State<McpTokenRow> {
     if (!_editing) {
       final isOauth = widget.authMode == 'oauth';
       final onModeChanged = widget.onAuthModeChanged;
-      return Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
+      return bistreWrap(
+        [
           if (onModeChanged != null) ...[
             InkChip(
               label: l10n.t(L10nKey.settingsAgentMcpAuthBearer),
@@ -122,53 +120,49 @@ class _McpTokenRowState extends State<McpTokenRow> {
             },
           ),
         ],
+        spacing: 8,
+        runSpacing: 6,
+        center: true,
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        InkText.label(l10n.t(L10nKey.settingsAgentMcpToken)),
-        const SizedBox(height: 2),
-        InkText.caption(l10n.t(L10nKey.settingsAgentMcpTokenHint)),
-        const SizedBox(height: 6),
-        QuillInput(
-          controller: _field,
-          focusNode: _focus,
-          placeholder: l10n.t(L10nKey.settingsAgentMcpTokenPlaceholder),
-          semanticsLabel: l10n.t(L10nKey.settingsAgentMcpToken),
-          maxLines: 1,
-          obscureText: true,
-          textDirection: TextDirection.ltr,
-          onSubmitted: () => unawaited(_save(_field.text)),
+    return bistreColumn([
+      InkText.label(l10n.t(L10nKey.settingsAgentMcpToken)),
+      const SizedBox(height: 2),
+      InkText.caption(l10n.t(L10nKey.settingsAgentMcpTokenHint)),
+      const SizedBox(height: 6),
+      QuillInput(
+        controller: _field,
+        focusNode: _focus,
+        placeholder: l10n.t(L10nKey.settingsAgentMcpTokenPlaceholder),
+        semanticsLabel: l10n.t(L10nKey.settingsAgentMcpToken),
+        maxLines: 1,
+        obscureText: true,
+        textDirection: TextDirection.ltr,
+        onSubmitted: () => unawaited(_save(_field.text)),
+      ),
+      const SizedBox(height: 6),
+      bistreWrap([
+        EngravedButton(
+          label: l10n.t(L10nKey.threadSave),
+          primary: true,
+          compact: true,
+          onPressed: () => unawaited(_save(_field.text)),
         ),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            EngravedButton(
-              label: l10n.t(L10nKey.threadSave),
-              primary: true,
-              compact: true,
-              onPressed: () => unawaited(_save(_field.text)),
-            ),
-            if (_saved)
-              EngravedButton(
-                label: l10n.t(L10nKey.shellRemove),
-                compact: true,
-                onPressed: () => unawaited(_save('')),
-              ),
-            EngravedButton(
-              label: l10n.t(L10nKey.threadCancel),
-              compact: true,
-              onPressed: () {
-                _field.clear();
-                setState(() => _editing = false);
-              },
-            ),
-          ],
+        if (_saved)
+          EngravedButton(
+            label: l10n.t(L10nKey.shellRemove),
+            compact: true,
+            onPressed: () => unawaited(_save('')),
+          ),
+        EngravedButton(
+          label: l10n.t(L10nKey.threadCancel),
+          compact: true,
+          onPressed: () {
+            _field.clear();
+            setState(() => _editing = false);
+          },
         ),
-      ],
-    );
+      ], spacing: 6),
+    ], max: true);
   }
 }

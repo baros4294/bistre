@@ -566,23 +566,13 @@ impl BackgroundTaskManager {
             .map_err(|_| crate::tool_spill::err_internal("task_stdin_closed"))
     }
 
-    /// Terminates one running background task and its entire process tree.
-    pub(crate) fn kill_task(&self, task_id: &str) -> bool {
+    fn kill_task_inner(&self, thread_id: Option<&str>, task_id: &str) -> BistreResult<bool> {
         let kill_tx = {
             let mut guard = lock_or_recover(&self.state, "bg_task_kill");
-            guard.tasks.get_mut(task_id).and_then(|e| e.kill_tx.take())
-        };
-        kill_tx.is_some_and(|tx| tx.send(()).is_ok())
-    }
-
-    /// Terminates a running task only when owned by `thread_id`.
-    pub fn kill_task_for_thread(&self, thread_id: &str, task_id: &str) -> BistreResult<bool> {
-        let kill_tx = {
-            let mut guard = lock_or_recover(&self.state, "bg_task_kill_owned");
             let Some(entry) = guard.tasks.get_mut(task_id) else {
                 return Ok(false);
             };
-            if entry.thread_id != thread_id {
+            if thread_id.is_some_and(|tid| entry.thread_id != tid) {
                 return Err(thread_mismatch_err());
             }
             entry.kill_tx.take()
@@ -590,35 +580,47 @@ impl BackgroundTaskManager {
         Ok(kill_tx.is_some_and(|tx| tx.send(()).is_ok()))
     }
 
-    /// Terminates all background tasks owned by `thread_id` (used on Stop / delete chat).
-    pub(crate) fn kill_thread_tasks(&self, thread_id: &str) {
+    /// Terminates one running background task and its entire process tree.
+    pub(crate) fn kill_task(&self, task_id: &str) -> bool {
+        self.kill_task_inner(None, task_id).unwrap_or(false)
+    }
+
+    /// Terminates a running task only when owned by `thread_id`.
+    pub fn kill_task_for_thread(&self, thread_id: &str, task_id: &str) -> BistreResult<bool> {
+        self.kill_task_inner(Some(thread_id), task_id)
+    }
+
+    fn kill_matching(&self, thread_id: Option<&str>, reason: &str) {
         let killers: Vec<oneshot::Sender<()>> = {
-            let mut guard = lock_or_recover(&self.state, "bg_task_kill_thread");
-            guard.wakeups.remove(thread_id);
-            guard.notifiers.remove(thread_id);
-            guard.active_subagents.remove(thread_id);
+            let mut guard = lock_or_recover(&self.state, "bg_task_kill_batch");
+            if let Some(tid) = thread_id {
+                guard.wakeups.remove(tid);
+                guard.notifiers.remove(tid);
+                guard.active_subagents.remove(tid);
+            } else {
+                guard.wakeups.clear();
+            }
             guard
                 .tasks
                 .values_mut()
-                .filter(|e| e.thread_id == thread_id)
+                .filter(|e| thread_id.is_none_or(|tid| e.thread_id == tid))
                 .filter_map(|e| e.kill_tx.take())
                 .collect()
         };
-        send_kills(killers, "background task already exited before thread kill");
+        send_kills(killers, reason);
+    }
+
+    /// Terminates all background tasks owned by `thread_id` (used on Stop / delete chat).
+    pub(crate) fn kill_thread_tasks(&self, thread_id: &str) {
+        self.kill_matching(
+            Some(thread_id),
+            "background task already exited before thread kill",
+        );
     }
 
     /// Terminates every running background task during engine shutdown.
     pub fn kill_all(&self) {
-        let killers: Vec<oneshot::Sender<()>> = {
-            let mut guard = lock_or_recover(&self.state, "bg_task_kill_all");
-            guard.wakeups.clear();
-            guard
-                .tasks
-                .values_mut()
-                .filter_map(|e| e.kill_tx.take())
-                .collect()
-        };
-        send_kills(killers, "background task already exited before shutdown");
+        self.kill_matching(None, "background task already exited before shutdown");
     }
 
     /// Signals all running background tasks to stop and awaits supervisor completion up to
@@ -808,39 +810,26 @@ fn spawn_task_supervisor(
     let mut set = lock_or_recover(supervisors, "bg_task_supervisors");
     while set.try_join_next().is_some() {}
     set.spawn(async move {
-        let log_path = sup_ctx.log_dir.join(format!("{}.log", sup_ctx.task_id));
         let result = supervise_child(
+            &sup_ctx,
             child,
             containment,
             child_stdout,
             child_stderr,
             kill_rx,
-            &sup_ctx.snapshot,
-            &sup_ctx.promoted,
-            &sup_ctx.storage,
-            &sup_ctx.events_tx,
-            &log_path,
         )
         .await;
         finalize_supervised_task(&sup_ctx, result);
     });
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Supervisor owns child pipes, containment guard, kill channel, and event/storage sinks."
-)]
 async fn supervise_child(
+    ctx: &SupervisorContext,
     mut child: ContainedChild,
     containment: ChildContainment,
     stdout: Option<ContainedStdout>,
     stderr: Option<ContainedStderr>,
     mut kill_rx: oneshot::Receiver<()>,
-    snapshot: &Arc<Mutex<BackgroundTaskRecord>>,
-    promoted: &Arc<AtomicBool>,
-    storage: &Arc<StorageHandle>,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    log_path: &Path,
 ) -> SupervisedResult {
     let (chunk_tx, mut chunk_rx) = mpsc::channel::<Vec<u8>>(64);
     let out_task = tokio::spawn(pump_pipe(stdout, chunk_tx.clone()));
@@ -874,10 +863,10 @@ async fn supervise_child(
                 match maybe_chunk {
                     Some(bytes) => output.ingest(
                         &bytes,
-                        snapshot,
-                        promoted,
-                        storage,
-                        events_tx,
+                        &ctx.snapshot,
+                        &ctx.promoted,
+                        &ctx.storage,
+                        &ctx.events_tx,
                     ),
                     None => pipes_done = true,
                 }
@@ -893,8 +882,13 @@ async fn supervise_child(
     }
     drop(containment);
 
-    let overflow_path =
-        spill_overflow_log(output.full_log, promoted.load(Ordering::Relaxed), log_path).await;
+    let log_path = ctx.log_dir.join(format!("{}.log", ctx.task_id));
+    let overflow_path = spill_overflow_log(
+        output.full_log,
+        ctx.promoted.load(Ordering::Relaxed),
+        &log_path,
+    )
+    .await;
 
     let status = if killed {
         BackgroundTaskStatus::Killed

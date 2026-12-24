@@ -57,27 +57,25 @@ class FolioAsyncPanel<T> extends StatelessWidget {
     BistreLocalizationController l10n,
     String message,
   ) {
-    final body = Row(
-      children: [
-        BistreStatusMark(
-          shape: BistreStatusShape.triangle,
-          color: theme.statusErr,
-          size: 12,
-          semanticsLabel: l10n.t(L10nKey.asyncPanelErrorLabel),
+    final body = bistreRow([
+      BistreStatusMark(
+        shape: BistreStatusShape.triangle,
+        color: theme.statusErr,
+        size: 12,
+        semanticsLabel: l10n.t(L10nKey.asyncPanelErrorLabel),
+      ),
+      const SizedBox(width: BistreSpacing.s8),
+      InkText.compact(message, color: theme.inkPrimary).exp,
+      if (onRetry case final retry?) ...[
+        const SizedBox(width: BistreSpacing.s12),
+        EngravedButton(
+          key: const ValueKey<String>('async_panel_retry_button'),
+          label: l10n.t(L10nKey.commonRetry),
+          compact: true,
+          onPressed: retry,
         ),
-        const SizedBox(width: BistreSpacing.s8),
-        InkText.compact(message, color: theme.inkPrimary).exp,
-        if (onRetry case final retry?) ...[
-          const SizedBox(width: BistreSpacing.s12),
-          EngravedButton(
-            key: const ValueKey<String>('async_panel_retry_button'),
-            label: l10n.t(L10nKey.commonRetry),
-            compact: true,
-            onPressed: retry,
-          ),
-        ],
       ],
-    );
+    ], max: true);
     return wrapErrorInSurface
         ? FolioSurface(tone: FolioTone.elevated, child: body)
         : BistreSpacing.xy(BistreSpacing.s16, 14).pad(body);

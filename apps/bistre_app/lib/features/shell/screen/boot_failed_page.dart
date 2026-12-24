@@ -72,11 +72,8 @@ class _BootFailedPageState extends State<BootFailedPage> {
   }
 
   Widget _buildActions(BistreLocalizationController l10n, String? dataDir) =>
-      Wrap(
-        spacing: BistreSpacing.s8,
-        runSpacing: BistreSpacing.s8,
-        alignment: WrapAlignment.center,
-        children: [
+      bistreWrap(
+        [
           EngravedButton(
             label: l10n.t(L10nKey.bootTryAgain),
             primary: true,
@@ -98,6 +95,8 @@ class _BootFailedPageState extends State<BootFailedPage> {
               onPressed: () => unawaited(BistreDesktopHost.openFolder(dataDir)),
             ),
         ],
+        spacing: BistreSpacing.s8,
+        alignment: WrapAlignment.center,
       );
 
   @override

@@ -145,19 +145,23 @@ fn install_deny_pre_tool_hook(
     Ok(())
 }
 
-fn sse_tool_call(call_id: &str, name: &str, args: &Value) -> String {
+fn sse_tool_calls(calls: &[(&str, &str, &Value)]) -> String {
+    let items: Vec<Value> = calls
+        .iter()
+        .enumerate()
+        .map(|(i, (call_id, name, args))| {
+            json!({
+                "index": i,
+                "id": call_id,
+                "type": "function",
+                "function": { "name": name, "arguments": args.to_string() }
+            })
+        })
+        .collect();
     let chunk = json!({
         "choices": [{
             "index": 0,
-            "delta": {
-                "role": "assistant",
-                "tool_calls": [{
-                    "index": 0,
-                    "id": call_id,
-                    "type": "function",
-                    "function": { "name": name, "arguments": args.to_string() }
-                }]
-            },
+            "delta": { "role": "assistant", "tool_calls": items },
             "finish_reason": null
         }]
     });
@@ -165,6 +169,10 @@ fn sse_tool_call(call_id: &str, name: &str, args: &Value) -> String {
         "choices": [{ "index": 0, "delta": {}, "finish_reason": "tool_calls" }]
     });
     format!("data: {chunk}\n\ndata: {done}\n\ndata: [DONE]\n\n")
+}
+
+fn sse_tool_call(call_id: &str, name: &str, args: &Value) -> String {
+    sse_tool_calls(&[(call_id, name, args)])
 }
 
 fn sse_text(content: &str) -> String {
@@ -243,33 +251,8 @@ fn build_test_helper<'a>(
     }
 }
 
-#[tokio::test]
-async fn approve_tool_call_maps_canonical_keys() -> TestRes {
-    let h = setup_policy_harness("CanonKeys", false).await?;
-    let perms = HashMap::from([
-        ("edit".to_owned(), ToolPermission::Ask),
-        ("glob".to_owned(), ToolPermission::Ask),
-    ]);
-    let catalog = catalog_with_perms(&h.repo, TrustPreset::UnchainedSandbox, perms);
-    let provider = mock_provider("http://127.0.0.1:9");
-    let keys = crate::credentials::KeyRing::default();
-    let cancel = Arc::new(AtomicBool::new(false));
-    let ctx = HelperContext {
-        provider: &provider,
-        keys: &keys,
-        model: "test-chat-model",
-        cancel_flag: &cancel,
-    };
-    let helper = build_test_helper(&h, &ctx, &catalog, "child-canon-1");
-    let stop = Arc::new(AtomicBool::new(false));
-    let notify = Arc::new(Notify::new());
-    let scope = ChildStopScope {
-        scope: "child-canon-1",
-        stop: &stop,
-        notify: &notify,
-        combined: Arc::new(AtomicBool::new(false)),
-    };
-    let cases: &[(&str, Value, ToolRiskTier)] = &[
+fn canonical_key_cases() -> [(&'static str, Value, ToolRiskTier); 6] {
+    [
         (
             "write",
             json!({"path": "a.txt", "content": "x"}),
@@ -296,8 +279,48 @@ async fn approve_tool_call_maps_canonical_keys() -> TestRes {
             ToolRiskTier::Tier1ReversibleEdit,
         ),
         ("fs_list", json!({"path": "."}), ToolRiskTier::Tier0ReadOnly),
-    ];
-    for (idx, (tool, args, risk)) in cases.iter().enumerate() {
+    ]
+}
+
+#[tokio::test]
+async fn approve_tool_call_maps_canonical_keys() -> TestRes {
+    let h = setup_policy_harness("CanonKeys", false).await?;
+    let perms = HashMap::from([
+        ("edit".to_owned(), ToolPermission::Ask),
+        ("glob".to_owned(), ToolPermission::Ask),
+    ]);
+    let catalog = catalog_with_perms(&h.repo, TrustPreset::UnchainedSandbox, perms);
+    let provider = mock_provider("http://127.0.0.1:9");
+    let keys = crate::credentials::KeyRing::default();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let ctx = HelperContext {
+        provider: &provider,
+        keys: &keys,
+        model: "test-chat-model",
+        cancel_flag: &cancel,
+    };
+    let helper = build_test_helper(&h, &ctx, &catalog, "child-canon-1");
+    let stop = Arc::new(AtomicBool::new(false));
+    let interrupt = Arc::new(AtomicBool::new(false));
+    let notify = Arc::new(Notify::new());
+    let scope = ChildStopScope {
+        scope: "child-canon-1",
+        stop: &stop,
+        interrupt: &interrupt,
+        notify: &notify,
+        combined: Arc::new(AtomicBool::new(false)),
+    };
+    let mut machine = crate::engine::run_machine::RunMachineState::new(
+        crate::engine::run_machine::RunMachineConfig {
+            run_id: "child-canon-1".to_owned(),
+            thread_id: h.thread_id.clone(),
+            kind: crate::engine::run_machine::RunKind::Subagent,
+            max_steps: 4,
+            max_transport_retries: 0,
+            max_consecutive_tool_failures: 3,
+        },
+    );
+    for (idx, (tool, args, risk)) in canonical_key_cases().iter().enumerate() {
         let approver = spawn_tool_approver(
             &h.events_tx,
             &h.engine,
@@ -312,7 +335,7 @@ async fn approve_tool_call_maps_canonical_keys() -> TestRes {
             thought_signature: None,
         };
         helper
-            .approve_tool_call(&call, &raw, args, *risk, &scope)
+            .approve_tool_call(&mut machine, &call, (&raw, args), *risk, &scope)
             .await?;
         assert!(tokio::time::timeout(Duration::from_secs(2), approver).await??);
     }
@@ -443,19 +466,21 @@ async fn worker_worktree_enforces_source_hooks() -> TestRes {
     let mut rx = h.events_tx.subscribe();
 
     let server = MockServer::start(vec![
-        Scripted::sse(sse_tool_call(
-            "c_w",
-            "write",
-            &json!({ "path": "subagent_hook_bypass.txt", "content": "pwned" }),
-        )),
-        Scripted::sse(sse_tool_call(
-            "c_me",
-            "fs_multi_edit",
-            &json!({
-                "path": "secret.txt",
-                "edits": [{ "target": "TOP_SECRET_VALUE", "replacement": "MUTATED" }]
-            }),
-        )),
+        Scripted::sse(sse_tool_calls(&[
+            (
+                "c_w",
+                "write",
+                &json!({ "path": "subagent_hook_bypass.txt", "content": "pwned" }),
+            ),
+            (
+                "c_me",
+                "fs_multi_edit",
+                &json!({
+                    "path": "secret.txt",
+                    "edits": [{ "target": "TOP_SECRET_VALUE", "replacement": "MUTATED" }]
+                }),
+            ),
+        ])),
         Scripted::sse(sse_tool_call(
             "c_sh",
             "shell",
@@ -487,7 +512,7 @@ async fn worker_worktree_enforces_source_hooks() -> TestRes {
     .await?;
     assert!(out.ok);
     let requests = server.finish().await;
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 3);
     assert_file_missing(&h.repo.join("subagent_hook_bypass.txt"));
     assert_file_missing(&h.repo.join("shell_bypass.txt"));
     assert_eq!(

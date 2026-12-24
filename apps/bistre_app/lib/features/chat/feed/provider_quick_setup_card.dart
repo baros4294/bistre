@@ -354,17 +354,10 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   Widget _buildFooter(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-  ) => Wrap(
-    alignment: WrapAlignment.spaceBetween,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    spacing: BistreSpacing.s16,
-    runSpacing: BistreSpacing.s12,
-    children: [
-      Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: BistreSpacing.s12,
-        runSpacing: BistreSpacing.s8,
-        children: [
+  ) => bistreWrap(
+    [
+      bistreWrap(
+        [
           EngravedButton(
             key: const Key('quick_setup_submit'),
             label: _saving
@@ -381,6 +374,9 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
               _saving ? null : () => unawaited(_submit(verify: false)),
             ),
         ],
+        spacing: BistreSpacing.s12,
+        runSpacing: BistreSpacing.s8,
+        center: true,
       ),
       buildQuickSetupFooterLink(
         theme,
@@ -389,6 +385,10 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         widget.onOpenProviders,
       ),
     ],
+    spacing: BistreSpacing.s16,
+    runSpacing: BistreSpacing.s12,
+    alignment: WrapAlignment.spaceBetween,
+    center: true,
   );
 
   @override

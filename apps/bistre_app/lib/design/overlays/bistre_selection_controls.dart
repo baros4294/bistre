@@ -198,18 +198,14 @@ Widget _bistreContextMenu(
           tone: FolioTone.elevated,
           padding: BistreSpacing.xy(BistreSpacing.s8, BistreSpacing.s4),
           child: ScrollEdgeFade.singleChild(
-            child: Wrap(
-              spacing: BistreSpacing.s4,
-              runSpacing: BistreSpacing.s4,
-              children: [
-                for (final (label, onPressed) in visible)
-                  EngravedButton(
-                    label: label,
-                    compact: true,
-                    onPressed: onPressed,
-                  ),
-              ],
-            ),
+            child: bistreWrap([
+              for (final (label, onPressed) in visible)
+                EngravedButton(
+                  label: label,
+                  compact: true,
+                  onPressed: onPressed,
+                ),
+            ], spacing: BistreSpacing.s4),
           ),
         ).constrain(
           maxWidth: math.max(120.0, size.width - 16.0),

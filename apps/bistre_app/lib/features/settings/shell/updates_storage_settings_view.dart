@@ -336,11 +336,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             color: theme.bgSurface.withValues(alpha: 0.45),
             child: const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
               bistreColumn([
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
+                bistreWrap(
+                  [
                     BistrePanelHeader(
                       title: tr(L10nKey.settingsOtaUpdateAvailable, {
                         'version': check.latestVersion,
@@ -358,6 +355,9 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                         label: tr(L10nKey.settingsOtaSignatureVerified),
                       ),
                   ],
+                  spacing: 8,
+                  runSpacing: 6,
+                  center: true,
                 ),
                 if (check.releaseNotes.isNotEmpty) ...[
                   const SizedBox(height: 6),

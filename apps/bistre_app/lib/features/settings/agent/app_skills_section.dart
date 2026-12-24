@@ -123,30 +123,28 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
         else
           for (final sk in ctrl.appSkills)
             BistreSpacing.steb(BistreSpacing.s16, 12, 10, 12).pad(
-              Row(
-                children: [
-                  bistreColumn([
-                    InkText.label(sk.name),
-                    if (sk.description.isNotEmpty)
-                      InkText.caption(
-                        sk.description,
-                        color: theme.inkSecondary,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                  ], start: true).exp,
-                  buildSkillEnableSwitch(ctrl, l10n, sk.name),
-                  const SizedBox(width: 6),
-                  BistreTwoPressConfirmButton.icon(
-                    key: ValueKey('skill_remove_${sk.path}'),
-                    semanticsLabel: l10n.t(L10nKey.skillsRemove, {
-                      'name': sk.name,
-                    }),
-                    confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
-                    onConfirmed: () => unawaited(ctrl.removeAppSkill(sk)),
-                  ),
-                ],
-              ),
+              bistreRow([
+                bistreColumn([
+                  InkText.label(sk.name),
+                  if (sk.description.isNotEmpty)
+                    InkText.caption(
+                      sk.description,
+                      color: theme.inkSecondary,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                ], start: true).exp,
+                buildSkillEnableSwitch(ctrl, l10n, sk.name),
+                const SizedBox(width: 6),
+                BistreTwoPressConfirmButton.icon(
+                  key: ValueKey('skill_remove_${sk.path}'),
+                  semanticsLabel: l10n.t(L10nKey.skillsRemove, {
+                    'name': sk.name,
+                  }),
+                  confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
+                  onConfirmed: () => unawaited(ctrl.removeAppSkill(sk)),
+                ),
+              ], max: true),
             ),
       ],
     );

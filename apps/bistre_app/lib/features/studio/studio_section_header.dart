@@ -20,12 +20,13 @@ Widget _studioCountBadge(
 
 /// Section header with title and compact count badge for Studio Overview groups.
 Widget studioSectionHeader(BistreThemeData theme, String title, int count) =>
-    Row(
-      spacing: 6,
-      children: [
+    bistreRow(
+      [
         InkText.caption(title, color: theme.inkMuted, isHeader: true),
         _studioCountBadge(theme, count, 6),
       ],
+      spacing: 6,
+      max: true,
     );
 
 /// Borderless collapsible section header and smoothly revealed body for `RunsDockPanel`.
@@ -42,9 +43,8 @@ Widget buildCollapsibleStudioSection(
     onPressed: onToggle,
     borderRadius: BorderRadius.zero,
     child: BistreSpacing.steb(14, 10, 12, 10).pad(
-      Row(
-        spacing: 6,
-        children: [
+      bistreRow(
+        [
           BistreSpacing.only(e: 2).pad(
             (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
               13,
@@ -59,6 +59,8 @@ Widget buildCollapsibleStudioSection(
           ).flexible,
           if (count != null && count > 0) _studioCountBadge(theme, count, 7),
         ],
+        spacing: 6,
+        max: true,
       ),
     ),
   ),

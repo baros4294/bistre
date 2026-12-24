@@ -122,9 +122,8 @@ Widget buildRewindTurnRow(
         radius: BistreRadius.control,
         border: selected ? t.accentBrass : t.borderHairline,
         child: BistreSpacing.xy(10, 8).pad(
-          Row(
-            spacing: 8,
-            children: [
+          bistreRow(
+            [
               BistreUiIcon.rewind.glyph(13, accent),
               InkText.compact(
                 entry.summary,
@@ -134,6 +133,8 @@ Widget buildRewindTurnRow(
               if (filesLabel != null)
                 InkText.caption(filesLabel, color: accent),
             ],
+            spacing: 8,
+            max: true,
           ),
         ),
       ),
@@ -162,20 +163,18 @@ Widget buildRewindFileCard(
   return BistreSpacing.only(b: 8).pad(
     FolioSurface(
       child: bistreColumn([
-        Row(
-          spacing: 6,
-          children: [
+        bistreRow(
+          [
             BistreUiIcon.document.glyph(13, color),
             InkText.label(file.filePath, singleLine: true).exp,
             InkText.caption(l.t(key), color: color),
           ],
+          spacing: 6,
+          max: true,
         ),
         if (file.hasExternalConflict)
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
+          bistreWrap(
+            [
               InkText.caption(
                 l.t(L10nKey.rewindConflictWarning),
                 color: t.statusErr,
@@ -193,6 +192,9 @@ Widget buildRewindFileCard(
                   onPressed: () => onToggle(add),
                 ),
             ],
+            spacing: 8,
+            runSpacing: 6,
+            center: true,
           ),
         if (file.isBinary)
           InkText.caption(l.t(L10nKey.rewindBinaryDiffNote), color: t.inkMuted)

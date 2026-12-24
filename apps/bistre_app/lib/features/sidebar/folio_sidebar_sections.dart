@@ -92,19 +92,17 @@ class SidebarPinnedList extends StatelessWidget {
       ],
       if (pinnedNodes.isNotEmpty) ...[
         BistreSpacing.steb(10, pinnedThreads.isEmpty ? 4 : 12, 10, 4).pad(
-          Row(
-            children: [
-              sidebarSectionHeader(
-                theme,
-                l10n.t(L10nKey.chatPinnedRepliesTitle),
-              ).exp,
-              EngravedButton(
-                label: l10n.t(L10nKey.chatPinnedRepliesOpen),
-                compact: true,
-                onPressed: ctrl.togglePinnedPanel,
-              ),
-            ],
-          ),
+          bistreRow([
+            sidebarSectionHeader(
+              theme,
+              l10n.t(L10nKey.chatPinnedRepliesTitle),
+            ).exp,
+            EngravedButton(
+              label: l10n.t(L10nKey.chatPinnedRepliesOpen),
+              compact: true,
+              onPressed: ctrl.togglePinnedPanel,
+            ),
+          ], max: true),
         ),
         for (final n in pinnedNodes)
           _buildPinnedNodeTile(theme, ctrl, onCloseThen, n),
@@ -138,9 +136,8 @@ Widget _buildPinnedNodeTile(
       border: focused ? theme.accentBrass : theme.borderHairline,
       borderWidth: focused ? 1.5 : 1,
       padding: BistreSpacing.steb(10, 7, 10, 7),
-      child: Row(
-        spacing: 7,
-        children: [
+      child: bistreRow(
+        [
           const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),
           InkText.caption(
             node.content.replaceAll('\n', ' ').trim(),
@@ -149,6 +146,8 @@ Widget _buildPinnedNodeTile(
             overflow: TextOverflow.ellipsis,
           ).exp,
         ],
+        spacing: 7,
+        max: true,
       ),
     ),
   ),
@@ -162,9 +161,8 @@ Widget sidebarQuietFooter(
   required bool showStudioButton,
   required void Function(VoidCallback action) onCloseThen,
 }) => BistreSpacing.steb(10, 8, 10, 10).pad(
-  Row(
-    spacing: 4,
-    children: [
+  bistreRow(
+    [
       if (ctrl.profileAvatarPath.isNotEmpty)
         UserAvatarThumb(path: ctrl.profileAvatarPath, size: 24),
       quietSidebarAction(
@@ -193,5 +191,7 @@ Widget sidebarQuietFooter(
         onPressed: ctrl.toggleTheme,
       ),
     ],
+    spacing: 4,
+    max: true,
   ),
 );

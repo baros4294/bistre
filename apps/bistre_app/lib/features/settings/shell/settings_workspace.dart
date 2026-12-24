@@ -127,69 +127,67 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                 BistreBreakpoints.phone;
             wideLayout = isWide;
             if (!isWide) return buildMobile(context);
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildTopBar(theme, l10n, ctrl),
-                const FolioDivider(),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      width: textScaledWidth(context, 256),
-                      child: ColoredBox(
-                        color: theme.bgSurface.withValues(
-                          alpha: theme.isDark ? 0.55 : 0.65,
+            return bistreColumn([
+              _buildTopBar(theme, l10n, ctrl),
+              const FolioDivider(),
+              bistreRow(
+                [
+                  SizedBox(
+                    width: textScaledWidth(context, 256),
+                    child: ColoredBox(
+                      color: theme.bgSurface.withValues(
+                        alpha: theme.isDark ? 0.55 : 0.65,
+                      ),
+                      child: BistreSafeArea(
+                        top: false,
+                        end: false,
+                        includeKeyboard: true,
+                        child: _SearchableSettingsNav(
+                          tabs: kSettingsTabs,
+                          selected: ctrl.settingsTab,
+                          highlightedAnchorKey: ctrl.highlightedSettingKey,
+                          onSelected: (tab, [match]) {
+                            ctrl.openSettingsAt(
+                              match?.entry.tab ?? tab,
+                              sectionKey: match?.entry.sectionKey,
+                              settingKey: match?.entry.anchorKey,
+                              anchorKey: match?.entry.anchorKey,
+                              disclosureId: match?.entry.disclosureId,
+                            );
+                            restoreFocusNextFrame(_activePaneFocus);
+                          },
                         ),
-                        child: BistreSafeArea(
-                          top: false,
-                          end: false,
-                          includeKeyboard: true,
-                          child: _SearchableSettingsNav(
-                            tabs: kSettingsTabs,
-                            selected: ctrl.settingsTab,
-                            highlightedAnchorKey: ctrl.highlightedSettingKey,
-                            onSelected: (tab, [match]) {
-                              ctrl.openSettingsAt(
-                                match?.entry.tab ?? tab,
-                                sectionKey: match?.entry.sectionKey,
-                                settingKey: match?.entry.anchorKey,
-                                anchorKey: match?.entry.anchorKey,
-                                disclosureId: match?.entry.disclosureId,
-                              );
-                              restoreFocusNextFrame(_activePaneFocus);
-                            },
+                      ),
+                    ),
+                  ),
+                  const FolioDivider(vertical: true),
+                  BistreSafeArea(
+                    top: false,
+                    start: false,
+                    includeKeyboard: true,
+                    child: SettingsErrorBanner.wrapPane(
+                      ctrl,
+                      child: buildAnchorScope(
+                        l10n,
+                        ctrl,
+                        child: Focus(
+                          focusNode: _activePaneFocus,
+                          skipTraversal: true,
+                          child: FolioFadeSlide(
+                            key: ValueKey<SettingsTab>(ctrl.settingsTab),
+                            beginOffset: const Offset(0, 0.012),
+                            reduceMotionOverride: ctrl.reduceMotionOverride,
+                            child: buildActivePage(ctrl, ctrl.settingsTab),
                           ),
                         ),
                       ),
                     ),
-                    const FolioDivider(vertical: true),
-                    BistreSafeArea(
-                      top: false,
-                      start: false,
-                      includeKeyboard: true,
-                      child: SettingsErrorBanner.wrapPane(
-                        ctrl,
-                        child: buildAnchorScope(
-                          l10n,
-                          ctrl,
-                          child: Focus(
-                            focusNode: _activePaneFocus,
-                            skipTraversal: true,
-                            child: FolioFadeSlide(
-                              key: ValueKey<SettingsTab>(ctrl.settingsTab),
-                              beginOffset: const Offset(0, 0.012),
-                              reduceMotionOverride: ctrl.reduceMotionOverride,
-                              child: buildActivePage(ctrl, ctrl.settingsTab),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ).exp,
-                  ],
-                ).exp,
-              ],
-            );
+                  ).exp,
+                ],
+                max: true,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+              ).exp,
+            ], max: true);
           },
         ),
       ),
@@ -205,9 +203,8 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     child: BistreSafeArea(
       bottom: false,
       child: BistreSpacing.xy(BistreSpacing.s16, 10).pad(
-        Row(
-          spacing: 14,
-          children: [
+        bistreRow(
+          [
             EngravedButton(
               label: l10n.t(L10nKey.settingsBackToChat),
               compact: true,
@@ -228,6 +225,8 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
               overflow: TextOverflow.ellipsis,
             ).exp,
           ],
+          spacing: 14,
+          max: true,
         ),
       ),
     ),
@@ -400,19 +399,17 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
       border: selected ? theme.borderHairline : null,
       boxShadow: selected ? theme.cardShadow : null,
       padding: BistreSpacing.xy(11, 9),
-      child: Row(
-        children: [
-          if (selected) const RubricMark.bar(height: 16),
-          icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
-          const SizedBox(width: 10),
-          InkText(
-            label,
-            role: selected ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
-            color: selected ? theme.inkPrimary : theme.inkSecondary,
-            singleLine: true,
-          ).exp,
-        ],
-      ),
+      child: bistreRow([
+        if (selected) const RubricMark.bar(height: 16),
+        icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
+        const SizedBox(width: 10),
+        InkText(
+          label,
+          role: selected ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
+          color: selected ? theme.inkPrimary : theme.inkSecondary,
+          singleLine: true,
+        ).exp,
+      ], max: true),
     ),
   );
 }

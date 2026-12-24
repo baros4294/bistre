@@ -120,10 +120,8 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
         ),
       );
 
-  Widget _buildInputs(BistreLocalizationController l10n) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: 8,
-    children: [
+  Widget _buildInputs(BistreLocalizationController l10n) => bistreRow(
+    [
       QuillInput(
         controller: _fields.ctrls[0],
         focusNode: _fields.focus[0],
@@ -154,6 +152,9 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
         onSubmitted: () => unawaited(_addVariable()),
       ).exp,
     ],
+    spacing: 8,
+    max: true,
+    crossAxisAlignment: CrossAxisAlignment.start,
   );
 
   @override
@@ -162,11 +163,8 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
         l10n = BistreLocalizations.of(context),
         keys = _configuredKeys;
     if (!_editing) {
-      return Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
+      return bistreWrap(
+        [
           if (keys.isNotEmpty)
             InkText.caption(
               l10n.t(L10nKey.settingsAgentMcpEnvCount, {'count': keys.length}),
@@ -182,6 +180,9 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
             },
           ),
         ],
+        spacing: 8,
+        runSpacing: 6,
+        center: true,
       );
     }
     return bistreColumn([
@@ -198,10 +199,8 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
       const SizedBox(height: 6),
       _buildInputs(l10n),
       const SizedBox(height: 8),
-      Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        children: [
+      bistreWrap(
+        [
           EngravedButton(
             label: l10n.t(L10nKey.settingsAgentMcpEnvAdd),
             primary: true,
@@ -215,6 +214,8 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
             },
           ),
         ],
+        spacing: 8,
+        runSpacing: 6,
       ),
     ]);
   }

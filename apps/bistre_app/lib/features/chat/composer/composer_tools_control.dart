@@ -164,13 +164,11 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         ...div,
         // 2. Web search toggle (keyless Free default or configured endpoint)
         row(
-          Row(
-            spacing: BistreSpacing.s8,
-            children: [
+          bistreRow(
+            [
               BistreIcon(BistreUiIcon.globe, size: 13, color: webAccent),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+              bistreColumn(
+                [
                   InkText.caption(
                     tr(L10nKey.chatToolsWebSearch),
                     color: toolsOff ? theme.inkMuted : theme.inkPrimary,
@@ -186,8 +184,12 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                       ),
                     ),
                 ],
+                max: true,
+                start: true,
               ).exp,
             ],
+            spacing: BistreSpacing.s8,
+            max: true,
           ),
           BistreSwitch(
             value: webSearch.isNotEmpty,

@@ -1,18 +1,22 @@
-//! Durable subagent lifecycle finalization, run-machine stepping, and tool-intent journaling
-//! (extracted from `delegate.rs`).
+//! Durable subagent lifecycle finalization, transcript/mailbox persistence, and tool-intent journaling.
 
 use bistre_protocol::{
     BackgroundTaskStatus as B, BistreResult, EngineEvent, MoneyMicros, NodeRecord, NodeRole,
-    RunStatus as R, ToolRiskTier,
+    RunStatus as R, stage_handoff::cap_subagent_summary,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle, ToolIntentState};
+use serde_json::{Value, json};
 use tokio::sync::broadcast;
+use uuid::Uuid;
 
-use crate::agent::subagent::runner::Helper;
-use crate::engine::run_machine::interpreter::persist_status_patch;
+use std::sync::atomic::Ordering;
+
+use crate::agent::subagent::runner::{ChildStopScope, Helper};
+use crate::engine::run_machine::RunMachineState;
+use crate::engine::run_machine::interpreter::{persist_live_status, persist_status_patch};
 use crate::events::{emit, note_write};
-use crate::replay_policy::StoredToolCall;
-use crate::subagents::cap_subagent_summary;
+use crate::replay_policy::{StoredToolCall, StoredToolResult};
+use crate::tool_spill::spill_off_worker;
 
 const MAX_MAILBOX_DRAIN_PER_STEP: usize = 8;
 
@@ -89,12 +93,19 @@ pub(crate) fn journal_subagent_tool_start(
     call: &StoredToolCall,
 ) {
     let Some(run_id) = sub_run_id else { return };
+    let raw = Some(call.arguments_json.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("{}");
+    let risk_tier = crate::tools::classify_tool_risk(
+        &call.name,
+        &serde_json::from_str::<Value>(raw).unwrap_or(Value::Null),
+    );
     let input = crate::durability::ToolPreDispatchInput {
         run_id,
         step_index,
         call_id: &call.call_id,
         tool_name: &call.name,
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        risk_tier,
         arguments_json: &call.arguments_json,
         now_ms: crate::engine_runs::utc_now_unix_ms(),
     };
@@ -124,18 +135,30 @@ pub(crate) fn journal_subagent_tool_finish(
 }
 
 impl Helper<'_> {
+    pub(crate) fn node(&self, role: NodeRole, content: String, meta: Option<Value>) -> NodeRecord {
+        crate::events::make_node(
+            (Uuid::now_v7().to_string(), self.thread_id, None),
+            role,
+            content,
+            meta.map(|m| m.to_string()),
+            self.services.now_unix_ms(),
+        )
+    }
+
     pub(crate) fn persist_transcript_node(&self, node: &NodeRecord, step_index: u32) {
         let Some(sub_id) = self.sub_run_id else {
             return;
         };
-        let res = self.storage.append_subagent_transcript_node(
-            sub_id.to_owned(),
-            self.thread_id.to_owned(),
-            node.role,
-            node.content.clone(),
-            node.provider_meta_json.clone(),
+        note_write(
+            "subagent_transcript_node",
+            self.storage.append_subagent_transcript_node(
+                sub_id.to_owned(),
+                self.thread_id.to_owned(),
+                node.role,
+                node.content.clone(),
+                node.provider_meta_json.clone(),
+            ),
         );
-        note_write("subagent_transcript_node", res);
         emit(
             self.events_tx,
             EngineEvent::SubagentTranscriptUpdated {
@@ -155,10 +178,8 @@ impl Helper<'_> {
         partial: Option<&str>,
         step: u32,
     ) {
-        let (before_len, before_meta) = (
-            history.len(),
-            history.last().and_then(|n| n.provider_meta_json.clone()),
-        );
+        let before_len = history.len();
+        let before_meta = history.last().and_then(|n| n.provider_meta_json.clone());
         crate::agent::subagent::reconcile_stopped_transcript(history, partial);
         if history.len() > before_len {
             for node in history.get(before_len..).unwrap_or_default() {
@@ -210,4 +231,182 @@ impl Helper<'_> {
             );
         }
     }
+    pub(crate) fn record_assistant_tool_turn(
+        &self,
+        history: &mut Vec<NodeRecord>,
+        res: &crate::providers::StreamOutcome,
+        step_index: u32,
+    ) {
+        let mut meta = json!({ "tool_calls": &res.tool_calls });
+        if !res.reasoning_blocks.is_empty()
+            && let Some(obj) = meta.as_object_mut()
+            && let Ok(blocks) = serde_json::to_value(&res.reasoning_blocks)
+        {
+            obj.insert("reasoning_blocks".to_owned(), blocks);
+        }
+        let asst_node = self.node(NodeRole::Assistant, res.full_text.clone(), Some(meta));
+        self.persist_transcript_node(&asst_node, step_index);
+        history.push(asst_node);
+    }
+
+    pub(crate) fn apply_machine_effects(&self, effects: &[crate::engine::run_machine::RunEffect]) {
+        use crate::engine::run_machine::RunEffect as E;
+        for effect in effects {
+            match effect {
+                E::TransitionStatus { to, error_key, .. } => {
+                    if let Some(sub_id) = self.sub_run_id {
+                        persist_live_status(
+                            self.storage,
+                            Some((self.events_tx, None)),
+                            sub_id,
+                            *to,
+                            error_key.clone(),
+                        );
+                    }
+                }
+                E::EmitDiagnostic { key, detail_code } => {
+                    crate::events::emit_diag(self.events_tx, *key, detail_code.clone());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub(crate) fn prepare_step(&self, history: &mut Vec<NodeRecord>, step: u32, cost: MoneyMicros) {
+        self.drain_mailbox(history, step);
+        if history.len() > 24 {
+            let keep_tail = history.split_off(history.len().saturating_sub(10));
+            let sum = crate::compaction::compact_subagent_history_summary(
+                history,
+                &self.cfg.handoff_ledgers,
+            );
+            *history = vec![self.node(NodeRole::User, sum, None)];
+            history.extend(keep_tail);
+        }
+        if let Some(sub_id) = self.sub_run_id {
+            let patch = AgentRunUpdate {
+                step_index: Some(step.saturating_add(1)),
+                cost_micros: Some(cost),
+                ..AgentRunUpdate::default()
+            };
+            persist_status_patch(
+                self.storage,
+                Some((self.events_tx, None, false)),
+                sub_id,
+                patch,
+            );
+        }
+    }
+
+    pub(crate) fn tombstone_remaining(
+        &self,
+        history: &mut Vec<NodeRecord>,
+        first: StoredToolCall,
+        rest: impl Iterator<Item = StoredToolCall>,
+        step_index: u32,
+    ) {
+        for call in std::iter::once(first).chain(rest) {
+            let meta = stopped_tool_result_meta(&call.call_id, &call.name);
+            let node = self.node(NodeRole::Tool, "[stopped_by_user]".to_owned(), Some(meta));
+            self.persist_transcript_node(&node, step_index);
+            history.push(node);
+        }
+    }
+
+    pub(crate) fn pause_for_interrupt(
+        &self,
+        stop_scope: &ChildStopScope<'_>,
+        history: &mut Vec<NodeRecord>,
+        step: u32,
+    ) {
+        stop_scope.combined.store(false, Ordering::SeqCst);
+        self.persist_reconciled_stop(history, None, step);
+        self.drain_mailbox(history, step);
+    }
+
+    fn take_boundary_stop(
+        &self,
+        stop_scope: &ChildStopScope<'_>,
+        history: &mut Vec<NodeRecord>,
+        call: StoredToolCall,
+        iter: impl Iterator<Item = StoredToolCall>,
+        step_index: u32,
+    ) -> Option<(bool, bool)> {
+        if !self.is_cancelled(stop_scope) && !stop_scope.take_interrupt() {
+            return None;
+        }
+        let stopped = self.is_cancelled(stop_scope);
+        if stopped {
+            stop_scope.combined.store(true, Ordering::SeqCst);
+        }
+        self.tombstone_remaining(history, call, iter, step_index);
+        Some((stopped, !stopped))
+    }
+
+    pub(crate) async fn append_tool_results(
+        &self,
+        machine: &mut RunMachineState,
+        history: &mut Vec<NodeRecord>,
+        calls: Vec<StoredToolCall>,
+        step_index: u32,
+        stop_scope: &ChildStopScope<'_>,
+    ) -> (bool, bool, bool, bool) {
+        let (mut any_ok, mut any_failed, mut stopped, mut interrupted) =
+            (false, false, false, false);
+        let mut iter = calls.into_iter();
+        while let Some(call) = iter.next() {
+            if let Some((s, i)) =
+                self.take_boundary_stop(stop_scope, history, call.clone(), iter.clone(), step_index)
+            {
+                (stopped, interrupted) = (s, i);
+                break;
+            }
+            journal_subagent_tool_start(self.storage, self.sub_run_id, step_index, &call);
+            let (raw_text, is_error) = match self
+                .execute_subagent_tool_call(machine, &call, stop_scope)
+                .await
+            {
+                Ok(out) => (out.output_text, !out.ok),
+                Err(err) => (format!("Error: {}", err.key.as_key()), true),
+            };
+            journal_subagent_tool_finish(self.storage, self.sub_run_id, &call.call_id, is_error);
+            if let Some((s, i)) =
+                self.take_boundary_stop(stop_scope, history, call.clone(), iter.clone(), step_index)
+            {
+                (stopped, interrupted) = (s, i);
+                break;
+            }
+            any_failed |= is_error;
+            any_ok |= !is_error;
+            let text = spill_off_worker(
+                &self.services.data_dir,
+                self.thread_id,
+                &call.call_id,
+                &raw_text,
+            )
+            .await;
+            let result = StoredToolResult {
+                call_id: call.call_id,
+                name: call.name,
+                is_error,
+                media_attachments: Vec::new(),
+            };
+            let tool_node = self.node(NodeRole::Tool, text, Some(json!({ "tool_result": result })));
+            self.persist_transcript_node(&tool_node, step_index);
+            history.push(tool_node);
+        }
+        (stopped, interrupted, any_ok, any_failed && !any_ok)
+    }
+}
+
+pub(crate) fn stopped_tool_result_meta(call_id: &str, name: &str) -> Value {
+    json!({
+        "tool_result": {
+            "call_id": call_id,
+            "name": name,
+            "is_error": true,
+            "status": "stopped_by_user",
+            "media_attachments": [],
+        }
+    })
 }

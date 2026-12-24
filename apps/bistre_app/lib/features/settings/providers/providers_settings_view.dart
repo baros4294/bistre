@@ -563,17 +563,13 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         boxShadow: theme.cardShadow,
         child: LayoutBuilder(
           builder: (context, cardBox) {
-            final identityHeader = Row(
-              spacing: 14,
-              children: [
+            final identityHeader = bistreRow(
+              [
                 providerLabIcon(p, size: 24, framed: true),
                 bistreColumn(
                   [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
+                    bistreWrap(
+                      [
                         SettingsPageHeader(
                           title: p.name,
                           role: InkTextRole.titleMedium,
@@ -592,6 +588,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                               : WaxSealStatus.warn,
                         ),
                       ],
+                      spacing: 8,
+                      runSpacing: 4,
+                      center: true,
                     ),
                     InkText.caption(
                       p.baseUrl,
@@ -603,6 +602,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                   start: true,
                 ).exp,
               ],
+              spacing: 14,
+              max: true,
             );
             final actions = <Widget>[
               // Local keyless endpoints can be tested without an API key; keyed providers need a key first.
@@ -646,12 +647,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               minLabelWidth: 220,
               stackGap: BistreSpacing.s12,
               label: identityHeader,
-              control: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: actions,
-              ),
+              control: bistreWrap(actions, spacing: 6, center: true),
             );
           },
         ),

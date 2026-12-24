@@ -202,12 +202,10 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     bool flexTrailing = false,
   }) => stacked
       ? bistreColumn([leading, trailing], spacing: 6, start: true)
-      : Row(
+      : bistreRow(
+          [leading.exp, if (flexTrailing) trailing.flexible else trailing],
           spacing: 12,
-          children: [
-            leading.exp,
-            if (flexTrailing) trailing.flexible else trailing,
-          ],
+          max: true,
         );
 
   @override
@@ -409,11 +407,8 @@ Widget _shortcutRow(
 
 Widget _keycapStrip(BistreThemeData theme, String combo) => Directionality(
   textDirection: TextDirection.ltr,
-  child: Wrap(
-    spacing: 4,
-    runSpacing: 4,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    children: [
+  child: bistreWrap(
+    [
       for (final key in combo.split('+'))
         bistrePanel(
           theme.bgSurface,
@@ -427,5 +422,7 @@ Widget _keycapStrip(BistreThemeData theme, String combo) => Directionality(
           ),
         ),
     ],
+    spacing: 4,
+    center: true,
   ),
 );

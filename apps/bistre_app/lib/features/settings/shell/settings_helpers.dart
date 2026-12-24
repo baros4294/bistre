@@ -318,35 +318,30 @@ class SettingsDirtyBar extends StatelessWidget {
     return BistreSpacing.only(b: BistreSpacing.s12).pad(
       FolioSurface(
         padding: BistreSpacing.xy(BistreSpacing.s12, BistreSpacing.s8),
-        child: Wrap(
-          spacing: BistreSpacing.s8,
-          runSpacing: BistreSpacing.s8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
+        child: bistreWrap(
+          [
             WaxSealBadge(
               label: l10n.t(L10nKey.settingsUnsavedChanges),
               status: WaxSealStatus.warn,
             ),
-            Wrap(
-              spacing: BistreSpacing.s8,
-              runSpacing: BistreSpacing.s8,
-              children: [
-                EngravedButton(
-                  label: l10n.t(L10nKey.settingsDiscardChanges),
-                  compact: true,
-                  onPressed: onDiscard,
-                ),
-                EngravedButton(
-                  label: l10n.t(L10nKey.threadSave),
-                  primary: true,
-                  compact: true,
-                  icon: BistreUiIcon.check,
-                  onPressed: onSave,
-                ),
-              ],
-            ),
+            bistreWrap([
+              EngravedButton(
+                label: l10n.t(L10nKey.settingsDiscardChanges),
+                compact: true,
+                onPressed: onDiscard,
+              ),
+              EngravedButton(
+                label: l10n.t(L10nKey.threadSave),
+                primary: true,
+                compact: true,
+                icon: BistreUiIcon.check,
+                onPressed: onSave,
+              ),
+            ], spacing: BistreSpacing.s8),
           ],
+          spacing: BistreSpacing.s8,
+          alignment: WrapAlignment.spaceBetween,
+          center: true,
         ),
       ),
     );
@@ -427,10 +422,7 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
       child: SingleChildScrollView(
         controller: hubScroll,
         padding: settingsPagePadding(context, top: top, bottom: bottom),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: children,
-        ),
+        child: bistreColumn(children, spacing: BistreSpacing.s16, max: true),
       ),
     ),
   );
@@ -446,36 +438,30 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
     return buildHubScrollView(
       context,
       bottom: bottom,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: BistreSpacing.s16,
-          children: page == null
-              ? [
-                  BistreSettingsSection(
-                    title: l10n.t(hubTitle),
-                    children: [
-                      for (final (k, icon, label, hint, target) in items)
-                        SettingsDrilldownRow(
-                          key: ValueKey<String>(k),
-                          icon: icon,
-                          label: l10n.t(label),
-                          description: l10n.t(hint),
-                          onTap: () => openSubpage(target),
-                        ),
-                    ],
-                  ),
-                ]
-              : [
-                  SettingsSubpageHeader(
-                    title: l10n.t(items.firstWhere((e) => e.$5 == page).$3),
-                    onBack: closeSubpage,
-                    headingFocusNode: subpageHeadingFocus,
-                  ),
-                  ...buildPage(page),
+      children: page == null
+          ? [
+              BistreSettingsSection(
+                title: l10n.t(hubTitle),
+                children: [
+                  for (final (k, icon, label, hint, target) in items)
+                    SettingsDrilldownRow(
+                      key: ValueKey<String>(k),
+                      icon: icon,
+                      label: l10n.t(label),
+                      description: l10n.t(hint),
+                      onTap: () => openSubpage(target),
+                    ),
                 ],
-        ),
-      ],
+              ),
+            ]
+          : [
+              SettingsSubpageHeader(
+                title: l10n.t(items.firstWhere((e) => e.$5 == page).$3),
+                onBack: closeSubpage,
+                headingFocusNode: subpageHeadingFocus,
+              ),
+              ...buildPage(page),
+            ],
     );
   }
 }

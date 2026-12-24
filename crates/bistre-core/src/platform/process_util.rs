@@ -316,9 +316,20 @@ pub async fn run_bounded(cmd: Command, timeout: Duration) -> BistreResult<Output
 /// (a long shell command shows its output while it runs). A slow reader loses progress
 /// copies, never output.
 pub async fn run_bounded_with_progress(
+    cmd: Command,
+    timeout: Duration,
+    progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
+) -> BistreResult<Output> {
+    run_bounded_cancellable_progress(cmd, timeout, progress, None).await
+}
+
+/// [`run_bounded_with_progress`], additionally killing the contained process tree immediately
+/// when `cancel` is triggered.
+pub(crate) async fn run_bounded_cancellable_progress(
     mut cmd: Command,
     timeout: Duration,
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
+    cancel: Option<&crate::mcp::mcp_cancel::CancellationToken>,
 ) -> BistreResult<Output> {
     let wait_err = |_| err_internal("process_wait");
     let (mut child, containment) =
@@ -335,21 +346,36 @@ pub async fn run_bounded_with_progress(
             capture_pipe(err, progress, cap)
         )
     };
-    if let Ok((status, stdout, stderr)) = tokio::time::timeout(timeout, io_fut).await {
-        return Ok(Output {
+    let outcome = match cancel {
+        Some(tok) => tokio::select! {
+            res = tokio::time::timeout(timeout, io_fut) => res.map_err(|_| false),
+            () = tok.cancelled() => Err(true),
+        },
+        None => tokio::time::timeout(timeout, io_fut)
+            .await
+            .map_err(|_| false),
+    };
+    match outcome {
+        Ok((status, stdout, stderr)) => Ok(Output {
             status: status.map_err(wait_err)?,
             stdout: stdout.map_err(wait_err)?,
             stderr: stderr.map_err(wait_err)?,
-        });
+        }),
+        Err(was_cancelled) => {
+            #[cfg(unix)]
+            terminate_timed_out_tree(&containment);
+            #[cfg(windows)]
+            crate::platform::process_win32::terminate_timed_out_tree(&containment, pid).await;
+            if child.kill().await.is_err() {
+                tracing::debug!("stopped child already exited before the final kill");
+            }
+            if was_cancelled {
+                Err(crate::tool_spill::err_stream("cancelled"))
+            } else {
+                Err(err_provider("process_timeout"))
+            }
+        }
     }
-    #[cfg(unix)]
-    terminate_timed_out_tree(&containment);
-    #[cfg(windows)]
-    crate::platform::process_win32::terminate_timed_out_tree(&containment, pid).await;
-    if child.kill().await.is_err() {
-        tracing::debug!("timed-out child already exited before the final kill");
-    }
-    Err(err_provider("process_timeout"))
 }
 
 #[cfg(unix)]
