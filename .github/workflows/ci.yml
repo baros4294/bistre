@@ -1828,3 +1828,54 @@ jobs:
           print(f"| After Prune | `{gib(after_b)}` |")
           print(f"| Reclaimed | `{gib(reclaimed_b)}` |")
           PY
+
+  trigger-release-tag:
+    name: Dispatch Release Tag
+    needs: [ci-gate, prune-caches]
+    if: >-
+      needs.ci-gate.result == 'success' &&
+      needs.prune-caches.result == 'success' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # read Cargo.toml and check existing release tags via GitHub API
+      actions: write # dispatch release-tag.yml when GITHUB_TOKEN-triggered main CI suppresses workflow_run
+    steps:
+      - name: Dispatch release-tag.yml when main has an untagged version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TESTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "ERROR: invalid tested SHA" >&2
+            exit 1
+          fi
+          main_sha="$(gh api "repos/${REPO}/commits/main" --jq '.sha')"
+          if [ "$main_sha" != "$TESTED_SHA" ]; then
+            echo "main moved past ${TESTED_SHA}; its own CI run will handle tagging."
+            exit 0
+          fi
+          version="$(gh api "repos/${REPO}/contents/Cargo.toml?ref=${TESTED_SHA}" --jq '.content' \
+            | base64 -d | sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?)"$/\1/p' | head -n 1)"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
+            echo "ERROR: Cargo.toml at ${TESTED_SHA} has no valid SemVer workspace version" >&2
+            exit 1
+          fi
+          tag="v${version}"
+          if gh api "repos/${REPO}/git/ref/tags/${tag}" --silent 2>/dev/null; then
+            echo "${tag} already exists; skipping release-tag.yml dispatch."
+            exit 0
+          fi
+          active_tag_run="$(gh api "repos/${REPO}/actions/workflows/release-tag.yml/runs?branch=main&head_sha=${TESTED_SHA}&per_page=10" \
+            --jq '[.workflow_runs[] | select(.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending" or .status == "requested")] | first | .id // empty')"
+          if [ -n "$active_tag_run" ]; then
+            echo "release-tag.yml already has active run ${active_tag_run} on main for ${TESTED_SHA}; skipping duplicate dispatch."
+            exit 0
+          fi
+          gh workflow run release-tag.yml --repo "$REPO" --ref main -f "tested_sha=${TESTED_SHA}"
+          echo "Dispatched release-tag.yml on main for ${TESTED_SHA} (${tag})."

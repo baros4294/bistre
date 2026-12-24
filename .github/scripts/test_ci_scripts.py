@@ -3345,11 +3345,339 @@ class CiTieringAndPlannerTests(unittest.TestCase):
             self.assertIn("cache: true", block)
             self.assertNotIn("cache: false", block)
 
-        prune_job = ci_yml.split("  prune-caches:\n", 1)[1]
+        prune_job = ci_yml.split("  prune-caches:\n", 1)[1].split("\n  trigger-release-tag:\n", 1)[0]
         self.assertNotIn("is_legacy_flutter_sdk", prune_job)
         self.assertIn("7.5 * 1024 * 1024 * 1024", prune_job)
         self.assertIn("7.50 GiB", prune_job)
         self.assertNotIn("2.2 * 1024 * 1024 * 1024", prune_job)
+
+
+class ReleaseTagWorkflowTests(unittest.TestCase):
+    @staticmethod
+    def _extract_run_script(block: str) -> str:
+        marker = "        run: |\n"
+        idx = block.index(marker) + len(marker)
+        lines = []
+        for ln in block[idx:].splitlines():
+            if ln.startswith("          "):
+                lines.append(ln[10:])
+            elif ln == "":
+                lines.append("")
+            else:
+                break
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def _write_executable(path: pathlib.Path, content: str) -> None:
+        path.write_text(content, encoding="utf-8", newline="\n")
+        path.chmod(0o755)
+
+    def _run_with_mock_gh(
+        self,
+        script: str,
+        gh_body: str,
+        env_extra: dict[str, str],
+    ) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            bin_dir = tmp_path / "bin"
+            bin_dir.mkdir()
+            calls_log = tmp_path / "gh_calls.jsonl"
+            state_dir = tmp_path / "state"
+            state_dir.mkdir()
+            self._write_executable(bin_dir / "gh", gh_body)
+            self._write_executable(bin_dir / "sleep", "#!/usr/bin/env bash\nexit 0\n")
+            env = {
+                **os.environ,
+                "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+                "MOCK_GH_LOG": str(calls_log),
+                "MOCK_GH_STATE": str(state_dir),
+                **env_extra,
+            }
+            proc = subprocess.run(
+                ["bash", "-c", script],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            calls = []
+            if calls_log.exists():
+                for ln in calls_log.read_text(encoding="utf-8").splitlines():
+                    if ln.strip():
+                        calls.append(json.loads(ln))
+            return proc, calls
+
+    def test_ci_trigger_release_tag_job_contract_and_dispatch_behavior(self) -> None:
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("\n  trigger-release-tag:\n", ci_yml)
+        trigger_job = ci_yml.split("\n  trigger-release-tag:\n", 1)[1]
+        self.assertIn("needs: [ci-gate, prune-caches]", trigger_job)
+        self.assertIn("needs.ci-gate.result == 'success'", trigger_job)
+        self.assertIn("needs.prune-caches.result == 'success'", trigger_job)
+        self.assertIn("github.ref == 'refs/heads/main'", trigger_job)
+        self.assertIn("github.event_name == 'workflow_dispatch'", trigger_job)
+        self.assertNotIn("github.actor ==", trigger_job)
+        self.assertIn("contents: read", trigger_job)
+        self.assertIn("actions: write", trigger_job)
+        self.assertNotIn("actions/checkout", trigger_job)
+
+        script = self._extract_run_script(trigger_job)
+        sha = "a" * 40
+        cargo_b64 = "W3dvcmtzcGFjZS5wYWNrYWdlXQp2ZXJzaW9uID0gIjIuOS4wIgo="
+        gh_mock = """#!/usr/bin/env python3
+import json, os, pathlib, sys
+args = sys.argv[1:]
+with open(os.environ["MOCK_GH_LOG"], "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(args) + "\\n")
+if args[:1] == ["api"]:
+    endpoint = args[1]
+    if endpoint.endswith("/commits/main"):
+        print(os.environ["MOCK_MAIN_SHA"])
+        sys.exit(0)
+    if "/contents/Cargo.toml?ref=" in endpoint:
+        print(os.environ["MOCK_CARGO_B64"])
+        sys.exit(0)
+    if "/git/ref/tags/v2.9.0" in endpoint:
+        sys.exit(0 if os.environ.get("MOCK_TAG_EXISTS") == "1" else 1)
+    if "/actions/workflows/release-tag.yml/runs?" in endpoint:
+        print(os.environ.get("MOCK_ACTIVE_RUN", ""))
+        sys.exit(0)
+if args[:2] == ["workflow", "run"]:
+    sys.exit(0)
+sys.exit(2)
+"""
+        proc, calls = self._run_with_mock_gh(
+            script,
+            gh_mock,
+            {
+                "REPO": "baros4294/bistre",
+                "TESTED_SHA": sha,
+                "MOCK_MAIN_SHA": sha,
+                "MOCK_CARGO_B64": cargo_b64,
+                "MOCK_TAG_EXISTS": "0",
+                "MOCK_ACTIVE_RUN": "",
+            },
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn(
+            f"repos/baros4294/bistre/actions/workflows/release-tag.yml/runs?branch=main&head_sha={sha}&per_page=10",
+            [c[1] for c in calls if c[:1] == ["api"] and len(c) > 1],
+        )
+        self.assertIn(
+            ["workflow", "run", "release-tag.yml", "--repo", "baros4294/bistre", "--ref", "main", "-f", f"tested_sha={sha}"],
+            calls,
+        )
+
+        proc_tagged, calls_tagged = self._run_with_mock_gh(
+            script,
+            gh_mock,
+            {
+                "REPO": "baros4294/bistre",
+                "TESTED_SHA": sha,
+                "MOCK_MAIN_SHA": sha,
+                "MOCK_CARGO_B64": cargo_b64,
+                "MOCK_TAG_EXISTS": "1",
+                "MOCK_ACTIVE_RUN": "",
+            },
+        )
+        self.assertEqual(proc_tagged.returncode, 0, proc_tagged.stderr)
+        self.assertFalse(any(c[:2] == ["workflow", "run"] for c in calls_tagged))
+
+        proc_active, calls_active = self._run_with_mock_gh(
+            script,
+            gh_mock,
+            {
+                "REPO": "baros4294/bistre",
+                "TESTED_SHA": sha,
+                "MOCK_MAIN_SHA": sha,
+                "MOCK_CARGO_B64": cargo_b64,
+                "MOCK_TAG_EXISTS": "0",
+                "MOCK_ACTIVE_RUN": "12345",
+            },
+        )
+        self.assertEqual(proc_active.returncode, 0, proc_active.stderr)
+        self.assertFalse(any(c[:2] == ["workflow", "run"] for c in calls_active))
+
+    def test_release_tag_workflow_dispatch_and_workflow_run_behavior(self) -> None:
+        wf = (REPO_ROOT / ".github" / "workflows" / "release-tag.yml").read_text(encoding="utf-8")
+        self.assertIn("workflow_run:", wf)
+        self.assertIn("workflow_dispatch:", wf)
+        self.assertIn("tested_sha:", wf)
+        self.assertIn("github.event_name == 'workflow_dispatch'", wf)
+        self.assertIn("github.event.workflow_run.conclusion == 'success'", wf)
+
+        script = self._extract_run_script(wf)
+        sha = "b" * 40
+        cargo_b64 = "W3dvcmtzcGFjZS5wYWNrYWdlXQp2ZXJzaW9uID0gIjIuOS4wIgo="
+        gh_mock = """#!/usr/bin/env python3
+import json, os, pathlib, sys
+args = sys.argv[1:]
+with open(os.environ["MOCK_GH_LOG"], "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(args) + "\\n")
+state_dir = pathlib.Path(os.environ["MOCK_GH_STATE"])
+if args[:1] == ["api"]:
+    endpoint = args[1]
+    if endpoint.endswith("/commits/main"):
+        print(os.environ["MOCK_MAIN_SHA"])
+        sys.exit(0)
+    if "/actions/workflows/ci.yml/runs?" in endpoint:
+        count_file = state_dir / "poll_count"
+        n = int(count_file.read_text(encoding="utf-8")) if count_file.exists() else 0
+        count_file.write_text(str(n + 1), encoding="utf-8")
+        mode = os.environ["MOCK_CI_MODE"]
+        if mode == "eventual_success":
+            if n == 0:
+                runs = [{"event": "workflow_dispatch", "status": "in_progress", "conclusion": None}]
+            else:
+                runs = [{"event": "workflow_dispatch", "status": "completed", "conclusion": "success"}]
+        elif mode == "failed":
+            runs = [{"event": "workflow_dispatch", "status": "completed", "conclusion": "failure"}]
+        else:
+            runs = []
+        print(json.dumps({"workflow_runs": runs}))
+        sys.exit(0)
+    if "/contents/Cargo.toml?ref=" in endpoint:
+        print(os.environ["MOCK_CARGO_B64"])
+        sys.exit(0)
+    if "/git/ref/tags/v2.9.0" in endpoint:
+        sys.exit(0 if os.environ.get("MOCK_TAG_EXISTS") == "1" else 1)
+    if endpoint.endswith("/git/refs"):
+        sys.exit(0)
+if args[:2] == ["workflow", "run"]:
+    sys.exit(0)
+sys.exit(2)
+"""
+        proc_wait, calls_wait = self._run_with_mock_gh(
+            script,
+            gh_mock,
+            {
+                "REPO": "baros4294/bistre",
+                "EVENT_NAME": "workflow_dispatch",
+                "WORKFLOW_RUN_SHA": "",
+                "INPUT_TESTED_SHA": sha,
+                "MOCK_MAIN_SHA": sha,
+                "MOCK_CARGO_B64": cargo_b64,
+                "MOCK_TAG_EXISTS": "0",
+                "MOCK_CI_MODE": "eventual_success",
+            },
+        )
+        self.assertEqual(proc_wait.returncode, 0, proc_wait.stderr)
+        self.assertIn(
+            ["api", "repos/baros4294/bistre/git/refs", "-f", "ref=refs/tags/v2.9.0", "-f", f"sha={sha}", "--silent"],
+            calls_wait,
+        )
+        self.assertIn(
+            ["workflow", "run", "release.yml", "--repo", "baros4294/bistre", "--ref", "v2.9.0"],
+            calls_wait,
+        )
+
+        proc_fail, calls_fail = self._run_with_mock_gh(
+            script,
+            gh_mock,
+            {
+                "REPO": "baros4294/bistre",
+                "EVENT_NAME": "workflow_dispatch",
+                "WORKFLOW_RUN_SHA": "",
+                "INPUT_TESTED_SHA": sha,
+                "MOCK_MAIN_SHA": sha,
+                "MOCK_CARGO_B64": cargo_b64,
+                "MOCK_TAG_EXISTS": "0",
+                "MOCK_CI_MODE": "failed",
+            },
+        )
+        self.assertNotEqual(proc_fail.returncode, 0)
+        self.assertFalse(any(c[:2] == ["api", "repos/baros4294/bistre/git/refs"] for c in calls_fail))
+        self.assertFalse(any(c[:2] == ["workflow", "run"] for c in calls_fail))
+
+        proc_wfr, calls_wfr = self._run_with_mock_gh(
+            script,
+            gh_mock,
+            {
+                "REPO": "baros4294/bistre",
+                "EVENT_NAME": "workflow_run",
+                "WORKFLOW_RUN_SHA": sha,
+                "INPUT_TESTED_SHA": "",
+                "MOCK_MAIN_SHA": sha,
+                "MOCK_CARGO_B64": cargo_b64,
+                "MOCK_TAG_EXISTS": "0",
+                "MOCK_CI_MODE": "none",
+            },
+        )
+        self.assertEqual(proc_wfr.returncode, 0, proc_wfr.stderr)
+        self.assertIn(
+            ["api", "repos/baros4294/bistre/git/refs", "-f", "ref=refs/tags/v2.9.0", "-f", f"sha={sha}", "--silent"],
+            calls_wfr,
+        )
+        self.assertIn(
+            ["workflow", "run", "release.yml", "--repo", "baros4294/bistre", "--ref", "v2.9.0"],
+            calls_wfr,
+        )
+
+    def test_release_tag_retries_release_dispatch_on_transient_failure(self) -> None:
+        wf = (REPO_ROOT / ".github" / "workflows" / "release-tag.yml").read_text(encoding="utf-8")
+        script = self._extract_run_script(wf)
+        sha = "c" * 40
+        cargo_b64 = "W3dvcmtzcGFjZS5wYWNrYWdlXQp2ZXJzaW9uID0gIjIuOS4wIgo="
+        gh_mock = """#!/usr/bin/env python3
+import json, os, pathlib, sys
+args = sys.argv[1:]
+with open(os.environ["MOCK_GH_LOG"], "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(args) + "\\n")
+state_dir = pathlib.Path(os.environ["MOCK_GH_STATE"])
+if args[:1] == ["api"]:
+    endpoint = args[1]
+    if endpoint.endswith("/commits/main"):
+        print(os.environ["MOCK_MAIN_SHA"])
+        sys.exit(0)
+    if "/contents/Cargo.toml?ref=" in endpoint:
+        print(os.environ["MOCK_CARGO_B64"])
+        sys.exit(0)
+    if "/git/ref/tags/v2.9.0" in endpoint:
+        sys.exit(1)
+    if endpoint.endswith("/git/refs"):
+        sys.exit(0)
+if args[:2] == ["workflow", "run"]:
+    count_file = state_dir / "dispatch_count"
+    n = int(count_file.read_text(encoding="utf-8")) if count_file.exists() else 0
+    count_file.write_text(str(n + 1), encoding="utf-8")
+    fail_times = int(os.environ.get("MOCK_DISPATCH_FAILS", "0"))
+    sys.exit(1 if n < fail_times else 0)
+sys.exit(2)
+"""
+        proc_ok, calls_ok = self._run_with_mock_gh(
+            script,
+            gh_mock,
+            {
+                "REPO": "baros4294/bistre",
+                "EVENT_NAME": "workflow_run",
+                "WORKFLOW_RUN_SHA": sha,
+                "INPUT_TESTED_SHA": "",
+                "MOCK_MAIN_SHA": sha,
+                "MOCK_CARGO_B64": cargo_b64,
+                "MOCK_DISPATCH_FAILS": "2",
+            },
+        )
+        self.assertEqual(proc_ok.returncode, 0, proc_ok.stderr)
+        dispatch_calls = [c for c in calls_ok if c[:2] == ["workflow", "run"]]
+        self.assertEqual(len(dispatch_calls), 3)
+
+        proc_exhausted, calls_exhausted = self._run_with_mock_gh(
+            script,
+            gh_mock,
+            {
+                "REPO": "baros4294/bistre",
+                "EVENT_NAME": "workflow_run",
+                "WORKFLOW_RUN_SHA": sha,
+                "INPUT_TESTED_SHA": "",
+                "MOCK_MAIN_SHA": sha,
+                "MOCK_CARGO_B64": cargo_b64,
+                "MOCK_DISPATCH_FAILS": "10",
+            },
+        )
+        self.assertNotEqual(proc_exhausted.returncode, 0)
+        exhausted_calls = [c for c in calls_exhausted if c[:2] == ["workflow", "run"]]
+        self.assertEqual(len(exhausted_calls), 5)
 
 
 if __name__ == "__main__":
