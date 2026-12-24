@@ -350,6 +350,25 @@ impl DurableRun<'_> {
         self.accumulated_res = None;
     }
 
+    pub(super) fn compact_branch_auto(&mut self, ctx_window: Option<u64>, warn_ctx: &str) -> bool {
+        let req = compaction::CompactionRequest::auto(
+            self.thread_id,
+            &self.current_parent_id,
+            ctx_window,
+            self.cache_ratio_permille(),
+            self.events_tx,
+        );
+        let Some(summary) = crate::events::ok_or_warn(
+            compaction::CompactionService::compact(self.storage, req),
+            warn_ctx,
+        ) else {
+            return false;
+        };
+        self.compaction_frontier = None;
+        self.current_parent_id = summary.id;
+        true
+    }
+
     pub(super) fn maybe_precompact(
         &mut self,
         ctx_window: Option<u64>,
@@ -365,23 +384,11 @@ impl DurableRun<'_> {
         if !near_context_limit(self.storage, est, ctx_limit) {
             return false;
         }
-        let req = compaction::CompactionRequest::auto(
-            self.thread_id,
-            &self.current_parent_id,
-            Some(ctx_limit),
-            self.cache_ratio_permille(),
-            self.events_tx,
-        );
-        let Some(summary) = crate::events::ok_or_warn(
-            compaction::CompactionService::compact(self.storage, req),
-            "proactive compaction skipped",
-        ) else {
+        if !self.compact_branch_auto(Some(ctx_limit), "proactive compaction skipped") {
             return false;
-        };
+        }
         self.record_compaction();
-        self.compaction_frontier = None;
         self.last_ctx_tokens = 0;
-        self.current_parent_id = summary.id;
         true
     }
 

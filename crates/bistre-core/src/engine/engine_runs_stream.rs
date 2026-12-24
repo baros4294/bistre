@@ -17,7 +17,7 @@ use crate::events::{emit, note_write};
 use crate::provider_backoff::ProviderBackoff;
 use crate::turn_context::{DELTA_FRAME, emit_delta, is_auto_retryable, reserve_paid_request};
 use crate::wallet::SpendReservation;
-use crate::{Arc, DiagnosticKey, EngineEvent, compaction, providers};
+use crate::{Arc, DiagnosticKey, EngineEvent, providers};
 
 /// Maximum transport retries per step before abandoning retry backoff.
 const MAX_TRANSPORT_RETRIES: u32 = 6;
@@ -410,23 +410,10 @@ impl DurableRun<'_> {
             self.reset_turn_wal();
         }
         self.complete_error_step(step_rec_id, "retrying", &err, elapsed_ms);
-        let cache_ratio = crate::registry::effective_cache_ratio_permille(
-            self.model_rates.as_ref(),
-            self.is_local,
-        );
-        let req = compaction::CompactionRequest::auto(
-            self.thread_id,
-            &self.current_parent_id,
+        if self.compact_branch_auto(
             step.ctx_window,
-            cache_ratio,
-            self.events_tx,
-        );
-        if let Some(summary) = crate::events::ok_or_warn(
-            compaction::CompactionService::compact(self.storage, req),
             "overflow compaction could not shrink branch",
         ) {
-            self.compaction_frontier = None;
-            self.current_parent_id = summary.id;
             return StreamErrOutcome::RetryLoop;
         }
         self.emit_fatal(err, None);
