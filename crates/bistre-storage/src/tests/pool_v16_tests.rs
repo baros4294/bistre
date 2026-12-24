@@ -14,14 +14,14 @@ use crate::*;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-/// Bounded read pool pre-warms 2 readers, caps at 4, reuses statements, and quiesces cleanly
-/// so `delete_thread` WAL truncation succeeds (`busy == 0`) with warm pooled readers.
+/// Bounded read pool starts lazily with 0 readers, caps at 4, reuses statements, and quiesces
+/// cleanly so `delete_thread` WAL truncation succeeds (`busy == 0`) with warm pooled readers.
 #[test]
 fn read_pool_bounds_reuses_and_quiesces_for_wal_truncation() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("pool.sqlite");
     let storage = StorageHandle::open(&db_path)?;
-    assert_eq!(storage.read_pool.counts(), (2, 0));
+    assert_eq!(storage.read_pool.counts(), (0, 0));
 
     let r1 = storage.open_reader()?;
     let r2 = storage.open_reader()?;

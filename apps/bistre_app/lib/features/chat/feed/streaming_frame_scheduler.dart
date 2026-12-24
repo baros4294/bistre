@@ -164,19 +164,14 @@ final class ChunkedPendingQueue {
 
   String takeAll() {
     if (_length == 0) return '';
+    final head = _headOffset == 0
+        ? _chunks[_headIdx]
+        : _chunks[_headIdx].substring(_headOffset);
     if (_headIdx == _chunks.length - 1) {
-      final s = _headOffset == 0
-          ? _chunks[_headIdx]
-          : _chunks[_headIdx].substring(_headOffset);
       clear();
-      return s;
+      return head;
     }
-    final buf = StringBuffer();
-    buf.write(
-      _headOffset == 0
-          ? _chunks[_headIdx]
-          : _chunks[_headIdx].substring(_headOffset),
-    );
+    final buf = StringBuffer(head);
     for (var i = _headIdx + 1; i < _chunks.length; i++) {
       buf.write(_chunks[i]);
     }

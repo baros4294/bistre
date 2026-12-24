@@ -1,17 +1,54 @@
 {
   "schema_version": 1,
-  "scenario": "crash_and_power_recovery",
+  "scenario": "crash_and_power_recovery_durable_run",
   "model": "test-chat-model",
+  "provider_id": "test-provider",
   "initial_clock_ms": 1700004000000,
+  "workspace_files": {
+    "notes.txt": "original notes\n"
+  },
   "boot_recovery": {
-    "safe_tool_name": "read",
-    "safe_call_id": "boot-read-1",
-    "unsafe_tool_name": "edit",
-    "unsafe_call_id": "boot-edit-1"
+    "user_prompt": "Read notes.txt and summarize after restart.",
+    "pre_crash_turns": [
+      {
+        "kind": "ok",
+        "text": "Reading notes.txt before simulated crash.",
+        "finish_kind": "tool_use",
+        "tool_calls": [
+          {
+            "call_id": "boot-read-1",
+            "name": "read",
+            "arguments_json": "{\"path\":\"notes.txt\"}"
+          }
+        ]
+      }
+    ],
+    "resume_turns": [
+      {
+        "kind": "ok",
+        "text": "Resumed after crash and confirmed notes.txt.",
+        "finish_kind": "stop",
+        "tool_calls": []
+      }
+    ],
+    "expected_resumed_text": "Resumed after crash and confirmed notes.txt."
   },
   "power_recovery": {
-    "non_idempotent_tool_name": "edit",
-    "non_idempotent_call_id": "pwr-edit-1",
-    "expected_edit_status": "indeterminate_halt"
+    "user_prompt": "Edit notes.txt while power suspend occurs.",
+    "turns": [
+      {
+        "kind": "ok",
+        "text": "Updating notes.txt now.",
+        "finish_kind": "tool_use",
+        "tool_calls": [
+          {
+            "call_id": "pwr-edit-1",
+            "name": "write",
+            "arguments_json": "{\"path\":\"notes.txt\",\"content\":\"updated notes\\n\"}"
+          }
+        ]
+      }
+    ],
+    "expected_after_power_status": "waiting_approval"
   }
 }
