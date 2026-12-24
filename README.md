@@ -10,16 +10,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-windows-x64-setup.exe"><img src="https://img.shields.io/badge/Download_for_Windows-8B5014?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI0ZGRkRGOCI%2BPHBhdGggZD0iTTIgMmg5LjN2OS4zSDJWMnptMTAuNyAwSDIydjkuM2gtOS4zVjJ6TTIgMTIuN2g5LjNWMjJIMnYtOS4zem0xMC43IDBIMjJWMjJoLTkuM3YtOS4zeiIvPjwvc3ZnPg%3D%3D" alt="Download for Windows" /></a>
-  <a href="https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-android-arm64.apk"><img src="https://img.shields.io/badge/Download_for_Android-2B5E3F?style=for-the-badge&logo=android&logoColor=FFFDF8" alt="Download for Android" /></a>
-  <a href="https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.AppImage"><img src="https://img.shields.io/badge/Download_for_Linux-594030?style=for-the-badge&logo=linux&logoColor=FFFDF8" alt="Download for Linux" /></a>
+  <a href="https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-windows-x64-setup.exe"><img src="https://img.shields.io/badge/Download_for_Windows-8B5014?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI0ZGRkRGOCI%2BPHBhdGggZD0iTTIgMmg5LjN2OS4zSDJWMnptMTAuNyAwSDIydjkuM2gtOS4zVjJ6TTIgMTIuN2g5LjNWMjJIMnYtOS4zem0xMC43IDBIMjJWMjJoLTkuM3YtOS4zeiIvPjwvc3ZnPg%3D%3D" alt="Download for Windows" /></a>
+  <a href="https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-android-arm64.apk"><img src="https://img.shields.io/badge/Download_for_Android-2B5E3F?style=for-the-badge&logo=android&logoColor=FFFDF8" alt="Download for Android" /></a>
+  <a href="https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-linux-x64.AppImage"><img src="https://img.shields.io/badge/Download_for_Linux-594030?style=for-the-badge&logo=linux&logoColor=FFFDF8" alt="Download for Linux" /></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/baros4294/bistre/actions/workflows/ci.yml"><img src="https://github.com/baros4294/bistre/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8B5014" alt="MIT License" /></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/telemetry-none-2B5E3F" alt="Zero Telemetry" /></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v2.8.0-9C5D18" alt="Version v2.8.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v2.9.0-9C5D18" alt="Version v2.9.0" /></a>
 </p>
 
 <p align="center">
@@ -28,15 +28,15 @@
 
 ## Download
 
-Direct installers for Windows, Linux, and Android. Once installed, Bistre verifies signed updates in Settings > System. See what changed in [`CHANGELOG.md`](CHANGELOG.md).
+Direct installers for Windows, Linux, and Android. Once installed, Bistre verifies signed updates in Settings > Data. See what changed in [`CHANGELOG.md`](CHANGELOG.md).
 
 | Platform | Direct download | Additional formats | Notes |
 |---|---|---|---|
-| Windows (`x64`) | [Installer (`-setup.exe`)](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-windows-x64-setup.exe) | [Portable `.zip`](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-windows-x64.zip), [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.8.0/sha256sums-windows-x64.txt) | Per-user install, native Win11 DWM frame, global quick-entry shortcut. Builds are unsigned, so SmartScreen may prompt on first run |
-| Android (`arm64-v8a`) | [APK (`.apk`)](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-android-arm64.apk) | [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.8.0/sha256sums-android-arm64.txt) | Edge-to-edge layout, 16 KB page alignment, Keystore-backed vault, foreground service for live runs |
-| Linux (`x64`) | [AppImage (`.AppImage`)](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.AppImage) | [`.deb`](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.deb), [`.rpm`](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.rpm), [`.tar.gz`](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.tar.gz), [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.8.0/sha256sums-linux-x64.txt) | Native Wayland/X11 build with an active-scoped background daemon |
+| Windows (`x64`) | [Installer (`-setup.exe`)](https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-windows-x64-setup.exe) | [Portable `.zip`](https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-windows-x64.zip), [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.9.0/sha256sums-windows-x64.txt) | Per-user install, native Win11 DWM frame, global quick-entry shortcut. Builds are unsigned, so SmartScreen may prompt on first run |
+| Android (`arm64-v8a`) | [APK (`.apk`)](https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-android-arm64.apk) | [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.9.0/sha256sums-android-arm64.txt) | Edge-to-edge layout, 16 KB page alignment, Keystore-backed vault, foreground service for live runs |
+| Linux (`x64`) | [AppImage (`.AppImage`)](https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-linux-x64.AppImage) | [`.deb`](https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-linux-x64.deb), [`.rpm`](https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-linux-x64.rpm), [`.tar.gz`](https://github.com/baros4294/bistre/releases/download/v2.9.0/bistre-v2.9.0-linux-x64.tar.gz), [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.9.0/sha256sums-linux-x64.txt) | Native Wayland/X11 build with an active-scoped background daemon |
 
-**Platform ABI policy (v2.8.0):** Bistre ships for Windows (`x64`), Linux (`x64`), and Android (`arm64-v8a` only; 32-bit `armeabi-v7a` and x86/x86_64 Android ABIs are excluded to maintain 16 KB ELF alignment and strict APK size budgets). **macOS and iOS are unsupported in v2.8.0.**
+**Platform ABI policy (v2.9.0):** Bistre ships for Windows (`x64`), Linux (`x64`), and Android (`arm64-v8a` only; 32-bit `armeabi-v7a` and x86/x86_64 Android ABIs are excluded to maintain 16 KB ELF alignment and strict APK size budgets). **macOS and iOS are unsupported in v2.9.0.**
 
 ## Screenshots
 
@@ -66,7 +66,7 @@ Bistre gives desktop and mobile users one fast, private AI workspace with zero c
 
 ### Reading Experience
 - Calm pure-Widgets UI: Built on `package:flutter/widgets.dart` with zero Material/Cupertino kits or webviews. Ships with 9 light and dark presets, Bubbles and Document layouts, GFM tables, offline LaTeX math, Mermaid diagrams, inline SVG preview, 200% text scaling, and full RTL support (`en`, `vi`, `ar`).
-- Borderless activity timeline and Studio workbench: Inspect agent work through a calm collapsible timeline (grouped reads, diffs, `Search web` URL dropdowns, inline tool images, collapsible thoughts) and a single-column collapsible Studio panel for goals, subagents, background tasks, files, and web sources.
+- Borderless activity timeline and unified Workbench: Inspect agent work through a calm collapsible timeline (grouped reads, diffs, `Search web` URL dropdowns, inline tool images, collapsible thoughts) and a unified right-side Workbench (`Work`, `Files`, `Chat`) for goals, subagents, background tasks, files, web sources, and full-height split diff review.
 
 ## Architecture
 
@@ -77,7 +77,7 @@ apps/bistre_app           Thin pure-Widgets Flutter UI (zero HTTP, SQL, or domai
 crates/bistre-ffi         flutter_rust_bridge v2 DTO bridge & 16 ms delta coalescing (IPC-only on desktop)
 crates/bistre-ipc-client  Desktop Named Pipe / Unix domain socket mux client & daemon relaunch
 crates/bistre-core        Providers, SSE, tokenizer, compaction, tools, MCP, Wallet Shield
-crates/bistre-storage     Single-writer SQLite WAL actor, Expand-Contract migrations (v21), FTS5 search
+crates/bistre-storage     Single-writer SQLite WAL actor, Expand-Contract migrations (v24), FTS5 search
 crates/bistre-crypto      Offline Ed25519 signature verification & OS secret vault traits
 crates/bistre-protocol    Shared domain types, MoneyMicros, and typed DiagnosticKey codes
 crates/bistre-daemon      Active-scoped desktop daemon (IPC, housekeeping, OS sleep guard)

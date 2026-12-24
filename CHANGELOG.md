@@ -2,6 +2,36 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v2.9.0
+
+### Added
+
+- **Project Workspace hub and project-aware Quick Ask:** Added a dedicated Project Workspace hub with project-scoped memory and scheduled automations (`#379`), and upgraded Quick Ask into a complete, project-aware front door (`#373`).
+- **Unified Workbench and full-height split diff review:** Unified the right-side Studio Workbench (`Work`, `Files`, `Chat`) and added full-height side-by-side (`Split | Unified`) diff review inside `SplitSecondaryPane` (`#385`).
+- **Unified agent run machine and subagent supervision:** Unified primary and subagent run loops on the `AgentRunMachine` `RunEffect` interpreter (`#383`), unified subagent supervision (`SubagentRuntimeRegistry`), tool dispatch, and parallel git worktrees with Schema v24 (`agent_runs` worktree and profile columns) (`#386`), and replaced `KernelDriver` with a production `InProcessEngine` golden replay suite (`#371`).
+- **Incremental compaction frontier and host handoff queues:** Implemented incremental persistent `CompactionFrontier` and unified `CompactionService` (`#382`), unified the cold-start host handoff queue across Android, Linux, and Flutter (`#352`), and added an epoch-aware event cursor with a unified post-swap hook (`#369`).
+
+### Changed
+
+- **8-page vertical Settings IA and Chat density:** Replaced horizontal Settings sub-tabs with 8 vertical pages (`General`, `Appearance`, `Providers`, `Assistants`, `Projects`, `Safety`, `Agent`, `Data`) and consolidated granular display micro-toggles into a single `Chat density` selector (`#377`).
+- **Unified slash skills, chat-level export, and composer cleanup:** Unified installed app skills inside the composer `/` slash menu and fixed Skills labels (`#398`), consolidated active-chat export into chat-level entry points (`#396`), and simplified composer Plan mode, Tools popover, diff controls, toolbar layout stages, and steering rows (`#358`, `#378`).
+- **Platform audio and keyring backends:** Replaced Windows WinMM audio and SAPI 5 dictation with shared WASAPI 16 kHz mono capture and audio STT (`#387`), replaced `oo7` on Linux with a direct `zbus` v5 Secret Service client (`#374`), and added `#[serde(other)]` fail-closed fallbacks to unit protocol enums (`#368`).
+
+### Fixed
+
+- **Desktop OTA and daemon reliability:** Gated Windows OTA updates strictly on Inno Setup installations (`#348`), decoupled Linux `.deb`/`.rpm` OTA installs into a detached handover helper (`#356`), aligned the default daemon data directory with desktop app paths (`#351`), validated `--data-dir` and `--seed-synthetic` CLI flags before startup (`#357`), made daemon startup fail fast with a non-zero exit when IPC bind fails (`#350`), and flushed Linux tray UI state while waiting for detach before daemon shutdown (`#362`).
+- **Rewind, sync, Quick Ask, and UI fixes:** Added two-phase rewind preflight, reverse rollback, and error ledger invalidation (`#365`), enforced fail-closed sync archive packaging and ETag CAS manifest writes (`#367`), showed `BootFailedPage` with safe bootstrap retry on failed Quick Ask boot (`#343`), removed dead composer `@` mentions, fixed trigger gallery scenes and header chevron wrapping (`#395`), and resolved 5 gallery audit UI and localization issues (`#399`).
+
+### Security
+
+- **Subagent, worktree, and settings-import hardening:** Enforced `pre_tool_use` hooks and canonical permission keys in subagents (`#372`), enforced a fail-closed git worktree contract for subagent isolation (`#366`), guarded `unattended_policy` and `termux_bridge_enabled` in `loosens_app_safety` (`#364`), and compared all persisted execution fields in the settings import guard (`#363`).
+- **Shell confinement hardening:** Restricted `git branch` and `git tag` direct-argv validation to read-only flags (`#361`), rejected extra positional targets for scoped build runners (`#359`), and expanded `dotnet` and `rustc` direct-argv flag blocklists (`#353`).
+
+### Performance
+
+- **Cold-start and storage efficiency:** Added lazy `ReadPool` initialization with a single-query clean-boot gate (`#375`), gated non-UI Android startup work strictly after Frame 1 (`#354`) while cutting Android cold-start latency, PSS, and boot-to-chat waterfalls (`#401`), deferred desktop runner media/audio/OLE init, capped glibc arenas, and fast-pathed warm IPC boot (`#403`), and trimmed FFI threads, mobile SQLite caches, and deferred boot OTA checks (`#370`).
+- **Streaming and UI responsiveness:** Kept the chat layout mounted with `Offstage` and `TickerMode` while Settings is open (`#349`), preserved streaming code chunks and removed redundant repaint layers (`#347`), and reduced streaming code-fence build cost, UI motion rebuilds, and idle heap (`#402`).
+
 ## v2.8.0
 
 ### Added
