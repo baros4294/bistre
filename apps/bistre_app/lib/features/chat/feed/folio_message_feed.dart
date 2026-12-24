@@ -13,6 +13,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../../shell/screen/folio_shell_overlays.dart' show ListenableSelector;
 import '../../subagents/subagent_overlay_coordinator.dart'
     show SubagentActionsScope;
 import '../markdown/code_wrap_scope.dart';
@@ -802,9 +803,11 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               context,
               () => unawaited(ctrl.toggleContextStartPin(id)),
             ),
-          SearchHighlightListener(
+          ListenableSelector<SearchHighlightSpec?>(
             listenable: ctrl.search,
-            resolveSpec: () => ctrl.search.highlightForNode(id),
+            selector: () => ctrl.search.highlightForNode(id),
+            builder: (_, spec, child) =>
+                SearchHighlightScope.maybeWrap(spec: spec, child: child!),
             child: PassageItem(
               node: node,
               onOpenAttachment: ctrl.openSentAttachment,
