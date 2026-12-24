@@ -131,6 +131,10 @@ async fn saturated_unix_ipc_exits_accept_loop_without_blocking_on_acquire_owned(
         joined.is_ok(),
         "saturated serve_unix_domain_socket stalled on acquire_owned"
     );
+    assert!(
+        matches!(joined, Ok(Ok(()))),
+        "saturated serve_unix_domain_socket task did not exit cleanly: {joined:?}"
+    );
     Ok(())
 }
 
@@ -180,6 +184,10 @@ async fn saturated_windows_ipc_exits_accept_loop_without_blocking_on_acquire_own
     assert!(
         joined.is_ok(),
         "saturated serve_windows_named_pipe stalled on acquire_owned"
+    );
+    assert!(
+        matches!(joined, Ok(Ok(()))),
+        "saturated serve_windows_named_pipe task did not exit cleanly: {joined:?}"
     );
     Ok(())
 }

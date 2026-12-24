@@ -466,7 +466,15 @@ async fn try_video_fallback_overlaps_keyframes_and_audio_extraction()
     )?;
     let mut hist = vec![user_node("n_solo", "Watch", std::slice::from_ref(&solo))];
     let (runs, peak, handled) = run_video_batch(&mut hist, dir.path()).await?;
-    assert_eq!((runs, peak, handled), (2, 2, 1));
+    assert_eq!(
+        runs, 2,
+        "solo video must run both keyframe and audio ffmpeg tasks"
+    );
+    assert_eq!(
+        peak, 2,
+        "keyframe and audio extraction must overlap concurrently"
+    );
+    assert_eq!(handled, 1, "solo video must be recorded as 1 handled hash");
     Ok(())
 }
 
@@ -506,7 +514,12 @@ async fn media_fallback_bounds_ffmpeg_concurrency_dedups_videos_and_preserves_or
         ),
     ];
     let (runs, peak, handled) = run_video_batch(&mut hist, dir.path()).await?;
-    assert_eq!((runs, peak, handled), (8, 2, 4));
+    assert_eq!(runs, 8, "4 unique videos must run 8 ffmpeg tasks total");
+    assert_eq!(peak, 2, "ffmpeg concurrency must stay bounded at 2");
+    assert_eq!(
+        handled, 4,
+        "duplicate video must be deduplicated across nodes"
+    );
 
     let nv1 = hist.get(1).ok_or("nv1")?;
     let names: Vec<String> = parse_node_attachments(nv1.provider_meta_json.as_deref())
