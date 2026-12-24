@@ -40,7 +40,7 @@ class BistreQuickAskHost {
   static final _quickAskShownListeners = <VoidCallback>{};
   static final _quickAskBoundsListeners =
       <void Function(QuickAskWindowBounds)>{};
-  static final _openThreadFromQuickAskListeners = <void Function(String)>{};
+  static final _openThreadHandoffListeners = <void Function(HostHandoff)>{};
   static final _captureToMainListeners =
       <void Function(QuickAskCapturePayload)>{};
 
@@ -94,9 +94,16 @@ class BistreQuickAskHost {
           _notify(_quickAskBoundsListeners, (cb) => cb(b));
         }
       case 'onOpenThreadFromQuickAsk':
-        final raw = call.arguments;
-        final id = raw is Map ? (raw['threadId'] as String? ?? '') : '';
-        _notify(_openThreadFromQuickAskListeners, (cb) => cb(id));
+        if (_openThreadHandoffListeners.isNotEmpty) {
+          final m = call.arguments is Map
+              ? call.arguments as Map<Object?, Object?>
+              : const <Object?, Object?>{};
+          final handoff = HostHandoff.openThread(
+            m['threadId'] as String? ?? '',
+            id: (m[AndroidHostContract.handoffKeyId] as String? ?? '').trim(),
+          );
+          _notify(_openThreadHandoffListeners, (cb) => cb(handoff));
+        }
       case 'onCaptureFromQuickAsk':
         final raw = call.arguments;
         if (raw is Map) {
@@ -128,9 +135,9 @@ class BistreQuickAskHost {
     void Function(QuickAskWindowBounds) cb,
   ) => _addListener(_quickAskBoundsListeners, cb);
 
-  static VoidCallback attachOpenThreadFromQuickAskListener(
-    void Function(String) cb,
-  ) => _addListener(_openThreadFromQuickAskListeners, cb);
+  static VoidCallback attachOpenThreadHandoffListener(
+    void Function(HostHandoff) cb,
+  ) => _addListener(_openThreadHandoffListeners, cb);
 
   static VoidCallback attachCaptureToMainListener(
     void Function(QuickAskCapturePayload) cb,
@@ -167,7 +174,6 @@ class BistreQuickAskHost {
 
   /// Decodes raw PNG bytes or a base64 PNG string returned by the desktop host,
   /// enforcing [kMaxPastedImageBytes].
-  @visibleForTesting
   static Uint8List? decodeScreenshotPayload(Object? raw) {
     Uint8List? png;
     if (raw is Uint8List) {

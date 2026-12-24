@@ -117,9 +117,17 @@ class _Win32Sec {
       >('SetNamedSecurityInfoW');
 
   _VP allocZero(int bytes) => heapAlloc(heap, 0x08, bytes);
+  ffi.Pointer<T> allocPtr<T extends ffi.NativeType>() =>
+      allocZero(ffi.sizeOf<ffi.IntPtr>()).cast<T>();
 
   void freeHeap(_VP ptr) {
     if (ptr != ffi.nullptr) heapFree(heap, 0, ptr);
+  }
+
+  void freeAll(Iterable<ffi.Pointer<ffi.NativeType>> ptrs) {
+    for (final p in ptrs) {
+      freeHeap(p.cast());
+    }
   }
 
   _U16P toUtf16(String text) {
@@ -137,7 +145,7 @@ String? _cachedWindowsUserSid;
 
 String? _currentWindowsUserSid(_Win32Sec win) {
   if (_cachedWindowsUserSid != null) return _cachedWindowsUserSid;
-  final tokenOut = win.allocZero(ffi.sizeOf<ffi.IntPtr>()).cast<ffi.IntPtr>();
+  final tokenOut = win.allocPtr<ffi.IntPtr>();
   if (tokenOut == ffi.nullptr) return null;
   var tokenHandle = 0;
   try {
@@ -157,20 +165,18 @@ String? _currentWindowsUserSid(_Win32Sec win) {
 String? _readTokenUserSid(_Win32Sec win, int tokenHandle) {
   final neededOut = win.allocZero(4).cast<ffi.Uint32>();
   if (neededOut == ffi.nullptr) return null;
-  ffi.Pointer<ffi.Void> userBuf = ffi.nullptr;
-  final wideOut = win
-      .allocZero(ffi.sizeOf<ffi.IntPtr>())
-      .cast<ffi.Pointer<ffi.Uint16>>();
+  _VP userBuf = ffi.nullptr;
+  final wideOut = win.allocPtr<_U16P>();
   try {
     win.getTokenInfo(tokenHandle, 1, ffi.nullptr, 0, neededOut);
     final needed = neededOut.value;
     if (needed <= 0 || needed > 4096 || wideOut == ffi.nullptr) return null;
     userBuf = win.allocZero(needed);
-    if (userBuf == ffi.nullptr) return null;
-    if (win.getTokenInfo(tokenHandle, 1, userBuf, needed, neededOut) == 0) {
+    if (userBuf == ffi.nullptr ||
+        win.getTokenInfo(tokenHandle, 1, userBuf, needed, neededOut) == 0) {
       return null;
     }
-    final sidPtr = userBuf.cast<ffi.Pointer<ffi.Void>>().value;
+    final sidPtr = userBuf.cast<_VP>().value;
     if (sidPtr == ffi.nullptr || win.convertSid(sidPtr, wideOut) == 0) {
       return null;
     }
@@ -188,9 +194,7 @@ String? _readTokenUserSid(_Win32Sec win, int tokenHandle) {
       win.localFree(wide.cast());
     }
   } finally {
-    win.freeHeap(userBuf);
-    win.freeHeap(wideOut.cast());
-    win.freeHeap(neededOut.cast());
+    win.freeAll([userBuf, wideOut, neededOut]);
   }
 }
 
@@ -200,27 +204,23 @@ bool _restrictWindowsDaclSync(String path, {required bool isDir}) {
     final sid = _currentWindowsUserSid(win);
     if (sid == null) return false;
     final flags = isDir ? 'OICI' : '';
-    final sddl = 'D:P(A;$flags;FA;;;$sid)(A;$flags;FA;;;SY)';
-    final sddlPtr = win.toUtf16(sddl);
+    final sddlPtr = win.toUtf16('D:P(A;$flags;FA;;;$sid)(A;$flags;FA;;;SY)');
     final pathPtr = win.toUtf16(path);
-    final sdOut = win
-        .allocZero(ffi.sizeOf<ffi.IntPtr>())
-        .cast<ffi.Pointer<ffi.Void>>();
+    final sdOut = win.allocPtr<_VP>();
     final daclPresent = win.allocZero(4).cast<ffi.Int32>();
     final daclDefaulted = win.allocZero(4).cast<ffi.Int32>();
-    final daclOut = win
-        .allocZero(ffi.sizeOf<ffi.IntPtr>())
-        .cast<ffi.Pointer<ffi.Void>>();
-    ffi.Pointer<ffi.Void> sd = ffi.nullptr;
+    final daclOut = win.allocPtr<_VP>();
+    final allocs = <ffi.Pointer<ffi.NativeType>>[
+      daclOut,
+      daclDefaulted,
+      daclPresent,
+      sdOut,
+      pathPtr,
+      sddlPtr,
+    ];
+    _VP sd = ffi.nullptr;
     try {
-      if (sddlPtr == ffi.nullptr ||
-          pathPtr == ffi.nullptr ||
-          sdOut == ffi.nullptr ||
-          daclPresent == ffi.nullptr ||
-          daclDefaulted == ffi.nullptr ||
-          daclOut == ffi.nullptr) {
-        return false;
-      }
+      if (allocs.any((p) => p == ffi.nullptr)) return false;
       if (win.convertSddl(sddlPtr, 1, sdOut, ffi.nullptr) == 0) return false;
       sd = sdOut.value;
       if (sd == ffi.nullptr) return false;
@@ -229,27 +229,20 @@ bool _restrictWindowsDaclSync(String path, {required bool isDir}) {
           daclOut.value == ffi.nullptr) {
         return false;
       }
-      const seFileObject = 1;
-      const daclInfo = 0x00000004;
-      const protectedDacl = 0x80000000;
-      final status = win.setNamedSec(
-        pathPtr,
-        seFileObject,
-        daclInfo | protectedDacl,
-        ffi.nullptr,
-        ffi.nullptr,
-        daclOut.value,
-        ffi.nullptr,
-      );
-      return status == 0;
+      const seFileObject = 1, daclInfo = 0x00000004, protectedDacl = 0x80000000;
+      return win.setNamedSec(
+            pathPtr,
+            seFileObject,
+            daclInfo | protectedDacl,
+            ffi.nullptr,
+            ffi.nullptr,
+            daclOut.value,
+            ffi.nullptr,
+          ) ==
+          0;
     } finally {
       if (sd != ffi.nullptr) win.localFree(sd);
-      win.freeHeap(daclOut.cast());
-      win.freeHeap(daclDefaulted.cast());
-      win.freeHeap(daclPresent.cast());
-      win.freeHeap(sdOut.cast());
-      win.freeHeap(pathPtr.cast());
-      win.freeHeap(sddlPtr.cast());
+      win.freeAll(allocs);
     }
   } on Object catch (e) {
     debugPrint('[bistre] windows acl failed: $e');

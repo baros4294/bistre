@@ -91,16 +91,11 @@ int matchSingleDollarMath(String text, int start, {MdInlineWorkCounter? work}) {
   return -1;
 }
 
-bool _isCurrencyExpression(String inner) {
-  if (_kTexCommand.hasMatch(inner) || _kMathStrongCue.hasMatch(inner)) {
-    return false;
-  }
-  if (_kCurrencyStart.hasMatch(inner)) {
-    if (_kMathArithmetic.hasMatch(inner)) return false;
-    return true;
-  }
-  return false;
-}
+bool _isCurrencyExpression(String inner) =>
+    !_kTexCommand.hasMatch(inner) &&
+    !_kMathStrongCue.hasMatch(inner) &&
+    _kCurrencyStart.hasMatch(inner) &&
+    !_kMathArithmetic.hasMatch(inner);
 
 final class ParsedLink {
   const ParsedLink({
@@ -191,10 +186,14 @@ ParsedLink? tryParseLinkOrImage(
   }
   final len = text.length;
   var i = start;
-  while (i < len && isAsciiWhitespace(text.codeUnitAt(i))) {
-    i++;
-    work.steps++;
+  void skipWs() {
+    while (i < len && isAsciiWhitespace(text.codeUnitAt(i))) {
+      i++;
+      work.steps++;
+    }
   }
+
+  skipWs();
   if (i >= len) {
     memo.noCloseParenDestFrom = start;
     return null;
@@ -252,10 +251,7 @@ ParsedLink? tryParseLinkOrImage(
     url = buf.toString();
   }
 
-  while (i < len && isAsciiWhitespace(text.codeUnitAt(i))) {
-    i++;
-    work.steps++;
-  }
+  skipWs();
   String? title;
   if (i < len && text.codeUnitAt(i) != 0x29) {
     final quote = text.codeUnitAt(i);
@@ -276,10 +272,7 @@ ParsedLink? tryParseLinkOrImage(
       if (i >= len || text.codeUnitAt(i) != closeQuote) return null;
       title = titleBuf.toString();
       i++;
-      while (i < len && isAsciiWhitespace(text.codeUnitAt(i))) {
-        i++;
-        work.steps++;
-      }
+      skipWs();
     }
   }
   if (i >= len) {
@@ -299,68 +292,42 @@ bool canStartBareUrl(String text, int index) {
   if (index == 0) return true;
   final prev = text.codeUnitAt(index - 1);
   return isAsciiWhitespace(prev) ||
-      prev == 0x28 ||
-      prev == 0x5B ||
-      prev == 0x7B ||
-      prev == 0x3C ||
-      prev == 0x22 ||
-      prev == 0x27;
+      const <int>{0x28, 0x5B, 0x7B, 0x3C, 0x22, 0x27}.contains(prev);
 }
 
 int scanBareUrlEnd(String text, int start, {MdInlineWorkCounter? work}) {
   var i = start;
-  var openParen = 0;
-  var closeParen = 0;
-  var openBracket = 0;
-  var closeBracket = 0;
-  var openBrace = 0;
-  var closeBrace = 0;
+  const openToClose = {0x28: 0x29, 0x5B: 0x5D, 0x7B: 0x7D};
+  final excess = {0x29: 0, 0x5D: 0, 0x7D: 0};
   while (i < text.length) {
     work?.steps++;
     final cu = text.codeUnitAt(i);
     if (isAsciiWhitespace(cu) || cu == 0x3C || cu == 0x3E || cu == 0x22) break;
-    switch (cu) {
-      case 0x28:
-        openParen++;
-      case 0x29:
-        closeParen++;
-      case 0x5B:
-        openBracket++;
-      case 0x5D:
-        closeBracket++;
-      case 0x7B:
-        openBrace++;
-      case 0x7D:
-        closeBrace++;
+    if (openToClose[cu] case final close?) {
+      excess[close] = excess[close]! - 1;
+    } else if (excess.containsKey(cu)) {
+      excess[cu] = excess[cu]! + 1;
     }
     i++;
   }
   while (i > start) {
     final last = text.codeUnitAt(i - 1);
-    if (last == 0x2E ||
-        last == 0x2C ||
-        last == 0x3B ||
-        last == 0x3A ||
-        last == 0x21 ||
-        last == 0x3F ||
-        last == 0x27 ||
-        last == 0x2A ||
-        last == 0x7E) {
+    if (const <int>{
+      0x2E,
+      0x2C,
+      0x3B,
+      0x3A,
+      0x21,
+      0x3F,
+      0x27,
+      0x2A,
+      0x7E,
+    }.contains(last)) {
       i--;
       continue;
     }
-    if (last == 0x29 && closeParen > openParen) {
-      closeParen--;
-      i--;
-      continue;
-    }
-    if (last == 0x5D && closeBracket > openBracket) {
-      closeBracket--;
-      i--;
-      continue;
-    }
-    if (last == 0x7D && closeBrace > openBrace) {
-      closeBrace--;
+    if ((excess[last] ?? 0) > 0) {
+      excess[last] = excess[last]! - 1;
       i--;
       continue;
     }

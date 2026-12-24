@@ -184,6 +184,38 @@ pub fn rename_noreplace(src: &Path, dst: &Path) -> io::Result<()> {
     }
 }
 
+/// Opens a regular file without following symlinks/reparse points and returns `(file, byte_len)`,
+/// failing closed with typed `DiagnosticKey::SyncFailed` details on missing, symlink, non-file,
+/// or unreadable targets.
+pub fn open_regular_file_nofollow(full: &Path) -> bistre_protocol::BistreResult<(File, u64)> {
+    let err = |detail: &'static str| {
+        bistre_protocol::BistreError::with_detail(
+            bistre_protocol::DiagnosticKey::SyncFailed,
+            detail,
+        )
+    };
+    let map_io = |e: io::Error| {
+        if e.kind() == io::ErrorKind::NotFound {
+            err("sync_att_missing")
+        } else {
+            err("sync_att_unreadable")
+        }
+    };
+    if is_path_reparse_or_symlink(full).map_err(map_io)? {
+        return Err(err("sync_att_symlink"));
+    }
+    let pre_meta = std::fs::symlink_metadata(full).map_err(map_io)?;
+    if !pre_meta.is_file() {
+        return Err(err("sync_att_not_file"));
+    }
+    let file = open_file_nofollow(full, false).map_err(map_io)?;
+    let meta = file.metadata().map_err(|_| err("sync_att_unreadable"))?;
+    if !meta.is_file() {
+        return Err(err("sync_att_not_file"));
+    }
+    Ok((file, meta.len()))
+}
+
 fn clean_relative_parts(rel: &Path) -> io::Result<Vec<OsString>> {
     let mut parts = Vec::new();
     for comp in rel.components() {

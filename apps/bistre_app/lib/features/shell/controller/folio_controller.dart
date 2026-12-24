@@ -198,17 +198,14 @@ class FolioController extends FolioControllerBase
   }
 
   void dismissCrashReport() {
-    if (session.pendingCrashReport == null) return;
-    session.pendingCrashReport = null;
-    notify(StoreMask.session);
+    if (session.pendingCrashReport != null) setPendingCrashReport(null);
   }
 
   Future<void> copyCrashReport() async {
     final report = session.pendingCrashReport;
     if (report == null) return;
     await copyText(report);
-    session.pendingCrashReport = null;
-    notify(StoreMask.session);
+    setPendingCrashReport(null);
   }
 
   @override

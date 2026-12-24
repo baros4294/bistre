@@ -703,6 +703,28 @@ jobs:
           $deadline = (Get-Date).AddSeconds(60)
           while ((Test-Path $exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
           if (Test-Path $exe) { throw 'uninstalling left bistre_app.exe behind' }
+      - name: Verify portable ZIP archive omits unins000.exe with daemon health check
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = (Get-ChildItem dist -Filter 'bistre-*-windows-x64.zip' | Select-Object -First 1).FullName
+          if (-not $zip) { throw 'portable windows-x64.zip not found in dist/' }
+          $portableDir = Join-Path $env:RUNNER_TEMP 'bistre-portable'
+          if (Test-Path $portableDir) { Remove-Item -Recurse -Force $portableDir }
+          Expand-Archive -Path $zip -DestinationPath $portableDir -Force
+          if (Test-Path (Join-Path $portableDir 'unins000.exe')) {
+            throw 'portable ZIP must not contain unins000.exe'
+          }
+          $portableDaemon = Join-Path $portableDir 'bistre-daemon.exe'
+          if (-not (Test-Path $portableDaemon)) {
+            throw 'portable ZIP is missing bistre-daemon.exe'
+          }
+          $portableData = Join-Path $env:RUNNER_TEMP 'bistre-portable-data'
+          $portableHealth = & $portableDaemon --health-check --data-dir $portableData
+          if ($portableHealth -notmatch '"status_key":"diag.ok"') {
+            throw "portable daemon health check failed: $portableHealth"
+          }
 
   # Unprivileged manifest assembly job: builds the `ota_manifest` Rust binary and produces the
   # unsigned OTA manifest + non-empty release notes WITHOUT ever accessing signing secrets.

@@ -565,6 +565,7 @@ async fn a_run_stopped_by_the_step_limit_says_so() -> TestResult {
         false,
         run.max_steps,
         None,
+        crate::engine::run_machine::interpreter::RunMachineHydration::default(),
     ))
     .await;
     assert!(!cancelled);
