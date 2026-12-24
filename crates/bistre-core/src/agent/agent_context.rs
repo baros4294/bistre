@@ -288,10 +288,10 @@ pub(crate) fn resolve_thread_project(
     storage: &StorageHandle,
     thread_id: &str,
 ) -> BistreResult<Option<String>> {
-    Ok(storage
-        .get_kv_meta(&format!("thread_project:{thread_id}"))?
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty()))
+    let Some(thread) = storage.get_thread(thread_id)? else {
+        return Ok(None);
+    };
+    Ok(storage.get_project(&thread.workspace_id)?.map(|p| p.id))
 }
 /// Executes `agent_memory` (`list`, `search`, `save`, or `delete`) against SQLite `memory_entries`.
 pub(crate) fn run_agent_memory(

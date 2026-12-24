@@ -371,15 +371,12 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         control: lo.stack
             ? BistreSpacing.only(s: 16)
                   .pad(Wrap(spacing: 8, runSpacing: 2, children: [tokW, pctW]))
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  tokW,
-                  const SizedBox(width: 8),
-                  pctW,
-                  if (hasDrill) chevron,
-                ],
-              ),
+            : bistreRow([
+                tokW,
+                const SizedBox(width: 8),
+                pctW,
+                if (hasDrill) chevron,
+              ]),
       ),
     );
     final rowLabel = l10n.t(L10nKey.chatContextRowSemantics, {

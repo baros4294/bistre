@@ -83,48 +83,42 @@ class AppearanceThemeCustomizer extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final overrides = controller.uiPrefs.customTheme;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: BistreSpacing.s16,
-      children: [
+    return bistreColumn([
+      BistreSettingsSection(
+        children: [
+          settingsToggleRow(
+            label: l10n.t(L10nKey.settingsAppearanceAutoContrast),
+            value: overrides.autoContrast,
+            reduceMotionOverride: controller.reduceMotionOverride,
+            onChanged: (v) =>
+                _updateOverrides(overrides.copyWithAutoContrast(v)),
+            bottom: overrides.isEmpty
+                ? null
+                : EngravedButton(
+                    key: const ValueKey<String>('appearance_reset_all_colors'),
+                    label: l10n.t(L10nKey.settingsAppearanceResetAllColors),
+                    compact: true,
+                    onPressed: () => _updateOverrides(
+                      BistreCustomThemeOverrides(
+                        autoContrast: overrides.autoContrast,
+                      ),
+                    ),
+                  ).align(AlignmentDirectional.centerStart),
+          ),
+        ],
+      ),
+      for (final (titleKey, tokens) in _kSurfaceGroups)
         BistreSettingsSection(
+          title: l10n.t(titleKey),
           children: [
-            settingsToggleRow(
-              label: l10n.t(L10nKey.settingsAppearanceAutoContrast),
-              value: overrides.autoContrast,
-              reduceMotionOverride: controller.reduceMotionOverride,
-              onChanged: (v) =>
-                  _updateOverrides(overrides.copyWithAutoContrast(v)),
-              bottom: overrides.isEmpty
-                  ? null
-                  : EngravedButton(
-                      key: const ValueKey<String>(
-                        'appearance_reset_all_colors',
-                      ),
-                      label: l10n.t(L10nKey.settingsAppearanceResetAllColors),
-                      compact: true,
-                      onPressed: () => _updateOverrides(
-                        BistreCustomThemeOverrides(
-                          autoContrast: overrides.autoContrast,
-                        ),
-                      ),
-                    ).align(AlignmentDirectional.centerStart),
-            ),
+            for (final token in tokens)
+              BistreSpacing.xy(
+                BistreSpacing.s16,
+                8,
+              ).pad(_buildTokenRow(theme, l10n, overrides, token)),
           ],
         ),
-        for (final (titleKey, tokens) in _kSurfaceGroups)
-          BistreSettingsSection(
-            title: l10n.t(titleKey),
-            children: [
-              for (final token in tokens)
-                BistreSpacing.xy(
-                  BistreSpacing.s16,
-                  8,
-                ).pad(_buildTokenRow(theme, l10n, overrides, token)),
-            ],
-          ),
-      ],
-    );
+    ], spacing: BistreSpacing.s16);
   }
 
   Widget _buildTokenRow(

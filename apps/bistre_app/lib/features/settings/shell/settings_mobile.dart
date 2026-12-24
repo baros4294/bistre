@@ -193,46 +193,42 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       child: BistreSafeArea(
         bottom: false,
         child: BistreSpacing.xy(BistreSpacing.s12, 10).pad(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: BistreSpacing.s8,
-            children: [
-              if (stackTitle)
-                Wrap(
-                  spacing: BistreSpacing.s8,
-                  runSpacing: BistreSpacing.s8,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (pageEntry != null) backButton else rootHeading,
-                    chatButton,
-                  ],
-                )
-              else
-                Row(
-                  children: [
-                    if (pageEntry != null) ...[
-                      backButton,
-                      const SizedBox(width: BistreSpacing.s8),
-                      _pageTitle(theme, l10n, pageEntry).exp,
-                    ] else
-                      rootHeading.exp,
+          bistreColumn([
+            if (stackTitle)
+              Wrap(
+                spacing: BistreSpacing.s8,
+                runSpacing: BistreSpacing.s8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (pageEntry != null) backButton else rootHeading,
+                  chatButton,
+                ],
+              )
+            else
+              Row(
+                children: [
+                  if (pageEntry != null) ...[
+                    backButton,
                     const SizedBox(width: BistreSpacing.s8),
-                    chatButton,
-                  ],
-                ),
-              if (pageEntry != null && stackTitle)
-                _pageTitle(theme, l10n, pageEntry),
-              if (page == null)
-                buildSettingsSearchField(
-                  l10n,
-                  controller: _mobileQuery,
-                  focusNode: _mobileQueryFocus,
-                  placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
-                  onChanged: () => setState(_expandedMobileSearchTabs.clear),
-                ),
-            ],
-          ),
+                    _pageTitle(theme, l10n, pageEntry).exp,
+                  ] else
+                    rootHeading.exp,
+                  const SizedBox(width: BistreSpacing.s8),
+                  chatButton,
+                ],
+              ),
+            if (pageEntry != null && stackTitle)
+              _pageTitle(theme, l10n, pageEntry),
+            if (page == null)
+              buildSettingsSearchField(
+                l10n,
+                controller: _mobileQuery,
+                focusNode: _mobileQueryFocus,
+                placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
+                onChanged: () => setState(_expandedMobileSearchTabs.clear),
+              ),
+          ], spacing: BistreSpacing.s8),
         ),
       ),
     );

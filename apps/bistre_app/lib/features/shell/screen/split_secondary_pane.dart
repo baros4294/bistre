@@ -285,19 +285,15 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     return const EdgeInsetsDirectional.only(bottom: 10).pad(
       FolioSurface(
         tone: isUser ? FolioTone.canvas : FolioTone.elevated,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 4,
-          children: [
-            InkText.caption(
-              isUser
-                  ? l10n.t(L10nKey.shellRoleUser)
-                  : l10n.t(L10nKey.shellRoleAssistant),
-              color: isUser ? theme.accentBrass : theme.inkMuted,
-            ),
-            body,
-          ],
-        ),
+        child: bistreColumn([
+          InkText.caption(
+            isUser
+                ? l10n.t(L10nKey.shellRoleUser)
+                : l10n.t(L10nKey.shellRoleAssistant),
+            color: isUser ? theme.accentBrass : theme.inkMuted,
+          ),
+          body,
+        ], spacing: 4),
       ),
     );
   }

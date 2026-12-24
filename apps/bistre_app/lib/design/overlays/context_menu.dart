@@ -446,11 +446,11 @@ class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
         onPressed: _ctrl.toggle,
         iconBuilder: (fg) {
           final dot = bistreDot(fg, (large ? 2.4 : 2.2) * scale);
-          return Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: (large ? 2.6 : 2.2) * scale,
-            children: [dot, dot, dot],
-          );
+          return bistreRow([
+            dot,
+            dot,
+            dot,
+          ], spacing: (large ? 2.6 : 2.2) * scale);
         },
       ),
     );

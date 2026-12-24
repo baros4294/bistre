@@ -349,61 +349,57 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         title: tr(L10nKey.settingsAgentWorkspaceDir),
         children: [
           const EdgeInsetsDirectional.all(16).pad(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (ctrl.activeGitBranch.isNotEmpty) ...[
-                  WaxSealBadge(label: ctrl.activeGitBranch),
-                  const SizedBox(height: 8),
-                ],
-                if (ctrl.workspaceFolders.isEmpty)
-                  InkText.compact(
-                    tr(L10nKey.settingsAgentNoFolders),
-                    color: _t.inkMuted,
-                  )
-                else
-                  for (final folder in ctrl.workspaceFolders)
-                    buildAgentRemovableListRow(
-                      _t,
-                      BistreUiIcon.folder,
-                      folder,
-                      removeLabel: tr(L10nKey.settingsAgentRemoveFolder, {
-                        'folder': folder,
-                      }),
-                      onRemove: () =>
-                          unawaited(ctrl.removeWorkspaceFolder(folder)),
-                    ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    EngravedButton(
-                      label: ctrl.workspaceFolders.isEmpty
-                          ? tr(L10nKey.settingsAgentChooseFolder)
-                          : tr(L10nKey.settingsAgentAddFolder),
-                      compact: true,
-                      icon: BistreUiIcon.folder,
-                      onPressed: () async {
-                        final picked = await BistreDesktopHost.pickLocalFolder(
-                          title: tr(L10nKey.settingsAgentWorkspaceDir),
-                        );
-                        if (picked != null && picked.isNotEmpty) {
-                          await ctrl.addWorkspaceFolder(picked);
-                        }
-                      },
-                    ),
-                    if (ctrl.workspaceFolders.isNotEmpty)
-                      EngravedButton(
-                        label: tr(L10nKey.settingsProfileAvatarClear),
-                        compact: true,
-                        onPressed: () =>
-                            unawaited(ctrl.clearWorkspaceFolders()),
-                      ),
-                  ],
-                ),
+            bistreColumn([
+              if (ctrl.activeGitBranch.isNotEmpty) ...[
+                WaxSealBadge(label: ctrl.activeGitBranch),
+                const SizedBox(height: 8),
               ],
-            ),
+              if (ctrl.workspaceFolders.isEmpty)
+                InkText.compact(
+                  tr(L10nKey.settingsAgentNoFolders),
+                  color: _t.inkMuted,
+                )
+              else
+                for (final folder in ctrl.workspaceFolders)
+                  buildAgentRemovableListRow(
+                    _t,
+                    BistreUiIcon.folder,
+                    folder,
+                    removeLabel: tr(L10nKey.settingsAgentRemoveFolder, {
+                      'folder': folder,
+                    }),
+                    onRemove: () =>
+                        unawaited(ctrl.removeWorkspaceFolder(folder)),
+                  ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  EngravedButton(
+                    label: ctrl.workspaceFolders.isEmpty
+                        ? tr(L10nKey.settingsAgentChooseFolder)
+                        : tr(L10nKey.settingsAgentAddFolder),
+                    compact: true,
+                    icon: BistreUiIcon.folder,
+                    onPressed: () async {
+                      final picked = await BistreDesktopHost.pickLocalFolder(
+                        title: tr(L10nKey.settingsAgentWorkspaceDir),
+                      );
+                      if (picked != null && picked.isNotEmpty) {
+                        await ctrl.addWorkspaceFolder(picked);
+                      }
+                    },
+                  ),
+                  if (ctrl.workspaceFolders.isNotEmpty)
+                    EngravedButton(
+                      label: tr(L10nKey.settingsProfileAvatarClear),
+                      compact: true,
+                      onPressed: () => unawaited(ctrl.clearWorkspaceFolders()),
+                    ),
+                ],
+              ),
+            ], start: true),
           ),
         ],
       ),
@@ -538,87 +534,84 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                     ? L10nKey.placeholderServerUrl
                     : L10nKey.placeholderMcpCommand,
               );
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+              return bistreColumn([
+                Row(
+                  spacing: 8,
+                  children: [
+                    const BistreIcon.accent(BistreUiIcon.server),
+                    SettingsPageHeader(
+                      title: tr(L10nKey.settingsAgentMcpTitle),
+                      role: InkTextRole.titleMedium,
+                    ).exp,
+                    if (!narrow)
+                      Wrap(spacing: 6, runSpacing: 6, children: secondary),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (servers.isNotEmpty) ...[
+                  for (final srv in servers) ...[
+                    McpServerRow(
+                      controller: ctrl,
+                      server: srv,
+                      report: _mcpOutcomes[srv.id]?.report,
+                      failure: _mcpOutcomes[srv.id]?.failure,
+                      onDiscover: _discoveringIdBusy
+                          ? null
+                          : () => unawaited(_discoverServer(srv)),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  const SizedBox(height: 6),
+                ],
+                BistreSegmentedControl<String>(
+                  semanticsLabel: tr(L10nKey.settingsAgentMcpTransport),
+                  selected: _mcpTransport,
+                  onSelected: (v) => setState(() {
+                    _mcpTransport = v;
+                    _mcpErrors[0] = _mcpErrors[1] = null;
+                  }),
+                  options: settingsSegmentedOptions(_l, const [
+                    ('http', L10nKey.settingsAgentTransportHttp),
+                    ('stdio', L10nKey.settingsAgentTransportStdio),
+                  ]),
+                ).align(AlignmentDirectional.centerStart),
+                if (narrow) ...[
+                  const SizedBox(height: 8),
+                  BistreActionBar(secondary: secondary),
+                ],
+                const SizedBox(height: 12),
+                if (narrow) ...[
+                  nameF,
+                  const SizedBox(height: 8),
+                  targetF,
+                ] else
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 8,
                     children: [
-                      const BistreIcon.accent(BistreUiIcon.server),
-                      SettingsPageHeader(
-                        title: tr(L10nKey.settingsAgentMcpTitle),
-                        role: InkTextRole.titleMedium,
-                      ).exp,
-                      if (!narrow)
-                        Wrap(spacing: 6, runSpacing: 6, children: secondary),
+                      Expanded(flex: 2, child: nameF),
+                      Expanded(flex: 3, child: targetF),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  if (servers.isNotEmpty) ...[
-                    for (final srv in servers) ...[
-                      McpServerRow(
-                        controller: ctrl,
-                        server: srv,
-                        report: _mcpOutcomes[srv.id]?.report,
-                        failure: _mcpOutcomes[srv.id]?.failure,
-                        onDiscover: _discoveringIdBusy
-                            ? null
-                            : () => unawaited(_discoverServer(srv)),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    const SizedBox(height: 6),
-                  ],
-                  BistreSegmentedControl<String>(
-                    semanticsLabel: tr(L10nKey.settingsAgentMcpTransport),
-                    selected: _mcpTransport,
-                    onSelected: (v) => setState(() {
-                      _mcpTransport = v;
-                      _mcpErrors[0] = _mcpErrors[1] = null;
-                    }),
-                    options: settingsSegmentedOptions(_l, const [
-                      ('http', L10nKey.settingsAgentTransportHttp),
-                      ('stdio', L10nKey.settingsAgentTransportStdio),
-                    ]),
-                  ).align(AlignmentDirectional.centerStart),
-                  if (narrow) ...[
-                    const SizedBox(height: 8),
-                    BistreActionBar(secondary: secondary),
-                  ],
-                  const SizedBox(height: 12),
-                  if (narrow) ...[
-                    nameF,
-                    const SizedBox(height: 8),
-                    targetF,
-                  ] else
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 8,
-                      children: [
-                        Expanded(flex: 2, child: nameF),
-                        Expanded(flex: 3, child: targetF),
-                      ],
-                    ),
-                  const SizedBox(height: 10),
-                  EngravedButton(
-                    label: tr(L10nKey.settingsAgentMcpAdd),
-                    primary: true,
-                    compact: true,
-                    onPressed: () => unawaited(_addMcpServer()),
-                  ).align(AlignmentDirectional.centerEnd),
-                  DisclosureReveal(
-                    open: _registryOpen,
-                    childBuilder: (_) =>
-                        const EdgeInsetsDirectional.only(top: 12).pad(
-                          BistreSettingAnchor(
-                            anchorKey: 'agent.mcp.registry',
-                            borderRadius: BistreRadius.control,
-                            child: McpRegistryBrowser(controller: ctrl),
-                          ),
+                const SizedBox(height: 10),
+                EngravedButton(
+                  label: tr(L10nKey.settingsAgentMcpAdd),
+                  primary: true,
+                  compact: true,
+                  onPressed: () => unawaited(_addMcpServer()),
+                ).align(AlignmentDirectional.centerEnd),
+                DisclosureReveal(
+                  open: _registryOpen,
+                  childBuilder: (_) =>
+                      const EdgeInsetsDirectional.only(top: 12).pad(
+                        BistreSettingAnchor(
+                          anchorKey: 'agent.mcp.registry',
+                          borderRadius: BistreRadius.control,
+                          child: McpRegistryBrowser(controller: ctrl),
                         ),
-                  ),
-                ],
-              );
+                      ),
+                ),
+              ]);
             },
           ),
         ),

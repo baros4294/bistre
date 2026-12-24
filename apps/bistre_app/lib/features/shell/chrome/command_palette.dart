@@ -14,7 +14,7 @@ import '../controller/folio_controller.dart';
 import 'chat_header_actions.dart' show ChatExportFormat;
 import 'global_search_hit_card.dart';
 
-/// Instant keyboard-driven Command Menu across Actions, Chats, and Assistants.
+/// Instant keyboard-driven Command Menu across Actions, Projects, Chats, and Assistants.
 class CommandPalette extends StatefulWidget {
   const CommandPalette({
     super.key,
@@ -43,6 +43,7 @@ class _CommandPaletteState extends State<CommandPalette>
     FolioController ctrl,
   ) {
     final actionsSection = l10n.t(L10nKey.paletteSectionActions);
+    final projectsSection = l10n.t(L10nKey.paletteSectionProjects);
     final chatsSection = l10n.t(L10nKey.paletteSectionFolios);
     final assistantsSection = l10n.t(L10nKey.paletteSectionAssistants);
     _PaletteEntry act(
@@ -133,6 +134,15 @@ class _CommandPaletteState extends State<CommandPalette>
       if (ctrl.activeThread != null)
         for (final f in ChatExportFormat.values)
           act(f.icon, f.paletteKey, () => f.run(l10n, ctrl, palette: true)),
+      for (final project in ctrl.projects)
+        (
+          section: projectsSection,
+          icon: BistreUiIcon.folder,
+          label: project.name,
+          shortcut: project.folderPath,
+          isKeyCombo: false,
+          onRun: () => ctrl.openProjectWorkspace(project.id),
+        ),
       for (final thread in ctrl.threads)
         (
           section: chatsSection,

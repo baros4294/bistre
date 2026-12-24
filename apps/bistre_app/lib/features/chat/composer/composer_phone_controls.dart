@@ -163,20 +163,16 @@ class ComposerGhostChip extends StatelessWidget {
           ),
           child: BistreSpacing.xy(hasText ? (tonal ? 8 : 9) : 8, tonal ? 4 : 5)
               .pad(
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    leading,
-                    if (hasText)
-                      InkText.label(
-                        label,
-                        softWrap: false,
-                        color: active ? theme.inkPrimary : theme.inkSecondary,
-                        singleLine: true,
-                      ).flexible,
-                  ],
-                ),
+                bistreRow([
+                  leading,
+                  if (hasText)
+                    InkText.label(
+                      label,
+                      softWrap: false,
+                      color: active ? theme.inkPrimary : theme.inkSecondary,
+                      singleLine: true,
+                    ).flexible,
+                ], spacing: 6),
               ),
         ).constrain(minHeight: tonal ? 30 : 32),
       ),
@@ -283,70 +279,62 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
       builder: (context, value, _) {
         final ready = value.text.trim().isNotEmpty || hasAttachments;
         if (streaming) {
-          return Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 6,
-            children: [
-              if (ready) ...[
-                ComposerCircleAction(
-                  key: const ValueKey('composer_queue'),
-                  icon: BistreUiIcon.queue,
-                  size: 34,
-                  iconSize: 15,
-                  semanticsLabel: l10n.t(L10nKey.composerQueueAction),
-                  onPressed: onSend,
-                ),
-                EngravedButton(
-                  key: const ValueKey('composer_steer_now'),
-                  label: l10n.t(L10nKey.composerSteerNowAction),
-                  primary: true,
-                  compact: true,
-                  onPressed: onSteerNow,
-                ),
-              ],
+          return bistreRow([
+            if (ready) ...[
               ComposerCircleAction(
-                key: const ValueKey('composer_stop'),
-                icon: BistreUiIcon.stop,
-                danger: true,
+                key: const ValueKey('composer_queue'),
+                icon: BistreUiIcon.queue,
                 size: 34,
-                iconSize: 13,
-                semanticsLabel: l10n.t(L10nKey.chatActionStop),
-                onPressed: onStop,
+                iconSize: 15,
+                semanticsLabel: l10n.t(L10nKey.composerQueueAction),
+                onPressed: onSend,
+              ),
+              EngravedButton(
+                key: const ValueKey('composer_steer_now'),
+                label: l10n.t(L10nKey.composerSteerNowAction),
+                primary: true,
+                compact: true,
+                onPressed: onSteerNow,
               ),
             ],
-          );
-        }
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 4,
-          children: [
-            if (canDictate)
-              composerVoiceIconButton(
-                context,
-                BistreUiIcon.mic,
-                dictating,
-                L10nKey.composerVoiceDictate,
-                onDictate,
-              ),
-            if (canCaptureMic)
-              composerVoiceIconButton(
-                context,
-                BistreUiIcon.audioLines,
-                liveVoiceActive,
-                L10nKey.composerLiveVoicePill,
-                onToggleLive,
-              ),
             ComposerCircleAction(
-              icon: BistreUiIcon.send,
-              primary: ready,
-              muted: !ready,
+              key: const ValueKey('composer_stop'),
+              icon: BistreUiIcon.stop,
+              danger: true,
               size: 34,
-              iconSize: 15,
-              semanticsLabel: l10n.t(L10nKey.shellComposerSend),
-              onPressed: onSend,
+              iconSize: 13,
+              semanticsLabel: l10n.t(L10nKey.chatActionStop),
+              onPressed: onStop,
             ),
-          ],
-        );
+          ], spacing: 6);
+        }
+        return bistreRow([
+          if (canDictate)
+            composerVoiceIconButton(
+              context,
+              BistreUiIcon.mic,
+              dictating,
+              L10nKey.composerVoiceDictate,
+              onDictate,
+            ),
+          if (canCaptureMic)
+            composerVoiceIconButton(
+              context,
+              BistreUiIcon.audioLines,
+              liveVoiceActive,
+              L10nKey.composerLiveVoicePill,
+              onToggleLive,
+            ),
+          ComposerCircleAction(
+            icon: BistreUiIcon.send,
+            primary: ready,
+            muted: !ready,
+            size: 34,
+            iconSize: 15,
+            semanticsLabel: l10n.t(L10nKey.shellComposerSend),
+            onPressed: onSend,
+          ),
+        ], spacing: 4);
       },
     );
   }
@@ -367,47 +355,43 @@ Widget buildComposerSendActions(
       l10n = BistreLocalizations.of(context),
       streaming = ctrl.isStreaming,
       dictating = ctrl.dictatingActive;
-  return Row(
-    mainAxisSize: MainAxisSize.min,
-    spacing: 6,
-    children: [
-      if (streaming && hasText)
-        EngravedButton(
-          label: l10n.t(L10nKey.composerSteerNowAction),
-          compact: true,
-          onPressed: onSteerNow,
+  return bistreRow([
+    if (streaming && hasText)
+      EngravedButton(
+        label: l10n.t(L10nKey.composerSteerNowAction),
+        compact: true,
+        onPressed: onSteerNow,
+      ),
+    if (streaming)
+      ComposerCircleAction(
+        key: const ValueKey('composer_stop_phone'),
+        icon: BistreUiIcon.stop,
+        danger: true,
+        iconSize: 13,
+        semanticsLabel: l10n.t(L10nKey.chatActionStop),
+        onPressed: () => unawaited(ctrl.cancelStreaming()),
+      ),
+    if (hasText || (!streaming && !BistreDesktopHost.canDictate))
+      ComposerCircleAction(
+        key: ValueKey(
+          streaming ? 'composer_queue_phone' : 'composer_send_phone',
         ),
-      if (streaming)
-        ComposerCircleAction(
-          key: const ValueKey('composer_stop_phone'),
-          icon: BistreUiIcon.stop,
-          danger: true,
-          iconSize: 13,
-          semanticsLabel: l10n.t(L10nKey.chatActionStop),
-          onPressed: () => unawaited(ctrl.cancelStreaming()),
+        icon: streaming ? BistreUiIcon.queue : BistreUiIcon.send,
+        primary: hasText,
+        semanticsLabel: l10n.t(
+          streaming ? L10nKey.composerQueueAction : L10nKey.shellComposerSend,
         ),
-      if (hasText || (!streaming && !BistreDesktopHost.canDictate))
-        ComposerCircleAction(
-          key: ValueKey(
-            streaming ? 'composer_queue_phone' : 'composer_send_phone',
-          ),
-          icon: streaming ? BistreUiIcon.queue : BistreUiIcon.send,
-          primary: hasText,
-          semanticsLabel: l10n.t(
-            streaming ? L10nKey.composerQueueAction : L10nKey.shellComposerSend,
-          ),
-          onPressed: hasText ? onSend : null,
-        )
-      else if (!streaming)
-        BistreIconButton(
-          icon: BistreUiIcon.mic,
-          size: 16,
-          dimension: 36,
-          active: dictating,
-          color: dictating ? theme.accentWax : theme.inkSecondary,
-          semanticsLabel: l10n.t(L10nKey.composerVoiceDictate),
-          onPressed: onDictate,
-        ),
-    ],
-  );
+        onPressed: hasText ? onSend : null,
+      )
+    else if (!streaming)
+      BistreIconButton(
+        icon: BistreUiIcon.mic,
+        size: 16,
+        dimension: 36,
+        active: dictating,
+        color: dictating ? theme.accentWax : theme.inkSecondary,
+        semanticsLabel: l10n.t(L10nKey.composerVoiceDictate),
+        onPressed: onDictate,
+      ),
+  ], spacing: 6);
 }

@@ -95,16 +95,12 @@ class FolioAsyncPanel<T> extends StatelessWidget {
     Widget withTopSlot(Widget slot, T data) => LayoutBuilder(
       builder: (context, constraints) {
         final body = builder(context, data);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            slot,
-            constraints.hasBoundedHeight && body is! Flexible
-                ? body.flexible
-                : body,
-          ],
-        );
+        return bistreColumn([
+          slot,
+          constraints.hasBoundedHeight && body is! Flexible
+              ? body.flexible
+              : body,
+        ]);
       },
     );
 

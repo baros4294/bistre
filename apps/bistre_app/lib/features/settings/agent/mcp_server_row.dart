@@ -103,15 +103,11 @@ class _McpServerRowState extends State<McpServerRow> {
       isError: true,
       child: LabelControlLayout(
         gap: BistreSpacing.s8,
-        label: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            InkText.caption(msg, color: theme.statusErr),
-            if (reason != null && reason.isNotEmpty)
-              InkText.caption(l10n.isolate(reason), color: theme.inkSecondary),
-          ],
-        ),
+        label: bistreColumn([
+          InkText.caption(msg, color: theme.statusErr),
+          if (reason != null && reason.isNotEmpty)
+            InkText.caption(l10n.isolate(reason), color: theme.inkSecondary),
+        ], start: true),
         control: Wrap(
           spacing: 6,
           runSpacing: 6,
@@ -168,10 +164,8 @@ class _McpServerRowState extends State<McpServerRow> {
   Widget _buildHeader(BistreLocalizationController l10n, int count) {
     final s = widget.server;
     return LabelControlLayout(
-      label: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 2,
-        children: [
+      label: bistreColumn(
+        [
           InkText(s.name, role: InkTextRole.labelStrong),
           InkText.caption(
             l10n.joinMeta([
@@ -185,6 +179,8 @@ class _McpServerRowState extends State<McpServerRow> {
             singleLine: true,
           ),
         ],
+        spacing: 2,
+        start: true,
       ),
       control: Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -224,47 +220,41 @@ class _McpServerRowState extends State<McpServerRow> {
   ) {
     final sid = widget.server.id;
     final inherited = effectiveMcpServerPermissionFor(widget.controller, sid);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SizedBox(height: 8),
-        EngravedButton(
-          key: ValueKey('mcp_tools_toggle_$sid'),
-          label: l10n.t(L10nKey.settingsAgentMcpToolsCount, {
-            'count': tools.length,
-          }),
-          compact: true,
-          expanded: _toolsExpanded,
-          leading:
-              (_toolsExpanded
-                      ? BistreUiIcon.chevronDown
-                      : BistreUiIcon.chevronEnd)
-                  .glyph(11, theme.inkSecondary),
-          onPressed: () => setState(() => _toolsExpanded = !_toolsExpanded),
-        ).align(AlignmentDirectional.centerStart),
-        DisclosureReveal(
-          open: _toolsExpanded,
-          childBuilder: (_) => BistreSpacing.steb(8, 6, 0, 0).pad(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final tool in tools)
-                  BistreSpacing.xy(0, 3).pad(
-                    _permRow(
-                      l10n,
-                      'mcp_tool_perm_${sid}_$tool',
-                      tool,
-                      mcpToolPermissionKey(sid, tool),
-                      inherited,
-                      isTool: true,
-                    ),
-                  ),
-              ],
-            ),
-          ),
+    return bistreColumn([
+      const SizedBox(height: 8),
+      EngravedButton(
+        key: ValueKey('mcp_tools_toggle_$sid'),
+        label: l10n.t(L10nKey.settingsAgentMcpToolsCount, {
+          'count': tools.length,
+        }),
+        compact: true,
+        expanded: _toolsExpanded,
+        leading:
+            (_toolsExpanded
+                    ? BistreUiIcon.chevronDown
+                    : BistreUiIcon.chevronEnd)
+                .glyph(11, theme.inkSecondary),
+        onPressed: () => setState(() => _toolsExpanded = !_toolsExpanded),
+      ).align(AlignmentDirectional.centerStart),
+      DisclosureReveal(
+        open: _toolsExpanded,
+        childBuilder: (_) => BistreSpacing.steb(8, 6, 0, 0).pad(
+          bistreColumn([
+            for (final tool in tools)
+              BistreSpacing.xy(0, 3).pad(
+                _permRow(
+                  l10n,
+                  'mcp_tool_perm_${sid}_$tool',
+                  tool,
+                  mcpToolPermissionKey(sid, tool),
+                  inherited,
+                  isTool: true,
+                ),
+              ),
+          ]),
         ),
-      ],
-    );
+      ),
+    ]);
   }
 
   @override
@@ -276,41 +266,38 @@ class _McpServerRowState extends State<McpServerRow> {
         ? (widget.report!.toolNames.toSet().toList()..sort())
         : cachedMcpToolsFor(ctrl, s.id);
     return FolioSurface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildHeader(l10n, widget.report?.toolNames.length ?? tools.length),
+      child: bistreColumn([
+        _buildHeader(l10n, widget.report?.toolNames.length ?? tools.length),
+        const SizedBox(height: 8),
+        if (widget.failure case final err?) ...[
+          _buildInlineFailure(context, l10n, err),
           const SizedBox(height: 8),
-          if (widget.failure case final err?) ...[
-            _buildInlineFailure(context, l10n, err),
-            const SizedBox(height: 8),
-          ],
-          _permRow(
-            l10n,
-            'mcp_server_perm_${s.id}',
-            l10n.t(L10nKey.settingsAgentMcpServerPerm),
-            mcpServerPermissionKey(s.id),
-            ctrl.toolPermissionFor('mcp'),
-          ),
-          if (tools.isNotEmpty)
-            _buildToolsSection(l10n, BistreTheme.of(context), tools),
-          const SizedBox(height: 8),
-          if (s.transport == 'stdio')
-            McpEnvEditor(
-              key: ValueKey('mcp_env_${s.id}'),
-              controller: ctrl,
-              server: s,
-            )
-          else
-            McpTokenRow(
-              key: ValueKey(s.id),
-              controller: ctrl,
-              serverId: s.id,
-              authMode: s.authMode,
-              onAuthModeChanged: (m) => _updateServer(s.copyWith(authMode: m)),
-            ),
         ],
-      ),
+        _permRow(
+          l10n,
+          'mcp_server_perm_${s.id}',
+          l10n.t(L10nKey.settingsAgentMcpServerPerm),
+          mcpServerPermissionKey(s.id),
+          ctrl.toolPermissionFor('mcp'),
+        ),
+        if (tools.isNotEmpty)
+          _buildToolsSection(l10n, BistreTheme.of(context), tools),
+        const SizedBox(height: 8),
+        if (s.transport == 'stdio')
+          McpEnvEditor(
+            key: ValueKey('mcp_env_${s.id}'),
+            controller: ctrl,
+            server: s,
+          )
+        else
+          McpTokenRow(
+            key: ValueKey(s.id),
+            controller: ctrl,
+            serverId: s.id,
+            authMode: s.authMode,
+            onAuthModeChanged: (m) => _updateServer(s.copyWith(authMode: m)),
+          ),
+      ]),
     );
   }
 }
