@@ -10645,13 +10645,6 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "settings.tab.memory": {
-      "message": "الذاكرة",
-      "context": "Settings tab for cross-chat memory, skills, hooks, and schedules",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "settings.tab.projects": {
       "message": "المشاريع",
       "context": "Settings tab label; also the sidebar caption above the project groups",
@@ -11636,6 +11629,13 @@
       "context": "Empty state for discovered skills",
       "tone": "calm_editorial",
       "max_chars": 110,
+      "placeholders": {}
+    },
+    "skills.hub_title": {
+      "message": "المهارات",
+      "context": "Agent settings hub row title and composer slash menu badge for skills",
+      "tone": "calm_editorial",
+      "max_chars": 24,
       "placeholders": {}
     },
     "skills.install_file": {
