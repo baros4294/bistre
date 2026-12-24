@@ -97,9 +97,8 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
   void didUpdateWidget(covariant FencedCodeCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     // The fold setting changed while this block is on screen: apply it now.
-    if (oldWidget.startFolded != widget.startFolded) {
+    if (oldWidget.startFolded != widget.startFolded)
       _folded = widget.startFolded;
-    }
   }
 
   String get _resolvedCode => widget.sourceRope != null
@@ -108,13 +107,9 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
             ? widget.sourceBuffer!.substring(widget.codeStart, widget.codeEnd)
             : widget.code);
 
-  void _handleCopy() {
-    if (widget.onCopyCode != null) {
-      widget.onCopyCode!(_resolvedCode);
-    } else {
-      widget.onCopy?.call();
-    }
-  }
+  void _handleCopy() => widget.onCopyCode != null
+      ? widget.onCopyCode!(_resolvedCode)
+      : widget.onCopy?.call();
 
   @override
   Widget build(BuildContext context) {
