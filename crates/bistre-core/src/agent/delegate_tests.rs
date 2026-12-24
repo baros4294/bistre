@@ -900,12 +900,11 @@ async fn missing_base_sha_fails_closed() -> TestRes {
 
 async fn run_two_workers(
     h: &WorkerHarness,
-    scripts: Vec<Scripted>,
+    srv: MockServer,
     expect_ok: bool,
     expect_status: RunStatus,
     expect_reqs: usize,
 ) -> TestRes {
-    let srv = MockServer::start(scripts).await?;
     let (keys, cancel) = (
         crate::credentials::KeyRing::default(),
         Arc::new(AtomicBool::new(false)),
@@ -937,7 +936,11 @@ async fn run_two_workers(
         .filter(|r| r.parent_run_id.as_deref() == Some(h.parent_id.as_str()))
         .collect();
     assert_eq!(runs.len(), 2);
-    assert!(runs.iter().all(|r| r.status == expect_status));
+    assert!(
+        runs.iter().all(|r| r.status == expect_status),
+        "expected {expect_status:?}, got: {:?}",
+        runs.iter().map(|r| r.status).collect::<Vec<_>>()
+    );
     assert_eq!(srv.finish().await.len(), expect_reqs);
     Ok(())
 }
@@ -945,28 +948,35 @@ async fn run_two_workers(
 #[tokio::test]
 async fn parallel_workers_isolate_or_fail_closed() -> TestRes {
     let ok_h = setup_worker_harness("ParOk").await?;
-    let scripts = vec![
-        Scripted::sse(sse_tool_call(
-            "c1",
-            "write",
-            &json!({ "path": "w1.txt", "content": "one\n" }),
-        )),
-        Scripted::sse(sse_tool_call(
-            "c2",
-            "write",
-            &json!({ "path": "w2.txt", "content": "two\n" }),
-        )),
-        Scripted::sse(sse_text("done 1")),
-        Scripted::sse(sse_text("done 2")),
-    ];
-    run_two_workers(&ok_h, scripts, true, RunStatus::ReviewPending, 4).await?;
+    let ok_srv = MockServer::start_with_handler(4, |req| {
+        let body = String::from_utf8_lossy(&req.body);
+        if body.contains("\"role\":\"tool\"") {
+            return Scripted::sse(sse_text("done"));
+        }
+        if body.contains("Write w1.txt") {
+            Scripted::sse(sse_tool_call(
+                "c1",
+                "write",
+                &json!({ "path": "w1.txt", "content": "one\n" }),
+            ))
+        } else {
+            Scripted::sse(sse_tool_call(
+                "c2",
+                "write",
+                &json!({ "path": "w2.txt", "content": "two\n" }),
+            ))
+        }
+    })
+    .await?;
+    run_two_workers(&ok_h, ok_srv, true, RunStatus::ReviewPending, 4).await?;
     assert!(std::fs::symlink_metadata(ok_h.repo.join("w1.txt")).is_err());
     assert!(std::fs::symlink_metadata(ok_h.repo.join("w2.txt")).is_err());
     ok_h.engine.storage.shutdown()?;
 
     let fail_h = setup_worker_harness("ParFail").await?;
     std::fs::remove_dir_all(fail_h.repo.join(".git"))?;
-    run_two_workers(&fail_h, Vec::new(), false, RunStatus::Failed, 0).await?;
+    let fail_srv = MockServer::start(Vec::new()).await?;
+    run_two_workers(&fail_h, fail_srv, false, RunStatus::Failed, 0).await?;
     assert_eq!(
         std::fs::read_to_string(fail_h.repo.join("hello.txt"))?,
         "base line\n"
