@@ -16,7 +16,9 @@ use zeroize::Zeroizing;
 
 use crate::{
     sync::archive::{package_sync_archive, sync_err, unpack_sync_archive},
-    sync::backend::{SyncBackend, normalize_remote_prefix, validate_sync_endpoint},
+    sync::backend::{
+        PutOutcome, PutPrecondition, SyncBackend, normalize_remote_prefix, validate_sync_endpoint,
+    },
     sync::s3::S3Backend,
     sync::webdav::WebDavBackend,
     sync::{MAX_SNAPSHOT_BYTES, SYNC_FORMAT_VERSION},
@@ -176,7 +178,7 @@ pub(crate) async fn test_sync_connection(
     let cfg = load_stored_config(storage)?;
     let backend = build_backend(&cfg, vault)?;
     backend.test_connection().await?;
-    let remote_manifest = backend.get_manifest().await?;
+    let remote_manifest = backend.get_manifest().await?.map(|(m, _)| m);
     Ok(SyncTestResult {
         reachable: true,
         has_remote_snapshot: remote_manifest.is_some(),
@@ -229,7 +231,7 @@ async fn push_with_backend(
         vault,
     } = *ctx;
     let remote = backend.get_manifest().await?;
-    if let Some(ref remote_manifest) = remote
+    if let Some((ref remote_manifest, _)) = remote
         && !force_overwrite
         && cfg.is_remote_conflict(remote_manifest)
     {
@@ -239,15 +241,23 @@ async fn push_with_backend(
             remote_manifest: Some(remote_manifest.clone()),
         });
     }
+    let manifest_precondition = PutPrecondition::for_manifest(
+        remote.is_some(),
+        remote.as_ref().and_then(|(_, etag)| etag.as_deref()),
+        force_overwrite,
+    )?;
 
     let now_ms = crate::turn_context::utc_now_unix_ms();
     let (archive_plain, schema_version) =
         package_sync_archive(data_dir, storage, vault, cfg.include_providers, now_ms)?;
     let ciphertext = encrypt_snapshot(passphrase, &archive_plain)?;
+    if ciphertext.len() > MAX_SNAPSHOT_BYTES {
+        return Err(sync_err("sync_snapshot_too_large"));
+    }
     let content_hash = blake3::hash(&ciphertext).to_hex().to_string();
     let next_revision = remote
         .as_ref()
-        .map_or(cfg.last_synced_revision, |m| {
+        .map_or(cfg.last_synced_revision, |(m, _)| {
             m.revision.max(cfg.last_synced_revision)
         })
         .saturating_add(1);
@@ -269,9 +279,26 @@ async fn push_with_backend(
     };
 
     backend
-        .put_object(&object_name, ciphertext, "application/octet-stream")
+        .put_object(
+            &object_name,
+            ciphertext,
+            "application/octet-stream",
+            PutPrecondition::Unconditional,
+        )
         .await?;
-    backend.put_manifest(&manifest).await?;
+    if matches!(
+        backend
+            .put_manifest(&manifest, manifest_precondition)
+            .await?,
+        PutOutcome::PreconditionFailed
+    ) {
+        let latest = backend.get_manifest().await?.map(|(m, _)| m);
+        return Ok(SyncPushResult {
+            status: "conflict".to_owned(),
+            manifest: None,
+            remote_manifest: latest,
+        });
+    }
 
     cfg.record_synced(manifest.revision, manifest.timestamp_ms, content_hash);
     save_stored_config(storage, cfg)?;
@@ -279,7 +306,7 @@ async fn push_with_backend(
     Ok(SyncPushResult {
         status: "pushed".to_owned(),
         manifest: Some(manifest),
-        remote_manifest: remote,
+        remote_manifest: remote.map(|(m, _)| m),
     })
 }
 
@@ -308,7 +335,7 @@ async fn pull_with_backend(
     mut local_cfg: StoredSyncConfig,
     passphrase: &[u8],
 ) -> BistreResult<SyncPullResult> {
-    let manifest = backend
+    let (manifest, _) = backend
         .get_manifest()
         .await?
         .ok_or_else(|| crate::tool_spill::err_not_found("sync_remote_empty"))?;
@@ -318,7 +345,8 @@ async fn pull_with_backend(
     let ciphertext = backend
         .get_object(&manifest.snapshot_object, MAX_SNAPSHOT_BYTES)
         .await?
-        .ok_or_else(|| crate::tool_spill::err_not_found("sync_snapshot_missing"))?;
+        .ok_or_else(|| crate::tool_spill::err_not_found("sync_snapshot_missing"))?
+        .bytes;
     if blake3::hash(&ciphertext).to_hex().as_str() != manifest.content_hash {
         return Err(sync_err("sync_ciphertext_hash_mismatch"));
     }

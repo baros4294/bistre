@@ -11,10 +11,11 @@ use proptest::test_runner::{Config, RngSeed};
 use tempfile::tempdir;
 
 use super::{
-    ARCHIVE_DB_NAME, ARCHIVE_META_NAME, ARCHIVE_PROVIDERS_NAME, MAX_ARCHIVE_ENTRIES,
+    ARCHIVE_DB_NAME, ARCHIVE_META_NAME, ARCHIVE_PROVIDERS_NAME, ArchiveBudget, MAX_ARCHIVE_ENTRIES,
     MAX_PROVIDER_BUNDLE_BYTES, MAX_SINGLE_ATTACHMENT_BYTES, MAX_TOTAL_UNPACK_BYTES,
-    extract_entry_to_file, package_sync_archive, parse_staged_secrets, read_archive_meta,
-    read_bounded_zip_entry, rollback_database, sanitize_attachment_rel_path, unpack_sync_archive,
+    extract_entry_to_file, package_sync_archive, package_sync_archive_with_budget,
+    parse_staged_secrets, read_archive_meta, read_bounded_zip_entry, rollback_database,
+    sanitize_attachment_rel_path, unpack_sync_archive,
 };
 use crate::sync::SYNC_FORMAT_VERSION;
 
@@ -350,6 +351,148 @@ fn unpack_skips_disabled_provider_restore() -> TestResult {
     assert_eq!(
         std::fs::read(dir_b.path().join(bistre_crypto::LOCAL_VAULT_FILE))?,
         b"{not-json"
+    );
+    Ok(())
+}
+
+fn attach_node_refs(
+    storage: &StorageHandle,
+    rel_paths: &[String],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let thread =
+        storage.create_thread(None, "Limits", bistre_protocol::ThreadMode::Act, None, None)?;
+    let items: Vec<String> = rel_paths
+        .iter()
+        .enumerate()
+        .map(|(i, rel)| format!(r#"{{"id":"a{i}","name":"f{i}","mime_type":"application/octet-stream","blob_rel_path":"{rel}","size_bytes":1,"blake3_hex":"00"}}"#))
+        .collect();
+    let meta = format!(r#"{{"attachments":[{}]}}"#, items.join(","));
+    storage.append_node(
+        thread.id,
+        None,
+        bistre_protocol::NodeRole::User,
+        "m".to_owned(),
+        Some(meta),
+    )?;
+    Ok(())
+}
+
+#[test]
+fn package_rejects_invalid_attachment_files() -> TestResult {
+    let (dir, storage, vault) = open_test_env()?;
+    attach_node_refs(&storage, &["attachments/missing.bin".to_owned()])?;
+    let missing = package_sync_archive(dir.path(), &storage, &vault, false, 1_000)
+        .err()
+        .ok_or("expected missing attachment error")?;
+    assert_eq!(missing.key, DiagnosticKey::SyncFailed);
+    assert_eq!(missing.detail_code.as_deref(), Some("sync_att_missing"));
+
+    let att_path = dir.path().join("attachments/missing.bin");
+    std::fs::create_dir_all(&att_path)?;
+    let dir_err = package_sync_archive(dir.path(), &storage, &vault, false, 1_000)
+        .err()
+        .ok_or("expected non-file error")?;
+    assert_eq!(dir_err.detail_code.as_deref(), Some("sync_att_not_file"));
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::remove_dir(&att_path)?;
+        let outside = dir.path().join("outside.bin");
+        bistre_protocol::atomic_write_bytes_private(&outside, b"secret")?;
+        std::os::unix::fs::symlink(&outside, &att_path)?;
+        let sym = package_sync_archive(dir.path(), &storage, &vault, false, 1_000)
+            .err()
+            .ok_or("expected symlink error")?;
+        assert_eq!(sym.detail_code.as_deref(), Some("sync_att_symlink"));
+
+        std::fs::remove_file(&att_path)?;
+        bistre_protocol::atomic_write_bytes_private(&att_path, b"locked")?;
+        std::fs::set_permissions(&att_path, std::fs::Permissions::from_mode(0o000))?;
+        let unread = package_sync_archive(dir.path(), &storage, &vault, false, 1_000);
+        std::fs::set_permissions(&att_path, std::fs::Permissions::from_mode(0o600))?;
+        if let Err(err) = unread {
+            assert_eq!(err.detail_code.as_deref(), Some("sync_att_unreadable"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn package_enforces_attachment_size_entry_caps() -> TestResult {
+    let (dir, storage, vault) = open_test_env()?;
+    std::fs::create_dir_all(dir.path().join("attachments"))?;
+    std::fs::File::create(dir.path().join("attachments/huge.bin"))?
+        .set_len(MAX_SINGLE_ATTACHMENT_BYTES as u64 + 1)?;
+    attach_node_refs(&storage, &["attachments/huge.bin".to_owned()])?;
+    let size_err = package_sync_archive(dir.path(), &storage, &vault, false, 1_000)
+        .err()
+        .ok_or("expected single size error")?;
+    assert_eq!(size_err.detail_code.as_deref(), Some("sync_att_too_large"));
+
+    let (dir2, storage2, vault2) = open_test_env()?;
+    let many: Vec<String> = (0..=(MAX_ARCHIVE_ENTRIES - 2))
+        .map(|i| format!("attachments/item_{i}.bin"))
+        .collect();
+    attach_node_refs(&storage2, &many)?;
+    let count_err = package_sync_archive(dir2.path(), &storage2, &vault2, false, 1_000)
+        .err()
+        .ok_or("expected entry cap error")?;
+    assert_eq!(
+        count_err.detail_code.as_deref(),
+        Some("sync_zip_too_many_entries")
+    );
+    Ok(())
+}
+
+#[test]
+fn package_enforces_total_archive_budgets() -> TestResult {
+    let (dir, storage, vault) = open_test_env()?;
+    bistre_protocol::atomic_write_bytes_private(
+        &dir.path().join("attachments/a.bin"),
+        &[b'A'; 64],
+    )?;
+    bistre_protocol::atomic_write_bytes_private(
+        &dir.path().join("attachments/b.bin"),
+        &[b'B'; 64],
+    )?;
+    attach_node_refs(
+        &storage,
+        &[
+            "attachments/a.bin".to_owned(),
+            "attachments/b.bin".to_owned(),
+        ],
+    )?;
+
+    let entry_budget = ArchiveBudget {
+        entries_left: 4,
+        bytes_left: MAX_TOTAL_UNPACK_BYTES,
+        single_cap: MAX_SINGLE_ATTACHMENT_BYTES as u64,
+    };
+    package_sync_archive_with_budget(dir.path(), &storage, &vault, false, 1_000, entry_budget)?;
+    let prov_err =
+        package_sync_archive_with_budget(dir.path(), &storage, &vault, true, 1_000, entry_budget)
+            .err()
+            .ok_or("expected providers entry to trip max_entries")?;
+    assert_eq!(
+        prov_err.detail_code.as_deref(),
+        Some("sync_zip_too_many_entries")
+    );
+
+    let tmp_db = dir.path().join("probe.sqlite3");
+    storage.backup_database(&tmp_db)?;
+    let tight = ArchiveBudget {
+        entries_left: MAX_ARCHIVE_ENTRIES,
+        bytes_left: std::fs::metadata(&tmp_db)?.len() + 120,
+        single_cap: MAX_SINGLE_ATTACHMENT_BYTES as u64,
+    };
+    let total_err =
+        package_sync_archive_with_budget(dir.path(), &storage, &vault, false, 1_000, tight)
+            .err()
+            .ok_or("expected total byte cap error")?;
+    assert_eq!(
+        total_err.detail_code.as_deref(),
+        Some("sync_archive_too_large")
     );
     Ok(())
 }

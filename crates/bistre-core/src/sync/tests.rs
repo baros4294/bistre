@@ -2,6 +2,7 @@
 //! vault-only credential storage, and conflict detection.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bistre_crypto::VaultKey;
@@ -13,11 +14,14 @@ use bistre_protocol::{
 use reqwest::StatusCode;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
+use tokio::sync::Barrier;
 
 use crate::InProcessEngine;
 use crate::http_clients::sync_client;
 use crate::sync::backend::{
-    append_path_segments, check_sync_put_response, map_sync_http_status, read_sync_get_response,
+    PutOutcome, PutPrecondition, RemoteObject, append_path_segments,
+    check_sync_conditional_put_response, check_sync_put_response, map_sync_http_status,
+    read_sync_get_response,
 };
 use crate::sync::s3_sigv4::{format_amz_timestamps, sign_s3_headers_at};
 use crate::test_support::{MockServer, Scripted};
@@ -26,9 +30,26 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[derive(Default)]
 struct MockRemoteStore {
-    objects: Mutex<HashMap<String, Vec<u8>>>,
+    objects: Mutex<HashMap<String, (Vec<u8>, String)>>,
     auth_headers: Mutex<Vec<String>>,
     methods: Mutex<Vec<String>>,
+    etag_seq: AtomicU64,
+    omit_etag: AtomicBool,
+    manifest_barrier: Mutex<Option<(Arc<Barrier>, AtomicUsize)>>,
+}
+
+impl MockRemoteStore {
+    fn arm_manifest_barrier(&self, parties: usize) {
+        *lock_or_recover(&self.manifest_barrier, "mock_barrier") =
+            Some((Arc::new(Barrier::new(parties)), AtomicUsize::new(parties)));
+    }
+
+    fn take_barrier_ticket(&self) -> Option<Arc<Barrier>> {
+        let guard = lock_or_recover(&self.manifest_barrier, "mock_barrier");
+        let (barrier, rem) = guard.as_ref()?;
+        rem.try_update(Ordering::SeqCst, Ordering::SeqCst, |v| v.checked_sub(1))
+            .map_or(None, |_| Some(Arc::clone(barrier)))
+    }
 }
 
 async fn start_mock_http_storage(
@@ -86,6 +107,33 @@ async fn read_mock_http_request(
     Some((raw, header_end?, content_len))
 }
 
+fn handle_mock_put(
+    store: &MockRemoteStore,
+    path: String,
+    body: Vec<u8>,
+    if_match: Option<&str>,
+    if_none_match: Option<&str>,
+) -> (&'static str, Option<String>) {
+    let mut objs = lock_or_recover(&store.objects, "mock_obj");
+    if if_none_match == Some("*") && objs.contains_key(&path) {
+        return ("412 Precondition Failed", None);
+    }
+    if let Some(exp) = if_match
+        && objs.get(&path).is_none_or(|(_, tag)| tag != exp)
+    {
+        return ("412 Precondition Failed", None);
+    }
+    let etag = format!(
+        "\"etag-{}\"",
+        store.etag_seq.fetch_add(1, Ordering::SeqCst) + 1
+    );
+    objs.insert(path, (body, etag.clone()));
+    (
+        "201 Created",
+        (!store.omit_etag.load(Ordering::SeqCst)).then_some(etag),
+    )
+}
+
 async fn handle_mock_http_connection(
     mut stream: tokio::net::TcpStream,
     store: Arc<MockRemoteStore>,
@@ -99,11 +147,17 @@ async fn handle_mock_http_connection(
     let mut parts = req_line.split_whitespace();
     let method = parts.next().unwrap_or_default().to_owned();
     let path = parts.next().unwrap_or("/").to_owned();
+    let mut if_match = None;
+    let mut if_none_match = None;
     for line in lines {
-        if let Some((k, v)) = line.split_once(':')
-            && k.eq_ignore_ascii_case("authorization")
-        {
-            lock_or_recover(&store.auth_headers, "mock_auth").push(v.trim().to_owned());
+        if let Some((k, v)) = line.split_once(':') {
+            if k.eq_ignore_ascii_case("authorization") {
+                lock_or_recover(&store.auth_headers, "mock_auth").push(v.trim().to_owned());
+            } else if k.eq_ignore_ascii_case("if-match") {
+                if_match = Some(v.trim().to_owned());
+            } else if k.eq_ignore_ascii_case("if-none-match") {
+                if_none_match = Some(v.trim().to_owned());
+            }
         }
     }
     lock_or_recover(&store.methods, "mock_methods").push(method.clone());
@@ -112,24 +166,44 @@ async fn handle_mock_http_connection(
         .unwrap_or(&[])
         .to_vec();
 
-    let (status, resp_body) = match method.as_str() {
-        "PROPFIND" | "OPTIONS" | "HEAD" => ("200 OK", Vec::new()),
-        "MKCOL" => ("201 Created", Vec::new()),
+    let (status, resp_body, resp_etag) = match method.as_str() {
+        "PROPFIND" | "OPTIONS" | "HEAD" => ("200 OK", Vec::new(), None),
+        "MKCOL" => ("201 Created", Vec::new(), None),
         "PUT" => {
-            lock_or_recover(&store.objects, "mock_obj").insert(path, body);
-            ("201 Created", Vec::new())
+            let (st, etag) = handle_mock_put(
+                &store,
+                path,
+                body,
+                if_match.as_deref(),
+                if_none_match.as_deref(),
+            );
+            (st, Vec::new(), etag)
         }
-        "GET" => match lock_or_recover(&store.objects, "mock_obj")
-            .get(&path)
-            .cloned()
-        {
-            Some(data) => ("200 OK", data),
-            None => ("404 Not Found", Vec::new()),
-        },
-        _ => ("405 Method Not Allowed", Vec::new()),
+        "GET" => {
+            let fetched = lock_or_recover(&store.objects, "mock_obj")
+                .get(&path)
+                .cloned();
+            if path.ends_with("/manifest.json")
+                && let Some(barrier) = store.take_barrier_ticket()
+            {
+                barrier.wait().await;
+            }
+            match fetched {
+                Some((bytes, tag)) => (
+                    "200 OK",
+                    bytes,
+                    (!store.omit_etag.load(Ordering::SeqCst)).then_some(tag),
+                ),
+                None => ("404 Not Found", Vec::new(), None),
+            }
+        }
+        _ => ("405 Method Not Allowed", Vec::new(), None),
     };
+    let etag_line = resp_etag
+        .as_deref()
+        .map_or_else(String::new, |e| format!("ETag: {e}\r\n"));
     let resp_head = format!(
-        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\n{etag_line}Content-Length: {}\r\nConnection: close\r\n\r\n",
         resp_body.len()
     );
     let Ok(()) = stream.write_all(resp_head.as_bytes()).await else {
@@ -223,7 +297,7 @@ async fn webdav_push_pull_round_trip_encrypts_data_and_excludes_providers() -> T
     {
         let objects = lock_or_recover(&store.objects, "mock_obj");
         let snap_key = format!("/bistre-sync/{}", manifest_a.snapshot_object);
-        let snap_bytes = objects.get(&snap_key).ok_or("snapshot object missing")?;
+        let snap_bytes = &objects.get(&snap_key).ok_or("snapshot object missing")?.0;
         assert!(snap_bytes.starts_with(b"BISTRE-SYNC\0"));
         assert!(!snap_bytes.windows(12).any(|w| w == b"Super secret"));
         assert!(!snap_bytes.windows(12).any(|w| w == b"sk-top-secre"));
@@ -286,6 +360,22 @@ async fn webdav_push_detects_stale_conflict_and_allows_force_overwrite() -> Test
     Ok(())
 }
 
+fn s3_test_config(endpoint: String, include_providers: bool) -> SyncConfigInput {
+    SyncConfigInput {
+        backend: SyncBackendKind::S3,
+        endpoint,
+        bucket: "bistre-bucket".to_owned(),
+        region: "us-east-1".to_owned(),
+        remote_prefix: "vault".to_owned(),
+        username: "AKIAEXAMPLEKEY".to_owned(),
+        secret: Some("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".to_owned()),
+        include_providers,
+        remember_passphrase: include_providers,
+        cached_passphrase: include_providers.then(|| "cached-pass-42".to_owned()),
+        ..Default::default()
+    }
+}
+
 #[tokio::test]
 async fn s3_backend_signs_sigv4_and_syncs_opt_in_providers() -> TestResult {
     let store = Arc::new(MockRemoteStore::default());
@@ -309,19 +399,7 @@ async fn s3_backend_signs_sigv4_and_syncs_opt_in_providers() -> TestResult {
         b"sk-opt-in-secret-777",
     )?;
 
-    let cfg = SyncConfigInput {
-        backend: SyncBackendKind::S3,
-        endpoint: base_url,
-        bucket: "bistre-bucket".to_owned(),
-        region: "us-east-1".to_owned(),
-        remote_prefix: "vault".to_owned(),
-        username: "AKIAEXAMPLEKEY".to_owned(),
-        secret: Some("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".to_owned()),
-        include_providers: true,
-        remember_passphrase: true,
-        cached_passphrase: Some("cached-pass-42".to_owned()),
-        ..Default::default()
-    };
+    let cfg = s3_test_config(base_url, true);
     engine_a.save_sync_config(cfg.clone()).await?;
     engine_b.save_sync_config(cfg).await?;
 
@@ -375,6 +453,7 @@ fn archive_path_confinement_and_sigv4_timestamps_are_valid() -> TestResult {
         b"",
         &amz_date,
         &date_stamp,
+        &[],
     )?;
     assert!(headers.contains_key("authorization"));
     assert!(headers.contains_key("x-amz-content-sha256"));
@@ -477,7 +556,7 @@ async fn read_sync_get_response_handles_not_found_errors_and_size_cap() -> TestR
         Scripted::status(404),
         Scripted::status(401),
         Scripted::status(500),
-        Scripted::bytes(b"payload-ok"),
+        Scripted::bytes(b"payload-ok").with_header("ETag", "\"etag-ok\""),
         Scripted::bytes(b"payload-exceeding-limit"),
     ])
     .await?;
@@ -510,7 +589,10 @@ async fn read_sync_get_response_handles_not_found_errors_and_size_cap() -> TestR
     let resp_ok = client.get(server.base()).send().await?;
     assert_eq!(
         read_sync_get_response(resp_ok, 64, "s3_get", "s3_get_read").await?,
-        Some(b"payload-ok".to_vec())
+        Some(RemoteObject {
+            bytes: b"payload-ok".to_vec(),
+            etag: Some("\"etag-ok\"".to_owned()),
+        })
     );
 
     let resp_too_large = client.get(server.base()).send().await?;
@@ -521,5 +603,204 @@ async fn read_sync_get_response_handles_not_found_errors_and_size_cap() -> TestR
             "sync_snapshot_too_large"
         ))
     );
+    Ok(())
+}
+
+#[test]
+fn sign_s3_headers_at_conditional_headers() -> TestResult {
+    let url = reqwest::Url::parse("https://s3.example.com/my-bucket/manifest.json")?;
+    let (amz_date, date_stamp) = format_amz_timestamps(1_700_000_000);
+    let sign = |extra: &[(&str, &str)]| {
+        sign_s3_headers_at(
+            "PUT",
+            &url,
+            "us-east-1",
+            "AKIDEXAMPLE",
+            "SECRETEXAMPLE",
+            b"{}",
+            &amz_date,
+            &date_stamp,
+            extra,
+        )
+    };
+    let hval =
+        |m: &reqwest::header::HeaderMap, k: &str| -> Result<String, Box<dyn std::error::Error>> {
+            Ok(m.get(k).ok_or(k)?.to_str()?.to_owned())
+        };
+    let base = sign(&[])?;
+    assert_eq!(
+        hval(&base, "authorization")?,
+        "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20231114/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=2489ce32ecbeaa3879e3d0599ad6f02f9a7ce9532ffb80868f41e8e474e15e60"
+    );
+    assert!(!base.contains_key("if-match") && !base.contains_key("if-none-match"));
+
+    let im = sign(&[("if-match", "\"etag-7\"")])?;
+    assert_eq!(
+        hval(&im, "authorization")?,
+        "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20231114/us-east-1/s3/aws4_request, SignedHeaders=host;if-match;x-amz-content-sha256;x-amz-date, Signature=777911baea5dd892bbe5f03a57b83aa7ea6f53b1ca80688153056a7a7221c8d2"
+    );
+    assert_eq!(hval(&im, "if-match")?, "\"etag-7\"");
+
+    let inm = sign(&[("if-none-match", "*")])?;
+    assert!(
+        hval(&inm, "authorization")?
+            .contains("SignedHeaders=host;if-none-match;x-amz-content-sha256;x-amz-date,")
+    );
+    assert_eq!(hval(&inm, "if-none-match")?, "*");
+    Ok(())
+}
+
+#[test]
+fn check_sync_conditional_put_preconditions() {
+    let im = PutPrecondition::IfMatch("\"etag-1\"".to_owned());
+    let cases = [
+        (
+            StatusCode::PRECONDITION_FAILED,
+            "webdav_put",
+            &im,
+            false,
+            Ok(PutOutcome::PreconditionFailed),
+        ),
+        (
+            StatusCode::PRECONDITION_FAILED,
+            "s3_put",
+            &PutPrecondition::IfNoneMatch,
+            true,
+            Ok(PutOutcome::PreconditionFailed),
+        ),
+        (
+            StatusCode::CONFLICT,
+            "s3_put",
+            &im,
+            true,
+            Ok(PutOutcome::PreconditionFailed),
+        ),
+        (
+            StatusCode::CONFLICT,
+            "webdav_put",
+            &im,
+            false,
+            Err(BistreError::with_detail(
+                DiagnosticKey::SyncFailed,
+                "webdav_put_http_409",
+            )),
+        ),
+        (
+            StatusCode::PRECONDITION_FAILED,
+            "s3_put",
+            &PutPrecondition::Unconditional,
+            true,
+            Err(BistreError::with_detail(
+                DiagnosticKey::SyncFailed,
+                "s3_put_http_412",
+            )),
+        ),
+    ];
+    for (st, op, pre, s3, expected) in cases {
+        assert_eq!(
+            check_sync_conditional_put_response(st, op, pre, s3),
+            expected
+        );
+    }
+}
+
+async fn run_concurrent_push_race(s3_mode: bool) -> TestResult {
+    let store = Arc::new(MockRemoteStore::default());
+    let (base_url, server_handle) = start_mock_http_storage(Arc::clone(&store)).await?;
+    let (dir_a, dir_b) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    let engine_a = InProcessEngine::open(dir_a.path(), Some(VaultKey::generate()?))?;
+    let engine_b = InProcessEngine::open(dir_b.path(), Some(VaultKey::generate()?))?;
+    let manifest_key = if s3_mode {
+        let cfg = s3_test_config(base_url, false);
+        engine_a.save_sync_config(cfg.clone()).await?;
+        engine_b.save_sync_config(cfg).await?;
+        "/bistre-bucket/vault/manifest.json"
+    } else {
+        setup_webdav_device(&engine_a, &base_url).await?;
+        setup_webdav_device(&engine_b, &base_url).await?;
+        "/bistre-sync/manifest.json"
+    };
+    let pass = || Some("race-pass".to_owned());
+    assert_eq!(
+        engine_a.push_sync_snapshot(pass(), false).await?.status,
+        "pushed"
+    );
+    assert_eq!(
+        engine_b.pull_sync_snapshot(pass()).await?.manifest.revision,
+        1
+    );
+    engine_a
+        .storage
+        .create_thread(None, "Edit A", ThreadMode::Act, None, None)?;
+    engine_b
+        .storage
+        .create_thread(None, "Edit B", ThreadMode::Act, None, None)?;
+
+    store.arm_manifest_barrier(2);
+    let (res_a, res_b) = tokio::join!(
+        engine_a.push_sync_snapshot(pass(), false),
+        engine_b.push_sync_snapshot(pass(), false)
+    );
+    let (res_a, res_b) = (res_a?, res_b?);
+    let (winner, loser) = match (res_a.status.as_str(), res_b.status.as_str()) {
+        ("pushed", "conflict") => (res_a, res_b),
+        ("conflict", "pushed") => (res_b, res_a),
+        other => return Err(format!("expected pushed/conflict, got {other:?}").into()),
+    };
+    let winning = winner.manifest.ok_or("winner missing manifest")?;
+    assert_eq!(winning.revision, 2);
+    assert!(loser.manifest.is_none());
+    assert_eq!(loser.remote_manifest.as_ref(), Some(&winning));
+    let raw = lock_or_recover(&store.objects, "mock_obj")
+        .get(manifest_key)
+        .ok_or("manifest")?
+        .0
+        .clone();
+    assert_eq!(
+        serde_json::from_slice::<bistre_protocol::RemoteSyncManifest>(&raw)?,
+        winning
+    );
+    server_handle.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn webdav_concurrent_push_detects_conflict() -> TestResult {
+    run_concurrent_push_race(false).await
+}
+
+#[tokio::test]
+async fn s3_concurrent_push_detects_conflict() -> TestResult {
+    run_concurrent_push_race(true).await
+}
+
+#[tokio::test]
+async fn push_requires_remote_etag_unless_forced() -> TestResult {
+    let store = Arc::new(MockRemoteStore::default());
+    let (base_url, server_handle) = start_mock_http_storage(Arc::clone(&store)).await?;
+    let dir = tempfile::tempdir()?;
+    let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
+    setup_webdav_device(&engine, &base_url).await?;
+    let pass = || Some("etag-pass".to_owned());
+    assert_eq!(
+        engine.push_sync_snapshot(pass(), false).await?.status,
+        "pushed"
+    );
+
+    store.omit_etag.store(true, Ordering::SeqCst);
+    let err = engine
+        .push_sync_snapshot(pass(), false)
+        .await
+        .err()
+        .ok_or("expected missing ETag")?;
+    assert_eq!(err.key, DiagnosticKey::SyncFailed);
+    assert_eq!(
+        err.detail_code.as_deref(),
+        Some("sync_manifest_etag_missing")
+    );
+    let forced = engine.push_sync_snapshot(pass(), true).await?;
+    assert_eq!(forced.status, "pushed");
+    assert_eq!(forced.manifest.as_ref().map(|m| m.revision), Some(2));
+    server_handle.abort();
     Ok(())
 }
