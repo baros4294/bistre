@@ -330,15 +330,15 @@ void main() {
     },
   );
 
-  testWidgets('/ slash menu filters prompts and keeps /plan ranked first', (
+  testWidgets('/ slash menu filters prompts and keeps /diff ranked first', (
     t,
   ) async {
     await withShell(t, (s) async {
       for (final p in const <EnginePromptTemplate>[
         EnginePromptTemplate(
-          title: 'Plan Review',
-          body: 'Review this architecture plan carefully.',
-          tags: <String>['planning'],
+          title: 'Diff Review',
+          body: 'Review this architecture diff carefully.',
+          tags: <String>['diff'],
         ),
         EnginePromptTemplate(
           title: 'Bug Triage',
@@ -349,13 +349,13 @@ void main() {
         await s.controller.savePromptTemplate(p, showSavedToast: false);
       }
       await t.tap(_composerEditable());
-      await t.enterText(_composerEditable(), '/plan');
+      await t.enterText(_composerEditable(), '/diff');
       await t.pumpAndSettle();
       final menu = t.widget<ComposerTriggerMenu>(
         find.byType(ComposerTriggerMenu),
       );
-      expect(menu.items.first.token, '/plan');
-      expect(menu.items.any((i) => i.label == 'Plan Review'), isTrue);
+      expect(menu.items.first.token, '/diff');
+      expect(menu.items.any((i) => i.label == 'Diff Review'), isTrue);
 
       await t.enterText(_composerEditable(), '/debug');
       await t.pumpAndSettle();

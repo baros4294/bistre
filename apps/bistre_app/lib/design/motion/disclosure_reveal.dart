@@ -221,12 +221,9 @@ class _DisclosureRevealState extends State<DisclosureReveal>
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final reduced = _reduceMotion();
     _lazyChild = null;
-    final isolatedChild = widget.child != null
-        ? RepaintBoundary(child: widget.child)
-        : null;
     return AnimatedBuilder(
       animation: _progress,
-      child: isolatedChild,
+      child: widget.child,
       builder: (context, child) {
         final t = _currentFactor(reduced);
         if (t == 0 && !widget.open) {
@@ -234,10 +231,10 @@ class _DisclosureRevealState extends State<DisclosureReveal>
           return const SizedBox.shrink();
         }
         final resolvedChild =
-            child ??
-            (_lazyChild ??= RepaintBoundary(
-              child: widget.childBuilder!(context),
-            ));
+            child ?? (_lazyChild ??= widget.childBuilder!(context));
+        final body = t < 1
+            ? RepaintBoundary(child: resolvedChild)
+            : resolvedChild;
         final dy = reduced ? 0.0 : -_glideOffsetPx * (1.0 - t);
         return ClipRect(
           clipBehavior: t < 1 ? Clip.hardEdge : Clip.none,
@@ -245,11 +242,8 @@ class _DisclosureRevealState extends State<DisclosureReveal>
             factor: t,
             dpr: dpr,
             child: t < 1 && dy != 0.0
-                ? Transform.translate(
-                    offset: Offset(0, dy),
-                    child: resolvedChild,
-                  )
-                : resolvedChild,
+                ? Transform.translate(offset: Offset(0, dy), child: body)
+                : body,
           ),
         );
       },

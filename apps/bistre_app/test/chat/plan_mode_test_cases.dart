@@ -1,6 +1,8 @@
 import 'dart:convert';
 
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
+import 'package:bistre_app/features/chat/composer/composer_slash_commands.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
@@ -254,6 +256,61 @@ void registerPlanModeTests() {
           sends.single.named['userContent'],
           s.t(L10nKey.planApprovalExecutePrompt),
         );
+      });
+    },
+  );
+
+  testWidgets(
+    'Tools popover omits Act/Plan toggle and trigger menus drop /plan, /act, /build, and @diff',
+    (t) async {
+      await withShell(t, (s) async {
+        final ctrl = s.controller;
+        await tapSettled(t, find.byType(ComposerToolsControl));
+        expect(find.byType(BistreSegmentedControl<String>), findsNothing);
+        expect(find.text(s.t(L10nKey.chatPersistentMode)), findsOneWidget);
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+
+        final input = find.descendant(
+          of: find.byKey(const Key('composer_input')),
+          matching: find.byType(EditableText),
+        );
+        await t.tap(input);
+        await t.enterText(input, '/');
+        await t.pumpAndSettle();
+        final slashTokens = t
+            .widget<ComposerTriggerMenu>(find.byType(ComposerTriggerMenu))
+            .items
+            .map((i) => i.token)
+            .toList();
+        expect(slashTokens, contains('/diff'));
+        expect(slashTokens, isNot(contains('/plan')));
+        expect(slashTokens, isNot(contains('/act')));
+        expect(slashTokens, isNot(contains('/build')));
+
+        await t.enterText(input, '@');
+        await t.pumpAndSettle();
+        final mentionTokens = t
+            .widget<ComposerTriggerMenu>(find.byType(ComposerTriggerMenu))
+            .items
+            .map((i) => i.token.trim())
+            .toList();
+        expect(mentionTokens, isNot(contains('@diff')));
+
+        final tc = TextEditingController();
+        addTearDown(tc.dispose);
+        for (final cmd in const ['/plan', '/act', '/build']) {
+          final handled = await runComposerArgumentCommand(
+            text: cmd,
+            ctrl: ctrl,
+            textController: tc,
+            l10n: s.l10n,
+            clearSentText: (_) {},
+            isMounted: () => true,
+          );
+          expect(handled, isFalse);
+        }
+        expect(ctrl.activeThreadMode, 'act');
       });
     },
   );
