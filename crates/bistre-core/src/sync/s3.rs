@@ -4,9 +4,10 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use reqwest::header::CONTENT_TYPE;
 use zeroize::Zeroizing;
 
+use crate::sync::archive::sync_err;
 use crate::sync::backend::{
     SyncBackend, append_path_segments, check_sync_put_response, join_remote_key,
-    map_sync_http_status, normalize_remote_prefix, read_sync_get_response, validate_sync_endpoint,
+    normalize_remote_prefix, read_sync_get_response, validate_sync_endpoint,
 };
 use crate::sync::s3_sigv4::sign_s3_headers;
 use crate::{BoxFuture, http_clients::sync_client};
@@ -61,18 +62,17 @@ impl S3Backend {
         }
         let clean_region = region.trim();
         let region = if clean_region.is_empty() {
-            "us-east-1".to_owned()
+            "us-east-1"
         } else {
-            clean_region.to_owned()
-        };
-        let prefix = normalize_remote_prefix(remote_prefix)?;
-        let client = sync_client()?;
+            clean_region
+        }
+        .to_owned();
         Ok(Self {
-            client,
+            client: sync_client()?,
             endpoint,
             bucket: clean_bucket.to_owned(),
             region,
-            prefix,
+            prefix: normalize_remote_prefix(remote_prefix)?,
             access_key: clean_access.to_owned(),
             secret_key: Zeroizing::new(secret_key.trim().to_owned()),
         })
@@ -83,9 +83,26 @@ impl S3Backend {
     }
 
     fn object_url(&self, rel_key: &str) -> BistreResult<reqwest::Url> {
-        let joined = join_remote_key(&self.prefix, rel_key)?;
-        let bucket_url = self.bucket_url()?;
-        append_path_segments(&bucket_url, &joined)
+        append_path_segments(
+            &self.bucket_url()?,
+            &join_remote_key(&self.prefix, rel_key)?,
+        )
+    }
+
+    fn sign(
+        &self,
+        method: &str,
+        url: &reqwest::Url,
+        body: &[u8],
+    ) -> BistreResult<reqwest::header::HeaderMap> {
+        sign_s3_headers(
+            method,
+            url,
+            &self.region,
+            &self.access_key,
+            self.secret_key.as_str(),
+            body,
+        )
     }
 }
 
@@ -93,26 +110,15 @@ impl SyncBackend for S3Backend {
     fn test_connection(&self) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move {
             let url = self.bucket_url()?;
-            let headers = sign_s3_headers(
-                "HEAD",
-                &url,
-                &self.region,
-                &self.access_key,
-                self.secret_key.as_str(),
-                &[],
-            )?;
+            let headers = self.sign("HEAD", &url, &[])?;
             let resp = self
                 .client
                 .head(url)
                 .headers(headers)
                 .send()
                 .await
-                .map_err(|_| crate::tool_spill::err_sync("s3_connect_failed"))?;
-            let status = resp.status();
-            if status.is_success() {
-                return Ok(());
-            }
-            Err(map_sync_http_status(status, "s3_head_bucket"))
+                .map_err(|_| sync_err("s3_connect_failed"))?;
+            check_sync_put_response(resp.status(), "s3_head_bucket")
         })
     }
 
@@ -124,21 +130,14 @@ impl SyncBackend for S3Backend {
         let rel_key = rel_key.to_owned();
         Box::pin(async move {
             let url = self.object_url(&rel_key)?;
-            let headers = sign_s3_headers(
-                "GET",
-                &url,
-                &self.region,
-                &self.access_key,
-                self.secret_key.as_str(),
-                &[],
-            )?;
+            let headers = self.sign("GET", &url, &[])?;
             let resp = self
                 .client
                 .get(url)
                 .headers(headers)
                 .send()
                 .await
-                .map_err(|_| crate::tool_spill::err_sync("s3_get_network"))?;
+                .map_err(|_| sync_err("s3_get_network"))?;
             read_sync_get_response(resp, max_bytes, "s3_get", "s3_get_read").await
         })
     }
@@ -152,14 +151,7 @@ impl SyncBackend for S3Backend {
         let rel_key = rel_key.to_owned();
         Box::pin(async move {
             let url = self.object_url(&rel_key)?;
-            let headers = sign_s3_headers(
-                "PUT",
-                &url,
-                &self.region,
-                &self.access_key,
-                self.secret_key.as_str(),
-                &bytes,
-            )?;
+            let headers = self.sign("PUT", &url, &bytes)?;
             let resp = self
                 .client
                 .put(url)
@@ -168,7 +160,7 @@ impl SyncBackend for S3Backend {
                 .body(bytes)
                 .send()
                 .await
-                .map_err(|_| crate::tool_spill::err_sync("s3_put_network"))?;
+                .map_err(|_| sync_err("s3_put_network"))?;
             check_sync_put_response(resp.status(), "s3_put")
         })
     }

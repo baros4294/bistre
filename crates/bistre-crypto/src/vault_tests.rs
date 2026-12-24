@@ -254,3 +254,51 @@ fn corrupt_json_and_future_sealed_prefix_do_not_abort_open() -> TestResult {
     assert!(!future.contains("provider:openai")?);
     Ok(())
 }
+
+#[test]
+fn vault_batch_snapshot_prefix_listing() -> TestResult {
+    let dir = tempdir()?;
+    let vault = sealed_vault(dir.path(), &[5_u8; 32])?;
+    vault.ensure_writable()?;
+    vault.put("provider:openai", b"sk-orig")?;
+    let snap = vault.snapshot_raw()?;
+
+    vault.put_batch(&[
+        ("provider:openai", b"sk-updated"),
+        ("mcp_env:srv1:API_TOKEN", b"tok-1"),
+        ("mcp_bearer:srv2", b"bearer-2"),
+        ("mcp_oauth:srv3", b"{\"access_token\":\"oa-3\"}"),
+    ])?;
+    assert_eq!(
+        vault.list_keys_with_prefixes(&["mcp_env:", "mcp_bearer:", "mcp_oauth:"])?,
+        vec![
+            "mcp_bearer:srv2".to_owned(),
+            "mcp_env:srv1:API_TOKEN".to_owned(),
+            "mcp_oauth:srv3".to_owned(),
+        ]
+    );
+    assert_eq!(
+        vault
+            .get("mcp_env:srv1:API_TOKEN")?
+            .as_deref()
+            .map(Vec::as_slice),
+        Some(b"tok-1".as_slice())
+    );
+
+    vault.restore_snapshot(&snap)?;
+    assert_eq!(
+        vault.get("provider:openai")?.as_deref().map(Vec::as_slice),
+        Some(b"sk-orig".as_slice())
+    );
+    assert_eq!(vault.get("mcp_env:srv1:API_TOKEN")?, None);
+
+    #[cfg(not(windows))]
+    {
+        let unavail = LocalSecretVault::open(dir.path(), None)?;
+        assert_eq!(
+            unavail.ensure_writable().err().map(|e| e.key),
+            Some(DiagnosticKey::CryptoVaultUnavailable)
+        );
+    }
+    Ok(())
+}

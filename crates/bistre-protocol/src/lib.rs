@@ -16,8 +16,9 @@ use serde::{Deserialize, Serialize};
 
 pub mod atomic_io;
 pub use atomic_io::{
-    TempFileGuard, atomic_write_bytes, atomic_write_bytes_private, ensure_private_dir,
-    is_transient_sharing_error, rename_with_sharing_retry_sync, restrict_file_permissions,
+    TempDirGuard, TempFileGuard, atomic_write_bytes, atomic_write_bytes_private,
+    ensure_private_dir, is_transient_sharing_error, open_private_new_file,
+    rename_with_sharing_retry_sync, restrict_file_permissions, sync_file, sync_parent_dir,
     unique_sibling_tmp,
 };
 pub mod civil_date;
@@ -32,6 +33,10 @@ pub use dialect::{
 };
 pub mod export;
 pub use export::{ExportBranchScope, ThreadExportOptions};
+pub mod export_format;
+pub use export_format::{
+    format_exported_thread_json, format_thread_export, sanitize_portable_meta,
+};
 pub mod finish;
 mod generation;
 pub use generation::{GenerationParams, ReasoningEffort};
@@ -54,6 +59,11 @@ pub mod semver;
 mod settings;
 pub mod spend;
 pub mod stage_handoff;
+mod storage_errors;
+pub use storage_errors::{
+    STORAGE_DETAIL_CORRUPT, STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED, STORAGE_DETAIL_READONLY,
+    StorageErrorKind, classify_storage_error,
+};
 mod subagent;
 mod sync;
 mod text_utils;

@@ -91,7 +91,8 @@ void main() {
       'https://example.invalid/releases/download/v1.7.0/sha256sums-windows-x64.txt\n'
       'https://example.invalid/releases/download/v1.7.0/checksums.txt\n'
       'https://img.shields.io/badge/version-v1.7.0-9C5D18 alt="Version v1.7.0"\n'
-      '**Platform & ABI policy (v1.7.0):** Windows and Linux. **macOS and iOS are unsupported in v1.7.0.**\n'
+      '**Platform ABI policy (v1.7.0):** Windows and Linux. **macOS and iOS are unsupported in v1.7.0.**\n'
+      '**Platform & ABI policy (v1.6.0):** legacy heading stays untouched.\n'
       'Rust 1.100.0 | Flutter 3.50.1 | Expand-Contract migrations (v21)\n',
     );
     writeAppVersion(root, _v('2.1.0', 23));
@@ -108,8 +109,14 @@ void main() {
     expect(readme, contains('/releases/download/v2.1.0/checksums.txt'));
     expect(readme, contains('version-v2.1.0-9C5D18'));
     expect(readme, contains('alt="Version v2.1.0"'));
-    expect(readme, contains('**Platform & ABI policy (v2.1.0):**'));
+    expect(readme, contains('**Platform ABI policy (v2.1.0):**'));
     expect(readme, contains('**macOS and iOS are unsupported in v2.1.0.**'));
+    expect(
+      readme,
+      contains(
+        '**Platform & ABI policy (v1.6.0):** legacy heading stays untouched.',
+      ),
+    );
     expect(
       readme,
       contains(
@@ -130,7 +137,7 @@ void main() {
       'https://example.invalid/releases/download/v2.7.0/bistre-v2.7.0-linux-x64.AppImage\n'
       'https://example.invalid/releases/download/v2.7.0/sha256sums-linux-x64.txt\n'
       'https://img.shields.io/badge/version-v2.7.0-9C5D18 alt="Version v2.7.0"\n'
-      '**Platform & ABI policy (v2.7.0):** Linux. **macOS and iOS are unsupported in v2.7.0.**\n',
+      '**Platform ABI policy (v2.7.0):** Linux. **macOS and iOS are unsupported in v2.7.0.**\n',
     );
 
     writeAppVersion(root, _v('2.8.0-rc.1', 32));
@@ -143,7 +150,7 @@ void main() {
     );
     expect(preReadme, contains('version-v2.8.0-rc.1-9C5D18'));
     expect(preReadme, contains('alt="Version v2.8.0-rc.1"'));
-    expect(preReadme, contains('**Platform & ABI policy (v2.8.0-rc.1):**'));
+    expect(preReadme, contains('**Platform ABI policy (v2.8.0-rc.1):**'));
     expect(
       preReadme,
       contains('**macOS and iOS are unsupported in v2.8.0-rc.1.**'),
@@ -157,7 +164,7 @@ void main() {
       contains('/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.AppImage'),
     );
     expect(stableReadme, contains('version-v2.8.0-9C5D18'));
-    expect(stableReadme, contains('**Platform & ABI policy (v2.8.0):**'));
+    expect(stableReadme, contains('**Platform ABI policy (v2.8.0):**'));
     expect(
       stableReadme,
       contains('**macOS and iOS are unsupported in v2.8.0.**'),

@@ -8,6 +8,7 @@ use bistre_crypto::VaultKey;
 use bistre_protocol::{
     BistreError, DiagnosticKey, NodeRole, ProviderDialect, SyncBackendKind, SyncConfigInput,
     ThreadMode, atomic_write_bytes_private, ensure_private_dir, lock_or_recover,
+    sanitize_attachment_rel_path,
 };
 use reqwest::StatusCode;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -15,7 +16,6 @@ use tokio::net::TcpListener;
 
 use crate::InProcessEngine;
 use crate::http_clients::sync_client;
-use crate::sync::archive::sanitize_attachment_rel_path;
 use crate::sync::backend::{
     append_path_segments, check_sync_put_response, map_sync_http_status, read_sync_get_response,
 };

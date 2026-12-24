@@ -1,4 +1,22 @@
 allprojects {
+    buildscript {
+        repositories {
+            google {
+                content {
+                    excludeGroup("io.flutter")
+                    excludeGroup("org.rustls")
+                }
+            }
+            maven {
+                name = "GoogleMavenCentralMirror"
+                url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+                content {
+                    excludeGroup("io.flutter")
+                    excludeGroup("org.rustls")
+                }
+            }
+        }
+    }
     repositories {
         google {
             content {
@@ -7,6 +25,14 @@ allprojects {
             }
         }
         maven {
+            name = "GoogleMavenCentralRobolectric"
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+            content {
+                includeModule("org.robolectric", "android-all-instrumented")
+            }
+        }
+        maven {
+            name = "GoogleMavenCentralMirror"
             url = uri("https://maven-central.storage-download.googleapis.com/maven2")
             content {
                 excludeGroup("io.flutter")
