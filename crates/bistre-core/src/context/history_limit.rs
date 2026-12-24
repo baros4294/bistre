@@ -22,10 +22,7 @@ pub(crate) fn load(storage: &StorageHandle) -> Option<usize> {
             }
         },
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "history limit unreadable; every message is sent"
-            );
+            crate::events::warn_err(&err, "history limit unreadable; every message is sent");
             None
         }
     }

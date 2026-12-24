@@ -427,19 +427,16 @@ fn probe_host_dnf_flavor(has_tool: impl Fn(&str) -> bool) -> Option<DnfFlavor> {
 
 #[cfg(not(any(windows, target_os = "android")))]
 fn install_package_pkexec(target: OtaTarget, package: &Path) -> BistreResult<()> {
+    let fail = |d| BistreError::with_detail(DiagnosticKey::OtaInstallFailed, d);
     let has_tool = |name: &str| crate::process_util::find_on_path(name).is_some();
     if !has_tool("pkexec") {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::OtaInstallFailed,
-            "pkexec_missing",
-        ));
+        return Err(fail("pkexec_missing"));
     }
     let dnf_flavor = (target == OtaTarget::LinuxX64Rpm)
         .then(|| probe_host_dnf_flavor(has_tool))
         .flatten();
-    let args = package_command_for(target, package, has_tool, dnf_flavor).ok_or_else(|| {
-        BistreError::with_detail(DiagnosticKey::OtaInstallFailed, "package_tool_missing")
-    })?;
+    let args = package_command_for(target, package, has_tool, dnf_flavor)
+        .ok_or_else(|| fail("package_tool_missing"))?;
     let mut cmd = crate::process_util::desktop_host_command("pkexec");
     cmd.args(&args);
     let out = tokio::runtime::Handle::current().block_on(crate::process_util::run_bounded(
@@ -455,10 +452,7 @@ fn install_package_pkexec(target: OtaTarget, package: &Path) -> BistreResult<()>
         } else {
             "install_failed"
         };
-        Err(BistreError::with_detail(
-            DiagnosticKey::OtaInstallFailed,
-            detail,
-        ))
+        Err(fail(detail))
     }
 }
 

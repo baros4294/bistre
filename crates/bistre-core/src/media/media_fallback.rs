@@ -351,16 +351,7 @@ async fn transcribe_audio_cached(
     };
     let res = reserve_and_transcribe(runner.storage, runner.client, stt, None, att, &bytes).await;
     drop(permit);
-    let trimmed = match res {
-        Ok(text) => text,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "audio fallback transcription skipped"
-            );
-            return None;
-        }
-    };
+    let trimmed = crate::events::ok_or_warn(res, "audio fallback transcription skipped")?;
     if !runner.policy.private_requests
         && let Err(err) = bistre_protocol::atomic_write_bytes(&cache_path, trimmed.as_bytes())
     {

@@ -11,10 +11,10 @@ use crate::engine::run_machine::continuation::plan_hop_continuation;
 use crate::engine::stream_stitch::{
     canonical_tool_batch_signature, detect_tool_cycle, record_tool_batch_signature,
 };
-use crate::events::{emit_logged, note_write};
+use crate::events::{emit_diag_logged, note_write};
 use crate::replay_policy::StoredToolCall;
 use crate::turn_context::utc_now_unix_ms;
-use crate::{DiagnosticKey, EngineEvent, MoneyMicros, providers};
+use crate::{DiagnosticKey, MoneyMicros, providers};
 
 impl DurableRun<'_> {
     pub(super) async fn handle_stream_ok(
@@ -90,11 +90,12 @@ impl DurableRun<'_> {
     }
 
     pub(super) fn emit_diagnostic(&self, key: DiagnosticKey, detail_code: Option<String>) {
-        emit_logged(
+        emit_diag_logged(
             self.storage,
             self.events_tx,
             Some(self.thread_id.to_owned()),
-            EngineEvent::DiagnosticRaised { key, detail_code },
+            key,
+            detail_code,
         );
     }
 

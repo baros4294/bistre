@@ -610,9 +610,9 @@ impl InProcessEngine {
             Ok(_) => None,
             Err(err) => {
                 if err.key != DiagnosticKey::ProviderNotConfigured {
-                    tracing::warn!(
-                        key = err.key.as_key(),
-                        "model compaction summary unavailable; falling back to local summary"
+                    crate::events::warn_err(
+                        &err,
+                        "model compaction summary unavailable; falling back to local summary",
                     );
                 }
                 None

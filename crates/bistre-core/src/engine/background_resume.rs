@@ -180,11 +180,7 @@ pub(crate) async fn cancel_background_server_job(ctx: &BackgroundResumeCtx<'_>, 
     {
         Ok(Ok(_)) => {}
         Ok(Err(err)) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                detail = err.detail_code.as_deref().unwrap_or_default(),
-                "background server job cancel failed"
-            );
+            crate::events::warn_err(&err, "background server job cancel failed");
         }
         Err(_) => {
             tracing::warn!("background server job cancel timed out");

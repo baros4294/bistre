@@ -1,18 +1,19 @@
 //! Static-prefix MCP tool dispatch (`mcp_schema` + `mcp_call`) so deferred MCP tools remain
 //! callable without mutating `ActiveToolCatalog::canonical_schemas` mid-thread (`3B-P0-1`, `D2-2`).
 
-use std::{collections::HashMap, time::Instant};
+use std::collections::HashMap;
+use std::time::Instant;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use serde_json::{Value, json};
 
-use crate::{
-    agent_tools::{ActiveToolCatalog, ToolPermission},
-    context_breakdown::{McpServerUsage, McpToolUsage},
-    engine_runs::StreamServices,
-    mcp::{McpCallRequest, McpServerConfig},
-    tools::ToolExecutionOutput,
-};
+use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
+use crate::context_breakdown::{McpServerUsage, McpToolUsage};
+use crate::engine_runs::StreamServices;
+use crate::invalid_input;
+use crate::mcp::{McpCallRequest, McpServerConfig};
+use crate::tool_spill::err_not_found;
+use crate::tools::ToolExecutionOutput;
 
 /// Permission key for a whole MCP server in `agent.tool_permissions`.
 pub(crate) fn mcp_server_permission_key(server_id: &str) -> String {
@@ -74,7 +75,7 @@ fn trimmed_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 fn unknown_mcp_tool() -> BistreError {
-    crate::tool_spill::err_not_found("unknown_mcp_tool")
+    err_not_found("unknown_mcp_tool")
 }
 
 /// Inspects a deferred (or direct) MCP tool's sanitized schema by exposed wire name or
@@ -153,9 +154,9 @@ pub(crate) fn effective_policy_tool<'a>(
     let tool_name = if raw_name == "mcp_call" {
         resolve_mcp_call_target(catalog, args).map_or_else(
             |err| {
-                tracing::debug!(
-                    key = err.key.as_key(),
-                    "failed to resolve mcp_call target for policy check"
+                crate::events::debug_err(
+                    &err,
+                    "failed to resolve mcp_call target for policy check",
                 );
                 raw_name
             },
@@ -173,6 +174,7 @@ pub(crate) async fn dispatch_mcp_call(
     services: &StreamServices,
     catalog: &ActiveToolCatalog,
     args: &Value,
+    cancel: &crate::mcp::mcp_cancel::CancellationToken,
 ) -> BistreResult<ToolExecutionOutput> {
     let (exposed, srv, remote) = resolve_mcp_call_target(catalog, args)?;
     if resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote, exposed)
@@ -183,13 +185,9 @@ pub(crate) async fn dispatch_mcp_call(
     let inner_args = match args.get("arguments") {
         None | Some(Value::Null) => json!({}),
         Some(v @ Value::Object(_)) => v.clone(),
-        Some(_) => {
-            return Err(crate::tool_spill::err_invalid(
-                "mcp_call_arguments_must_be_object",
-            ));
-        }
+        Some(_) => return Err(invalid_input("mcp_call_arguments_must_be_object")),
     };
-    invoke_mcp_tool(services, exposed, srv, remote, &inner_args).await
+    invoke_mcp_tool(services, exposed, srv, remote, &inner_args, cancel).await
 }
 
 /// Executes one resolved MCP tool call using vault-backed stdio env overlays and OAuth 2.1 /
@@ -200,12 +198,14 @@ pub(crate) async fn invoke_mcp_tool(
     srv: &McpServerConfig,
     remote_name: &str,
     args: &Value,
+    cancel: &crate::mcp::mcp_cancel::CancellationToken,
 ) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
     let req = McpCallRequest {
         tool_name: remote_name,
         arguments: args,
         data_dir: Some(&services.data_dir),
+        cancel: cancel.clone(),
     };
     let out =
         crate::mcp::call_mcp_tool_rich_with_vault(&services.mcp_http, srv, &services.vault, &req)
@@ -227,14 +227,12 @@ fn find_exposed_by_server_and_tool<'a>(
     server_id: &str,
     remote_tool: &str,
 ) -> Option<&'a str> {
-    let mut matches: Vec<&str> = catalog
+    catalog
         .mcp_dispatch
         .iter()
         .filter(|(_, (srv, remote))| srv.id == server_id && remote == remote_tool)
         .map(|(exposed, _)| exposed.as_str())
-        .collect();
-    matches.sort_unstable();
-    matches.first().copied()
+        .min()
 }
 
 pub(crate) fn resolve_mcp_call_target<'a>(
@@ -249,7 +247,7 @@ pub(crate) fn resolve_mcp_call_target<'a>(
     ) {
         find_exposed_by_server_and_tool(catalog, sid, tname).ok_or_else(unknown_mcp_tool)?
     } else {
-        return Err(crate::tool_spill::err_invalid("mcp_call_target_missing"));
+        return Err(invalid_input("mcp_call_target_missing"));
     };
     let (key, (srv, remote)) = catalog
         .mcp_dispatch

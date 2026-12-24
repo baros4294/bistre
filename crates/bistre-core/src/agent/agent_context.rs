@@ -119,9 +119,9 @@ fn effective_trust_preset_for_thread(storage: &StorageHandle, thread_id: &str) -
         match crate::assistant_tools::load_thread_assistant_overrides(storage, Some(thread_id)) {
             Ok(ov) => ov,
             Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "assistant tool overrides unreadable; skipping workspace context"
+                crate::events::warn_err(
+                    &err,
+                    "assistant tool overrides unreadable; skipping workspace context",
                 );
                 None
             }
@@ -191,16 +191,11 @@ pub(crate) fn append_agent_prompt_context_with_home(
     #[cfg(test)]
     crate::engine::engine_runs_step_tests::note_append_agent_prompt_context();
     let tools_on = effective_trust_preset_for_thread(storage, thread_id) != TrustPreset::Off;
-    let roots = match crate::projects::workspace_roots_for(storage, Some(thread_id)) {
-        Ok(roots) => roots,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "chat folders unreadable; no workspace instructions or skills sent"
-            );
-            Vec::new()
-        }
-    };
+    let roots = crate::events::ok_or_warn(
+        crate::projects::workspace_roots_for(storage, Some(thread_id)),
+        "chat folders unreadable; no workspace instructions or skills sent",
+    )
+    .unwrap_or_default();
     if tools_on {
         append_harness_prompt(mode, &roots, prompt);
     }
@@ -214,33 +209,24 @@ pub(crate) fn append_agent_prompt_context_with_home(
         append_prompt_section(prompt, &skills_section);
     }
 
-    let project_id = resolve_thread_project(storage, thread_id).unwrap_or_else(|err| {
-        tracing::warn!(
-            key = err.key.as_key(),
-            "thread project lookup unavailable for memory prompt context"
-        );
-        None
-    });
+    let project_id = crate::events::ok_or_warn(
+        resolve_thread_project(storage, thread_id),
+        "thread project lookup unavailable for memory prompt context",
+    )
+    .flatten();
     let access = MemoryAccessScope::new(thread_id, project_id.as_deref());
-    match storage.list_memory_entries_scoped(None, &access) {
-        Ok(entries) => {
-            if !entries.is_empty() {
-                let mem = entries
-                    .iter()
-                    .map(|e| format!("- {}: {}", e.key, e.content.trim()))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                let bounded =
-                    truncate_utf8(format!("[Saved memory]\n{mem}\n"), MAX_SAVED_MEMORY_BYTES);
-                append_prompt_section(prompt, &bounded);
-            }
-        }
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "saved memory entries unavailable for prompt context"
-            );
-        }
+    if let Some(entries) = crate::events::ok_or_warn(
+        storage.list_memory_entries_scoped(None, &access),
+        "saved memory entries unavailable for prompt context",
+    ) && !entries.is_empty()
+    {
+        let mem = entries
+            .iter()
+            .map(|e| format!("- {}: {}", e.key, e.content.trim()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let bounded = truncate_utf8(format!("[Saved memory]\n{mem}\n"), MAX_SAVED_MEMORY_BYTES);
+        append_prompt_section(prompt, &bounded);
     }
 }
 
@@ -355,12 +341,10 @@ pub(crate) fn run_agent_memory(
             let scope = scope_opt.unwrap_or("global");
             let scope_id = match scope {
                 "thread" => thread_id.to_owned(),
-                "project" => access.project_id.map(str::to_owned).ok_or_else(|| {
-                    BistreError::with_detail(
-                        DiagnosticKey::InvalidInput,
-                        "thread_project_not_assigned",
-                    )
-                })?,
+                "project" => access
+                    .project_id
+                    .map(str::to_owned)
+                    .ok_or_else(|| crate::tool_spill::err_invalid("thread_project_not_assigned"))?,
                 _ => "default".to_owned(),
             };
             let saved = storage.upsert_memory_entry_scoped(
@@ -429,7 +413,7 @@ pub(crate) fn run_workspace_file_tool(
     let (ids, data_dir) = ((thread_id, run_id, node_id), ctx.data_dir);
     let primary = roots
         .first()
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace"))?;
+        .ok_or_else(|| crate::tool_spill::err_not_found("no_workspace"))?;
     let run_fs = |n| crate::fs_tools::run(storage, read_ledger, roots, ids, n, args);
     let mut out = match tool_name {
         "read" => {
@@ -491,13 +475,9 @@ pub(crate) fn run_workspace_file_tool(
 /// Reads an optional non-negative integer JSON argument as `usize`, logging overflow.
 pub(crate) fn opt_usize(args: &Value, key: &str) -> Option<usize> {
     let raw = args.get(key).and_then(Value::as_u64)?;
-    match usize::try_from(raw) {
-        Ok(n) => Some(n),
-        Err(err) => {
-            tracing::debug!(key, %err, "integer argument out of usize range");
-            None
-        }
-    }
+    crate::events::ok_or_log(usize::try_from(raw), |err| {
+        tracing::debug!(key, %err, "integer argument out of usize range");
+    })
 }
 
 #[cfg(test)]

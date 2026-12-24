@@ -4,8 +4,9 @@
 
 use std::path::Path;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult};
 
+use crate::tool_spill::{err_internal, err_io};
 use crate::{BoxFuture, InProcessEngine};
 
 /// The marker that asks the next engine start to erase the data folder.
@@ -18,7 +19,7 @@ const REMOTE_DELETION_QUEUE: &str = "pending_remote_deletions.json";
 fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
     move |err| {
         tracing::warn!(error = %err, detail, "data erase step failed");
-        BistreError::with_detail(DiagnosticKey::InternalError, detail)
+        err_internal(detail)
     }
 }
 
@@ -58,10 +59,7 @@ pub fn run_pending(data_dir: &Path) -> BistreResult<bool> {
             left,
             "data erase incomplete; keeping erase-on-start marker for retry"
         );
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageIoError,
-            "erase_incomplete",
-        ));
+        return Err(err_io("erase_incomplete"));
     }
     match std::fs::remove_file(&marker) {
         Ok(()) => {}

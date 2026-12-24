@@ -108,10 +108,7 @@ fn run_write_or_edit(
         let before = read_existing(&root, &rel)?;
         if before.is_some() {
             if !read_ledger.has_read(ids.0, raw) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ToolStaleRead,
-                    "read_before_overwrite",
-                ));
+                return Err(crate::tool_spill::err_stale_read("read_before_overwrite"));
             }
             fresh(read_ledger, ids.0, raw, &root, &dir, &rel)?;
         }

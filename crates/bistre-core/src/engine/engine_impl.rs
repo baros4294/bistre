@@ -163,7 +163,7 @@ impl InProcessEngine {
         };
         self.set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile => {
             self.require_hydrated_provider(&provider_id)?;
-            let updated = self.store_provider_keys(&provider_id, &api_key, true)?.ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "empty_api_key"))?;
+            let updated = self.store_provider_keys(&provider_id, &api_key, true)?.ok_or_else(|| crate::tool_spill::err_invalid("empty_api_key"))?;
             self.activate_provider_if_unset(&provider_id, &updated.default_model, true)?;
             Ok(self.hydrate_provider(updated))
         };

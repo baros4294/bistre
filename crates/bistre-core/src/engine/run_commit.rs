@@ -203,8 +203,7 @@ fn insert_optional_meta_fields(
                 map.insert("attachments".to_owned(), serde_json::json!(atts));
                 if bistre_storage::fail_point_hit!("turn_commit_after_media_write") {
                     cleanup_orphan_media(&written_media);
-                    return Err(BistreError::with_detail(
-                        bistre_protocol::DiagnosticKey::InternalError,
+                    return Err(crate::tool_spill::err_internal(
                         "failpoint:turn_commit_after_media_write",
                     ));
                 }
@@ -233,13 +232,7 @@ fn insert_optional_meta_fields(
 }
 
 fn emit_err_diag(events_tx: &broadcast::Sender<EngineEvent>, err: BistreError) {
-    emit(
-        events_tx,
-        EngineEvent::DiagnosticRaised {
-            key: err.key,
-            detail_code: err.detail_code,
-        },
-    );
+    crate::events::emit_diag(events_tx, err.key, err.detail_code);
 }
 
 fn record_commit_error(

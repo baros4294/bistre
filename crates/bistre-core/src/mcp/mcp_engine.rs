@@ -8,16 +8,17 @@ use bistre_crypto::LocalSecretVault;
 use bistre_protocol::BistreResult;
 use bistre_storage::StorageHandle;
 
+use crate::catalog::settings_import_guard::scrub_exported_mcp_server;
+use crate::mcp::mcp_vault::{
+    read_vault_utf8, seal_mcp_server_envs, set_server_env_secret, validate_env_key,
+};
+use crate::mcp::oauth::delete_oauth_tokens;
+use crate::mcp::{MAX_MCP_TOKEN_BYTES, McpHttpTransport, McpServerConfig, bearer_vault_key};
 use crate::mcp_era::{
     HttpEra, bump_auth_epoch, forget_http_eras_except, forget_http_eras_for_server, http_era_key,
 };
 use crate::process_util::is_blocked_overlay_env_key;
-use crate::{
-    catalog::settings_import_guard::scrub_exported_mcp_server,
-    mcp::mcp_vault::{seal_mcp_server_envs, set_server_env_secret, validate_env_key},
-    mcp::oauth::delete_oauth_tokens,
-    mcp::{MAX_MCP_TOKEN_BYTES, McpHttpTransport, McpServerConfig, bearer_vault_key},
-};
+use crate::tool_spill::err_internal;
 
 /// Long CLI flags (case-insensitive) whose value argument must be redacted on export.
 const SECRET_LONG_FLAGS: &str = "--token --api-key --apikey --password --passwd --passphrase --secret --client-secret --access-token --refresh-token --auth --auth-token --authorization --bearer --header --env --key --private-key --pat --cookie";
@@ -75,19 +76,18 @@ fn scrub_url_arg(raw: &str) -> Option<String> {
 
 fn scrub_cli_arg(arg: &str) -> (String, bool) {
     let lower = arg.to_ascii_lowercase();
-    if SECRET_SHORT_FLAGS.contains(&arg)
-        || SECRET_LONG_FLAGS
+    let is_long_secret = |flag: &str| {
+        SECRET_LONG_FLAGS
             .split_ascii_whitespace()
-            .any(|f| f == lower)
-    {
+            .any(|f| f == flag)
+    };
+    if SECRET_SHORT_FLAGS.contains(&arg) || is_long_secret(&lower) {
         return (arg.to_owned(), true);
     }
     if let Some((flag, _val)) = arg.split_once('=') {
         let flag_lower = flag.to_ascii_lowercase();
         if SECRET_SHORT_FLAGS.contains(&flag)
-            || SECRET_LONG_FLAGS
-                .split_ascii_whitespace()
-                .any(|f| f == flag_lower)
+            || is_long_secret(&flag_lower)
             || is_env_assignment_key(flag)
         {
             return (format!("{flag}=[REDACTED]"), false);
@@ -129,13 +129,10 @@ pub(crate) fn scrub_mcp_server_for_export(srv: McpServerConfig) -> McpServerConf
 
 fn read_stored_servers(storage: &StorageHandle) -> Vec<McpServerConfig> {
     match storage.get_kv_meta("agent.mcp_servers") {
-        Ok(Some(raw)) => match serde_json::from_str::<Vec<McpServerConfig>>(&raw) {
-            Ok(servers) => servers,
-            Err(err) => {
-                tracing::warn!(%err, "stored mcp server list unreadable");
-                Vec::new()
-            }
-        },
+        Ok(Some(raw)) => serde_json::from_str(&raw).unwrap_or_else(|err| {
+            tracing::warn!(%err, "stored mcp server list unreadable");
+            Vec::new()
+        }),
         Ok(None) => Vec::new(),
         Err(err) => {
             tracing::warn!(key = err.key.as_key(), "stored mcp server list unreadable");
@@ -145,25 +142,8 @@ fn read_stored_servers(storage: &StorageHandle) -> Vec<McpServerConfig> {
 }
 
 fn read_bearer_from_vault(vault: &LocalSecretVault, server_id: &str) -> Option<String> {
-    match vault.get(&bearer_vault_key(server_id)) {
-        Ok(Some(bytes)) => match String::from_utf8(bytes.to_vec()) {
-            Ok(tok) if !tok.trim().is_empty() => Some(tok),
-            Ok(_) => None,
-            Err(err) => {
-                tracing::warn!(%err, server = %server_id, "mcp bearer utf8 decode failed");
-                None
-            }
-        },
-        Ok(None) => None,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                server = %server_id,
-                "mcp bearer vault read failed"
-            );
-            None
-        }
-    }
+    read_vault_utf8(vault, &bearer_vault_key(server_id), server_id, "bearer")
+        .filter(|tok| !tok.trim().is_empty())
 }
 
 fn spawn_close_legacy_session(
@@ -318,8 +298,7 @@ pub(crate) fn prepare_mcp_servers_kv_write(
     close_dropped_eras(&previous, Some(&kept_eras), vault, transport);
     forget_dropped_server_tokens(&previous, &next_servers, vault);
     seal_mcp_server_envs(&mut next_servers, &previous, vault)?;
-    serde_json::to_string(&next_servers)
-        .map_err(|_| crate::tool_spill::err_internal("serialize_mcp_servers"))
+    serde_json::to_string(&next_servers).map_err(|_| err_internal("serialize_mcp_servers"))
 }
 
 /// Stores or removes one stdio environment secret in `LocalSecretVault`, updates
@@ -353,8 +332,8 @@ pub(crate) fn set_mcp_env_var(
         updated_keys.clone_from(&srv.env_secret_keys);
     }
     if found {
-        let encoded = serde_json::to_string(&servers)
-            .map_err(|_| crate::tool_spill::err_internal("serialize_mcp_servers"))?;
+        let encoded =
+            serde_json::to_string(&servers).map_err(|_| err_internal("serialize_mcp_servers"))?;
         storage.set_kv_meta("agent.mcp_servers".to_owned(), encoded)?;
     }
     crate::mcp_stdio::close_stdio_session(server_id);

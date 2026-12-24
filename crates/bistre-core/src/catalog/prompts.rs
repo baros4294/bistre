@@ -3,9 +3,7 @@
 
 use std::collections::HashSet;
 
-use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, PromptScope, PromptTemplateRecord,
-};
+use bistre_protocol::{BistreResult, PromptScope, PromptTemplateRecord};
 use serde::{Deserialize, Serialize};
 
 use crate::tool_spill::err_invalid;
@@ -175,7 +173,7 @@ impl InProcessEngine {
                         .collect(),
                 })
                 .map(|json| Res::Exported { json })
-                .map_err(|_| BistreError::with_detail(DiagnosticKey::ExportFailed, "prompts_json")),
+                .map_err(|_| crate::tool_spill::err_export("prompts_json")),
                 Cmd::ImportJson { raw_json } => import_prompts_json_sync(storage, &raw_json)
                     .map(|count| Res::Imported { count }),
             },

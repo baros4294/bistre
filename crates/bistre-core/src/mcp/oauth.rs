@@ -5,14 +5,15 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::{BistreResult, lock_or_recover};
+use bistre_protocol::BistreResult;
 use serde::Deserialize;
 use tokio::sync::Mutex as AsyncMutex;
 
-use super::mcp_vault::default_bearer_type;
+use super::mcp_support::keyed_async_lock;
 pub use super::mcp_vault::{
     OAuthTokenSet, delete_oauth_tokens, load_oauth_tokens, save_oauth_tokens,
 };
+use super::mcp_vault::{default_bearer_type, read_vault_utf8};
 use super::oauth_discovery::{MAX_OAUTH_HTTP_BYTES, oauth_err, validate_oauth_endpoint};
 pub use super::oauth_discovery::{
     WwwAuthenticateHint, canonical_resource_uri, parse_www_authenticate,
@@ -28,23 +29,12 @@ static OAUTH_REFRESH_LOCKS: LazyLock<Mutex<HashMap<String, Arc<AsyncMutex<()>>>>
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn refresh_lock_for(server_id: &str) -> Arc<AsyncMutex<()>> {
-    let mut map = lock_or_recover(&OAUTH_REFRESH_LOCKS, "mcp_oauth_refresh_locks");
-    if let Some(lock) = map.get(server_id) {
-        return Arc::clone(lock);
-    }
-    if map.len() >= MAX_OAUTH_REFRESH_LOCKS {
-        map.retain(|_, lock| Arc::strong_count(lock) > 1);
-    }
-    let lock = Arc::new(AsyncMutex::new(()));
-    map.insert(server_id.to_owned(), Arc::clone(&lock));
-    lock
-}
-
-struct TokenBinding<'a> {
-    resource: &'a str,
-    issuer: &'a str,
-    token_endpoint: &'a str,
-    client_id: &'a str,
+    keyed_async_lock(
+        &OAUTH_REFRESH_LOCKS,
+        "mcp_oauth_refresh_locks",
+        server_id,
+        MAX_OAUTH_REFRESH_LOCKS,
+    )
 }
 
 #[derive(Deserialize)]
@@ -62,7 +52,7 @@ struct WireTokenResponse {
 
 fn parse_token_response(
     body: &[u8],
-    binding: &TokenBinding<'_>,
+    current: &OAuthTokenSet,
     fallback_refresh: Option<&str>,
     now_unix_ms: i64,
 ) -> BistreResult<OAuthTokenSet> {
@@ -90,11 +80,16 @@ fn parse_token_response(
             .unwrap_or_else(default_bearer_type),
         expires_at_unix_ms,
         scope: wire.scope,
-        resource: binding.resource.to_owned(),
-        issuer: binding.issuer.to_owned(),
-        token_endpoint: binding.token_endpoint.to_owned(),
-        client_id: binding.client_id.to_owned(),
+        resource: current.resource.clone(),
+        issuer: current.issuer.clone(),
+        token_endpoint: current.token_endpoint.clone(),
+        client_id: current.client_id.clone(),
     })
+}
+
+enum RefreshMode<'a> {
+    Normal,
+    Force(Option<&'a str>),
 }
 
 /// Returns a valid resource-bound OAuth 2.1 access token for `server_id`, refreshing through a
@@ -106,11 +101,20 @@ pub async fn get_valid_oauth_access_token(
     server_url: &str,
     now_unix_ms: i64,
 ) -> BistreResult<Option<String>> {
-    get_oauth_access_token_inner(transport, vault, server_id, server_url, now_unix_ms, None).await
+    get_oauth_access_token_inner(
+        transport,
+        vault,
+        server_id,
+        server_url,
+        now_unix_ms,
+        RefreshMode::Normal,
+    )
+    .await
 }
 
 /// Forces a single-flight OAuth 2.1 access token refresh after an HTTP `401 Unauthorized` response.
-/// If another task already rotated the stored token past `rejected_bearer`, returns the
+/// If another task already rotated the stored token past `rejected_bearer` (or past the token
+/// observed before acquiring the refresh lock when `rejected_bearer` is `None`), returns the
 /// newer token without consuming the refresh token twice.
 pub(crate) async fn force_refresh_oauth_access_token(
     transport: &McpHttpTransport,
@@ -126,7 +130,7 @@ pub(crate) async fn force_refresh_oauth_access_token(
         server_id,
         server_url,
         now_unix_ms,
-        Some(rejected_bearer.unwrap_or("")),
+        RefreshMode::Force(rejected_bearer.filter(|s| !s.is_empty())),
     )
     .await
 }
@@ -137,31 +141,41 @@ async fn get_oauth_access_token_inner(
     server_id: &str,
     server_url: &str,
     now_unix_ms: i64,
-    force_refresh_if_matches: Option<&str>,
+    mode: RefreshMode<'_>,
 ) -> BistreResult<Option<String>> {
     let canonical = canonical_resource_uri(server_url)?;
-    let Some(tokens) = load_oauth_tokens(vault, server_id)? else {
+    let load_bound = || -> BistreResult<Option<OAuthTokenSet>> {
+        let Some(tokens) = load_oauth_tokens(vault, server_id)? else {
+            return Ok(None);
+        };
+        if tokens.resource != canonical {
+            return Err(oauth_err("mcp_oauth_resource_mismatch"));
+        }
+        Ok(Some(tokens))
+    };
+    let Some(tokens) = load_bound()? else {
         return Ok(None);
     };
-    if tokens.resource != canonical {
-        return Err(oauth_err("mcp_oauth_resource_mismatch"));
-    }
+    let expected_rejected: Option<String> = match mode {
+        RefreshMode::Normal => None,
+        RefreshMode::Force(rejected) => {
+            Some(rejected.map_or_else(|| tokens.access_token.clone(), str::to_owned))
+        }
+    };
     let needs_refresh = |t: &OAuthTokenSet| {
         t.is_expired(now_unix_ms, OAUTH_EXPIRY_SKEW_MS)
-            || force_refresh_if_matches
-                .is_some_and(|rejected| rejected.is_empty() || t.access_token == rejected)
+            || expected_rejected
+                .as_deref()
+                .is_some_and(|rejected| t.access_token == rejected)
     };
     if !needs_refresh(&tokens) {
         return Ok(Some(tokens.access_token));
     }
     let lock = refresh_lock_for(server_id);
     let _guard = lock.lock().await;
-    let Some(current) = load_oauth_tokens(vault, server_id)? else {
+    let Some(current) = load_bound()? else {
         return Ok(None);
     };
-    if current.resource != canonical {
-        return Err(oauth_err("mcp_oauth_resource_mismatch"));
-    }
     if !needs_refresh(&current) {
         return Ok(Some(current.access_token));
     }
@@ -193,13 +207,7 @@ async fn get_oauth_access_token_inner(
             status.as_u16()
         )));
     }
-    let binding = TokenBinding {
-        resource: &current.resource,
-        issuer: &current.issuer,
-        token_endpoint: &current.token_endpoint,
-        client_id: &current.client_id,
-    };
-    let refreshed = parse_token_response(&body, &binding, Some(refresh_tok), now_unix_ms)?;
+    let refreshed = parse_token_response(&body, &current, Some(refresh_tok), now_unix_ms)?;
     save_oauth_tokens(vault, server_id, &refreshed)?;
     crate::mcp_era::bump_auth_epoch(server_id);
     Ok(Some(refreshed.access_token))
@@ -212,18 +220,10 @@ pub(crate) async fn resolve_mcp_http_auth(
     vault: &LocalSecretVault,
     server: &McpServerConfig,
 ) -> BistreResult<Option<String>> {
-    match vault.get(&bearer_vault_key(&server.id)) {
-        Ok(Some(bytes)) => match String::from_utf8(bytes.to_vec()) {
-            Ok(s) if !s.trim().is_empty() => return Ok(Some(s)),
-            Ok(_) => {}
-            Err(err) => tracing::warn!(%err, server = %server.id, "mcp bearer utf8 decode failed"),
-        },
-        Ok(None) => {}
-        Err(err) => tracing::warn!(
-            key = err.key.as_key(),
-            server = %server.id,
-            "mcp bearer lookup failed"
-        ),
+    if let Some(s) = read_vault_utf8(vault, &bearer_vault_key(&server.id), &server.id, "bearer")
+        .filter(|s| !s.trim().is_empty())
+    {
+        return Ok(Some(s));
     }
     if server.transport.eq_ignore_ascii_case("stdio") || server.url.trim().is_empty() {
         return Ok(None);

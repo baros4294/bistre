@@ -144,10 +144,7 @@ impl RunApprovalPolicy {
                 return Self::INTERACTIVE;
             }
             Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "run record unreadable; approvals wait for the user"
-                );
+                crate::events::warn_err(&err, "run record unreadable; approvals wait for the user");
                 return Self::INTERACTIVE;
             }
         };
@@ -197,9 +194,9 @@ pub(crate) fn handle_power_event(
                     }
                     // The runs are checkpointed; only the UI refresh is lost, and it reloads runs
                     // on resume.
-                    Err(err) => tracing::warn!(
-                        key = err.key.as_key(),
-                        "listing runs after suspend checkpoint failed"
+                    Err(err) => crate::events::warn_err(
+                        &err,
+                        "listing runs after suspend checkpoint failed",
                     ),
                 }
             }

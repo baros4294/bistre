@@ -6,21 +6,19 @@
 //! or a `4xx`, or fails [`MAX_LISTEN_FAILURES`] opens in a row is not asked again until its
 //! address or token changes. Stdio servers get the same request on their session (`mcp_stdio`).
 
-use std::{
-    collections::{HashMap, HashSet},
-    sync::{Arc, LazyLock, Mutex},
-    time::{Duration, Instant},
-};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::{BistreError, BistreResult, lock_or_recover};
+use bistre_protocol::{BistreResult, lock_or_recover};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
-use crate::{
-    mcp::{McpHttpTransport, McpServerConfig},
-    mcp_era::{HttpEra, auth_epoch, cached_http_era, http_era_key},
-};
+use crate::mcp::http_transport::is_content_type;
+use crate::mcp::mcp_support::{CancelBridgeGuard, mcp_err};
+use crate::mcp::{McpHttpTransport, McpServerConfig};
+use crate::mcp_era::{HttpEra, auth_epoch, cached_http_era, http_era_key};
 
 /// Longest one listen stream stays open before it is opened again (its request timeout).
 pub(crate) const LISTEN_STREAM_MAX: Duration = Duration::from_hours(1);
@@ -53,14 +51,6 @@ pub(crate) const LISTEN_REQUEST_ID: u64 = 1;
 struct Listener {
     fingerprint: String,
     task: tokio::task::AbortHandle,
-}
-
-struct AbortOnDrop(tokio::task::AbortHandle);
-
-impl Drop for AbortOnDrop {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
 }
 
 static LISTENERS: LazyLock<Mutex<HashMap<String, Listener>>> =
@@ -218,9 +208,10 @@ async fn listen_loop(
 ) {
     let mut wait = LISTEN_RETRY_MIN;
     let mut failures = 0_u32;
+    let mut last_event_id: Option<String> = None;
     let current_bearer = Arc::new(Mutex::new(bearer));
     let (change_tx, change_rx) = tokio::sync::mpsc::channel(DEBOUNCE_QUEUE);
-    let _debouncer = AbortOnDrop(
+    let _debouncer = CancelBridgeGuard(Some(
         tokio::spawn(run_change_debouncer(
             change_rx,
             LIST_CHANGED_DEBOUNCE,
@@ -244,7 +235,7 @@ async fn listen_loop(
             },
         ))
         .abort_handle(),
-    );
+    ));
     let on_change = || {
         crate::mcp_refresh::note_list_changed(&server.id);
         if let Err(err) = change_tx.try_send(()) {
@@ -254,7 +245,15 @@ async fn listen_loop(
     loop {
         let opened = Instant::now();
         let active_bearer = lock_or_recover(&current_bearer, "mcp_listen_bearer").clone();
-        match listen_once(&transport, &server, active_bearer.as_deref(), &on_change).await {
+        match listen_once(
+            &transport,
+            &server,
+            active_bearer.as_deref(),
+            &mut last_event_id,
+            &on_change,
+        )
+        .await
+        {
             Ok(StreamEnd::Declined) => {
                 tracing::info!(server = %server.id, "mcp server sends no tool list changes");
                 decline(&server.id, print);
@@ -286,15 +285,7 @@ async fn listen_loop(
                         return;
                     }
                     Err(err) => {
-                        failures = failures.saturating_add(1);
-                        tracing::warn!(
-                            key = err.key.as_key(),
-                            detail = err.detail_code.as_deref().unwrap_or_default(),
-                            server = %server.id,
-                            failures,
-                            "mcp listen oauth refresh failed after 401"
-                        );
-                        if failures >= MAX_LISTEN_FAILURES {
+                        if record_listen_failure(&server.id, &mut failures, &err, "oauth refresh") {
                             decline(&server.id, print);
                             return;
                         }
@@ -308,15 +299,7 @@ async fn listen_loop(
                 }
             }
             Err(err) => {
-                failures = failures.saturating_add(1);
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    detail = err.detail_code.as_deref().unwrap_or_default(),
-                    server = %server.id,
-                    failures,
-                    "mcp listen stream failed"
-                );
-                if failures >= MAX_LISTEN_FAILURES {
+                if record_listen_failure(&server.id, &mut failures, &err, "stream") {
                     decline(&server.id, print);
                     return;
                 }
@@ -327,8 +310,22 @@ async fn listen_loop(
     }
 }
 
-fn listen_err(detail: &str) -> BistreError {
-    crate::tool_spill::err_mcp(detail)
+fn record_listen_failure(
+    server_id: &str,
+    failures: &mut u32,
+    err: &bistre_protocol::BistreError,
+    phase: &str,
+) -> bool {
+    *failures = failures.saturating_add(1);
+    tracing::warn!(
+        key = err.key.as_key(),
+        detail = err.detail_code.as_deref().unwrap_or_default(),
+        server = %server_id,
+        failures = *failures,
+        phase,
+        "mcp listen failed"
+    );
+    *failures >= MAX_LISTEN_FAILURES
 }
 
 /// What one stream message means: `None` to keep reading.
@@ -349,62 +346,55 @@ fn on_message(msg: &Value, acked: &mut bool, on_change: &(dyn Fn() + Sync)) -> O
     }
 }
 
-fn dispatch_sse_payload(
-    payload: &str,
+fn drain_sse_payloads(
+    payloads: &[String],
+    framer: &crate::sse::SseFramer,
+    last_event_id: &mut Option<String>,
     acked: &mut bool,
     on_change: &(dyn Fn() + Sync),
 ) -> Option<StreamEnd> {
-    match serde_json::from_str::<Value>(payload) {
-        Ok(msg) => on_message(&msg, acked, on_change),
-        Err(err) => {
-            tracing::debug!(%err, "mcp listen event is not json");
-            None
-        }
+    if let Some(eid) = framer.last_event_id() {
+        *last_event_id = Some(eid.to_owned());
     }
-}
-
-fn is_json_content_type(resp: &reqwest::Response) -> bool {
-    resp.headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .is_some_and(|v| {
-            v.to_str().is_ok_and(|ct| {
-                ct.split(';')
-                    .next()
-                    .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"))
-            })
+    payloads
+        .iter()
+        .find_map(|p| match serde_json::from_str::<Value>(p) {
+            Ok(msg) => on_message(&msg, acked, on_change),
+            Err(err) => {
+                tracing::debug!(%err, "mcp listen event is not json");
+                None
+            }
         })
 }
 
 /// Opens one listen stream and reads it until it ends, calling `on_change` per tool list
-/// change notice and flushing `framer.finish()` on EOF.
+/// change notice, tracking SSE `id:` into `last_event_id`, and flushing `framer.finish()` on EOF.
 pub(crate) async fn listen_once(
     transport: &McpHttpTransport,
     server: &McpServerConfig,
     bearer: Option<&str>,
+    last_event_id: &mut Option<String>,
     on_change: &(dyn Fn() + Sync),
 ) -> BistreResult<StreamEnd> {
-    let mut resp = crate::mcp::open_listen_stream(transport, server, bearer).await?;
-    let status = resp.status();
-    if status == reqwest::StatusCode::UNAUTHORIZED {
-        return Ok(StreamEnd::Unauthorized);
-    }
-    if status.is_client_error() {
-        return Ok(StreamEnd::Declined);
-    }
-    if !status.is_success() {
-        return Err(listen_err("mcp_listen_status"));
+    let mut resp =
+        crate::mcp::open_listen_stream(transport, server, bearer, last_event_id.as_deref()).await?;
+    match resp.status() {
+        reqwest::StatusCode::UNAUTHORIZED => return Ok(StreamEnd::Unauthorized),
+        s if s.is_client_error() => return Ok(StreamEnd::Declined),
+        s if !s.is_success() => return Err(mcp_err("mcp_listen_status")),
+        _ => {}
     }
     let mut framer = crate::sse::SseFramer::new();
     let mut read_bytes = 0_usize;
     let mut acked = false;
-    let is_json = is_json_content_type(&resp);
+    let is_json = is_content_type(resp.headers(), "application/json");
     let mut json_body = Vec::new();
     loop {
         let chunk = match resp.chunk().await {
             Ok(Some(chunk)) => chunk,
             Ok(None) => break,
             Err(err) if acked && err.is_timeout() => return Ok(StreamEnd::Ended),
-            Err(_) => return Err(listen_err("mcp_listen_read")),
+            Err(_) => return Err(mcp_err("mcp_listen_read")),
         };
         read_bytes = read_bytes.saturating_add(chunk.len());
         if read_bytes > MAX_LISTEN_STREAM_BYTES {
@@ -414,26 +404,26 @@ pub(crate) async fn listen_once(
             json_body.extend_from_slice(&chunk);
             continue;
         }
-        for payload in framer.push_bytes(&chunk)? {
-            if let Some(end) = dispatch_sse_payload(&payload, &mut acked, on_change) {
-                return Ok(end);
-            }
+        let payloads = framer.push_bytes(&chunk)?;
+        if let Some(end) =
+            drain_sse_payloads(&payloads, &framer, last_event_id, &mut acked, on_change)
+        {
+            return Ok(end);
         }
     }
     if is_json {
         let msg: Value =
-            serde_json::from_slice(&json_body).map_err(|_| listen_err("mcp_listen_json"))?;
+            serde_json::from_slice(&json_body).map_err(|_| mcp_err("mcp_listen_json"))?;
         return Ok(on_message(&msg, &mut acked, on_change).unwrap_or(StreamEnd::Ended));
     }
-    for payload in framer.finish() {
-        if let Some(end) = dispatch_sse_payload(&payload, &mut acked, on_change) {
-            return Ok(end);
-        }
+    let tail = framer.finish();
+    if let Some(end) = drain_sse_payloads(&tail, &framer, last_event_id, &mut acked, on_change) {
+        return Ok(end);
     }
     if acked {
         Ok(StreamEnd::Ended)
     } else {
-        Err(listen_err("mcp_listen_unacknowledged"))
+        Err(mcp_err("mcp_listen_unacknowledged"))
     }
 }
 

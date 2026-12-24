@@ -20,6 +20,7 @@ use bistre_protocol::{
 };
 use serde::{Serialize, de::DeserializeOwned};
 
+use crate::tool_spill::{err_internal, err_invalid};
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
@@ -82,8 +83,7 @@ macro_rules! rpc_method_names {
 with_engine_rpc_table!(rpc_method_names);
 
 pub(crate) fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> BistreResult<T> {
-    serde_json::from_value(params)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params"))
+    serde_json::from_value(params).map_err(|_| err_invalid("rpc_params"))
 }
 
 fn normalize_legacy_rpc_params(method: &str, mut params: serde_json::Value) -> serde_json::Value {
@@ -103,14 +103,13 @@ enum ScopedApprovalPayload {
 }
 
 pub(crate) fn to_payload<T: Serialize>(value: &T) -> BistreResult<serde_json::Value> {
-    serde_json::to_value(value)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_encode"))
+    serde_json::to_value(value).map_err(|_| err_internal("rpc_encode"))
 }
 
 fn from_base64(raw: &str) -> BistreResult<Vec<u8>> {
     base64::engine::general_purpose::STANDARD
         .decode(raw)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_base64"))
+        .map_err(|_| err_invalid("rpc_base64"))
 }
 
 fn to_base64(bytes: &[u8]) -> String {
@@ -369,7 +368,7 @@ impl LocalIpcEngine {
             return Err(RpcCallError::Remote(err));
         }
         serde_json::from_value(response.payload)
-            .map_err(|_| RpcCallError::Remote(crate::tool_spill::err_internal("rpc_decode")))
+            .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))
     }
 
     async fn call_rpc_or_failover<P: Serialize + Sync, W: DeserializeOwned>(

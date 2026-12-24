@@ -3,12 +3,10 @@
 //! `resultType` / Multi Round-Trip Requests (`MRTR`), bounded tool discovery, and the per-server
 //! HTTP era cache with init locks and auth epochs.
 
-use std::{
-    collections::{BTreeMap, HashMap},
-    ops::RangeInclusive,
-    sync::{Arc, LazyLock, Mutex},
-    time::Duration,
-};
+use std::collections::{BTreeMap, HashMap};
+use std::ops::RangeInclusive;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 use serde_json::{Map, Value, json};
@@ -21,7 +19,7 @@ pub(crate) const MCP_DISCOVER_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 /// JSON-RPC error codes the MCP spec reserves for itself (`UnsupportedProtocolVersion` = `-32022`).
 const MCP_SPEC_ERROR_CODES: RangeInclusive<i64> = -32099..=-32020;
 /// Most HTTP servers whose era (and legacy session) is remembered at once.
-const MAX_HTTP_ERAS: usize = 64;
+pub(crate) const MAX_HTTP_ERAS: usize = 64;
 /// Maximum byte length for a discovered MCP tool name (`D1-04`).
 const MAX_MCP_TOOL_NAME_BYTES: usize = 128;
 /// Maximum byte length for a discovered MCP tool description (`D1-04`).
@@ -103,13 +101,8 @@ pub(crate) fn canonicalize_tools_bounded(
     out
 }
 
-/// Wraps an MCP tool output payload in explicit untrusted-data boundary tags (`D1-04`).
-#[must_use]
-pub(crate) fn wrap_mcp_result(server_name: &str, tool_name: &str, text: &str) -> String {
-    format!(
-        "<untrusted_mcp_result server=\"{server_name}\" tool=\"{tool_name}\">\n{text}\n</untrusted_mcp_result>"
-    )
-}
+pub(crate) use crate::mcp::mcp_support::{BoundedLru, wrap_mcp_result};
+use crate::mcp::mcp_support::{keyed_async_lock, mcp_err};
 
 /// Stable session fingerprint for a stdio MCP server config using a BLAKE3 digest of the sorted
 /// resolved `env` map (never plaintext env secrets).
@@ -120,6 +113,25 @@ pub(crate) fn stdio_session_fingerprint(
 ) -> String {
     let env_digest = crate::mcp::mcp_vault::env_digest_hex(resolved_env);
     json!([server.command, server.args, env_digest]).to_string()
+}
+
+/// Legacy `initialize` request `params` shared by HTTP and stdio MCP handshakes.
+pub(super) fn init_params() -> Value {
+    json!({
+        "protocolVersion": crate::mcp::MCP_PROTOCOL_2025,
+        "capabilities": {},
+        "clientInfo": { "name": "Bistre", "version": crate::CORE_VERSION }
+    })
+}
+
+/// Extracts the negotiated `protocolVersion` from an `initialize` JSON-RPC response.
+pub(super) fn parse_init_version(resp: &Value) -> BistreResult<String> {
+    complete_result(resp)?
+        .get("protocolVersion")
+        .and_then(Value::as_str)
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| mcp_err("mcp_initialize_no_version"))
 }
 
 /// The `_meta` every modern request carries.
@@ -219,10 +231,6 @@ fn rpc_error_code(err: &BistreError) -> Option<i64> {
     Some(code)
 }
 
-fn mcp_err(detail: impl Into<String>) -> BistreError {
-    crate::tool_spill::err_mcp(detail)
-}
-
 /// Classifies the answer to a `server/discover` probe (MCP `2026-07-28` versioning).
 pub(crate) fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVerdict> {
     let err = match answer {
@@ -269,9 +277,9 @@ pub(crate) fn tools_list_params(cursor: Option<&str>) -> Value {
 
 /// How long a tool list may be cached (`2026-07-28` `CacheableResult`), over every page read.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ListCache {
-    pub ttl_ms: Option<u64>,
-    pub private: bool,
+pub(crate) struct ListCache {
+    pub(crate) ttl_ms: Option<u64>,
+    pub(crate) private: bool,
 }
 
 impl ListCache {
@@ -315,6 +323,44 @@ pub(crate) fn complete_result(resp: &Value) -> BistreResult<&Value> {
     }
 }
 
+/// Stateful paginator for `tools/list` (bounded by [`MAX_TOOL_LIST_PAGES`]).
+#[derive(Default)]
+pub(super) struct ToolsPaginator {
+    page: u64,
+    cursor: Option<String>,
+    raw_tools: Vec<Value>,
+    cache: ListCache,
+}
+
+impl ToolsPaginator {
+    pub(super) fn next_page(&mut self) -> Option<(u64, Value)> {
+        if self.page >= MAX_TOOL_LIST_PAGES || (self.page > 0 && self.cursor.is_none()) {
+            return None;
+        }
+        let page = self.page;
+        self.page += 1;
+        Some((page, tools_list_params(self.cursor.as_deref())))
+    }
+
+    pub(super) fn push(&mut self, resp: &Value) -> BistreResult<()> {
+        let result = complete_result(resp)?;
+        self.cursor = take_tools_page(
+            result,
+            self.cursor.as_deref(),
+            &mut self.raw_tools,
+            &mut self.cache,
+        );
+        Ok(())
+    }
+
+    pub(super) fn finish(self, server_id: &str) -> Vec<crate::mcp::McpDiscoveredTool> {
+        if self.cursor.is_some() {
+            tracing::warn!(server = %server_id, "tools/list page limit reached; later tools unlisted");
+        }
+        canonicalize_tools_bounded(server_id, &self.raw_tools, self.cache)
+    }
+}
+
 /// An HTTP server's era, and for a legacy server its open session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HttpEra {
@@ -331,14 +377,14 @@ struct HttpEraEntry {
     era: HttpEra,
 }
 
-static HTTP_ERAS: LazyLock<Mutex<HashMap<String, HttpEraEntry>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static HTTP_ERAS: LazyLock<Mutex<BoundedLru<HttpEraEntry>>> =
+    LazyLock::new(|| Mutex::new(BoundedLru::new(MAX_HTTP_ERAS)));
 
 static HTTP_INIT_LOCKS: LazyLock<Mutex<HashMap<String, Arc<AsyncMutex<()>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-static AUTH_EPOCHS: LazyLock<Mutex<HashMap<String, u64>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static AUTH_EPOCHS: LazyLock<Mutex<BoundedLru<u64>>> =
+    LazyLock::new(|| Mutex::new(BoundedLru::new(MAX_HTTP_ERAS)));
 
 /// Current monotonic auth epoch for `server_id` (bumped on token rotation/revocation).
 #[must_use]
@@ -352,26 +398,14 @@ pub(crate) fn auth_epoch(server_id: &str) -> u64 {
 /// Bumps `server_id`'s auth epoch so cached HTTP eras and listen fingerprints invalidate.
 pub(crate) fn bump_auth_epoch(server_id: &str) -> u64 {
     let mut map = lock_or_recover(&AUTH_EPOCHS, "mcp_auth_epochs");
-    if map.len() >= MAX_HTTP_ERAS && !map.contains_key(server_id) {
-        map.clear();
-    }
-    let entry = map.entry(server_id.to_owned()).or_insert(0);
-    *entry = entry.saturating_add(1);
-    *entry
+    let next = map.get(server_id).copied().unwrap_or(0).saturating_add(1);
+    map.insert(server_id.to_owned(), next);
+    next
 }
 
 /// Per-key lock serializing concurrent `server/discover` / `initialize` and 404 session renewals.
 pub(crate) fn http_init_lock(key: &str) -> Arc<AsyncMutex<()>> {
-    let mut map = lock_or_recover(&HTTP_INIT_LOCKS, "mcp_http_init_locks");
-    if let Some(lock) = map.get(key) {
-        return Arc::clone(lock);
-    }
-    if map.len() >= MAX_HTTP_ERAS {
-        map.retain(|_, lock| Arc::strong_count(lock) > 1);
-    }
-    let lock = Arc::new(AsyncMutex::new(()));
-    map.insert(key.to_owned(), Arc::clone(&lock));
-    lock
+    keyed_async_lock(&HTTP_INIT_LOCKS, "mcp_http_init_locks", key, MAX_HTTP_ERAS)
 }
 
 /// Cache key bound to server id, trimmed URL, and current auth epoch.
@@ -389,11 +423,7 @@ pub(crate) fn cached_http_era(key: &str) -> Option<HttpEra> {
 
 /// Remembers `era` for `key` (bound to `server_id`).
 pub(crate) fn remember_http_era(key: &str, server_id: &str, era: HttpEra) {
-    let mut map = lock_or_recover(&HTTP_ERAS, "mcp_http_eras");
-    if map.len() >= MAX_HTTP_ERAS && !map.contains_key(key) {
-        map.clear();
-    }
-    map.insert(
+    lock_or_recover(&HTTP_ERAS, "mcp_http_eras").insert(
         key.to_owned(),
         HttpEraEntry {
             server_id: server_id.to_owned(),
@@ -404,46 +434,40 @@ pub(crate) fn remember_http_era(key: &str, server_id: &str, era: HttpEra) {
 
 /// Forgets one server's era after a failed call, so the next call probes again.
 pub(crate) fn forget_http_era(key: &str) {
-    lock_or_recover(&HTTP_ERAS, "mcp_http_eras").remove(key);
+    drop(lock_or_recover(&HTTP_ERAS, "mcp_http_eras").remove(key));
 }
 
-fn forget_http_eras_where(pred: impl Fn(&str, &HttpEraEntry) -> bool) -> Vec<(String, HttpEra)> {
-    let mut map = lock_or_recover(&HTTP_ERAS, "mcp_http_eras");
-    let gone: Vec<String> = map
-        .iter()
-        .filter(|(k, v)| pred(k, v))
-        .map(|(k, _)| k.clone())
-        .collect();
-    gone.into_iter()
-        .filter_map(|k| map.remove(&k).map(|e| (k, e.era)))
+fn drain_http_eras(mut pred: impl FnMut(&str, &HttpEraEntry) -> bool) -> Vec<(String, HttpEra)> {
+    lock_or_recover(&HTTP_ERAS, "mcp_http_eras")
+        .remove_where(&mut pred)
+        .into_iter()
+        .map(|(k, e)| (k, e.era))
         .collect()
 }
 
 /// Forgets every cached HTTP era belonging to `server_id` (used on token rotation).
 pub(crate) fn forget_http_eras_for_server(server_id: &str) -> Vec<(String, HttpEra)> {
-    forget_http_eras_where(|_, v| v.server_id == server_id)
+    drain_http_eras(|_, e| e.server_id == server_id)
 }
 
 /// Forgets the eras of servers whose key is not in `kept` and returns them so legacy sessions close.
 pub(crate) fn forget_http_eras_except<S: std::hash::BuildHasher>(
     kept: Option<&std::collections::HashSet<String, S>>,
 ) -> Vec<(String, HttpEra)> {
-    forget_http_eras_where(|k, _| kept.is_none_or(|keep| !keep.contains(k)))
+    drain_http_eras(|k, _| kept.is_none_or(|keep| !keep.contains(k)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tool_spill::err_mcp;
 
     fn rpc_err(code: i64) -> BistreResult<Value> {
-        Err(BistreError::with_detail(
-            DiagnosticKey::McpRequestFailed,
-            format!("mcp_rpc_error_{code};reason=x"),
-        ))
+        Err(err_mcp(format!("mcp_rpc_error_{code};reason=x")))
     }
 
     fn detail(d: &str) -> BistreResult<Value> {
-        Err(BistreError::with_detail(DiagnosticKey::McpRequestFailed, d))
+        Err(err_mcp(d))
     }
 
     #[test]

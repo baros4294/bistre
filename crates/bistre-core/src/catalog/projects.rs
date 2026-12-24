@@ -56,9 +56,9 @@ pub(crate) fn workspace_roots_for(
             Ok(Some(ov)) => ov.workspace_root,
             Ok(None) => None,
             Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "assistant tool overrides unreadable; skipping workspace folders"
+                crate::events::warn_err(
+                    &err,
+                    "assistant tool overrides unreadable; skipping workspace folders",
                 );
                 return Ok(Vec::new());
             }

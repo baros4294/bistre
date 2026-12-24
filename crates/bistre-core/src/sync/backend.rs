@@ -1,8 +1,6 @@
 //! `SyncBackend` port and shared URL/path normalization for remote snapshot sync.
 
-use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, RemoteSyncManifest, is_loopback_url,
-};
+use bistre_protocol::{BistreError, BistreResult, RemoteSyncManifest, is_loopback_url};
 pub(crate) use bistre_protocol::{join_remote_key, normalize_remote_prefix};
 use reqwest::StatusCode;
 
@@ -85,7 +83,7 @@ pub(crate) fn validate_sync_endpoint(raw: &str) -> BistreResult<reqwest::Url> {
 /// Maps a non-success HTTP status code from a remote sync backend to a typed `BistreError`.
 pub(crate) fn map_sync_http_status(status: StatusCode, op: &str) -> BistreError {
     if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-        return BistreError::with_detail(DiagnosticKey::ProviderAuthFailed, format!("{op}_auth"));
+        return crate::tool_spill::err_auth(format!("{op}_auth"));
     }
     crate::tool_spill::err_sync(format!("{op}_http_{}", status.as_u16()))
 }

@@ -133,6 +133,7 @@ async fn mcp_call_dispatches_deferred_tool_without_mutating_canonical_schemas()
     assert_eq!(permission_key("mcp_call"), "mcp");
 
     let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
+    let cancel = crate::mcp::mcp_cancel::CancellationToken::new();
     let run = |name, args| {
         dispatch_single_tool(
             &engine.storage,
@@ -144,6 +145,7 @@ async fn mcp_call_dispatches_deferred_tool_without_mutating_canonical_schemas()
             name,
             args,
             None,
+            &cancel,
         )
     };
     let inspect_args = json!({ "tool_name": exposed_08 });
@@ -618,7 +620,9 @@ async fn deferred_mcp_call_enforces_three_tier_permissions_and_invalidates_permi
             "srv-defer",
             "tool_07",
         ));
-    let blocked = crate::mcp::agent_dispatch::dispatch_mcp_call(&services, &stale, &wire_07).await;
+    let cancel = crate::mcp::mcp_cancel::CancellationToken::new();
+    let blocked =
+        crate::mcp::agent_dispatch::dispatch_mcp_call(&services, &stale, &wire_07, &cancel).await;
     assert_eq!(
         blocked.err().and_then(|e| e.detail_code).as_deref(),
         Some("mcp_tool_disabled")

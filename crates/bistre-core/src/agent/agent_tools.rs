@@ -6,8 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRecord, ProviderDialect, ThreadMode,
-    ToolRiskTier, TrustPreset,
+    BistreResult, EngineEvent, NodeRecord, ProviderDialect, ThreadMode, ToolRiskTier, TrustPreset,
 };
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
@@ -17,12 +16,12 @@ pub(crate) use crate::agent_approvals::{
     ApprovalKey, ApprovalMemory, PendingApprovalMap, ThreadAutoApprovals, deliver_tool_approval,
     pre_tool_hook_verdict, run_post_tool_hooks, wait_for_decision,
 };
-use crate::context_breakdown::schema_name;
-use crate::engine_runs::StreamServices;
 use crate::mcp::{McpDiscoveredTool, McpServerConfig};
 use crate::replay_policy::StoredToolCall;
 pub(crate) use crate::tool_batch::execute_tool_batch;
+use crate::tool_spill::{err_invalid, err_not_found};
 use crate::tools::{ReadLedger, ToolExecutionOutput, tool_web_fetch};
+use crate::{context_breakdown::schema_name, engine_runs::StreamServices};
 
 /// Spill threshold for persisted tool outputs (`32 KiB`).
 pub(crate) const TOOL_OUTPUT_SPILL_BYTES: usize = 32 * 1024;
@@ -205,8 +204,7 @@ pub(crate) fn load_tool_permissions(
         return Ok(out);
     }
     let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&raw) else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolApprovalRequired,
+        return Err(crate::tool_spill::err_approval(
             "tool_permissions_unreadable",
         ));
     };
@@ -281,11 +279,9 @@ fn apply_assistant_overrides(
 ) -> Option<crate::assistant_tools::AssistantToolOverrides> {
     let overrides = crate::assistant_tools::load_thread_assistant_overrides(storage, thread_id)
         .unwrap_or_else(|err| {
-            let detail = err.detail_code.as_deref().unwrap_or_default();
-            tracing::warn!(
-                key = err.key.as_key(),
-                detail,
-                "assistant tool overrides unreadable; only read-only tools run"
+            crate::events::warn_err(
+                &err,
+                "assistant tool overrides unreadable; only read-only tools run",
             );
             *policy_unreadable = true;
             None
@@ -309,10 +305,9 @@ pub(crate) fn resolve_active_tool_catalog(
     let (mut permissions, mut policy_unreadable) = match load_tool_permissions(storage) {
         Ok(map) => (map, false),
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                detail = err.detail_code.as_deref().unwrap_or_default(),
-                "tool permissions unreadable; only read-only tools run"
+            crate::events::warn_err(
+                &err,
+                "tool permissions unreadable; only read-only tools run",
             );
             (HashMap::new(), true)
         }
@@ -434,29 +429,15 @@ pub(crate) async fn dispatch_with_progress(
         return Ok(out);
     }
     if call.name != "shell" {
+        let (cancel, _guard) =
+            crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(helper.cancel_flag);
         return dispatch_single_tool(
-            storage, services, catalog, thread_id, run_id, node_id, &call.name, args, None,
+            storage, services, catalog, thread_id, run_id, node_id, &call.name, args, None, &cancel,
         )
         .await;
     }
     super::shell_launch::dispatch_shell_tool(
         storage, services, catalog, helper, events_tx, thread_id, run_id, node_id, call, risk, args,
-    )
-    .await
-}
-
-/// Dispatches a pre-approved read-only tool call concurrently from `tool_batch::prefetch_parallel_reads`.
-pub(crate) async fn dispatch_read_only_prefetch(
-    storage: &Arc<StorageHandle>,
-    services: &StreamServices,
-    catalog: &ActiveToolCatalog,
-    run_ids: (&str, &str),
-    tool_name: &str,
-    args: &Value,
-) -> BistreResult<ToolExecutionOutput> {
-    let (thread_id, run_id) = run_ids;
-    dispatch_single_tool(
-        storage, services, catalog, thread_id, run_id, None, tool_name, args, None,
     )
     .await
 }
@@ -479,6 +460,7 @@ pub(super) async fn dispatch_single_tool(
     tool_name: &str,
     args: &Value,
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
+    cancel: &crate::mcp::mcp_cancel::CancellationToken,
 ) -> BistreResult<ToolExecutionOutput> {
     use crate::{agent_context as ac, tool_spill};
     if tool_name == "mcp_search" {
@@ -488,12 +470,15 @@ pub(super) async fn dispatch_single_tool(
         return crate::mcp::agent_dispatch::dispatch_mcp_schema(catalog, args);
     }
     if tool_name == "mcp_call" {
-        return crate::mcp::agent_dispatch::dispatch_mcp_call(services, catalog, args).await;
+        return crate::mcp::agent_dispatch::dispatch_mcp_call(services, catalog, args, cancel)
+            .await;
     }
 
     if let Some((srv, remote)) = catalog.mcp_dispatch.get(tool_name) {
-        return crate::mcp::agent_dispatch::invoke_mcp_tool(services, tool_name, srv, remote, args)
-            .await;
+        return crate::mcp::agent_dispatch::invoke_mcp_tool(
+            services, tool_name, srv, remote, args, cancel,
+        )
+        .await;
     }
 
     match tool_name {
@@ -501,19 +486,19 @@ pub(super) async fn dispatch_single_tool(
             let url = args
                 .get("url")
                 .and_then(Value::as_str)
-                .ok_or_else(|| tool_spill::err_invalid("missing_url"))?;
+                .ok_or_else(|| err_invalid("missing_url"))?;
             tool_web_fetch(&services.web, url).await
         }
         "web_search" => {
             let q = args
                 .get("query")
                 .and_then(Value::as_str)
-                .ok_or_else(|| tool_spill::err_invalid("missing_query"))?;
+                .ok_or_else(|| err_invalid("missing_query"))?;
             let max = ac::opt_usize(args, "max_results").unwrap_or(5);
             let ep = catalog
                 .web_search_endpoint
                 .as_deref()
-                .ok_or_else(|| tool_spill::err_invalid("web_search_off"))?;
+                .ok_or_else(|| err_invalid("web_search_off"))?;
             crate::web_tools::tool_web_search_with_endpoint(&services.web, q, max, ep).await
         }
         "skill_load" | "skill_search" | "skill_unload" | "skill_resource" => {
@@ -575,9 +560,10 @@ pub(super) async fn dispatch_single_tool(
                 })
                 .await;
             }
-            let ws = catalog.workspace_root.as_ref().ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace")
-            })?;
+            let ws = catalog
+                .workspace_root
+                .as_ref()
+                .ok_or_else(|| err_not_found("no_workspace"))?;
             dispatch_workspace_builtin(
                 storage,
                 &services.read_ledger,
@@ -593,7 +579,7 @@ pub(super) async fn dispatch_single_tool(
             )
             .await
         }
-        _ => Err(tool_spill::err_invalid("unknown_tool")),
+        _ => Err(err_invalid("unknown_tool")),
     }
 }
 
@@ -621,7 +607,7 @@ async fn dispatch_workspace_builtin(
         let cmd = args
             .get("command")
             .and_then(Value::as_str)
-            .ok_or_else(|| crate::tool_spill::err_invalid("missing_command"))?;
+            .ok_or_else(|| err_invalid("missing_command"))?;
         let timeout = args
             .get("timeout_secs")
             .and_then(Value::as_u64)

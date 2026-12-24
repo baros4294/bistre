@@ -133,15 +133,11 @@ impl FrozenPrefixState {
         {
             sections.push(delta);
         }
-        let unloaded = crate::context::skills::load_unloaded_skills(storage, thread_id)
-            .unwrap_or_else(|err| {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    thread_id,
-                    "failed to load unloaded skills overlay"
-                );
-                Vec::new()
-            });
+        let unloaded = crate::events::ok_or_warn(
+            crate::context::skills::load_unloaded_skills(storage, thread_id),
+            "failed to load unloaded skills overlay",
+        )
+        .unwrap_or_default();
         if let Some(overlay) = crate::context::skills::format_unloaded_skills_overlay(&unloaded) {
             sections.push(overlay);
         }

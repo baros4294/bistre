@@ -245,18 +245,9 @@ pub(crate) fn is_bot_challenge(status: u16, body: &str) -> bool {
         return false;
     }
     let lower = body.to_ascii_lowercase();
-    let markers = [
-        "error-lite",
-        "anomaly.js",
-        "anomaly-modal",
-        "bots.html",
-        "bots use duckduckgo",
-        "challenge-form",
-        "cf-challenge",
-        "verify you are human",
-        "please complete the following challenge",
-    ];
-    markers.iter().any(|m| lower.contains(m))
+    "error-lite|anomaly.js|anomaly-modal|bots.html|bots use duckduckgo|challenge-form|cf-challenge|verify you are human|please complete the following challenge"
+        .split('|')
+        .any(|m| lower.contains(m))
         || (lower.contains("captcha") && lower.contains("robot"))
 }
 

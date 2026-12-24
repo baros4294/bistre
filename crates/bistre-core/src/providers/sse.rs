@@ -40,6 +40,8 @@ pub struct SseFramer {
     /// Bytes at the start of `pending` already searched for a line ending, so each chunk is
     /// scanned once (linear in the line length, not quadratic).
     scanned: usize,
+    /// Last valid SSE `id:` field value seen on this stream (for `Last-Event-ID` resumption).
+    last_event_id: Option<String>,
 }
 
 fn is_complete_json(text: &str) -> bool {
@@ -94,6 +96,12 @@ fn is_balanced_json_frame(text: &str) -> bool {
 impl SseFramer {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Returns the most recent SSE `id:` field value seen on this stream, if any.
+    #[must_use]
+    pub fn last_event_id(&self) -> Option<&str> {
+        self.last_event_id.as_deref()
     }
 
     fn buffered_bytes(&self) -> usize {
@@ -303,7 +311,11 @@ impl SseFramer {
         }
         if let Some(value) = line.strip_prefix("id:") {
             self.saw_sse_field = true;
-            let trimmed = value.strip_prefix(' ').unwrap_or(value).trim();
+            let id_val = value.strip_prefix(' ').unwrap_or(value);
+            if !id_val.contains('\0') && id_val.len() <= 4096 {
+                self.last_event_id = Some(id_val.to_owned());
+            }
+            let trimmed = id_val.trim();
             if !trimmed.is_empty() && !trimmed.contains('\0') {
                 self.pending_id = Some(trimmed.to_owned());
             }

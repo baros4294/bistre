@@ -8,6 +8,7 @@ pub(crate) mod mcp_listen;
 pub(crate) mod mcp_refresh;
 pub(crate) mod mcp_registry;
 pub(crate) mod mcp_stdio;
+pub(crate) mod mcp_support;
 pub(crate) mod mcp_tasks;
 pub(crate) mod mcp_vault;
 pub mod oauth;
@@ -15,5 +16,10 @@ mod oauth_discovery;
 pub(crate) mod sanitize;
 mod stdio_io;
 
+pub(crate) use mcp_support as mcp_cancel;
+
 pub use client::*;
 pub use sanitize::McpToolCallOutput;
+
+#[cfg(test)]
+mod mcp_hardening_tests;

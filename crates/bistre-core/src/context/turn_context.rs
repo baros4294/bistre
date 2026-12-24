@@ -35,13 +35,7 @@ fn emit_diag(tx: &broadcast::Sender<EngineEvent>, key: DiagnosticKey, detail: im
 }
 
 fn warn_err<T>(res: BistreResult<T>, msg: &str) -> Option<T> {
-    match res {
-        Ok(v) => Some(v),
-        Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "{msg}");
-            None
-        }
-    }
+    crate::events::ok_or_warn(res, msg)
 }
 
 /// Rate limits, transient server failures (including transient HTTP 400), and streams that died
@@ -388,10 +382,7 @@ pub(crate) fn spending_capped(storage: &StorageHandle, thread_id: &str) -> bool 
     match (daily, chat) {
         (Ok(daily), Ok(chat)) => daily || chat,
         (Err(err), _) | (_, Err(err)) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "spending limit unreadable; counted as set"
-            );
+            crate::events::warn_err(&err, "spending limit unreadable; counted as set");
             true
         }
     }

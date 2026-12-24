@@ -46,14 +46,11 @@ pub(crate) fn prepare_subagent_handoff(
             .collect();
         return (sanitized, StageHandoffLedgers::default());
     }
-    let mut ledgers = load_thread_ledgers(storage, thread_id).unwrap_or_else(|err| {
-        tracing::warn!(
-            key = err.key.as_key(),
-            thread_id,
-            "failed to load stage handoff ledgers"
-        );
-        StageHandoffLedgers::default()
-    });
+    let mut ledgers = crate::events::ok_or_warn(
+        load_thread_ledgers(storage, thread_id),
+        "failed to load stage handoff ledgers",
+    )
+    .unwrap_or_default();
     ledgers.merge_from(&StageHandoffLedgers::from_tool_args(args));
     (tasks, ledgers)
 }

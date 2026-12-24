@@ -40,7 +40,8 @@ async fn a_listen_stream_reports_each_tool_list_change() -> TestResult {
         changes.fetch_add(1, Ordering::SeqCst);
     };
     let transport = McpHttpTransport::new();
-    let read = listen_once(&transport, &srv, None, &count);
+    let mut last_id = None;
+    let read = listen_once(&transport, &srv, None, &mut last_id, &count);
     let stalled = tokio::time::timeout(Duration::from_secs(2), read).await;
     assert!(stalled.is_err(), "the stream stays open");
     assert_eq!(changes.load(Ordering::SeqCst), 2);
@@ -78,10 +79,11 @@ async fn a_server_without_tool_list_changes_declines() -> TestResult {
     let srv = server(format!("{}/mcp", mock.base()));
     let transport = McpHttpTransport::new();
     let never = || {};
+    let mut last_id = None;
     for _ in 0..3 {
         let end = tokio::time::timeout(
             Duration::from_secs(5),
-            listen_once(&transport, &srv, None, &never),
+            listen_once(&transport, &srv, None, &mut last_id, &never),
         )
         .await??;
         assert_eq!(end, StreamEnd::Declined);
@@ -101,7 +103,8 @@ async fn trailing_eof_sse_event_is_flushed_via_framer_finish() -> TestResult {
     let mock = MockServer::start(vec![Scripted::sse(body)]).await?;
     let srv = server(format!("{}/mcp", mock.base()));
     let changes = AtomicUsize::new(0);
-    let end = listen_once(&McpHttpTransport::new(), &srv, None, &|| {
+    let mut last_id = None;
+    let end = listen_once(&McpHttpTransport::new(), &srv, None, &mut last_id, &|| {
         changes.fetch_add(1, Ordering::SeqCst);
     })
     .await?;
@@ -115,7 +118,15 @@ async fn trailing_eof_sse_event_is_flushed_via_framer_finish() -> TestResult {
 async fn unauthorized_status_triggers_oauth_refresh_variant_instead_of_declined() -> TestResult {
     let mock = MockServer::start(vec![Scripted::status(401)]).await?;
     let srv = server(format!("{}/mcp", mock.base()));
-    let end = listen_once(&McpHttpTransport::new(), &srv, Some("stale-tok"), &|| {}).await?;
+    let mut last_id = None;
+    let end = listen_once(
+        &McpHttpTransport::new(),
+        &srv,
+        Some("stale-tok"),
+        &mut last_id,
+        &|| {},
+    )
+    .await?;
     assert_eq!(end, StreamEnd::Unauthorized);
     mock.finish().await;
     Ok(())

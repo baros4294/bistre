@@ -6,6 +6,7 @@
 //!   `skill_search(query)` over 4 KiB index budget, confined `skill_resource(slug, rel_path)`,
 //!   and `${var}` template-token preservation validation on skill updates.
 
+use crate::tool_spill::err_not_found;
 mod runtime_tools;
 
 pub(crate) use runtime_tools::{build_skills_index_section, dispatch_skill_tool};
@@ -390,7 +391,7 @@ pub(crate) fn set_skill_enabled_with_home(
         list_skills_state_with_home(storage, data_dir, workspace_roots, req.thread_id, home_dir)?;
     all.into_iter()
         .find(|e| e.slug == clean_slug)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_not_found"))
+        .ok_or_else(|| err_not_found("skill_not_found"))
 }
 
 /// Loads the sorted list of unloaded skill slugs for `thread_id`.

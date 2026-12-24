@@ -99,13 +99,7 @@ pub(crate) async fn spill_overflow_log(
         Ok(path_owned.to_string_lossy().into_owned())
     })
     .await;
-    match written {
-        Ok(p) => Some(p),
-        Err(err) => {
-            tracing::debug!(key = err.key.as_key(), "overflow log spill skipped");
-            None
-        }
-    }
+    crate::events::ok_or_debug(written, "overflow log spill skipped")
 }
 
 /// Captures up to [`MAX_LOG_FILE_BYTES`] from a child pipe and then drains remaining output to
@@ -160,13 +154,10 @@ pub(crate) fn read_confined_task_log(data_dir: &Path, raw_path: &str) -> Option<
     let Ok((file, _)) = open_confined(&canon_dir, rel, ConfinedOpen::Read) else {
         return None;
     };
-    match crate::tools::secret_paths::read_open_file_bounded(file, MAX_LOG_FILE_BYTES as u64) {
-        Ok(bytes) => Some(bytes),
-        Err(err) => {
-            tracing::debug!(%err, "skipped oversized or unreadable background task log");
-            None
-        }
-    }
+    crate::events::ok_or_log(
+        crate::tools::secret_paths::read_open_file_bounded(file, MAX_LOG_FILE_BYTES as u64),
+        |err| tracing::debug!(%err, "skipped oversized or unreadable background task log"),
+    )
 }
 
 pub(crate) fn tail_utf8(text: &str, max_bytes: usize) -> String {

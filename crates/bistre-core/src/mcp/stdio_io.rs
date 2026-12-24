@@ -5,25 +5,24 @@
 //! plus JSON-RPC request-ID demuxing so caller cancellation never corrupts `BufReader` framing
 //! and concurrent calls never head-of-line block.
 
-use std::{
-    collections::{BTreeMap, HashMap},
-    sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering},
-    sync::{Arc, Mutex},
-    time::{Duration, Instant},
-};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use bistre_protocol::{BistreError, BistreResult, lock_or_recover};
+use bistre_protocol::{BistreResult, lock_or_recover};
 use serde_json::{Value, json};
-use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    sync::{Notify, mpsc, oneshot},
-};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::{Notify, mpsc, oneshot};
 
+use crate::mcp::mcp_cancel::CancellationToken;
 use crate::mcp::{MAX_MCP_HTTP_RESPONSE_BYTES, McpServerConfig};
 use crate::process_util::{
     ChildContainment, ContainedChild, ContainedStderr, ContainedStdin, ContainedStdioConfig,
     ContainedStdout, apply_user_env_overlay, no_window_command, spawn_contained_with_stdio,
 };
+pub(crate) use crate::tool_spill::err_mcp as stdio_err;
+use crate::{internal_err, invalid_input};
 
 const MAX_QUARANTINED_STDOUT_LINES: usize = 64;
 pub(crate) const MAX_STDIO_LINE_BYTES: usize = MAX_MCP_HTTP_RESPONSE_BYTES;
@@ -32,10 +31,6 @@ const STDIO_WRITER_QUEUE: usize = 64;
 pub(crate) const STDIO_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 /// Hard deadline for writing and flushing one JSON-RPC line to child stdin.
 pub(crate) const STDIO_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
-
-pub(crate) fn stdio_err(detail: &str) -> BistreError {
-    crate::tool_spill::err_mcp(detail)
-}
 
 type PendingMap = Mutex<HashMap<u64, oneshot::Sender<BistreResult<Value>>>>;
 
@@ -121,7 +116,7 @@ impl StdioTransport {
     ) -> BistreResult<Arc<Self>> {
         let cmd_str = server.command.trim();
         if cmd_str.is_empty() {
-            return Err(crate::tool_spill::err_invalid("mcp_stdio_command_empty"));
+            return Err(invalid_input("mcp_stdio_command_empty"));
         }
         crate::mcp_stdio::record_stdio_start(&server.id, Instant::now())?;
         let mut cmd = no_window_command(cmd_str);
@@ -133,11 +128,11 @@ impl StdioTransport {
         let stdin = child
             .stdin
             .take()
-            .ok_or_else(|| crate::tool_spill::err_internal("mcp_stdio_stdin"))?;
+            .ok_or_else(|| internal_err("mcp_stdio_stdin"))?;
         let stdout = child
             .stdout
             .take()
-            .ok_or_else(|| crate::tool_spill::err_internal("mcp_stdio_stdout"))?;
+            .ok_or_else(|| internal_err("mcp_stdio_stdout"))?;
         if let Some(stderr) = child.stderr.take() {
             spawn_stderr_drain(stderr);
         }
@@ -255,12 +250,21 @@ impl StdioTransport {
         self.last_activity_ms.load(Ordering::Relaxed)
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_last_activity_ms(&self, ms: i64) {
+        self.last_activity_ms.store(ms, Ordering::Relaxed);
+    }
+
     pub(crate) async fn rpc(
         &self,
         method: &str,
         params: Value,
         timeout: Duration,
+        cancel: &CancellationToken,
     ) -> BistreResult<Value> {
+        if cancel.is_cancelled() {
+            return Err(stdio_err("mcp_cancelled"));
+        }
         if !self.shared.alive.load(Ordering::SeqCst) {
             return Err(stdio_err("mcp_stdio_eof"));
         }
@@ -273,7 +277,7 @@ impl StdioTransport {
             }
             map.insert(id, tx);
         }
-        let mut cancel = CancelOnDrop {
+        let mut cancel_guard = CancelOnDrop {
             shared: Arc::clone(&self.shared),
             writer_tx: self.writer_tx.clone(),
             request_id: id,
@@ -281,22 +285,26 @@ impl StdioTransport {
         };
         let req = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
         if let Err(err) = self.send_line(&req).await {
-            cancel.armed = false;
+            cancel_guard.armed = false;
             lock_or_recover(&self.shared.pending, "mcp_stdio_pending").remove(&id);
             return Err(err);
         }
-        match tokio::time::timeout(timeout, rx).await {
-            Ok(Ok(res)) => {
-                cancel.armed = false;
-                self.last_activity_ms
-                    .store(crate::engine_runs::utc_now_unix_ms(), Ordering::Relaxed);
-                res
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(stdio_err("mcp_cancelled")),
+            res = tokio::time::timeout(timeout, rx) => match res {
+                Ok(Ok(val)) => {
+                    cancel_guard.armed = false;
+                    self.last_activity_ms
+                        .store(crate::engine_runs::utc_now_unix_ms(), Ordering::Relaxed);
+                    val
+                }
+                Ok(Err(_)) => {
+                    cancel_guard.armed = false;
+                    Err(stdio_err("mcp_stdio_eof"))
+                }
+                Err(_) => Err(stdio_err("mcp_stdio_timeout")),
             }
-            Ok(Err(_)) => {
-                cancel.armed = false;
-                Err(stdio_err("mcp_stdio_eof"))
-            }
-            Err(_) => Err(stdio_err("mcp_stdio_timeout")),
         }
     }
 }
@@ -321,17 +329,13 @@ async fn run_writer_task(
             stdin.flush().await
         })
         .await;
-        match write_res {
-            Ok(Ok(())) => {}
-            Ok(Err(_)) => {
-                shared.fail_all("mcp_stdio_write", true);
-                break;
-            }
-            Err(_) => {
-                shared.fail_all("mcp_stdio_write_timeout", true);
-                break;
-            }
-        }
+        let err_detail = match write_res {
+            Ok(Ok(())) => continue,
+            Ok(Err(_)) => "mcp_stdio_write",
+            Err(_) => "mcp_stdio_write_timeout",
+        };
+        shared.fail_all(err_detail, true);
+        break;
     }
     drop(stdin);
 }
@@ -401,7 +405,7 @@ async fn handle_stdout_line(
             }
             true
         }
-        Ok(val) if val.get("id").and_then(Value::as_u64).is_some() => {
+        Ok(val) => {
             if let Some(id) = val.get("id").and_then(Value::as_u64)
                 && let Some(tx) = lock_or_recover(&shared.pending, "mcp_stdio_pending").remove(&id)
             {
@@ -409,7 +413,6 @@ async fn handle_stdout_line(
             }
             true
         }
-        Ok(_) => true,
         Err(_) => {
             let mut q = lock_or_recover(&shared.quarantined_stdout, "mcp_stdio_quarantine");
             if q.len() < MAX_QUARANTINED_STDOUT_LINES {

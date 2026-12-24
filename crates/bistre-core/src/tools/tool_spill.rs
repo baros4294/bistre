@@ -218,6 +218,12 @@ def_err!(
     err_wallet => WalletCheckUnavailable,
     err_step_limit => RunStepLimitReached,
     err_io => StorageIoError,
+    err_ota_check => OtaCheckFailed,
+    err_ota_integrity => OtaIntegrityFailed,
+    err_auth => ProviderAuthFailed,
+    err_price_unknown => WalletPriceUnknown,
+    err_export => ExportFailed,
+    err_stale_read => ToolStaleRead,
 );
 
 /// Streams a bounded line window from a spilled tool blob using a fixed 64 KiB `BufReader`
@@ -240,9 +246,7 @@ fn stream_blob_line_window(
         let read = (&mut reader)
             .take(u64::try_from(MAX_SINGLE_LINE_BYTES).unwrap_or(u64::MAX))
             .read_until(b'\n', &mut line_buf)
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::StorageIoError, "blob_read_failed")
-            })?;
+            .map_err(|_| err_io("blob_read_failed"))?;
         if read == 0 {
             reached_eof = true;
             break;
@@ -344,9 +348,7 @@ pub(crate) fn grep_thread_blob(
         let read = (&mut reader)
             .take(u64::try_from(MAX_SINGLE_LINE_BYTES).unwrap_or(u64::MAX))
             .read_until(b'\n', &mut line_buf)
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::StorageIoError, "blob_read_failed")
-            })?;
+            .map_err(|_| err_io("blob_read_failed"))?;
         if read == 0 {
             break;
         }

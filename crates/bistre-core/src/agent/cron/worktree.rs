@@ -137,10 +137,7 @@ async fn cleanup_partial_worktree_dir(path: PathBuf) {
     })
     .await
     {
-        tracing::debug!(
-            key = err.key.as_key(),
-            "failed to clean partial cron worktree"
-        );
+        crate::events::debug_err(&err, "failed to clean partial cron worktree");
     }
 }
 
@@ -277,10 +274,7 @@ pub async fn prune_completed_cron_worktrees(
             used_git_worktree: entry.used_git_worktree,
         };
         if let Err(err) = cleanup_worktree_sandbox(&sandbox).await {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "completed cron worktree not removed"
-            );
+            crate::events::warn_err(&err, "completed cron worktree not removed");
         } else {
             removed_paths.insert(entry.path);
             removed += 1;

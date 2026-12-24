@@ -18,7 +18,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::time::Duration;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use crate::tool_spill::{err_internal, err_invalid, err_provider};
+use bistre_protocol::BistreResult;
 use tokio::process::Command;
 
 pub use crate::platform::contained_child::{
@@ -319,10 +320,10 @@ pub async fn run_bounded_with_progress(
     timeout: Duration,
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
 ) -> BistreResult<Output> {
-    let wait_err = |_| BistreError::with_detail(DiagnosticKey::InternalError, "process_wait");
+    let wait_err = |_| err_internal("process_wait");
     let (mut child, containment) =
         spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::PIPED_OUTPUT)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "process_spawn"))?;
+            .map_err(|_| err_internal("process_spawn"))?;
     #[cfg(windows)]
     let pid = child.id();
     let (out, err) = (child.stdout.take(), child.stderr.take());
@@ -348,10 +349,7 @@ pub async fn run_bounded_with_progress(
     if child.kill().await.is_err() {
         tracing::debug!("timed-out child already exited before the final kill");
     }
-    Err(BistreError::with_detail(
-        DiagnosticKey::ProviderRequestFailed,
-        "process_timeout",
-    ))
+    Err(err_provider("process_timeout"))
 }
 
 #[cfg(unix)]
@@ -377,7 +375,7 @@ pub fn is_blocked_open_path(path: &str) -> bool {
 /// host and no user name or password. Any other scheme would hand the opener a local file or
 /// another app's handler.
 pub fn validate_web_link(url: &str) -> BistreResult<reqwest::Url> {
-    let refused = || BistreError::with_detail(DiagnosticKey::InvalidInput, "web_link_refused");
+    let refused = || err_invalid("web_link_refused");
     let link = reqwest::Url::parse(url.trim()).map_err(|_| refused())?;
     let ok = matches!(link.scheme(), "http" | "https")
         && link.host_str().is_some_and(|h| !h.is_empty())

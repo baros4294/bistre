@@ -146,17 +146,10 @@ impl InProcessEngine {
     }
 
     pub(crate) fn load_mcp_bearer(&self, server_id: &str) -> Option<String> {
-        let raw = match self.vault.get(&mcp::bearer_vault_key(server_id)) {
-            Ok(v) => v,
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    server_id,
-                    "mcp bearer lookup failed"
-                );
-                return None;
-            }
-        };
+        let raw = crate::events::ok_or_warn(
+            self.vault.get(&mcp::bearer_vault_key(server_id)),
+            "mcp bearer lookup failed",
+        )?;
         let s = crate::ok_opt(String::from_utf8(raw?.to_vec()))?;
         (!s.trim().is_empty()).then_some(s)
     }
@@ -241,10 +234,7 @@ impl InProcessEngine {
                     .last()
                     .map(|n| n.id.clone())
                     .ok_or_else(|| {
-                        crate::BistreError::with_detail(
-                            crate::DiagnosticKey::StorageNotFound,
-                            "missing_root_node_for_auto_resume",
-                        )
+                        crate::tool_spill::err_not_found("missing_root_node_for_auto_resume")
                     })?,
             };
             Ok((turn, durable_run, parent_node_id))
@@ -265,26 +255,7 @@ impl InProcessEngine {
                 let mut tasks = lock_or_recover(&self.run_tasks, "run_tasks");
                 while tasks.try_join_next().is_some() {}
                 tasks.spawn(async move {
-                    if let Err(tx_err) =
-                        crate::run_machine::transitions::transition_agent_run_emitting(
-                            &storage,
-                            &events_tx,
-                            Some(tid),
-                            &rid,
-                            crate::AgentRunUpdate {
-                                status: Some(bistre_protocol::RunStatus::Failed),
-                                error_key: Some(Some(err.key.as_key().to_owned())),
-                                ..crate::AgentRunUpdate::default()
-                            },
-                            true,
-                        )
-                    {
-                        tracing::warn!(
-                            run_id = %rid,
-                            key = tx_err.key.as_key(),
-                            "failed to transition unspawnable auto-resumed run to Failed"
-                        );
-                    }
+                    fail_auto_resume_with(&storage, &events_tx, &rid, &tid, &err);
                 });
             }
         }
@@ -296,24 +267,33 @@ impl InProcessEngine {
         thread_id: &str,
         err: &crate::BistreError,
     ) {
-        if let Err(tx_err) = crate::run_machine::transitions::transition_agent_run_emitting(
-            &self.storage,
-            &self.events_tx,
-            Some(thread_id.to_owned()),
-            run_id,
-            crate::AgentRunUpdate {
-                status: Some(bistre_protocol::RunStatus::Failed),
-                error_key: Some(Some(err.key.as_key().to_owned())),
-                ..crate::AgentRunUpdate::default()
-            },
-            true,
-        ) {
-            tracing::warn!(
-                run_id,
-                key = tx_err.key.as_key(),
-                "failed to transition unspawnable auto-resumed run to Failed"
-            );
-        }
+        fail_auto_resume_with(&self.storage, &self.events_tx, run_id, thread_id, err);
+    }
+}
+
+fn fail_auto_resume_with(
+    storage: &bistre_storage::StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    run_id: &str,
+    thread_id: &str,
+    err: &crate::BistreError,
+) {
+    if let Err(tx_err) = crate::run_machine::transitions::transition_agent_run_emitting(
+        storage,
+        events_tx,
+        Some(thread_id.to_owned()),
+        run_id,
+        crate::AgentRunUpdate {
+            status: Some(bistre_protocol::RunStatus::Failed),
+            error_key: Some(Some(err.key.as_key().to_owned())),
+            ..crate::AgentRunUpdate::default()
+        },
+        true,
+    ) {
+        crate::events::warn_err(
+            &tx_err,
+            "failed to transition unspawnable auto-resumed run to Failed",
+        );
     }
 }
 

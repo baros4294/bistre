@@ -1,9 +1,6 @@
 //! Durable streaming run loop coordinator for `InProcessEngine`.
 
-use std::collections::VecDeque;
-use std::path::PathBuf;
-use std::sync::Mutex;
-use std::time::Instant;
+use std::{collections::VecDeque, path::PathBuf, sync::Mutex, time::Instant};
 
 use bistre_protocol::{BistreError, NodeRecord, lock_or_recover};
 use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
@@ -15,7 +12,7 @@ use crate::engine::run_machine::{
     continuation::ContinuationDispatch, llm_step_idempotency_key,
     transitions::record_step_advance_metadata,
 };
-use crate::events::{emit, emit_logged, note_write};
+use crate::events::{emit_logged, note_write};
 use crate::provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides};
 use crate::replay_policy::{ReplayContext, StoredToolCall};
 pub(crate) use crate::turn_context::{
@@ -226,13 +223,7 @@ impl DurableRun<'_> {
 
     pub(super) fn emit_fatal(&mut self, err: BistreError, detail_override: Option<String>) {
         self.failed_key = Some(err.key.as_key().to_owned());
-        emit(
-            self.events_tx,
-            EngineEvent::DiagnosticRaised {
-                key: err.key,
-                detail_code: detail_override.or(err.detail_code),
-            },
-        );
+        crate::events::emit_diag(self.events_tx, err.key, detail_override.or(err.detail_code));
     }
 
     pub(super) fn record_llm_step_start(
@@ -328,7 +319,7 @@ impl DurableRun<'_> {
         }
         if self.consecutive_tool_failures >= crate::agent_tools::MAX_CONSECUTIVE_TOOL_FAILURES {
             self.emit_fatal(
-                BistreError::with_detail(DiagnosticKey::InternalError, "tool_failure_breaker"),
+                crate::tool_spill::err_internal("tool_failure_breaker"),
                 None,
             );
             return false;

@@ -109,13 +109,9 @@ fn build_tool_result_meta(
     let attachments_val = if media_attachments.is_empty() {
         None
     } else {
-        match serde_json::to_value(&media_attachments) {
-            Ok(v) => Some(v),
-            Err(err) => {
-                tracing::warn!(%err, "tool result attachments not serialized");
-                None
-            }
-        }
+        crate::events::ok_or_log(serde_json::to_value(&media_attachments), |err| {
+            tracing::warn!(%err, "tool result attachments not serialized");
+        })
     };
     let result_meta = StoredToolResult {
         call_id: call.call_id.clone(),

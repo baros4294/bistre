@@ -6,6 +6,7 @@
 //! - Stores API keys strictly in node-local `SecretVault` (Windows DPAPI / OS vault), never plaintext SQLite.
 //! - Streams real responses over pure `rustls` + `reqwest 0.13` across Big 3 + Custom dialects (Spec 02).
 
+use crate::tool_spill::err_ota_integrity;
 pub(crate) mod agent;
 pub(crate) mod catalog;
 pub(crate) mod context;
@@ -68,6 +69,7 @@ pub(crate) use providers::{
 };
 
 pub(crate) use events::ok_opt;
+pub(crate) use tool_spill::{err_internal as internal_err, err_invalid as invalid_input};
 
 /// Compiles a static regex inside a `LazyLock` initializer, warning once on error instead of panicking.
 macro_rules! compile_static_regex {
@@ -422,17 +424,11 @@ impl InProcessEngine {
     }
 
     fn hydrate_provider(&self, mut profile: ProviderProfile) -> ProviderProfile {
-        let has_key = match self.vault.contains(&Self::vault_key(&profile.id)) {
-            Ok(v) => v,
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    provider_id = %profile.id,
-                    "vault contains lookup failed"
-                );
-                false
-            }
-        };
+        let has_key = events::ok_or_warn(
+            self.vault.contains(&Self::vault_key(&profile.id)),
+            "vault contains lookup failed",
+        )
+        .unwrap_or(false);
         profile.has_api_key = has_key;
         if !has_key {
             profile.key_hint.clear();
@@ -769,12 +765,7 @@ impl InProcessEngine {
             let verified = lock_or_recover(&self.verified_update, "verified_update")
                 .clone()
                 .filter(|m| m.latest_version() == expected_version)
-                .ok_or_else(|| {
-                    BistreError::with_detail(
-                        DiagnosticKey::OtaIntegrityFailed,
-                        "ota_manifest_unverified",
-                    )
-                })?;
+                .ok_or_else(|| err_ota_integrity("ota_manifest_unverified"))?;
             let events_tx = self.events_tx.clone();
             let version = verified.latest_version().to_owned();
             let ota_http = self.ota_http_client()?;

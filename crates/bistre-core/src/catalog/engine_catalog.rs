@@ -2,9 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, ModelCatalogInfo, ProviderModelInfo, ProviderProfile,
-};
+use bistre_protocol::{BistreResult, ModelCatalogInfo, ProviderModelInfo, ProviderProfile};
 
 use crate::InProcessEngine;
 use crate::provider_prefs::{ProviderAdvancedPrefs, load_provider_advanced};
@@ -103,9 +101,7 @@ impl InProcessEngine {
             .iter()
             .find(|p| p.id == provider_id)
             .map(CatalogScope::of)
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "provider_missing")
-            })
+            .ok_or_else(|| crate::tool_spill::err_not_found("provider_missing"))
     }
 }
 

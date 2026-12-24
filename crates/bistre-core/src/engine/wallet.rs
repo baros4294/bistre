@@ -6,9 +6,7 @@
 
 use std::sync::Arc;
 
-use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, MoneyMicros, SpendPurpose, UsageMetrics,
-};
+use bistre_protocol::{BistreResult, DiagnosticKey, MoneyMicros, SpendPurpose, UsageMetrics};
 use bistre_storage::StorageHandle;
 
 /// An outstanding spend reservation for one paid request.
@@ -113,10 +111,7 @@ impl SpendReservation {
         let amount = match estimate {
             Some(cost) => cost,
             None if capped => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::WalletPriceUnknown,
-                    "price_unknown",
-                ));
+                return Err(crate::tool_spill::err_price_unknown("price_unknown"));
             }
             None => MoneyMicros::ZERO,
         };

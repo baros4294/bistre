@@ -164,6 +164,41 @@ fn streaming_text_buffer_holds_back_split_crlf() {
     assert_eq!(text, "line one\nline two\nline three\n");
 }
 
+#[test]
+fn id_field_validates_event_id_bounds() -> BistreResult<()> {
+    let mut framer = SseFramer::new();
+    assert_eq!(framer.last_event_id(), None);
+    framer.push_bytes(b"id: evt-1\n")?;
+    assert_eq!(framer.last_event_id(), Some("evt-1"));
+    framer.push_bytes(b"id: bad\0id\n")?;
+    assert_eq!(framer.last_event_id(), Some("evt-1"));
+    let oversized = format!("id: {}\n", "x".repeat(4097));
+    framer.push_bytes(oversized.as_bytes())?;
+    assert_eq!(framer.last_event_id(), Some("evt-1"));
+    let max_valid = "y".repeat(4096);
+    let at_cap = format!("id: {max_valid}\n");
+    framer.push_bytes(at_cap.as_bytes())?;
+    assert_eq!(framer.last_event_id(), Some(max_valid.as_str()));
+    assert_eq!(framer.finish(), Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn sse_control_lines_set_sse_flag() -> BistreResult<()> {
+    for sample in [
+        b": keepalive\n".as_slice(),
+        b"event: ping\n",
+        b"retry: 3000\n",
+    ] {
+        let mut framer = SseFramer::new();
+        assert_eq!(framer.push_bytes(sample)?, Vec::<String>::new());
+        assert!(framer.saw_sse_field);
+        assert_eq!(framer.plain_body, "");
+        assert_eq!(framer.finish(), Vec::<String>::new());
+    }
+    Ok(())
+}
+
 proptest::proptest! {
     /// However the network splits the bytes, the framer yields the same events.
     #[test]

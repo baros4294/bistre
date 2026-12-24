@@ -91,13 +91,9 @@ async fn post_multipart_json(
             return None;
         }
     };
-    match resp.json().await {
-        Ok(v) => Some(v),
-        Err(err) => {
-            tracing::warn!(%err, label, "files api reply unreadable");
-            None
-        }
-    }
+    crate::events::ok_or_log(resp.json().await, |err| {
+        tracing::warn!(%err, label, "files api reply unreadable");
+    })
 }
 
 /// Uploads a file via the Google Gemini Files API, polls until `ACTIVE`, and caches `file.uri`.
@@ -127,16 +123,10 @@ fn check_upload_cache(
     data_dir: &Path,
     att: &StoredAttachment,
 ) -> Option<(String, Option<String>)> {
-    if let Err(err) =
-        crate::privacy_policy::require_secure_provider_url(ctx.base, ctx.allow_insecure_http)
-    {
-        tracing::warn!(
-            key = err.key.as_key(),
-            dialect = dialect.as_str(),
-            "upload blocked by HTTPS"
-        );
-        return None;
-    }
+    crate::events::ok_or_warn(
+        crate::privacy_policy::require_secure_provider_url(ctx.base, ctx.allow_insecure_http),
+        "upload blocked by HTTPS",
+    )?;
     let cache_key = remote_file_cache_key(dialect, ctx.base, ctx.api_key, &att.blake3_hex);
     let cached = ctx
         .store_server_state

@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use uuid::Uuid;
@@ -13,6 +13,7 @@ use crate::agent::subagent::worktree::{GIT_WORKTREE_TIMEOUT, git_cmd};
 #[cfg(test)]
 use crate::agent::subagent::worktree_overlay::overlay_dirty_tree;
 use crate::process_util::{resolve_trusted_system_exe, run_bounded};
+use crate::tool_spill::err_internal;
 
 /// Isolated workspace handle created for a background subagent run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,9 +38,7 @@ pub(crate) async fn prepare_worktree_sandbox(
         if !std::fs::symlink_metadata(&source_owned).is_ok_and(|m| m.is_dir()) {
             return Err(crate::tool_spill::err_not_found("workspace_root_missing"));
         }
-        std::fs::create_dir_all(&scratch_owned).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_parent_dir")
-        })?;
+        std::fs::create_dir_all(&scratch_owned).map_err(|_| err_internal("sandbox_parent_dir"))?;
         Ok(std::fs::symlink_metadata(source_owned.join(".git")).is_ok())
     })
     .await?;
@@ -93,9 +92,7 @@ pub(crate) async fn cleanup_worktree_sandbox(sandbox: &SubagentSandbox) -> Bistr
     }
     crate::off_worker::blocking(move || {
         if std::fs::symlink_metadata(&target).is_ok() {
-            std::fs::remove_dir_all(&target).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_cleanup")
-            })?;
+            std::fs::remove_dir_all(&target).map_err(|_| err_internal("sandbox_cleanup"))?;
         }
         Ok(())
     })

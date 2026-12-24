@@ -383,18 +383,11 @@ pub async fn drain_pending_remote_deletions(
         let Ok(api_key) = load_primary_vault_key(vault, &row.provider_id) else {
             continue;
         };
-        let custom_headers =
-            match crate::provider_prefs::load_provider_overrides(storage, &row.provider_id) {
-                Ok(o) => o.headers,
-                Err(err) => {
-                    tracing::debug!(
-                        key = err.key.as_key(),
-                        provider_id = %row.provider_id,
-                        "failed to load provider overrides for remote delete"
-                    );
-                    Vec::new()
-                }
-            };
+        let custom_headers = crate::events::ok_or_debug(
+            crate::provider_prefs::load_provider_overrides(storage, &row.provider_id),
+            "failed to load provider overrides for remote delete",
+        )
+        .map_or_else(Vec::new, |o| o.headers);
         let target = RemoteDeleteTarget {
             dialect: wired.dialect,
             base_url: wired.base_url.trim_end_matches('/'),
@@ -438,10 +431,9 @@ fn load_primary_vault_key(
         },
         Ok(None) => Ok(Zeroizing::new(String::new())),
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                provider_id,
-                "vault key unreadable while draining pending remote deletions; deferring"
+            crate::events::warn_err(
+                &err,
+                "vault key unreadable while draining pending remote deletions; deferring",
             );
             Err(())
         }
@@ -469,10 +461,7 @@ pub(crate) fn spawn_startup_drain(
             }
             Ok(_) => {}
             Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "startup drain of pending remote deletions failed"
-                );
+                crate::events::warn_err(&err, "startup drain of pending remote deletions failed");
             }
         }
     });

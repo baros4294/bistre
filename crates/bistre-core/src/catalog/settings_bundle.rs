@@ -97,18 +97,11 @@ fn export_assistants(storage: &StorageHandle) -> BistreResult<Vec<ExportedAssist
         let opening_message = storage
             .get_kv_meta(&format!("{GREETING_KEY_PREFIX}{}", record.id))?
             .unwrap_or_default();
-        let mut tool_overrides =
-            match crate::assistant_tools::load_assistant_tool_overrides(storage, &record.id) {
-                Ok(ov) => ov,
-                Err(err) => {
-                    tracing::warn!(
-                        key = err.key.as_key(),
-                        assistant_id = %record.id,
-                        "skipping corrupt assistant tool overrides on export"
-                    );
-                    None
-                }
-            };
+        let mut tool_overrides = crate::events::ok_or_warn(
+            crate::assistant_tools::load_assistant_tool_overrides(storage, &record.id),
+            "skipping corrupt assistant tool overrides on export",
+        )
+        .flatten();
         if let Some(ov) = tool_overrides.as_mut() {
             ov.workspace_root = None;
         }
@@ -197,9 +190,7 @@ pub fn import_settings_json(
     }
     let invalid = || err_invalid("import_settings_invalid_json");
     let mut value: Value = serde_json::from_str(raw_json).map_err(|_| invalid())?;
-    let Some(obj) = value.as_object_mut() else {
-        return Err(invalid());
-    };
+    let obj = value.as_object_mut().ok_or_else(invalid)?;
     if obj.contains_key("version") {
         // Older v2 bundles may carry removed worldbook/card or legacy agent keys; ignore them cleanly.
         obj.remove("worldbook_and_cards");
