@@ -1,5 +1,6 @@
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/layout/formatters.dart';
+import 'package:bistre_app/design/layout/label_control_layout.dart';
 import 'package:bistre_app/design/motion/folio_toast_banner.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -336,12 +337,29 @@ void registerResponsivePrimitivesCases() {
           l10n.t(L10nKey.sidebarTabChat),
           l10n.t(L10nKey.sidebarTabPinned),
         ];
+        final dir = locale == 'ar' ? TextDirection.rtl : TextDirection.ltr;
+        final style = BistreTypography.captionMeta(const Color(0xFF000000))
+            .copyWith(fontWeight: FontWeight.w600);
+        final totalTextW = labels.fold<double>(
+          0.0,
+          (sum, label) =>
+              sum +
+              measureSingleLineWidth(
+                label,
+                style,
+                textDirection: dir,
+                textScaler: const TextScaler.linear(2.0),
+              ),
+        );
+        // Exercise the compact + scale-down branch (fitScale ~= 0.80 >= 0.70)
+        // regardless of test font metrics (Ahem vs bundled Inter).
+        final width = (totalTextW * 0.80 + 48.0).ceilToDouble();
         await pumpThemed(
           tester,
           Align(
             alignment: AlignmentDirectional.topStart,
             child: SizedBox(
-              width: 284,
+              width: width,
               child: BistreSegmentedControl<int>(
                 expand: true,
                 selected: 1,
@@ -353,7 +371,7 @@ void registerResponsivePrimitivesCases() {
               ),
             ),
           ),
-          size: const Size(390, 844),
+          size: Size(width + 40, 844),
           textScale: 2.0,
           locale: locale,
           withOverlay: false,

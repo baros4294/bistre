@@ -41,7 +41,6 @@ class BistreSegmentedControl<T> extends StatelessWidget {
   final String? semanticsLabel;
 
   static const double _tilePadH = 9.0, _compactPadH = 5.0, _tileGap = 2.0;
-  static const int _kMaxWidthCacheEntries = 64;
   static final Map<Object, double> _widthCache = {};
 
   double _measureContentWidth(
@@ -69,15 +68,13 @@ class BistreSegmentedControl<T> extends StatelessWidget {
           textScaler: scaler,
         ) +
         (hasLeading ? 20.0 : 0.0);
-    if (_widthCache.length >= _kMaxWidthCacheEntries) {
-      _widthCache.remove(_widthCache.keys.first);
-    }
+    if (_widthCache.length >= 64) _widthCache.remove(_widthCache.keys.first);
     return _widthCache[key] = width;
   }
 
   double _chromeFor(double padH, double extra) =>
       options.length * (padH * 2 + extra) +
-      (options.length > 1 ? (options.length - 1) * _tileGap : 0.0) +
+      math.max(0, options.length - 1) * _tileGap +
       8.0;
 
   Widget _buildContent(
@@ -85,22 +82,22 @@ class BistreSegmentedControl<T> extends StatelessWidget {
     BistreThemeData theme,
     List<double> contentW,
     double totalContentW,
+    double totalNeeded,
     double avail,
   ) {
-    final fitsFull = totalContentW + _chromeFor(_tilePadH, 4.0) <= avail;
+    final fitsFull = totalNeeded <= avail;
     final compactChrome = _chromeFor(_compactPadH, 2.0);
-    final fitsCompact = !fitsFull && totalContentW + compactChrome <= avail;
-    final fitScale = expand && !fitsFull && !fitsCompact && totalContentW > 0
-        ? (avail - compactChrome) / totalContentW
-        : 0.0;
-    final fitsScaled = fitScale >= 0.70;
+    final fitScale =
+        !fitsFull && totalContentW + compactChrome > avail && totalContentW > 0
+        ? (expand ? (avail - compactChrome) / totalContentW : 0.0)
+        : 1.0;
     final padH = fitsFull ? _tilePadH : _compactPadH;
     Widget tile(int i) => _buildSegmentTile<T>(
       theme,
       options[i],
       options[i].value == selected,
       () => onSelected(options[i].value),
-      padH: padH,
+      padH,
     );
     Widget row(bool useExpand) => bistreRow(
       [
@@ -117,19 +114,17 @@ class BistreSegmentedControl<T> extends StatelessWidget {
       spacing: _tileGap,
       max: useExpand,
     );
-    if (!(fitsFull || fitsCompact || fitsScaled)) {
+    if (fitScale < 0.70) {
       return ScrollEdgeFade.singleChild(
         axis: Axis.horizontal,
         child: row(false),
       );
     }
     final inner = row(expand);
-    if (!fitsScaled) return inner;
+    if (fitScale >= 1.0) return inner;
     return MediaQuery(
       data: MediaQuery.of(context).copyWith(
-        textScaler: TextScaler.linear(
-          textScaleOf(context) * fitScale.clamp(0.70, 1.0),
-        ),
+        textScaler: TextScaler.linear(textScaleOf(context) * fitScale),
       ),
       child: inner,
     );
@@ -166,9 +161,8 @@ class BistreSegmentedControl<T> extends StatelessWidget {
                 theme,
                 contentW,
                 totalContentW,
-                constraints.maxWidth.isFinite
-                    ? constraints.maxWidth
-                    : double.infinity,
+                totalNeeded,
+                constraints.maxWidth,
               ),
             ),
           ),
@@ -229,9 +223,9 @@ Widget _buildSegmentTile<T>(
   BistreThemeData theme,
   BistreSegmentedOption<T> option,
   bool selected,
-  VoidCallback onTap, {
-  double padH = 9.0,
-}) => BistreInteractive(
+  VoidCallback onTap,
+  double padH,
+) => BistreInteractive(
   onTap: () {
     BistreHaptics.selection();
     onTap();

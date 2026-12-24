@@ -206,6 +206,11 @@ class _BistreSliderState extends State<BistreSlider>
     final decimals = widget.step < 1 ? 2 : 0;
     final incVal = _snap(widget.value + widget.step);
     final decVal = _snap(widget.value - widget.step);
+    void stepTo(double target) {
+      if ((target - widget.value).abs() > 1e-6 || widget.unset) {
+        _commitStep(target);
+      }
+    }
 
     return Semantics(
       slider: true,
@@ -213,16 +218,8 @@ class _BistreSliderState extends State<BistreSlider>
       value: widget.valueLabel ?? widget.value.toStringAsFixed(decimals),
       increasedValue: incVal.toStringAsFixed(decimals),
       decreasedValue: decVal.toStringAsFixed(decimals),
-      onIncrease: () {
-        if ((incVal - widget.value).abs() > 1e-6 || widget.unset) {
-          _commitStep(incVal);
-        }
-      },
-      onDecrease: () {
-        if ((decVal - widget.value).abs() > 1e-6 || widget.unset) {
-          _commitStep(decVal);
-        }
-      },
+      onIncrease: () => stepTo(incVal),
+      onDecrease: () => stepTo(decVal),
       child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
@@ -378,8 +375,7 @@ class BistreSliderPainter extends CustomPainter {
 
     final center = Offset(thumbCenterXForWidth(size.width), cy);
     final radius = (_thumbSize / 2.0) * thumbScale;
-    final s = shadow;
-    if (s != null) {
+    if (shadow case final s?) {
       canvas.drawCircle(
         center + s.offset,
         radius,
@@ -388,8 +384,7 @@ class BistreSliderPainter extends CustomPainter {
           ..maskFilter = MaskFilter.blur(BlurStyle.normal, s.blurSigma),
       );
     }
-    final halo = focusHaloColor;
-    if (halo != null) {
+    if (focusHaloColor case final halo?) {
       canvas
         ..drawCircle(
           center,
