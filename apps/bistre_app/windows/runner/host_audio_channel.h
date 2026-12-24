@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -28,6 +29,9 @@ class HostAudioChannel {
   ~HostAudioChannel();
   HostAudioChannel(const HostAudioChannel&) = delete;
   HostAudioChannel& operator=(const HostAudioChannel&) = delete;
+
+  // Returns true if `method` is routed to HostAudioChannel.
+  static bool HandlesMethod(const std::string& method);
 
   // Handles `startMicCapture`, `stopMicCapture`, `playWavBytes`, `speakTextAloud`,
   // and `stopAudioPlayback`. Returns true if the method was handled.
@@ -62,6 +66,9 @@ class HostAudioChannel {
                                          UINT message,
                                          WPARAM wparam,
                                          LPARAM lparam) noexcept;
+  bool EnsureDispatchWindow();
+  HostAudio* EnsureAudio();
+  HostSpeech* EnsureSpeech();
   void PostDispatch();
   void DrainOnUiThread();
 

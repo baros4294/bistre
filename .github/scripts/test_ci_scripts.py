@@ -5720,11 +5720,11 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             "\n  packaging-validate:\n", 1
         )[0]
         gradle_key = (
-            "key: setup-java-${{ runner.os }}-x64-gradle-"
+            "key: setup-java-${{ runner.os }}-x64-gradle-v2-"
             "${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', "
             "'apps/bistre_app/android/gradle/verification-metadata.xml') }}"
         )
-        gradle_restore_prefix = "setup-java-${{ runner.os }}-x64-gradle-"
+        gradle_restore_prefix = "setup-java-${{ runner.os }}-x64-gradle-v2-"
         self.assertIn(gradle_key, ci_android_apk_job)
         self.assertIn(gradle_key, ci_android_perf_job)
         self.assertIn(gradle_key, android_job)
@@ -6537,14 +6537,18 @@ sys.exit(0)
             guard_job.index("name: Install pinned Rust toolchain"),
         )
         self.assertIn(
-            "if: steps.ast-bin-cache.outputs.cache-hit != 'true' || needs.plan.outputs.rust_linux == 'true'",
+            "if: steps.ast-bin-cache.outputs.cache-hit != 'true'",
             guard_job,
         )
+        self.assertNotIn("|| needs.plan.outputs.rust_linux == 'true'", guard_job)
         self.assertNotIn("|| github.event_name != 'pull_request'", guard_job)
-        self.assertIn("RUST_LINUX: ${{ needs.plan.outputs.rust_linux }}", guard_job)
-        self.assertIn('if [ "$RUST_LINUX" = "true" ]; then', guard_job)
+        self.assertNotIn("cargo fmt --all -- --check", guard_job)
         self.assertIn("bistre-guard-bin-v1-", guard_job)
         self.assertIn("needs.plan.outputs.dart_guard == 'true'", guard_job)
+        self.assertIn('run_par_gate "actionlint"', guard_job)
+        self.assertIn('run_par_gate "zizmor"', guard_job)
+        self.assertIn('run_par_gate "ci_scripts"', guard_job)
+        self.assertIn('run_par_gate "mutants_manifest"', guard_job)
 
         rust_lint_job = ci_yml.split("  rust-lint:\n", 1)[1].split("\n  rust-test:\n", 1)[0]
         self.assertNotIn("apt-get install -y --no-install-recommends mold", rust_lint_job)
@@ -6552,6 +6556,7 @@ sys.exit(0)
         self.assertIn("id: guard-bin-cache", rust_lint_job)
         self.assertIn("if: steps.guard-bin-cache.outputs.cache-hit != 'true'", rust_lint_job)
         self.assertIn("IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}", rust_lint_job)
+        self.assertIn("cargo fmt --all -- --check", rust_lint_job)
 
         rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
         self.assertIn("RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}", rust_test_job)
@@ -6560,7 +6565,14 @@ sys.exit(0)
 
         flutter_job = ci_yml.split("  flutter-test:\n", 1)[1].split("\n  flutter-goldens:\n", 1)[0]
         self.assertIn("id: guard-bin-cache", flutter_job)
-        self.assertIn("flutter test --no-pub -j 2 --exclude-tags ffi test/shards/", flutter_job)
+        self.assertIn("shard: [0, 1]", flutter_job)
+        self.assertIn('SHARD_TOTAL: "2"', flutter_job)
+        self.assertIn("SHARD_INDEX: ${{ matrix.shard }}", flutter_job)
+        self.assertIn(
+            'flutter test --no-pub -j 2 --exclude-tags ffi "${shard_files[@]}" --reporter json',
+            flutter_job,
+        )
+        self.assertIn('check-test-runtimes "$report_json"', flutter_job)
         self.assertNotIn("test/gallery_test.dart", flutter_job)
 
         goldens_job = ci_yml.split("  flutter-goldens:\n", 1)[1].split("\n  flutter-desktop:\n", 1)[0]
@@ -6697,6 +6709,176 @@ sys.exit(0)
             )
             self.assertEqual(multi_push["rust_windows"], "true")
             self.assertEqual(multi_push["android"], "true")
+
+    def test_flutter_two_shard_matrix_partitions_all_shards_and_aligns_guard_cache_key(self) -> None:
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+        expected_guard_key = (
+            "bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-"
+            "${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', "
+            "'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', "
+            "'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}"
+        )
+        guard_keys = re.findall(r"key:\s*(bistre-guard-bin-v1-[^\n]+)", ci_yml)
+        self.assertEqual(len(guard_keys), 5)
+        for key in guard_keys:
+            self.assertEqual(key.strip(), expected_guard_key)
+            self.assertNotIn("tools/bistre_guard/**", key)
+            self.assertNotIn("tools/bistre_i18n/**", key)
+
+        flutter_job = ci_yml.split("  flutter-test:\n", 1)[1].split("\n  flutter-goldens:\n", 1)[0]
+        self.assertIn("fail-fast: false", flutter_job)
+        self.assertIn("shard: [0, 1]", flutter_job)
+        gate_job = ci_yml.split("  ci-gate:\n", 1)[1].split("\n  prune-caches:\n", 1)[0]
+        self.assertIn("- flutter-test", gate_job)
+        self.assertIn('optional flutter-test "$PLAN_FLUTTER" "$RES_FLUTTER"', gate_job)
+
+        shard_dir = REPO_ROOT / "apps" / "bistre_app" / "test" / "shards"
+        all_shards = sorted(p.name for p in shard_dir.glob("*_test.dart"))
+        self.assertEqual(len(all_shards), 4)
+
+        assigned: dict[int, list[str]] = {}
+        for shard_idx in (0, 1):
+            proc = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    (
+                        "set -euo pipefail; "
+                        "mapfile -t all_shards < <(find test/shards -maxdepth 1 -type f -name '*_test.dart' | LC_ALL=C sort); "
+                        "for idx in \"${!all_shards[@]}\"; do "
+                        "  if [ $((idx % SHARD_TOTAL)) -eq \"$SHARD_INDEX\" ]; then "
+                        "    printf '%s\\n' \"${all_shards[$idx]}\"; "
+                        "  fi; "
+                        "done"
+                    ),
+                ],
+                cwd=REPO_ROOT / "apps" / "bistre_app",
+                env={**os.environ, "SHARD_INDEX": str(shard_idx), "SHARD_TOTAL": "2"},
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            assigned[shard_idx] = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+
+        self.assertEqual(len(assigned[0]), 2)
+        self.assertEqual(len(assigned[1]), 2)
+        self.assertEqual(set(assigned[0]) & set(assigned[1]), set())
+        self.assertEqual(
+            sorted(pathlib.Path(p).name for p in assigned[0] + assigned[1]),
+            all_shards,
+        )
+
+    def test_discover_workspace_crates_uses_tomllib_and_matches_cargo_metadata(self) -> None:
+        ci_planner = self._load_planner()
+        planner_src = (REPO_ROOT / "tools" / "bistre_guard" / "scripts" / "ci_planner.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn('"cargo", "metadata"', planner_src)
+        self.assertIn("tomllib", planner_src)
+
+        discovered = ci_planner.discover_workspace_crates(REPO_ROOT)
+        self.assertIn("bistre-core", discovered)
+        self.assertIn("bistre-ffi", discovered)
+        self.assertIn("bistre-daemon", discovered)
+        self.assertIn("bistre-lint-ast", discovered)
+
+        # Verify exact graph parity with `cargo metadata --no-deps --format-version 1` when cargo is available.
+        cargo_proc = subprocess.run(
+            ["cargo", "metadata", "--no-deps", "--format-version", "1", "--offline"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if cargo_proc.returncode == 0:
+            meta = json.loads(cargo_proc.stdout)
+            workspace_ids = set(meta.get("workspace_members", []))
+            cargo_pkgs: dict[str, tuple[dict, str]] = {}
+            for pkg in meta.get("packages", []):
+                if pkg.get("id") not in workspace_ids:
+                    continue
+                rel_dir = pathlib.Path(pkg["manifest_path"]).parent.relative_to(REPO_ROOT).as_posix().rstrip("/")
+                if rel_dir not in ("", "."):
+                    cargo_pkgs[pkg["name"]] = (pkg, rel_dir)
+            expected = {
+                name: {
+                    "rel_dir": rel_dir,
+                    "workspace_deps": sorted(
+                        {
+                            dep["name"]
+                            for dep in pkg.get("dependencies", [])
+                            if dep["name"] in cargo_pkgs and dep.get("path")
+                        }
+                    ),
+                    "platform_cfg_files": [],
+                }
+                for name, (pkg, rel_dir) in sorted(cargo_pkgs.items())
+            }
+            self.assertEqual(discovered, expected)
+
+        # Verify glob members, exclude, target/dev/build deps, renamed path deps, and invalid TOML fallback.
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "Cargo.toml").write_text(
+                '[workspace]\n'
+                'members = ["crates/*"]\n'
+                'exclude = ["crates/ignored"]\n'
+                '[workspace.dependencies]\n'
+                'alpha = { path = "crates/alpha" }\n',
+                encoding="utf-8",
+            )
+            for crate_name, body in (
+                ("alpha", '[package]\nname = "alpha"\n'),
+                (
+                    "beta",
+                    '[package]\nname = "beta"\n'
+                    '[dependencies]\nalpha.workspace = true\n'
+                    '[target.\'cfg(unix)\'.dev-dependencies]\n'
+                    'a_alias = { package = "alpha", path = "../alpha" }\n',
+                ),
+                ("ignored", '[package]\nname = "ignored"\n'),
+            ):
+                cdir = root / "crates" / crate_name
+                cdir.mkdir(parents=True)
+                (cdir / "Cargo.toml").write_text(body, encoding="utf-8")
+
+            custom = ci_planner.discover_workspace_crates(root)
+            self.assertEqual(sorted(custom.keys()), ["alpha", "beta"])
+            self.assertEqual(custom["beta"]["workspace_deps"], ["alpha"])
+
+            (root / "Cargo.toml").write_text("not valid toml === [\n", encoding="utf-8")
+            self.assertEqual(ci_planner.discover_workspace_crates(root), ci_planner.DEFAULT_RUST_CRATES)
+
+    def test_ci_workflow_analyzer_cache_gradle_trim_and_prearchived_stress(self) -> None:
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  rust-lint:\n", 1)[0]
+        self.assertIn("id: dart-analyzer-cache", guard_job)
+        self.assertIn("dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-", guard_job)
+        self.assertIn('rm -rf "${HOME}/.dartServer/.plugin_manager"', guard_job)
+        self.assertIn("Save cached Dart analyzer driver on main", guard_job)
+        self.assertIn("flutter pub get --enforce-lockfile --offline", guard_job)
+
+        flutter_job = ci_yml.split("  flutter-test:\n", 1)[1].split("\n  flutter-goldens:\n", 1)[0]
+        self.assertIn("flutter pub get --enforce-lockfile --offline", flutter_job)
+
+        android_apk_job = ci_yml.split("  android-apk-verify:\n", 1)[1].split("\n  android-emulator-perf:\n", 1)[0]
+        self.assertIn("setup-java-${{ runner.os }}-x64-gradle-v2-", android_apk_job)
+        self.assertIn("Trim ephemeral Gradle caches before save", android_apk_job)
+        self.assertIn("./gradlew --stop", android_apk_job)
+        self.assertLess(
+            android_apk_job.index("Trim ephemeral Gradle caches before save"),
+            android_apk_job.index("Save Gradle cache on main"),
+        )
+
+        android_perf_job = ci_yml.split("  android-emulator-perf:\n", 1)[1].split("\n  packaging-validate:\n", 1)[0]
+        self.assertIn("setup-java-${{ runner.os }}-x64-gradle-v2-", android_perf_job)
+
+        bench_job = ci_yml.split("  rust-bench-stress:\n", 1)[1].split("\n  ci-gate:\n", 1)[0]
+        self.assertIn("cargo nextest archive --locked -p bistre-core --test stress_contention --test office_text_alloc", bench_job)
+        self.assertIn('--archive-file "$stress_archive" --workspace-remap . --profile ci', bench_job)
+        self.assertNotIn("sudo -n env BISTRE_STRESS_RUN=1 systemd-run --scope -p MemoryHigh=256M", bench_job)
 
     def test_ci_and_codeql_plan_steps_scope_non_main_workflow_dispatch_against_origin_main(
         self,
@@ -7294,6 +7476,14 @@ class PruneCachesTests(unittest.TestCase):
             "bistre-desktop-rust-bin-Windows",
         )
         self.assertEqual(
+            prune_caches.family_for("dart-analyzer-v1-Linux-3.50.1-abc123"),
+            "dart-analyzer-Linux",
+        )
+        self.assertEqual(
+            prune_caches.family_for("setup-java-Linux-x64-gradle-v2-abc123"),
+            "setup-java-Linux-x64-gradle",
+        )
+        self.assertEqual(
             prune_caches.family_for("noto-arabic-font-v1"),
             "noto-arabic-font",
         )
@@ -7450,6 +7640,47 @@ class PruneCachesTests(unittest.TestCase):
         self.assertIn("persist-credentials: false", prune_job)
         self.assertIn("sparse-checkout: .github/scripts", prune_job)
         self.assertIn("python3 .github/scripts/prune_caches.py", prune_job)
+
+    def test_dedup_tie_break_and_non_main_branch_eviction_before_main(self) -> None:
+        now = datetime(2026, 12, 24, 12, 0, 0, tzinfo=timezone.utc)
+        gib = 1024 * 1024 * 1024
+        caches = [
+            {
+                "id": 10,
+                "ref": "refs/heads/main",
+                "key": "bistre-desktop-rust-bin-v1-Linux-1.100.0-aaa",
+                "size_in_bytes": 50_000_000,
+                "created_at": "2026-12-24T10:00:00Z",
+                "last_accessed_at": "2026-12-24T10:00:00Z",
+            },
+            {
+                "id": 12,
+                "ref": "refs/heads/main",
+                "key": "bistre-desktop-rust-bin-v1-Linux-1.100.0-bbb",
+                "size_in_bytes": 50_000_000,
+                "created_at": "2026-12-24T10:00:00Z",
+                "last_accessed_at": "2026-12-24T10:00:00Z",
+            },
+            {
+                "id": 20,
+                "ref": "refs/heads/main",
+                "key": "flutter-linux-stable-3.50.1-x64-111",
+                "size_in_bytes": 7 * gib,
+                "created_at": "2026-12-24T09:00:00Z",
+                "last_accessed_at": "2026-12-20T00:00:00Z",
+            },
+            {
+                "id": 30,
+                "ref": "refs/tags/v2.8.0",
+                "key": "flutter-pub-Linux-tag-entry",
+                "size_in_bytes": 1 * gib,
+                "created_at": "2026-12-24T11:00:00Z",
+                "last_accessed_at": "2026-12-24T11:00:00Z",
+            },
+        ]
+        plan = prune_caches.plan_prune(caches, now=now)
+        self.assertEqual(plan["delete_ids"], [10, 30])
+        self.assertLessEqual(plan["total_after"], prune_caches.CAP_BYTES)
 
 
 class TestWorkflowRunBlockSize(unittest.TestCase):

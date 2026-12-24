@@ -636,7 +636,9 @@ static void create_main_window(MyApplication* self) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
-  clear_host_channel(self);
+  if (self->host_channel != nullptr || self->active_dialog != nullptr) {
+    clear_host_channel(self);
+  }
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   self->host_channel = fl_method_channel_new(
       fl_engine_get_binary_messenger(fl_view_get_engine(view)), "bistre/desktop_host",

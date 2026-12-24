@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/platform/android_host_contract.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/services.dart';
@@ -164,4 +166,74 @@ void registerColdStartHandoffsCases() {
       expect(ctrl.draftInsert?.text, 'First shared line');
     },
   );
+
+  test('bootstrap overlaps gateway.init and boot snapshot with l10nReady before onLocaleSynced', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    gw.seedThread(title: 'Main Chat', updatedAtMs: 2000);
+    final l10nReady = Completer<void>();
+    var localeSynced = false;
+    final ctrl = FolioController(
+      gateway: gw,
+      defaultThreadTitle: 'New chat',
+      onLocaleSynced: (_) async {
+        expect(l10nReady.isCompleted, isTrue);
+        localeSynced = true;
+      },
+    );
+    addTearDown(ctrl.dispose);
+
+    final bootFuture = ctrl.bootstrap('memory', l10nReady: l10nReady.future);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(gw.callsTo('init'), hasLength(1));
+    expect(gw.callsTo('loadBootSnapshot'), hasLength(1));
+    expect(localeSynced, isFalse);
+    expect(ctrl.bootState, BootState.loading);
+
+    l10nReady.complete();
+    await bootFuture;
+
+    expect(localeSynced, isTrue);
+    expect(ctrl.bootState, BootState.ready);
+  });
+
+  test('BistreLocalizationController loads manifest.json and en catalog concurrently', () async {
+    final manifestCompleter = Completer<String>();
+    final enCompleter = Completer<String>();
+    final requested = <String>[];
+    final bundle = _RecordingAssetBundle((key) {
+      requested.add(key);
+      if (key == 'assets/l10n/manifest.json') return manifestCompleter.future;
+      if (key == 'assets/l10n/en.bistre-l10n.json') return enCompleter.future;
+      throw StateError('unexpected asset $key');
+    });
+
+    final loadFuture = BistreLocalizationController.loadBundled(bundle: bundle);
+    expect(requested, <String>[
+      'assets/l10n/manifest.json',
+      'assets/l10n/en.bistre-l10n.json',
+    ]);
+
+    manifestCompleter.complete('{"locales":["en","vi"]}');
+    enCompleter.complete(
+      '{"locale":"en","name":"English","direction":"ltr","entries":{"app.title":"Bistre"}}',
+    );
+    final l10n = await loadFuture;
+    addTearDown(l10n.dispose);
+
+    expect(l10n.activeLocale, 'en');
+    expect(l10n.tRawKey('app.title'), 'Bistre');
+  });
+}
+
+class _RecordingAssetBundle extends CachingAssetBundle {
+  _RecordingAssetBundle(this._load);
+
+  final Future<String> Function(String key) _load;
+
+  @override
+  Future<ByteData> load(String key) => throw UnimplementedError();
+
+  @override
+  Future<String> loadString(String key, {bool cache = true}) => _load(key);
 }

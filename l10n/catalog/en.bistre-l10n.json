@@ -4062,7 +4062,7 @@
       "placeholders": {}
     },
     "composer.prompts.vars_badge": {
-      "message": "{count} fields",
+      "message": "{count, plural, one{1 field} other{{count} fields}}",
       "context": "Badge showing how many template variables a prompt contains",
       "tone": "concise_action",
       "max_chars": 20,
@@ -10576,7 +10576,7 @@
       "placeholders": {}
     },
     "settings.tab.default_models": {
-      "message": "Default Models",
+      "message": "Default models",
       "context": "Settings tab label for Default Models",
       "tone": "calm_editorial",
       "max_chars": 26,

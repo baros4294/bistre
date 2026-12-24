@@ -1,8 +1,11 @@
 package dev.bistre.bistre_app
 
+import android.app.Activity
 import android.app.Application
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -10,6 +13,7 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import io.flutter.FlutterInjector
+import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterJNI
 import io.flutter.embedding.engine.loader.FlutterLoader
 import io.flutter.plugin.common.BinaryMessenger
@@ -196,6 +200,7 @@ class MainActivityTest {
         assertEquals("TLS verifier must not init in onCreate", 0, tlsInitCalls.get())
         assertFalse("Vault key must not be obtained in onCreate", wrappedFile.exists())
         assertTrue("Stale cache must not be pruned in onCreate", staleFile.exists())
+        assertFalse("Audio player must stay lazy during onCreate", activity.isAudioPlayerInitializedForTest)
 
         activity.onFlutterUiDisplayed()
         activity.onFlutterUiDisplayed()
@@ -364,6 +369,37 @@ class MainActivityTest {
         assertTrue(secondDrain.isEmpty())
     }
 
+    @Test
+    fun mainActivityExtendsFlutterActivityDropsProcessLifecycleInitializerAndDispatchesActivityResults() {
+        assertTrue(
+            "MainActivity must extend FlutterActivity directly to avoid FragmentActivity cold-start overhead",
+            FlutterActivity::class.java.isAssignableFrom(MainActivity::class.java),
+        )
+        assertEquals(FlutterActivity::class.java, MainActivity::class.java.superclass)
+
+        val providerInfo = app.packageManager.getProviderInfo(
+            ComponentName(app, "androidx.startup.InitializationProvider"),
+            PackageManager.GET_META_DATA,
+        )
+        assertFalse(
+            "ProcessLifecycleInitializer must be removed from androidx.startup.InitializationProvider",
+            providerInfo.metaData?.containsKey("androidx.lifecycle.ProcessLifecycleInitializer") == true,
+        )
+
+        val (activity, messenger) = createActivityWithChannels()
+        assertFalse("Audio player must remain uninitialized until audio playback", activity.isAudioPlayerInitializedForTest)
+
+        @Suppress("DEPRECATION")
+        activity.onActivityResult(MainActivity.REQ_PLAY_VIDEO, Activity.RESULT_CANCELED, null)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(
+            messenger.outgoingCalls.any { (ch, call) ->
+                ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
+                    call.method == AndroidHostContract.CALLBACK_MEDIA_PLAYBACK_FAILED
+            },
+        )
+    }
+
     private sealed interface ChannelOutcome {
         data class Success(val value: Any?) : ChannelOutcome
         data class Error(val code: String, val message: String?, val details: Any?) : ChannelOutcome
@@ -504,6 +540,12 @@ class MainActivityTest {
         override fun updateRefreshRate() {}
 
         override fun prefetchDefaultFontManager() {}
+
+        override fun setSemanticsEnabled(enabled: Boolean) {}
+
+        override fun setAccessibilityFeatures(flags: Int) {}
+
+        override fun getIsSoftwareRenderingEnabled(): Boolean = false
 
         override fun dispatchEmptyPlatformMessage(channel: String, responseId: Int) {}
 

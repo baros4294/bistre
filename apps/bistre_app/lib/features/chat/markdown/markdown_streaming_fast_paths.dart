@@ -81,7 +81,13 @@ class IncrementalMarkdownParser {
       reset();
       _streamId = streamId;
     } else if (_fullText != null) {
-      _seedBuffersFromFullText(_fullText!);
+      final full = _fullText!;
+      _frozenChunks.clear();
+      _tailBuf.clear();
+      if (_frozenOffset > 0)
+        _frozenChunks.add(full.substring(0, _frozenOffset));
+      if (_frozenOffset < full.length)
+        _tailBuf.write(full.substring(_frozenOffset));
       _fullText = null;
     }
     _tailBuf.write(delta);
@@ -109,13 +115,13 @@ class IncrementalMarkdownParser {
         !isMonotonicAppend ||
         _splitsCrlfBoundary(text, _frozenOffset) ||
         (_frozenOffset > 0 &&
-            !_matchesFrozenPrefixFast(text, _prevFullText(), _frozenOffset));
+            !matchesPrefixFast(text, _prevFullText(), _frozenOffset));
     if (needsRewind) {
       _rewindFrozenForEdit(text);
     }
     _frozenChunks.clear();
     _tailBuf.clear();
-    return _parseFullTextFromFrozen(text);
+    return _parseTail(text, isDeltaTail: false);
   }
 
   /// Full-string update entry point with mid-document edit fallback and CRLF split guard.
@@ -128,7 +134,7 @@ class IncrementalMarkdownParser {
     _rewindFrozenForEdit(text);
     _frozenChunks.clear();
     _tailBuf.clear();
-    return _parseFullTextFromFrozen(text);
+    return _parseTail(text, isDeltaTail: false);
   }
 
   String _prevFullText() {
@@ -140,17 +146,6 @@ class IncrementalMarkdownParser {
     }
     buf.write(_tailBuf.toString());
     return buf.toString();
-  }
-
-  void _seedBuffersFromFullText(String full) {
-    _frozenChunks.clear();
-    _tailBuf.clear();
-    if (_frozenOffset > 0) {
-      _frozenChunks.add(full.substring(0, _frozenOffset));
-    }
-    if (_frozenOffset < full.length) {
-      _tailBuf.write(full.substring(_frozenOffset));
-    }
   }
 
   void _freezeTailFromDelta(
@@ -209,9 +204,6 @@ class IncrementalMarkdownParser {
     }
   }
 
-  List<MdSpanBlock> _parseFullTextFromFrozen(String fullText) =>
-      _parseTail(fullText, isDeltaTail: false);
-
   List<MdSpanBlock> _parseTail(
     String source, {
     required bool isDeltaTail,
@@ -263,18 +255,11 @@ class IncrementalMarkdownParser {
         ? parsedTail.spans
         : parsedTail.spans.sublist(safeTail);
     if (!isDeltaTail) _fullText = source;
-    _recordWork(work.steps);
-    _lastAllBlocks = _composeResult(remaining);
+    _totalWorkSteps += work.steps;
+    _lastAllBlocks = _frozenBlocks.isEmpty
+        ? remaining
+        : _JoinedSpanList(_frozenBlocks, _frozenBlocks.length, remaining);
     return _lastAllBlocks;
-  }
-
-  List<MdSpanBlock> _composeResult(List<MdSpanBlock> remaining) =>
-      _frozenBlocks.isEmpty
-      ? remaining
-      : _JoinedSpanList(_frozenBlocks, _frozenBlocks.length, remaining);
-
-  void _recordWork(int steps) {
-    _totalWorkSteps += steps;
   }
 
   int _findSafeTailCut(
@@ -312,18 +297,13 @@ bool _containsRefDefInRange(String text, int start, int end) {
   return idx >= 0 && idx + 2 <= end;
 }
 
-bool _matchesFrozenPrefixFast(String next, String prev, int prefixLen) {
+/// Constant-time zero-allocation prefix probe for monotonically growing streams.
+bool matchesPrefixFast(String next, String prev, int prefixLen) {
   if (next.length < prefixLen || prev.length < prefixLen) return false;
-  if (prefixLen <= 96) {
-    for (var i = 0; i < prefixLen; i++) {
-      if (next.codeUnitAt(i) != prev.codeUnitAt(i)) return false;
-    }
-    return true;
-  }
+  if (prefixLen <= 96) return _rangeEquals(next, prev, 0, prefixLen);
   const sample = 32;
-  final mid = prefixLen >> 1;
   return _rangeEquals(next, prev, 0, sample) &&
-      _rangeEquals(next, prev, mid, sample) &&
+      _rangeEquals(next, prev, prefixLen >> 1, sample) &&
       _rangeEquals(next, prev, prefixLen - sample, sample);
 }
 
@@ -399,35 +379,28 @@ int _commonPrefixLen(String a, String b) {
   return i;
 }
 
-int _backtickRunLength(String text, int start) {
-  var run = 0;
-  while (start + run < text.length && text.codeUnitAt(start + run) == 0x60) {
-    run++;
-  }
-  return run;
-}
-
-bool _isEscapedMathStart(String text, int index) {
-  if (index + 1 >= text.length) return false;
-  final next = text.codeUnitAt(index + 1);
-  return next == 0x28 || next == 0x5B;
-}
-
 /// Checks whether [text] contains math delimiters (`$`, `$$`, `\(`, `\[`) outside inline
 /// code spans (`` `...` ``), so shell/code literals never trigger math parsing.
 bool textContainsMathDelimiter(String text) {
-  var openTicks = 0;
-  var i = 0;
-  while (i < text.length) {
+  var openTicks = 0, i = 0;
+  final len = text.length;
+  while (i < len) {
     final cu = text.codeUnitAt(i);
     if (cu == 0x60) {
-      final run = _backtickRunLength(text, i);
+      var run = 1;
+      while (i + run < len && text.codeUnitAt(i + run) == 0x60) {
+        run++;
+      }
       openTicks = openTicks == 0 ? run : (openTicks == run ? 0 : openTicks);
       i += run;
       continue;
     }
     if (openTicks == 0 &&
-        (cu == 0x24 || (cu == 0x5C && _isEscapedMathStart(text, i)))) {
+        (cu == 0x24 ||
+            (cu == 0x5C &&
+                i + 1 < len &&
+                (text.codeUnitAt(i + 1) == 0x28 ||
+                    text.codeUnitAt(i + 1) == 0x5B)))) {
       return true;
     }
     i++;

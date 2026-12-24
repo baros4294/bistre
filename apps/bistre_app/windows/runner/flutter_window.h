@@ -43,6 +43,8 @@ class FlutterWindow : public Win32Window {
 
  private:
   void RegisterDesktopHostChannel();
+  HostMedia* EnsureMedia();
+  HostAudioChannel* EnsureAudioChannel();
   void EmitWindowBoundsChanged();
   void EnsureTrayIcon(bool enable);
   void ShowTrayBalloon(const std::wstring& title, const std::wstring& body,

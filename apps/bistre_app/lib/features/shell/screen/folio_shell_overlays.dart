@@ -145,23 +145,38 @@ Widget buildFolioModalOverlays({
     controller.previewingAttachment,
     controller.reduceMotionOverride,
   ),
-  builder: (context, _, _) {
-    final overlays = <Widget>[
-      ..._buildNavigationOverlays(
-        controller,
-        isWide,
-        canDockInspector,
-        onTriggerFindInChat,
-        onTriggerSearch,
-        onSelectGlobalSearchHit,
-        globalSearchInitialQuery: globalSearchInitialQuery,
+  builder: (context, _, _) => _overlayStack(<Widget>[
+    ..._buildNavigationOverlays(
+      controller,
+      isWide,
+      canDockInspector,
+      onTriggerFindInChat,
+      onTriggerSearch,
+      onSelectGlobalSearchHit,
+      globalSearchInitialQuery: globalSearchInitialQuery,
+    ),
+    if (controller.pinnedPanelOpen)
+      PinnedRepliesModal(
+        controller: controller,
+        onClose: controller.closePinnedPanel,
       ),
-      ..._buildDetailOverlays(controller, BistreLocalizations.of(context)),
-    ];
-    if (overlays.isEmpty) return const SizedBox.shrink();
-    return Stack(fit: StackFit.expand, children: overlays);
-  },
+    if (controller.projectEditorOpen)
+      InlineProjectEditorModal(
+        key: ValueKey('project_editor_${controller.editingProjectId}'),
+        controller: controller,
+      ),
+    if (controller.assistantEditorOpen)
+      InlineAssistantEditorModal(
+        key: ValueKey('assistant_editor_${controller.editingAssistantId}'),
+        controller: controller,
+      ),
+    ...buildFolioDetailOverlays(controller, BistreLocalizations.of(context)),
+  ]),
 );
+
+Widget _overlayStack(List<Widget> overlays) => overlays.isEmpty
+    ? const SizedBox.shrink()
+    : Stack(fit: StackFit.expand, children: overlays);
 
 List<Widget> _buildNavigationOverlays(
   FolioController ctrl,
@@ -171,69 +186,48 @@ List<Widget> _buildNavigationOverlays(
   VoidCallback onTriggerSearch,
   void Function(EngineSearchHit hit, String query) onSelectGlobalSearchHit, {
   required String globalSearchInitialQuery,
-}) {
-  return <Widget>[
-    if (!ctrl.settingsOpen && !canDockInspector && ctrl.workbenchOpen)
-      FolioModalBackdrop(
-        onDismiss: ctrl.closeWorkbench,
-        reduceMotionOverride: ctrl.reduceMotionOverride,
-        alignment: AlignmentDirectional.centerEnd,
-        child: ListenableBuilder(
-          listenable: ctrl,
-          builder: (_, _) => RunsDockPanel(controller: ctrl),
-        ),
+}) => <Widget>[
+  if (!ctrl.settingsOpen && !canDockInspector && ctrl.workbenchOpen)
+    FolioModalBackdrop(
+      onDismiss: ctrl.closeWorkbench,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      alignment: AlignmentDirectional.centerEnd,
+      child: ListenableBuilder(
+        listenable: ctrl,
+        builder: (_, _) => RunsDockPanel(controller: ctrl),
       ),
-    if (ctrl.commandPaletteOpen)
-      CommandPalette(
-        controller: ctrl,
-        onTriggerFindInChat: onTriggerFindInChat,
-        onTriggerSearch: onTriggerSearch,
-      ),
-    if (ctrl.globalSearchOpen)
-      GlobalSearchModal(
-        controller: ctrl,
-        initialQuery: globalSearchInitialQuery,
-        onClose: ctrl.closeGlobalSearch,
-        onSelectHit: onSelectGlobalSearchHit,
-      ),
-    if (ctrl.tabSwitcherOpen)
-      TabSwitcherModal(
-        controller: ctrl,
-        isWide: isWide,
-        onClose: ctrl.closeTabSwitcher,
-      ),
-    if (ctrl.sessionTreeOpen)
-      SessionTreeOverlay(
-        controller: ctrl,
-        onlyUserPrompts: ctrl.sessionTreePromptsOnly,
-        onClose: ctrl.closeSessionTree,
-      ),
-    if (ctrl.rewindMenuOpen)
-      TurnRewindOverlay(
-        controller: ctrl,
-        checkpointId: ctrl.rewindCheckpointId,
-        onClose: ctrl.closeRewindMenu,
-      ),
-  ];
-}
-
-List<Widget> _buildDetailOverlays(
-  FolioController ctrl,
-  BistreLocalizationController l10n,
-) => <Widget>[
-  if (ctrl.pinnedPanelOpen)
-    PinnedRepliesModal(controller: ctrl, onClose: ctrl.closePinnedPanel),
-  if (ctrl.projectEditorOpen)
-    InlineProjectEditorModal(
-      key: ValueKey('project_editor_${ctrl.editingProjectId}'),
-      controller: ctrl,
     ),
-  if (ctrl.assistantEditorOpen)
-    InlineAssistantEditorModal(
-      key: ValueKey('assistant_editor_${ctrl.editingAssistantId}'),
+  if (ctrl.commandPaletteOpen)
+    CommandPalette(
       controller: ctrl,
+      onTriggerFindInChat: onTriggerFindInChat,
+      onTriggerSearch: onTriggerSearch,
     ),
-  ...buildFolioDetailOverlays(ctrl, l10n),
+  if (ctrl.globalSearchOpen)
+    GlobalSearchModal(
+      controller: ctrl,
+      initialQuery: globalSearchInitialQuery,
+      onClose: ctrl.closeGlobalSearch,
+      onSelectHit: onSelectGlobalSearchHit,
+    ),
+  if (ctrl.tabSwitcherOpen)
+    TabSwitcherModal(
+      controller: ctrl,
+      isWide: isWide,
+      onClose: ctrl.closeTabSwitcher,
+    ),
+  if (ctrl.sessionTreeOpen)
+    SessionTreeOverlay(
+      controller: ctrl,
+      onlyUserPrompts: ctrl.sessionTreePromptsOnly,
+      onClose: ctrl.closeSessionTree,
+    ),
+  if (ctrl.rewindMenuOpen)
+    TurnRewindOverlay(
+      controller: ctrl,
+      checkpointId: ctrl.rewindCheckpointId,
+      onClose: ctrl.closeRewindMenu,
+    ),
 ];
 
 /// Shared Turn Details and Attachment Viewer modal overlays hosted by both
@@ -262,14 +256,9 @@ Widget buildFolioDetailOverlayLayer(FolioController controller) =>
         controller.previewingAttachment,
         controller.reduceMotionOverride,
       ),
-      builder: (context, _, _) {
-        final overlays = buildFolioDetailOverlays(
-          controller,
-          BistreLocalizations.of(context),
-        );
-        if (overlays.isEmpty) return const SizedBox.shrink();
-        return Stack(fit: StackFit.expand, children: overlays);
-      },
+      builder: (context, _, _) => _overlayStack(
+        buildFolioDetailOverlays(controller, BistreLocalizations.of(context)),
+      ),
     );
 
 Widget _buildAttachmentViewerModal(
@@ -300,42 +289,54 @@ Widget _buildAttachmentViewerModal(
   );
 }
 
-/// Leaf-scoped toast overlay that listens only to `controller.toast`.
+/// Leaf-scoped toast overlay that listens only to `controller.toast` and modal/settings visibility.
 Widget buildFolioToastOverlay(
   BistreThemeData theme,
   BistreLocalizationController l10n,
   FolioController controller,
-) => ValueListenableBuilder(
-  valueListenable: controller.toast,
-  builder: (context, toast, _) => toast == null
-      ? const SizedBox.shrink()
-      : FolioToastBanner(
-          key: ValueKey<int>(toast.id),
-          message: l10n.t(toast.key, resolveToastArgs(toast.args, l10n)),
-          dotColor: switch (toast.tone) {
-            ToastTone.ok => theme.statusOk,
-            ToastTone.error => theme.statusErr,
-            ToastTone.info => theme.accentBrass,
-          },
-          reduceMotionOverride: controller.reduceMotionOverride,
-          actionLabel: toast.actionKey == null
-              ? null
-              : l10n.t(toast.actionKey!),
-          onAction: toast.onAction,
-          extendLabel: toast.canExtend ? l10n.t(L10nKey.toastExtendTime) : null,
-          extendSemanticsLabel: toast.canExtend
-              ? l10n.t(L10nKey.toastExtendTimeSemantics)
-              : null,
-          onExtend: toast.canExtend ? controller.toast.extend : null,
-          dismissLabel: l10n.t(L10nKey.shellDismiss),
-          onDismiss: () => controller.dismissToast(triggerExpire: true),
-          onPauseChanged: controller.toast.setPaused,
-          pauseForAccessibleNavigation: toast.extendable,
-          expiryWarning: toast.expiryWarning,
-          expiryWarningLabel: toast.extendable
-              ? l10n.t(L10nKey.toastExpiryWarning)
-              : null,
-        ),
+) => ListenableSelector<(Object?, bool)>(
+  listenable: Listenable.merge([
+    controller.toast,
+    controller.stores.modal,
+    controller.prefs,
+  ]),
+  selector: () => (
+    controller.toast.value,
+    !controller.settingsOpen &&
+        !controller.projectEditorOpen &&
+        !controller.assistantEditorOpen &&
+        !hasFolioModalOverlayOpen(controller),
+  ),
+  builder: (context, s, _) {
+    final toast = controller.toast.value;
+    if (toast == null) return const SizedBox.shrink();
+    String? opt(bool on, L10nKey k) => on ? l10n.t(k) : null;
+    return FolioToastBanner(
+      key: ValueKey<int>(toast.id),
+      clearHeader: s.$2,
+      message: l10n.t(toast.key, resolveToastArgs(toast.args, l10n)),
+      dotColor: switch (toast.tone) {
+        ToastTone.ok => theme.statusOk,
+        ToastTone.error => theme.statusErr,
+        ToastTone.info => theme.accentBrass,
+      },
+      reduceMotionOverride: controller.reduceMotionOverride,
+      actionLabel: toast.actionKey == null ? null : l10n.t(toast.actionKey!),
+      onAction: toast.onAction,
+      extendLabel: opt(toast.canExtend, L10nKey.toastExtendTime),
+      extendSemanticsLabel: opt(
+        toast.canExtend,
+        L10nKey.toastExtendTimeSemantics,
+      ),
+      onExtend: toast.canExtend ? controller.toast.extend : null,
+      dismissLabel: l10n.t(L10nKey.shellDismiss),
+      onDismiss: () => controller.dismissToast(triggerExpire: true),
+      onPauseChanged: controller.toast.setPaused,
+      pauseForAccessibleNavigation: toast.extendable,
+      expiryWarning: toast.expiryWarning,
+      expiryWarningLabel: opt(toast.extendable, L10nKey.toastExpiryWarning),
+    );
+  },
 );
 
 /// Attaches the desktop quick-entry and Quick Ask handoff listeners for the main shell,
@@ -355,26 +356,19 @@ VoidCallback attachShellQuickAskListeners(
   ctrl.session.onFocusComposerRequested = () {
     if (isMounted()) composerFocus.requestFocus();
   };
-
-  void onCaptureFromQuickAsk(QuickAskCapturePayload payload) {
-    if (!isMounted() || ctrl.disposed) return;
-    if (payload.text.isNotEmpty) ctrl.insertDraftText(payload.text);
-    payload.attachmentPaths.forEach(ctrl.attachLocalFile);
-  }
-
-  final detachQuickEntry = BistreDesktopHost.attachQuickEntryListener(
-    onQuickEntry,
-  );
-  final detachOpen = BistreQuickAskHost.attachOpenThreadHandoffListener(
-    ctrl.enqueueHostHandoff,
-  );
-  final detachCapture = BistreQuickAskHost.attachCaptureToMainListener(
-    onCaptureFromQuickAsk,
-  );
+  final disposers = <VoidCallback>[
+    BistreDesktopHost.attachQuickEntryListener(onQuickEntry),
+    BistreQuickAskHost.attachOpenThreadHandoffListener(ctrl.enqueueHostHandoff),
+    BistreQuickAskHost.attachCaptureToMainListener((payload) {
+      if (!isMounted() || ctrl.disposed) return;
+      if (payload.text.isNotEmpty) ctrl.insertDraftText(payload.text);
+      payload.attachmentPaths.forEach(ctrl.attachLocalFile);
+    }),
+  ];
   return () {
     ctrl.session.onFocusComposerRequested = null;
-    detachQuickEntry();
-    detachOpen();
-    detachCapture();
+    for (final detach in disposers) {
+      detach();
+    }
   };
 }

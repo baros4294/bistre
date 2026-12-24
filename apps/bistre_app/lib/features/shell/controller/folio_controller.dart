@@ -502,14 +502,15 @@ class FolioController extends FolioControllerBase
     String tag,
     Future<bool> Function(String tid, bool Function() isAlive) loader, {
     bool notifyOnComplete = true,
+    int mask = StoreMask.thread,
   }) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null) return 0;
     final gen = threadStore.threadGeneration;
     return runNonFatal(tag, () async {
       if (!await loader(tid, () => isStillOn(tid, gen))) return 0;
-      if (notifyOnComplete) notify(StoreMask.thread);
-      return StoreMask.thread;
+      if (notifyOnComplete) notify(mask);
+      return mask;
     }, 0);
   }
 
@@ -519,6 +520,7 @@ class FolioController extends FolioControllerBase
         'thread_summary',
         (tid, alive) => threadStore.loadThreadSummary(gateway, tid, alive),
         notifyOnComplete: notifyOnComplete,
+        mask: StoreMask.panel,
       );
 
   @override

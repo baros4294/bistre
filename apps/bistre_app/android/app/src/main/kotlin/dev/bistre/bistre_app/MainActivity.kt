@@ -21,15 +21,13 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import android.view.DragEvent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
-import io.flutter.embedding.android.FlutterFragmentActivity
+import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -45,7 +43,7 @@ class TlsVerifierInitException(
     cause: Throwable? = null,
 ) : IllegalStateException(message, cause)
 
-class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
+class MainActivity : FlutterActivity() {
     private var pendingFolderResult: MethodChannel.Result? = null
     private var pendingPickFileResult: MethodChannel.Result? = null
     private var pendingSaveFileResult: MethodChannel.Result? = null
@@ -68,25 +66,84 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
     private var ttsEngine: TextToSpeech? = null
     private var ttsReady: Boolean = false
     internal val lifecycleCoordinator = AndroidLifecycleCoordinator()
-    private lateinit var audioPlayer: AndroidAudioPlayer
+    private var audioPlayer: AndroidAudioPlayer? = null
     private var prewarmedVaultKey: Future<Result<ByteArray>>? = null
     private var postFramePrewarmStarted: Boolean = false
+    internal val isAudioPlayerInitializedForTest: Boolean
+        get() = audioPlayer != null
 
-    private val playVideoLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode != Activity.RESULT_OK) mediaPlaybackFailed()
+    private fun obtainAudioPlayer(): AndroidAudioPlayer =
+        audioPlayer ?: AndroidAudioPlayer(
+            cacheDirProvider = { cacheDir },
+            ioExecutor = lifecycleCoordinator.asGuardedExecutor(),
+            mainHandler = lifecycleCoordinator.handler,
+            onPlaybackFailed = { mediaPlaybackFailed() },
+        ).also { audioPlayer = it }
+
+    @Suppress("DEPRECATION")
+    private fun launchForResult(intent: Intent, requestCode: Int) {
+        startActivityForResult(intent, requestCode)
     }
 
-    private val pickFolderLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    public override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        when (requestCode) {
+            REQ_PLAY_VIDEO -> {
+                if (resultCode != Activity.RESULT_OK) mediaPlaybackFailed()
+                return
+            }
+            REQ_PICK_FOLDER -> {
+                handlePickFolderResult(resultCode, data)
+                return
+            }
+            REQ_PICK_FILE -> {
+                handlePickFileResult(resultCode, data)
+                return
+            }
+            REQ_SAVE_FILE -> {
+                handleSaveFileResult(resultCode, data)
+                return
+            }
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        val granted = grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        when (requestCode) {
+            REQ_PERM_SPEECH -> {
+                speechDictation?.onPermissionResult(granted)
+                return
+            }
+            REQ_PERM_MIC -> {
+                micCapture?.onPermissionResult(granted)
+                return
+            }
+            REQ_PERM_TERMUX -> {
+                handleTermuxPermissionResult(granted)
+                return
+            }
+            REQ_PERM_NOTIFICATION -> {
+                handleNotificationPermissionResult(granted)
+                return
+            }
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    private fun handlePickFolderResult(resultCode: Int, data: Intent?) {
         val cb = pendingFolderResult
         pendingFolderResult = null
-        val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+        val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
         if (uri == null) {
             lifecycleCoordinator.deliverSuccess(cb, null)
-            return@registerForActivityResult
+            return
         }
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
             Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -105,15 +162,13 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
         }
     }
 
-    private val pickFileLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
+    private fun handlePickFileResult(resultCode: Int, data: Intent?) {
         val cb = pendingPickFileResult
         pendingPickFileResult = null
-        val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+        val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
         if (uri == null) {
             lifecycleCoordinator.deliverSuccess(cb, null)
-            return@registerForActivityResult
+            return
         }
         val appContext = applicationContext
         lifecycleCoordinator.executeIo {
@@ -128,16 +183,14 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
         }
     }
 
-    private val saveFileLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
+    private fun handleSaveFileResult(resultCode: Int, data: Intent?) {
         val cb = pendingSaveFileResult
         val defaultName = pendingSaveDefaultName
         pendingSaveFileResult = null
-        val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+        val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
         if (uri == null) {
             lifecycleCoordinator.deliverSuccess(cb, null)
-            return@registerForActivityResult
+            return
         }
         val staged = SharedFiles.stageExportFile(applicationContext, defaultName)
         if (staged == null) {
@@ -149,21 +202,7 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
         }
     }
 
-    private val speechPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        speechDictation?.onPermissionResult(granted)
-    }
-
-    private val micCapturePermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        micCapture?.onPermissionResult(granted)
-    }
-
-    private val termuxPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
+    private fun handleTermuxPermissionResult(granted: Boolean) {
         val cb = pendingTermuxPermResult
         pendingTermuxPermResult = null
         val elapsed = SystemClock.elapsedRealtime() - termuxPermRequestedAtMs
@@ -182,9 +221,7 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
         lifecycleCoordinator.deliverSuccess(cb, map)
     }
 
-    private val notificationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
+    private fun handleNotificationPermissionResult(granted: Boolean) {
         val cb = pendingNotifPermResult
         pendingNotifPermResult = null
         val elapsed = SystemClock.elapsedRealtime() - notifPermRequestedAtMs
@@ -204,18 +241,13 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
         super.onCreate(savedInstanceState)
         restorePendingState(savedInstanceState)
         handleIncomingShareIntent(intent)
-
-        audioPlayer = AndroidAudioPlayer(
-            cacheDirProvider = { cacheDir },
-            ioExecutor = lifecycleCoordinator.asGuardedExecutor(),
-            mainHandler = lifecycleCoordinator.handler,
-            onPlaybackFailed = { mediaPlaybackFailed() },
-        )
     }
 
     override fun onFlutterUiDisplayed() {
+        super.onFlutterUiDisplayed()
         if (postFramePrewarmStarted) return
         postFramePrewarmStarted = true
+        listenForDrops()
         val appContext = applicationContext
         prewarmedVaultKey = lifecycleCoordinator.submitIo(Callable {
             runCatching {
@@ -550,8 +582,9 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
                             pendingNotifPermResult?.success(currentPowerState())
                             pendingNotifPermResult = result
                             notifPermRequestedAtMs = SystemClock.elapsedRealtime()
-                            notificationPermissionLauncher.launch(
-                                Manifest.permission.POST_NOTIFICATIONS,
+                            requestPermissions(
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                REQ_PERM_NOTIFICATION,
                             )
                         }
                     } else {
@@ -648,7 +681,7 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
                     )
                     pendingTermuxPermResult = result
                     termuxPermRequestedAtMs = SystemClock.elapsedRealtime()
-                    termuxPermissionLauncher.launch(TermuxBridge.PERMISSION)
+                    requestPermissions(arrayOf(TermuxBridge.PERMISSION), REQ_PERM_TERMUX)
                 }
                 "openTermuxApp" -> result.success(TermuxBridge.openTermuxApp(this))
                 "runShell" -> {
@@ -706,7 +739,7 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
                                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
                         )
                     }
-                    runCatching { pickFolderLauncher.launch(intent) }
+                    runCatching { launchForResult(intent, REQ_PICK_FOLDER) }
                         .onFailure {
                             pendingFolderResult = null
                             result.success(null)
@@ -720,7 +753,7 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = resolvePickMimeType(filterSpec)
                     }
-                    runCatching { pickFileLauncher.launch(intent) }
+                    runCatching { launchForResult(intent, REQ_PICK_FILE) }
                         .onFailure {
                             pendingPickFileResult = null
                             result.success(null)
@@ -740,7 +773,7 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
                         type = resolveSaveMimeType(defaultName, filterSpec)
                         putExtra(Intent.EXTRA_TITLE, defaultName)
                     }
-                    runCatching { saveFileLauncher.launch(intent) }
+                    runCatching { launchForResult(intent, REQ_SAVE_FILE) }
                         .onFailure {
                             pendingSaveFileResult = null
                             result.success(null)
@@ -774,7 +807,7 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
                     val capture = micCapture ?: AndroidMicCapture(
                         activity = this,
                         requestAudioPermission = {
-                            micCapturePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_PERM_MIC)
                         },
                         onPcmChunk = { b64 ->
                             lifecycleCoordinator.invokeChannelMethod(
@@ -795,7 +828,7 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
                     val engine = speechDictation ?: AndroidSpeechDictation(
                         activity = this,
                         requestAudioPermission = {
-                            speechPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_PERM_SPEECH)
                         },
                     ).also { speechDictation = it }
                     engine.start(result, requestedLocale)
@@ -818,7 +851,7 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
                     val started = path != null && if (call.argument<Boolean>("video") == true) {
                         playVideo(path, call.argument<String>("title") ?: "")
                     } else {
-                        audioPlayer.playSound(path)
+                        obtainAudioPlayer().playSound(path)
                     }
                     result.success(started)
                 }
@@ -829,7 +862,7 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
                         result.success(true)
                         return@registerChannel
                     }
-                    audioPlayer.playWavBytes(bytes, waitForCompletion, result)
+                    obtainAudioPlayer().playWavBytes(bytes, waitForCompletion, result)
                 }
                 "stopAudioPlayback" -> {
                     activeUtteranceId = null
@@ -838,7 +871,7 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
                     pendingInitLocaleTag = null
                     runCatching { ttsEngine?.stop() }
                     completePendingTts(true)
-                    audioPlayer.stop()
+                    audioPlayer?.stop()
                     result.success(true)
                 }
                 "showNotification" -> {
@@ -856,7 +889,6 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
                 else -> result.notImplemented()
             }
         }
-        listenForDrops()
 
         lifecycleCoordinator.registerChannel(
             PHONE_USE_CHANNEL,
@@ -1059,9 +1091,8 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
         runCatching { ttsEngine?.shutdown() }
         ttsEngine = null
         ttsReady = false
-        if (::audioPlayer.isInitialized) {
-            audioPlayer.destroy()
-        }
+        audioPlayer?.destroy()
+        audioPlayer = null
         val ownPowerChannel = lifecycleCoordinator.channel(POWER_CHANNEL)
         if (activePowerChannel === ownPowerChannel) {
             activePowerChannel = null
@@ -1103,7 +1134,7 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
         val intent = Intent(this, VideoActivity::class.java)
             .putExtra(VideoActivity.EXTRA_PATH, path)
             .putExtra(VideoActivity.EXTRA_TITLE, title)
-        return runCatching { playVideoLauncher.launch(intent) }
+        return runCatching { launchForResult(intent, REQ_PLAY_VIDEO) }
             .onFailure { Log.w("Bistre", "video not played: ${it.message}") }
             .isSuccess
     }
@@ -1191,6 +1222,15 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
         private const val TERMUX_CHANNEL = "dev.bistre.app/termux"
         private const val VAULT_CHANNEL = "dev.bistre.app/vault_key"
         private const val MAX_SHARED_TEXT_CHARS = 128 * 1024
+
+        internal const val REQ_PLAY_VIDEO = 1001
+        internal const val REQ_PICK_FOLDER = 1002
+        internal const val REQ_PICK_FILE = 1003
+        internal const val REQ_SAVE_FILE = 1004
+        internal const val REQ_PERM_SPEECH = 1005
+        internal const val REQ_PERM_MIC = 1006
+        internal const val REQ_PERM_TERMUX = 1007
+        internal const val REQ_PERM_NOTIFICATION = 1008
 
         private const val STATE_SAVE_DEFAULT_NAME = "bistre.pendingSaveDefaultName"
         private const val STATE_SHARED_TEXT = "bistre.pendingSharedText"

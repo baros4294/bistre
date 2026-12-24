@@ -37,18 +37,8 @@ final class ProseStreamMemo {
 }
 
 /// Constant-time prefix probe for monotonically growing streams.
-bool matchesMarkdownPrefixFast(String longer, String prefix) {
-  final n = prefix.length;
-  if (longer.length < n) return false;
-  if (n <= 96) return longer.startsWith(prefix);
-  const sample = 32;
-  if (!longer.startsWith(prefix.substring(0, sample))) return false;
-  final mid = n >> 1;
-  if (!longer.startsWith(prefix.substring(mid, mid + sample), mid)) {
-    return false;
-  }
-  return longer.startsWith(prefix.substring(n - sample), n - sample);
-}
+bool matchesMarkdownPrefixFast(String longer, String prefix) =>
+    matchesPrefixFast(longer, prefix, prefix.length);
 
 /// Offset where the code of a trailing, still-open fence starts, or `-1`.
 int openFenceCodeStartOffset(String source, List<MdBlock> blocks) {

@@ -81,11 +81,11 @@ QuickAskWindow::QuickAskWindow(
     const flutter::DartProject& base_project,
     std::function<void(const std::string& thread_id)> on_open_in_main,
     std::function<bool(const flutter::EncodableMap& payload)> on_send_to_main,
-    HostAudioChannel* audio_channel)
+    std::function<HostAudioChannel*()> ensure_audio_channel)
     : project_(MakeQuickAskProject(base_project)),
       on_open_in_main_(std::move(on_open_in_main)),
       on_send_to_main_(std::move(on_send_to_main)),
-      audio_channel_(audio_channel) {}
+      ensure_audio_channel_(std::move(ensure_audio_channel)) {}
 
 QuickAskWindow::~QuickAskWindow() {}
 
@@ -373,9 +373,19 @@ void QuickAskWindow::HandleHostCall(
     return;
   }
 
-  if (audio_channel_ != nullptr &&
-      audio_channel_->TryHandleMethodCall(host_channel_.get(), call, result)) {
-    return;
+  if (HostAudioChannel::HandlesMethod(method)) {
+    if (audio_channel_ == nullptr && !shutting_down_ &&
+        ensure_audio_channel_) {
+      if (method == "stopMicCapture" || method == "stopAudioPlayback") {
+        result->Success(flutter::EncodableValue(true));
+        return;
+      }
+      audio_channel_ = ensure_audio_channel_();
+    }
+    if (audio_channel_ != nullptr &&
+        audio_channel_->TryHandleMethodCall(host_channel_.get(), call, result)) {
+      return;
+    }
   }
 
   result->NotImplemented();

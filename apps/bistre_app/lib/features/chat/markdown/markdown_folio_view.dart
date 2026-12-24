@@ -110,10 +110,21 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
   @override
   void didUpdateWidget(covariant MarkdownFolioView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.streamId != null &&
+        (oldWidget.streamId != widget.streamId ||
+            (oldWidget.isStreaming && !widget.isStreaming))) {
+      MarkdownStreamCache.releaseStream(oldWidget.streamId);
+    }
     if (!widget.isStreaming && _frozenWidgets.isNotEmpty) {
       _clearFrozenPrefix();
       _frozenCacheKey = null;
     }
+  }
+
+  @override
+  void dispose() {
+    MarkdownStreamCache.releaseStream(widget.streamId);
+    super.dispose();
   }
 
   @override
@@ -152,7 +163,10 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
             version: widget.streamVersion,
             rope: rope,
           )
-        : MarkdownStreamCache.parseStreaming(widget.markdown);
+        : MarkdownStreamCache.parseStreaming(
+            widget.markdown,
+            isStreaming: widget.isStreaming,
+          );
     final effectiveBlocks = widget.isStreaming
         ? stabilizeTrailingBlocks(parsed.blocks)
         : parsed.blocks;
