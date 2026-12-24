@@ -484,12 +484,6 @@ def plan_single_pr(
             if f == "tools/bistre_guard/lib/perf_runner.dart":
                 has_android = True
 
-    if flags["touches_public_api"] and (
-        impacted_crates & {"bistre-core", "bistre-ffi", "bistre-storage", "bistre-daemon"}
-    ):
-        has_ffi_boundary = True
-        has_rust_windows = True
-
     if has_ffi_boundary:
         has_guard_lint = has_rust_linux = has_rust_windows = has_flutter_ui = True
         has_desktop_linux = has_desktop_windows = has_android = True
@@ -497,9 +491,7 @@ def plan_single_pr(
     if directly_touched_crates:
         has_guard_lint = True
         has_rust_linux = True
-        if flags["touches_platform_cfg"] or (
-            impacted_crates & {"bistre-daemon", "bistre-ipc-client", "bistre-storage", "bistre-ffi"}
-        ):
+        if flags["touches_platform_cfg"]:
             has_rust_windows = True
 
     selected_jobs_set: Set[str] = set(extra_jobs)
