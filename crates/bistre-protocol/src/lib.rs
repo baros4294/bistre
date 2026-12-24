@@ -42,7 +42,9 @@ mod generation;
 pub use generation::{GenerationParams, ReasoningEffort};
 pub mod path_utils;
 pub use path_utils::{
-    canonicalize_existing_ancestor, normalize_path_lexical, normalize_windows_verbatim,
+    WINDOWS_PORTABLE_MARKER, WINDOWS_UNINSTALLER_MARKER, WindowsInstallMode,
+    canonicalize_existing_ancestor, classify_windows_exe_path, classify_windows_install_dir,
+    current_windows_install_mode, normalize_path_lexical, normalize_windows_verbatim,
 };
 pub mod presets;
 pub use presets::{PROVIDER_PRESETS, ProviderPresetDescriptor, requires_api_key_for_endpoint};

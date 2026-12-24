@@ -55,24 +55,36 @@ impl VerifiedManifest {
     }
 }
 
-/// Detects whether the current executable is owned by an external package manager (Spec 10).
-/// Bistre's own `.deb` and `.rpm` (in `/opt/bistre`) update themselves through the system's
-/// password prompt; a Flatpak, a Snap, or another package under `/usr` or `/opt` does not.
+/// Detects whether the current executable is owned by an external package manager or portable
+/// archive (Spec 10). On Windows, only Inno Setup installs (`unins000.exe` without
+/// `.bistre-portable`) are `"self_managed"`; all others fail closed to `"portable"`.
+/// On Linux, Bistre's own `.deb` and `.rpm` (in `/opt/bistre`) update themselves; Flatpak,
+/// Snap, or another package under `/usr` or `/opt` does not.
 pub(crate) fn detect_ownership_mode() -> &'static str {
+    if cfg!(windows) {
+        return bistre_protocol::current_windows_install_mode().ownership_mode();
+    }
     if std::env::var_os("FLATPAK_ID").is_some_and(|v| !v.is_empty()) {
         return "flatpak";
     }
     if std::env::var_os("SNAP").is_some_and(|v| !v.is_empty()) {
         return "snap";
     }
-    if let Ok(exe) = std::env::current_exe() {
-        let ours = exe.starts_with(crate::ota_manifest::LINUX_PACKAGE_DIR);
-        let s = exe.to_string_lossy();
-        if !ours && (s.starts_with("/usr/") || s.starts_with("/opt/")) {
-            return "system_package_manager";
-        }
+    if let Ok(exe) = std::env::current_exe()
+        && !exe.starts_with(crate::ota_manifest::LINUX_PACKAGE_DIR)
+        && (exe.starts_with("/usr") || exe.starts_with("/opt"))
+    {
+        return "system_package_manager";
     }
     "self_managed"
+}
+
+/// Returns JSON `{"ownership_mode":...,"target":...}` for packaging smoke checks.
+#[must_use]
+pub fn ota_install_status_json() -> String {
+    let target =
+        crate::ota_manifest::OtaTarget::current().map(crate::ota_manifest::OtaTarget::name);
+    serde_json::json!({"ownership_mode": detect_ownership_mode(), "target": target}).to_string()
 }
 
 /// Resolves the release key: an explicit override wins (an explicit empty key fails closed),
@@ -81,10 +93,7 @@ fn resolve_release_key_with<'a>(
     release_key: Option<&'a str>,
     embedded_default: &'a str,
 ) -> BistreResult<&'a str> {
-    let selected = match release_key {
-        Some(explicit) => explicit.trim(),
-        None => embedded_default.trim(),
-    };
+    let selected = release_key.unwrap_or(embedded_default).trim();
     if selected.is_empty() {
         return Err(BistreError::new(DiagnosticKey::OtaSigningKeyMissing));
     }

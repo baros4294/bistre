@@ -31,7 +31,7 @@ pub use context::replay_policy;
 pub use daemon::{daemon_launch, daemon_serve, ipc_client, power};
 pub use media::{attachments, remote_cleanup};
 #[doc(hidden)]
-pub use ota::release_cli::run_ota_manifest_cli;
+pub use ota::{release_cli::run_ota_manifest_cli, updater::ota_install_status_json};
 pub use platform::{data_wipe, desktop_helpers, net, process_util, vault_key};
 pub use providers::{credentials, privacy_policy};
 pub use tools::{

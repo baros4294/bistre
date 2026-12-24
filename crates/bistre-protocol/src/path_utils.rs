@@ -3,6 +3,81 @@
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
+/// Marker file shipped in Windows portable `.zip` archives to opt out of Inno Setup OTA.
+pub const WINDOWS_PORTABLE_MARKER: &str = ".bistre-portable";
+
+/// Inno Setup uninstaller placed alongside `bistre_app.exe` / `bistre-daemon.exe` by `-setup.exe`.
+pub const WINDOWS_UNINSTALLER_MARKER: &str = "unins000.exe";
+
+/// Ownership classification for a Windows executable directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WindowsInstallMode {
+    /// Installed via Inno Setup (`unins000.exe` present and `.bistre-portable` absent).
+    InstallerManaged,
+    /// Portable `.zip`, local dev build, or ambiguous directory (fails closed to non-OTA).
+    Portable,
+}
+
+impl WindowsInstallMode {
+    /// Returns `true` only when the executable directory is verified as an Inno Setup install.
+    #[must_use]
+    pub const fn is_installer_managed(self) -> bool {
+        matches!(self, Self::InstallerManaged)
+    }
+
+    /// Returns the canonical OTA ownership mode string for this Windows install mode.
+    #[must_use]
+    pub const fn ownership_mode(self) -> &'static str {
+        match self {
+            Self::InstallerManaged => "self_managed",
+            Self::Portable => "portable",
+        }
+    }
+}
+
+/// Classifies a Windows executable directory from its filesystem markers.
+///
+/// Fails closed to [`WindowsInstallMode::Portable`] whenever `.bistre-portable` exists
+/// (or cannot be inspected with `NotFound`) or `unins000.exe` is absent or not a regular file.
+#[must_use]
+pub fn classify_windows_install_dir(exe_dir: &Path) -> WindowsInstallMode {
+    let portable_absent = matches!(
+        std::fs::symlink_metadata(exe_dir.join(WINDOWS_PORTABLE_MARKER)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound
+    );
+    if !portable_absent {
+        return WindowsInstallMode::Portable;
+    }
+    let has_uninstaller = std::fs::symlink_metadata(exe_dir.join(WINDOWS_UNINSTALLER_MARKER))
+        .is_ok_and(|meta| meta.is_file());
+    if has_uninstaller {
+        WindowsInstallMode::InstallerManaged
+    } else {
+        WindowsInstallMode::Portable
+    }
+}
+
+/// Classifies a Windows executable path by inspecting its parent directory.
+///
+/// Fails closed to [`WindowsInstallMode::Portable`] when `exe_path` has no parent directory.
+#[must_use]
+pub fn classify_windows_exe_path(exe_path: &Path) -> WindowsInstallMode {
+    exe_path
+        .parent()
+        .map_or(WindowsInstallMode::Portable, classify_windows_install_dir)
+}
+
+/// Classifies the currently running executable's directory using Windows install markers.
+///
+/// Fails closed to [`WindowsInstallMode::Portable`] if `current_exe()` cannot be resolved.
+#[must_use]
+pub fn current_windows_install_mode() -> WindowsInstallMode {
+    match std::env::current_exe() {
+        Ok(exe) => classify_windows_exe_path(&exe),
+        Err(_) => WindowsInstallMode::Portable,
+    }
+}
+
 #[cfg(any(windows, test))]
 fn strip_windows_verbatim_path(path: PathBuf) -> PathBuf {
     let raw = path.to_string_lossy();
@@ -192,6 +267,71 @@ mod tests {
             );
         }
 
+        Ok(())
+    }
+
+    #[test]
+    fn windows_install_dir_classifier_fails_closed() -> Result<(), Box<dyn std::error::Error>> {
+        // 1. Neither file present (e.g. local target/ or build/ output) -> Portable.
+        let neither = tempfile::tempdir()?;
+        assert_eq!(
+            classify_windows_install_dir(neither.path()),
+            WindowsInstallMode::Portable
+        );
+        assert_eq!(
+            classify_windows_exe_path(&neither.path().join("bistre_app.exe")),
+            WindowsInstallMode::Portable
+        );
+        assert_eq!(WindowsInstallMode::Portable.ownership_mode(), "portable");
+        assert!(!WindowsInstallMode::Portable.is_installer_managed());
+
+        // 2. `.bistre-portable` only -> Portable.
+        let portable_only = tempfile::tempdir()?;
+        crate::atomic_write_bytes(&portable_only.path().join(WINDOWS_PORTABLE_MARKER), b"")?;
+        assert_eq!(
+            classify_windows_install_dir(portable_only.path()),
+            WindowsInstallMode::Portable
+        );
+
+        // 3. `unins000.exe` only -> InstallerManaged.
+        let installed_only = tempfile::tempdir()?;
+        crate::atomic_write_bytes(&installed_only.path().join(WINDOWS_UNINSTALLER_MARKER), b"")?;
+        assert_eq!(
+            classify_windows_install_dir(installed_only.path()),
+            WindowsInstallMode::InstallerManaged
+        );
+        assert_eq!(
+            classify_windows_exe_path(&installed_only.path().join("bistre_app.exe")),
+            WindowsInstallMode::InstallerManaged
+        );
+        assert_eq!(
+            WindowsInstallMode::InstallerManaged.ownership_mode(),
+            "self_managed"
+        );
+        assert!(WindowsInstallMode::InstallerManaged.is_installer_managed());
+
+        // 4. Both files present -> fails closed to Portable.
+        let both = tempfile::tempdir()?;
+        crate::atomic_write_bytes(&both.path().join(WINDOWS_PORTABLE_MARKER), b"")?;
+        crate::atomic_write_bytes(&both.path().join(WINDOWS_UNINSTALLER_MARKER), b"")?;
+        assert_eq!(
+            classify_windows_install_dir(both.path()),
+            WindowsInstallMode::Portable
+        );
+
+        // 5. `unins000.exe` as a directory (not a regular file) -> fails closed to Portable.
+        let dir_unins = tempfile::tempdir()?;
+        std::fs::create_dir(dir_unins.path().join(WINDOWS_UNINSTALLER_MARKER))?;
+        assert_eq!(
+            classify_windows_install_dir(dir_unins.path()),
+            WindowsInstallMode::Portable
+        );
+
+        // 6. Executable path with no parent -> fails closed to Portable.
+        assert_eq!(
+            classify_windows_exe_path(Path::new("")),
+            WindowsInstallMode::Portable
+        );
         Ok(())
     }
 }

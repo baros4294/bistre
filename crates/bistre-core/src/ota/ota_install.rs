@@ -84,15 +84,13 @@ pub(crate) fn install_staged_update(
     running: &str,
     active_runs: u32,
 ) -> BistreResult<StagedInstall> {
-    if detect_ownership_mode() != "self_managed" {
-        return Err(BistreError::new(DiagnosticKey::OtaManagedExternally));
-    }
     install_staged_update_with_key(
         data_dir,
         running,
         active_runs,
         OFFICIAL_RELEASE_PUBKEY_B64,
         OtaTarget::current(),
+        detect_ownership_mode(),
     )
 }
 
@@ -102,7 +100,11 @@ pub(crate) fn install_staged_update_with_key(
     active_runs: u32,
     release_pubkey: &str,
     target: Option<OtaTarget>,
+    ownership_mode: &str,
 ) -> BistreResult<StagedInstall> {
+    if ownership_mode != "self_managed" {
+        return Err(BistreError::new(DiagnosticKey::OtaManagedExternally));
+    }
     if active_runs > 0 {
         return Err(BistreError::new(DiagnosticKey::OtaActiveRunsDeferred));
     }

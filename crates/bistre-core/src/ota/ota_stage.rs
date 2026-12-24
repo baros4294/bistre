@@ -14,16 +14,9 @@ use super::semver_util::{
     rename_with_sharing_retry_sync,
 };
 use super::updater::{VerifiedManifest, normalize_sha256, require_secure_url};
-use crate::tool_spill::err_internal;
-use crate::tool_spill::{err_ota_check, err_ota_integrity};
-
-fn ota_integrity(detail: &'static str) -> BistreError {
-    err_ota_integrity(detail)
-}
-
-fn ota_check(detail: impl Into<String>) -> BistreError {
-    err_ota_check(detail)
-}
+use crate::tool_spill::{
+    err_internal, err_ota_check as ota_check, err_ota_integrity as ota_integrity,
+};
 
 /// Hard cap on a staged OTA payload.
 pub(crate) const MAX_OTA_PAYLOAD_BYTES: u64 = 256 * 1024 * 1024;

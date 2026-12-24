@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::path::Path;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, current_windows_install_mode};
 use serde::{Deserialize, Serialize};
 
 /// The only manifest format this build reads and writes.
@@ -42,12 +42,15 @@ impl OtaTarget {
     ];
 
     /// The target of the running build; `None` where updates are not offered (another OS, a
-    /// Flatpak or Snap, or the portable archive). On Linux the install decides: `$APPIMAGE`
+    /// Flatpak or Snap, or a portable archive). On Windows only Inno Setup installs
+    /// (`unins000.exe` without `.bistre-portable`) return `WindowsX64`. On Linux `$APPIMAGE`
     /// is the `AppImage`, and a build in [`LINUX_PACKAGE_DIR`] is the `.deb` when dpkg lists
     /// it, else the `.rpm`.
     pub(crate) fn current() -> Option<Self> {
         if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
-            Some(Self::WindowsX64)
+            current_windows_install_mode()
+                .is_installer_managed()
+                .then_some(Self::WindowsX64)
         } else if cfg!(all(target_os = "android", target_arch = "aarch64")) {
             Some(Self::AndroidArm64)
         } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
@@ -65,18 +68,15 @@ impl OtaTarget {
             return Some(Self::LinuxX64);
         }
         // An unreadable path means the install cannot be told apart: no update is offered.
-        let in_package_dir =
-            std::env::current_exe().is_ok_and(|exe| exe.starts_with(LINUX_PACKAGE_DIR));
-        if !in_package_dir {
+        if !std::env::current_exe().is_ok_and(|exe| exe.starts_with(LINUX_PACKAGE_DIR)) {
             return None;
         }
-        Some(
-            if crate::ota::linux_pkg::detect_dpkg_installed_in(Path::new(DPKG_INFO_DIR)) {
-                Self::LinuxX64Deb
-            } else {
-                Self::LinuxX64Rpm
-            },
-        )
+        let is_deb = crate::ota::linux_pkg::detect_dpkg_installed_in(Path::new(DPKG_INFO_DIR));
+        Some(if is_deb {
+            Self::LinuxX64Deb
+        } else {
+            Self::LinuxX64Rpm
+        })
     }
 
     /// The target a manifest names (`linux-x64-deb`); `None` for a name this build does not know.

@@ -86,7 +86,7 @@ fn unsigned_or_tampered_staged_receipt_and_payload_fail_closed() -> TestResult {
         Some(DiagnosticKey::CryptoSignatureInvalid)
     );
 
-    // 2. Signed manifest + active runs must defer.
+    // 2. Signed manifest + portable ownership or active runs must refuse install.
     let payload = stage_with_manifest(
         dir.path(),
         "2.0.0",
@@ -99,9 +99,23 @@ fn unsigned_or_tampered_staged_receipt_and_payload_fail_closed() -> TestResult {
         install_staged_update_with_key(
             dir.path(),
             "1.0.0",
+            0,
+            FIXTURE_PK,
+            Some(OtaTarget::WindowsX64),
+            "portable",
+        )
+        .err()
+        .map(|e| e.key),
+        Some(DiagnosticKey::OtaManagedExternally)
+    );
+    assert_eq!(
+        install_staged_update_with_key(
+            dir.path(),
+            "1.0.0",
             1,
             FIXTURE_PK,
-            Some(OtaTarget::LinuxX64Deb)
+            Some(OtaTarget::LinuxX64Deb),
+            "self_managed",
         )
         .err()
         .map(|e| e.key),

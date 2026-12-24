@@ -161,24 +161,26 @@ async fn staging_refuses_not_newer_and_enforces_guards_across_all_tracks() -> Te
             "{version}"
         );
     }
-    // Flatpak and active_runs guards must apply across ALL tracks (including track_a).
+    // External/portable ownership and active_runs guards must apply across ALL tracks (including track_a).
     for track in ["track_a", "track_b"] {
-        let flatpak = sample_verified(
-            "2.0.0",
-            track,
-            "flatpak",
-            "https://example.invalid/payload.bin".to_owned(),
-            "a".repeat(64),
-            1,
-        );
-        assert_eq!(
-            stage_update_artifact(&http, dir.path(), &flatpak, "1.0.0", 0)
-                .await
-                .err()
-                .map(|e| e.key),
-            Some(DiagnosticKey::OtaManagedExternally),
-            "{track}"
-        );
+        for mode in ["flatpak", "portable"] {
+            let blocked = sample_verified(
+                "2.0.0",
+                track,
+                mode,
+                "https://example.invalid/payload.bin".to_owned(),
+                "a".repeat(64),
+                1,
+            );
+            assert_eq!(
+                stage_update_artifact(&http, dir.path(), &blocked, "1.0.0", 0)
+                    .await
+                    .err()
+                    .map(|e| e.key),
+                Some(DiagnosticKey::OtaManagedExternally),
+                "{track}/{mode}"
+            );
+        }
         let busy = sample_verified(
             "2.0.0",
             track,

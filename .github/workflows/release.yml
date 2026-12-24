@@ -237,7 +237,10 @@ jobs:
           else
             cp -a apps/bistre_app/build/windows/x64/runner/Release/. stage/
             cp target/release/bistre-daemon.exe stage/
-            (cd stage && 7z a "../dist/bistre-${RELEASE_TAG}-${TARGET_NAME}.zip" .)
+            rm -rf stage-portable && mkdir -p stage-portable
+            cp -a stage/. stage-portable/
+            printf 'portable\n' > stage-portable/.bistre-portable
+            (cd stage-portable && 7z a "../dist/bistre-${RELEASE_TAG}-${TARGET_NAME}.zip" .)
             iscc_bin="$(command -v iscc || true)"
             if [ -z "$iscc_bin" ] && [ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then
               iscc_bin="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
@@ -652,6 +655,16 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $portableZip = (Get-ChildItem dist -Filter 'bistre-*-windows-x64.zip').FullName
+          $portableDir = Join-Path $env:RUNNER_TEMP 'bistre-portable'
+          if (Test-Path $portableDir) { Remove-Item -Recurse -Force $portableDir }
+          Expand-Archive -Path $portableZip -DestinationPath $portableDir -Force
+          if (-not (Test-Path (Join-Path $portableDir '.bistre-portable'))) { throw 'portable zip is missing .bistre-portable marker' }
+          if (Test-Path (Join-Path $portableDir 'unins000.exe')) { throw 'portable zip unexpectedly contains unins000.exe' }
+          $portableOta = (& (Join-Path $portableDir 'bistre-daemon.exe') --ota-status | Out-String) | ConvertFrom-Json
+          if ($portableOta.ownership_mode -ne 'portable' -or $null -ne $portableOta.target) {
+            throw "portable binary did not refuse OTA: $($portableOta | ConvertTo-Json -Compress)"
+          }
           $setup = (Get-ChildItem dist -Filter 'bistre-*-windows-x64-setup.exe').FullName
           $dir = Join-Path $env:RUNNER_TEMP 'bistre-install'
           $exe = Join-Path $dir 'bistre_app.exe'
@@ -661,6 +674,12 @@ jobs:
           $null = $p.Handle
           if (-not $p.WaitForExit(300000)) { throw 'setup.exe did not finish within 300 s' }
           if ($p.ExitCode -ne 0) { throw "setup.exe exited with $($p.ExitCode)" }
+          if (-not (Test-Path (Join-Path $dir 'unins000.exe'))) { throw 'setup.exe install is missing unins000.exe' }
+          if (Test-Path (Join-Path $dir '.bistre-portable')) { throw 'setup.exe install unexpectedly contains .bistre-portable' }
+          $installedOta = (& $daemonExe --ota-status | Out-String) | ConvertFrom-Json
+          if ($installedOta.ownership_mode -ne 'self_managed' -or $installedOta.target -ne 'windows-x64') {
+            throw "installed binary did not allow OTA: $($installedOta | ConvertTo-Json -Compress)"
+          }
           Start-Sleep -Seconds 3
           $unexpected = Get-Process -Name bistre_app -ErrorAction Ignore | Where-Object Path -eq $exe
           if ($unexpected) { throw 'silent setup launched bistre_app.exe even though /RELAUNCH was not passed' }

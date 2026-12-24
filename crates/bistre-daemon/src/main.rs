@@ -95,7 +95,7 @@ impl ShutdownBudget {
     }
 }
 
-const CLI_HELP: &str = " - resident background engine for Bistre\n\nUsage: bistre-daemon [OPTIONS]\n\nOptions:\n  --data-dir <PATH>       Override daemon data directory\n  --active-scoped         Exit once idle with no active runs or cron jobs\n  --health-check          Print JSON health snapshot and exit\n  --stop                  Request graceful shutdown of a running daemon\n  --seed-synthetic <N>    Seed up to 1000 synthetic chats (perf harness)\n  -V, --version           Print version and exit\n  -h, --help              Print this help and exit\n\nEnv: RUST_LOG (log filter), LOCALAPPDATA / XDG_DATA_HOME (default data dir)\nExample: bistre-daemon --health-check --data-dir /tmp/bistre-data";
+const CLI_HELP: &str = " - resident background engine for Bistre\n\nUsage: bistre-daemon [OPTIONS]\n\nOptions:\n  --data-dir <PATH>       Override daemon data directory\n  --active-scoped         Exit once idle with no active runs or cron jobs\n  --health-check          Print JSON health snapshot and exit\n  --ota-status            Print JSON OTA ownership/target status and exit\n  --stop                  Request graceful shutdown of a running daemon\n  --seed-synthetic <N>    Seed up to 1000 synthetic chats (perf harness)\n  -V, --version           Print version and exit\n  -h, --help              Print this help and exit\n\nEnv: RUST_LOG (log filter), LOCALAPPDATA / XDG_DATA_HOME (default data dir)\nExample: bistre-daemon --health-check --data-dir /tmp/bistre-data";
 
 #[expect(clippy::print_stdout, reason = "CLI help, version, and health.")]
 fn cli_out(text: &str) -> ExitCode {
@@ -119,6 +119,7 @@ fn parse_cli() -> Result<DaemonCli, ExitCode> {
                 return Err(cli_out(&format!("bistre-daemon {ver}{CLI_HELP}")));
             }
             Some("-V" | "--version") => return Err(cli_out(&format!("bistre-daemon {ver}"))),
+            Some("--ota-status") => return Err(cli_out(&bistre_core::ota_install_status_json())),
             Some("--health-check") => cli.health_check = true,
             Some("--active-scoped") => cli.active_scoped = true,
             Some("--stop") => cli.stop = true,
