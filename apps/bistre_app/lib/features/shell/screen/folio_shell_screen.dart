@@ -528,15 +528,29 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           selector: () =>
               (ctrl.settingsOpen, _isModalOpen(ctrl, canDockInspector)),
           child: baseLayout,
-          builder: (context, s, base) => s.$1
-              ? ListenableBuilder(
+          builder: (context, s, base) => Stack(
+            fit: StackFit.expand,
+            children: [
+              Offstage(
+                offstage: s.$1,
+                child: TickerMode(
+                  enabled: !s.$1,
+                  child: excludeInertSubtree(
+                    excluding: s.$1 || s.$2,
+                    child: base!,
+                  ),
+                ),
+              ),
+              if (s.$1)
+                ListenableBuilder(
                   listenable: ctrl,
                   builder: (context, _) => SettingsWorkspace(
                     controller: ctrl,
                     onRegisterBackHandler: _registerSettingsBackHandler,
                   ),
-                )
-              : excludeInertSubtree(excluding: s.$2, child: base!),
+                ),
+            ],
+          ),
         ),
         buildFolioModalOverlays(
           controller: ctrl,
