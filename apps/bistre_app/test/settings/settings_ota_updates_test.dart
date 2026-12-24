@@ -247,9 +247,17 @@ void main() {
         c.toggleInspector();
         await t.pumpAndSettle();
         final drawer = find.byType(ChatInspectorDrawer);
-        final chatLimitInput = find
-            .descendant(of: drawer, matching: find.byType(EditableText))
-            .at(1);
+        final chatLimitInput = find.descendant(
+          of: find.descendant(
+            of: drawer,
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is QuillInput &&
+                  w.semanticsLabel == s.t(L10nKey.settingsBudgetChatLimit),
+            ),
+          ),
+          matching: find.byType(EditableText),
+        );
         final chatApply = find.descendant(
           of: drawer,
           matching: find.text(s.t(L10nKey.settingsBudgetApplyAmount)),

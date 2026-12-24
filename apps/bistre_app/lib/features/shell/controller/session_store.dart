@@ -189,6 +189,7 @@ class SessionStore extends ChangeNotifier {
   bool disposed = false,
       engineShutDown = false,
       eventStreamDisconnected = false;
+  Future<void>? engineShutdownFuture;
   int eventResubscribesLeft = kMaxEventResubscribes;
   StreamSubscription<BistreEvent>? eventSub;
   Timer? eventReconnectTimer, otaAutoCheckTimer;

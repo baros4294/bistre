@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "scenario": "waiting_approval_grant_and_denial",
+  "model": "test-chat-model",
+  "provider_id": "test-provider",
+  "initial_clock_ms": 1700006000000,
+  "workspace_files": {
+    "target.txt": "initial\n"
+  },
+  "grant_case": {
+    "user_prompt": "Write approved content to target.txt.",
+    "llm_turns": [
+      {
+        "kind": "ok",
+        "text": "Reading target.txt before editing.",
+        "finish_kind": "tool_use",
+        "tool_calls": [
+          {
+            "call_id": "approve-read-1",
+            "name": "read",
+            "arguments_json": "{\"path\":\"target.txt\"}"
+          }
+        ]
+      },
+      {
+        "kind": "ok",
+        "text": "Requesting write to target.txt.",
+        "finish_kind": "tool_use",
+        "tool_calls": [
+          {
+            "call_id": "approve-write-1",
+            "name": "write",
+            "arguments_json": "{\"path\":\"target.txt\",\"content\":\"approved-value\\n\"}"
+          }
+        ]
+      },
+      {
+        "kind": "ok",
+        "text": "Updated target.txt after approval.",
+        "finish_kind": "stop",
+        "tool_calls": []
+      }
+    ],
+    "expected_file_content": "approved-value\n",
+    "expected_assistant_text": "Updated target.txt after approval."
+  },
+  "deny_case": {
+    "user_prompt": "Write denied content to target.txt.",
+    "llm_turns": [
+      {
+        "kind": "ok",
+        "text": "Reading target.txt before editing.",
+        "finish_kind": "tool_use",
+        "tool_calls": [
+          {
+            "call_id": "deny-read-1",
+            "name": "read",
+            "arguments_json": "{\"path\":\"target.txt\"}"
+          }
+        ]
+      },
+      {
+        "kind": "ok",
+        "text": "Requesting write to target.txt.",
+        "finish_kind": "tool_use",
+        "tool_calls": [
+          {
+            "call_id": "deny-write-1",
+            "name": "write",
+            "arguments_json": "{\"path\":\"target.txt\",\"content\":\"should-not-write\\n\"}"
+          }
+        ]
+      },
+      {
+        "kind": "ok",
+        "text": "Write was denied; left target.txt unchanged.",
+        "finish_kind": "stop",
+        "tool_calls": []
+      }
+    ],
+    "expected_file_content": "initial\n",
+    "expected_assistant_text": "Write was denied; left target.txt unchanged."
+  }
+}
