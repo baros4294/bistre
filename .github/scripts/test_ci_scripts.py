@@ -1531,7 +1531,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
 
             # Verify GraphQL pre-filter accepts only valid golden-sync PRs and isolates commit authors per PR kind.
             wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
-            gql_filter_src = self._extract_stitch_automerge_python(wf, 'python3 - "$gql_file" <<\'PY\'\n')
+            gql_filter_src = self._extract_stitch_automerge_python(wf, 'cat <<\'PY\' > "$gql_filter_py"\n')
 
             def make_gql_node(
                 number: int,
@@ -1666,7 +1666,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             gql_path = tmp / "gql-golden.json"
             gql_path.write_text(json.dumps(gql_payload), encoding="utf-8", newline="\n")
             gql_proc = subprocess.run(
-                [sys.executable, "-c", gql_filter_src, str(gql_path)],
+                [sys.executable, "-c", gql_filter_src, "ready", str(gql_path)],
                 env={**os.environ, "REPO": "baros4294/bistre"},
                 capture_output=True,
                 text=True,
@@ -6303,6 +6303,39 @@ class PruneCachesTests(unittest.TestCase):
         self.assertIn("persist-credentials: false", prune_job)
         self.assertIn("sparse-checkout: .github/scripts", prune_job)
         self.assertIn("python3 .github/scripts/prune_caches.py", prune_job)
+
+
+class TestWorkflowRunBlockSize(unittest.TestCase):
+    def test_workflow_run_blocks_stay_below_actionlint_pipe_limit(self) -> None:
+        # actionlint writes inline `run:` blocks to shellcheck's stdin pipe; exceeding
+        # Linux's 65,536-byte pipe buffer deadlocks actionlint when shellcheck is present.
+        max_bytes = 65536
+        workflows_dir = REPO_ROOT / ".github" / "workflows"
+        for wf_path in sorted(workflows_dir.glob("*.yml")):
+            lines = wf_path.read_text(encoding="utf-8").splitlines()
+            i = 0
+            while i < len(lines):
+                stripped = lines[i].lstrip()
+                if stripped.startswith("run: |") or stripped.startswith("run: >"):
+                    indent = len(lines[i]) - len(stripped)
+                    start_line = i + 1
+                    body_lines: list[str] = []
+                    i += 1
+                    while i < len(lines):
+                        line = lines[i]
+                        if line.strip() == "" or (len(line) - len(line.lstrip())) > indent:
+                            body_lines.append(line[indent + 2 :] if len(line) >= indent + 2 else "")
+                            i += 1
+                        else:
+                            break
+                    size = len(("\n".join(body_lines) + "\n").encode("utf-8"))
+                    self.assertLess(
+                        size,
+                        max_bytes,
+                        f"{wf_path.name}:{start_line} run block is {size} bytes (>= {max_bytes} B Linux pipe buffer limit for actionlint+shellcheck)",
+                    )
+                else:
+                    i += 1
 
 
 if __name__ == "__main__":

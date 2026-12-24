@@ -236,17 +236,23 @@ jobs:
               -f query="$gql_query" > "$gql_file"
           }
 
-          list_ready_stitch_prs_graphql() {
-            fetch_open_prs_graphql
+          gql_filter_py="${work_dir}/gql_filter.py"
+          cat <<'PY' > "$gql_filter_py"
+          import datetime, json, os, pathlib, re, sys
 
-            GQL_BEHIND_OUT="$gql_behind_file" python3 - "$gql_file" <<'PY'
-          import json, os, pathlib, re, sys
-
+          mode = sys.argv[1]
+          gql_path = pathlib.Path(sys.argv[2])
+          skip_nums = {int(arg) for arg in sys.argv[3:] if arg and arg.isdigit()}
           repo = os.environ.get("REPO", "").strip()
           owner = repo.split("/", 1)[0] if "/" in repo else ""
+          max_age_secs = int(os.environ.get("COALESCE_WAIT_MINUTES", "15")) * 60
+          now_utc = datetime.datetime.now(datetime.timezone.utc)
+
           try:
-              raw = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+              raw = json.loads(gql_path.read_text(encoding="utf-8"))
           except (OSError, json.JSONDecodeError) as exc:
+              if mode == "siblings":
+                  sys.exit(0)
               print(f"ERROR: malformed GraphQL response: {exc}", file=sys.stderr)
               sys.exit(1)
 
@@ -256,6 +262,8 @@ jobs:
               if not isinstance(page, dict):
                   continue
               if page.get("errors"):
+                  if mode == "siblings":
+                      continue
                   print(f"ERROR: GraphQL returned errors: {page['errors']}", file=sys.stderr)
                   sys.exit(1)
               nodes = (((page.get("data") or {}).get("repository") or {}).get("pullRequests") or {}).get("nodes") or []
@@ -275,6 +283,7 @@ jobs:
               stitch_allowed_users.add(owner)
               golden_sync_allowed_users.add(owner)
           ok_conclusions = {"SUCCESS", "SKIPPED", "NEUTRAL"}
+          tracked_workflows = {"CI", "CodeQL", "Mutation Testing (Diff-Scoped)"}
 
           def is_stitch_pr_author(author: dict) -> bool:
               login = str((author or {}).get("login") or "")
@@ -366,175 +375,6 @@ jobs:
                       has_success = True
               return has_success
 
-          ready_non_behind: list[int] = []
-          ready_behind: list[int] = []
-          for pr in prs:
-              num = pr.get("number")
-              if not isinstance(num, int):
-                  continue
-              if str(pr.get("state") or "").upper() != "OPEN":
-                  continue
-              if str(pr.get("baseRefName") or "") != "main":
-                  continue
-              if pr.get("isDraft") is True:
-                  continue
-              head_repo = str(((pr.get("headRepository") or {}).get("nameWithOwner")) or "")
-              if not repo or head_repo != repo:
-                  continue
-              author = pr.get("author") or {}
-              head_ref = str(pr.get("headRefName") or "")
-              if is_stitch_pr_author(author):
-                  pr_kind = "stitch"
-              elif is_golden_sync_pr_author(author) and golden_sync_branch_re.fullmatch(head_ref):
-                  pr_kind = "golden_sync"
-              else:
-                  continue
-              labels = {
-                  str((lbl or {}).get("name") or "").strip().lower()
-                  for lbl in ((pr.get("labels") or {}).get("nodes") or [])
-              }
-              if labels & blocked_labels:
-                  continue
-              if str(pr.get("mergeable") or "").upper() == "CONFLICTING":
-                  continue
-              if not commits_pass_prefilter(pr.get("commits") or {}, pr_kind):
-                  continue
-              head_nodes = ((pr.get("headCommit") or {}).get("nodes")) or []
-              rollup = ((head_nodes[0].get("commit") or {}).get("statusCheckRollup")) if head_nodes else None
-              contexts = ((rollup or {}).get("contexts") or {}).get("nodes") or []
-              contexts = [c for c in contexts if isinstance(c, dict)]
-              if not workflow_checks_pass(contexts, "CI", required=True):
-                  continue
-              if not workflow_checks_pass(contexts, "CodeQL", required=(pr_kind != "golden_sync")):
-                  continue
-              if not workflow_checks_pass(contexts, "Mutation Testing (Diff-Scoped)", required=False):
-                  continue
-              merge_state = str(pr.get("mergeStateStatus") or "UNKNOWN").upper()
-              if merge_state == "BEHIND":
-                  ready_behind.append(num)
-              else:
-                  ready_non_behind.append(num)
-
-          behind_set = sorted(set(ready_behind))
-          non_behind_set = sorted(set(ready_non_behind) - set(behind_set))
-          behind_out = os.environ.get("GQL_BEHIND_OUT", "").strip()
-          if behind_out:
-              pathlib.Path(behind_out).write_text(
-                  "\n".join(str(n) for n in behind_set) + ("\n" if behind_set else ""),
-                  encoding="utf-8",
-              )
-          for num in non_behind_set + behind_set:
-              print(num)
-          PY
-          }
-
-          queue_has_fresh_or_active_pr() {
-            local skip_label="${1:-during post-merge handoff}"
-            if [ "$#" -gt 0 ]; then
-              shift
-            fi
-            local candidates
-            local -a cand_lines=()
-            fetch_open_prs_graphql
-            candidates="$(python3 - "$gql_file" "$@" <<'PY'
-          import json, os, pathlib, re, sys
-
-          repo = os.environ.get("REPO", "").strip()
-          owner = repo.split("/", 1)[0] if "/" in repo else ""
-          skip_nums = {int(arg) for arg in sys.argv[2:] if arg and arg.isdigit()}
-          try:
-              raw = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-          except (OSError, json.JSONDecodeError) as exc:
-              print(f"ERROR: malformed GraphQL response: {exc}", file=sys.stderr)
-              sys.exit(1)
-
-          pages = raw if isinstance(raw, list) else [raw]
-          prs = []
-          for page in pages:
-              if not isinstance(page, dict):
-                  continue
-              if page.get("errors"):
-                  print(f"ERROR: GraphQL returned errors: {page['errors']}", file=sys.stderr)
-                  sys.exit(1)
-              nodes = (((page.get("data") or {}).get("repository") or {}).get("pullRequests") or {}).get("nodes") or []
-              prs.extend(n for n in nodes if isinstance(n, dict))
-
-          blocked_labels = {"do-not-merge", "hold", "wip"}
-          golden_sync_branch_re = re.compile(r"^chore/sync-linux-goldens-[0-9a-f]{7}$")
-          stitch_bot_email_re = re.compile(
-              r"^(?:\d+\+)?google-labs-stitch\[bot\]@users\.noreply\.github\.com$", re.IGNORECASE
-          )
-          actions_bot_email_re = re.compile(
-              r"^(?:\d+\+)?github-actions\[bot\]@users\.noreply\.github\.com$", re.IGNORECASE
-          )
-          stitch_allowed_users = {"google-labs-stitch[bot]", "google-labs-stitch"}
-          golden_sync_allowed_users = {"github-actions[bot]", "github-actions"}
-          if owner:
-              stitch_allowed_users.add(owner)
-              golden_sync_allowed_users.add(owner)
-          tracked_workflows = {"CI", "CodeQL", "Mutation Testing (Diff-Scoped)"}
-
-          def is_stitch_pr_author(author: dict) -> bool:
-              login = str((author or {}).get("login") or "")
-              typename = str((author or {}).get("__typename") or "")
-              if login == "google-labs-stitch[bot]":
-                  return True
-              return login == "google-labs-stitch" and (typename == "Bot" or not typename)
-
-          def is_golden_sync_pr_author(author: dict) -> bool:
-              login = str((author or {}).get("login") or "")
-              typename = str((author or {}).get("__typename") or "")
-              if login == "github-actions[bot]":
-                  return True
-              return login == "github-actions" and (typename == "Bot" or not typename)
-
-          def is_actions_bot_commit_author(author: dict) -> bool:
-              user_login = str(((author.get("user") or {}).get("login")) or "").strip()
-              if user_login:
-                  return user_login in {"github-actions[bot]", "github-actions"}
-              name = str(author.get("name") or "").strip()
-              email = str(author.get("email") or "").strip()
-              return name == "github-actions[bot]" or bool(actions_bot_email_re.match(email))
-
-          def is_verified_github_merge_commit(commit: dict) -> bool:
-              parents_count = (commit.get("parents") or {}).get("totalCount")
-              if type(parents_count) is not int or parents_count != 2:
-                  return False
-              if (commit.get("signature") or {}).get("isValid") is not True:
-                  return False
-              committer = commit.get("committer") or {}
-              committer_login = str(((committer.get("user") or {}).get("login")) or "").strip()
-              return committer_login == "web-flow"
-
-          def commits_pass_prefilter(commits_conn: dict, pr_kind: str) -> bool:
-              nodes = (commits_conn or {}).get("nodes") or []
-              if not nodes:
-                  return False
-              if pr_kind == "golden_sync":
-                  allowed_users = golden_sync_allowed_users
-                  bot_name = "github-actions[bot]"
-                  bot_email_re = actions_bot_email_re
-              else:
-                  allowed_users = stitch_allowed_users
-                  bot_name = "google-labs-stitch[bot]"
-                  bot_email_re = stitch_bot_email_re
-              for item in nodes:
-                  commit = (item or {}).get("commit") or {}
-                  author = commit.get("author") or {}
-                  user_login = str(((author.get("user") or {}).get("login")) or "").strip()
-                  if user_login:
-                      author_ok = user_login in allowed_users
-                  else:
-                      name = str(author.get("name") or "").strip()
-                      email = str(author.get("email") or "").strip()
-                      author_ok = name == bot_name or bool(bot_email_re.match(email))
-                  if author_ok:
-                      continue
-                  if pr_kind != "golden_sync" and is_actions_bot_commit_author(author) and is_verified_github_merge_commit(commit):
-                      continue
-                  return False
-              return True
-
           def has_active_tracked_check(contexts: list[dict]) -> bool:
               for ctx in contexts:
                   if ctx.get("__typename") != "CheckRun":
@@ -546,11 +386,24 @@ jobs:
                   event = str(wf_run.get("event") or "")
                   if event and event not in {"pull_request", "workflow_dispatch"}:
                       continue
-                  status = str(ctx.get("status") or "").upper()
-                  if status != "COMPLETED":
+                  if str(ctx.get("status") or "").upper() != "COMPLETED":
                       return True
               return False
 
+          def is_recent_iso(ts: str) -> bool:
+              if not ts:
+                  return False
+              try:
+                  dt = datetime.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                  if dt.tzinfo is None:
+                      dt = dt.replace(tzinfo=datetime.timezone.utc)
+                  age = (now_utc - dt).total_seconds()
+                  return -300 <= age <= max_age_secs
+              except ValueError:
+                  return False
+
+          ready_non_behind: list[int] = []
+          ready_behind: list[int] = []
           for pr in prs:
               num = pr.get("number")
               if not isinstance(num, int) or num in skip_nums:
@@ -583,19 +436,85 @@ jobs:
               if not commits_pass_prefilter(pr.get("commits") or {}, pr_kind):
                   continue
               merge_state = str(pr.get("mergeStateStatus") or "UNKNOWN").upper()
+              head_nodes = ((pr.get("headCommit") or {}).get("nodes")) or []
+              rollup = ((head_nodes[0].get("commit") or {}).get("statusCheckRollup")) if head_nodes else None
+              contexts = [c for c in (((rollup or {}).get("contexts") or {}).get("nodes") or []) if isinstance(c, dict)]
+
+              if mode == "ready":
+                  if not workflow_checks_pass(contexts, "CI", required=True):
+                      continue
+                  if not workflow_checks_pass(contexts, "CodeQL", required=(pr_kind != "golden_sync")):
+                      continue
+                  if not workflow_checks_pass(contexts, "Mutation Testing (Diff-Scoped)", required=False):
+                      continue
+                  if merge_state == "BEHIND":
+                      ready_behind.append(num)
+                  else:
+                      ready_non_behind.append(num)
+                  continue
+
               if merge_state == "BEHIND":
                   continue
               head_sha = str(pr.get("headRefOid") or "")
               if not re.fullmatch(r"[0-9a-f]{40}", head_sha):
                   continue
-              head_nodes = ((pr.get("headCommit") or {}).get("nodes")) or []
-              rollup = ((head_nodes[0].get("commit") or {}).get("statusCheckRollup")) if head_nodes else None
-              contexts = ((rollup or {}).get("contexts") or {}).get("nodes") or []
-              contexts = [c for c in contexts if isinstance(c, dict)]
-              active_flag = "true" if has_active_tracked_check(contexts) else "false"
-              print(f"{num}\t{head_sha}\t{merge_state}\t{active_flag}")
+              if mode == "queue":
+                  active_flag = "true" if has_active_tracked_check(contexts) else "false"
+                  print(f"{num}\t{head_sha}\t{merge_state}\t{active_flag}")
+              elif mode == "siblings":
+                  tracked_seen = False
+                  recent_active = False
+                  active_without_start = False
+                  for ctx in contexts:
+                      if ctx.get("__typename") != "CheckRun":
+                          continue
+                      wf_run = ((ctx.get("checkSuite") or {}).get("workflowRun")) or {}
+                      wf_name = str(((wf_run.get("workflow") or {}).get("name")) or "")
+                      if wf_name not in tracked_workflows:
+                          continue
+                      event = str(wf_run.get("event") or "")
+                      if event and event not in {"pull_request", "workflow_dispatch"}:
+                          continue
+                      tracked_seen = True
+                      if str(ctx.get("status") or "").upper() != "COMPLETED":
+                          started_at = str(ctx.get("startedAt") or "").strip()
+                          if not started_at:
+                              active_without_start = True
+                          elif is_recent_iso(started_at):
+                              recent_active = True
+                              break
+                  if recent_active:
+                      print(f"{num}\t{head_sha}\trecent")
+                  elif active_without_start or (not tracked_seen and merge_state in {"BLOCKED", "UNKNOWN", "UNSTABLE"}):
+                      print(f"{num}\t{head_sha}\tcheck_rest")
+
+          if mode == "ready":
+              behind_set = sorted(set(ready_behind))
+              non_behind_set = sorted(set(ready_non_behind) - set(behind_set))
+              behind_out = os.environ.get("GQL_BEHIND_OUT", "").strip()
+              if behind_out:
+                  pathlib.Path(behind_out).write_text(
+                      "\n".join(str(n) for n in behind_set) + ("\n" if behind_set else ""),
+                      encoding="utf-8",
+                  )
+              for num in non_behind_set + behind_set:
+                  print(num)
           PY
-            )"
+
+          list_ready_stitch_prs_graphql() {
+            fetch_open_prs_graphql
+            GQL_BEHIND_OUT="$gql_behind_file" python3 "$gql_filter_py" ready "$gql_file"
+          }
+
+          queue_has_fresh_or_active_pr() {
+            local skip_label="${1:-during post-merge handoff}"
+            if [ "$#" -gt 0 ]; then
+              shift
+            fi
+            local candidates
+            local -a cand_lines=()
+            fetch_open_prs_graphql
+            candidates="$(python3 "$gql_filter_py" queue "$gql_file" "$@")"
             [ -z "$candidates" ] && return 1
             mapfile -t cand_lines <<<"$candidates"
             local total="${#cand_lines[@]}"
@@ -670,183 +589,7 @@ jobs:
             local candidates
             local -a cand_lines=()
             fetch_open_prs_graphql
-            candidates="$(COALESCE_WAIT_MINUTES="$COALESCE_WAIT_MINUTES" python3 - "$gql_file" "$@" <<'PY'
-          import datetime, json, os, pathlib, re, sys
-
-          repo = os.environ.get("REPO", "").strip()
-          owner = repo.split("/", 1)[0] if "/" in repo else ""
-          skip_nums = {int(arg) for arg in sys.argv[2:] if arg and arg.isdigit()}
-          max_age_secs = int(os.environ.get("COALESCE_WAIT_MINUTES", "15")) * 60
-          now_utc = datetime.datetime.now(datetime.timezone.utc)
-          try:
-              raw = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-          except (OSError, json.JSONDecodeError):
-              sys.exit(0)
-
-          pages = raw if isinstance(raw, list) else [raw]
-          prs = []
-          for page in pages:
-              if not isinstance(page, dict) or page.get("errors"):
-                  continue
-              nodes = (((page.get("data") or {}).get("repository") or {}).get("pullRequests") or {}).get("nodes") or []
-              prs.extend(n for n in nodes if isinstance(n, dict))
-
-          blocked_labels = {"do-not-merge", "hold", "wip"}
-          golden_sync_branch_re = re.compile(r"^chore/sync-linux-goldens-[0-9a-f]{7}$")
-          stitch_bot_email_re = re.compile(
-              r"^(?:\d+\+)?google-labs-stitch\[bot\]@users\.noreply\.github\.com$", re.IGNORECASE
-          )
-          actions_bot_email_re = re.compile(
-              r"^(?:\d+\+)?github-actions\[bot\]@users\.noreply\.github\.com$", re.IGNORECASE
-          )
-          stitch_allowed_users = {"google-labs-stitch[bot]", "google-labs-stitch"}
-          golden_sync_allowed_users = {"github-actions[bot]", "github-actions"}
-          if owner:
-              stitch_allowed_users.add(owner)
-              golden_sync_allowed_users.add(owner)
-          tracked_workflows = {"CI", "CodeQL", "Mutation Testing (Diff-Scoped)"}
-
-          def is_stitch_pr_author(author: dict) -> bool:
-              login = str((author or {}).get("login") or "")
-              typename = str((author or {}).get("__typename") or "")
-              if login == "google-labs-stitch[bot]":
-                  return True
-              return login == "google-labs-stitch" and (typename == "Bot" or not typename)
-
-          def is_golden_sync_pr_author(author: dict) -> bool:
-              login = str((author or {}).get("login") or "")
-              typename = str((author or {}).get("__typename") or "")
-              if login == "github-actions[bot]":
-                  return True
-              return login == "github-actions" and (typename == "Bot" or not typename)
-
-          def is_actions_bot_commit_author(author: dict) -> bool:
-              user_login = str(((author.get("user") or {}).get("login")) or "").strip()
-              if user_login:
-                  return user_login in {"github-actions[bot]", "github-actions"}
-              name = str(author.get("name") or "").strip()
-              email = str(author.get("email") or "").strip()
-              return name == "github-actions[bot]" or bool(actions_bot_email_re.match(email))
-
-          def is_verified_github_merge_commit(commit: dict) -> bool:
-              parents_count = (commit.get("parents") or {}).get("totalCount")
-              if type(parents_count) is not int or parents_count != 2:
-                  return False
-              if (commit.get("signature") or {}).get("isValid") is not True:
-                  return False
-              committer = commit.get("committer") or {}
-              committer_login = str(((committer.get("user") or {}).get("login")) or "").strip()
-              return committer_login == "web-flow"
-
-          def commits_pass_prefilter(commits_conn: dict, pr_kind: str) -> bool:
-              nodes = (commits_conn or {}).get("nodes") or []
-              if not nodes:
-                  return False
-              if pr_kind == "golden_sync":
-                  allowed_users = golden_sync_allowed_users
-                  bot_name = "github-actions[bot]"
-                  bot_email_re = actions_bot_email_re
-              else:
-                  allowed_users = stitch_allowed_users
-                  bot_name = "google-labs-stitch[bot]"
-                  bot_email_re = stitch_bot_email_re
-              for item in nodes:
-                  commit = (item or {}).get("commit") or {}
-                  author = commit.get("author") or {}
-                  user_login = str(((author.get("user") or {}).get("login")) or "").strip()
-                  if user_login:
-                      author_ok = user_login in allowed_users
-                  else:
-                      name = str(author.get("name") or "").strip()
-                      email = str(author.get("email") or "").strip()
-                      author_ok = name == bot_name or bool(bot_email_re.match(email))
-                  if author_ok:
-                      continue
-                  if pr_kind != "golden_sync" and is_actions_bot_commit_author(author) and is_verified_github_merge_commit(commit):
-                      continue
-                  return False
-              return True
-
-          def is_recent_iso(ts: str) -> bool:
-              if not ts:
-                  return False
-              try:
-                  dt = datetime.datetime.fromisoformat(ts.replace("Z", "+00:00"))
-                  if dt.tzinfo is None:
-                      dt = dt.replace(tzinfo=datetime.timezone.utc)
-                  age = (now_utc - dt).total_seconds()
-                  return -300 <= age <= max_age_secs
-              except ValueError:
-                  return False
-
-          for pr in prs:
-              num = pr.get("number")
-              if not isinstance(num, int) or num in skip_nums:
-                  continue
-              if str(pr.get("state") or "").upper() != "OPEN":
-                  continue
-              if str(pr.get("baseRefName") or "") != "main":
-                  continue
-              if pr.get("isDraft") is True:
-                  continue
-              head_repo = str(((pr.get("headRepository") or {}).get("nameWithOwner")) or "")
-              if not repo or head_repo != repo:
-                  continue
-              author = pr.get("author") or {}
-              head_ref = str(pr.get("headRefName") or "")
-              if is_stitch_pr_author(author):
-                  pr_kind = "stitch"
-              elif is_golden_sync_pr_author(author) and golden_sync_branch_re.fullmatch(head_ref):
-                  pr_kind = "golden_sync"
-              else:
-                  continue
-              labels = {
-                  str((lbl or {}).get("name") or "").strip().lower()
-                  for lbl in ((pr.get("labels") or {}).get("nodes") or [])
-              }
-              if labels & blocked_labels:
-                  continue
-              if str(pr.get("mergeable") or "").upper() == "CONFLICTING":
-                  continue
-              if not commits_pass_prefilter(pr.get("commits") or {}, pr_kind):
-                  continue
-              merge_state = str(pr.get("mergeStateStatus") or "UNKNOWN").upper()
-              if merge_state == "BEHIND":
-                  continue
-              head_sha = str(pr.get("headRefOid") or "")
-              if not re.fullmatch(r"[0-9a-f]{40}", head_sha):
-                  continue
-              head_nodes = ((pr.get("headCommit") or {}).get("nodes")) or []
-              rollup = ((head_nodes[0].get("commit") or {}).get("statusCheckRollup")) if head_nodes else None
-              contexts = ((rollup or {}).get("contexts") or {}).get("nodes") or []
-              contexts = [c for c in contexts if isinstance(c, dict)]
-              tracked_seen = False
-              recent_active = False
-              active_without_start = False
-              for ctx in contexts:
-                  if ctx.get("__typename") != "CheckRun":
-                      continue
-                  wf_run = ((ctx.get("checkSuite") or {}).get("workflowRun")) or {}
-                  wf_name = str(((wf_run.get("workflow") or {}).get("name")) or "")
-                  if wf_name not in tracked_workflows:
-                      continue
-                  event = str(wf_run.get("event") or "")
-                  if event and event not in {"pull_request", "workflow_dispatch"}:
-                      continue
-                  tracked_seen = True
-                  if str(ctx.get("status") or "").upper() != "COMPLETED":
-                      started_at = str(ctx.get("startedAt") or "").strip()
-                      if not started_at:
-                          active_without_start = True
-                      elif is_recent_iso(started_at):
-                          recent_active = True
-                          break
-              if recent_active:
-                  print(f"{num}\t{head_sha}\trecent")
-              elif active_without_start or (not tracked_seen and merge_state in {"BLOCKED", "UNKNOWN", "UNSTABLE"}):
-                  print(f"{num}\t{head_sha}\tcheck_rest")
-          PY
-            )"
+            candidates="$(COALESCE_WAIT_MINUTES="$COALESCE_WAIT_MINUTES" python3 "$gql_filter_py" siblings "$gql_file" "$@")"
             [ -z "$candidates" ] && return 1
             mapfile -t cand_lines <<<"$candidates"
             local -a found_siblings=()
@@ -1761,17 +1504,17 @@ jobs:
             mapfile -t stale_lines < "$stale_plan_file"
             local count="${#stale_lines[@]}"
             if [ "$count" -eq 1 ]; then
-              local sn sha ref mut gold solo
-              IFS=$'\t' read -r sn sha ref mut gold solo <<<"${stale_lines[0]}"
+              local sn sha ref mut gold
+              IFS=$'\t' read -r sn sha ref mut gold _ <<<"${stale_lines[0]}"
               refresh_one_stale_candidate "$sn" "$sha" "$ref" "$mut" "$gold"
               return 0
             fi
             echo "Batch-refreshing ${count} disjoint stale candidate PR(s) in parallel."
             local -a refresh_pids=()
-            local line sn sha ref mut gold solo
+            local line sn sha ref mut gold
             for line in "${stale_lines[@]}"; do
               [ -z "$line" ] && continue
-              IFS=$'\t' read -r sn sha ref mut gold solo <<<"$line"
+              IFS=$'\t' read -r sn sha ref mut gold _ <<<"$line"
               (
                 set -euo pipefail
                 refresh_one_stale_candidate "$sn" "$sha" "$ref" "$mut" "$gold"
