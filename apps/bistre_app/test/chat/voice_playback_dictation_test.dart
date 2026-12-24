@@ -24,7 +24,10 @@ void main() {
   testWidgets(
     'playLinuxWavBytesImpl serializes streamed chunks and stopAudioPlayback cancels queued ones',
     (tester) async {
-      mockHostChannel(tester, (_) => true);
+      mockHostChannel(
+        tester,
+        (call) => call.method == 'stopAudioPlayback' ? true : null,
+      );
       final played = <int>[];
       final firstGate = Completer<bool>();
       debugLinuxPlayWavOverride = (bytes) {
@@ -67,7 +70,7 @@ void main() {
           stopMicCalls++;
           return true;
         }
-        return true;
+        return null;
       });
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       gw.on<String>('startLiveVoiceSession', (_) => startSessionGate.future);
@@ -123,7 +126,7 @@ void main() {
           micStopped++;
           return true;
         }
-        return true;
+        return null;
       });
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       gw.on<String>('transcribeDictationAudio', (_) async => 'hello fallback');
@@ -422,7 +425,7 @@ void main() {
       var micStarts = false;
       mockHostChannel(
         tester,
-        (call) => call.method == 'startMicCapture' ? micStarts : true,
+        (call) => call.method == 'startMicCapture' ? micStarts : null,
       );
       await withShell(tester, (shell) async {
         final ctrl = shell.controller;
@@ -503,7 +506,7 @@ void main() {
     (tester) async {
       mockHostChannel(
         tester,
-        (call) => call.method == 'startMicCapture' ? false : true,
+        (call) => call.method == 'startMicCapture' ? false : null,
       );
       await withShell(tester, layout: ShellLayout.phone, (shell) async {
         final ctrl = shell.controller;
