@@ -111,13 +111,14 @@ fn has_long_flag_or_abbrev(arg: &str, blocked_longs: &str, allowed_exact: &[&str
         })
 }
 
-fn has_dangerous_git_arg(argv: &[&str]) -> bool {
-    const BLOCKED_GIT_LONG: &str = "--config --config-env --git-dir --work-tree --exec-path \
-        --upload-pack --receive-pack --output --ext-diff --textconv --paginate --pager \
-        --open-files-in-pager --no-index";
-    argv.iter().any(|arg| {
-        has_long_flag_or_abbrev(arg, BLOCKED_GIT_LONG, &["--text"])
-            || has_short_flag(arg, &['c', 'C', 'o', 'O'])
+fn has_blocked_flag_or_abbrev(
+    argv: &[&str],
+    long_flags: &str,
+    short_flags: &[char],
+    allowed_exact: &[&str],
+) -> bool {
+    argv.iter().any(|a| {
+        has_long_flag_or_abbrev(a, long_flags, allowed_exact) || has_short_flag(a, short_flags)
     })
 }
 
@@ -178,33 +179,10 @@ fn validate_safe_subcommand_and_flags(exe: &str, argv: &[&str]) -> Option<String
     match exe {
         "rg" => (!has_blocked_flag(argv, RG_LONG, &['L', 'z'])).then(|| "rg".to_owned()),
         "fd" => (!has_blocked_flag(argv, FD_LONG, &['x', 'X', 'L'])).then(|| "fd".to_owned()),
-        "git" => validate_git_args(argv),
-        "cargo" => validate_cargo_args(argv),
         "go" => validate_go_args(argv),
         "make" | "just" | "gradle" | "gradlew" => validate_build_runner_args(exe, argv),
-        "cmake" => validate_cmake_args(argv),
-        "pytest" => validate_pytest_args(argv),
         _ => validate_other_scoped_tool(exe, argv),
     }
-}
-
-fn validate_git_args(argv: &[&str]) -> Option<String> {
-    const SAFE_SUBS: &str =
-        "status diff log show branch rev-parse ls-files grep blame describe shortlog tag";
-    let sub = *argv.first()?;
-    (SAFE_SUBS.split_ascii_whitespace().any(|s| s == sub) && !has_dangerous_git_arg(argv))
-        .then(|| format!("git {sub}"))
-}
-
-fn validate_cargo_args(argv: &[&str]) -> Option<String> {
-    const BLOCKED_CARGO: &str = "--config --config-env --target-dir --manifest-path --out-dir \
-        --artifact-dir --lockfile-path --target";
-    let sub = *argv.first()?;
-    let safe_sub = matches!(
-        sub,
-        "test" | "check" | "clippy" | "build" | "doc" | "fmt" | "tree" | "metadata" | "nextest"
-    );
-    (safe_sub && !has_blocked_flag(argv, BLOCKED_CARGO, &['Z'])).then(|| format!("cargo {sub}"))
 }
 
 fn validate_go_args(argv: &[&str]) -> Option<String> {
@@ -290,38 +268,27 @@ fn validate_build_runner_args(exe: &str, argv: &[&str]) -> Option<String> {
     Some(format!("{exe} {target}"))
 }
 
-fn validate_cmake_args(argv: &[&str]) -> Option<String> {
-    const BLOCKED_LONG: &str = "--toolchain --build --install --open --preset --install-prefix \
-        --trace-redirect --profiling-output --profiling-format --graphviz --fresh --file";
-    let sub = argv.first().copied().filter(|s| !s.starts_with('-'))?;
-    let bad = argv.iter().any(|a| {
-        a.contains('=')
-            || has_long_flag_or_abbrev(a, BLOCKED_LONG, &[])
-            || has_short_flag(a, &['P', 'S', 'B', 'C', 'D', 'U', 'G', 'T', 'A', 'E'])
-    });
-    (!bad).then(|| format!("cmake {sub}"))
-}
-
-fn validate_pytest_args(argv: &[&str]) -> Option<String> {
-    const BLOCKED_PYTEST: &str =
-        "--override-ini --confcutdir --rootdir --basetemp --junitxml --log-file --cache-clear";
-    let bad = argv.iter().any(|a| {
-        has_long_flag_or_abbrev(a, BLOCKED_PYTEST, &[]) || has_short_flag(a, &['o', 'c', 'p'])
-    });
-    let first = argv.first().copied().filter(|s| !s.starts_with('-'))?;
-    (!bad).then(|| format!("pytest {first}"))
-}
-
 fn has_dangerous_dotnet_arg(argv: &[&str]) -> bool {
-    const LONG: &str = "property target logger filelogger dl output artifacts-path";
+    const BLOCKED_LONG: &str = "property target logger filelogger dl output artifacts-path \
+        settings test-adapter-path diag results-directory configfile source packages \
+        binarylogger fileloggerparameters distributedlogger distributedfilelogger \
+        consoleloggerparameters preprocess restoreproperty getproperty";
+    const BLOCKED_SHORT: &str = "p t l fl flp o bl d s r rp pp clp dfl";
+    let is_long = |s: &str| {
+        in_words(BLOCKED_LONG, s)
+            || ["fileloggerparameters", "filelogger", "flp", "fl"]
+                .iter()
+                .find_map(|p| s.strip_prefix(p))
+                .is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()))
+    };
     argv.iter().any(|arg| {
         let lower = arg.to_ascii_lowercase();
         if let Some(r) = lower.strip_prefix("--") {
-            in_words(LONG, r.split([':', '=']).next().unwrap_or(r))
+            is_long(r.split([':', '=']).next().unwrap_or(r))
         } else if let Some(r) = lower.strip_prefix('-').or_else(|| lower.strip_prefix('/')) {
             let n = r.split([':', '=']).next().unwrap_or(r);
-            in_words(LONG, n)
-                || matches!(n, "p" | "t" | "l" | "fl" | "flp" | "o")
+            is_long(n)
+                || in_words(BLOCKED_SHORT, n)
                 || (lower.starts_with('-') && n.contains(['p', 't', 'o']))
         } else {
             false
@@ -330,12 +297,41 @@ fn has_dangerous_dotnet_arg(argv: &[&str]) -> bool {
 }
 
 fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
+    const SAFE_GIT: &str =
+        "status diff log show branch rev-parse ls-files grep blame describe shortlog tag";
+    const BLOCKED_GIT: &str = "--config --config-env --git-dir --work-tree --exec-path \
+        --upload-pack --receive-pack --output --ext-diff --textconv --paginate --pager \
+        --open-files-in-pager --no-index";
+    const BLOCKED_CARGO: &str = "--config --config-env --target-dir --manifest-path --out-dir \
+        --artifact-dir --lockfile-path --target";
     const BLOCKED_NPM: &str = "--script-shell --scripts-prepend-node-path --userconfig \
         --globalconfig --registry --prefix --dir --cwd --cache";
-    const BLOCKED_RUSTC: &str =
-        "--out-dir --extern --emit --dep-info --sysroot --remap-path-prefix --codegen --target";
+    const BLOCKED_RUSTC: &str = "--out-dir --extern --emit --dep-info --sysroot \
+        --remap-path-prefix --codegen --target --crate-name --crate-type";
+    const BLOCKED_CMAKE: &str = "--toolchain --build --install --open --preset --install-prefix \
+        --trace-redirect --profiling-output --profiling-format --graphviz --fresh --file";
+    const BLOCKED_PYTEST: &str =
+        "--override-ini --confcutdir --rootdir --basetemp --junitxml --log-file --cache-clear";
     let sub = argv.first().copied().filter(|s| !s.starts_with('-'))?;
     let blocked = match exe {
+        "git" => {
+            !in_words(SAFE_GIT, sub)
+                || has_blocked_flag_or_abbrev(argv, BLOCKED_GIT, &['c', 'C', 'o', 'O'], &["--text"])
+        }
+        "cargo" => {
+            !in_words("test check clippy build doc fmt tree metadata nextest", sub)
+                || has_blocked_flag(argv, BLOCKED_CARGO, &['Z'])
+        }
+        "cmake" => {
+            argv.iter().any(|a| a.contains('='))
+                || has_blocked_flag_or_abbrev(
+                    argv,
+                    BLOCKED_CMAKE,
+                    &['P', 'S', 'B', 'C', 'D', 'U', 'G', 'T', 'A', 'E'],
+                    &[],
+                )
+        }
+        "pytest" => has_blocked_flag_or_abbrev(argv, BLOCKED_PYTEST, &['o', 'c', 'p'], &[]),
         "npm" | "pnpm" | "yarn" => {
             !matches!(sub, "test" | "ls" | "list" | "outdated" | "why" | "info")
                 || has_blocked_flag(argv, BLOCKED_NPM, &['C'])
@@ -344,7 +340,7 @@ fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
             !matches!(sub, "test" | "build" | "restore" | "format" | "list")
                 || has_dangerous_dotnet_arg(argv)
         }
-        "rustc" => has_blocked_flag(argv, BLOCKED_RUSTC, &['o', 'Z', 'C', 'L']),
+        "rustc" => has_blocked_flag_or_abbrev(argv, BLOCKED_RUSTC, &['o', 'Z', 'C', 'L', 'l'], &[]),
         "rustup" => match sub {
             "show" | "which" | "check" => false,
             "toolchain" | "target" | "component" => argv.get(1).copied() != Some("list"),
