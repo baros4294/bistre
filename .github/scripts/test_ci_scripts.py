@@ -699,17 +699,20 @@ class ScriptHygieneTests(unittest.TestCase):
                 forbidden = (0x2600 <= cp <= 0x27BF) or (0x1F300 <= cp <= 0x1FAFF)
                 self.assertFalse(forbidden, f"{script_name} contains forbidden rune U+{cp:04X}")
 
-    def test_windows_unzip_shim_matches_unconditional_flutter_setup_in_rust_and_ffi(self) -> None:
+    def test_windows_unzip_shim_matches_flutter_setup_in_rust_jobs(self) -> None:
         ci_yml = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        marker = "  rust-and-ffi:\n"
-        self.assertIn(marker, ci_yml)
-        rust_job = ci_yml.split(marker, 1)[1].split("\n  flutter-test:\n", 1)[0]
-        shim_idx = rust_job.index("bash .github/scripts/ensure-windows-unzip.sh")
-        flutter_idx = rust_job.index("uses: subosito/flutter-action@")
-        self.assertLess(shim_idx, flutter_idx)
-        shim_block = rust_job[rust_job.rfind("- name: Ensure unzip shim", 0, shim_idx) : shim_idx]
-        self.assertIn("if: runner.os == 'Windows'\n", shim_block)
-        self.assertNotIn("ffi_roundtrip", shim_block)
+        for marker, next_marker in (
+            ("  rust-lint:\n", "\n  rust-test:\n"),
+            ("  rust-test:\n", "\n  flutter-test:\n"),
+        ):
+            self.assertIn(marker, ci_yml)
+            rust_job = ci_yml.split(marker, 1)[1].split(next_marker, 1)[0]
+            shim_idx = rust_job.index("bash .github/scripts/ensure-windows-unzip.sh")
+            flutter_idx = rust_job.index("uses: subosito/flutter-action@")
+            self.assertLess(shim_idx, flutter_idx)
+            shim_block = rust_job[rust_job.rfind("- name: Ensure unzip shim", 0, shim_idx) : shim_idx]
+            self.assertIn("if: runner.os == 'Windows'\n", shim_block)
+            self.assertNotIn("ffi_roundtrip", shim_block)
 
 
 class PolicyGateWorkflowContractTests(unittest.TestCase):
@@ -3551,15 +3554,18 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertIn("buildscript.repositories", init_script)
 
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        marker = "  android-arm64-16kb:\n"
-        self.assertIn(marker, ci_yml)
-        android_job = ci_yml.split(marker, 1)[1].split("\n  packaging-validate:\n", 1)[0]
         install_cmd = (
             'cp .github/scripts/gradle-maven-mirror.init.gradle.kts '
             '"${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"'
         )
-        self.assertIn(install_cmd, android_job)
-        self.assertLess(android_job.index(install_cmd), android_job.index("flutter build apk"))
+        for marker, next_marker in (
+            ("  android-apk-verify:\n", "\n  android-emulator-perf:\n"),
+            ("  android-emulator-perf:\n", "\n  packaging-validate:\n"),
+        ):
+            self.assertIn(marker, ci_yml)
+            android_job = ci_yml.split(marker, 1)[1].split(next_marker, 1)[0]
+            self.assertIn(install_cmd, android_job)
+            self.assertLess(android_job.index(install_cmd), android_job.index("flutter build apk"))
 
     def test_release_workflow_restores_caches_on_tag_dispatch_and_installs_gradle_mirror(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
@@ -3571,14 +3577,20 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         android_job = release_yml.split("  build-android:\n", 1)[1].split("\n  sign-android:\n", 1)[0]
         sign_job = release_yml.split("  sign-android:\n", 1)[1].split("\n  sbom-cyclonedx:\n", 1)[0]
 
-        ci_android_job = ci_yml.split("  android-arm64-16kb:\n", 1)[1].split("\n  packaging-validate:\n", 1)[0]
+        ci_android_apk_job = ci_yml.split("  android-apk-verify:\n", 1)[1].split(
+            "\n  android-emulator-perf:\n", 1
+        )[0]
+        ci_android_perf_job = ci_yml.split("  android-emulator-perf:\n", 1)[1].split(
+            "\n  packaging-validate:\n", 1
+        )[0]
         gradle_key = (
             "key: setup-java-${{ runner.os }}-x64-gradle-"
             "${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', "
             "'apps/bistre_app/android/gradle/verification-metadata.xml') }}"
         )
         gradle_restore_prefix = "setup-java-${{ runner.os }}-x64-gradle-"
-        self.assertIn(gradle_key, ci_android_job)
+        self.assertIn(gradle_key, ci_android_apk_job)
+        self.assertIn(gradle_key, ci_android_perf_job)
         self.assertIn(gradle_key, android_job)
         self.assertIn(f"restore-keys: |\n            {gradle_restore_prefix}", android_job)
         self.assertIn("~/.gradle/caches\n            ~/.gradle/wrapper", android_job)
@@ -3925,9 +3937,16 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         cfg_plan = ci_planner.plan_single_pr(
             ["crates/bistre-core/src/platform/vault_key.rs"], empty_flags
         )
-        self.assertIn("rust-windows", cfg_plan["selected_jobs"])
-        self.assertIn("flutter-desktop-windows", cfg_plan["selected_jobs"])
-        self.assertIn("android-arm64-16kb", cfg_plan["selected_jobs"])
+        self.assertEqual(cfg_plan["selected_jobs"], ["guard-and-lint", "rust-linux"])
+        self.assertNotIn("rust-windows", cfg_plan["selected_jobs"])
+        self.assertNotIn("flutter-desktop-windows", cfg_plan["selected_jobs"])
+        self.assertNotIn("android-arm64-16kb", cfg_plan["selected_jobs"])
+
+        ffi_plan = ci_planner.plan_single_pr(
+            ["crates/bistre-ffi/src/lib.rs"], {**empty_flags, "touches_ffi_abi": True}
+        )
+        for job in ("rust-linux", "rust-windows", "ffi-roundtrip", "flutter-desktop-windows", "android-arm64-16kb"):
+            self.assertIn(job, ffi_plan["selected_jobs"])
 
         cargo_plan = ci_planner.plan_single_pr(["Cargo.toml"], {**empty_flags, "touches_lockfile": True})
         for job in ("rust-linux", "rust-windows", "flutter-desktop-linux", "flutter-desktop-windows", "android-arm64-16kb"):
@@ -3936,35 +3955,78 @@ class CiTieringAndPlannerTests(unittest.TestCase):
     def test_ci_workflow_tiers_callgrind_enables_flutter_cache_and_raises_prune_cap(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("schedule:\n    - cron:", ci_yml)
+        self.assertIn("format('{0}-{1}', github.event_name, github.ref)", ci_yml)
+        self.assertIn("cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}", ci_yml)
 
-        rust_job = ci_yml.split("  rust-and-ffi:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
-        self.assertNotIn("valgrind --tool=callgrind", rust_job)
-        self.assertNotIn("Bounded-Memory Stress", rust_job)
+        plan_job = ci_yml.split("  plan:\n", 1)[1].split("\n  guard-and-lint:\n", 1)[0]
+        self.assertIn("fetch-depth: 1", plan_job)
+        self.assertNotIn("fetch-depth: 0", plan_job)
+
+        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  rust-lint:\n", 1)[0]
+        self.assertIn("fetch-depth: 1", guard_job)
+        self.assertNotIn("fetch-depth: 0", guard_job)
+        self.assertIn("bistre-lint-ast-bin-v1-", guard_job)
+        self.assertIn("hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock')", guard_job)
+
+        rust_lint_job = ci_yml.split("  rust-lint:\n", 1)[1].split("\n  rust-test:\n", 1)[0]
+        self.assertIn("cache-workspace-crates: true", rust_lint_job)
+        self.assertIn("cargo fmt --all -- --check", rust_lint_job)
+        self.assertIn("ffi-isolation", rust_lint_job)
+        self.assertNotIn("valgrind --tool=callgrind", rust_lint_job)
+
+        rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
+        self.assertIn("cache-workspace-crates: true", rust_test_job)
+        self.assertIn("if: needs.plan.outputs.ffi_roundtrip == 'true'", rust_test_job)
+        self.assertNotIn("valgrind --tool=callgrind", rust_test_job)
+        self.assertNotIn("Bounded-Memory Stress", rust_test_job)
+
+        android_apk_job = ci_yml.split("  android-apk-verify:\n", 1)[1].split("\n  android-emulator-perf:\n", 1)[0]
+        self.assertIn("verify-android-apk.sh", android_apk_job)
+        self.assertIn("Run Android Kotlin unit tests", android_apk_job)
+        self.assertNotIn("run-android-emulator-perf.sh", android_apk_job)
+
+        android_perf_job = ci_yml.split("  android-emulator-perf:\n", 1)[1].split("\n  packaging-validate:\n", 1)[0]
+        self.assertIn("--target-platform android-x64", android_perf_job)
+        self.assertIn("run-android-emulator-perf.sh", android_perf_job)
+        self.assertNotIn("verify-android-apk.sh", android_perf_job)
 
         bench_job = ci_yml.split("  rust-bench-stress:\n", 1)[1].split("\n  ci-gate:\n", 1)[0]
         self.assertIn("github.event_name == 'push'", bench_job)
         self.assertIn("github.event_name == 'merge_group'", bench_job)
-        self.assertIn("github.event_name == 'workflow_dispatch'", bench_job)
+        self.assertIn(
+            "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
+            bench_job,
+        )
         self.assertIn("github.event_name == 'schedule'", bench_job)
         self.assertIn("valgrind --tool=callgrind", bench_job)
         self.assertIn("Bounded-Memory Stress", bench_job)
 
         gate_job = ci_yml.split("  ci-gate:\n", 1)[1].split("\n  prune-caches:\n", 1)[0]
-        self.assertIn("- rust-bench-stress", gate_job)
+        for needed in ("- rust-lint", "- rust-test", "- rust-bench-stress", "- android-apk-verify", "- android-emulator-perf"):
+            self.assertIn(needed, gate_job)
+        self.assertIn(
+            "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
+            gate_job,
+        )
+        self.assertIn('optional rust-lint "$PLAN_RUST" "$RES_RUST_LINT"', gate_job)
+        self.assertIn('optional rust-test "$PLAN_RUST" "$RES_RUST_TEST"', gate_job)
         self.assertIn('optional rust-bench-stress "$PLAN_BENCH_STRESS" "$RES_BENCH_STRESS"', gate_job)
+        self.assertIn('optional android-apk-verify "$PLAN_ANDROID" "$RES_ANDROID_APK"', gate_job)
+        self.assertIn('optional android-emulator-perf "$PLAN_ANDROID" "$RES_ANDROID_PERF"', gate_job)
 
         flutter_action_blocks = re.findall(
             r"uses: subosito/flutter-action@[0-9a-f]{40}.*?(?=\n      - name:|\Z)",
             ci_yml,
             flags=re.DOTALL,
         )
-        self.assertEqual(len(flutter_action_blocks), 5)
+        self.assertEqual(len(flutter_action_blocks), 7)
         for block in flutter_action_blocks:
             self.assertIn("cache: true", block)
             self.assertNotIn("cache: false", block)
 
         prune_job = ci_yml.split("  prune-caches:\n", 1)[1].split("\n  trigger-release-tag:\n", 1)[0]
         self.assertNotIn("is_legacy_flutter_sdk", prune_job)
+        self.assertIn("bistre-lint-ast-bin-v", prune_job)
         self.assertIn("7.5 * 1024 * 1024 * 1024", prune_job)
         self.assertIn("7.50 GiB", prune_job)
         self.assertNotIn("2.2 * 1024 * 1024 * 1024", prune_job)
@@ -4029,9 +4091,15 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn("base_ref:", top_block)
 
         bench_job = ci_yml.split("  rust-bench-stress:\n", 1)[1].split("\n  ci-gate:\n", 1)[0]
-        self.assertIn("needs.plan.outputs.pr_scoped_dispatch != 'true'", bench_job)
+        self.assertIn(
+            "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
+            bench_job,
+        )
         gate_job = ci_yml.split("  ci-gate:\n", 1)[1].split("\n  prune-caches:\n", 1)[0]
-        self.assertIn("needs.plan.outputs.pr_scoped_dispatch != 'true'", gate_job)
+        self.assertIn(
+            "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
+            gate_job,
+        )
 
         self.assertIn("\n  trigger-stitch-automerge:\n", ci_yml)
         handoff_job = ci_yml.split("\n  trigger-stitch-automerge:\n", 1)[1]
@@ -4078,6 +4146,318 @@ sys.exit(0)
             )
             self.assertNotEqual(proc_bad_base.returncode, 0)
             self.assertEqual(calls_bad_base, [])
+
+    @staticmethod
+    def _extract_step_run_script(workflow_text: str, step_name: str) -> str:
+        marker = f"      - name: {step_name}\n"
+        block = workflow_text.split(marker, 1)[1]
+        run_marker = "        run: |\n"
+        idx = block.index(run_marker) + len(run_marker)
+        lines = []
+        for ln in block[idx:].splitlines():
+            if ln.startswith("          "):
+                lines.append(ln[10:])
+            elif ln == "":
+                lines.append("")
+            else:
+                break
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def _parse_github_output(path: pathlib.Path) -> dict[str, str]:
+        parsed: dict[str, str] = {}
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                parsed[k] = v
+        return parsed
+
+    def test_ci_planner_scopes_non_main_workflow_dispatch_and_keeps_main_full(self) -> None:
+        ci_planner = self._load_planner()
+        self.assertTrue(ci_planner.should_plan_selectively("pull_request", ""))
+        self.assertTrue(
+            ci_planner.should_plan_selectively(
+                "workflow_dispatch", "refs/heads/chore/sync-linux-goldens-1234567"
+            )
+        )
+        self.assertFalse(ci_planner.should_plan_selectively("workflow_dispatch", "refs/heads/main"))
+        self.assertFalse(ci_planner.should_plan_selectively("workflow_dispatch", ""))
+        self.assertFalse(ci_planner.should_plan_selectively("push", "refs/heads/feature"))
+
+        with tempfile.TemporaryDirectory() as td:
+            changed = pathlib.Path(td) / "changed.txt"
+            changed.write_text(
+                "apps/bistre_app/test/goldens/linux/matrix-chat-day-desktop-100-en.png\n",
+                encoding="utf-8",
+            )
+            planner_path = REPO_ROOT / "tools" / "bistre_guard" / "scripts" / "ci_planner.py"
+
+            non_main = subprocess.run(
+                [
+                    sys.executable,
+                    str(planner_path),
+                    "--event",
+                    "workflow_dispatch",
+                    "--ref",
+                    "refs/heads/chore/sync-linux-goldens-1234567",
+                    "--changed-file",
+                    str(changed),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            non_main_data = json.loads(non_main.stdout)
+            self.assertEqual(
+                non_main_data["plan"]["selected_jobs"],
+                ["guard-and-lint", "flutter-test-linux"],
+            )
+            self.assertEqual(non_main_data["outputs"]["flutter"], "true")
+            self.assertEqual(non_main_data["outputs"]["rust_linux"], "false")
+            self.assertEqual(non_main_data["outputs"]["android"], "false")
+
+            main_dispatch = subprocess.run(
+                [
+                    sys.executable,
+                    str(planner_path),
+                    "--event",
+                    "workflow_dispatch",
+                    "--ref",
+                    "refs/heads/main",
+                    "--changed-file",
+                    str(changed),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            main_data = json.loads(main_dispatch.stdout)
+            self.assertEqual(main_data["plan"]["selected_jobs"], list(ci_planner.ALL_JOBS))
+
+            omitted_ref = subprocess.run(
+                [
+                    sys.executable,
+                    str(planner_path),
+                    "--event",
+                    "workflow_dispatch",
+                    "--changed-file",
+                    str(changed),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(
+                json.loads(omitted_ref.stdout)["plan"]["selected_jobs"],
+                list(ci_planner.ALL_JOBS),
+            )
+
+    def test_ci_and_codeql_plan_steps_scope_non_main_workflow_dispatch_against_origin_main(
+        self,
+    ) -> None:
+        ci_planner = self._load_planner()
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        codeql_yml = (REPO_ROOT / ".github" / "workflows" / "codeql.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("GITHUB_REF: ${{ github.ref }}", ci_yml)
+        self.assertIn("HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}", ci_yml)
+        self.assertIn("GITHUB_REF: ${{ github.ref }}", codeql_yml)
+        self.assertIn(
+            "HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}",
+            codeql_yml,
+        )
+
+        ci_plan_script = self._extract_step_run_script(
+            ci_yml, "Plan affected jobs from changed paths"
+        )
+        codeql_plan_script = self._extract_step_run_script(
+            codeql_yml, "Select CodeQL languages from changed paths"
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = pathlib.Path(td)
+            repo = tmp / "repo"
+            repo.mkdir()
+            planner_dst = repo / "tools" / "bistre_guard" / "scripts" / "ci_planner.py"
+            planner_dst.parent.mkdir(parents=True)
+            planner_dst.write_bytes(
+                (REPO_ROOT / "tools" / "bistre_guard" / "scripts" / "ci_planner.py").read_bytes()
+            )
+            (repo / "README.md").write_text("base\n", encoding="utf-8")
+
+            def git(*args: str) -> str:
+                res = subprocess.run(
+                    ["git", *args],
+                    cwd=repo,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return res.stdout.strip()
+
+            git("init", "-b", "main")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test")
+            git("add", ".")
+            git("commit", "-m", "init")
+            main_sha = git("rev-parse", "HEAD")
+            git("update-ref", "refs/remotes/origin/main", main_sha)
+
+            def run_plan(script: str, env_extra: dict[str, str]) -> dict[str, str]:
+                out_file = tmp / f"gh_out_{len(list(tmp.glob('gh_out_*')))}.txt"
+                out_file.write_text("", encoding="utf-8")
+                runner_tmp = tmp / "runner_tmp"
+                runner_tmp.mkdir(exist_ok=True)
+                env = {
+                    **os.environ,
+                    "GITHUB_OUTPUT": str(out_file),
+                    "RUNNER_TEMP": str(runner_tmp),
+                    "REPO": "baros4294/bistre",
+                    "GH_TOKEN": "",
+                    "BASE_SHA": "",
+                    **env_extra,
+                }
+                subprocess.run(
+                    ["bash", "-c", script],
+                    cwd=repo,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return self._parse_github_output(out_file)
+
+            # 1. Non-main PNG-only golden-sync branch
+            git("checkout", "-b", "chore/sync-linux-goldens-1234567")
+            png = repo / "apps" / "bistre_app" / "test" / "goldens" / "linux" / "sample.png"
+            png.parent.mkdir(parents=True)
+            png.write_bytes(b"\x89PNG\r\n\x1a\n")
+            git("add", ".")
+            git("commit", "-m", "update golden")
+            golden_sha = git("rev-parse", "HEAD")
+
+            ci_golden = run_plan(
+                ci_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/chore/sync-linux-goldens-1234567",
+                    "HEAD_SHA": golden_sha,
+                },
+            )
+            self.assertEqual(ci_golden["flutter"], "true")
+            self.assertEqual(ci_golden["rust_linux"], "false")
+            self.assertEqual(ci_golden["rust_windows"], "false")
+            self.assertEqual(ci_golden["desktop_linux"], "false")
+            self.assertEqual(ci_golden["desktop_windows"], "false")
+            self.assertEqual(ci_golden["android"], "false")
+            self.assertEqual(ci_golden["packaging"], "false")
+            self.assertEqual(ci_golden["security"], "false")
+
+            codeql_golden = run_plan(
+                codeql_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/chore/sync-linux-goldens-1234567",
+                    "HEAD_SHA": golden_sha,
+                },
+            )
+            self.assertEqual(codeql_golden["languages"], "[]")
+
+            # 2. Non-main Rust-only branch -> CodeQL selects only rust
+            git("checkout", "main")
+            git("checkout", "-b", "feat/rust-change")
+            rs = repo / "crates" / "bistre-core" / "src" / "sample.rs"
+            rs.parent.mkdir(parents=True)
+            rs.write_text("pub fn sample() {}\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-m", "rust change")
+            rust_sha = git("rev-parse", "HEAD")
+
+            codeql_rust = run_plan(
+                codeql_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/feat/rust-change",
+                    "HEAD_SHA": rust_sha,
+                },
+            )
+            self.assertEqual(codeql_rust["languages"], '["rust"]')
+
+            # 3. refs/heads/main dispatch -> full matrix for both CI and CodeQL
+            ci_main = run_plan(
+                ci_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/main",
+                    "HEAD_SHA": main_sha,
+                },
+            )
+            self.assertEqual(ci_main["rust_linux"], "true")
+            self.assertEqual(ci_main["rust_windows"], "true")
+            self.assertEqual(ci_main["android"], "true")
+            plan_json = json.loads(
+                (tmp / "runner_tmp" / "bistre-ci" / "plan.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(plan_json["plan"]["selected_jobs"], list(ci_planner.ALL_JOBS))
+
+            codeql_main = run_plan(
+                codeql_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/main",
+                    "HEAD_SHA": main_sha,
+                },
+            )
+            self.assertEqual(codeql_main["languages"], '["rust","actions"]')
+
+            # 4. Empty diff on non-main dispatch -> fail closed to full matrix
+            ci_empty = run_plan(
+                ci_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/feat/no-diff",
+                    "HEAD_SHA": main_sha,
+                },
+            )
+            self.assertEqual(ci_empty["rust_windows"], "true")
+            self.assertEqual(ci_empty["android"], "true")
+
+            codeql_empty = run_plan(
+                codeql_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/feat/no-diff",
+                    "HEAD_SHA": main_sha,
+                },
+            )
+            self.assertEqual(codeql_empty["languages"], '["rust","actions"]')
+
+            # 5. Missing origin/main -> fail closed to full matrix
+            git("update-ref", "-d", "refs/remotes/origin/main")
+            ci_no_base = run_plan(
+                ci_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/chore/sync-linux-goldens-1234567",
+                    "HEAD_SHA": golden_sha,
+                },
+            )
+            self.assertEqual(ci_no_base["rust_windows"], "true")
+            self.assertEqual(ci_no_base["android"], "true")
+
+            codeql_no_base = run_plan(
+                codeql_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/chore/sync-linux-goldens-1234567",
+                    "HEAD_SHA": golden_sha,
+                },
+            )
+            self.assertEqual(codeql_no_base["languages"], '["rust","actions"]')
 
 
 class ReleaseTagWorkflowTests(unittest.TestCase):
