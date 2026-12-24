@@ -445,6 +445,8 @@ void main() {
       final fontSize = find.text(s.t(L10nKey.settingsAppearanceFontSize));
       await scrollSettingsTo(t, fontSize);
       expect(fontSize, findsOne);
+      ctrl.openSettings(SettingsTab.general);
+      await t.pumpAndSettle();
       final enterSends = find.text(s.t(L10nKey.settingsAppearanceEnterSends));
       await scrollSettingsTo(t, enterSends);
       expect(enterSends, findsOne);

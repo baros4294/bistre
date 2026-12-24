@@ -113,7 +113,7 @@ void registerPlanModeTests() {
         // ShortcutsSettingsView lists toggle_plan_mode and supports rebinding + reset.
         await ctrl.setShortcutBinding('toggle_plan_mode', 'Ctrl+Shift+P');
         expect(ctrl.shortcutFor('toggle_plan_mode'), 'Ctrl+Shift+P');
-        ctrl.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts');
+        ctrl.openSettingsAt(SettingsTab.general, sectionKey: 'shortcuts');
         await t.pumpAndSettle();
         expect(find.byType(ShortcutsSettingsView), findsOneWidget);
         expect(
