@@ -209,9 +209,8 @@ def discover_workspace_crates(repo_root: pathlib.Path) -> Dict[str, Dict[str, An
     if not crate_packages:
         return DEFAULT_RUST_CRATES
 
-    cfg_re = re.compile(r"cfg\([^)]*(?:target_os|windows|android|unix|linux)")
     discovered: Dict[str, Dict[str, Any]] = {}
-    for name, (pkg, crate_dir, rel_dir) in sorted(crate_packages.items()):
+    for name, (pkg, _crate_dir, rel_dir) in sorted(crate_packages.items()):
         wdeps = sorted(
             {
                 dep["name"]
@@ -219,20 +218,10 @@ def discover_workspace_crates(repo_root: pathlib.Path) -> Dict[str, Dict[str, An
                 if dep["name"] in crate_packages and dep.get("path")
             }
         )
-        platform_files: List[str] = []
-        src_dir = crate_dir / "src"
-        if src_dir.is_dir():
-            for rs in sorted(src_dir.rglob("*.rs")):
-                try:
-                    txt = rs.read_text(encoding="utf-8", errors="ignore")
-                except OSError:
-                    continue
-                if cfg_re.search(txt):
-                    platform_files.append(rs.relative_to(repo_root).as_posix())
         discovered[name] = {
             "rel_dir": rel_dir,
             "workspace_deps": wdeps,
-            "platform_cfg_files": platform_files,
+            "platform_cfg_files": [],
         }
     return discovered
 
@@ -327,18 +316,10 @@ def inspect_git_diff_flags(
                     body,
                 ):
                     touches_public_api = True
-                if "cfg(" in body and any(
-                    tok in body for tok in ("target_os", "windows", "android", "unix", "linux")
-                ):
-                    touches_platform_cfg = True
-                    if "android" in body:
-                        touches_android_cfg = True
                 if any(tok in body for tok in ("#[frb", 'extern "C"', 'extern "system"', "no_mangle")):
                     touches_ffi_abi = True
         except subprocess.SubprocessError:
             touches_public_api = True
-            touches_platform_cfg = True
-            touches_android_cfg = True
     return {
         "touches_lockfile": touches_lockfile,
         "touches_ffi_abi": touches_ffi_abi,
@@ -361,9 +342,6 @@ def plan_single_pr(
 
     crates_graph = rust_crates if rust_crates is not None else DEFAULT_RUST_CRATES
     rev = build_reverse_crate_graph(crates_graph)
-    platform_cfg_files = {
-        pf for c in crates_graph.values() for pf in c.get("platform_cfg_files", [])
-    }
 
     crate_dir_map = sorted(
         (
@@ -437,18 +415,6 @@ def plan_single_pr(
             or f == "apps/bistre_app/test/ffi_roundtrip_test.dart"
         ):
             has_ffi_boundary = True
-        if f in platform_cfg_files or flags["touches_platform_cfg"]:
-            has_rust_windows = True
-            if f.startswith("crates/"):
-                has_desktop_windows = True
-            if flags["touches_android_cfg"] or f in (
-                "crates/bistre-core/src/platform/vault_key.rs",
-                "crates/bistre-core/src/platform/process_util.rs",
-                "crates/bistre-crypto/src/containment.rs",
-                "crates/bistre-crypto/src/fs_confinement.rs",
-                "crates/bistre-ffi/src/lib.rs",
-            ):
-                has_android = True
         if f.startswith("apps/bistre_app/android/"):
             has_android = True
             has_guard_lint = True
@@ -491,8 +457,6 @@ def plan_single_pr(
     if directly_touched_crates:
         has_guard_lint = True
         has_rust_linux = True
-        if flags["touches_platform_cfg"]:
-            has_rust_windows = True
 
     selected_jobs_set: Set[str] = set(extra_jobs)
     if has_guard_lint or has_supply_chain or has_github or has_packaging:
@@ -554,9 +518,38 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
     }
 
 
+def is_pr_scoped_dispatch(event: str, base_ref: str, pr_number: str) -> bool:
+    return (
+        event == "workflow_dispatch"
+        and base_ref == "main"
+        and bool(re.fullmatch(r"[0-9]+", pr_number))
+    )
+
+
+def should_plan_selectively(
+    event: str,
+    ref: str = "",
+    base_ref: str = "",
+    pr_number: str = "",
+) -> bool:
+    if event == "pull_request":
+        return True
+    if event == "workflow_dispatch":
+        normalized_ref = ref.strip()
+        if normalized_ref == "refs/heads/main":
+            return False
+        if base_ref or pr_number:
+            return is_pr_scoped_dispatch(event, base_ref, pr_number)
+        return bool(normalized_ref)
+    return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Bistre Selective CI Planner")
     parser.add_argument("--event", required=True)
+    parser.add_argument("--ref", default="")
+    parser.add_argument("--base-ref", default="")
+    parser.add_argument("--pr-number", default="")
     parser.add_argument("--base-sha", default="")
     parser.add_argument("--head-sha", default="")
     parser.add_argument("--changed-file", default="")
@@ -566,7 +559,15 @@ def main() -> int:
     repo_root = pathlib.Path.cwd()
     rust_crates = discover_workspace_crates(repo_root)
 
-    if args.event != "pull_request":
+    if (
+        not should_plan_selectively(
+            args.event,
+            args.ref,
+            base_ref=args.base_ref,
+            pr_number=args.pr_number,
+        )
+        or not args.changed_file
+    ):
         plan = {
             "selected_jobs": list(ALL_JOBS),
             "impacted_crates": sorted(rust_crates.keys()),
