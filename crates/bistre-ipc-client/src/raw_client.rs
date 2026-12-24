@@ -334,6 +334,24 @@ fn decode_base64(raw: &str) -> BistreResult<Vec<u8>> {
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_base64"))
 }
 
+#[cfg(unix)]
+async fn unix_endpoint_is_blocked(endpoint: &str) -> bool {
+    use std::os::unix::fs::FileTypeExt as _;
+    let path = PathBuf::from(endpoint);
+    match tokio::task::spawn_blocking(move || std::fs::symlink_metadata(&path)).await {
+        Ok(Ok(meta)) => !meta.file_type().is_socket(),
+        Ok(Err(err)) if err.kind() == std::io::ErrorKind::NotFound => false,
+        Ok(Err(err)) => {
+            tracing::debug!(error = %err, "Unix IPC endpoint pre-check stat failed");
+            false
+        }
+        Err(err) => {
+            tracing::debug!(error = %err, "Unix IPC endpoint pre-check task failed");
+            false
+        }
+    }
+}
+
 pub(crate) async fn spawn_daemon_with_retry<F, E>(
     endpoint: &str,
     data_dir: &Path,
@@ -345,6 +363,14 @@ where
     F: FnMut() -> Result<(), E>,
     E: std::fmt::Display,
 {
+    #[cfg(unix)]
+    if unix_endpoint_is_blocked(endpoint).await {
+        tracing::warn!(
+            endpoint,
+            "local IPC socket path is blocked by a non-socket entry; skipping daemon spawn"
+        );
+        return None;
+    }
     if !writer_lock_is_free(data_dir).await
         && !wait_until_writer_lock_free(data_dir, lock_retry_wait).await
     {
