@@ -21,6 +21,7 @@ Each release, newest first. Release dates, installers, checksums, and build atte
 
 ### Security & Durability
 
+- **Two-phase transactional restore and atomic backups:** Added a two-phase transactional multi-store restore flow (staging SQLite, vault, and attachment digests with rollback on failure) and an atomic backup pipeline with bounded pruning (`#273`).
 - **Shell confinement and skill/subagent isolation:** Unified the shared shell confinement gate with bundled short-flag path extraction and strict subcommand/flag allowlists for `rustup`, `dotnet`, Go, and build runners, confined `skill_resource` slug resolution and enforced skill enablement and manual-only policy, and enforced caller ownership checks in `subagent_control`.
 - **Release verification and process containment:** Extracted the pre-sign OTA manifest verifier, disabled Android v4 `.idsig` generation with `dist/` verification, and hardened daemon pipe security and process containment.
 
