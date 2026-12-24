@@ -12,7 +12,7 @@ Agent voice and writing rules live in `SOUL.md`, stack conventions in `docs/STAC
 - Deterministic Gates: `just check-fast` (static/lint/guard/dead-code) and `just check-all` (full suite + `dead-code --strict`)
 - UI / Perf: `just ui-gallery` (inspect phone, desktop, light, dark, 200% text, RTL PNGs), `just perf`
 - CI Tiers: PRs run fast Linux gates (`guard-and-lint` with cached `bistre-lint-ast`, parallel Linux `rust-lint` and `rust-test` without Callgrind/cgroup stress, `flutter-test`, and `packaging-validate` on packaging edits) plus matching platform jobs only on explicit platform directories, FFI boundaries, or root Cargo manifests (not routine `#[cfg(...)]` edits); `main`, `merge_group`, and nightly runs execute `rust-bench-stress` (Callgrind + cgroup stress), Windows `rust-lint`/`rust-test`, desktop LTO/perf, and parallel `android-apk-verify` + `android-emulator-perf` under `ci-gate`
-- Merge / Goldens: `stitch-automerge.yml` serializes `behind_by == 0` merges (1/sweep); sync goldens via `sync-goldens.yml` `workflow_dispatch`
+- Merge / Goldens: `stitch-automerge.yml` batches up to 5 disjoint `behind_by == 0` merges and refreshes in parallel (solo-only paths isolated); sync goldens via `sync-goldens.yml` `workflow_dispatch`
 - Stack Extension: `docs/STACK.md` (load when editing Rust, FFI, Flutter, CI, or docs)
 
 ## Core Invariants
