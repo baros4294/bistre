@@ -65,6 +65,7 @@ fn test_catalog(ws: &Path) -> ActiveToolCatalog {
         read_only: true,
         workspace_root: Some(ws.to_path_buf()),
         workspace_roots: vec![ws.to_path_buf()],
+        hook_roots: Vec::new(),
         mcp_dispatch: HashMap::new(),
         deferred_mcp_schemas: HashMap::new(),
         disabled_mcp_tools: Vec::new(),

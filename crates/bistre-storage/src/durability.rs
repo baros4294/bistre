@@ -38,18 +38,27 @@ pub(crate) fn storage_downgrade_error(found: u32, supported: u32) -> BistreError
     BistreError::with_detail(DiagnosticKey::StorageMigrationFailed, detail)
 }
 
+/// Returns the SQLite `PRAGMA cache_size` value (negative KiB) for `role` and target OS.
+#[must_use]
+pub(crate) const fn sqlite_cache_size(role: ConnectionRole, is_android: bool) -> i32 {
+    match (role, is_android) {
+        (ConnectionRole::ReadWrite, true) | (ConnectionRole::ReadOnly, false) => -2000,
+        (ConnectionRole::ReadWrite, false) => -8000,
+        (ConnectionRole::ReadOnly, true) => -512,
+    }
+}
+
 /// Applies role-aware SQLite PRAGMAs on every connection open (`D3-01..D3-05`, `D4-05`).
 pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> BistreResult<()> {
     // `synchronous = FULL` guarantees WAL commit durability across SIGKILL and OS crash/power loss.
     const COMMON: &str =
         "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;";
     const RW: &str = "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON;";
-    let (mode, cache) = match (role, cfg!(target_os = "android")) {
-        (ConnectionRole::ReadWrite, true) => (RW, -2000),
-        (ConnectionRole::ReadWrite, false) => (RW, -8000),
-        (ConnectionRole::ReadOnly, true) => ("PRAGMA query_only = ON;", -512),
-        (ConnectionRole::ReadOnly, false) => ("PRAGMA query_only = ON;", -2000),
+    let mode = match role {
+        ConnectionRole::ReadWrite => RW,
+        ConnectionRole::ReadOnly => "PRAGMA query_only = ON;",
     };
+    let cache = sqlite_cache_size(role, cfg!(target_os = "android"));
     conn.execute_batch(&format!("{COMMON} {mode} PRAGMA cache_size = {cache};"))
         .map_err(map_sqlite_err)
 }

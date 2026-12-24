@@ -6,7 +6,7 @@ use tempfile::tempdir;
 
 use crate::durability::{
     StorageErrorKind, checkpoint_truncate_checked_with_pool, classify_storage_error,
-    map_sqlite_err, open_writer_connection,
+    map_sqlite_err, open_writer_connection, sqlite_cache_size,
 };
 use crate::schema::{SCHEMA_V1_SQL, SCHEMA_V2_EXPAND_SQL, SCHEMA_V3_EXPAND_SQL};
 use crate::{
@@ -210,6 +210,11 @@ fn role_aware_pragmas_enforce_durability_and_readonly_isolation() -> TestResult 
     let db_path = dir.path().join("roles.sqlite");
     let storage = StorageHandle::open(&db_path)?;
 
+    assert_eq!(sqlite_cache_size(ConnectionRole::ReadWrite, true), -2000);
+    assert_eq!(sqlite_cache_size(ConnectionRole::ReadWrite, false), -8000);
+    assert_eq!(sqlite_cache_size(ConnectionRole::ReadOnly, true), -512);
+    assert_eq!(sqlite_cache_size(ConnectionRole::ReadOnly, false), -2000);
+
     let rw = open_writer_connection(&db_path, false)?;
     configure_sqlite_connection(&rw, ConnectionRole::ReadWrite)?;
     let sync_mode: i64 = rw.pragma_query_value(None, "synchronous", |r| r.get(0))?;
@@ -221,7 +226,13 @@ fn role_aware_pragmas_enforce_durability_and_readonly_isolation() -> TestResult 
     assert_eq!(busy_ms, 5000);
     assert_eq!(secure_del, 1);
     assert!(journal.eq_ignore_ascii_case("wal"));
-    assert_eq!(writer_cache_size, -8000);
+    assert_eq!(
+        writer_cache_size,
+        i64::from(sqlite_cache_size(
+            ConnectionRole::ReadWrite,
+            cfg!(target_os = "android")
+        ))
+    );
     drop(rw);
 
     let ro = Connection::open_with_flags(
@@ -232,7 +243,13 @@ fn role_aware_pragmas_enforce_durability_and_readonly_isolation() -> TestResult 
     let query_only: i64 = ro.pragma_query_value(None, "query_only", |r| r.get(0))?;
     let reader_cache_size: i64 = ro.pragma_query_value(None, "cache_size", |r| r.get(0))?;
     assert_eq!(query_only, 1);
-    assert_eq!(reader_cache_size, -2000);
+    assert_eq!(
+        reader_cache_size,
+        i64::from(sqlite_cache_size(
+            ConnectionRole::ReadOnly,
+            cfg!(target_os = "android")
+        ))
+    );
     let write_attempt = ro.execute("CREATE TABLE forbidden (x INTEGER)", []);
     assert!(write_attempt.is_err());
     if let Err(err) = write_attempt {
