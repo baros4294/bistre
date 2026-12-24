@@ -187,11 +187,14 @@ mod tests {
         done.store(true, Ordering::Relaxed);
         ticker.await?;
 
-        assert_eq!(prompts, []);
-        assert!(matches!(
-            cmd,
-            bistre_protocol::PromptLibraryResult::Saved { .. }
-        ));
+        let bistre_protocol::PromptLibraryResult::Saved { prompt: saved } = cmd else {
+            return Err("expected Saved prompt library result".into());
+        };
+        assert_eq!(saved.title, "Worker check");
+        assert!(
+            prompts.is_empty() || prompts == [saved],
+            "concurrent list must observe either pre-save or post-save state, got {prompts:?}"
+        );
         assert!(ticks.load(Ordering::Relaxed) >= 1);
         engine.shutdown().await?;
         Ok(())

@@ -25,6 +25,7 @@ pub mod civil_date;
 pub mod dialect;
 pub mod failpoints;
 pub mod mime_sniff;
+pub mod ota_handover;
 #[cfg(windows)]
 pub mod win32_acl;
 pub use dialect::{
@@ -428,9 +429,9 @@ pub type BistreResult<T> = Result<T, BistreError>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThreadMode {
-    #[serde(alias = "chat", alias = "write", alias = "code", alias = "agent")]
-    Act,
     Plan,
+    #[serde(other)]
+    Act,
 }
 
 impl ThreadMode {
@@ -458,6 +459,8 @@ pub enum NodeRole {
     Assistant,
     Tool,
     CompactionSummary,
+    #[serde(other)]
+    Unknown,
 }
 
 impl NodeRole {
@@ -468,6 +471,7 @@ impl NodeRole {
             Self::Assistant => "assistant",
             Self::Tool => "tool",
             Self::CompactionSummary => "compaction_summary",
+            Self::Unknown => "unknown",
         }
     }
 
@@ -489,12 +493,13 @@ pub enum VaultState {
     /// Vault key is loaded and verified; reads and writes succeed.
     #[default]
     Unlocked,
-    /// No vault key is currently available; sealed entries are unreadable and writes fail closed.
-    Locked,
     /// Provided key does not match the vault check entry; existing vault is preserved intact.
     KeyMismatch,
     /// Vault JSON is malformed or contains an unsupported sealed format version.
     Corrupt,
+    /// No vault key is currently available; sealed entries are unreadable and writes fail closed.
+    #[serde(other)]
+    Locked,
 }
 
 /// Live health and telemetry-free diagnostic snapshot of the Rust engine & SQLite WAL store.

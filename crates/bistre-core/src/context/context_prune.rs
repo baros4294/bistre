@@ -171,7 +171,7 @@ fn mask_single_node(
                         .unwrap_or_else(|| err.key.as_key().to_owned())
                 })
         }
-        Some(NodeRole::System | NodeRole::CompactionSummary) => Err("unsupported_role".to_owned()),
+        Some(_) => Err("unsupported_role".to_owned()),
     }
 }
 

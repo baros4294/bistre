@@ -2,7 +2,7 @@
 # Retry a command only when it failed on a transient download/transport error.
 #
 # Compile, test, verification, and checksum failures are never retried. Up to 3 retries with
-# 10 s / 20 s / 30 s backoff; only the last 2 MB of each attempt's output is kept for classification.
+# 10 s / 20 s / 40 s exponential backoff plus 0..9 s random jitter; only the last 2 MB of each attempt's output is kept for classification.
 set -euo pipefail
 
 if [ "$#" -eq 0 ]; then
@@ -32,7 +32,17 @@ for attempt in 1 2 3 4; do
   if [ "$attempt" -eq 4 ] || ! printf '%s' "$tail_text" | grep -Eiq "$transient"; then
     exit "$status"
   fi
-  delay=$((attempt * 10))
+  base_delay=$((10 << (attempt - 1)))
+  if [ -n "${WITH_DOWNLOAD_RETRY_JITTER_SECONDS:-}" ]; then
+    jitter="$WITH_DOWNLOAD_RETRY_JITTER_SECONDS"
+    if ! [[ "$jitter" =~ ^[0-9]+$ ]] || [ "$jitter" -gt 9 ]; then
+      echo "with-download-retry: WITH_DOWNLOAD_RETRY_JITTER_SECONDS must be an integer in 0..9." >&2
+      exit 64
+    fi
+  else
+    jitter=$((RANDOM % 10))
+  fi
+  delay=$((base_delay + jitter))
   echo "with-download-retry: transient download error (attempt ${attempt}); retrying in ${delay}s." >&2
   sleep "$delay"
 done

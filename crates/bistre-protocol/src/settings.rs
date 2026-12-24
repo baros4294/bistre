@@ -8,10 +8,10 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum TrustPreset {
     Off,
-    #[serde(alias = "parchment", alias = "parchment_safe")]
-    Strict,
     GuidedCraft,
     UnchainedSandbox,
+    #[serde(other)]
+    Strict,
 }
 
 impl TrustPreset {
@@ -89,13 +89,14 @@ pub(crate) const fn default_wallet_ceiling() -> Option<MoneyMicros> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UnattendedPolicy {
-    /// Pause the run safely in SQLite WAL and notify the user until approved.
-    #[default]
-    PauseAndNotify,
     /// Automatically return a structured policy denial for Tier-2 tools so the agent adapts without hanging.
     DenyTier2AndContinue,
     /// Permit Tier-2 operations strictly inside isolated git worktree / sandbox workspaces.
     SandboxWorktreeAuto,
+    /// Pause the run safely in SQLite WAL and notify the user until approved.
+    #[default]
+    #[serde(other)]
+    PauseAndNotify,
 }
 
 impl UnattendedPolicy {
@@ -296,12 +297,13 @@ impl Default for AppSettings {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ServiceTier {
-    #[default]
-    Auto,
     Standard,
     Flex,
     Priority,
     Fast,
+    #[default]
+    #[serde(other)]
+    Auto,
 }
 
 impl ServiceTier {
@@ -403,7 +405,7 @@ impl HtmlExportLocale {
         match role {
             crate::NodeRole::User => user,
             crate::NodeRole::Assistant => assistant,
-            crate::NodeRole::System => system,
+            crate::NodeRole::System | crate::NodeRole::Unknown => system,
             crate::NodeRole::Tool => tool,
             crate::NodeRole::CompactionSummary => summary,
         }
@@ -418,6 +420,7 @@ impl HtmlExportLocale {
             crate::NodeRole::System => "system",
             crate::NodeRole::Tool => "tool",
             crate::NodeRole::CompactionSummary => "summary",
+            crate::NodeRole::Unknown => "unknown",
         }
     }
 }

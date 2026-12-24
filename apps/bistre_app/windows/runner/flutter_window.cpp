@@ -15,12 +15,12 @@
 
 #include "computer_use.h"
 #include "flutter/generated_plugin_registrant.h"
+#include "host_audio_channel.h"
 #include "host_clipboard.h"
 #include "host_dialogs.h"
 #include "host_drop.h"
 #include "host_hotkey.h"
 #include "host_media.h"
-#include "host_speech.h"
 #include "resource.h"
 #include "utils.h"
 #include "win_vsync_fix.h"
@@ -28,16 +28,12 @@
 namespace {
 
 constexpr UINT kTrayCallbackMsg = WM_APP + 42;
-constexpr UINT kMicChunkMsg = WM_APP + 43;
-constexpr UINT kSpeechEventMsg = WM_APP + 44;
-constexpr UINT kDictationDoneMsg = WM_APP + 45;
 constexpr UINT kTrayMenuOpen = 1;
 constexpr UINT kTrayMenuQuit = 2;
 constexpr UINT kTrayMenuQuickAsk = 3;
 
 constexpr UINT kTrayIconId = 1001;
 constexpr UINT_PTR kChildPasteSubclassId = 4201;
-constexpr size_t kMicChunkBytes = 3200;  // 100 ms @ 16 kHz, 16-bit mono PCM
 constexpr DWORD kMaxExtendedPathChars = 32768;
 
 std::wstring GetCurrentExecutablePath() {
@@ -225,11 +221,12 @@ bool FlutterWindow::OnCreate() {
     SetPropW(hwnd, GetSingleInstanceWindowProp().c_str(),
              reinterpret_cast<HANDLE>(1));
   }
-  speech_ = std::make_unique<HostSpeech>(GetHandle(), kSpeechEventMsg,
-                                         kDictationDoneMsg);
   // A file that started but cannot be decoded tells the app, which opens it elsewhere.
   media_ = std::make_unique<HostMedia>([this]() {
     if (host_channel_) host_channel_->InvokeMethod("onMediaPlaybackFailed", nullptr);
+  });
+  audio_channel_ = std::make_unique<HostAudioChannel>([this]() {
+    if (media_ != nullptr) media_->Stop();
   });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   // Files dragged onto the window reach the composer as attachments.
@@ -266,18 +263,18 @@ void FlutterWindow::OnDestroy() {
   if (HWND hwnd = GetHandle(); hwnd != nullptr) {
     RemovePropW(hwnd, GetSingleInstanceWindowProp().c_str());
   }
-  StopMicCapture();
-  StopPlayback();
-  StopSpeaking();
-  StopDictation();
-  speech_.reset();
-  media_.reset();
-  SetQuickEntryHotkey(GetHandle(), "");
   if (quick_ask_window_) {
     quick_ask_window_->PrepareShutdown();
     quick_ask_window_->Destroy();
     quick_ask_window_.reset();
   }
+  if (audio_channel_) {
+    audio_channel_->DetachChannel(host_channel_.get());
+    audio_channel_->Shutdown();
+    audio_channel_.reset();
+  }
+  media_.reset();
+  SetQuickEntryHotkey(GetHandle(), "");
   EnsureTrayIcon(false);
   if (paste_subclass_hwnd_ != nullptr) {
     RemoveWindowSubclass(paste_subclass_hwnd_, ChildPasteSubclassProc, kChildPasteSubclassId);
@@ -349,203 +346,6 @@ void FlutterWindow::ShowTrayBalloon(const std::wstring& title,
   }
 }
 
-bool FlutterWindow::QueueWav(
-    const std::vector<uint8_t>& wav,
-    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> wait_result) {
-  auto fail = [&]() {
-    if (wait_result) {
-      wait_result->Success(flutter::EncodableValue(false));
-      wait_result.reset();
-    }
-    return false;
-  };
-  HWND hwnd = GetHandle();
-  if (hwnd == nullptr || shutting_down_) {
-    return fail();
-  }
-  // RIFF/WAVE with a PCM "fmt " chunk and a "data" chunk; anything else is ignored.
-  auto u16 = [&](size_t at) { return static_cast<uint16_t>(wav[at] | (wav[at + 1] << 8)); };
-  auto u32 = [&](size_t at) {
-    return static_cast<uint32_t>(wav[at] | (wav[at + 1] << 8) | (wav[at + 2] << 16) |
-                                 (static_cast<uint32_t>(wav[at + 3]) << 24));
-  };
-  if (wav.size() < 12 || memcmp(wav.data(), "RIFF", 4) != 0 ||
-      memcmp(wav.data() + 8, "WAVE", 4) != 0) {
-    return fail();
-  }
-  WAVEFORMATEX fmt{};
-  size_t data_at = 0;
-  size_t data_len = 0;
-  for (size_t at = 12; at + 8 <= wav.size();) {
-    const uint32_t len = u32(at + 4);
-    const size_t body = at + 8;
-    if (len > wav.size() - body) {
-      break;
-    }
-    if (memcmp(wav.data() + at, "fmt ", 4) == 0 && len >= 16) {
-      fmt.wFormatTag = u16(body);
-      fmt.nChannels = u16(body + 2);
-      fmt.nSamplesPerSec = u32(body + 4);
-      fmt.nAvgBytesPerSec = u32(body + 8);
-      fmt.nBlockAlign = u16(body + 12);
-      fmt.wBitsPerSample = u16(body + 14);
-    } else if (memcmp(wav.data() + at, "data", 4) == 0) {
-      data_at = body;
-      data_len = len;
-    }
-    at = body + len + (len & 1);
-  }
-  if (fmt.wFormatTag != WAVE_FORMAT_PCM || data_len == 0) {
-    return fail();
-  }
-  if (wave_out_ != nullptr &&
-      (fmt.nChannels != out_format_.nChannels ||
-       fmt.nSamplesPerSec != out_format_.nSamplesPerSec ||
-       fmt.wBitsPerSample != out_format_.wBitsPerSample)) {
-    StopPlayback();
-  }
-
-  auto try_submit = [&](PlayChunk* chunk) -> bool {
-    if (wave_out_ == nullptr) {
-      if (waveOutOpen(&wave_out_, WAVE_MAPPER, &fmt,
-                      reinterpret_cast<DWORD_PTR>(hwnd), 0,
-                      CALLBACK_WINDOW) != MMSYSERR_NOERROR) {
-        wave_out_ = nullptr;
-        return false;
-      }
-      out_format_ = fmt;
-    }
-    ReapCompletedPlayChunks(nullptr, /*close_if_idle=*/false);
-    constexpr size_t kMaxQueuedChunks = 256;
-    if (play_queue_.size() >= kMaxQueuedChunks) {
-      return false;
-    }
-    chunk->hdr = WAVEHDR{};
-    chunk->hdr.lpData = reinterpret_cast<LPSTR>(chunk->pcm.data());
-    chunk->hdr.dwBufferLength = static_cast<DWORD>(chunk->pcm.size());
-    if (waveOutPrepareHeader(wave_out_, &chunk->hdr, sizeof(WAVEHDR)) !=
-        MMSYSERR_NOERROR) {
-      return false;
-    }
-    if (waveOutWrite(wave_out_, &chunk->hdr, sizeof(WAVEHDR)) !=
-        MMSYSERR_NOERROR) {
-      waveOutUnprepareHeader(wave_out_, &chunk->hdr, sizeof(WAVEHDR));
-      return false;
-    }
-    return true;
-  };
-
-  auto chunk = std::make_unique<PlayChunk>();
-  chunk->pcm.assign(wav.begin() + data_at, wav.begin() + data_at + data_len);
-  const bool had_existing_device = (wave_out_ != nullptr);
-  if (!try_submit(chunk.get())) {
-    // Reopen WAVE_MAPPER once if the previously opened headset/device was hot-unplugged.
-    if (!had_existing_device) {
-      if (play_queue_.empty()) StopPlayback();
-      return fail();
-    }
-    StopPlayback();
-    if (!try_submit(chunk.get())) {
-      if (play_queue_.empty()) StopPlayback();
-      return fail();
-    }
-  }
-  chunk->completion = std::move(wait_result);
-  play_queue_.push_back(std::move(chunk));
-  return true;
-}
-
-void FlutterWindow::ReapCompletedPlayChunks(const WAVEHDR* done_hdr,
-                                            bool close_if_idle) {
-  if (wave_out_ == nullptr) {
-    return;
-  }
-  std::vector<std::unique_ptr<PlayChunk>> finished;
-  auto it = play_queue_.begin();
-  while (it != play_queue_.end()) {
-    auto& chunk = *it;
-    const bool is_done =
-        chunk && ((done_hdr != nullptr && &chunk->hdr == done_hdr) ||
-                  (chunk->hdr.dwFlags & WHDR_DONE) != 0);
-    if (is_done) {
-      if ((chunk->hdr.dwFlags & WHDR_PREPARED) != 0) {
-        waveOutUnprepareHeader(wave_out_, &chunk->hdr, sizeof(WAVEHDR));
-      }
-      finished.push_back(std::move(chunk));
-      it = play_queue_.erase(it);
-    } else {
-      ++it;
-    }
-  }
-  for (auto& chunk : finished) {
-    if (chunk && chunk->completion) {
-      chunk->completion->Success(flutter::EncodableValue(true));
-      chunk->completion.reset();
-    }
-  }
-  // Release WAVE_MAPPER once idle so output device switches reopen on the new default device.
-  if (close_if_idle && play_queue_.empty() && wave_out_ != nullptr) {
-    HWAVEOUT hwo = wave_out_;
-    wave_out_ = nullptr;
-    waveOutReset(hwo);
-    waveOutClose(hwo);
-  }
-}
-
-void FlutterWindow::HandleWaveOutClosed() {
-  wave_out_ = nullptr;
-  auto chunks = std::move(play_queue_);
-  play_queue_.clear();
-  for (auto& chunk : chunks) {
-    if (chunk && chunk->completion) {
-      chunk->completion->Success(flutter::EncodableValue(false));
-      chunk->completion.reset();
-    }
-  }
-}
-
-void FlutterWindow::SpeakText(
-    const std::wstring& text,
-    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
-  StopSpeaking();
-  if (text.empty()) {
-    result->Success(flutter::EncodableValue(true));
-    return;
-  }
-  if (!speech_ || shutting_down_) {
-    result->Success(flutter::EncodableValue(false));
-    return;
-  }
-  const uint32_t gen = speech_->Speak(text);
-  if (gen == 0) {
-    result->Success(flutter::EncodableValue(false));
-    return;
-  }
-  active_speech_generation_ = gen;
-  pending_speech_ = std::move(result);
-}
-
-void FlutterWindow::StopSpeaking() {
-  active_speech_generation_ = 0;
-  if (speech_) {
-    speech_->StopSpeaking();
-  }
-  if (pending_speech_) {
-    pending_speech_->Success(flutter::EncodableValue(true));
-    pending_speech_.reset();
-  }
-}
-
-void FlutterWindow::FinishSpeaking(WPARAM generation, bool ok) {
-  if (static_cast<uint32_t>(generation) != active_speech_generation_ ||
-      !pending_speech_) {
-    return;
-  }
-  active_speech_generation_ = 0;
-  pending_speech_->Success(flutter::EncodableValue(ok));
-  pending_speech_.reset();
-}
-
 void FlutterWindow::ShowTrayMenu() {
   HWND hwnd = GetHandle();
   HMENU menu = CreatePopupMenu();
@@ -582,7 +382,8 @@ void FlutterWindow::ShowQuickAskWindow() {
   if (!quick_ask_window_) {
     quick_ask_window_ = std::make_unique<QuickAskWindow>(
         project_,
-        [this](const std::string& thread_id) { OpenFromQuickAsk(thread_id); });
+        [this](const std::string& thread_id) { OpenFromQuickAsk(thread_id); },
+        audio_channel_.get());
     Win32Window::Point origin(120, 100);
     Win32Window::Size size(460, 540);
     if (!quick_ask_window_->Create(L"Quick Ask - Bistre", origin, size)) {
@@ -631,101 +432,6 @@ void FlutterWindow::RestoreFromTray() {
   BringWindowToTop(hwnd);
   UpdateWindow(hwnd);
   if (flutter_controller_) flutter_controller_->ForceRedraw();
-}
-
-void FlutterWindow::StartDictation(
-    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
-  // Refuse overlapping starts while a dictation session is active or still stopping
-  // so SAPI COM teardown never races a new recognition or fallback mic capture.
-  if (!speech_ || shutting_down_ || pending_dictation_ ||
-      speech_->IsDictationBusy()) {
-    result->Success(flutter::EncodableValue("__bistre_status:cancelled"));
-    return;
-  }
-  uint32_t gen = 0;
-  if (!speech_->StartDictation(&gen)) {
-    result->Success(flutter::EncodableValue("__bistre_status:cancelled"));
-    return;
-  }
-  dictation_generation_ = gen;
-  pending_dictation_ = std::move(result);
-}
-
-constexpr UINT_PTR kDictationFlushTimerId = 0x5B17;
-constexpr UINT kDictationFlushTimeoutMs = 750;
-
-void FlutterWindow::StopDictation() {
-  if (speech_) {
-    speech_->StopDictation();
-  }
-  if (!pending_dictation_) {
-    dictation_generation_ = 0;
-    return;
-  }
-  HWND hwnd = GetHandle();
-  if (hwnd != nullptr && !shutting_down_) {
-    SetTimer(hwnd, kDictationFlushTimerId, kDictationFlushTimeoutMs, nullptr);
-    return;
-  }
-  CancelDictation();
-}
-
-void FlutterWindow::CancelDictation() {
-  HWND hwnd = GetHandle();
-  if (hwnd != nullptr) {
-    KillTimer(hwnd, kDictationFlushTimerId);
-  }
-  dictation_generation_ = 0;
-  if (speech_) {
-    speech_->StopDictation();
-  }
-  if (pending_dictation_) {
-    pending_dictation_->Success(
-        flutter::EncodableValue("__bistre_status:cancelled"));
-    pending_dictation_.reset();
-  }
-}
-
-void FlutterWindow::FinishDictation(WPARAM generation, std::wstring* text) {
-  std::unique_ptr<std::wstring> heard(text);
-  if (static_cast<uint32_t>(generation) != dictation_generation_ ||
-      !pending_dictation_) {
-    return;
-  }
-  HWND hwnd = GetHandle();
-  if (hwnd != nullptr) {
-    KillTimer(hwnd, kDictationFlushTimerId);
-  }
-  dictation_generation_ = 0;
-  if (heard && !heard->empty()) {
-    pending_dictation_->Success(flutter::EncodableValue(WideToUtf8(*heard)));
-  } else {
-    pending_dictation_->Success(
-        flutter::EncodableValue("__bistre_status:no_speech"));
-  }
-  pending_dictation_.reset();
-}
-
-void FlutterWindow::StopPlayback() {
-  HWAVEOUT hwo = wave_out_;
-  wave_out_ = nullptr;
-  auto chunks = std::move(play_queue_);
-  play_queue_.clear();
-  if (hwo != nullptr) {
-    waveOutReset(hwo);
-    for (auto& chunk : chunks) {
-      if (chunk && (chunk->hdr.dwFlags & WHDR_PREPARED) != 0) {
-        waveOutUnprepareHeader(hwo, &chunk->hdr, sizeof(WAVEHDR));
-      }
-    }
-    waveOutClose(hwo);
-  }
-  for (auto& chunk : chunks) {
-    if (chunk && chunk->completion) {
-      chunk->completion->Success(flutter::EncodableValue(true));
-      chunk->completion.reset();
-    }
-  }
 }
 
 void FlutterWindow::RegisterDesktopHostChannel() {
@@ -996,21 +702,8 @@ void FlutterWindow::HandleDesktopHostCall(
     return;
   }
 
-  if (method == "playWavBytes" && args != nullptr) {
-    const bool wait_for_completion =
-        GetBoolArg(*args, "waitForCompletion", false);
-    auto it = args->find(flutter::EncodableValue("bytes"));
-    if (it != args->end()) {
-      if (const auto* bytes = std::get_if<std::vector<uint8_t>>(&it->second)) {
-        if (wait_for_completion) {
-          QueueWav(*bytes, std::move(result));
-          return;
-        }
-        result->Success(flutter::EncodableValue(QueueWav(*bytes, nullptr)));
-        return;
-      }
-    }
-    result->Success(flutter::EncodableValue(false));
+  if (audio_channel_ &&
+      audio_channel_->TryHandleMethodCall(host_channel_.get(), call, result)) {
     return;
   }
 
@@ -1031,22 +724,6 @@ void FlutterWindow::HandleDesktopHostCall(
     return;
   }
 
-  if (method == "dictateVoiceOnce") {
-    StartDictation(std::move(result));
-    return;
-  }
-
-  if (method == "stopVoiceDictation") {
-    StopDictation();
-    result->Success(flutter::EncodableValue(true));
-    return;
-  }
-
-  if (method == "speakTextAloud" && args != nullptr) {
-    SpeakText(Utf8ToWide(GetStringArg(*args, "text")), std::move(result));
-    return;
-  }
-
   if (method == "playMediaFile" && args != nullptr) {
     const bool started =
         media_ != nullptr &&
@@ -1056,111 +733,12 @@ void FlutterWindow::HandleDesktopHostCall(
     return;
   }
 
-  if (method == "stopAudioPlayback") {
-    if (media_ != nullptr) media_->Stop();
-    StopPlayback();
-    StopSpeaking();
-    result->Success(flutter::EncodableValue(true));
-    return;
-  }
-
-  if (method == "startMicCapture") {
-    result->Success(flutter::EncodableValue(StartMicCapture()));
-    return;
-  }
-
   if (method == "computerUse" && args != nullptr) {
     result->Success(flutter::EncodableValue(ExecuteWindowsComputerUse(*args)));
     return;
   }
 
-  if (method == "stopMicCapture") {
-    StopMicCapture();
-    result->Success(flutter::EncodableValue(true));
-    return;
-  }
-
   result->NotImplemented();
-}
-
-bool FlutterWindow::StartMicCapture() {
-  StopMicCapture();
-  if (speech_) {
-    // Ensure any stopping SAPI dictation releases SPCAT_AUDIOIN before waveInOpen.
-    speech_->StopDictationAndWait(250);
-  }
-  HWND hwnd = GetHandle();
-  if (hwnd == nullptr || shutting_down_) {
-    return false;
-  }
-  WAVEFORMATEX fmt{};
-  fmt.wFormatTag = WAVE_FORMAT_PCM;
-  fmt.nChannels = 1;
-  fmt.nSamplesPerSec = 16000;
-  fmt.wBitsPerSample = 16;
-  fmt.nBlockAlign = 2;
-  fmt.nAvgBytesPerSec = 32000;
-  if (waveInOpen(&wave_in_, WAVE_MAPPER, &fmt,
-                 reinterpret_cast<DWORD_PTR>(hwnd), 0,
-                 CALLBACK_WINDOW) != MMSYSERR_NOERROR) {
-    wave_in_ = nullptr;
-    return false;
-  }
-  for (int i = 0; i < 2; ++i) {
-    wave_bufs_[i].assign(kMicChunkBytes, 0);
-    wave_hdrs_[i] = WAVEHDR{};
-    wave_hdrs_[i].lpData = reinterpret_cast<LPSTR>(wave_bufs_[i].data());
-    wave_hdrs_[i].dwBufferLength = static_cast<DWORD>(kMicChunkBytes);
-    if (waveInPrepareHeader(wave_in_, &wave_hdrs_[i], sizeof(WAVEHDR)) !=
-            MMSYSERR_NOERROR ||
-        waveInAddBuffer(wave_in_, &wave_hdrs_[i], sizeof(WAVEHDR)) !=
-            MMSYSERR_NOERROR) {
-      StopMicCapture();
-      return false;
-    }
-  }
-  if (waveInStart(wave_in_) != MMSYSERR_NOERROR) {
-    StopMicCapture();
-    return false;
-  }
-  return true;
-}
-
-void FlutterWindow::StopMicCapture() {
-  HWAVEIN hwi = wave_in_;
-  wave_in_ = nullptr;
-  if (hwi != nullptr) {
-    waveInStop(hwi);
-    waveInReset(hwi);
-    for (int i = 0; i < 2; ++i) {
-      if ((wave_hdrs_[i].dwFlags & WHDR_PREPARED) != 0) {
-        waveInUnprepareHeader(hwi, &wave_hdrs_[i], sizeof(WAVEHDR));
-      }
-      wave_hdrs_[i] = WAVEHDR{};
-      wave_bufs_[i].clear();
-    }
-    waveInClose(hwi);
-  }
-  std::lock_guard<std::mutex> lock(mic_mutex_);
-  mic_queue_.clear();
-}
-
-void FlutterWindow::DrainMicChunks() {
-  if (!host_channel_) {
-    return;
-  }
-  std::vector<std::vector<uint8_t>> batch;
-  {
-    std::lock_guard<std::mutex> lock(mic_mutex_);
-    batch.swap(mic_queue_);
-  }
-  for (const auto& pcm : batch) {
-    if (pcm.empty()) continue;
-    host_channel_->InvokeMethod(
-        "onMicPcmChunk",
-        std::make_unique<flutter::EncodableValue>(
-            Base64EncodeBytes(pcm.data(), pcm.size())));
-  }
 }
 
 void FlutterWindow::EmitWindowBoundsChanged() {
@@ -1196,10 +774,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     if (wparam != 0) {
       shutting_down_ = true;
       quitting_ = true;
-      StopMicCapture();
-      StopPlayback();
-      StopSpeaking();
-      CancelDictation();
+      if (audio_channel_) {
+        audio_channel_->StopAll();
+      }
       if (media_ != nullptr) {
         media_->Stop();
       }
@@ -1266,81 +843,6 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_CLOSE:
       EmitWindowBoundsChanged();
       break;
-    case MM_WOM_DONE: {
-      if (wave_out_ != nullptr &&
-          reinterpret_cast<HWAVEOUT>(wparam) == wave_out_) {
-        ReapCompletedPlayChunks(reinterpret_cast<const WAVEHDR*>(lparam),
-                                /*close_if_idle=*/true);
-      }
-      return 0;
-    }
-    case MM_WOM_CLOSE: {
-      if (wave_out_ != nullptr &&
-          reinterpret_cast<HWAVEOUT>(wparam) == wave_out_) {
-        HandleWaveOutClosed();
-      }
-      return 0;
-    }
-    case MM_WIM_DATA: {
-      if (wave_in_ == nullptr ||
-          reinterpret_cast<HWAVEIN>(wparam) != wave_in_) {
-        return 0;
-      }
-      auto* hdr = reinterpret_cast<WAVEHDR*>(lparam);
-      if (hdr != &wave_hdrs_[0] && hdr != &wave_hdrs_[1]) {
-        return 0;
-      }
-      if (hdr->dwBytesRecorded > 0 && hdr->lpData != nullptr) {
-        const size_t max_bytes =
-            (hdr == &wave_hdrs_[0]) ? wave_bufs_[0].size() : wave_bufs_[1].size();
-        const size_t count = (std::min)(
-            static_cast<size_t>(hdr->dwBytesRecorded), max_bytes);
-        if (count > 0) {
-          const auto* ptr = reinterpret_cast<const uint8_t*>(hdr->lpData);
-          std::vector<uint8_t> chunk(ptr, ptr + count);
-          {
-            std::lock_guard<std::mutex> lock(mic_mutex_);
-            if (mic_queue_.size() < 16) {
-              mic_queue_.push_back(std::move(chunk));
-            }
-          }
-          PostMessageW(hwnd, kMicChunkMsg, 0, 0);
-        }
-      }
-      if (wave_in_ != nullptr &&
-          waveInAddBuffer(wave_in_, hdr, sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
-        StopMicCapture();
-      }
-      return 0;
-    }
-    case MM_WIM_CLOSE: {
-      if (wave_in_ != nullptr &&
-          reinterpret_cast<HWAVEIN>(wparam) == wave_in_) {
-        wave_in_ = nullptr;
-        for (int i = 0; i < 2; ++i) {
-          wave_hdrs_[i] = WAVEHDR{};
-          wave_bufs_[i].clear();
-        }
-        std::lock_guard<std::mutex> lock(mic_mutex_);
-        mic_queue_.clear();
-      }
-      return 0;
-    }
-    case kMicChunkMsg:
-      DrainMicChunks();
-      return 0;
-    case kDictationDoneMsg:
-      FinishDictation(wparam, reinterpret_cast<std::wstring*>(lparam));
-      return 0;
-    case WM_TIMER:
-      if (wparam == kDictationFlushTimerId) {
-        CancelDictation();
-        return 0;
-      }
-      break;
-    case kSpeechEventMsg:
-      FinishSpeaking(wparam, lparam != 0);
-      return 0;
     case kTrayCallbackMsg:
       if ((lparam == NIN_BALLOONTIMEOUT || lparam == NIN_BALLOONHIDE ||
            lparam == NIN_BALLOONUSERCLICK) &&

@@ -87,7 +87,7 @@ cat > "${deb_root}/DEBIAN/prerm" <<'PRERM'
 #!/bin/sh
 set -e
 case "$1" in
-  remove|upgrade|deconfigure)
+  remove|deconfigure)
     if command -v pkill >/dev/null 2>&1; then
       pkill -TERM -x bistre-daemon 2>/dev/null || true
     fi
@@ -225,8 +225,10 @@ install -m 0644 "${repo_root_abs}/packaging/linux/${APP_ID}.metainfo.xml" \
   "%{buildroot}/usr/share/metainfo/${APP_ID}.metainfo.xml"
 
 %preun
-if command -v pkill >/dev/null 2>&1; then
-  pkill -TERM -x bistre-daemon 2>/dev/null || true
+if [ "\$1" -eq 0 ]; then
+  if command -v pkill >/dev/null 2>&1; then
+    pkill -TERM -x bistre-daemon 2>/dev/null || true
+  fi
 fi
 
 %post

@@ -4,10 +4,12 @@ use std::collections::HashSet;
 use std::io::Read as _;
 use std::path::Path;
 
-use bistre_protocol::{BistreError, BistreResult};
+use bistre_protocol::BistreResult;
 use bistre_storage::StorageHandle;
 
-use super::storage_files::{categorize_rel_path, is_protected_file, is_stale_update};
+use super::storage_files::{
+    categorize_rel_path, has_ext_ci, is_protected_file, is_stale_update, walk_confined_files,
+};
 use crate::attachments::parse_node_attachments;
 use crate::tool_spill::{err_internal, err_invalid, err_not_found};
 
@@ -67,54 +69,18 @@ fn collect_gc_candidates_paginated(
     data_dir: &Path,
     live_refs: &HashSet<String>,
 ) -> Vec<(String, u64)> {
-    let mut stack: Vec<(std::path::PathBuf, u8)> = vec![(data_dir.to_path_buf(), 0)];
-    let mut visited = 0_usize;
     let mut doomed = Vec::new();
-    while let Some((dir, depth)) = stack.pop() {
-        if depth > 4 || visited >= MAX_GC_FILES_VISITED {
-            continue;
+    walk_confined_files(data_dir, 4, MAX_GC_FILES_VISITED, |rel_str, meta| {
+        if is_protected_file(&rel_str) || live_refs.contains(&rel_str) {
+            return;
         }
-        let Ok(read_dir) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for item in read_dir.flatten() {
-            if visited >= MAX_GC_FILES_VISITED {
-                break;
-            }
-            let path = item.path();
-            if bistre_crypto::fs_confinement::is_path_reparse_or_symlink(&path).unwrap_or(true) {
-                continue;
-            }
-            let Ok(meta) = std::fs::symlink_metadata(&path) else {
-                continue;
-            };
-            if meta.is_dir() {
-                stack.push((path, depth + 1));
-                continue;
-            }
-            if !meta.is_file() {
-                continue;
-            }
-            visited += 1;
-            let Ok(rel) = path.strip_prefix(data_dir) else {
-                continue;
-            };
-            let rel_str = rel.to_string_lossy().replace('\\', "/");
-            if is_protected_file(&rel_str) || live_refs.contains(&rel_str) {
-                continue;
-            }
-            let is_temp = rel_str.contains("/.tmp-")
-                || Path::new(&rel_str).extension().is_some_and(|ext| {
-                    ext.eq_ignore_ascii_case("tmp") || ext.eq_ignore_ascii_case("partial")
-                });
-            if categorize_rel_path(&rel_str) == "attachments"
-                || is_temp
-                || is_stale_update(&rel_str)
-            {
-                doomed.push((rel_str, meta.len()));
-            }
+        let is_temp = rel_str.contains("/.tmp-")
+            || has_ext_ci(&rel_str, "tmp")
+            || has_ext_ci(&rel_str, "partial");
+        if categorize_rel_path(&rel_str) == "attachments" || is_temp || is_stale_update(&rel_str) {
+            doomed.push((rel_str, meta.len()));
         }
-    }
+    });
     doomed
 }
 
@@ -140,14 +106,6 @@ pub(crate) fn clean_unused_storage_files(
     Ok(freed)
 }
 
-fn invalid_file_err(code: &'static str) -> BistreError {
-    err_invalid(code)
-}
-
-fn read_file_err() -> BistreError {
-    err_internal("attachment_read")
-}
-
 /// Opens `path` once, verifies it is a non-symlink regular file `<= max_bytes` on the live
 /// descriptor, and returns `(File, byte_len)` (zero TOCTOU).
 pub(crate) fn open_regular_bounded_file(
@@ -159,15 +117,17 @@ pub(crate) fn open_regular_bounded_file(
             .kind()
         {
             std::io::ErrorKind::NotFound => err_not_found("attachment_missing"),
-            std::io::ErrorKind::PermissionDenied => invalid_file_err("attachment_not_file"),
-            _ => read_file_err(),
+            std::io::ErrorKind::PermissionDenied => err_invalid("attachment_not_file"),
+            _ => err_internal("attachment_read"),
         })?;
-    let meta = file.metadata().map_err(|_| read_file_err())?;
+    let meta = file
+        .metadata()
+        .map_err(|_| err_internal("attachment_read"))?;
     if !meta.is_file() {
-        return Err(invalid_file_err("attachment_not_file"));
+        return Err(err_invalid("attachment_not_file"));
     }
     if meta.len() > max_bytes {
-        return Err(invalid_file_err("attachment_too_large"));
+        return Err(err_invalid("attachment_too_large"));
     }
     Ok((file, meta.len()))
 }
@@ -181,13 +141,15 @@ pub(crate) fn read_file_bounded_once(path: &Path, max_bytes: u64) -> BistreResul
     let mut buf = vec![0_u8; 64 * 1024];
     let mut limited = file.take(max_bytes.saturating_add(1));
     loop {
-        let n = limited.read(&mut buf).map_err(|_| read_file_err())?;
+        let n = limited
+            .read(&mut buf)
+            .map_err(|_| err_internal("attachment_read"))?;
         if n == 0 {
             break;
         }
         out.extend_from_slice(buf.get(..n).unwrap_or(&[]));
         if u64::try_from(out.len()).unwrap_or(u64::MAX) > max_bytes {
-            return Err(invalid_file_err("attachment_too_large"));
+            return Err(err_invalid("attachment_too_large"));
         }
     }
     Ok(out)

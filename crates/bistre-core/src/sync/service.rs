@@ -28,7 +28,7 @@ const KV_SYNC_CONFIG_KEY: &str = "sync.snapshot_config_v1";
 const VAULT_SYNC_SECRET_KEY: &str = "sync:backend_secret";
 const VAULT_SYNC_PASSPHRASE_KEY: &str = "sync:cached_passphrase";
 
-fn load_stored_config(storage: &StorageHandle) -> BistreResult<StoredSyncConfig> {
+pub(crate) fn load_stored_config(storage: &StorageHandle) -> BistreResult<StoredSyncConfig> {
     let mut cfg = match storage.get_kv_meta(KV_SYNC_CONFIG_KEY)? {
         Some(raw) if !raw.trim().is_empty() => serde_json::from_str::<StoredSyncConfig>(&raw)
             .map_err(|_| crate::tool_spill::err_internal("sync_cfg_decode"))?,

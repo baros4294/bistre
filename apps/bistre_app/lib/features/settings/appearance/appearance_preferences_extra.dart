@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../app/shell_notifiers.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -228,6 +229,13 @@ Widget _buildSyntaxThemeRow(
   );
 }
 
+Future<void> _previewNotificationSound(FolioController ctrl) async {
+  final ok = await BistreDesktopHost.playNotificationSound();
+  if (!ok && !ctrl.session.disposed) {
+    ctrl.showToast(L10nKey.toastNotificationSoundFailed, tone: ToastTone.error);
+  }
+}
+
 List<WidgetBuilder> _desktopRowBuilders(
   BistreLocalizationController l10n,
   FolioController ctrl,
@@ -256,7 +264,7 @@ List<WidgetBuilder> _desktopRowBuilders(
     bottom: EngravedButton(
       label: l10n.t(L10nKey.settingsDesktopNotifyPreview),
       compact: true,
-      onPressed: () => unawaited(BistreDesktopHost.playNotificationSound()),
+      onPressed: () => unawaited(_previewNotificationSound(ctrl)),
     ).align(AlignmentDirectional.centerStart),
   ),
   if (Platform.isWindows || Platform.isLinux) ...[

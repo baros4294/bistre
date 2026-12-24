@@ -804,3 +804,18 @@ async fn push_requires_remote_etag_unless_forced() -> TestResult {
     server_handle.abort();
     Ok(())
 }
+
+#[test]
+fn sync_config_unknown_backend_disables() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = bistre_storage::StorageHandle::open(dir.path().join("sync_unknown.sqlite"))?;
+    storage.set_kv_meta(
+        "sync.snapshot_config_v1".to_owned(),
+        r#"{"backend":"future_cloud_v9","device_id":"dev-1"}"#.to_owned(),
+    )?;
+
+    let cfg = crate::sync::service::load_stored_config(&storage)?;
+    assert_eq!(cfg.backend, SyncBackendKind::Disabled);
+    assert_eq!(cfg.device_id, "dev-1");
+    Ok(())
+}

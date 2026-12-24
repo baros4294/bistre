@@ -295,7 +295,7 @@ async fn call_stt_trimmed(
         ProviderDialect::GoogleGemini => {
             transcribe_gemini_audio(client, provider, keys, model, att, bytes, cfg).await?
         }
-        ProviderDialect::Anthropic => {
+        ProviderDialect::Anthropic | ProviderDialect::Unknown => {
             return Err(crate::tool_spill::err_provider("stt_unsupported_dialect"));
         }
     };
