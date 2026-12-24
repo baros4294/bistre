@@ -13,9 +13,9 @@ use tempfile::tempdir;
 use super::{
     ARCHIVE_DB_NAME, ARCHIVE_META_NAME, ARCHIVE_PROVIDERS_NAME, ArchiveBudget, MAX_ARCHIVE_ENTRIES,
     MAX_PROVIDER_BUNDLE_BYTES, MAX_SINGLE_ATTACHMENT_BYTES, MAX_TOTAL_UNPACK_BYTES,
-    extract_entry_to_file, package_sync_archive, package_sync_archive_with_budget,
-    parse_staged_secrets, read_archive_meta, read_bounded_zip_entry, rollback_database,
-    sanitize_attachment_rel_path, unpack_sync_archive,
+    SyncArchiveMeta, collect_provider_secrets_json, extract_entry_to_file, package_sync_archive,
+    package_sync_archive_with_budget, parse_staged_secrets, read_archive_meta,
+    read_bounded_zip_entry, rollback_database, sanitize_attachment_rel_path, unpack_sync_archive,
 };
 use crate::sync::SYNC_FORMAT_VERSION;
 
@@ -501,6 +501,63 @@ fn package_enforces_total_archive_budgets() -> TestResult {
     assert_eq!(
         total_err.detail_code.as_deref(),
         Some("sync_archive_too_large")
+    );
+    Ok(())
+}
+
+#[test]
+fn package_exact_budget_boundaries() -> TestResult {
+    let (dir, storage, vault) = open_test_env()?;
+    bistre_protocol::atomic_write_bytes_private(
+        &dir.path().join("attachments/exact.bin"),
+        &[b'E'; 64],
+    )?;
+    attach_node_refs(&storage, &["attachments/exact.bin".to_owned()])?;
+
+    let health = storage.health()?;
+    let meta_len = u64::try_from(
+        serde_json::to_vec(&SyncArchiveMeta {
+            format_version: SYNC_FORMAT_VERSION,
+            schema_version: health.schema_version,
+            created_at_ms: 1_000,
+            includes_providers: false,
+        })?
+        .len(),
+    )?;
+    let tmp_db = dir.path().join("exact-probe.sqlite3");
+    storage.backup_database(&tmp_db)?;
+    let db_len = std::fs::metadata(&tmp_db)?.len();
+
+    let exact_budget = ArchiveBudget {
+        entries_left: 3,
+        bytes_left: meta_len + db_len + 64,
+        single_cap: 64,
+    };
+    let (archive, schema) =
+        package_sync_archive_with_budget(dir.path(), &storage, &vault, false, 1_000, exact_budget)?;
+    assert_ne!(archive.len(), 0);
+    assert_eq!(schema, health.schema_version);
+
+    vault.put("mcp_env:boundary", b"x")?;
+    let overhead = collect_provider_secrets_json(&storage, &vault)?.len() - 1;
+    let exact_secret = vec![b'x'; MAX_PROVIDER_BUNDLE_BYTES - overhead];
+    vault.put("mcp_env:boundary", &exact_secret)?;
+    assert_eq!(
+        collect_provider_secrets_json(&storage, &vault)?.len(),
+        MAX_PROVIDER_BUNDLE_BYTES
+    );
+    let (with_prov, _) = package_sync_archive(dir.path(), &storage, &vault, true, 1_000)?;
+    assert_ne!(with_prov.len(), 0);
+
+    let over_secret = vec![b'x'; MAX_PROVIDER_BUNDLE_BYTES - overhead + 1];
+    vault.put("mcp_env:boundary", &over_secret)?;
+    let prov_err = package_sync_archive(dir.path(), &storage, &vault, true, 1_000)
+        .err()
+        .ok_or("expected oversized provider bundle error")?;
+    assert_eq!(prov_err.key, DiagnosticKey::SyncFailed);
+    assert_eq!(
+        prov_err.detail_code.as_deref(),
+        Some("sync_providers_too_large")
     );
     Ok(())
 }
