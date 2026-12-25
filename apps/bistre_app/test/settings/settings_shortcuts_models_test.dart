@@ -191,7 +191,7 @@ void main() {
     t,
   ) async {
     await withShell(t, layout: ShellLayout.phone, (s) async {
-      await openSettingsTab(t, s.controller, SettingsTab.providers);
+      await openSettingsTab(t, s.controller, SettingsTab.defaultModels);
       final row = find.byType(HistoryLimitRow);
       await scrollSettingsTo(t, row);
       final dd = _k('history_limit_dropdown');
@@ -257,7 +257,7 @@ void main() {
     (t) async {
       await withShell(t, (s) async {
         final c = s.controller;
-        await openSettingsTab(t, c, SettingsTab.providers);
+        await openSettingsTab(t, c, SettingsTab.defaultModels);
         final list = find.byType(ThinkingLevelsChecklist);
         await scrollSettingsTo(t, list);
         await scrollSettingsTo(t, _k('thinking_level_row_max'));
@@ -300,7 +300,14 @@ void main() {
           lessThan(ShellLayout.desktop.size.height),
         );
 
-        c.openSettingsAt(SettingsTab.providers, sectionKey: 'default_models');
+        c.openSettingsAt(SettingsTab.providers, sectionKey: 'providers');
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
+        expect(find.byType(DefaultModelsSettingsView), findsNothing);
+
+        c.openSettingsAt(
+          SettingsTab.defaultModels,
+          sectionKey: 'default_models',
+        );
         await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(c.pendingSettingsSectionKey, isNull);
         final defaults = find.byType(DefaultModelsSettingsView);
@@ -548,7 +555,7 @@ void main() {
       await withShell(t, (s) async {
         final c = s.controller;
         await c.updateSettings(
-          c.settings.copyWith(theme: 'dark_slate'),
+          c.settings.copyWith(theme: 'night'),
           quiet: true,
         );
         await t.pumpAndSettle();
@@ -583,19 +590,19 @@ void main() {
           return null;
         }
 
-        expect(previewBg(), const Color(0xFF151619));
+        expect(previewBg(), BistreThemeData.warmDark.codeBg);
 
         await pickDropdownOption(
           t,
           syntaxDd,
-          s.t(L10nKey.settingsPrefsSyntaxThemeEspressoAmber),
+          s.t(L10nKey.settingsPrefsSyntaxThemeSlateDark),
         );
-        expect(c.uiPrefs.codeSyntaxThemeDark, 'espresso_amber');
-        expect(previewBg(), BistreSyntaxPalette.espressoAmber.background);
+        expect(c.uiPrefs.codeSyntaxThemeDark, 'slate_dark');
+        expect(previewBg(), BistreSyntaxPalette.slateDark.background);
 
         await pickDropdownOption(t, syntaxDd, autoLabel);
         expect(c.uiPrefs.codeSyntaxThemeDark, isEmpty);
-        expect(previewBg(), const Color(0xFF151619));
+        expect(previewBg(), BistreThemeData.warmDark.codeBg);
       });
     },
   );

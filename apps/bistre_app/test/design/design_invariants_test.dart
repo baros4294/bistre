@@ -525,65 +525,60 @@ void main() {
       },
     );
 
-    test(
-      'cool and warm presets resolve harmonized code surfaces and palettes',
-      () {
-        const cases = <(String, bool, String, int)>[
-          ('dark_slate', true, 'slate_dark', 0xFF151619),
-          ('night_blue', true, 'slate_dark', 0xFF151820),
-          ('clean_paper', false, 'github_light', 0xFFECECEA),
-          ('blue_cream', false, 'github_light', 0xFFE4E3D9),
-          ('day', false, '', 0xFFEBE4D8),
-          ('night', true, '', 0xFF201914),
-          ('pure_black', true, '', 0xFF11100F),
-        ];
-        for (final (id, isDark, expectedSyntax, expectedSurface) in cases) {
-          final resolved = BistreThemeData.resolve(isDark: isDark, themeId: id);
-          expect(
-            (
-              resolved.effectiveSyntaxThemeId,
-              resolved.codeCardSurface.toARGB32(),
-            ),
-            (expectedSyntax, expectedSurface),
-          );
-        }
-
-        final explicit = BistreThemeData.resolve(
-          isDark: true,
-          themeId: 'dark_slate',
-          syntaxThemeId: 'espresso_amber',
-        );
+    test('curated presets and migrated legacy IDs resolve harmonized code surfaces and palettes', () {
+      const cases = <(String, bool, String, int)>[
+        ('day', false, '', 0xFFEBE4D8),
+        ('deep_sepia', false, '', 0xFFDFD1B7),
+        ('night', true, '', 0xFF201914),
+        ('pure_black', true, '', 0xFF11100F),
+        ('dark_slate', true, '', 0xFF201914),
+        ('night_blue', true, '', 0xFF201914),
+        ('clean_paper', false, '', 0xFFEBE4D8),
+        ('blue_cream', false, '', 0xFFEBE4D8),
+      ];
+      for (final (id, isDark, expectedSyntax, expectedSurface) in cases) {
+        final resolved = BistreThemeData.resolve(isDark: isDark, themeId: id);
         expect(
-          (explicit.effectiveSyntaxThemeId, explicit.codeCardSurface),
-          ('espresso_amber', BistreSyntaxPalette.espressoAmber.background),
+          (
+            resolved.effectiveSyntaxThemeId,
+            resolved.codeCardSurface.toARGB32(),
+          ),
+          (expectedSyntax, expectedSurface),
         );
-      },
-    );
+      }
+
+      final explicit = BistreThemeData.resolve(
+        isDark: true,
+        themeId: 'night',
+        syntaxThemeId: 'espresso_amber',
+      );
+      expect(
+        (explicit.effectiveSyntaxThemeId, explicit.codeCardSurface),
+        ('espresso_amber', BistreSyntaxPalette.espressoAmber.background),
+      );
+    });
 
     test('highlightCodeSpans resolves empty override to preset palette on codeCardSurface', () {
-      final nightBlue = BistreThemeData.resolve(
-        isDark: true,
-        themeId: 'night_blue',
-      );
+      final warmDark = BistreThemeData.resolve(isDark: true, themeId: 'night');
       final autoSpan = highlightCodeSpans(
         'fn main() {}',
-        nightBlue,
+        warmDark,
         syntaxThemeIdOverride: '',
         cacheResult: false,
       );
-      final expectedAuto = BistreSyntaxPalette.slateDark.resolvedOn(
-        nightBlue.codeCardSurface,
+      final expectedAuto = BistreSyntaxPalette.espressoAmber.resolvedOn(
+        warmDark.codeCardSurface,
       );
       expect(autoSpan.style?.color, expectedAuto.base);
 
       final explicitSpan = highlightCodeSpans(
         'fn main() {}',
-        nightBlue,
-        syntaxThemeIdOverride: 'espresso_amber',
+        warmDark,
+        syntaxThemeIdOverride: 'slate_dark',
         cacheResult: false,
       );
-      final expectedExplicit = BistreSyntaxPalette.espressoAmber.resolvedOn(
-        BistreSyntaxPalette.espressoAmber.background,
+      final expectedExplicit = BistreSyntaxPalette.slateDark.resolvedOn(
+        BistreSyntaxPalette.slateDark.background,
       );
       expect(explicitSpan.style?.color, expectedExplicit.base);
     });

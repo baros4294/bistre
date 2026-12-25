@@ -198,35 +198,42 @@ class ThemePresetChoices extends StatelessWidget {
 
   static String _presetLabel(BistreLocalizationController l10n, String id) =>
       l10n.t(switch (id) {
-        'blue_cream' => L10nKey.settingsAppearancePresetBlueCream,
-        'night_blue' => L10nKey.settingsAppearancePresetNightBlue,
-        'warm_ivory' => L10nKey.settingsAppearancePresetWarmIvory,
         'deep_sepia' => L10nKey.settingsAppearancePresetDeepSepia,
         'night' => L10nKey.settingsAppearancePresetWarmDark,
         'pure_black' => L10nKey.settingsAppearancePresetPureBlack,
-        'clean_paper' => L10nKey.settingsAppearancePresetCleanPaper,
-        'dark_slate' => L10nKey.settingsAppearancePresetDarkSlate,
         _ => L10nKey.settingsAppearancePresetWarmSepia,
       });
 
   @override
   Widget build(BuildContext context) {
-    final desired = (132.0 * textScaleOf(context)).clamp(132.0, 210.0),
+    final minCard = (128.0 * textScaleOf(context)).clamp(128.0, 200.0),
         sampleAa = l10n.t(L10nKey.settingsAppearanceThemeSampleAa),
         theme = BistreTheme.of(context);
+    const gap = BistreSpacing.s8;
     return LayoutBuilder(
-      builder: (context, constraints) => bistreWrap([
-        for (final preset in BistreThemePreset.presets)
-          _themePreviewCard(
-            theme,
-            preset,
-            _presetLabel(l10n, preset.id),
-            sampleAa,
-            math.min(constraints.maxWidth, desired),
-            activePresetId == preset.id,
-            () => onSelectPreset(preset.id),
-          ),
-      ], spacing: BistreSpacing.s8),
+      builder: (context, constraints) {
+        final maxW = constraints.maxWidth;
+        final cols = !maxW.isFinite || maxW >= minCard * 4 + gap * 3
+            ? 4
+            : maxW >= minCard * 2 + gap
+            ? 2
+            : 1;
+        final cardW = maxW.isFinite
+            ? ((maxW - gap * (cols - 1)) / cols).floorToDouble()
+            : minCard;
+        return bistreWrap([
+          for (final preset in BistreThemePreset.presets)
+            _themePreviewCard(
+              theme,
+              preset,
+              _presetLabel(l10n, preset.id),
+              sampleAa,
+              cardW,
+              activePresetId == preset.id,
+              () => onSelectPreset(preset.id),
+            ),
+        ], spacing: gap);
+      },
     );
   }
 }

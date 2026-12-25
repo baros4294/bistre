@@ -350,10 +350,13 @@ void main() {
         await t.pumpAndSettle();
         expect(find.byType(CommandPalette), findsNothing);
 
-        c.openSettingsAt(SettingsTab.providers, sectionKey: 'default_models');
+        c.openSettingsAt(
+          SettingsTab.defaultModels,
+          sectionKey: 'default_models',
+        );
         expect(
           (c.settingsOpen, c.settingsTab, c.pendingSettingsSectionKey),
-          (true, SettingsTab.providers, 'default_models'),
+          (true, SettingsTab.defaultModels, 'default_models'),
         );
         c.clearPendingSettingsSectionKey();
         expect(c.pendingSettingsSectionKey, isNull);

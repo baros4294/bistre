@@ -258,8 +258,15 @@ class EngineSettings {
     'mask_window_title_and_notifications': maskWindowTitleAndNotifications,
   };
 
+  static String _normalizeTheme(String raw) => switch (raw) {
+    'system' || 'day' || 'deep_sepia' || 'night' || 'pure_black' => raw,
+    'night_blue' || 'dark_slate' => 'night',
+    'blue_cream' || 'warm_ivory' || 'clean_paper' => 'day',
+    _ => 'day',
+  };
+
   static EngineSettings fromJson(Map<String, Object?> m) => EngineSettings(
-    theme: jsonStr(m, 'theme', 'system'),
+    theme: _normalizeTheme(jsonStr(m, 'theme', 'system')),
     layoutMode: jsonStr(m, 'layout_mode', 'bubbles'),
     locale: jsonStr(m, 'locale', 'en'),
     trustPreset: jsonStr(m, 'trust_preset', 'guided_craft'),

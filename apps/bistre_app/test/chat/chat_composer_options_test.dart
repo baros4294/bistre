@@ -334,7 +334,7 @@ void main() {
         t.getRect(find.text(s.t(L10nKey.chatEmptyIntro))).top,
         greaterThan(120),
       );
-      s.controller.openSettings();
+      s.controller.openSettings(SettingsTab.defaultModels);
       await t.pumpAndSettle();
       final heading = find.text(
         s.t(L10nKey.settingsDefaultModelsThinkingLevelsHeading),

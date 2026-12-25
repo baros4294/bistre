@@ -270,7 +270,7 @@ void main() {
 
     test("settings search covers every page's own labels", () {
       const cases = <L10nKey, SettingsTab>{
-        L10nKey.settingsAssistantsDefaultProvider: SettingsTab.providers,
+        L10nKey.settingsAssistantsDefaultProvider: SettingsTab.defaultModels,
         L10nKey.automationsTitle: SettingsTab.agent,
         L10nKey.skillsTitle: SettingsTab.agent,
         L10nKey.settingsTabShortcuts: SettingsTab.general,
@@ -278,7 +278,7 @@ void main() {
         L10nKey.settingsDesktopSystemTray: SettingsTab.general,
         L10nKey.settingsAppearanceChatDensity: SettingsTab.appearance,
         L10nKey.providerFieldBaseUrl: SettingsTab.providers,
-        L10nKey.settingsHistoryLimit: SettingsTab.providers,
+        L10nKey.settingsHistoryLimit: SettingsTab.defaultModels,
       };
       for (final e in cases.entries) {
         expect(

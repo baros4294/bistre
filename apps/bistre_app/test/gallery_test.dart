@@ -142,22 +142,22 @@ Future<void> _shootPairwiseCore(GalleryShooter g) async {
   await g.shoot(
     'responsive-narrow-desktop-600',
     size: GallerySize.compactDesktop,
-    theme: 'warm_ivory',
+    theme: 'day',
     fixtures: seedStressFixtures,
     prepare: _openLongChat,
   );
 }
 
 Future<void> _shootShellStates(GalleryShooter g, int now) async {
-  await g.shoot('shell-first-run', connected: false, theme: 'warm_ivory');
+  await g.shoot('shell-first-run', connected: false, theme: 'day');
   await g.shoot(
     'shell-chat-rich-table-math-mermaid',
-    theme: 'clean_paper',
+    theme: 'deep_sepia',
     prepare: (s) => s.ctrl.selectThread('t-rich'),
   );
   await g.shoot(
     'shell-chat-sources-and-attachments',
-    theme: 'blue_cream',
+    theme: 'day',
     prepare: (s) => _prepareSourcesAndAttachments(s, now),
   );
   await g.shoot(
@@ -183,7 +183,7 @@ Future<void> _shootShellStates(GalleryShooter g, int now) async {
   );
   await g.shoot(
     'shell-retry-backoff',
-    theme: 'dark_slate',
+    theme: 'night',
     prepare: (s) => s.emit(const <BistreEvent>[
       DiagnosticRaisedEvent(
         key: 'diag.run.backoff_waiting',
@@ -194,7 +194,7 @@ Future<void> _shootShellStates(GalleryShooter g, int now) async {
   );
   await g.shoot(
     'shell-error-spending-limit',
-    theme: 'night_blue',
+    theme: 'pure_black',
     prepare: (s) => s.emit(const <BistreEvent>[
       DiagnosticRaisedEvent(key: 'diag.wallet.ceiling_exceeded'),
     ]),
@@ -210,7 +210,7 @@ Future<void> _shootShellStates(GalleryShooter g, int now) async {
   await g.shoot(
     'shell-tabs-runs-dock-wide',
     size: GallerySize.wide,
-    theme: 'night_blue',
+    theme: 'night',
     fixtures: seedSubagentRuns,
     prepare: (s) async {
       await s.ctrl.selectThread('t-2');
@@ -318,10 +318,10 @@ Future<void> _shootCompositeSheets(
     g.outDir,
     g.written,
     g.problems,
-    'sheet-syntax-9-presets-4-palettes.png',
-    const Size(1380, 900),
+    'sheet-syntax-presets.png',
+    const Size(1280, 760),
     BistreThemeData.warmDark,
-    buildNinePresetsSyntaxGrid(),
+    buildFourPresetsSyntaxGrid(),
   );
   await _shootAsidesSheet(tester, l10n, g);
   await _shootSettingsControlsSheet(tester, l10n, g);

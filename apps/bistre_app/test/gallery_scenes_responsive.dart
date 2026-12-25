@@ -39,7 +39,7 @@ Future<void> _shootPhone320(GalleryShooter g) async {
   await g.shoot(
     'responsive-phone320-settings',
     size: GallerySize.phone320,
-    theme: 'warm_ivory',
+    theme: 'day',
     prepare: (s) async {
       s.ctrl.openSettings(SettingsTab.providers);
       await s.tester.pumpAndSettle();
@@ -71,7 +71,7 @@ Future<void> _shootNarrowSplit760(GalleryShooter g) async {
   await g.shoot(
     'responsive-narrow-split-settings',
     size: GallerySize.narrowSplit,
-    theme: 'clean_paper',
+    theme: 'deep_sepia',
     fixtures: seedMultiKeyProvider,
     prepare: (s) async {
       s.ctrl.openSettings(SettingsTab.providers);
@@ -81,7 +81,7 @@ Future<void> _shootNarrowSplit760(GalleryShooter g) async {
   await g.shoot(
     'responsive-narrow-split-inspector',
     size: GallerySize.narrowSplit,
-    theme: 'dark_slate',
+    theme: 'night',
     prepare: (s) async {
       s.ctrl.toggleInspector();
       await s.tester.pumpAndSettle();
@@ -90,7 +90,7 @@ Future<void> _shootNarrowSplit760(GalleryShooter g) async {
   await g.shoot(
     'responsive-narrow-split-document',
     size: GallerySize.narrowSplit,
-    theme: 'warm_ivory',
+    theme: 'day',
     prepare: (s) async {
       if (s.ctrl.layoutMode != FolioLayoutMode.openFolio) {
         s.ctrl.toggleLayoutMode();
