@@ -17,26 +17,14 @@ import 'thread_export_sheet.dart';
 
 /// Single source of truth for thread export formats, icons, and l10n keys.
 enum ChatExportFormat {
-  markdown(
-    BistreUiIcon.exportIcon,
-    L10nKey.chatInspectorExportMd,
-    L10nKey.paletteExportMarkdown,
-  ),
-  html(
-    BistreUiIcon.document,
-    L10nKey.chatInspectorExportHtml,
-    L10nKey.paletteExportHtml,
-  ),
-  json(
-    BistreUiIcon.code,
-    L10nKey.chatInspectorExportJson,
-    L10nKey.paletteExportJson,
-  );
+  markdown(BistreUiIcon.exportIcon, L10nKey.chatInspectorExportMd),
+  html(BistreUiIcon.document, L10nKey.chatInspectorExportHtml),
+  json(BistreUiIcon.code, L10nKey.chatInspectorExportJson);
 
-  const ChatExportFormat(this.icon, this.inspectorKey, this.paletteKey);
+  const ChatExportFormat(this.icon, this.inspectorKey);
 
   final BistreUiIcon icon;
-  final L10nKey inspectorKey, paletteKey;
+  final L10nKey inspectorKey;
 
   String get ext => exportFileExtension(name);
   L10nKey get filterKey => exportFileFilterKey(name);
@@ -44,14 +32,13 @@ enum ChatExportFormat {
   void run(
     BistreLocalizationController l10n,
     FolioController ctrl, {
-    bool palette = false,
     String? branchScope,
     bool? includeThinking,
     bool? includeTools,
   }) => unawaited(
     ctrl.exportActiveThreadToFileOrClipboard(
       name,
-      saveTitle: l10n.t(palette ? paletteKey : inspectorKey),
+      saveTitle: l10n.t(inspectorKey),
       filterLabel: l10n.t(filterKey),
       branchScope: branchScope,
       includeThinking: includeThinking,

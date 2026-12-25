@@ -767,8 +767,8 @@ void main() {
         );
         for (final fmt in ChatExportFormat.values) {
           expect(find.text(s.t(fmt.inspectorKey)), findsNothing);
-          expect(find.text(s.t(fmt.paletteKey)), findsNothing);
         }
+        expect(find.text(s.t(L10nKey.paletteExportChat)), findsNothing);
         await tapVisible(t, find.text(s.t(L10nKey.settingsStorageExportAll)));
         expect(
           (saves.last['filterLabel'], saves.last['filterSpec']),

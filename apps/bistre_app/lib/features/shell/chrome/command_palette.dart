@@ -11,7 +11,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
-import 'chat_header_actions.dart' show ChatExportFormat;
 import 'global_search_hit_card.dart';
 
 /// Instant keyboard-driven Command Menu across Actions, Projects, Chats, and Assistants.
@@ -21,11 +20,13 @@ class CommandPalette extends StatefulWidget {
     required this.controller,
     required this.onTriggerFindInChat,
     required this.onTriggerSearch,
+    this.onTriggerExport,
   });
 
   final FolioController controller;
   final VoidCallback onTriggerFindInChat;
   final VoidCallback onTriggerSearch;
+  final VoidCallback? onTriggerExport;
 
   @override
   State<CommandPalette> createState() => _CommandPaletteState();
@@ -62,41 +63,10 @@ class _CommandPaletteState extends State<CommandPalette>
 
     final all = <_PaletteEntry>[
       act(
-        BistreUiIcon.key,
-        L10nKey.settingsTabProviders,
-        ctrl.openSettings,
-        'settings',
-      ),
-      act(
         BistreUiIcon.newChat,
         L10nKey.shortcutNewFolio,
         () => unawaited(ctrl.createNewFolio()),
         'new_chat',
-      ),
-      act(
-        BistreUiIcon.sliders,
-        L10nKey.chatInspectorTitle,
-        ctrl.toggleInspector,
-      ),
-      act(
-        BistreUiIcon.sidebar,
-        L10nKey.shortcutSidebar,
-        ctrl.toggleSidebar,
-        'sidebar',
-      ),
-      act(
-        ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
-        L10nKey.shortcutTheme,
-        ctrl.toggleTheme,
-        'theme',
-      ),
-      act(
-        ctrl.layoutMode == FolioLayoutMode.openFolio
-            ? BistreUiIcon.bubbles
-            : BistreUiIcon.document,
-        L10nKey.shortcutLayout,
-        ctrl.toggleLayoutMode,
-        'layout',
       ),
       act(
         BistreUiIcon.search,
@@ -105,22 +75,39 @@ class _CommandPaletteState extends State<CommandPalette>
         'find_in_chat',
       ),
       act(
-        BistreUiIcon.search,
+        BistreUiIcon.chat,
         L10nKey.shortcutSearch,
         widget.onTriggerSearch,
         'search',
+      ),
+      act(BistreUiIcon.server, L10nKey.studioTitle, ctrl.toggleWorkbench),
+      act(
+        BistreUiIcon.bookOpen,
+        L10nKey.paletteSplitView,
+        ctrl.toggleSplitView,
+      ),
+      act(
+        BistreUiIcon.sidebar,
+        L10nKey.shortcutSidebar,
+        ctrl.toggleSidebar,
+        'sidebar',
+      ),
+      if (ctrl.activeThread != null && widget.onTriggerExport != null)
+        act(
+          BistreUiIcon.exportIcon,
+          L10nKey.paletteExportChat,
+          widget.onTriggerExport!,
+        ),
+      act(
+        BistreUiIcon.key,
+        L10nKey.settingsTabProviders,
+        ctrl.openSettings,
+        'settings',
       ),
       act(
         BistreUiIcon.think,
         L10nKey.settingsTabDefaultModels,
         () => ctrl.openSettings(SettingsTab.defaultModels),
-      ),
-      act(BistreUiIcon.server, L10nKey.studioTitle, ctrl.toggleStudioPane),
-      act(BistreUiIcon.sidebar, L10nKey.paletteSplitView, ctrl.toggleSplitView),
-      act(
-        BistreUiIcon.download,
-        L10nKey.settingsSubtabUpdatesUpdates,
-        () => ctrl.openSettingsAt(SettingsTab.data, sectionKey: 'updates'),
       ),
       act(
         BistreUiIcon.keyboard,
@@ -128,9 +115,11 @@ class _CommandPaletteState extends State<CommandPalette>
         () => ctrl.openSettingsAt(SettingsTab.general, sectionKey: 'shortcuts'),
         'shortcuts',
       ),
-      if (ctrl.activeThread != null)
-        for (final f in ChatExportFormat.values)
-          act(f.icon, f.paletteKey, () => f.run(l10n, ctrl, palette: true)),
+      act(
+        BistreUiIcon.download,
+        L10nKey.settingsSubtabUpdatesUpdates,
+        () => ctrl.openSettingsAt(SettingsTab.data, sectionKey: 'updates'),
+      ),
       for (final project in ctrl.projects)
         (
           section: projectsSection,

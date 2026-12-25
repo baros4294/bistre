@@ -108,16 +108,13 @@ Widget buildInspectorUsageSpend(
   required VoidCallback onApplyLimit,
   required VoidCallback onRemoveLimit,
 }) => bistreColumn([
-  InkText.caption(l10n.t(L10nKey.chatInspectorUsageSpendLimit), isHeader: true),
   if (usage.$1 > 0 || usage.$2 > 0) ...[
+    InkText.caption(l10n.t(L10nKey.chatInspectorUsageTitle), isHeader: true),
     const SizedBox(height: 8),
     _buildUsageReadout(theme, l10n, usage),
+    const SizedBox(height: 14),
   ],
-  const SizedBox(height: 10),
-  InkText.caption(
-    l10n.t(L10nKey.settingsBudgetChatLimit),
-    color: theme.inkSecondary,
-  ),
+  InkText.caption(l10n.t(L10nKey.settingsBudgetChatLimit), isHeader: true),
   const SizedBox(height: 6),
   LayoutBuilder(
     builder: (_, constraints) => bistreWrap(
