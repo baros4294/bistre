@@ -256,7 +256,9 @@ class FolioController extends FolioControllerBase {
       siblings.length - 1,
     );
     threadStore.branchSelectionVersion++;
+    threadStore.branchGeneration++;
     notify(StoreMask.thread);
+    unawaited(threadController.refreshTodos());
   }
 
   @override
@@ -269,6 +271,7 @@ class FolioController extends FolioControllerBase {
     threadStore.branchSelectionVersion++;
     threadStore.branchGeneration++;
     notify(StoreMask.threadCtx);
+    unawaited(threadController.refreshTodos());
   }
 
   int? get activeContextLimitOrFetch {
