@@ -125,7 +125,7 @@ pub(crate) fn has_forbidden_tool_path(tool_name: &str, args: &serde_json::Value)
         });
     blocked_slug
         || (tool_name != "skill_load"
-            && ["path", "file_path", "from", "to", "rel_path"]
+            && ["path", "file_path", "from", "to", "rel_path", "subpath"]
                 .into_iter()
                 .filter_map(str_arg)
                 .any(is_forbidden_secret_path))

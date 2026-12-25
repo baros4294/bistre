@@ -221,3 +221,79 @@ fn open_regular_file_enforces_target_kind() -> TestResult {
 
     Ok(())
 }
+
+#[test]
+fn final_path_resolves_opened_handle() -> TestResult {
+    use bistre_crypto::fs_confinement::{
+        ConfinedOpen, final_path_for_file, normalize_windows_verbatim, open_confined,
+    };
+    use std::path::Path;
+
+    let dir = tempdir()?;
+    let sub = dir.path().join("sub");
+    std::fs::create_dir_all(&sub)?;
+    let target = sub.join("hello.txt");
+    atomic_write_bytes(&target, b"hello-confined")?;
+
+    let (file, verified_rel) =
+        open_confined(dir.path(), Path::new("sub/hello.txt"), ConfinedOpen::Read)?;
+    let resolved = final_path_for_file(&file)?;
+    let expected = normalize_windows_verbatim(std::fs::canonicalize(&target)?);
+    assert_eq!(resolved, expected);
+    assert_eq!(verified_rel, Path::new("sub").join("hello.txt"));
+    Ok(())
+}
+
+#[test]
+fn open_confined_rejects_workspace_symlinks() -> TestResult {
+    use bistre_crypto::fs_confinement::{ConfinedOpen, open_confined};
+    use std::io::ErrorKind;
+    use std::path::Path;
+
+    let dir = tempdir()?;
+    let env_file = dir.path().join(".env");
+    let sub = dir.path().join("real_sub");
+    std::fs::create_dir_all(&sub)?;
+    atomic_write_bytes(&env_file, b"SECRET=1")?;
+    atomic_write_bytes(&sub.join("note.txt"), b"ok")?;
+
+    let link_file = dir.path().join("readme_link.txt");
+    let link_dir = dir.path().join("dir_link");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&env_file, &link_file)?;
+        std::os::unix::fs::symlink(&sub, &link_dir)?;
+    }
+    #[cfg(windows)]
+    {
+        if let Err(err) = std::os::windows::fs::symlink_file(&env_file, &link_file) {
+            if err.raw_os_error() == Some(1314) {
+                return Ok(());
+            }
+            return Err(err.into());
+        }
+        if let Err(err) = std::os::windows::fs::symlink_dir(&sub, &link_dir) {
+            if err.raw_os_error() == Some(1314) {
+                return Ok(());
+            }
+            return Err(err.into());
+        }
+    }
+
+    let file_err = open_confined(dir.path(), Path::new("readme_link.txt"), ConfinedOpen::Read);
+    assert_eq!(
+        file_err.err().map(|e| e.kind()),
+        Some(ErrorKind::PermissionDenied)
+    );
+
+    let dir_err = open_confined(
+        dir.path(),
+        Path::new("dir_link/note.txt"),
+        ConfinedOpen::Read,
+    );
+    assert_eq!(
+        dir_err.err().map(|e| e.kind()),
+        Some(ErrorKind::PermissionDenied)
+    );
+    Ok(())
+}

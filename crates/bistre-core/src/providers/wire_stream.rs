@@ -89,8 +89,6 @@ pub struct StreamOutcome {
     pub dropped_incomplete_tool_calls: bool,
     /// True once HTTP 200 headers arrived (request accepted and billable by the provider).
     pub dispatched: bool,
-    /// True when a `background: true` server job was last reported `in_progress` or `queued`.
-    pub background_in_progress: bool,
 }
 
 /// Ordered accumulator key ensuring numeric indices sort numerically (`0 < 1 < 2 < 10`) rather
@@ -547,13 +545,6 @@ impl StreamState {
 
     fn capture_openai(&mut self, val: &Value) {
         let kind = val.get("type").and_then(Value::as_str).unwrap_or("");
-        if let Some(status) = val
-            .pointer("/response/status")
-            .or_else(|| val.get("status"))
-            .and_then(Value::as_str)
-        {
-            self.out.background_in_progress = matches!(status, "in_progress" | "queued");
-        }
         // Accept any non-empty Responses id (not only `resp_`), supporting xAI and compatible gateways.
         if let Some(id) = val
             .pointer("/response/id")
@@ -636,7 +627,6 @@ impl StreamState {
             }
             "response.completed" => {
                 self.out.final_usage_seen = true;
-                self.out.background_in_progress = false;
                 if let Some(outputs) = val.pointer("/response/output").and_then(Value::as_array) {
                     for item in outputs {
                         self.capture_openai_output_item(item, None, true);
