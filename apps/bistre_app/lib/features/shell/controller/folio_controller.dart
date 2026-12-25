@@ -19,6 +19,7 @@ import 'folio_controller_models.dart';
 import 'session_controller.dart';
 import 'session_store.dart';
 import 'settings_controller.dart';
+import 'stores/render_projection_sync.dart';
 import 'thread_controller.dart';
 import 'thread_store.dart';
 import 'ui_prefs_store.dart';
@@ -453,6 +454,7 @@ class FolioController extends FolioControllerBase {
           ..selectedChildIndex.remove('__root__')
           ..branchSelectionVersion += 1;
         if (!more) threadStore.partialThreadSpendMicros = null;
+        await loadEarlierRenderProjectionPage(this);
         notify(StoreMask.thread);
         return page.isNotEmpty;
       });

@@ -211,13 +211,20 @@ impl StorageHandle {
         thread_id: &str,
         head_node_id: Option<&str>,
     ) -> BistreResult<Vec<TodoItemRecord>> {
-        let items = self.list_todos(thread_id)?;
+        let conn = self.open_reader()?;
+        let items = list_todos_on(&conn, thread_id)?;
+        if items.is_empty()
+            || !items
+                .iter()
+                .any(|t| t.created_at_node_id.is_some() || t.completed_at_node_id.is_some())
+        {
+            return Ok(items);
+        }
         let Some(head) = head_node_id else {
             let empty: HashSet<String> = HashSet::new();
             return Ok(resolve_branch_todos(items, &empty));
         };
-        let branch = self.list_branch(thread_id, head)?;
-        let branch_ids: HashSet<String> = branch.into_iter().map(|n| n.id).collect();
+        let branch_ids = crate::thread_queries::list_branch_node_ids_on(&conn, thread_id, head)?;
         Ok(resolve_branch_todos(items, &branch_ids))
     }
 }

@@ -30,8 +30,13 @@ mod scoped_search;
 pub mod search;
 mod steering_repo;
 mod subagent_repo;
+#[cfg(any(test, feature = "test-support"))]
+#[path = "tests/test_support_helpers.rs"]
+mod test_support_helpers;
 #[cfg(test)]
 mod tests;
+#[cfg(any(test, feature = "test-support"))]
+pub use test_support_helpers::build_legacy_schema_fixture;
 mod thread_batch_repo;
 mod thread_commit;
 mod thread_queries;
@@ -80,7 +85,7 @@ pub use durability::{
 pub use harness::{AgentRunUpdate, AttachmentRef, CreateAgentRunParams};
 pub use harness_recovery::InterruptedRecoveryBatch;
 pub use maintenance::restore::StagedDatabaseRestore;
-pub use node_lookup::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS};
+pub use node_lookup::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS, RenderProjectionSnapshot};
 pub use read_pool::ReadPoolQuiesceGuard;
 pub use remote_deletions::PendingRemoteDeletion;
 pub use scoped_search::{MemoryAccessScope, ScopedHistoryQuery};

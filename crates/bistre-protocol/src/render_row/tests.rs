@@ -37,6 +37,8 @@ fn default_request(is_streaming: bool) -> RenderProjectionRequest {
         is_streaming,
         streaming_text: None,
         streaming_thinking: None,
+        before_node_id: None,
+        limit: None,
     }
 }
 
@@ -50,12 +52,15 @@ fn empty_thread_projects_zero_rows() {
         excluded_node_ids: &[],
         pinned_context_node_id: None,
         pinned_reply_ids: &[],
+        has_earlier: false,
     };
     let proj = project_thread_render_rows(&input);
     assert_eq!(proj.schema_version, RENDER_PROJECTION_SCHEMA_VERSION);
     assert_eq!(proj.rows, Vec::new());
     assert_eq!(proj.visible_node_count, 0);
     assert_eq!(proj.nav_turn_count, 0);
+    assert!(!proj.has_earlier);
+    assert!(proj.oldest_node_id.is_none());
 }
 
 #[test]
@@ -85,6 +90,7 @@ fn normal_turns_project_badges_actions_dividers() {
         excluded_node_ids: &excluded,
         pinned_context_node_id: Some("a1"),
         pinned_reply_ids: &pinned,
+        has_earlier: false,
     };
     let proj = project_thread_render_rows(&input);
     assert_eq!(proj.rows.len(), 3);
@@ -146,6 +152,7 @@ fn tool_turn_groups_thinking_steps() {
         excluded_node_ids: &[],
         pinned_context_node_id: None,
         pinned_reply_ids: &[],
+        has_earlier: false,
     };
     let proj = project_thread_render_rows(&input);
     assert_eq!(proj.rows.len(), 2);
@@ -205,6 +212,7 @@ fn standalone_plan_approval_card_projects() {
         excluded_node_ids: &[],
         pinned_context_node_id: None,
         pinned_reply_ids: &[],
+        has_earlier: false,
     };
     let proj = project_thread_render_rows(&input);
     assert_eq!(proj.rows.len(), 2);
@@ -238,6 +246,7 @@ fn branch_fold_banner_projects_turns() -> crate::BistreResult<()> {
         excluded_node_ids: &[],
         pinned_context_node_id: None,
         pinned_reply_ids: &[],
+        has_earlier: false,
     };
     let proj = project_thread_render_rows(&input);
     assert_eq!(proj.rows.len(), 3);
@@ -258,4 +267,34 @@ fn branch_fold_banner_projects_turns() -> crate::BistreResult<()> {
         Some(RenderRowKind::StreamingTurn)
     );
     Ok(())
+}
+
+#[test]
+fn windowed_projection_tracks_cursor_and_suppresses_synthetic_root_pager() {
+    let old_branch = make_node("a_old", Some("u0"), NodeRole::Assistant, "Old branch", None);
+    let u_new = make_node("u2", Some("u0"), NodeRole::User, "Latest branch", None);
+    let a_new = make_node("a2", Some("u2"), NodeRole::Assistant, "Reply", None);
+    let req = default_request(false);
+    let input = RenderProjectionInput {
+        request: &req,
+        nodes: &[old_branch, u_new, a_new],
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+        has_earlier: true,
+    };
+    let proj = project_thread_render_rows(&input);
+    assert!(proj.has_earlier);
+    assert_eq!(proj.oldest_node_id.as_deref(), Some("a_old"));
+    assert_eq!(proj.rows.len(), 2);
+    assert_eq!(
+        proj.rows.first().and_then(|r| r.node_id.as_deref()),
+        Some("u2")
+    );
+    assert!(proj.rows.first().is_some_and(|r| r.branch_pager.is_none()));
+    assert_eq!(
+        proj.rows.get(1).and_then(|r| r.node_id.as_deref()),
+        Some("a2")
+    );
 }
