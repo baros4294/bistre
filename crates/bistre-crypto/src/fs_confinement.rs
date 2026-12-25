@@ -103,7 +103,7 @@ pub fn final_path_for_file(file: &File) -> io::Result<PathBuf> {
     }
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
-        let _unused = file;
+        let _ = file;
         Err(io_err(io::ErrorKind::Unsupported, "final_path_unsupported"))
     }
 }
@@ -161,7 +161,7 @@ pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<
                 opts.mode(if private { 0o600 } else { 0o644 });
             }
             #[cfg(not(unix))]
-            let _unused = private;
+            let _ = private;
         }
     }
 

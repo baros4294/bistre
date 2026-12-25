@@ -367,9 +367,9 @@ jobs:
           ids=()
           titles=()
 
-          run_par_gate "dart_fmt" "Dart Format" "dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints" \
+          run_par_gate "dart_fmt" "Dart Format" "dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints" \
             dart format --output=none --set-exit-if-changed \
-              apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook \
+              apps/bistre_app/lib apps/bistre_app/test \
               tools/bistre_lints &
           pids+=("$!")
           ids+=("dart_fmt")
@@ -914,6 +914,8 @@ jobs:
           doctest_args=(--workspace)
           run_doctests="true"
           heavy_feature_args=()
+          heavy_guard_pkgs=()
+          heavy_guard_feats=()
           need_daemon_before_nextest="false"
 
           if [ "${#impacted_list[@]}" -gt 0 ]; then
@@ -932,8 +934,13 @@ jobs:
               elif [ "$crate" = "bistre-ffi" ]; then
                 has_ffi="true"
               fi
-              if [ "$nextest_profile" = "ci" ] && { [ "$crate" = "bistre-core" ] || [ "$crate" = "bistre-storage" ]; }; then
-                heavy_feats+=("${crate}/heavy-tests")
+              if [ "$crate" = "bistre-core" ] || [ "$crate" = "bistre-storage" ]; then
+                if [ "$nextest_profile" = "ci" ]; then
+                  heavy_feats+=("${crate}?/heavy-tests")
+                else
+                  heavy_guard_pkgs+=(-p "$crate")
+                  heavy_guard_feats+=("${crate}/heavy-tests")
+                fi
               fi
             done
             if [ "${#doctest_args[@]}" -eq 0 ]; then
@@ -947,7 +954,10 @@ jobs:
               heavy_feature_args=(--features "$heavy_joined")
             fi
           elif [ "$nextest_profile" = "ci" ]; then
-            heavy_feature_args=(--features "bistre-core/heavy-tests,bistre-storage/heavy-tests")
+            heavy_feature_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")
+          else
+            heavy_guard_pkgs=(-p bistre-core -p bistre-storage)
+            heavy_guard_feats=("bistre-core/heavy-tests" "bistre-storage/heavy-tests")
           fi
 
           partition_args=()
@@ -964,6 +974,14 @@ jobs:
           fi
 
           run_nextest "$nextest_label" "just test-rust" "junit-workspace.xml" "${partition_args[@]}" "${heavy_feature_args[@]}" "${nextest_args[@]}"
+
+          if [ "$nextest_profile" != "ci" ] && [ "$RUNNER_OS_NAME" = "Linux" ] && [ "${SHARD_INDEX:-1}" -eq 1 ] && [ "${#heavy_guard_pkgs[@]}" -gt 0 ]; then
+            IFS=, heavy_guard_joined="${heavy_guard_feats[*]}"
+            run_gate "Heavy Tests Compile Guard" \
+              "cargo test --locked --no-run -p bistre-core -p bistre-storage --features bistre-core/heavy-tests,bistre-storage/heavy-tests" \
+              "Compile-check heavy-tests targets on PR CI" \
+              cargo test --locked --no-run "${heavy_guard_pkgs[@]}" --features "$heavy_guard_joined"
+          fi
 
           # Run doctests on main/nightly/merge_group/main-dispatch only, on the final Linux shard
           # where .rlib artifacts are already compiled (never inside rust-lint's .rmeta-only cache).
@@ -1091,16 +1109,15 @@ jobs:
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
-          mkdir -p "$ci_dir" .dart_tool
+          mkdir -p "$ci_dir"
           gates_tsv="${ci_dir}/gates.tsv"
           fail_log="${ci_dir}/failure.log"
-          trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
           if [ -f "${GITHUB_WORKSPACE}/target/debug/bistre_ffi.dll" ]; then
             lib_path="$(cygpath -m "${GITHUB_WORKSPACE}/target/debug/bistre_ffi.dll")"
           else
             lib_path="${GITHUB_WORKSPACE}/target/debug/libbistre_ffi.so"
           fi
-          printf '{"prebuilt_ffi_lib":"%s"}\n' "$lib_path" > .dart_tool/bistre_hook_mode.json
+          export BISTRE_FFI_LIB="$lib_path"
           t0="$(date +%s)"
           log_tmp="$(mktemp)"
           set +e
@@ -1202,18 +1219,16 @@ jobs:
         env:
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_TOTAL: "2"
+          BISTRE_EXCLUDE_FFI: "1"
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
-          mkdir -p "$ci_dir" .dart_tool
+          mkdir -p "$ci_dir"
           gates_tsv="${ci_dir}/gates.tsv"
           fail_log="${ci_dir}/failure.log"
           report_json="${ci_dir}/flutter-report.json"
           : > "$gates_tsv"
           : > "$fail_log"
-
-          printf '{"skip_native":true}\n' > .dart_tool/bistre_hook_mode.json
-          trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
 
           mapfile -t all_shards < <(find test/shards -maxdepth 1 -type f -name '*_test.dart' | LC_ALL=C sort)
           shard_files=()
@@ -1335,15 +1350,13 @@ jobs:
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
-          mkdir -p "$ci_dir" .dart_tool
+          mkdir -p "$ci_dir"
           gates_tsv="${ci_dir}/gates.tsv"
           fail_log="${ci_dir}/failure.log"
           : > "$gates_tsv"
           : > "$fail_log"
 
-          printf '{"skip_native":true}\n' > .dart_tool/bistre_hook_mode.json
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
-          trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
 
           g0="$(date +%s)"
           log_tmp="$(mktemp)"
@@ -1527,12 +1540,11 @@ jobs:
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
-          mkdir -p "$ci_dir" apps/bistre_app/.dart_tool
+          mkdir -p "$ci_dir"
           gates_tsv="${ci_dir}/gates.tsv"
           fail_log="${ci_dir}/failure.log"
           perf_log="${ci_dir}/perf.log"
           : > "$perf_log"
-          trap 'rm -f apps/bistre_app/.dart_tool/bistre_hook_mode.json' EXIT
 
           run_gate() {
             local name="$1" repro="$2" title="$3" append_perf="$4"
@@ -1563,22 +1575,19 @@ jobs:
           }
 
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            printf '{"prebuilt_ffi_lib":"%s"}\n' "${GITHUB_WORKSPACE}/target/release/libbistre_ffi.so" > apps/bistre_app/.dart_tool/bistre_hook_mode.json
             run_gate "Flutter Linux Release Build" "cd apps/bistre_app && flutter build linux --release --no-pub" \
               "Build Linux release bundle" no \
-              bash -c 'cd apps/bistre_app && flutter build linux --release --no-pub'
+              bash -c 'cd apps/bistre_app && flutter build linux --release --no-pub && mkdir -p build/linux/x64/release/bundle/lib && cp -f ../../target/release/libbistre_ffi.so build/linux/x64/release/bundle/lib/libbistre_ffi.so'
             run_gate "Flutter Linux Profile Build" "cd apps/bistre_app && flutter build linux --profile --no-pub" \
               "Build Linux profile bundle" no \
-              bash -c 'cd apps/bistre_app && flutter build linux --profile --no-pub'
+              bash -c 'cd apps/bistre_app && flutter build linux --profile --no-pub && mkdir -p build/linux/x64/profile/bundle/lib && cp -f ../../target/release/libbistre_ffi.so build/linux/x64/profile/bundle/lib/libbistre_ffi.so'
             run_gate "Streaming Frame Perf (profile)" "cd apps/bistre_app && flutter drive --profile -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart" \
               "Run Linux streaming frame probe (profile)" yes \
               bash -c 'cd apps/bistre_app && xvfb-run -a flutter drive --profile --no-pub -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart'
           else
-            lib_win="$(cygpath -m "${GITHUB_WORKSPACE}/target/release/bistre_ffi.dll")"
-            printf '{"prebuilt_ffi_lib":"%s"}\n' "$lib_win" > apps/bistre_app/.dart_tool/bistre_hook_mode.json
             run_gate "Flutter Windows Release Build" "cd apps/bistre_app && flutter build windows --release --no-pub" \
               "Build Windows release bundle" no \
-              bash -c 'cd apps/bistre_app && flutter build windows --release --no-pub'
+              bash -c 'cd apps/bistre_app && flutter build windows --release --no-pub && cp -f ../../target/release/bistre_ffi.dll build/windows/x64/runner/Release/bistre_ffi.dll'
             run_gate "Windows Native HostAudio Tests" "cmake --build apps/bistre_app/build/windows/x64 --config Release --target bistre_host_audio_test && apps/bistre_app/build/windows/x64/runner/Release/bistre_host_audio_test.exe" \
               "Build and run Windows native HostAudio tests" no \
               bash -c 'cmake --build apps/bistre_app/build/windows/x64 --config Release --target bistre_host_audio_test && apps/bistre_app/build/windows/x64/runner/Release/bistre_host_audio_test.exe'
@@ -1716,11 +1725,15 @@ jobs:
           fail_log="${ci_dir}/failure.log"
           t0="$(date +%s)"
           log_tmp="$(mktemp)"
-          echo "::group::flutter build apk --release --target-platform android-arm64"
+          echo "::group::build-android-ffi.sh arm64-v8a + flutter build apk --release --target-platform android-arm64"
           # Omit --no-pub so Flutter regenerates GeneratedPluginRegistrant.java in releaseMode
           # without dev_dependencies (integration_test); package_config is already up to date.
           set +e
-          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --split-debug-info=build/debug-info 2>&1 | tee "$log_tmp"
+          (
+            set -euo pipefail
+            bash ../../.github/scripts/build-android-ffi.sh arm64-v8a
+            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --split-debug-info=build/debug-info
+          ) 2>&1 | tee "$log_tmp"
           rc="${PIPESTATUS[0]}"
           set -e
           echo "::endgroup::"
@@ -1777,15 +1790,12 @@ jobs:
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
-          mkdir -p "$ci_dir" ../.dart_tool
+          mkdir -p "$ci_dir"
           gates_tsv="${ci_dir}/gates.tsv"
           fail_log="${ci_dir}/failure.log"
-          # JVM Kotlin/Robolectric unit tests never load libbistre_ffi.so; skip native Rust builds so
-          # Flutter's debug Gradle task does not request unsupported 32-bit armv7 Rust targets.
-          printf '{"skip_native":true}\n' > ../.dart_tool/bistre_hook_mode.json
           t0="$(date +%s)"
           log_tmp="$(mktemp)"
-          trap 'rm -f ../.dart_tool/bistre_hook_mode.json "$log_tmp"' EXIT
+          trap 'rm -f "$log_tmp"' EXIT
           echo "::group::./gradlew testDebugUnitTest -Ptarget-platform=android-arm64"
           max_attempts=3
           attempt=1
@@ -1960,9 +1970,13 @@ jobs:
           : > "$fail_log"
           t0="$(date +%s)"
           log_tmp="$(mktemp)"
-          echo "::group::flutter build apk --release --target-platform android-x64"
+          echo "::group::build-android-ffi.sh x86_64 + flutter build apk --release --target-platform android-x64"
           set +e
-          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 --split-debug-info=build/debug-info-x64 2>&1 | tee "$log_tmp"
+          (
+            set -euo pipefail
+            bash ../../.github/scripts/build-android-ffi.sh x86_64
+            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 --split-debug-info=build/debug-info-x64
+          ) 2>&1 | tee "$log_tmp"
           rc="${PIPESTATUS[0]}"
           set -e
           echo "::endgroup::"
