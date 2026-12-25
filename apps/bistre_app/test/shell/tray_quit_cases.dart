@@ -54,7 +54,7 @@ void registerTrayQuitTests() {
       await tester.pump();
 
       expect(gw.callsTo('saveDraft'), isEmpty);
-      expect(gw.callsTo('deleteThread'), isEmpty);
+      expect(gw.callsTo('deleteThread'), hasLength(1));
       expect(gw.callsTo('saveSettings'), isEmpty);
       expect(gw.callsTo('shutdown'), isEmpty);
 

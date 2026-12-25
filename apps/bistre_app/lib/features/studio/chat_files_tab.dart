@@ -263,7 +263,6 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         ).align(AlignmentDirectional.centerStart),
         FolioAsyncPanel<_ChatFilesData>(
           state: panelState,
-          skeletonStyle: FolioSkeletonStyle.cards,
           reduceMotionOverride: ctrl.reduceMotionOverride,
           wrapErrorInSurface: true,
           emptyAnnouncement: emptyLabel,

@@ -9,6 +9,7 @@ import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
+import 'package:bistre_app/features/studio/runs_dock_panel.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -137,7 +138,15 @@ void main() {
       ovGw.emit(makeWaitingTasksGoalEvent(tid));
       await t.pumpAndSettle();
       expect(c.threadGoal?.status, 'waiting_tasks');
-      await tapSettled(t, find.text(app.t(L10nKey.studioBgTasksStop)).first);
+      await tapSettled(
+        t,
+        find
+            .descendant(
+              of: find.byType(RunsDockPanel),
+              matching: find.text(app.t(L10nKey.studioBgTasksStop)),
+            )
+            .first,
+      );
       expect(ovGw.callsTo('killBackgroundTask'), hasLength(1));
       expect(
         c.backgroundTasks.firstWhere((x) => x.id == 'bg-1').status,

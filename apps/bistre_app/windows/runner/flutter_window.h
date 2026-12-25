@@ -14,7 +14,6 @@
 
 #include "host_audio_channel.h"
 #include "host_media.h"
-#include "quick_ask_window.h"
 #include "win32_window.h"
 
 // Returns empty string for the default data dir, or "_<16-hex>" for an isolated BISTRE_DATA_DIR.
@@ -86,16 +85,11 @@ class FlutterWindow : public Win32Window {
   // Originating thread ID for the active tray balloon notification (empty if none).
   std::string last_notification_thread_id_;
   // Tray menu labels from the app's catalog; Quit closes for real instead of hiding.
-  std::wstring tray_quick_ask_label_ = L"Quick Ask";
   std::wstring tray_open_label_ = L"Bistre";
   std::wstring tray_quit_label_;
   bool quitting_ = false;
-  std::unique_ptr<QuickAskWindow> quick_ask_window_;
   void ShowTrayMenu();
   void RestoreFromTray();
-  void ShowQuickAskWindow();
-  void OpenFromQuickAsk(const std::string& thread_id);
-  bool SendToMainFromQuickAsk(const flutter::EncodableMap& payload);
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

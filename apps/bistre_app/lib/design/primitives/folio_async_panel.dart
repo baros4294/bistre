@@ -7,20 +7,14 @@ import '../motion/bistre_motion_widgets.dart';
 import '../theme/bistre_theme.dart';
 import 'async_panel_state.dart';
 import 'bistre_live_status.dart';
-import 'folio_skeleton_rows.dart';
 import 'ink_primitives.dart';
 
 export 'async_panel_state.dart';
-export 'folio_skeleton_rows.dart';
 
 /// Shared async panel renderer for [AsyncPanelState].
 ///
-/// Renders [FolioSkeletonRows] on initial load, an indeterminate [FolioProgressBar] inside a
-/// reserved top slot above prior content while refreshing (zero vertical layout shift and zero
-/// offscreen `OpacityLayer`), [emptyBuilder] when settled empty, and an inline error card
-/// pairing a geometric [BistreStatusMark] with a localized `Retry` button on error.
-/// Loading, refreshing, empty, and error state transitions are announced via a sibling
-/// [BistreLiveStatus.announcer] without wrapping interactive panel content.
+/// Renders an indeterminate [FolioProgressBar] on initial load or refresh,
+/// [emptyBuilder] when settled empty, and an inline error card with a localized `Retry` button.
 class FolioAsyncPanel<T> extends StatelessWidget {
   static const double _kProgressSlotHeight = 2.5;
   const FolioAsyncPanel({
@@ -34,8 +28,6 @@ class FolioAsyncPanel<T> extends StatelessWidget {
     this.loadingAnnouncement,
     this.emptyAnnouncement,
     this.errorAnnouncement,
-    this.skeletonRows = 3,
-    this.skeletonStyle = FolioSkeletonStyle.listRows,
     this.reduceMotionOverride = false,
     this.wrapErrorInSurface = false,
   });
@@ -47,8 +39,6 @@ class FolioAsyncPanel<T> extends StatelessWidget {
   final VoidCallback? onRetry;
   final String? errorMessage, loadingAnnouncement;
   final String? emptyAnnouncement, errorAnnouncement;
-  final int skeletonRows;
-  final FolioSkeletonStyle skeletonStyle;
   final bool reduceMotionOverride, wrapErrorInSurface;
 
   Widget _buildError(
@@ -106,10 +96,12 @@ class FolioAsyncPanel<T> extends StatelessWidget {
       AsyncPanelLoading<T>() => (
         loadingText,
         loadingBuilder?.call(context) ??
-            FolioSkeletonRows(
-              rowCount: skeletonRows,
-              style: skeletonStyle,
-              reduceMotionOverride: reduceMotionOverride,
+            BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s16).pad(
+              FolioProgressBar(
+                progress: null,
+                reduceMotionOverride: reduceMotionOverride,
+                semanticsLabel: loadingText,
+              ),
             ),
       ),
       AsyncPanelRefreshing<T>(:final data) => (

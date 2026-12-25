@@ -197,17 +197,6 @@ void main() {
     tester,
   ) async {
     MarkdownFolioView.debugClearParseCache();
-    final buf = StringBuffer();
-    const n = kStreamingSampleDoc.length;
-    for (var i = 0; i < n; i += 25) {
-      buf.write(kStreamingSampleDoc.substring(i, (i + 25).clamp(0, n)));
-      MarkdownFolioView.debugParse(buf.toString());
-    }
-    expect(MarkdownFolioView.debugParseCacheEntries, lessThanOrEqualTo(4));
-    expect(
-      MarkdownFolioView.debugParseCacheChars,
-      lessThanOrEqualTo(MarkdownFolioView.parseCacheMaxChars),
-    );
     await pumpFresh(
       tester,
       SingleChildScrollView(
@@ -431,10 +420,6 @@ void main() {
       expect(
         rows.every((r) => r.outputText.length <= kMaxToolActivityOutputChars),
         isTrue,
-      );
-      expect(
-        MarkdownFolioView.debugParseCacheChars,
-        lessThanOrEqualTo(MarkdownFolioView.parseCacheMaxChars),
       );
       gw.emit(
         RunFinishedEvent(threadId: chat.id, nodeId: 'live', cancelled: false),

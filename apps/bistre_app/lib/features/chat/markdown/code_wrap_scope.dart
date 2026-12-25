@@ -9,85 +9,10 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import 'markdown_inline_parser.dart' show MdInline, MdLinkDef, MdText;
 import 'svg_preview_painter.dart';
 
 /// Display math exactly as the model wrote it (math rendering off).
 String typedMath(String latex) => '\$\$$latex\$\$';
-
-final RegExp _kLtrTokenRe = RegExp(
-  r'^(?:https?://|mailto:|file://|/\S+$|[A-Za-z]:[\\/])',
-);
-
-const String _kBidiLri = '\u2066', _kBidiFsi = '\u2068', _kBidiPdi = '\u2069';
-
-/// Wraps inline Markdown link spans in LRI (bare URLs/paths) or FSI (arbitrary labels) under RTL.
-InlineSpan isolateMarkdownLink(
-  List<MdInline> children,
-  List<InlineSpan> spans,
-  TextStyle style,
-) {
-  final isLtr =
-      children.length == 1 &&
-      children.first is MdText &&
-      _kLtrTokenRe.hasMatch((children.first as MdText).text.trim());
-  return TextSpan(
-    text: isLtr ? _kBidiLri : _kBidiFsi,
-    style: style,
-    children: [
-      ...spans,
-      TextSpan(text: _kBidiPdi, style: style),
-    ],
-  );
-}
-
-/// Formats an inline Markdown image alt/URL label with FSI (alt prose) or LRI (bare URL) under RTL.
-String isolateMarkdownImageLabel(
-  String alt,
-  String url, {
-  required bool isRtl,
-}) {
-  final trimmed = alt.trim();
-  final raw = trimmed.isEmpty ? url : trimmed;
-  if (!isRtl) return raw;
-  return trimmed.isEmpty || _kLtrTokenRe.hasMatch(raw)
-      ? bidiIsolateLtr(raw)
-      : bidiIsolateAuto(raw);
-}
-
-/// Display settings shared by every block of one `MarkdownFolioView`.
-class MdDisplay extends InheritedWidget {
-  const MdDisplay({
-    super.key,
-    required this.renderMath,
-    required this.refs,
-    this.onOpenLink,
-    required super.child,
-  });
-
-  final bool renderMath;
-  final Map<String, MdLinkDef> refs;
-  final ValueChanged<String>? onOpenLink;
-
-  static MdDisplay? _of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<MdDisplay>();
-
-  static bool rendersMath(BuildContext context) =>
-      _of(context)?.renderMath ?? true;
-
-  static ValueChanged<String>? linkOpener(BuildContext context) =>
-      _of(context)?.onOpenLink;
-
-  static Map<String, MdLinkDef> refsOf(BuildContext context) =>
-      _of(context)?.refs ?? const <String, MdLinkDef>{};
-
-  @override
-  bool updateShouldNotify(MdDisplay oldWidget) =>
-      renderMath != oldWidget.renderMath ||
-      onOpenLink != oldWidget.onOpenLink ||
-      (!(refs.isEmpty && oldWidget.refs.isEmpty) &&
-          !identical(refs, oldWidget.refs));
-}
 
 /// Lines per independently built, laid-out, and painted code-fence chunk (Spec 08).
 const int kCodeChunkLines = 8;

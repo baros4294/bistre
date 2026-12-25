@@ -32,7 +32,6 @@ fn is_scannable_text(rel: &str) -> bool {
             .is_some_and(|ext| ext.eq_ignore_ascii_case("lock"))
         || rel.contains("/fixtures/")
         || rel.ends_with("verification-metadata.xml")
-        || rel == "crates/bistre-ffi/src/frb_generated.rs"
         || rel.starts_with("apps/bistre_app/lib/bridge/")
     {
         return false;

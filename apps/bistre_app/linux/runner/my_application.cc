@@ -11,7 +11,6 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "host_media.h"
-#include "quick_ask_window.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -22,8 +21,6 @@ struct _MyApplication {
   FlMethodChannel* host_channel;
   GtkNativeDialog* active_dialog;
   FlMethodCall* active_dialog_call;
-  QuickAskLinuxWindow* quick_ask;
-  gboolean launched_quick_ask_only;
   GQueue* pending_handoffs;
   guint64 next_handoff_seq;
   guint post_boot_trim_source_id;
@@ -261,9 +258,6 @@ static gboolean copy_picture(FlValue* args) {
   return TRUE;
 }
 
-static void open_in_main_from_quick_ask_cb(const gchar* thread_id, gpointer data);
-static gboolean send_to_main_from_quick_ask_cb(FlValue* payload, gpointer data);
-
 // Calls from Dart on `bistre/desktop_host`; `user_data` is `MyApplication`.
 static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer user_data) {
   (void)channel;
@@ -312,16 +306,6 @@ static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
   } else if (has_map && g_strcmp0(method, "copyPicture") == 0) {
     g_autoptr(FlValue) copied = fl_value_new_bool(copy_picture(args));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(copied));
-  } else if (g_strcmp0(method, "showQuickAskWindow") == 0) {
-    const gchar* token = has_map ? string_arg(args, "activationToken") : "";
-    if (self->quick_ask == nullptr) {
-      self->quick_ask = quick_ask_linux_create(
-          GTK_APPLICATION(self), self->dart_entrypoint_arguments,
-          open_in_main_from_quick_ask_cb, send_to_main_from_quick_ask_cb, self);
-    }
-    quick_ask_linux_show(self->quick_ask, token);
-    g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
   } else if (g_strcmp0(method, "presentWindow") == 0) {
     if (has_map) {
       const gchar* token = string_arg(args, "activationToken");
@@ -508,10 +492,6 @@ static void window_destroy_cb(GtkWidget* widget, gpointer user_data) {
   if (self != nullptr) {
     cancel_post_boot_trim(self);
     self->window = nullptr;
-    if (self->quick_ask != nullptr) {
-      quick_ask_linux_destroy(self->quick_ask);
-      self->quick_ask = nullptr;
-    }
     clear_host_channel(self);
   }
 }
@@ -529,75 +509,11 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
 #endif
 }
 
-static gboolean has_quick_ask_arg(char** args) {
-  if (args == nullptr) return FALSE;
-  for (char** p = args; *p != nullptr; ++p) {
-    if (g_strcmp0(*p, "--quick-ask") == 0) return TRUE;
-  }
-  return FALSE;
-}
-
 static void create_main_window(MyApplication* self);
-
-static gboolean send_to_main_from_quick_ask_cb(FlValue* payload, gpointer data) {
-  MyApplication* self = MY_APPLICATION(data);
-  if (self == nullptr || self->host_channel == nullptr || payload == nullptr) {
-    return FALSE;
-  }
-  fl_method_channel_invoke_method(self->host_channel, "onCaptureFromQuickAsk",
-                                  payload, nullptr, nullptr, nullptr);
-  return TRUE;
-}
-
-static void open_in_main_from_quick_ask_cb(const gchar* thread_id, gpointer data) {
-  MyApplication* self = MY_APPLICATION(data);
-  if (self == nullptr) return;
-  if (self->window == nullptr) {
-    create_main_window(self);
-  }
-  if (self->window != nullptr) {
-    gtk_widget_show(GTK_WIDGET(self->window));
-    gtk_window_deiconify(self->window);
-    gtk_window_present(self->window);
-  }
-  if (self->pending_handoffs == nullptr) {
-    self->pending_handoffs = g_queue_new();
-  }
-  while (g_queue_get_length(self->pending_handoffs) >= kMaxPendingHandoffs) {
-    pending_handoff_free(g_queue_pop_head(self->pending_handoffs));
-  }
-  auto* item = g_new0(PendingHandoff, 1);
-  item->id = g_strdup_printf("linux_%" G_GUINT64_FORMAT, ++self->next_handoff_seq);
-  item->kind = g_strdup("openThread");
-  item->thread_id = g_strdup(thread_id != nullptr ? thread_id : "");
-  g_queue_push_tail(self->pending_handoffs, item);
-
-  if (self->host_channel != nullptr) {
-    g_autoptr(FlValue) map = fl_value_new_map();
-    fl_value_set_string_take(map, "threadId", fl_value_new_string(item->thread_id));
-    fl_value_set_string_take(map, "id", fl_value_new_string(item->id));
-    auto* ctx = g_new0(HandoffPushCtx, 1);
-    g_weak_ref_init(&ctx->app_ref, self);
-    ctx->handoff_id = g_strdup(item->id);
-    fl_method_channel_invoke_method(self->host_channel, "onOpenThreadFromQuickAsk",
-                                    map, nullptr, on_handoff_push_reply_cb, ctx);
-  }
-}
 
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
-
-  if (self->launched_quick_ask_only) {
-    self->launched_quick_ask_only = FALSE;
-    if (self->quick_ask == nullptr) {
-      self->quick_ask = quick_ask_linux_create(
-          GTK_APPLICATION(self), self->dart_entrypoint_arguments,
-          open_in_main_from_quick_ask_cb, send_to_main_from_quick_ask_cb, self);
-    }
-    quick_ask_linux_show(self->quick_ask, g_getenv("XDG_ACTIVATION_TOKEN"));
-    return;
-  }
 
   // Single-instance D-Bus activation: restore and focus the existing primary window.
   if (self->window != nullptr) {
@@ -695,7 +611,6 @@ static gboolean my_application_local_command_line(GApplication* application,
   MyApplication* self = MY_APPLICATION(application);
   // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
-  self->launched_quick_ask_only = has_quick_ask_arg(self->dart_entrypoint_arguments);
 
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {
@@ -725,10 +640,6 @@ static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   cancel_post_boot_trim(self);
   self->window = nullptr;
-  if (self->quick_ask != nullptr) {
-    quick_ask_linux_destroy(self->quick_ask);
-    self->quick_ask = nullptr;
-  }
   clear_host_channel(self);
   clear_pending_handoffs(self);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);

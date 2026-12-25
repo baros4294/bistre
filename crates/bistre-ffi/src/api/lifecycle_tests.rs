@@ -72,7 +72,7 @@ async fn explicit_unsubscribe_terminates_active_task_without_new_events()
     assert_eq!(received, Some(1));
     assert!(!task.is_finished());
 
-    unsubscribe_events().await?;
+    unsubscribe_events()?;
     let exited = tokio::time::timeout(Duration::from_millis(250), task).await;
     assert!(exited.is_ok());
 

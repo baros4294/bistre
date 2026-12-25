@@ -705,6 +705,9 @@ class MainActivity : FlutterActivity() {
             MethodChannel(messenger, HOST_CHANNEL),
         ) { call, result ->
             when (call.method) {
+                "getAppDataDir" -> {
+                    result.success(filesDir.absolutePath)
+                }
                 "clipboardAttachments" -> {
                     val clip = SharedFiles.readPrimaryClip(this)
                     if (clip == null) {

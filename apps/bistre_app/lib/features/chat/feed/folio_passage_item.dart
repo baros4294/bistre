@@ -122,7 +122,8 @@ class _PassageItemState extends State<PassageItem>
         AutomaticKeepAliveClientMixin<PassageItem>,
         InlineEditCardMixin<PassageItem>,
         CopiedFeedbackMixin {
-  bool _hovered = false, _focused = false, _actionFocusWithin = false;
+  final ValueNotifier<bool> _hovered = ValueNotifier<bool>(false);
+  bool _focused = false, _actionFocusWithin = false;
 
   /// Touch screens have no hover: a tap on the message shows or hides its actions.
   bool _revealed = false;
@@ -438,7 +439,7 @@ class _PassageItemState extends State<PassageItem>
     }
 
     return FocusableActionDetector(
-      onShowHoverHighlight: (v) => setState(() => _hovered = v),
+      onShowHoverHighlight: (v) => _hovered.value = v,
       onShowFocusHighlight: (v) => setState(() => _focused = v),
       child: ContextMenuRegion(
         entries: editing
@@ -699,9 +700,8 @@ class _PassageItemState extends State<PassageItem>
     final branch = widget.branchInfo;
     // Controls appear when needed (DESIGN §1.1): hidden visually at rest on pointer
     // devices while remaining in the semantics tree, revealed on hover or focus-within.
-    final alwaysShow =
+    final baseShow =
         branch != null ||
-        _hovered ||
         _focused ||
         _actionFocusWithin ||
         editing ||
@@ -709,98 +709,96 @@ class _PassageItemState extends State<PassageItem>
         widget.showActionsAtRest;
 
     // A hidden action never takes a pointer tap (Regenerate is a paid call);
-    // RestAccessibleActions keeps stable layout height, zero saveLayer, and rest-state a11y.
-    final bar = RestAccessibleActions(
-      visible: alwaysShow,
-      collapseWhenHidden: false,
-      onFocusWithinChanged: (v) {
-        if (_actionFocusWithin != v) setState(() => _actionFocusWithin = v);
-      },
-      // The actions wrap onto a second line when they are wider than the row (a phone at
-      // 200% text with every action open).
-      child: bistreWrap(
-        [
-          if (branch != null && widget.onBranchDelta != null) ...[
-            buildPassageBranchPager(
-              theme,
-              l10n,
-              index: branch.index,
-              total: branch.total,
-              onDelta: widget.onBranchDelta!,
-            ),
-            const SizedBox(width: 6),
-          ],
-          if (!isAssistant && widget.onEditResend != null && !editing)
-            ?btn(
-              BistreUiIcon.edit,
-              L10nKey.chatActionEdit,
-              _startEdit,
-              size: 14,
-            ),
-          ?btn(
-            copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
-            copiedFeedback ? L10nKey.chatActionCopied : L10nKey.chatActionCopy,
-            _copyMessage,
-            size: 14,
-            color: copiedFeedback ? theme.accentBrass : null,
+    // hover is isolated via ValueListenableBuilder so hovering never rebuilds PassageItem.
+    final actionsWrap = bistreWrap(
+      [
+        if (branch != null && widget.onBranchDelta != null) ...[
+          buildPassageBranchPager(
+            theme,
+            l10n,
+            index: branch.index,
+            total: branch.total,
+            onDelta: widget.onBranchDelta!,
           ),
-          if (widget.onSpeak case final onSpeak?)
-            buildPassageSpeakButton(
-              widget.node.id,
-              widget.isSpeaking,
-              widget.speakingNodeIdListenable,
-              onSpeak,
-            ),
-          if (widget.onRegenerate case final regenerate?)
-            ?btn(
-              _regenerateArmed ? BistreUiIcon.check : BistreUiIcon.refresh,
-              _regenerateArmed
-                  ? L10nKey.chatActionRegenerateConfirm
-                  : L10nKey.chatActionRegenerate,
-              () {
-                final arm =
-                    widget.prefs.confirmBeforeRegenerating && !_regenerateArmed;
-                setState(() => _regenerateArmed = arm);
-                if (!arm) regenerate();
-              },
-              size: 14,
-              color: _regenerateArmed ? theme.accentWax : null,
-            ),
-          if (isAssistant && _canRegenerateWithModel)
-            if (_pickerMounted)
-              regenerateWithModelTrigger(
-                controller: widget.controller!,
-                slot: _pickerSlot(phone),
-                onModelSelected: _handleRegenerateWithModel,
-              )
-            else
-              ?btn(
-                BistreUiIcon.chevronDown,
-                L10nKey.chatActionRegenerateWithModel,
-                () => _showModelPicker(phone),
-                size: 12,
-                active: false,
-                expanded: false,
-              ),
-          if (_moreActionsOpen)
-            ...buildPassageMoreActions(
-              l10n,
-              w: widget,
-              theme: theme,
-              editing: editing,
-              onStartEdit: _startEdit,
-              onRegenerateWithModel: _openModelPicker(phone),
-            ),
-          ?btn(
-            _moreActionsOpen ? BistreUiIcon.chevronEnd : BistreUiIcon.sliders,
-            L10nKey.chatActionMore,
-            () => setState(() => _moreActionsOpen = !_moreActionsOpen),
-            active: _moreActionsOpen,
-            expanded: _moreActionsOpen,
-          ),
+          const SizedBox(width: 6),
         ],
-        alignment: WrapAlignment.end,
-        center: true,
+        if (!isAssistant && widget.onEditResend != null && !editing)
+          ?btn(BistreUiIcon.edit, L10nKey.chatActionEdit, _startEdit, size: 14),
+        ?btn(
+          copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
+          copiedFeedback ? L10nKey.chatActionCopied : L10nKey.chatActionCopy,
+          _copyMessage,
+          size: 14,
+          color: copiedFeedback ? theme.accentBrass : null,
+        ),
+        if (widget.onSpeak case final onSpeak?)
+          buildPassageSpeakButton(
+            widget.node.id,
+            widget.isSpeaking,
+            widget.speakingNodeIdListenable,
+            onSpeak,
+          ),
+        if (widget.onRegenerate case final regenerate?)
+          ?btn(
+            _regenerateArmed ? BistreUiIcon.check : BistreUiIcon.refresh,
+            _regenerateArmed
+                ? L10nKey.chatActionRegenerateConfirm
+                : L10nKey.chatActionRegenerate,
+            () {
+              final arm =
+                  widget.prefs.confirmBeforeRegenerating && !_regenerateArmed;
+              setState(() => _regenerateArmed = arm);
+              if (!arm) regenerate();
+            },
+            size: 14,
+            color: _regenerateArmed ? theme.accentWax : null,
+          ),
+        if (isAssistant && _canRegenerateWithModel)
+          if (_pickerMounted)
+            regenerateWithModelTrigger(
+              controller: widget.controller!,
+              slot: _pickerSlot(phone),
+              onModelSelected: _handleRegenerateWithModel,
+            )
+          else
+            ?btn(
+              BistreUiIcon.chevronDown,
+              L10nKey.chatActionRegenerateWithModel,
+              () => _showModelPicker(phone),
+              size: 12,
+              active: false,
+              expanded: false,
+            ),
+        if (_moreActionsOpen)
+          ...buildPassageMoreActions(
+            l10n,
+            w: widget,
+            theme: theme,
+            editing: editing,
+            onStartEdit: _startEdit,
+            onRegenerateWithModel: _openModelPicker(phone),
+          ),
+        ?btn(
+          _moreActionsOpen ? BistreUiIcon.chevronEnd : BistreUiIcon.sliders,
+          L10nKey.chatActionMore,
+          () => setState(() => _moreActionsOpen = !_moreActionsOpen),
+          active: _moreActionsOpen,
+          expanded: _moreActionsOpen,
+        ),
+      ],
+      alignment: WrapAlignment.end,
+      center: true,
+    );
+    final bar = ValueListenableBuilder<bool>(
+      valueListenable: _hovered,
+      child: actionsWrap,
+      builder: (_, hovered, child) => RestAccessibleActions(
+        visible: baseShow || hovered,
+        collapseWhenHidden: false,
+        onFocusWithinChanged: (v) {
+          if (_actionFocusWithin != v) setState(() => _actionFocusWithin = v);
+        },
+        child: child!,
       ),
     );
     return BistreLiveStatus(
@@ -812,5 +810,11 @@ class _PassageItemState extends State<PassageItem>
           : '',
       child: bar,
     );
+  }
+
+  @override
+  void dispose() {
+    _hovered.dispose();
+    super.dispose();
   }
 }

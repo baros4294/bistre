@@ -136,7 +136,7 @@ class SnapshotSyncController extends ChangeNotifier {
     _folio.catalog
       ..providers = snap.providers
       ..assistants = snap.assistants;
-    final threads = _folio.withoutPendingDeletes(snap.threads);
+    final threads = snap.threads;
     _folio.threadStore.threads = threads;
     if (threads.isNotEmpty) {
       await _folio.activateThread(

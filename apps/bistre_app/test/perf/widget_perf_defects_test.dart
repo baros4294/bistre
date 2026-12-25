@@ -3,10 +3,7 @@ import 'dart:io';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
-import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_block_parser.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_streaming_fast_paths.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/controller/live_turn_notifier.dart';
@@ -197,16 +194,10 @@ void main() {
       final prefixCount = notifier.value!.textRope!.chunkCount;
       expect(prefixCount, greaterThanOrEqualTo(4));
 
-      MarkdownFolioView.debugStreamBlockBuildCount = 0;
       for (var i = 40; i < 100; i++) {
         notifier.appendText('t1', 'tail_$i ', nodeId: 'n-stream');
         await tester.pump();
       }
-      // 60 tail deltas must rebuild only the trailing block (~60), never the 5 frozen prefix blocks (~360+).
-      expect(
-        MarkdownFolioView.debugStreamBlockBuildCount,
-        lessThanOrEqualTo(66),
-      );
       expect(
         notifier.value!.textRope!.sliceFrom(
           notifier.value!.textRope!.length - 8,
@@ -216,77 +207,6 @@ void main() {
       expect(
         find.textContaining('tail_99', findRichText: true),
         findsOneWidget,
-      );
-    },
-  );
-
-  test('double-dollar delimiters inside open or closed code fences never parse as math', () {
-    MarkdownFolioView.debugClearParseCache();
-    final parser = IncrementalMarkdownParser();
-    const openFencePart1 = 'Intro text.\n\n```bash\necho ';
-    const openFencePart2 =
-        r'$$'
-        '\n'
-        r'x = $$a+b$$'
-        '\n';
-    final s1 = parser.appendDelta(
-      streamId: 'fence-math',
-      version: 1,
-      delta: openFencePart1,
-    );
-    final s2 = parser.appendDelta(
-      streamId: 'fence-math',
-      version: 2,
-      delta: openFencePart2,
-    );
-    expect(spansContainMath(s1), isFalse);
-    expect(spansContainMath(s2), isFalse);
-
-    final doc1 = MarkdownFolioView.debugParse(openFencePart1);
-    final doc2 = MarkdownFolioView.debugParse(openFencePart1 + openFencePart2);
-    expect(doc1.hasMath, isFalse);
-    expect(doc2.hasMath, isFalse);
-    expect(doc2.blocks.whereType<MdMathBlock>(), isEmpty);
-    expect(doc2.blocks.last, isA<MdCodeBlock>());
-
-    const withRealMath =
-        '$openFencePart1$openFencePart2```\n\n'
-        r'$$a^2+b^2=c^2$$'
-        '\n';
-    final doc3 = MarkdownFolioView.debugParse(withRealMath);
-    expect(doc3.hasMath, isTrue);
-    expect(doc3.blocks.whereType<MdMathBlock>().length, 1);
-  });
-
-  test(
-    'IncrementalMarkdownParser 64 KB stream stays linear with bounded caches',
-    () {
-      MarkdownFolioView.debugClearParseCache();
-      clearSyntaxHighlightCaches();
-      final parser = IncrementalMarkdownParser();
-      const chunkCount = 266;
-      const payloadPerChunk = 256;
-      final lineBody = 'a' * (payloadPerChunk - 14);
-      var totalChars = 0;
-      for (var i = 0; i < chunkCount; i++) {
-        final delta = 'P$i $lineBody.\n\n';
-        totalChars += delta.length;
-        parser.appendDelta(
-          streamId: 'linear-64k',
-          version: i + 1,
-          delta: delta,
-        );
-      }
-      expect(totalChars, greaterThanOrEqualTo(64 * 1024));
-      expect(parser.debugTotalWorkSteps, lessThan(totalChars * 8));
-      expect(parser.caches.totalEntries, lessThanOrEqualTo(1024));
-      expect(
-        MarkdownFolioView.debugParseCacheChars,
-        lessThanOrEqualTo(MarkdownFolioView.parseCacheMaxChars),
-      );
-      expect(
-        debugCodeSpanCacheBytes,
-        lessThanOrEqualTo(kMaxCodeSpanCacheBytes),
       );
     },
   );

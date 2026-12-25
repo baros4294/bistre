@@ -9,7 +9,6 @@ import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/feed/search_highlight_spans.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_cards.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_helpers.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
@@ -460,7 +459,6 @@ void main() {
           mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(width: 200, child: FolioProgressBar(progress: 0.4)),
-            TaskCheckbox(checked: false),
           ],
         ),
         theme: theme,
@@ -477,7 +475,6 @@ void main() {
       }
 
       expect(borderOf(FolioProgressBar), theme.borderControl);
-      expect(borderOf(TaskCheckbox), theme.borderControl);
     },
   );
 

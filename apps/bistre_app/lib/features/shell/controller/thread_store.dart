@@ -4,9 +4,6 @@ import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
-import 'stores/pending_delete_queue.dart';
-
-export 'stores/pending_delete_queue.dart';
 
 /// Standalone store for threads, DAG nodes, branch selection cache, windowed paging,
 /// open tabs, drafts, search, workspace context, grounding, and pins.
@@ -90,10 +87,6 @@ class ThreadStore extends ChangeNotifier {
   String? newestBranchTopId;
 
   final List<String> openTabIds = [];
-  final PendingDeleteQueue<String> pendingThreadDeletes =
-      PendingDeleteQueue<String>();
-  final PendingDeleteQueue<(String, String)> pendingNodeDeletes =
-      PendingDeleteQueue<(String, String)>();
   final Set<String> manuallyRenamedThreads = {};
 
   int threadGeneration = 0, branchGeneration = 0, threadExtrasVersion = 0;
@@ -182,9 +175,8 @@ class ThreadStore extends ChangeNotifier {
   EngineThread? findThread(String threadId) =>
       threads.where((t) => t.id == threadId).firstOrNull;
 
-  /// Inserts or replaces [updated] in [threads] and [activeThread], skipping pending deletes.
+  /// Inserts or replaces [updated] in [threads] and [activeThread].
   void upsertThread(EngineThread updated, {bool reorder = false}) {
-    if (pendingThreadDeletes.containsKey(updated.id)) return;
     if (activeThread?.id == updated.id) activeThread = updated;
     final idx = threads.indexWhere((t) => t.id == updated.id);
     final next = idx >= 0
@@ -311,97 +303,10 @@ class ThreadStore extends ChangeNotifier {
     return at < 0 ? siblings.length - 1 : at;
   }
 
-  /// Schedules a deferred node delete, hiding [nodeId] and reparenting its children immediately.
-  void schedulePendingNodeDelete(
+  List<EngineNode> visibleNodesFor(
     String threadId,
-    String nodeId,
-    void Function(int token) onFire,
-  ) {
-    pendingNodeDeletes.schedule((threadId, nodeId), onFire);
-    nodes = visibleNodesFor(threadId, nodes);
-    selectedChildIndex.remove(nodeId);
-    branchSelectionVersion++;
-    branchGeneration++;
-    bumpThreadRevision(threadId);
-  }
-
-  /// Drains and commits pending node deletes via [gateway]; returns true if any were drained.
-  Future<bool> flushPendingNodeDeletesWith(
-    EngineThreadGateway gateway,
-    void Function(String where, Object error) onError, {
-    String? threadId,
-  }) async {
-    final keys = pendingNodeDeletes.drain(
-      threadId == null ? null : (key) => key.$1 == threadId,
-    );
-    if (keys.isEmpty) return false;
-    for (final (tid, nid) in keys) {
-      try {
-        await gateway.deleteNode(threadId: tid, nodeId: nid);
-      } catch (e) {
-        onError('flush_pending_node_delete', e);
-      }
-    }
-    return true;
-  }
-
-  /// Hides pending-deleted nodes for [threadId] and reparents direct children to the nearest kept ancestor.
-  List<EngineNode> visibleNodesFor(String threadId, List<EngineNode> allNodes) {
-    if (pendingNodeDeletes.isEmpty || allNodes.isEmpty) return allNodes;
-    return withoutPendingDeletedNodes(allNodes, <String>{
-      for (final (tid, nid) in pendingNodeDeletes.keys)
-        if (tid == threadId) nid,
-    });
-  }
-
-  /// Removes [hiddenIds] from [allNodes] while reparenting direct children to the nearest kept ancestor.
-  static List<EngineNode> withoutPendingDeletedNodes(
     List<EngineNode> allNodes,
-    Set<String> hiddenIds,
-  ) {
-    if (hiddenIds.isEmpty || allNodes.isEmpty) return allNodes;
-    final byId = <String, EngineNode>{for (final n in allNodes) n.id: n};
-    var changed = false;
-    final out = <EngineNode>[];
-    for (final node in allNodes) {
-      if (hiddenIds.contains(node.id)) {
-        changed = true;
-        continue;
-      }
-      var parent = node.parentId;
-      for (
-        var hops = 0;
-        hops <= hiddenIds.length &&
-            parent != null &&
-            hiddenIds.contains(parent);
-        hops++
-      ) {
-        parent = byId[parent]?.parentId;
-      }
-      if (parent != null && hiddenIds.contains(parent)) parent = null;
-      if (parent != node.parentId) {
-        changed = true;
-        out.add(_reparentNode(node, parent));
-      } else {
-        out.add(node);
-      }
-    }
-    return changed ? out : allNodes;
-  }
-
-  static EngineNode _reparentNode(EngineNode node, String? parentId) =>
-      EngineNode(
-        id: node.id,
-        threadId: node.threadId,
-        parentId: parentId,
-        role: node.role,
-        content: node.content,
-        providerMetaJson: node.providerMetaJson,
-        createdAtMs: node.createdAtMs,
-        attachments: node.attachments,
-        interrupted: node.interrupted,
-        truncated: node.truncated,
-      );
+  ) => allNodes;
 
   static Map<String, List<EngineNode>> groupNodesByParent(
     List<EngineNode> allNodes,

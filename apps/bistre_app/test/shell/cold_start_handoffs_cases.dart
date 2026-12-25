@@ -5,7 +5,6 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/platform/android_host_contract.dart';
-import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -25,10 +24,6 @@ void registerColdStartHandoffsCases() {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       gw.kvMeta['agent.workspace_root'] = '/stale/workspace/root';
       final mainThread = gw.seedThread(title: 'Main Chat', updatedAtMs: 2000);
-      final quickThread = gw.seedThread(
-        title: 'Quick Ask Chat',
-        updatedAtMs: 1000,
-      );
       gw.on<List<EngineThread>>('listThreads', (_) {
         if (gw.callsTo('init').isEmpty) {
           throw StateError('engine_not_initialized');
@@ -64,12 +59,6 @@ void registerColdStartHandoffsCases() {
           },
         ),
       );
-      BistreQuickAskHost.handleHostCall(
-        MethodCall('onOpenThreadFromQuickAsk', <String, Object?>{
-          AndroidHostContract.handoffPayloadKeyThreadId: quickThread.id,
-          AndroidHostContract.handoffKeyId: 'h_open_1',
-        }),
-      );
       await tester.pump();
 
       // Nothing leaked into '__none__' or called listThreads before init.
@@ -90,7 +79,6 @@ void registerColdStartHandoffsCases() {
       );
       expect(ctrl.workspaceRootPath, tmpDir.path);
       expect(gw.kvMeta['agent.workspace_root'], tmpDir.path);
-      expect(ctrl.activeThread?.id, quickThread.id);
     },
   );
 

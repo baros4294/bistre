@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/primitives/folio_skeleton_rows.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -176,7 +175,7 @@ void registerPromptLibraryGuardsTests() {
   );
 
   testWidgets(
-    'prompt popover renders FolioSkeletonRows before promptsLoaded completes',
+    'prompt popover waits for promptsLoaded before showing empty state',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       gw.gate('listPromptTemplates');
@@ -185,12 +184,10 @@ void registerPromptLibraryGuardsTests() {
         await t.tap(find.byKey(const Key('composer_prompts_button')));
         await pumpFrames(t, 2);
 
-        expect(find.byType(FolioSkeletonRows), findsOneWidget);
         expect(find.text('No saved prompts yet.'), findsNothing);
 
         gw.release('listPromptTemplates');
         await t.pumpAndSettle();
-        expect(find.byType(FolioSkeletonRows), findsNothing);
         expect(find.text('No saved prompts yet.'), findsOneWidget);
       }, gw: gw);
     },

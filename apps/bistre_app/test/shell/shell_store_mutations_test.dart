@@ -502,9 +502,6 @@ void main() {
     expect(store.threads.map((t) => t.id).toList(), <String>['t2', 't3', 't1']);
     store.upsertThread(make('t2', 400), reorder: true);
     expect(store.threads.map((t) => t.id).toList(), <String>['t3', 't2', 't1']);
-    store.pendingThreadDeletes.register('t4');
-    store.upsertThread(make('t4', 500), reorder: true);
-    expect(store.threads.any((t) => t.id == 't4'), isFalse);
     store.dispose();
 
     final gw = RecordingStubGateway(seedConnectedOpenAi: true);
@@ -594,13 +591,7 @@ void main() {
         () => ctrl.saveProviderApiKey(pid, 'sk-test-secret-1234567890'),
         'diag.storage.io_error',
       ),
-      (
-        () async {
-          await ctrl.clearProviderApiKey(pid);
-          await ctrl.catalog.pendingDeletes.commitApiKeyNow(ctrl, pid);
-        },
-        'diag.storage.io_error',
-      ),
+      (() => ctrl.clearProviderApiKey(pid), 'diag.storage.io_error'),
       (
         () => ctrl.saveProviderConfig(providerId: pid, name: 'Updated'),
         'diag.storage.disk_full',

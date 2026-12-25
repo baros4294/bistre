@@ -1,17 +1,193 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 
 import '../overlays/popover_placement.dart';
 import '../theme/bistre_theme.dart';
-import 'sidebar_dock_motion.dart';
 
-export 'sidebar_dock.dart'
-    show SidebarDock, SidebarDockMotion, SidebarDockSlideFollower;
+/// Standard Flutter desktop sidebar dock (zero custom spring physics or layout animations).
+class SidebarDock extends StatefulWidget {
+  const SidebarDock({
+    super.key,
+    required this.open,
+    required this.child,
+    this.sidebar,
+    this.sidebarBuilder,
+    this.trailing = false,
+    this.minDockedContentWidth = 420.0,
+    this.onDismissOverlay,
+    this.reduceMotionOverride = false,
+  }) : assert(sidebar != null || sidebarBuilder != null);
 
-/// Controller for interactive mobile push-slide drawers (1:1 drag + fling settle).
+  final bool open;
+  final Widget child;
+  final Widget? sidebar;
+  final WidgetBuilder? sidebarBuilder;
+  final bool trailing;
+  final double minDockedContentWidth;
+  final VoidCallback? onDismissOverlay;
+  final bool reduceMotionOverride;
+
+  @override
+  State<SidebarDock> createState() => _SidebarDockState();
+}
+
+class _SidebarDockState extends State<SidebarDock> {
+  final _DrawerFocusTrap _overlayTrap = _DrawerFocusTrap(
+    'sidebar_dock_overlay',
+  );
+  bool _overlayActive = false;
+
+  void _syncOverlayTrap(bool active) {
+    if (_overlayActive == active) return;
+    _overlayActive = active;
+    _overlayTrap.sync(active: active, onDismiss: widget.onDismissOverlay);
+  }
+
+  @override
+  void didUpdateWidget(covariant SidebarDock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.open && _overlayActive) {
+      _syncOverlayTrap(false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _overlayTrap.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final boundedChild = RepaintBoundary(child: widget.child);
+    if (!widget.open) {
+      _syncOverlayTrap(false);
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [Expanded(child: boundedChild)],
+      );
+    }
+    final theme = BistreTheme.of(context);
+    final panel = widget.sidebar ?? widget.sidebarBuilder!(context);
+    final availableWidth = MediaQuery.sizeOf(context).width;
+    final shouldOverlay = availableWidth < widget.minDockedContentWidth + 240.0;
+    _syncOverlayTrap(shouldOverlay);
+    final boundedPanel = RepaintBoundary(child: panel);
+    if (shouldOverlay) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          excludeInertSubtree(excluding: true, child: boundedChild),
+          if (widget.onDismissOverlay case final dismiss?)
+            overlayDismissBackdrop(
+              context,
+              onDismiss: dismiss,
+              color: theme.scrim,
+            ),
+          PositionedDirectional(
+            top: 0,
+            bottom: 0,
+            start: widget.trailing ? null : 0,
+            end: widget.trailing ? 0 : null,
+            child: _overlayTrap.wrapPanel(
+              active: true,
+              onDismiss: widget.onDismissOverlay,
+              child: boundedPanel,
+            ),
+          ),
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: widget.trailing
+          ? [Expanded(child: boundedChild), boundedPanel]
+          : [boundedPanel, Expanded(child: boundedChild)],
+    );
+  }
+}
+
+/// Lightweight pass-through wrapper preserved for shell layout callers.
+class SidebarDockSlideFollower extends StatelessWidget {
+  const SidebarDockSlideFollower({
+    super.key,
+    required this.child,
+    this.leadingFactor = 0.0,
+    this.trailingFactor = 0.0,
+  });
+
+  final Widget child;
+  final double leadingFactor;
+  final double trailingFactor;
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(child: child);
+}
+
+class _DrawerFocusTrap {
+  _DrawerFocusTrap(String debugLabel)
+    : _scope = FocusScopeNode(debugLabel: debugLabel);
+
+  final FocusScopeNode _scope;
+  FocusNode? _returnFocus;
+  VoidCallback? _registeredDismiss;
+
+  void captureReturnFocus() {
+    _returnFocus ??= FocusManager.instance.primaryFocus;
+  }
+
+  void _unregisterDismiss() {
+    if (_registeredDismiss == null) return;
+    AnchoredPopoverRegistry.unregister(_registeredDismiss!);
+    _registeredDismiss = null;
+  }
+
+  void sync({required bool active, required VoidCallback? onDismiss}) {
+    if (active && onDismiss != null) {
+      captureReturnFocus();
+      if (_registeredDismiss != onDismiss) {
+        _unregisterDismiss();
+        _registeredDismiss = onDismiss;
+        AnchoredPopoverRegistry.register(onDismiss);
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _scope.context;
+        if (ctx != null && ctx.mounted) _scope.requestFocus();
+      });
+    } else {
+      _unregisterDismiss();
+      final ret = _returnFocus;
+      _returnFocus = null;
+      restoreFocusNextFrame(ret);
+    }
+  }
+
+  Widget wrapPanel({
+    required bool active,
+    required VoidCallback? onDismiss,
+    required Widget child,
+  }) => !active
+      ? child
+      : Semantics(
+          scopesRoute: true,
+          explicitChildNodes: true,
+          child: BistreOverlayFocusTrap(
+            focusScopeNode: _scope,
+            onDismiss: onDismiss,
+            restoreFocus: false,
+            child: child,
+          ),
+        );
+
+  void dispose() {
+    _unregisterDismiss();
+    _scope.dispose();
+  }
+}
+
+/// Controller for interactive mobile push-slide drawers.
 class InteractiveSidebarController {
   _InteractiveSidebarHostState? _state;
   final ValueNotifier<bool> openNotifier = ValueNotifier<bool>(false);
@@ -31,7 +207,7 @@ class InteractiveSidebarController {
   }
 }
 
-/// Mobile interactive push-slide drawer with 1:1 edge-drag tracking and spring fling settle.
+/// Mobile push-slide drawer using standard `AnimationController` curves (no spring physics).
 class InteractiveSidebarHost extends StatefulWidget {
   const InteractiveSidebarHost({
     super.key,
@@ -65,8 +241,8 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
   );
 
   bool _isFullyClosed = true, _openState = false, _dragging = false;
-  bool _dragAllowed = false, _unfocusedForDrag = false;
-  final DrawerOverlayTrap _drawerTrap = DrawerOverlayTrap(
+  bool _dragAllowed = false;
+  final _DrawerFocusTrap _drawerTrap = _DrawerFocusTrap(
     'mobile_sidebar_drawer',
   );
   static const double _kBezelPx = 36.0;
@@ -80,30 +256,17 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     super.initState();
     widget.controller._state = this;
     _anim.addListener(_syncState);
-    if (widget.controller.openNotifier.value) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.controller.openNotifier.value = _anim.value > 0.0;
-      });
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _snapIfReduced();
   }
 
   @override
   void didUpdateWidget(covariant InteractiveSidebarHost oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
-      if (oldWidget.controller._state == this)
+      if (oldWidget.controller._state == this) {
         oldWidget.controller._state = null;
+      }
       widget.controller._state = this;
       widget.controller.openNotifier.value = _openState;
-    }
-    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
-      _snapIfReduced();
     }
   }
 
@@ -120,13 +283,6 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     context,
     reduceMotionOverride: widget.reduceMotionOverride,
   );
-
-  void _snapIfReduced() {
-    if (!_anim.isAnimating || !_reduced) return;
-    _anim
-      ..stop()
-      ..value = _openState ? 1.0 : 0.0;
-  }
 
   void _syncState() {
     final closedNow = _anim.value <= 0.0;
@@ -150,23 +306,21 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
   void openInteractive() {
     _drawerTrap.captureReturnFocus();
     FocusManager.instance.primaryFocus?.unfocus();
-    _settleSpring(1.0);
+    _animateTo(1.0);
   }
 
-  void closeInteractive() => _settleSpring(0.0);
+  void closeInteractive() => _animateTo(0.0);
   void toggleInteractive() =>
       _anim.value >= 0.5 ? closeInteractive() : openInteractive();
 
   void resetImmediate() {
     _dragging = false;
-    if (_anim.value != 0.0 || _anim.isAnimating) {
-      _anim
-        ..stop()
-        ..value = 0.0;
-    }
+    _anim
+      ..stop()
+      ..value = 0.0;
   }
 
-  void _settleSpring(double target, {double velocityPerUnit = 0.0}) {
+  void _animateTo(double target) {
     if (!mounted) return;
     if (_reduced) {
       _anim
@@ -174,61 +328,12 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
         ..value = target;
       return;
     }
-    final sim = SpringSimulation(
-      BistreMotion.drawerSettleSpring,
-      _anim.value,
-      target,
-      velocityPerUnit.clamp(-8.0, 8.0),
-      tolerance: BistreMotion.springTolerance,
-    );
     unawaited(
-      _anim.animateWith(sim).then((_) {
-        if (mounted &&
-            !_dragging &&
-            !_anim.isAnimating &&
-            _anim.value != target) {
-          _anim.value = target;
-        }
-      }),
-    );
-  }
-
-  void _onDragDown(DragDownDetails d, double hostW, bool rtl) {
-    final fromStart = rtl ? hostW - d.localPosition.dx : d.localPosition.dx;
-    _dragAllowed =
-        widget.gestureEnabled && (_anim.value > 0.0 || fromStart <= _kBezelPx);
-  }
-
-  void _onDragUpdate(DragUpdateDetails d, double drawerW, bool rtl) {
-    if (!widget.gestureEnabled || !_dragAllowed || drawerW <= 0) return;
-    final signed = rtl ? -(d.primaryDelta ?? 0.0) : (d.primaryDelta ?? 0.0);
-    if (!_dragging) {
-      if (_anim.value <= 0.0 && signed <= 0.0) return;
-      _dragging = true;
-      if (_anim.isAnimating) _anim.stop();
-    }
-    final next = (_anim.value + signed / drawerW).clamp(0.0, 1.0);
-    _anim.value = next;
-    if (!_unfocusedForDrag && next > 0.08) {
-      _unfocusedForDrag = true;
-      _drawerTrap.captureReturnFocus();
-      FocusManager.instance.primaryFocus?.unfocus();
-    }
-  }
-
-  void _onDragEnd(DragEndDetails d, double drawerW, bool rtl) {
-    if (!_dragging) return;
-    _dragging = false;
-    final vx = (rtl ? -1.0 : 1.0) * d.velocity.pixelsPerSecond.dx;
-    final open = vx > InteractiveSidebarHost.flingVelocityPxPerSec
-        ? true
-        : vx < -InteractiveSidebarHost.flingVelocityPxPerSec
-        ? false
-        : _anim.value >= InteractiveSidebarHost.settleOpenThreshold;
-    if (open) FocusManager.instance.primaryFocus?.unfocus();
-    _settleSpring(
-      open ? 1.0 : 0.0,
-      velocityPerUnit: drawerW > 0 ? vx / drawerW : 0.0,
+      _anim.animateTo(
+        target,
+        duration: BistreMotion.travelling,
+        curve: Curves.easeOutCubic,
+      ),
     );
   }
 
@@ -252,26 +357,42 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
           onHorizontalDragDown: enabled
-              ? (d) => _onDragDown(d, constraints.maxWidth, rtl)
-              : null,
-          onHorizontalDragStart: enabled
-              ? (_) => _dragging = _unfocusedForDrag = false
+              ? (d) {
+                  final fromStart = rtl
+                      ? constraints.maxWidth - d.localPosition.dx
+                      : d.localPosition.dx;
+                  _dragAllowed = _anim.value > 0.0 || fromStart <= _kBezelPx;
+                }
               : null,
           onHorizontalDragUpdate: enabled
-              ? (d) => _onDragUpdate(d, drawerW, rtl)
+              ? (d) {
+                  if (!_dragAllowed || drawerW <= 0) return;
+                  final signed = rtl
+                      ? -(d.primaryDelta ?? 0.0)
+                      : (d.primaryDelta ?? 0.0);
+                  if (!_dragging) {
+                    if (_anim.value <= 0.0 && signed <= 0.0) return;
+                    _dragging = true;
+                    _anim.stop();
+                  }
+                  _anim.value = (_anim.value + signed / drawerW).clamp(
+                    0.0,
+                    1.0,
+                  );
+                }
               : null,
           onHorizontalDragEnd: enabled
-              ? (d) => _onDragEnd(d, drawerW, rtl)
-              : null,
-          onHorizontalDragCancel: enabled
-              ? () {
+              ? (d) {
                   if (!_dragging) return;
                   _dragging = false;
-                  _settleSpring(
-                    _anim.value >= InteractiveSidebarHost.settleOpenThreshold
-                        ? 1.0
-                        : 0.0,
-                  );
+                  final vx = (rtl ? -1.0 : 1.0) * d.velocity.pixelsPerSecond.dx;
+                  final open = vx > InteractiveSidebarHost.flingVelocityPxPerSec
+                      ? true
+                      : vx < -InteractiveSidebarHost.flingVelocityPxPerSec
+                      ? false
+                      : _anim.value >=
+                            InteractiveSidebarHost.settleOpenThreshold;
+                  _animateTo(open ? 1.0 : 0.0);
                 }
               : null,
           child: ClipRect(
@@ -289,18 +410,7 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                       enabled: !_isFullyClosed,
                       child: excludeInertSubtree(
                         excluding: _isFullyClosed,
-                        child: AnimatedBuilder(
-                          animation: _anim,
-                          child: sidebarLayer,
-                          builder: (_, cached) => Transform.translate(
-                            offset: Offset(
-                              (rtl ? -1.0 : 1.0) *
-                                  (-drawerW * 0.22 * (1.0 - _anim.value)),
-                              0,
-                            ),
-                            child: cached,
-                          ),
-                        ),
+                        child: sidebarLayer,
                       ),
                     ),
                   ),
@@ -319,14 +429,6 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                         fit: StackFit.expand,
                         children: [
                           cachedChat!,
-                          if (t > 0.0)
-                            PositionedDirectional(
-                              top: 0,
-                              bottom: 0,
-                              start: 0,
-                              width: 1,
-                              child: ColoredBox(color: theme.borderHairline),
-                            ),
                           if (t > 0.0)
                             overlayDismissBackdrop(
                               context,

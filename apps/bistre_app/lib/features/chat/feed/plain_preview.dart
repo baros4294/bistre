@@ -1,7 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
 
-import '../markdown/markdown_block_parser.dart';
-import '../markdown/markdown_inline_parser.dart';
+import '../../../bridge/api.dart' show parseMarkdownAstJsonOrNull;
 
 /// [text] cut to at most [max] characters, then "…". A character is what a reader sees
 /// (an emoji, an accented letter), so a cut never splits one.
@@ -18,79 +19,123 @@ int wholeUnits(String text, int n) {
   return unit >= 0xD800 && unit <= 0xDBFF ? n + 1 : n;
 }
 
-/// A message as plain text with its line breaks, for Copy as plain text: heading, quote,
-/// emphasis, and code marks and link targets are dropped; code block lines and list
-/// markers are kept as written.
+/// Flattens Markdown to plain text using the Rust `pulldown-cmark` AST when available,
+/// with a lightweight regex fallback when running without the native library.
 String markdownToPlainText(String markdown) {
-  final out = <String>[];
-  var fenceChar = '';
-  var fenceLen = 0;
-  final normalized = markdown.contains('\r')
-      ? markdown.replaceAll('\r\n', '\n').replaceAll('\r', '\n')
-      : markdown;
-
-  for (final raw in normalized.split('\n')) {
-    if (fenceChar.isNotEmpty) {
-      if (isClosingFenceLine(raw, fenceChar, fenceLen)) {
-        fenceChar = '';
-        fenceLen = 0;
-        continue;
+  if (markdown.trim().isEmpty) return '';
+  final jsonStr = parseMarkdownAstJsonOrNull(markdown);
+  if (jsonStr != null) {
+    try {
+      final decoded = jsonDecode(jsonStr);
+      if (decoded is Map<String, Object?> &&
+          decoded['blocks'] is List<Object?>) {
+        final buf = StringBuffer();
+        _flattenBlocks(decoded['blocks']! as List<Object?>, buf);
+        return buf.toString().trim();
       }
-      out.add(raw);
-      continue;
+    } on FormatException {
+      // Fall through to lightweight text stripping below.
     }
-    final t = raw.trimLeft();
-    if (raw.length - t.length <= 3) {
-      final fm = RegExp(r'^(`{3,}|~{3,})(.*)$').firstMatch(t);
-      if (fm != null) {
-        final marker = fm.group(1)!;
-        final info = fm.group(2)!;
-        if (!(marker.startsWith('`') && info.contains('`'))) {
-          fenceChar = marker[0];
-          fenceLen = marker.length;
-          continue;
+  }
+  return _fallbackStrip(markdown);
+}
+
+void _flattenBlocks(List<Object?> blocks, StringBuffer out) {
+  for (final raw in blocks) {
+    if (raw is! Map<String, Object?>) continue;
+    final kind = raw['kind'] as String? ?? '';
+    switch (kind) {
+      case 'heading' || 'paragraph':
+        _flattenInlines(raw['inlines'] as List<Object?>? ?? const [], out);
+        out.writeln();
+      case 'code_block':
+        final rawCode = raw['code'] as String? ?? '';
+        final code = rawCode.endsWith('\n')
+            ? rawCode.substring(0, rawCode.length - 1)
+            : rawCode;
+        out.writeln(code);
+      case 'mermaid_block' || 'svg_block':
+        out.writeln(raw['source'] as String? ?? '');
+      case 'latex_block':
+        out.writeln(raw['expression'] as String? ?? '');
+      case 'block_quote':
+        _flattenBlocks(raw['blocks'] as List<Object?>? ?? const [], out);
+      case 'list':
+        final ordered = raw['ordered'] == true;
+        final start = (raw['start'] as num?)?.toInt() ?? 1;
+        final items = raw['items'] as List<Object?>? ?? const [];
+        for (var i = 0; i < items.length; i++) {
+          final item = items[i];
+          if (item is Map<String, Object?>) {
+            final itemBuf = StringBuffer();
+            _flattenBlocks(
+              item['blocks'] as List<Object?>? ?? const [],
+              itemBuf,
+            );
+            final text = itemBuf.toString().trim();
+            if (text.isNotEmpty) {
+              out.writeln(ordered ? '${start + i}. $text' : '- $text');
+            }
+          }
         }
-      }
-    }
-    final stripped = raw
-        .replaceFirst(RegExp(r'^\s*#{1,6}\s+'), '')
-        .replaceFirst(RegExp(r'^\s*(>\s?)+'), '');
-    final inlines = parseMarkdownInlines(stripped, renderMath: false);
-    out.add(_flattenInlines(inlines));
-  }
-  return out.join('\n').trim();
-}
-
-String _flattenInlines(List<MdInline> inlines) {
-  final buf = StringBuffer();
-  for (final node in inlines) {
-    switch (node) {
-      case MdText(:final text):
-        buf.write(text);
-      case MdLineBreak():
-        buf.write('\n');
-      case MdCodeSpan(:final code):
-        buf.write(code);
-      case MdEmphasis(:final children):
-      case MdStrong(:final children):
-      case MdStrikethrough(:final children):
-      case MdLink(:final children):
-        buf.write(_flattenInlines(children));
-      case MdImage(:final alt):
-        buf.write(alt);
-      case MdInlineMath(:final raw):
-        buf.write(raw);
-      case MdSubscript(:final text):
-      case MdSuperscript(:final text):
-        buf.write(text);
+      case 'table':
+        final header = raw['header'] as List<Object?>? ?? const [];
+        if (header.isNotEmpty) {
+          _flattenTableCells(header, out);
+          out.writeln();
+        }
+        final rows = raw['rows'] as List<Object?>? ?? const [];
+        for (final row in rows) {
+          if (row is Map<String, Object?>) {
+            _flattenTableCells(row['cells'] as List<Object?>? ?? const [], out);
+            out.writeln();
+          }
+        }
     }
   }
-  return buf.toString();
 }
 
-/// One line of a message as plain words, for previews (the conversation tree): the marks
-/// [markdownToPlainText] drops plus list bullets, with runs of space folded to one, so an
-/// identifier keeps its underscores. Bounded: at most [maxChars] characters, then "…".
+void _flattenTableCells(List<Object?> cells, StringBuffer out) {
+  for (var i = 0; i < cells.length; i++) {
+    if (i > 0) out.write(' ');
+    if (cells[i] is List<Object?>) {
+      _flattenInlines(cells[i]! as List<Object?>, out);
+    }
+  }
+}
+
+void _flattenInlines(List<Object?> inlines, StringBuffer out) {
+  for (final raw in inlines) {
+    if (raw is! Map<String, Object?>) continue;
+    switch (raw['kind'] as String? ?? '') {
+      case 'text':
+        out.write(raw['text'] as String? ?? '');
+      case 'code':
+        out.write(raw['code'] as String? ?? '');
+      case 'latex':
+        out.write(raw['expression'] as String? ?? '');
+      case 'emphasis' || 'strong' || 'strikethrough' || 'link':
+        _flattenInlines(raw['children'] as List<Object?>? ?? const [], out);
+      case 'image':
+        out.write(raw['alt'] as String? ?? '');
+      case 'soft_break':
+        out.write(' ');
+      case 'hard_break':
+        out.writeln();
+    }
+  }
+}
+
+String _fallbackStrip(String markdown) => markdown
+    .replaceAll('\r\n', '\n')
+    .replaceAll(RegExp(r'^```[^\n]*\n?|```$', multiLine: true), '')
+    .replaceAll(RegExp(r'^\s*#{1,6}\s+', multiLine: true), '')
+    .replaceAll(RegExp(r'^\s*(>\s?)+', multiLine: true), '')
+    .replaceAll(RegExp(r'\[([^\]]+)\]\([^)]+\)'), r'$1')
+    .replaceAll(RegExp(r'[*_`~]'), '')
+    .trim();
+
+/// One line of a message as plain words, for previews (the conversation tree).
 String plainPreview(String markdown, {int maxChars = 108}) {
   final source = markdown.length > 4096
       ? markdown.substring(0, 4096)

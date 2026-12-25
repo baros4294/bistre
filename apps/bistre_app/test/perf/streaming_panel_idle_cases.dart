@@ -5,7 +5,6 @@ import 'package:bistre_app/features/chat/feed/streaming_frame_scheduler.dart';
 import 'package:bistre_app/features/chat/markdown/code_chunk_controller.dart';
 import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_stream_cache.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,32 +12,6 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/shell_harness.dart';
 
 void registerStreamingPanelIdlePerfTests() {
-  test('MarkdownStreamCache skips stream memos for static messages and releases rope memos', () {
-    MarkdownStreamCache.clear();
-    addTearDown(MarkdownStreamCache.clear);
-
-    final staticDoc = MarkdownStreamCache.parseStreaming(
-      '# Static heading\n\nCommitted paragraph with `code`.\n',
-      isStreaming: false,
-    );
-    expect(staticDoc.blocks.length, 2);
-    expect(MarkdownStreamCache.debugProseMemoCount, 0);
-    expect(MarkdownStreamCache.debugOpenFenceMemoCount, 0);
-
-    final acc = ChunkedTextAccumulator()..append('```rust\nlet x = 1;\n');
-    final streamId = Object();
-    final liveDoc = MarkdownStreamCache.parseRopeStreaming(
-      streamId: streamId,
-      version: 1,
-      rope: acc.snapshot(),
-    );
-    expect(liveDoc.blocks.length, 1);
-    expect(MarkdownStreamCache.debugRopeMemoCount, 1);
-
-    MarkdownStreamCache.releaseStream(streamId);
-    expect(MarkdownStreamCache.debugRopeMemoCount, 0);
-  });
-
   test('CodeChunkController reuses tail spans on chunk completion without polluting global cache', () {
     clearSyntaxHighlightCaches();
     addTearDown(clearSyntaxHighlightCaches);

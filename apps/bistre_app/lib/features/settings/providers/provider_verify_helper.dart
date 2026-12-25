@@ -73,7 +73,6 @@ Future<bool> verifyProviderApiKeyFlow(
 ) async {
   final trimmed = rawKey.trim();
   if (trimmed.isEmpty) return false;
-  await ctrl.catalog.pendingDeletes.commitApiKeyNow(ctrl, providerId);
   final ok = await _runVerifiedFlow(
     ctrl,
     stage: () => ctrl.gateway

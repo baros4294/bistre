@@ -582,7 +582,7 @@ void main() {
       );
 
       testWidgets(
-        'BistreScrollBehavior advances on first vsync, preserves momentum, keeps trackpad 1:1, and snaps reduced motion',
+        'BistreScrollBehavior delegates to standard Flutter wheel scrolling under normal and reduced motion',
         (tester) async {
           final sc = ScrollController();
           addTearDown(sc.dispose);
@@ -597,21 +597,14 @@ void main() {
           );
           expect(sc.offset, 0.0);
           await sendWheelScroll(tester, mouse, 120);
-          expect(sc.offset, 0.0);
           await tester.pump();
-          expect(sc.offset, greaterThan(0));
-          await tester.pump(const Duration(milliseconds: 32));
-          expect(sc.offset, lessThan(120));
-          final endsMidFlight = scrollEnds;
-          await tester.pumpAndSettle();
           expect(sc.offset, closeTo(120, 1.0));
-          expect(scrollEnds - endsMidFlight, 1);
+          expect(scrollEnds, greaterThanOrEqualTo(1));
 
-          // Consecutive notches extend momentum across ticks.
+          // Consecutive notches accumulate directly.
           await sendWheelScroll(tester, mouse, 120);
-          await tester.pump(const Duration(milliseconds: 16));
           await sendWheelScroll(tester, mouse, 120);
-          await tester.pumpAndSettle();
+          await tester.pump();
           expect(sc.offset, closeTo(360, 1.0));
 
           // Small/trackpad delta stays 1:1.
@@ -619,7 +612,7 @@ void main() {
           await tester.pump();
           expect(sc.offset, closeTo(368, 1.0));
 
-          // Reduced motion jumps immediately.
+          // Reduced motion scrolls immediately as well.
           await pumpSmoothScrollList(
             tester,
             controller: sc,

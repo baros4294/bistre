@@ -3,7 +3,6 @@ import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
-import 'package:bistre_app/design/motion/smooth_scroll.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -204,7 +203,7 @@ Future<void> pumpDisclosureReveal(
   ),
 );
 
-/// Pumps a 200-item [ListView] using [BistreScrollBehavior].
+/// Pumps a 200-item [ListView] with platform-default scroll behavior.
 Future<void> pumpSmoothScrollList(
   WidgetTester t, {
   required ScrollController controller,
@@ -217,14 +216,11 @@ Future<void> pumpSmoothScrollList(
         if (n is ScrollEndNotification) onScrollEnd();
         return false;
       },
-      child: ScrollConfiguration(
-        behavior: const BistreScrollBehavior(),
-        child: ListView.builder(
-          controller: controller,
-          itemCount: 200,
-          itemExtent: 40,
-          itemBuilder: (_, i) => Text('r$i'),
-        ),
+      child: ListView.builder(
+        controller: controller,
+        itemCount: 200,
+        itemExtent: 40,
+        itemBuilder: (_, i) => Text('r$i'),
       ),
     ),
     size: const Size(600, 400),

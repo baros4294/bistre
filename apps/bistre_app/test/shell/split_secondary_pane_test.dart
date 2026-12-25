@@ -458,7 +458,7 @@ void main() {
     },
   );
 
-  test('deleteAssistant defers commit with 20s extendable undo toast, restores on undo, and commits on supersede', () async {
+  test('deleteAssistant commits directly, falls back active assistant, and shows deleted toast', () async {
     final gw = RecordingStubGateway();
     final a1 = _makeAssistant('asst_1', 'Primary');
     final a2 = _makeAssistant('asst_2', 'Writer');
@@ -478,24 +478,10 @@ void main() {
     expect(c.assistants.map((a) => a.id), <String>[a1.id]);
     expect(c.catalog.activeAssistantId, a1.id);
     expect(c.activeAssistant?.id, a1.id);
-    expect(c.toast.value?.key, L10nKey.toastAssistantDeleted);
-    expect(c.toast.value?.extendable, isTrue);
-    expect(gw.callsTo('deleteAssistant'), isEmpty);
-
-    c.toast.value!.onAction!.call();
-    await Future<void>.delayed(Duration.zero);
-    expect(c.assistants.map((a) => a.id), <String>[a1.id, a2.id]);
-    expect(c.catalog.activeAssistantId, a2.id);
-    expect(c.activeAssistant?.id, a2.id);
-    expect(gw.callsTo('deleteAssistant'), isEmpty);
-
-    await c.deleteAssistant(a2.id);
-    c.showToast(L10nKey.toastCopied);
-    await Future<void>.delayed(Duration.zero);
+    expect(c.toast.value?.key, L10nKey.toastDeleted);
     expect(gw.callsTo('deleteAssistant').map((call) => call.arg(0)), <Object?>[
       a2.id,
     ]);
-    expect(c.assistants.map((a) => a.id), <String>[a1.id]);
   });
 
   testWidgets(
@@ -532,36 +518,19 @@ void main() {
         expect(await c.loadProviderApiKeys(pid), <String>[
           'sk-secret-alpha-1111',
         ]);
-        expect(c.toast.value?.key, L10nKey.toastKeyRemoved);
-        expect(c.toast.value?.extendable, isTrue);
-        expect(gw.callsTo('setProviderApiKey'), isEmpty);
-
-        await tapSettled(t, find.text(s.t(L10nKey.toastUndo)));
-        expect(await c.loadProviderApiKeys(pid), <String>[
-          'sk-secret-alpha-1111',
-          'sk-secret-beta-2222',
-        ]);
-        expect(gw.callsTo('setProviderApiKey'), isEmpty);
-
-        await c.removeProviderApiKeyAt(pid, 1);
-        c.toast.dismiss(triggerExpire: true);
-        await t.pumpAndSettle();
         expect(gw.callsTo('setProviderApiKey'), hasLength(1));
         expect(vaultKeys, <String>['sk-secret-alpha-1111']);
-        expect(c.catalog.pendingDeletes.effectiveApiKeys(pid), isNull);
 
         await c.clearProviderApiKey(pid);
-        expect(await c.loadProviderApiKeys(pid), isEmpty);
-        expect(gw.callsTo('clearProviderApiKey'), isEmpty);
-        c.toast.dismiss(triggerExpire: true);
         await t.pumpAndSettle();
+        expect(await c.loadProviderApiKeys(pid), isEmpty);
         expect(gw.callsTo('clearProviderApiKey'), hasLength(1));
         expect(logs.join(' '), isNot(contains('sk-secret-')));
       });
     },
   );
 
-  test('removeMcpServer, deleteMemoryEntry, and deleteCronJob restore in place on undo and commit on expiry', () async {
+  test('removeMcpServer, deleteMemoryEntry, and deleteCronJob commit directly to gateway', () async {
     final gw = RecordingStubGateway();
     final m1 = _makeMemory('mem_1', 'Remember Dart');
     final m2 = _makeMemory('mem_2', 'Remember Rust');
@@ -596,84 +565,66 @@ void main() {
 
     await c.removeMcpServer(s1.id);
     expect(c.mcpServers.map((s) => s.id), <String>[s2.id]);
-    expect(c.toast.value?.extendable, isTrue);
-    c.toast.value!.onAction!.call();
-    await Future<void>.delayed(Duration.zero);
-    expect(c.mcpServers.map((s) => s.id), <String>[s1.id, s2.id]);
-
-    await c.deleteMemoryEntry(m1.id);
-    expect(c.memoryEntries.map((e) => e.id), <String>[m2.id]);
-    expect(gw.callsTo('deleteMemoryEntry'), isEmpty);
-    c.toast.value!.onAction!.call();
-    await Future<void>.delayed(Duration.zero);
-    expect(c.memoryEntries.map((e) => e.id), <String>[m1.id, m2.id]);
-
-    await c.deleteMemoryEntry(m1.id);
-    c.toast.dismiss(triggerExpire: true);
-    await Future<void>.delayed(Duration.zero);
-    expect(gw.callsTo('deleteMemoryEntry'), hasLength(1));
-
-    await c.deleteCronJob(j1.id);
-    expect(c.cronJobs.map((j) => j.id), <String>[j2.id]);
-    expect(gw.callsTo('deleteCronJob'), isEmpty);
-    c.toast.value!.onAction!.call();
-    await Future<void>.delayed(Duration.zero);
-    expect(c.cronJobs.map((j) => j.id), <String>[j1.id, j2.id]);
-
-    await c.deleteCronJob(j1.id);
-    c.toast.dismiss(triggerExpire: true);
-    await Future<void>.delayed(Duration.zero);
-    expect(gw.callsTo('deleteCronJob'), hasLength(1));
-  });
-
-  test('flushPendingDeletes commits all five catalog delete queues on app shutdown', () async {
-    final gw = RecordingStubGateway();
-    final a1 = _makeAssistant('asst_1', 'Primary');
-    final a2 = _makeAssistant('asst_2', 'Temp');
-    gw.assistants
-      ..clear()
-      ..addAll(<EngineAssistant>[a1, a2]);
-    gw.on<List<String>>(
-      'getProviderApiKeys',
-      (_) => const <String>['sk-one-1111', 'sk-two-2222'],
-    );
-    gw.on<void>('deleteAssistant', (_) {});
-    gw.on<void>('setProviderApiKey', (_) {});
-    gw.on<void>('deleteMemoryEntry', (_) {});
-    gw.on<void>('deleteCronJob', (_) {});
-
-    final c = await _bootController(gw);
-    addTearDown(c.dispose);
-    final pid = c.providers.first.id;
-    c.catalog.mcpServers = <EngineMcpServerConfig>[_makeMcp('mcp_1', 'Git')];
-    c.catalog.memoryEntries = <EngineMemoryEntry>[_makeMemory('m1', 'Fact')];
-    c.catalog.cronJobs = <EngineCronJob>[_makeCron('c1', 'Job')];
-
-    await c.deleteAssistant(a2.id);
-    await c.flushPendingDeletes();
-    expect(gw.callsTo('deleteAssistant'), hasLength(1));
-
-    await c.removeProviderApiKeyAt(pid, 1);
-    await c.flushPendingDeletes();
-    expect(gw.callsTo('setProviderApiKey'), hasLength(1));
-    expect(c.catalog.pendingDeletes.effectiveApiKeys(pid), isNull);
-
-    await c.removeMcpServer('mcp_1');
-    await c.flushPendingDeletes();
     expect(
       gw.callsTo('setKvMeta').any((call) => call.arg(0) == 'agent.mcp_servers'),
       isTrue,
     );
 
-    await c.deleteMemoryEntry('m1');
-    await c.flushPendingDeletes();
+    await c.deleteMemoryEntry(m1.id);
+    expect(c.memoryEntries.map((e) => e.id), <String>[m2.id]);
     expect(gw.callsTo('deleteMemoryEntry'), hasLength(1));
 
-    await c.deleteCronJob('c1');
-    await c.flushPendingDeletes();
+    await c.deleteCronJob(j1.id);
+    expect(c.cronJobs.map((j) => j.id), <String>[j2.id]);
     expect(gw.callsTo('deleteCronJob'), hasLength(1));
-    expect(c.toast.value, isNull);
   });
+
+  test(
+    'catalog delete mutations commit directly without pending queues',
+    () async {
+      final gw = RecordingStubGateway();
+      final a1 = _makeAssistant('asst_1', 'Primary');
+      final a2 = _makeAssistant('asst_2', 'Temp');
+      gw.assistants
+        ..clear()
+        ..addAll(<EngineAssistant>[a1, a2]);
+      gw.on<List<String>>(
+        'getProviderApiKeys',
+        (_) => const <String>['sk-one-1111', 'sk-two-2222'],
+      );
+      gw.on<void>('deleteAssistant', (_) {});
+      gw.on<void>('setProviderApiKey', (_) {});
+      gw.on<void>('deleteMemoryEntry', (_) {});
+      gw.on<void>('deleteCronJob', (_) {});
+
+      final c = await _bootController(gw);
+      addTearDown(c.dispose);
+      final pid = c.providers.first.id;
+      c.catalog.mcpServers = <EngineMcpServerConfig>[_makeMcp('mcp_1', 'Git')];
+      c.catalog.memoryEntries = <EngineMemoryEntry>[_makeMemory('m1', 'Fact')];
+      c.catalog.cronJobs = <EngineCronJob>[_makeCron('c1', 'Job')];
+
+      await c.deleteAssistant(a2.id);
+      expect(gw.callsTo('deleteAssistant'), hasLength(1));
+
+      await c.removeProviderApiKeyAt(pid, 1);
+      expect(gw.callsTo('setProviderApiKey'), hasLength(1));
+
+      await c.removeMcpServer('mcp_1');
+      expect(
+        gw
+            .callsTo('setKvMeta')
+            .any((call) => call.arg(0) == 'agent.mcp_servers'),
+        isTrue,
+      );
+
+      await c.deleteMemoryEntry('m1');
+      expect(gw.callsTo('deleteMemoryEntry'), hasLength(1));
+
+      await c.deleteCronJob('c1');
+      expect(gw.callsTo('deleteCronJob'), hasLength(1));
+    },
+  );
 
   registerWorkbenchSplitDiffTests();
 }

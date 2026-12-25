@@ -1,0 +1,587 @@
+//! Direct C-ABI exports for `dart:ffi`.
+//!
+//! All async operations accept a `NativeCallable.listener` callback function pointer
+//! invoked from the shared bounded Tokio runtime. Heap buffers returned across FFI
+//! must be released by Dart via [`bistre_free_bytes`].
+
+use std::future::Future;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::ptr;
+
+use crate::api::runtime_handler::TOKIO_RUNTIME;
+use crate::api::{self, EventFrame};
+
+/// Status code `0`: success with payload bytes (UTF-8 string or raw binary).
+pub const STATUS_OK: i32 = 0;
+/// Status code `1`: error with UTF-8 diagnostic string.
+pub const STATUS_ERR: i32 = 1;
+/// Status code `2`: success with `None` / null result.
+pub const STATUS_NONE: i32 = 2;
+/// Sentinel event kind signaling that the event stream has ended.
+pub const EVENT_KIND_CLOSED: u8 = 255;
+
+/// Owned heap byte buffer returned synchronously across C-ABI.
+/// Must be freed with [`bistre_free_bytes`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct BistreBuf {
+    pub ptr: *mut u8,
+    pub len: usize,
+}
+
+/// Callback invoked when an async FFI request completes.
+pub type BistreAsyncCallback = extern "C" fn(req_id: u64, status: i32, ptr: *mut u8, len: usize);
+
+/// Callback invoked for each coalesced event frame on the event stream.
+pub type BistreEventCallback = extern "C" fn(kind: u8, ptr: *mut u8, len: usize);
+
+fn into_raw_buf(bytes: Vec<u8>) -> BistreBuf {
+    if bytes.is_empty() {
+        return BistreBuf {
+            ptr: ptr::null_mut(),
+            len: 0,
+        };
+    }
+    let boxed: Box<[u8]> = bytes.into_boxed_slice();
+    let len = boxed.len();
+    let ptr = Box::into_raw(boxed).cast::<u8>();
+    BistreBuf { ptr, len }
+}
+
+fn string_to_buf(s: String) -> BistreBuf {
+    into_raw_buf(s.into_bytes())
+}
+
+#[expect(
+    unsafe_code,
+    reason = "Audited C-ABI boundary reading caller-owned UTF-8 slices."
+)]
+unsafe fn read_bytes(ptr: *const u8, len: usize) -> Vec<u8> {
+    if ptr.is_null() || len == 0 {
+        return Vec::new();
+    }
+    // SAFETY: Caller guarantees `ptr` is valid for `len` bytes for the duration of the call.
+    unsafe { core::slice::from_raw_parts(ptr, len) }.to_vec()
+}
+
+#[expect(
+    unsafe_code,
+    reason = "Audited C-ABI boundary decoding caller-owned UTF-8 strings."
+)]
+unsafe fn read_utf8(ptr: *const u8, len: usize) -> Result<String, String> {
+    // SAFETY: Caller guarantees `ptr` is valid for `len` bytes for the duration of the call.
+    let bytes = unsafe { read_bytes(ptr, len) };
+    String::from_utf8(bytes).map_err(|_| "diag.invalid_input:utf8".to_owned())
+}
+
+#[expect(
+    unsafe_code,
+    reason = "Audited C-ABI boundary decoding caller-owned UTF-8 strings lossily for pure helpers."
+)]
+unsafe fn read_utf8_lossy(ptr: *const u8, len: usize) -> String {
+    // SAFETY: Caller guarantees `ptr` is valid for `len` bytes for the duration of the call.
+    let bytes = unsafe { read_bytes(ptr, len) };
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+fn report_panic(req_id: u64, cb: BistreAsyncCallback) {
+    let buf = string_to_buf("diag.internal.panic".to_owned());
+    cb(req_id, STATUS_ERR, buf.ptr, buf.len);
+}
+
+fn spawn_async<F>(req_id: u64, cb: BistreAsyncCallback, fut: F)
+where
+    F: Future<Output = (i32, Vec<u8>)> + Send + 'static,
+{
+    match TOKIO_RUNTIME.as_ref() {
+        Ok(rt) => {
+            rt.spawn(async move {
+                let (status, bytes) = fut.await;
+                let buf = into_raw_buf(bytes);
+                cb(req_id, status, buf.ptr, buf.len);
+            });
+        }
+        Err(err) => {
+            let buf = string_to_buf(err.clone());
+            cb(req_id, STATUS_ERR, buf.ptr, buf.len);
+        }
+    }
+}
+
+fn result_bytes(res: Result<Vec<u8>, String>) -> (i32, Vec<u8>) {
+    match res {
+        Ok(bytes) => (STATUS_OK, bytes),
+        Err(err) => (STATUS_ERR, err.into_bytes()),
+    }
+}
+
+fn result_string(res: Result<String, String>) -> (i32, Vec<u8>) {
+    result_bytes(res.map(String::into_bytes))
+}
+
+fn result_unit(res: Result<(), String>) -> (i32, Vec<u8>) {
+    result_bytes(res.map(|()| Vec::new()))
+}
+
+fn encode_event_payload(frame: &EventFrame) -> Vec<u8> {
+    let t = frame.thread_id.as_bytes();
+    let n = frame.node_id.as_bytes();
+    let body = frame.text.as_bytes();
+    let t_len = u32::try_from(t.len()).unwrap_or(u32::MAX);
+    let n_len = u32::try_from(n.len()).unwrap_or(u32::MAX);
+    let mut out = Vec::with_capacity(8 + t.len() + n.len() + body.len());
+    out.extend_from_slice(&t_len.to_le_bytes());
+    out.extend_from_slice(t);
+    out.extend_from_slice(&n_len.to_le_bytes());
+    out.extend_from_slice(n);
+    out.extend_from_slice(body);
+    out
+}
+
+/// Allocates a zeroed byte buffer of length `len` for passing inputs across C-ABI.
+/// Must be freed with [`bistre_free_bytes`].
+#[expect(
+    unsafe_code,
+    reason = "Audited C-ABI allocator matching bistre_free_bytes."
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn bistre_alloc_bytes(len: usize) -> *mut u8 {
+    if len == 0 {
+        return ptr::null_mut();
+    }
+    catch_unwind(|| into_raw_buf(vec![0u8; len]).ptr).unwrap_or(ptr::null_mut())
+}
+
+/// Frees a byte buffer previously allocated and returned by a `bistre_*` C-ABI function.
+///
+/// # Safety
+/// `ptr` and `len` must match a buffer returned by this library and must be freed at most once.
+#[expect(
+    unsafe_code,
+    reason = "Audited C-ABI deallocator matching Box::into_raw allocations."
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_free_bytes(ptr: *mut u8, len: usize) {
+    if ptr.is_null() || len == 0 {
+        return;
+    }
+    if catch_unwind(AssertUnwindSafe(|| {
+        let slice_ptr = ptr::slice_from_raw_parts_mut(ptr, len);
+        // SAFETY: `ptr` and `len` originate from `into_raw_buf` via `Box<[u8]>::into_raw`.
+        drop(unsafe { Box::from_raw(slice_ptr) });
+    }))
+    .is_err()
+    {
+        tracing::error!("panic caught in bistre_free_bytes");
+    }
+}
+
+/// Returns JSON array of provider dialect descriptors.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub extern "C" fn bistre_provider_dialect_descriptors_json() -> BistreBuf {
+    catch_unwind(api::provider_dialect_descriptors_json)
+        .map_or_else(|_| string_to_buf("[]".to_owned()), string_to_buf)
+}
+
+/// Returns JSON array of static provider presets.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub extern "C" fn bistre_provider_presets_json() -> BistreBuf {
+    catch_unwind(api::provider_presets_json)
+        .map_or_else(|_| string_to_buf("[]".to_owned()), string_to_buf)
+}
+
+/// Resolves chat and models endpoint URLs for a dialect and base URL.
+///
+/// # Safety
+/// Pointer/length pairs must reference valid UTF-8 memory for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_resolve_provider_endpoint_json(
+    dialect_ptr: *const u8,
+    dialect_len: usize,
+    base_url_ptr: *const u8,
+    base_url_len: usize,
+) -> BistreBuf {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let dialect = unsafe { read_utf8_lossy(dialect_ptr, dialect_len) };
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let base_url = unsafe { read_utf8_lossy(base_url_ptr, base_url_len) };
+        string_to_buf(api::resolve_provider_endpoint_json(&dialect, &base_url))
+    }))
+    .unwrap_or_else(|_| string_to_buf("{}".to_owned()))
+}
+
+/// Returns the default chat-title prompt string.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub extern "C" fn bistre_default_title_prompt() -> BistreBuf {
+    catch_unwind(api::default_title_prompt)
+        .map_or_else(|_| string_to_buf(String::new()), string_to_buf)
+}
+
+/// Parses Markdown into a serialized `MarkdownDocument` JSON AST synchronously.
+///
+/// # Safety
+/// `md_ptr` must be valid for `md_len` bytes for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_parse_markdown_ast_json(
+    md_ptr: *const u8,
+    md_len: usize,
+) -> BistreBuf {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let md = unsafe { read_utf8_lossy(md_ptr, md_len) };
+        string_to_buf(api::parse_markdown_ast_json(&md))
+    }))
+    .unwrap_or_else(|_| string_to_buf(r#"{"schema_version":1,"blocks":[]}"#.to_owned()))
+}
+
+/// Initializes the local Rust engine or connects to `bistre-daemon`.
+///
+/// # Safety
+/// Pointer/length arguments must reference valid readable memory for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_init_runtime(
+    req_id: u64,
+    data_dir_ptr: *const u8,
+    data_dir_len: usize,
+    vault_key_ptr: *const u8,
+    vault_key_len: usize,
+    cb: BistreAsyncCallback,
+) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let data_dir = unsafe { read_utf8(data_dir_ptr, data_dir_len) };
+        let vault_key = if vault_key_ptr.is_null() || vault_key_len == 0 {
+            None
+        } else {
+            // SAFETY: Caller upholds valid slice bounds for the call duration.
+            Some(unsafe { read_bytes(vault_key_ptr, vault_key_len) })
+        };
+        match data_dir {
+            Ok(dir) => spawn_async(req_id, cb, async move {
+                result_string(api::init_runtime(dir, vault_key).await)
+            }),
+            Err(err) => {
+                let buf = string_to_buf(err);
+                cb(req_id, STATUS_ERR, buf.ptr, buf.len);
+            }
+        }
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
+}
+
+/// Shuts down the active engine.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub extern "C" fn bistre_shutdown_runtime(req_id: u64, cb: BistreAsyncCallback) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        spawn_async(req_id, cb, async move {
+            result_unit(api::shutdown_runtime().await)
+        });
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
+}
+
+/// Dispatches an engine RPC method by name with positional JSON array arguments.
+///
+/// # Safety
+/// Pointer/length pairs must reference valid readable memory for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_rpc_call(
+    req_id: u64,
+    method_ptr: *const u8,
+    method_len: usize,
+    params_ptr: *const u8,
+    params_len: usize,
+    cb: BistreAsyncCallback,
+) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let method = unsafe { read_utf8(method_ptr, method_len) };
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let params = unsafe { read_utf8(params_ptr, params_len) };
+        match (method, params) {
+            (Ok(m), Ok(p)) => spawn_async(req_id, cb, async move {
+                result_string(api::rpc_call(m, p).await)
+            }),
+            (Err(err), _) | (_, Err(err)) => {
+                let buf = string_to_buf(err);
+                cb(req_id, STATUS_ERR, buf.ptr, buf.len);
+            }
+        }
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
+}
+
+/// Synthesizes text to raw audio bytes.
+///
+/// # Safety
+/// Pointer/length pairs must reference valid readable memory for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_synthesize_speech(
+    req_id: u64,
+    provider_ptr: *const u8,
+    provider_len: usize,
+    model_ptr: *const u8,
+    model_len: usize,
+    text_ptr: *const u8,
+    text_len: usize,
+    voice_ptr: *const u8,
+    voice_len: usize,
+    cb: BistreAsyncCallback,
+) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let provider = unsafe { read_utf8(provider_ptr, provider_len) };
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let model = unsafe { read_utf8(model_ptr, model_len) };
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let text = unsafe { read_utf8(text_ptr, text_len) };
+        let voice = if voice_ptr.is_null() {
+            Ok(None)
+        } else {
+            // SAFETY: Caller upholds valid slice bounds for the call duration.
+            unsafe { read_utf8(voice_ptr, voice_len) }.map(Some)
+        };
+        match (provider, model, text, voice) {
+            (Ok(p), Ok(m), Ok(t), Ok(v)) => spawn_async(req_id, cb, async move {
+                result_bytes(api::synthesize_speech(p, m, t, v).await)
+            }),
+            (Err(err), _, _, _)
+            | (_, Err(err), _, _)
+            | (_, _, Err(err), _)
+            | (_, _, _, Err(err)) => {
+                let buf = string_to_buf(err);
+                cb(req_id, STATUS_ERR, buf.ptr, buf.len);
+            }
+        }
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
+}
+
+/// Fetches raw pre-image bytes for one workspace checkpoint.
+///
+/// # Safety
+/// `cp_ptr` must be valid for `cp_len` bytes for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_get_checkpoint_blob(
+    req_id: u64,
+    cp_ptr: *const u8,
+    cp_len: usize,
+    cb: BistreAsyncCallback,
+) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        match unsafe { read_utf8(cp_ptr, cp_len) } {
+            Ok(id) => spawn_async(req_id, cb, async move {
+                match api::get_checkpoint_blob(id).await {
+                    Ok(Some(bytes)) => (STATUS_OK, bytes),
+                    Ok(None) => (STATUS_NONE, Vec::new()),
+                    Err(err) => (STATUS_ERR, err.into_bytes()),
+                }
+            }),
+            Err(err) => {
+                let buf = string_to_buf(err);
+                cb(req_id, STATUS_ERR, buf.ptr, buf.len);
+            }
+        }
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
+}
+
+/// Transcribes a desktop dictation WAV clip.
+///
+/// # Safety
+/// `wav_ptr` must be valid for `wav_len` bytes for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_transcribe_dictation_audio(
+    req_id: u64,
+    wav_ptr: *const u8,
+    wav_len: usize,
+    cb: BistreAsyncCallback,
+) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let wav = unsafe { read_bytes(wav_ptr, wav_len) };
+        spawn_async(req_id, cb, async move {
+            result_string(api::transcribe_dictation_audio(wav).await)
+        });
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
+}
+
+/// Resets the IPC relaunch circuit-breaker budget and wakes the event-stream supervisor.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub extern "C" fn bistre_reconnect_event_stream(req_id: u64, cb: BistreAsyncCallback) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        let (status, bytes) = result_unit(api::reconnect_event_stream());
+        let buf = into_raw_buf(bytes);
+        cb(req_id, status, buf.ptr, buf.len);
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
+}
+
+/// Cancels any active event stream subscriber task.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub extern "C" fn bistre_unsubscribe_events(req_id: u64, cb: BistreAsyncCallback) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        let (status, bytes) = result_unit(api::unsubscribe_events());
+        let buf = into_raw_buf(bytes);
+        cb(req_id, status, buf.ptr, buf.len);
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
+}
+
+/// Subscribes to coalesced engine events, invoking `cb` for each frame and `EVENT_KIND_CLOSED` on exit.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub extern "C" fn bistre_subscribe_events(cb: BistreEventCallback) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        let Ok(rt) = TOKIO_RUNTIME.as_ref() else {
+            cb(EVENT_KIND_CLOSED, ptr::null_mut(), 0);
+            return;
+        };
+        rt.spawn(async move {
+            if let Err(err) = api::subscribe_events_with(|frame| {
+                let kind = frame.kind;
+                let buf = into_raw_buf(encode_event_payload(&frame));
+                cb(kind, buf.ptr, buf.len);
+                true
+            })
+            .await
+            {
+                tracing::warn!(error = %err, "event stream subscription ended with error");
+            }
+            cb(EVENT_KIND_CLOSED, ptr::null_mut(), 0);
+        });
+    }))
+    .is_err()
+    {
+        cb(EVENT_KIND_CLOSED, ptr::null_mut(), 0);
+    }
+}
+
+/// Dispatches Linux desktop helper actions.
+///
+/// # Safety
+/// Pointer/length pairs must reference valid readable memory for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_linux_host_call(
+    req_id: u64,
+    action_ptr: *const u8,
+    action_len: usize,
+    args_ptr: *const u8,
+    args_len: usize,
+    cb: BistreAsyncCallback,
+) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let action = unsafe { read_utf8(action_ptr, action_len) };
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let args = unsafe { read_utf8(args_ptr, args_len) };
+        match (action, args) {
+            (Ok(a), Ok(j)) => spawn_async(req_id, cb, async move {
+                result_string(api::linux_host_call(a, j).await)
+            }),
+            (Err(err), _) | (_, Err(err)) => {
+                let buf = string_to_buf(err);
+                cb(req_id, STATUS_ERR, buf.ptr, buf.len);
+            }
+        }
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
+}
+
+/// Plays a short RIFF/WAVE clip on Linux.
+///
+/// # Safety
+/// `wav_ptr` must be valid for `wav_len` bytes for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_linux_play_wav_bytes(
+    req_id: u64,
+    wav_ptr: *const u8,
+    wav_len: usize,
+    cb: BistreAsyncCallback,
+) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let wav = unsafe { read_bytes(wav_ptr, wav_len) };
+        spawn_async(req_id, cb, async move {
+            result_bytes(
+                api::linux_play_wav_bytes(wav)
+                    .await
+                    .map(|ok| vec![u8::from(ok)]),
+            )
+        });
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
+}
+
+/// Reads copied files or raw PNG bytes from the Linux clipboard.
+/// Encodes as `[u32_le json_files_len][json_files_utf8][optional_png_bytes]`.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub extern "C" fn bistre_linux_clipboard_attachments(req_id: u64, cb: BistreAsyncCallback) {
+    if catch_unwind(AssertUnwindSafe(|| {
+        spawn_async(req_id, cb, async move {
+            result_bytes(api::linux_clipboard_attachments().await.map(|att| {
+                let files_json = serde_json::to_vec(&att.files).unwrap_or_else(|_| b"[]".to_vec());
+                let files_len = u32::try_from(files_json.len()).unwrap_or(u32::MAX);
+                let png = att.png.unwrap_or_default();
+                let mut out = Vec::with_capacity(4 + files_json.len() + png.len());
+                out.extend_from_slice(&files_len.to_le_bytes());
+                out.extend_from_slice(&files_json);
+                out.extend_from_slice(&png);
+                out
+            }))
+        });
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
+}

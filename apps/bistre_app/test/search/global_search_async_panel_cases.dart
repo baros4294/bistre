@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_status_mark.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
-import 'package:bistre_app/design/primitives/folio_async_panel.dart';
 import 'package:bistre_app/features/shell/chrome/global_search_hit_card.dart';
 import 'package:bistre_app/features/shell/chrome/global_search_modal.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -31,20 +30,13 @@ void registerGlobalSearchAsyncPanelTests() {
           final emptyCopy = s.t(L10nKey.shellSearchResults, {'count': 0});
           await t.enterText(globalSearchEditable(s), 'missing_term');
           await t.pump(const Duration(milliseconds: 40));
-
-          final skeleton = t.widget<FolioSkeletonRows>(
-            find.byType(FolioSkeletonRows),
-          );
-          expect(skeleton.style, FolioSkeletonStyle.cards);
           expect(find.text(emptyCopy), findsNothing);
 
           await t.pump(const Duration(milliseconds: 120));
-          expect(find.byType(FolioSkeletonRows), findsOneWidget);
           expect(find.text(emptyCopy), findsNothing);
 
           gate.complete(const <EngineSearchHit>[]);
           await pumpFrames(t, 4);
-          expect(find.byType(FolioSkeletonRows), findsNothing);
           expect(find.text(emptyCopy), findsOneWidget);
         });
       },

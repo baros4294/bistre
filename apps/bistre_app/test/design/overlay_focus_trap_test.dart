@@ -5,7 +5,6 @@ import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
-import 'package:bistre_app/features/quick_ask/quick_ask_screen.dart';
 import 'package:bistre_app/features/shell/chrome/global_search_hit_card.dart';
 import 'package:bistre_app/features/shell/chrome/inline_find_bar.dart';
 import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
@@ -600,34 +599,6 @@ void main() {
         );
         expect(findWrap.canRequestFocus, isFalse);
         expect(findWrap.skipTraversal, isTrue);
-
-        var quickAskEscaped = false;
-        void onPopoverDismiss() => quickAskEscaped = true;
-        AnchoredPopoverRegistry.register(onPopoverDismiss);
-        addTearDown(() => AnchoredPopoverRegistry.unregister(onPopoverDismiss));
-        await pumpFresh(
-          tester,
-          QuickAskScreen(controller: shell.controller),
-          settle: true,
-        );
-        final qaWrap = tester.widget<Focus>(
-          find
-              .descendant(
-                of: find
-                    .descendant(
-                      of: find.byType(QuickAskScreen),
-                      matching: find.byType(Actions),
-                    )
-                    .first,
-                matching: find.byType(Focus),
-              )
-              .first,
-        );
-        expect(qaWrap.canRequestFocus, isFalse);
-        expect(qaWrap.skipTraversal, isTrue);
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pump();
-        expect(quickAskEscaped, isTrue);
       });
     },
   );

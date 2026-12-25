@@ -349,15 +349,13 @@ Widget buildFolioToastOverlay(
   },
 );
 
-/// Attaches the desktop quick-entry and Quick Ask handoff listeners for the main shell,
-/// returning a single disposer callback.
-VoidCallback attachShellQuickAskListeners(
+/// Attaches desktop host listeners for the main shell, returning a single disposer callback.
+VoidCallback attachShellHostListeners(
   FolioController ctrl,
   FocusNode composerFocus,
   bool Function() isMounted,
 ) {
   Future<void> onQuickEntry() async {
-    if (await BistreQuickAskHost.showQuickAskWindow()) return;
     ctrl.closeSettings();
     if (ctrl.visibleBranchNodes.isNotEmpty) await ctrl.createNewFolio();
     if (isMounted()) composerFocus.requestFocus();
@@ -366,19 +364,11 @@ VoidCallback attachShellQuickAskListeners(
   ctrl.session.onFocusComposerRequested = () {
     if (isMounted()) composerFocus.requestFocus();
   };
-  final disposers = <VoidCallback>[
-    BistreDesktopHost.attachQuickEntryListener(onQuickEntry),
-    BistreQuickAskHost.attachOpenThreadHandoffListener(ctrl.enqueueHostHandoff),
-    BistreQuickAskHost.attachCaptureToMainListener((payload) {
-      if (!isMounted() || ctrl.disposed) return;
-      if (payload.text.isNotEmpty) ctrl.insertDraftText(payload.text);
-      payload.attachmentPaths.forEach(ctrl.attachLocalFile);
-    }),
-  ];
+  final detachQuickEntry = BistreDesktopHost.attachQuickEntryListener(
+    onQuickEntry,
+  );
   return () {
     ctrl.session.onFocusComposerRequested = null;
-    for (final detach in disposers) {
-      detach();
-    }
+    detachQuickEntry();
   };
 }

@@ -19,8 +19,8 @@ fn static_provider_descriptors_presets_and_endpoints_are_valid_json() -> TestRes
     assert!(preset_arr.len() >= 2);
 
     let endpoint: Value = serde_json::from_str(&resolve_provider_endpoint_json(
-        "openai".to_owned(),
-        "https://api.openai.com/v1".to_owned(),
+        "openai",
+        "https://api.openai.com/v1",
     ))?;
     assert!(
         endpoint

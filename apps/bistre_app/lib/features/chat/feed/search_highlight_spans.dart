@@ -160,7 +160,7 @@ class SearchHighlightScope extends InheritedWidget {
     required super.child,
   });
 
-  final SearchHighlightCursor cursor;
+  final SearchHighlightCursor? cursor;
 
   static SearchHighlightCursor? maybeOf(BuildContext context) => context
       .dependOnInheritedWidgetOfExactType<SearchHighlightScope>()
@@ -169,13 +169,14 @@ class SearchHighlightScope extends InheritedWidget {
   static Widget maybeWrap({
     required SearchHighlightSpec? spec,
     required Widget child,
-  }) => spec == null
-      ? child
-      : SearchHighlightScope(cursor: SearchHighlightCursor(spec), child: child);
+  }) => SearchHighlightScope(
+    cursor: spec == null ? null : SearchHighlightCursor(spec),
+    child: child,
+  );
 
   @override
   bool updateShouldNotify(SearchHighlightScope oldWidget) =>
-      cursor.spec != oldWidget.cursor.spec;
+      cursor?.spec != oldWidget.cursor?.spec;
 }
 
 List<InlineSpan>? _highlightedSpans(

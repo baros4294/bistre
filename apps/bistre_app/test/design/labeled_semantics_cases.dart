@@ -3,7 +3,6 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/layout/vertical_fuzzy_picker.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/provider_quick_setup_parts.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_cards.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
 import 'package:bistre_app/features/shell/chrome/global_search_hit_card.dart';
@@ -140,10 +139,6 @@ void registerLabeledSemanticsTests() {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const MdDetailsCard(
-                  summary: 'More details',
-                  child: Text('Body text'),
-                ),
                 Builder(
                   builder: (ctx) => buildQuickSetupFooterLink(
                     BistreTheme.of(ctx),
@@ -176,16 +171,6 @@ void registerLabeledSemanticsTests() {
           size: const Size(720, 900),
         );
 
-        expect(
-          labelsOf(
-            tester,
-            find.descendant(
-              of: find.byType(MdDetailsCard),
-              matching: find.byType(BistreInteractive),
-            ),
-          ),
-          ['More details'],
-        );
         expect(labelsOf(tester, find.byKey(const Key('setup_link'))), [
           'Manual setup',
         ]);

@@ -1,10 +1,7 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
-import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart'
-    show ComposerCircleAction;
 import 'package:bistre_app/features/chat/timeline/tool_approval_controls.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
-import 'package:bistre_app/features/quick_ask/quick_ask_screen.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
 import 'package:bistre_app/features/subagents/subagent_models.dart';
@@ -61,51 +58,6 @@ void registerSurfaceCraftGuards() {
         expect(tester.takeException(), isNull);
         await shell.dispose();
       }
-    },
-  );
-
-  testWidgets(
-    'Quick Ask uses plain General scope copy and elevated circular composer',
-    (tester) async {
-      final l10n = loadShellCatalogs();
-      for (final locale in const <String>['en', 'vi', 'ar']) {
-        l10n.setLocale(locale);
-        final scopeLabel = l10n.t(L10nKey.quickAskContextLoose);
-        expect(scopeLabel, isNotEmpty);
-        expect(scopeLabel.toLowerCase(), isNot('loose'));
-        expect(scopeLabel, isNot(contains('&')));
-      }
-      l10n.setLocale('en');
-      expect(l10n.t(L10nKey.quickAskContextLoose), 'General');
-
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final ctrl = FolioController(
-        gateway: gw,
-        defaultThreadTitle: l10n.t(L10nKey.shellThreadDefaultTitle),
-        isDevEnvironment: true,
-      );
-      await ctrl.bootstrap('memory');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-
-      await pumpFresh(
-        tester,
-        QuickAskScreen(controller: ctrl),
-        size: const Size(680, 480),
-        settle: true,
-      );
-      expect(
-        find.byKey(const ValueKey<String>('quick_ask_composer_sheet')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey<String>('quick_ask_send_button')),
-        findsOneWidget,
-      );
-      expect(find.byType(ComposerCircleAction), findsOneWidget);
-      expect(tester.takeException(), isNull);
     },
   );
 

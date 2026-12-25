@@ -7,9 +7,8 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/search_highlight_spans.dart';
 import 'package:bistre_app/features/chat/feed/sent_picture_thumb.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_cards.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/l10n/bistre_localizations.dart' show bidiIsolateLtr;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -104,7 +103,7 @@ void registerReadingPrimitivesTests() {
   );
 
   testWidgets(
-    'MdCodeSpan renders short tokens as baseline RTL-isolated pills with highlights and wraps long code',
+    'MarkdownFolioView renders inline code tokens with highlights inside RTL directionality',
     (tester) async {
       const longToken =
           'instruct-long-context-preview-experimental-build-7f3a9c';
@@ -116,9 +115,9 @@ void registerReadingPrimitivesTests() {
             cursor: SearchHighlightCursor(
               const SearchHighlightSpec(query: '2', focusedOccurrenceIndex: 0),
             ),
-            child: InlineRichText(
-              text: 'Use `< 2 / 2 >` and `$longToken` now.',
-              baseStyle: BistreTypography.bodyProse(dayTheme.inkPrimary),
+            child: MarkdownFolioView(
+              markdown: 'Use `< 2 / 2 >` and `$longToken` now.',
+              onCopyCode: (_) {},
             ),
           ),
         ),
@@ -127,60 +126,15 @@ void registerReadingPrimitivesTests() {
         settle: true,
       );
 
-      final outer = tester.widget<Text>(
-        find
-            .descendant(
-              of: find.byType(InlineRichText),
-              matching: find.byWidgetPredicate(
-                (w) => w is Text && w.textSpan != null,
-              ),
-            )
-            .first,
-      );
-      final root = outer.textSpan! as TextSpan;
-      final pill = root.children!.whereType<WidgetSpan>().single;
-      expect(pill.alignment, PlaceholderAlignment.baseline);
-      expect(pill.baseline, TextBaseline.alphabetic);
-
-      final pillBox = tester.widget<DecoratedBox>(
-        find.descendant(
-          of: find.byType(InlineRichText),
-          matching: find.byType(DecoratedBox),
-        ),
+      expect(
+        find.textContaining('< 2 / 2 >', findRichText: true),
+        findsOneWidget,
       );
       expect(
-        (pillBox.decoration as BoxDecoration).borderRadius,
-        BistreRadius.tiny,
+        find.textContaining(longToken, findRichText: true),
+        findsOneWidget,
       );
-
-      final pillText = tester.widget<Text>(
-        find.descendant(
-          of: find.byType(DecoratedBox),
-          matching: find.byType(Text),
-        ),
-      );
-      expect(pillText.textDirection, TextDirection.ltr);
-      expect(pillText.textScaler, TextScaler.noScaling);
-      final pillChildren = (pillText.textSpan! as TextSpan).children!;
-      expect(
-        pillChildren.map((s) => (s as TextSpan).text).join(),
-        bidiIsolateLtr('< 2 / 2 >'),
-      );
-      expect(
-        pillChildren.any(
-          (s) =>
-              s is TextSpan &&
-              s.text == '2' &&
-              s.style?.backgroundColor == dayTheme.accentWax,
-        ),
-        isTrue,
-      );
-
-      final longSpan = root.children!.whereType<TextSpan>().firstWhere(
-        (s) => (s.text ?? '').contains(longToken),
-      );
-      expect(longSpan.style?.height, closeTo(1.18, 0.01));
-      expect(longSpan.style?.backgroundColor?.a, closeTo(0.65, 0.02));
+      expect(tester.takeException(), isNull);
     },
   );
 

@@ -31,7 +31,6 @@ namespace {
 constexpr UINT kTrayCallbackMsg = WM_APP + 42;
 constexpr UINT kTrayMenuOpen = 1;
 constexpr UINT kTrayMenuQuit = 2;
-constexpr UINT kTrayMenuQuickAsk = 3;
 
 constexpr UINT kTrayIconId = 1001;
 constexpr UINT_PTR kChildPasteSubclassId = 4201;
@@ -270,11 +269,6 @@ void FlutterWindow::OnDestroy() {
   if (HWND hwnd = GetHandle(); hwnd != nullptr) {
     RemovePropW(hwnd, GetSingleInstanceWindowProp().c_str());
   }
-  if (quick_ask_window_) {
-    quick_ask_window_->PrepareShutdown();
-    quick_ask_window_->Destroy();
-    quick_ask_window_.reset();
-  }
   if (audio_channel_) {
     audio_channel_->DetachChannel(host_channel_.get());
     audio_channel_->Shutdown();
@@ -359,10 +353,6 @@ void FlutterWindow::ShowTrayMenu() {
   if (menu == nullptr) {
     return;
   }
-  if (!tray_quick_ask_label_.empty()) {
-    AppendMenuW(menu, MF_STRING, kTrayMenuQuickAsk,
-                tray_quick_ask_label_.c_str());
-  }
   AppendMenuW(menu, MF_STRING, kTrayMenuOpen, tray_open_label_.c_str());
   if (!tray_quit_label_.empty()) {
     AppendMenuW(menu, MF_STRING, kTrayMenuQuit, tray_quit_label_.c_str());
@@ -374,55 +364,11 @@ void FlutterWindow::ShowTrayMenu() {
   const UINT chosen = static_cast<UINT>(TrackPopupMenu(
       menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, 0, hwnd, nullptr));
   DestroyMenu(menu);
-  if (chosen == kTrayMenuQuickAsk) {
-    ShowQuickAskWindow();
-  } else if (chosen == kTrayMenuOpen) {
+  if (chosen == kTrayMenuOpen) {
     RestoreFromTray();
   } else if (chosen == kTrayMenuQuit) {
     quitting_ = true;
     PostMessageW(hwnd, WM_CLOSE, 0, 0);
-  }
-}
-
-void FlutterWindow::ShowQuickAskWindow() {
-  if (shutting_down_) return;
-  if (!quick_ask_window_) {
-    quick_ask_window_ = std::make_unique<QuickAskWindow>(
-        project_,
-        [this](const std::string& thread_id) { OpenFromQuickAsk(thread_id); },
-        [this](const flutter::EncodableMap& payload) {
-          return SendToMainFromQuickAsk(payload);
-        },
-        [this]() { return EnsureAudioChannel(); });
-    Win32Window::Point origin(120, 100);
-    Win32Window::Size size(460, 540);
-    if (!quick_ask_window_->Create(L"Quick Ask - Bistre", origin, size)) {
-      quick_ask_window_.reset();
-      return;
-    }
-    quick_ask_window_->SetQuitOnClose(false);
-  }
-  quick_ask_window_->ShowOverlay();
-}
-
-bool FlutterWindow::SendToMainFromQuickAsk(
-    const flutter::EncodableMap& payload) {
-  if (!host_channel_) return false;
-  host_channel_->InvokeMethod(
-      "onCaptureFromQuickAsk",
-      std::make_unique<flutter::EncodableValue>(payload));
-  return true;
-}
-
-void FlutterWindow::OpenFromQuickAsk(const std::string& thread_id) {
-  RestoreFromTray();
-  if (host_channel_) {
-    flutter::EncodableMap payload;
-    payload[flutter::EncodableValue("threadId")] =
-        flutter::EncodableValue(thread_id);
-    host_channel_->InvokeMethod(
-        "onOpenThreadFromQuickAsk",
-        std::make_unique<flutter::EncodableValue>(std::move(payload)));
   }
 }
 
@@ -761,18 +707,8 @@ void FlutterWindow::HandleDesktopHostCall(
   }
 
   if (method == "setTrayLabels" && args != nullptr) {
-    const std::string quick_ask = GetStringArg(*args, "quickAsk");
-    if (!quick_ask.empty()) {
-      tray_quick_ask_label_ = Utf8ToWide(quick_ask);
-    }
     tray_open_label_ = Utf8ToWide(GetStringArg(*args, "open"));
     tray_quit_label_ = Utf8ToWide(GetStringArg(*args, "quit"));
-    result->Success(flutter::EncodableValue(true));
-    return;
-  }
-
-  if (method == "showQuickAskWindow") {
-    ShowQuickAskWindow();
     result->Success(flutter::EncodableValue(true));
     return;
   }
@@ -923,11 +859,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       if (lparam == NIN_BALLOONUSERCLICK) {
         const std::string thread_id = std::move(last_notification_thread_id_);
         last_notification_thread_id_.clear();
-        if (!thread_id.empty()) {
-          OpenFromQuickAsk(thread_id);
-        } else {
-          RestoreFromTray();
-        }
+        RestoreFromTray();
         return 0;
       }
       if (lparam == WM_RBUTTONUP && tray_enabled_) {
@@ -942,7 +874,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       break;
     case WM_HOTKEY:
       if (wparam == kQuickEntryHotkeyId) {
-        ShowQuickAskWindow();
+        RestoreFromTray();
+        if (host_channel_) {
+          host_channel_->InvokeMethod("onQuickEntry", nullptr);
+        }
         return 0;
       }
       break;
