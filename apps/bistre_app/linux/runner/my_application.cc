@@ -3,6 +3,9 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 #include <flutter_linux/flutter_linux.h>
 
@@ -23,7 +26,28 @@ struct _MyApplication {
   gboolean launched_quick_ask_only;
   GQueue* pending_handoffs;
   guint64 next_handoff_seq;
+  guint post_boot_trim_source_id;
 };
+
+#ifdef __GLIBC__
+constexpr guint kPostBootTrimDelaySeconds = 3;
+
+static gboolean post_boot_trim_cb(gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (self != nullptr) {
+    self->post_boot_trim_source_id = 0;
+  }
+  malloc_trim(0);
+  return G_SOURCE_REMOVE;
+}
+#endif
+
+static void cancel_post_boot_trim(MyApplication* self) {
+  if (self != nullptr && self->post_boot_trim_source_id != 0) {
+    g_source_remove(self->post_boot_trim_source_id);
+    self->post_boot_trim_source_id = 0;
+  }
+}
 
 // Most files one drop sends, as on Windows.
 constexpr guint kMaxDroppedFiles = 16;
@@ -482,6 +506,7 @@ static void window_destroy_cb(GtkWidget* widget, gpointer user_data) {
   (void)widget;
   MyApplication* self = MY_APPLICATION(user_data);
   if (self != nullptr) {
+    cancel_post_boot_trim(self);
     self->window = nullptr;
     if (self->quick_ask != nullptr) {
       quick_ask_linux_destroy(self->quick_ask);
@@ -494,6 +519,14 @@ static void window_destroy_cb(GtkWidget* widget, gpointer user_data) {
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+#ifdef __GLIBC__
+  if (self != nullptr && self->post_boot_trim_source_id == 0) {
+    self->post_boot_trim_source_id =
+        g_timeout_add_seconds(kPostBootTrimDelaySeconds, post_boot_trim_cb, self);
+  }
+#else
+  (void)self;
+#endif
 }
 
 static gboolean has_quick_ask_arg(char** args) {
@@ -690,6 +723,7 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  cancel_post_boot_trim(self);
   self->window = nullptr;
   if (self->quick_ask != nullptr) {
     quick_ask_linux_destroy(self->quick_ask);

@@ -16,6 +16,7 @@ export 'runner/perf_process_metrics.dart'
     show
         DesktopArtifactSizes,
         DesktopRunCapture,
+        LinuxSmapsRollup,
         PerfBuildMode,
         ProcessMemorySnapshot,
         assertNotDebugBinary,
@@ -24,6 +25,7 @@ export 'runner/perf_process_metrics.dart'
         formatStartupMicroProfile,
         measureDesktopArtifacts,
         parseLinuxProcStatus,
+        parseLinuxSmapsRollup,
         parseWindowsProcessMemoryJson,
         printRssByMapping,
         startupMicroProfileKeys;
@@ -31,8 +33,20 @@ export 'runner/perf_process_metrics.dart'
 /// Spec 11 budgets checked by `just perf` (`budget`, `hard fail`).
 const int desktopFirstFrameBudgetMs = 400;
 const int desktopFirstFrameHardFailMs = 600;
-const int idleRssBudgetBytes = 120 * 1024 * 1024;
-const int idleRssHardFailBytes = 160 * 1024 * 1024;
+const int windowsIdleRssBudgetBytes = 75 * 1024 * 1024;
+const int windowsIdleRssHardFailBytes = 120 * 1024 * 1024;
+const int linuxIdleRssBudgetBytes = 120 * 1024 * 1024;
+const int linuxIdleRssHardFailBytes = 160 * 1024 * 1024;
+int get idleRssBudgetBytes =>
+    Platform.isWindows ? windowsIdleRssBudgetBytes : linuxIdleRssBudgetBytes;
+int get idleRssHardFailBytes => Platform.isWindows
+    ? windowsIdleRssHardFailBytes
+    : linuxIdleRssHardFailBytes;
+const int windowsIdleThreadsBudget = 22;
+const int linuxIdleThreadsBudget = 26;
+int get desktopIdleThreadsBudget =>
+    Platform.isWindows ? windowsIdleThreadsBudget : linuxIdleThreadsBudget;
+const int daemonIdleThreadsBudget = 6;
 const int daemonIdleRssBudgetBytes = 24 * 1024 * 1024;
 const int daemonIdleRssHardFailBytes = 32 * 1024 * 1024;
 const int desktopDaemonBudgetKib = 14336;
@@ -325,8 +339,10 @@ List<PerfMetric> _buildReleaseMetrics({
       run0.appIdleMem?.workingSetBytes ??
       int.tryParse(run0.probe['idle_rss_bytes'] ?? '');
   final idlePrivate = run0.appIdleMem?.privateBytes;
+  final idleThreads = run0.appIdleMem?.threadCount;
   final daemonWs = run0.daemonIdleMem?.workingSetBytes;
   final daemonPrivate = run0.daemonIdleMem?.privateBytes;
+  final daemonThreads = run0.daemonIdleMem?.threadCount;
   final idleFrames = int.tryParse(run0.probe['idle_frames'] ?? '');
   final idleFramesLast8s = int.tryParse(
     run0.probe['idle_frames_last_8s'] ?? '',
@@ -380,6 +396,14 @@ List<PerfMetric> _buildReleaseMetrics({
         'MB',
         mode: PerfBuildMode.releaseAot,
       ),
+    if (idleThreads != null)
+      PerfMetric(
+        'desktop_idle_threads_after_10s',
+        idleThreads,
+        ' threads',
+        budget: desktopIdleThreadsBudget,
+        mode: PerfBuildMode.releaseAot,
+      ),
     if (daemonWs != null)
       PerfMetric(
         'daemon_idle_rss_after_10s',
@@ -396,6 +420,14 @@ List<PerfMetric> _buildReleaseMetrics({
         'daemon_idle_private_after_10s',
         daemonPrivate ~/ (1024 * 1024),
         'MB',
+        mode: PerfBuildMode.releaseAot,
+      ),
+    if (daemonThreads != null)
+      PerfMetric(
+        'daemon_idle_threads_after_10s',
+        daemonThreads,
+        ' threads',
+        budget: daemonIdleThreadsBudget,
         mode: PerfBuildMode.releaseAot,
       ),
     if (artifacts != null) ...<PerfMetric>[
