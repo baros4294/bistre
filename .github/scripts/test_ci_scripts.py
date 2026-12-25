@@ -6112,20 +6112,16 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn("fetch-depth: 1", plan_job)
         self.assertNotIn("fetch-depth: 0", plan_job)
 
-        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  guard-dart:\n", 1)[0]
+        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  dart-lint:\n", 1)[0]
         self.assertIn("fetch-depth: 1", guard_job)
         self.assertNotIn("fetch-depth: 0", guard_job)
         self.assertIn("bistre-lint-ast-bin-v1-", guard_job)
         self.assertIn("hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock')", guard_job)
         self.assertNotIn("rust-ast-lint-v2", guard_job)
-        self.assertNotIn("bistre-guard-bin-v1-", guard_job)
-
-        guard_dart_job = ci_yml.split("  guard-dart:\n", 1)[1].split("\n  dart-lint:\n", 1)[0]
-        self.assertIn("fetch-depth: 1", guard_dart_job)
-        self.assertIn("bistre-guard-bin-v1-", guard_dart_job)
-        self.assertIn("assertion-delta", guard_dart_job)
-        self.assertIn("dead-code --strict", guard_dart_job)
-        self.assertNotIn("bistre-lint-ast", guard_dart_job)
+        self.assertIn("bistre-guard-bin-v1-", guard_job)
+        self.assertIn("assertion-delta", guard_job)
+        self.assertIn("dead-code --strict", guard_job)
+        self.assertNotIn("  guard-dart:\n", ci_yml)
 
         dart_lint_job = ci_yml.split("  dart-lint:\n", 1)[1].split("\n  workflow-security:\n", 1)[0]
         self.assertIn("if: needs.plan.outputs.dart_guard == 'true'", dart_lint_job)
@@ -6144,12 +6140,14 @@ class CiTieringAndPlannerTests(unittest.TestCase):
 
         rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  ffi-roundtrip:\n", 1)[0]
         self.assertIn("if: needs.plan.outputs.rust_test == 'true'", rust_test_job)
-        self.assertIn('cache-workspace-crates: "true"', rust_test_job)
+        self.assertIn("rust-fortress-v4-${{ matrix.os }}", rust_test_job)
+        self.assertIn('cache-workspace-crates: "false"', rust_test_job)
         self.assertIn("include: ${{ fromJSON(needs.plan.outputs.rust_test_matrix) }}", rust_test_job)
         self.assertIn("mold-debs-v1-${{ runner.os }}-ubuntu-24.04", rust_test_job)
         self.assertIn("github.event_name == 'schedule'", rust_test_job)
         self.assertIn('nextest_profile="ci-fast"', rust_test_job)
         self.assertIn('--profile "$nextest_profile"', rust_test_job)
+        self.assertIn('if [ "${FFI_ROUNDTRIP:-false}" != "true" ]; then', rust_test_job)
         self.assertNotIn("setup-flutter", rust_test_job)
         self.assertNotIn("cargo test --doc", rust_test_job)
         self.assertNotIn("ffi_roundtrip_test.dart", rust_test_job)
@@ -6158,7 +6156,8 @@ class CiTieringAndPlannerTests(unittest.TestCase):
 
         ffi_roundtrip_job = ci_yml.split("  ffi-roundtrip:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
         self.assertIn("if: needs.plan.outputs.ffi_roundtrip == 'true'", ffi_roundtrip_job)
-        self.assertIn('cache-workspace-crates: "true"', ffi_roundtrip_job)
+        self.assertIn("rust-fortress-v4-${{ matrix.os }}", ffi_roundtrip_job)
+        self.assertIn('cache-workspace-crates: "false"', ffi_roundtrip_job)
         self.assertIn('cache-save-if: "false"', ffi_roundtrip_job)
         self.assertIn("mold-debs-v1-${{ runner.os }}-ubuntu-24.04", ffi_roundtrip_job)
         self.assertIn("ffi_roundtrip_test.dart", ffi_roundtrip_job)
@@ -6203,7 +6202,7 @@ class CiTieringAndPlannerTests(unittest.TestCase):
 
         gate_job = ci_yml.split("  ci-gate:\n", 1)[1].split("\n  prune-caches:\n", 1)[0]
         for needed in (
-            "- guard-dart",
+            "- guard-and-lint",
             "- dart-lint",
             "- workflow-security",
             "- rust-lint",
@@ -6216,13 +6215,15 @@ class CiTieringAndPlannerTests(unittest.TestCase):
             "- android-emulator-perf",
         ):
             self.assertIn(needed, gate_job)
+        self.assertNotIn("- guard-dart", gate_job)
         self.assertIn(
             "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
             gate_job,
         )
         self.assertIn("PLAN_RUST_TEST: ${{ needs.plan.outputs.rust_test }}", gate_job)
         self.assertIn("PLAN_ANDROID_PERF:", gate_job)
-        self.assertIn('require guard-dart "$RES_GUARD_DART"', gate_job)
+        self.assertIn('require guard-and-lint "$RES_GUARD"', gate_job)
+        self.assertNotIn('require guard-dart "$RES_GUARD_DART"', gate_job)
         self.assertIn('optional dart-lint "$PLAN_DART_LINT" "$RES_DART_LINT"', gate_job)
         self.assertIn('optional workflow-security "$PLAN_WORKFLOW_SECURITY" "$RES_WORKFLOW_SECURITY"', gate_job)
         self.assertIn('optional rust-lint "$PLAN_RUST" "$RES_RUST_LINT"', gate_job)
@@ -6639,7 +6640,7 @@ sys.exit(0)
     def test_ci_workflow_duration_optimizations_and_main_diff_planning(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
-        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  guard-dart:\n", 1)[0]
+        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  dart-lint:\n", 1)[0]
         self.assertLess(
             guard_job.index("id: ast-bin-cache"),
             guard_job.index("name: Setup Rust toolchain (cache miss fallback)"),
@@ -6648,16 +6649,12 @@ sys.exit(0)
             "if: steps.ast-bin-cache.outputs.cache-hit != 'true'",
             guard_job,
         )
+        self.assertIn("bistre-guard-bin-v1-", guard_job)
+        self.assertIn("if: steps.guard-bin-cache.outputs.cache-hit != 'true'", guard_job)
         self.assertNotIn("|| needs.plan.outputs.rust_linux == 'true'", guard_job)
         self.assertNotIn("|| github.event_name != 'pull_request'", guard_job)
         self.assertNotIn("cargo fmt --all -- --check", guard_job)
-        self.assertNotIn("bistre-guard-bin-v1-", guard_job)
         self.assertNotIn("dart analyze", guard_job)
-
-        guard_dart_job = ci_yml.split("  guard-dart:\n", 1)[1].split("\n  dart-lint:\n", 1)[0]
-        self.assertIn("bistre-guard-bin-v1-", guard_dart_job)
-        self.assertIn("if: steps.guard-bin-cache.outputs.cache-hit != 'true'", guard_dart_job)
-        self.assertNotIn("bistre-lint-ast", guard_dart_job)
 
         dart_lint_job = ci_yml.split("  dart-lint:\n", 1)[1].split("\n  workflow-security:\n", 1)[0]
         self.assertIn("if: needs.plan.outputs.dart_guard == 'true'", dart_lint_job)

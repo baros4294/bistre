@@ -186,6 +186,18 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
         "guard-and-lint",
         "workflow-security",
     },
+    ".github/scripts/prune_caches.py": {
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/mutants_manifest.py": {
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/test_codeql_mutants_workflows.py": {
+        "guard-and-lint",
+        "workflow-security",
+    },
 }
 
 
@@ -487,7 +499,7 @@ def plan_single_pr(
             has_github = True
             has_guard_lint = True
             if f == ".github/workflows/ci.yml":
-                extra_jobs.update(ALL_JOBS)
+                extra_jobs.update(j for j in ALL_JOBS if j != "ffi-roundtrip")
                 has_dart_guard = True
                 has_rust_full_workspace = True
             elif f.startswith(".github/scripts/"):

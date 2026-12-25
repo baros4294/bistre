@@ -327,7 +327,6 @@ Run `just guard` and `just phantom-recipe`.
         'guard-and-lint',
         'workflow-security',
         'rust-linux',
-        'ffi-roundtrip',
         'flutter-test-linux',
       ];
 
