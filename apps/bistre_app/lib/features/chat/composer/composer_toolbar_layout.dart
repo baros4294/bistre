@@ -4,19 +4,20 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/layout/label_control_layout.dart';
 
-/// Composer toolbar layout: `leading`, then `gauge` and `trailing` at the end, in one row
-/// whenever their real widths fit (any locale, any text size); otherwise two rows (leading +
-/// gauge, then trailing at the end). Measured, never guessed from the text scale.
+/// Composer toolbar layout: `leading`, then `gauge`, optional flexible `model`, and
+/// `trailing` at the end, in one row whenever their real widths fit (any locale, any text
+/// size); otherwise two rows (leading + gauge, then model + trailing at the end).
 class ComposerToolbarLayout extends MultiChildRenderObjectWidget {
   ComposerToolbarLayout({
     super.key,
     required Widget leading,
     required Widget gauge,
+    required Widget model,
     required Widget trailing,
     this.onMeasured,
-    this.gap = 8,
+    this.gap = 6,
     this.rowGap = 8,
-  }) : super(children: [leading, gauge, trailing]);
+  }) : super(children: [leading, gauge, model, trailing]);
 
   /// Reports the width one row needs and the width it had, after each layout (never during
   /// a dry layout).
@@ -46,6 +47,8 @@ class ComposerToolbarLayout extends MultiChildRenderObjectWidget {
 
 /// Render object for [ComposerToolbarLayout].
 class RenderComposerToolbarLayout extends BistreMultiChildRenderBox {
+  static const double _minModelWidth = 72, _maxModelWidth = 210;
+
   RenderComposerToolbarLayout({
     required TextDirection textDirection,
     this.onMeasured,
@@ -78,13 +81,17 @@ class RenderComposerToolbarLayout extends BistreMultiChildRenderBox {
   @override
   Size layoutChildren(BoxConstraints constraints, {required bool dry}) {
     final kids = getChildrenAsList();
-    if (kids.length != 3) return constraints.smallest;
-    final [leading, gauge, trailing] = kids;
+    if (kids.length != 4) return constraints.smallest;
+    final [leading, gauge, model, trailing] = kids;
     final maxW = constraints.maxWidth;
+    final modelIntrinsic = model.getMaxIntrinsicWidth(double.infinity);
+    final hasModel = modelIntrinsic > 0;
+    final modelMinW = hasModel ? math.min(modelIntrinsic, _minModelWidth) : 0.0;
     final need =
         leading.getMaxIntrinsicWidth(double.infinity) +
         _gap +
         gauge.getMaxIntrinsicWidth(double.infinity) +
+        (hasModel ? _gap + modelMinW : 0) +
         _gap +
         trailing.getMaxIntrinsicWidth(double.infinity);
     final oneRow = need <= maxW;
@@ -93,11 +100,33 @@ class RenderComposerToolbarLayout extends BistreMultiChildRenderBox {
     final gaugeSize = measureChild(gauge, loose, dry);
     final trailingSize = measureChild(trailing, loose, dry);
     final leadingMax = oneRow
-        ? maxW - _gap - gaugeSize.width - _gap - trailingSize.width
+        ? maxW -
+              _gap -
+              gaugeSize.width -
+              (hasModel ? _gap + modelMinW : 0) -
+              _gap -
+              trailingSize.width
         : maxW - _gap - gaugeSize.width;
     final leadingSize = measureChild(
       leading,
       BoxConstraints(maxWidth: math.max(0, leadingMax)),
+      dry,
+    );
+    final modelAvail = oneRow
+        ? maxW -
+              leadingSize.width -
+              _gap -
+              gaugeSize.width -
+              _gap -
+              trailingSize.width -
+              _gap
+        : maxW - trailingSize.width - _gap;
+    final modelMax = hasModel
+        ? math.min(_maxModelWidth, math.max(0.0, modelAvail))
+        : 0.0;
+    final modelSize = measureChild(
+      model,
+      BoxConstraints(maxWidth: modelMax),
       dry,
     );
 
@@ -110,6 +139,7 @@ class RenderComposerToolbarLayout extends BistreMultiChildRenderBox {
       height = [
         leadingSize.height,
         gaugeSize.height,
+        modelSize.height,
         trailingSize.height,
       ].reduce(math.max);
       if (!dry) {
@@ -124,7 +154,15 @@ class RenderComposerToolbarLayout extends BistreMultiChildRenderBox {
           x(trailingStart, trailingSize.width),
           (height - trailingSize.height) / 2,
         );
-        final gaugeStart = trailingStart - _gap - gaugeSize.width;
+        final modelStart = hasModel
+            ? trailingStart - _gap - modelSize.width
+            : trailingStart;
+        placeChild(
+          model,
+          x(modelStart, modelSize.width),
+          (height - modelSize.height) / 2,
+        );
+        final gaugeStart = modelStart - _gap - gaugeSize.width;
         placeChild(
           gauge,
           x(gaugeStart, gaugeSize.width),
@@ -133,7 +171,8 @@ class RenderComposerToolbarLayout extends BistreMultiChildRenderBox {
       }
     } else {
       final first = math.max(leadingSize.height, gaugeSize.height);
-      height = first + _rowGap + trailingSize.height;
+      final second = math.max(modelSize.height, trailingSize.height);
+      height = first + _rowGap + second;
       if (!dry) {
         placeChild(
           leading,
@@ -145,10 +184,19 @@ class RenderComposerToolbarLayout extends BistreMultiChildRenderBox {
           x(maxW - gaugeSize.width, gaugeSize.width),
           (first - gaugeSize.height) / 2,
         );
+        final trailingStart = maxW - trailingSize.width;
         placeChild(
           trailing,
-          x(maxW - trailingSize.width, trailingSize.width),
-          first + _rowGap,
+          x(trailingStart, trailingSize.width),
+          first + _rowGap + (second - trailingSize.height) / 2,
+        );
+        final modelStart = hasModel
+            ? trailingStart - _gap - modelSize.width
+            : trailingStart;
+        placeChild(
+          model,
+          x(modelStart, modelSize.width),
+          first + _rowGap + (second - modelSize.height) / 2,
         );
       }
     }
@@ -159,10 +207,16 @@ class RenderComposerToolbarLayout extends BistreMultiChildRenderBox {
   }
 
   @override
-  double computeMaxIntrinsicWidth(double height) =>
-      getChildrenAsList().fold(
-        0.0,
-        (w, c) => w + c.getMaxIntrinsicWidth(height),
-      ) +
-      2 * _gap;
+  double computeMaxIntrinsicWidth(double height) {
+    final kids = getChildrenAsList();
+    if (kids.length != 4) return 0;
+    final [leading, gauge, model, trailing] = kids;
+    final mw = model.getMaxIntrinsicWidth(height);
+    return leading.getMaxIntrinsicWidth(height) +
+        _gap +
+        gauge.getMaxIntrinsicWidth(height) +
+        (mw > 0 ? _gap + math.min(mw, _maxModelWidth) : 0) +
+        _gap +
+        trailing.getMaxIntrinsicWidth(height);
+  }
 }

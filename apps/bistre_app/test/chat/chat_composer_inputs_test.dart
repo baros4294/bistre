@@ -81,28 +81,31 @@ void main() {
     }
   });
 
-  testWidgets('phone keeps composer in one row at 100% and 200% text', (
-    t,
-  ) async {
-    for (final scale in const [1.0, 2.0]) {
-      await withShell(t, layout: ShellLayout.phone, scale: scale, (s) async {
-        final field = t.getRect(find.byKey(const Key('composer_input')));
-        final plus = t.getRect(
-          iconButtonByLabel(s.t(L10nKey.composerToolsShow)),
-        );
-        final trailing = t.getRect(
-          BistreDesktopHost.canDictate
-              ? iconButtonByLabel(s.t(L10nKey.composerVoiceDictate))
-              : find.byType(ComposerCircleAction),
-        );
-        expect(plus.bottom, greaterThan(field.top));
-        expect(trailing.bottom, greaterThan(field.top));
-        expect(plus.right, lessThanOrEqualTo(field.left + 1));
-        expect(trailing.left, greaterThanOrEqualTo(field.right - 1));
-        expect(find.byType(ComposerToolsControl).hitTestable(), findsNothing);
-      });
-    }
-  });
+  testWidgets(
+    'phone keeps model switcher and actions on one bottom row at 100% and 200% text',
+    (t) async {
+      for (final scale in const [1.0, 2.0]) {
+        await withShell(t, layout: ShellLayout.phone, scale: scale, (s) async {
+          final field = t.getRect(find.byKey(const Key('composer_input')));
+          final plus = t.getRect(
+            iconButtonByLabel(s.t(L10nKey.composerToolsShow)),
+          );
+          final model = t.getRect(find.byType(ComposerModelControl));
+          final trailing = t.getRect(
+            BistreDesktopHost.canDictate
+                ? iconButtonByLabel(s.t(L10nKey.composerVoiceDictate))
+                : find.byType(ComposerCircleAction),
+          );
+          expect(plus.top, greaterThanOrEqualTo(field.bottom - 1));
+          expect(model.center.dy, closeTo(plus.center.dy, 4));
+          expect(trailing.center.dy, closeTo(plus.center.dy, 4));
+          expect(model.left, greaterThanOrEqualTo(plus.right - 1));
+          expect(trailing.left, greaterThanOrEqualTo(model.right - 1));
+          expect(find.byType(ComposerToolsControl).hitTestable(), findsNothing);
+        });
+      }
+    },
+  );
 
   testWidgets('default and wide desktop keep full Thinking label in one row', (
     t,

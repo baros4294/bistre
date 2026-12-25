@@ -219,14 +219,14 @@ Future<void> _shootPopovers(GalleryShooter g) async {
     'popover-model-picker-desktop-200',
     textScale: 2.0,
     fixtures: seedExtraGalleryProviders,
-    prepare: (s) => s.tap(find.textContaining('OpenAI')),
+    prepare: (s) => s.tap(find.byType(ComposerModelControl)),
   );
   await g.shoot(
     'popover-model-picker-phone-200',
     size: GallerySize.phone,
     textScale: 2.0,
     fixtures: seedExtraGalleryProviders,
-    prepare: (s) => s.tap(find.textContaining('OpenAI')),
+    prepare: (s) => s.tap(find.byType(ComposerModelControl)),
   );
   await g.shoot(
     'popover-thinking-context-deep-sepia-200',

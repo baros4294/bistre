@@ -6,6 +6,7 @@ import 'package:bistre_app/design/layout/fuzzy_search.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
@@ -388,7 +389,7 @@ void main() {
         await ctrl.fetchModelsForProvider('extra_local');
         await tester.pumpAndSettle();
 
-        await _tap(tester, find.textContaining('OpenAI').first);
+        await _tap(tester, find.byType(ComposerModelControl));
         expect(find.text(kTestChatModel), findsWidgets);
         expect(find.text('Google Gemini'), findsNothing);
         expect(

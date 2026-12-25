@@ -400,56 +400,88 @@ class _FolioComposerState extends State<FolioComposer> {
   Widget _buildCompactRow(
     BuildContext context,
     EngineModelCatalogInfo? info,
-    Widget composerField,
-  ) {
+    Widget composerField, {
+    required bool short,
+  }) {
     final ctrl = widget.controller, bd = ctrl.contextBreakdown.value;
     final limit = bd.limitTokens ?? ctrl.activeContextLimitOrFetch;
     final showGauge =
         limit != null &&
         (limit > 0 ? bd.totalSent >= limit * 0.75 : bd.totalSent > limit);
     final rowH = 36 * iconScaleOf(context);
-    return bistreRow(
-      [
-        ComposerTrayToggle(
-          open: _trayOpen,
-          marked:
-              ctrl.activeThreadMode == 'plan' ||
-              isExplicitThinkingValue(ctrl.settings.reasoningEffort) ||
-              !ctrl.isPersistentMode ||
-              (info != null && ctrl.mediaOptions.hasActiveFor(info)),
-          onToggle: () => setState(() => _trayOpen = !_trayOpen),
-        ),
-        if (showGauge)
-          BistreSpacing.only(s: 8)
-              .pad(SizedBox(height: rowH, child: _gauge(true).centered)),
-        BistreSpacing.only(s: 8, e: 4)
-            .pad(
-              composerField
-                  .align(AlignmentDirectional.centerStart)
-                  .constrain(minHeight: rowH),
-            )
-            .exp,
-        ListenableBuilder(
-          listenable: Listenable.merge([
-            _textController,
-            ctrl.voiceControlsState,
-          ]),
-          builder: (context, _) => buildComposerSendActions(
-            context,
-            ctrl,
-            hasText:
-                _textController.text.trim().isNotEmpty ||
-                ctrl.attachments.isNotEmpty,
-            onSend: () => unawaited(_submit(fromSendButton: true)),
-            onSteerNow: () =>
-                unawaited(_submit(fromSendButton: true, steeringLane: 'steer')),
-            onDictate: () => unawaited(_dictate()),
-          ),
-        ),
-      ],
-      max: true,
-      crossAxisAlignment: CrossAxisAlignment.end,
+    final trayToggle = ComposerTrayToggle(
+      open: _trayOpen,
+      marked:
+          ctrl.activeThreadMode == 'plan' ||
+          isExplicitThinkingValue(ctrl.settings.reasoningEffort) ||
+          !ctrl.isPersistentMode ||
+          (info != null && ctrl.mediaOptions.hasActiveFor(info)),
+      onToggle: () => setState(() => _trayOpen = !_trayOpen),
     );
+    final sendActions = ListenableBuilder(
+      listenable: Listenable.merge([_textController, ctrl.voiceControlsState]),
+      builder: (context, _) => buildComposerSendActions(
+        context,
+        ctrl,
+        hasText:
+            _textController.text.trim().isNotEmpty ||
+            ctrl.attachments.isNotEmpty,
+        onSend: () => unawaited(_submit(fromSendButton: true)),
+        onSteerNow: () =>
+            unawaited(_submit(fromSendButton: true, steeringLane: 'steer')),
+        onDictate: () => unawaited(_dictate()),
+      ),
+    );
+    if (short) {
+      return bistreRow(
+        [
+          trayToggle,
+          if (showGauge)
+            BistreSpacing.only(s: 8)
+                .pad(SizedBox(height: rowH, child: _gauge(true).centered)),
+          BistreSpacing.only(s: 8, e: 4)
+              .pad(
+                composerField
+                    .align(AlignmentDirectional.centerStart)
+                    .constrain(minHeight: rowH),
+              )
+              .exp,
+          ComposerModelControl(
+            controller: ctrl,
+            compact: true,
+            maxWidth: textScaledWidth(context, 168),
+          ),
+          const SizedBox(width: 4),
+          sendActions,
+        ],
+        max: true,
+        crossAxisAlignment: CrossAxisAlignment.end,
+      );
+    }
+    return bistreColumn([
+      BistreSpacing.steb(4, 2, 4, 6).pad(
+        composerField
+            .align(AlignmentDirectional.centerStart)
+            .constrain(minHeight: 32 * iconScaleOf(context)),
+      ),
+      bistreRow(
+        [
+          trayToggle,
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: ComposerModelControl(
+              controller: ctrl,
+              compact: true,
+              alignStart: true,
+            ),
+          ).exp,
+          if (showGauge) SizedBox(height: rowH, child: _gauge(true).centered),
+          sendActions,
+        ],
+        spacing: 6,
+        max: true,
+      ),
+    ]);
   }
 
   Widget _buildCompactTray(
@@ -519,9 +551,9 @@ class _FolioComposerState extends State<FolioComposer> {
     final scale = textScaleOf(context), compact = isCompactViewport(context);
     List<Widget> leadingFor(bool c) => <Widget>[
       ..._baseLeadingButtons(l10n),
-      const SizedBox(width: 4),
+      const SizedBox(width: 2),
       ComposerToolsControl(controller: ctrl, compact: c),
-      const SizedBox(width: 4),
+      const SizedBox(width: 2),
       ...buildComposerModelControls(ctrl, info, compact: c),
     ];
 
@@ -589,6 +621,7 @@ class _FolioComposerState extends State<FolioComposer> {
     );
 
     final hPad = compact ? 10.0 : BistreSpacing.s16;
+    final short = isCompactHeight(context);
     final sheetBody = bistreColumn([
       if (ctrl.pendingSteering.isNotEmpty)
         buildComposerSteeringBanner(
@@ -606,7 +639,7 @@ class _FolioComposerState extends State<FolioComposer> {
       if (ctrl.attachments.isNotEmpty) buildComposerAttachments(context, ctrl),
       BistreSpacing.steb(hPad, compact ? 8 : 12, hPad, 8).pad(
         compact
-            ? _buildCompactRow(context, info, composerField)
+            ? _buildCompactRow(context, info, composerField, short: short)
             : composerField,
       ),
       if (compact)
@@ -621,11 +654,13 @@ class _FolioComposerState extends State<FolioComposer> {
               scale,
               l10n.activeLocale,
               ctrl.activeThreadMode == 'plan',
+              ctrl.activeProviderModelDisplay,
               info?.writesText,
               info?.reasoning,
               info?.hasMediaChoices,
             ),
             gauge: _gauge,
+            model: (c) => ComposerModelControl(controller: ctrl, compact: c),
             leading: leadingFor,
             trailing: trailingFor,
           ),
@@ -640,7 +675,6 @@ class _FolioComposerState extends State<FolioComposer> {
       ),
       child: sheetBody,
     );
-    final short = isCompactHeight(context);
     return ComposerPromptHost(
       key: _promptHostKey,
       controller: ctrl,

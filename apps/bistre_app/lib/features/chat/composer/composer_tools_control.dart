@@ -4,13 +4,16 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/formatters.dart';
+import '../../../design/overlays/hover_hint.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/chrome/model_picker_popover.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../feed/content_direction.dart';
 import 'composer_phone_controls.dart';
@@ -222,6 +225,120 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           gap: 6,
         ),
       ]),
+    );
+  }
+}
+
+/// Ergonomic composer model switcher displaying the active single-line model name and a
+/// subtle trailing chevron, with full provider context in its hover tooltip, accessibility
+/// label, and [ModelPickerPopover].
+class ComposerModelControl extends StatefulWidget {
+  const ComposerModelControl({
+    super.key,
+    required this.controller,
+    this.compact = false,
+    this.alignStart = false,
+    this.maxWidth,
+  });
+
+  final FolioController controller;
+  final bool compact, alignStart;
+  final double? maxWidth;
+
+  @override
+  State<ComposerModelControl> createState() => _ComposerModelControlState();
+}
+
+class _ComposerModelControlState extends State<ComposerModelControl> {
+  final FolioOverlayController _popover = FolioOverlayController();
+  final LayerLink _link = LayerLink();
+  final GlobalKey _anchorKey = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
+    final ctrl = widget.controller, prov = ctrl.activeProvider;
+    if (!ctrl.hasConfiguredProvider || prov == null) {
+      return const SizedBox.shrink();
+    }
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final model = ctrl.activeProviderModelDisplay;
+    final tooltip = l10n.t(L10nKey.shellModelOnProvider, {
+      'model': l10n.isolate(model),
+      'provider': l10n.isolate(prov.name),
+    });
+    final capWidth = widget.maxWidth;
+    return anchoredPopoverTrigger(
+      targetKey: _anchorKey,
+      controller: _popover,
+      link: _link,
+      overlayBuilder: (_) => ModelPickerPopover(
+        controller: ctrl,
+        link: _link,
+        anchorKey: _anchorKey,
+        preferBelow: false,
+        alignStart: widget.alignStart,
+        onDismiss: _popover.hide,
+      ),
+      builder: (_, isOpen) {
+        final pill = TapTargetExpander(
+          minSize: minTapTarget,
+          child: HoverHint(
+            message: tooltip,
+            child: BistreInteractive(
+              key: const ValueKey<String>('composer_model_switcher'),
+              onTap: _popover.toggle,
+              semanticsLabel: tooltip,
+              expanded: isOpen,
+              pressScale: 0.97,
+              hoverScale: 1.012,
+              showDefaultFocusRing: false,
+              builder: (_, hovered, focused) => EaseDecoration(
+                decoration: BoxDecoration(
+                  color: isOpen || hovered ? theme.hoverTint : theme.bgSurface,
+                  borderRadius: BistreRadius.control,
+                  border: focused
+                      ? Border.all(color: theme.accentBrass, width: 2)
+                      : Border.all(
+                          color: isOpen
+                              ? theme.accentBrass
+                              : theme.borderHairline,
+                        ),
+                ),
+                child:
+                    BistreSpacing.steb(
+                      9,
+                      widget.compact ? 4 : 5,
+                      7,
+                      widget.compact ? 4 : 5,
+                    ).pad(
+                      bistreRow([
+                        OwnDirection(
+                          text: model,
+                          child: InkText.label(
+                            model,
+                            softWrap: false,
+                            singleLine: true,
+                            color: theme.inkPrimary,
+                          ),
+                        ).flexible,
+                        BistreUiIcon.chevronDown.glyph(
+                          12,
+                          isOpen || hovered ? theme.inkPrimary : theme.inkMuted,
+                        ),
+                      ], spacing: 4),
+                    ),
+              ).constrain(minHeight: widget.compact ? 30 : 32),
+            ),
+          ),
+        );
+        return capWidth == null
+            ? pill
+            : ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: capWidth),
+                child: pill,
+              );
+      },
     );
   }
 }

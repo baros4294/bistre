@@ -28,6 +28,8 @@ class ModelPickerPopover extends StatefulWidget {
     required this.onDismiss,
     this.anchorKey,
     this.onModelSelected,
+    this.preferBelow = true,
+    this.alignStart = true,
   });
 
   final FolioController controller;
@@ -35,6 +37,7 @@ class ModelPickerPopover extends StatefulWidget {
   final GlobalKey? anchorKey;
   final VoidCallback onDismiss;
   final void Function(String providerId, String modelId)? onModelSelected;
+  final bool preferBelow, alignStart;
 
   @override
   State<ModelPickerPopover> createState() => _ModelPickerPopoverState();
@@ -158,7 +161,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       VerticalFuzzyPicker<(String, String)>(
         searchFieldKey: ValueKey('model_picker_${menuId}_search'),
         items: items,
-        maxHeight: 180,
+        maxHeight: 100,
         searchPlaceholder: placeholder,
         labelOf: (item) => item.$2,
         searchFieldsOf: (item) => <String>[item.$2],
@@ -185,7 +188,8 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       onDismiss: widget.onDismiss,
       preferredWidth: 460,
       preferredMaxHeight: usableHeight,
-      preferBelow: true,
+      alignStart: widget.alignStart,
+      preferBelow: widget.preferBelow,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       child: ListenableBuilder(
         listenable: ctrl.catalog,

@@ -37,6 +37,7 @@ class ComposerToolbar extends StatefulWidget {
     required this.leading,
     required this.trailing,
     required this.gauge,
+    required this.model,
   });
 
   /// Anything that changes the controls' widths (text size, locale, streaming, which
@@ -45,6 +46,7 @@ class ComposerToolbar extends StatefulWidget {
   final List<Widget> Function(bool compact) leading;
   final List<Widget> Function(bool compact) trailing;
   final Widget Function(bool compact) gauge;
+  final Widget Function(bool compact) model;
 
   @override
   State<ComposerToolbar> createState() => _ComposerToolbarState();
@@ -100,6 +102,7 @@ class _ComposerToolbarState extends State<ComposerToolbar> {
       onMeasured: _onMeasured,
       leading: wrap(widget.leading(compact)),
       gauge: widget.gauge(form >= 1),
+      model: widget.model(compact),
       // Wraps (end-aligned) when even its own row is too narrow: Steer, Queue, and Stop
       // on a phone.
       trailing: wrap(widget.trailing(compact), WrapAlignment.end),

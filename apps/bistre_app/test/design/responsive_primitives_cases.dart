@@ -6,13 +6,14 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
-import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
+import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
 
 void registerResponsivePrimitivesCases() {
   testWidgets(
@@ -272,29 +273,28 @@ void registerResponsivePrimitivesCases() {
   );
 
   testWidgets(
-    'HeaderModelSubtitle keeps trailing chevron inline alongside narrow wrapped text',
+    'ComposerModelControl keeps single-line model name and trailing chevron inline without provider clutter',
     (tester) async {
-      await pumpThemed(
-        tester,
-        const SizedBox(
-          width: 140,
-          child: HeaderModelSubtitle(
-            label: 'test-chat-model on OpenAI',
-            maxLines: 2,
-          ),
-        ),
-        textScale: 2.0,
-        withOverlay: false,
-        settle: true,
-      );
-      expect(find.byType(HeaderModelSubtitle), findsOneWidget);
-      expect(find.byType(BistreIcon), findsOneWidget);
-      final textRect = tester.getRect(find.text('test-chat-model on OpenAI'));
-      final iconRect = tester.getRect(find.byType(BistreIcon));
-      expect(iconRect.top, greaterThanOrEqualTo(textRect.top));
-      expect(iconRect.bottom, lessThanOrEqualTo(textRect.bottom));
-      expect(iconRect.left, greaterThanOrEqualTo(textRect.right));
-      expect(tester.takeException(), isNull);
+      await withShell(tester, (s) async {
+        final control = find.byType(ComposerModelControl);
+        expect(control, findsOneWidget);
+        expect(find.textContaining(' on OpenAI'), findsNothing);
+        final labelFinder = find.descendant(
+          of: control,
+          matching: find.text(s.controller.activeProviderModelDisplay),
+        );
+        final iconFinder = find.descendant(
+          of: control,
+          matching: find.byType(BistreIcon),
+        );
+        expect(labelFinder, findsOneWidget);
+        expect(iconFinder, findsOneWidget);
+        final textRect = tester.getRect(labelFinder);
+        final iconRect = tester.getRect(iconFinder);
+        expect(iconRect.left, greaterThanOrEqualTo(textRect.right));
+        expect((iconRect.center.dy - textRect.center.dy).abs(), lessThan(4));
+        expect(tester.takeException(), isNull);
+      });
     },
   );
 

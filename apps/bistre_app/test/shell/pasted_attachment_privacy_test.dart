@@ -6,9 +6,9 @@ import 'dart:ui' show Tristate;
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
@@ -679,7 +679,7 @@ void main() {
             Tristate.isFalse,
           );
 
-          final modelPicker = find.byType(HeaderPressable).last;
+          final modelPicker = find.byType(ComposerModelControl);
           expect(
             _buttonFlags(tester, modelPicker).isExpanded,
             Tristate.isFalse,

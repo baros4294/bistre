@@ -33,7 +33,7 @@ Map<String, Object?> resolveToastArgs(
   };
 }
 
-/// A focusable, labelled header control (title rename, model picker): keyboard Enter/Space
+/// A focusable, labelled header control (title rename): keyboard Enter/Space
 /// activates it, and a 2 px focus ring appears only for keyboard focus.
 class HeaderPressable extends StatelessWidget {
   const HeaderPressable({
@@ -252,32 +252,6 @@ class HeaderTitleRow extends StatelessWidget {
       spacing: 2,
       max: true,
     );
-  }
-}
-
-/// Interactive header model subtitle with a non-wrapping inline trailing chevron.
-class HeaderModelSubtitle extends StatelessWidget {
-  const HeaderModelSubtitle({
-    super.key,
-    required this.label,
-    required this.maxLines,
-  });
-
-  final String label;
-  final int maxLines;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return bistreRow([
-      InkText.caption(
-        label,
-        color: theme.inkSecondary,
-        maxLines: maxLines,
-        overflow: TextOverflow.ellipsis,
-      ).flexible,
-      BistreUiIcon.chevronDown.glyph(11, theme.inkMuted),
-    ], spacing: 4);
   }
 }
 

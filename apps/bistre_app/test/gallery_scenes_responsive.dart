@@ -90,7 +90,7 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     'rtl-popover-model-picker-ar',
     locale: 'ar',
     fixtures: seedExtraGalleryProviders,
-    prepare: (s) => s.tap(find.textContaining('OpenAI')),
+    prepare: (s) => s.tap(find.byType(ComposerModelControl)),
   );
   await g.shoot(
     'rtl-popover-context-gauge-ar',
