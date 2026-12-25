@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
-import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
@@ -292,7 +291,7 @@ void main() {
         role: 'assistant',
         content: 'Old sibling branch',
       );
-      final activeB = gw.seedNode(
+      gw.seedNode(
         threadId: b.id,
         parentId: rootB.id,
         role: 'assistant',

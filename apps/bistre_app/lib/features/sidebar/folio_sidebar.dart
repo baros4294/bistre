@@ -282,7 +282,11 @@ class _FolioSidebarState extends State<FolioSidebar> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final entries = buildSidebarDateEntries(ctrl.filteredThreads);
+    final entries = buildSidebarDateEntries(
+      ctrl.filteredThreads,
+      now: ctrl.now(),
+      showDates: ctrl.uiPrefs.showChatListDates,
+    );
     if (entries.isEmpty) {
       return SidebarEmptyListState(
         icon: BistreUiIcon.chat,

@@ -7,10 +7,13 @@ import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dar
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../support/folio_test_support.dart';
+import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
 
 void main() => registerLivingFolioContextTodoTests();
 
@@ -24,11 +27,11 @@ void registerLivingFolioContextTodoTests() {
       expect(mentions.length, 6);
       expect(
         mentions.map((m) => (m.kind, m.target)).toList(),
-        const <(String, String?)>[
+        const <(String, String)>[
           ('file', 'src/main.rs'),
-          ('diff', null),
+          ('diff', ''),
           ('diff', 'staged'),
-          ('memory', null),
+          ('memory', ''),
           ('thread', 'th-9'),
           ('mcp', 'docs'),
         ],
@@ -49,7 +52,6 @@ void registerLivingFolioContextTodoTests() {
               target: 'src/lib.rs',
               label: 'src/lib.rs',
               content: 'pub fn hello() {}',
-              truncated: false,
             ),
           ],
         ),
@@ -63,10 +65,15 @@ void registerLivingFolioContextTodoTests() {
       await ctrl.submitPassage('Review @file:src/lib.rs please');
 
       expect(gw.callsTo('resolveContextMentions'), hasLength(1));
-      final sendCalls = gw.callsTo('sendUserMessageAndStream');
+      final sendCalls = gw.callsTo('sendAndStreamReply');
       expect(sendCalls, hasLength(1));
-      final sentContent = sendCalls.single.arg(2) as String;
-      expect(sentContent, contains('<context kind="file" label="src/lib.rs">'));
+      final sentContent = sendCalls.single.args['userContent'] as String;
+      expect(
+        sentContent,
+        contains(
+          '<context kind="file" target="src/lib.rs" label="src/lib.rs">',
+        ),
+      );
       expect(sentContent, contains('pub fn hello() {}'));
       expect(sentContent, contains('Review @file:src/lib.rs please'));
     },
@@ -83,16 +90,11 @@ void registerLivingFolioContextTodoTests() {
       });
       await ctrl.bootstrap('memory');
       final l10n = loadShellCatalogs();
-      final items = buildComposerTriggerItems(
-        kind: ComposerTriggerKind.slash,
-        query: '',
-        ctrl: ctrl,
-        l10n: l10n,
-      );
-      final triggers = items.map((e) => e.insertText.trim()).toSet();
+      final items = buildComposerTriggerItems('/', '', l10n, ctrl);
+      final triggers = items.map((e) => e.token.trim()).toSet();
       expect(
         triggers,
-        containsAll(<String>['/tree', '/diff', '/clear', '/rewind', '/goal']),
+        containsAll(<String>['/tree', '/diff', '/clear', '/goal', '/draft']),
       );
       expect(triggers, isNot(contains('/compact')));
       expect(triggers, isNot(contains('/summarize')));
@@ -109,7 +111,7 @@ void registerLivingFolioContextTodoTests() {
           id: 't1',
           threadId: 'th-1',
           title: 'Audit storage WAL locks',
-          status: 'done',
+          status: 'completed',
           details: 'Verified checksums',
           proofLinks: <EngineTodoProofLink>[
             EngineTodoProofLink(kind: 'file', target: 'crates/storage/wal.rs'),
@@ -126,7 +128,6 @@ void registerLivingFolioContextTodoTests() {
           id: 't3',
           threadId: 'th-1',
           title: 'Run release checks',
-          status: 'pending',
         ),
       ];
 
@@ -168,20 +169,29 @@ void registerLivingFolioContextTodoTests() {
       });
       await ctrl.bootstrap('memory');
 
+      Widget withNav(Widget child) => Navigator(
+        onGenerateRoute: (_) =>
+            PageRouteBuilder<void>(pageBuilder: (_, _, _) => child),
+      );
+
       // 1. Reset shortcuts to defaults
-      await ctrl.setShortcut('new_chat', 'Ctrl+Alt+N');
+      await ctrl.setShortcutBinding('new_chat', 'Ctrl+Alt+N');
       await pumpFresh(
         tester,
-        SizedBox(
-          width: 680,
-          height: 600,
-          child: ShortcutsSettingsView(controller: ctrl),
+        withNav(
+          SizedBox(
+            width: 680,
+            height: 600,
+            child: ShortcutsSettingsView(controller: ctrl),
+          ),
         ),
         settle: true,
       );
-      await tester.tap(
-        find.byKey(const ValueKey<String>('shortcuts_reset_defaults')),
+      final resetShortcutsBtn = find.byKey(
+        const ValueKey<String>('shortcuts_reset_defaults'),
       );
+      await tester.ensureVisible(resetShortcutsBtn);
+      await tester.tap(resetShortcutsBtn);
       await tester.pumpAndSettle();
       expect(find.byType(BistreModalDialog), findsOneWidget);
       await tester.tap(
@@ -190,9 +200,8 @@ void registerLivingFolioContextTodoTests() {
       await tester.pumpAndSettle();
       expect(ctrl.shortcutFor('new_chat'), 'Ctrl+Alt+N');
 
-      await tester.tap(
-        find.byKey(const ValueKey<String>('shortcuts_reset_defaults')),
-      );
+      await tester.ensureVisible(resetShortcutsBtn);
+      await tester.tap(resetShortcutsBtn);
       await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey<String>('bistre_confirm_accept')),
@@ -203,9 +212,17 @@ void registerLivingFolioContextTodoTests() {
       // 2. Clear diagnostic log
       await pumpFresh(
         tester,
-        SizedBox(width: 520, child: DiagnosticLogCard(controller: ctrl)),
+        withNav(
+          SizedBox(width: 520, child: DiagnosticLogCard(controller: ctrl)),
+        ),
         settle: true,
       );
+      final showLogBtn = find.text(
+        BistreLocalizations.of(tester.element(find.byType(DiagnosticLogCard)))
+            .t(L10nKey.settingsStorageAppLogShow),
+      );
+      await tester.tap(showLogBtn);
+      await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey<String>('diagnostic_log_clear_btn')),
       );
@@ -228,17 +245,16 @@ void registerLivingFolioContextTodoTests() {
       expect(gw.callsTo('clearDiagnosticLog'), hasLength(1));
 
       // 3. Clear workspace folders
-      await ctrl.updateSettings(
-        ctrl.settings.copyWith(
-          workspaceAllowedDirs: const <String>['/tmp/ws-alpha'],
-        ),
-      );
+      await ctrl.addWorkspaceFolder('/tmp/ws-alpha');
+      ctrl.openSettingsAt(SettingsTab.agent, anchorKey: 'agent.workspace_dir');
       await pumpFresh(
         tester,
-        SizedBox(
-          width: 720,
-          height: 800,
-          child: AgentToolsSettingsView(controller: ctrl),
+        withNav(
+          SizedBox(
+            width: 720,
+            height: 800,
+            child: AgentToolsSettingsView(controller: ctrl),
+          ),
         ),
         settle: true,
       );
@@ -253,7 +269,7 @@ void registerLivingFolioContextTodoTests() {
         find.byKey(const ValueKey<String>('bistre_confirm_cancel')),
       );
       await tester.pumpAndSettle();
-      expect(ctrl.settings.workspaceAllowedDirs, contains('/tmp/ws-alpha'));
+      expect(ctrl.workspaceFolders, contains('/tmp/ws-alpha'));
 
       await tester.tap(clearWs);
       await tester.pumpAndSettle();
@@ -261,7 +277,7 @@ void registerLivingFolioContextTodoTests() {
         find.byKey(const ValueKey<String>('bistre_confirm_accept')),
       );
       await tester.pumpAndSettle();
-      expect(ctrl.settings.workspaceAllowedDirs, isEmpty);
+      expect(ctrl.workspaceFolders, isEmpty);
     },
   );
 }

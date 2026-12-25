@@ -12,7 +12,10 @@ List<EngineContextMentionRequest> parseComposerContextMentions(String text) {
   final seen = <EngineContextMentionRequest>{};
   for (final match in _kMentionTokenRe.allMatches(text)) {
     final kind = (match.group(1) ?? '').toLowerCase();
-    final target = (match.group(2) ?? '').trim();
+    final target = (match.group(2) ?? '').trim().replaceFirst(
+      RegExp(r'\.+$'),
+      '',
+    );
     // `@file`, `@thread`, and `@mcp` require a target after `:` to resolve.
     if ((kind == 'file' || kind == 'thread' || kind == 'mcp') &&
         target.isEmpty) {

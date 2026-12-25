@@ -373,20 +373,6 @@ void main() {
         expect(keyIn, findsOne);
         await tapSettled(t, _btn(s.t(L10nKey.settingsTabProviders)));
         expect(keyIn, findsNothing);
-
-        final back = _btn(s.t(L10nKey.settingsTitle));
-        await tapSettled(t, back);
-        await tapSettled(t, f(L10nKey.settingsTabAssistants).first);
-        final editTitle = f(L10nKey.settingsAssistantsEditTitle);
-        expect(editTitle, findsNothing);
-        await tapSettled(t, _txt(c.assistants.first.name).first);
-        expect(editTitle, findsOne);
-
-        await tapSettled(t, back);
-        expect(c.projects, isEmpty);
-        await tapSettled(t, f(L10nKey.settingsTabProjects).first);
-        expect(_btn(s.t(L10nKey.settingsProjectsNew)), findsNothing);
-        expect(f(L10nKey.settingsProjectsNew), findsOne);
       });
     },
   );

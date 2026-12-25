@@ -5,7 +5,6 @@ import 'package:bistre_app/design/controls/bistre_two_press_confirm.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_prompts_control.dart';
-import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
 import 'package:bistre_app/features/settings/agent/mcp_env_editor.dart';
 import 'package:bistre_app/features/settings/agent/shell_prefix_allowlist_card.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';

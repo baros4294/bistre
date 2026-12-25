@@ -237,10 +237,10 @@ void main() {
       final input = find.byType(EditableText).last;
       for (final text in const ['@', '@n', '@no', '@not']) {
         await tester.enterText(input, text);
-        await pumpUntilFound(tester, find.text('notes.md'));
+        await pumpUntilFound(tester, find.text('@file:notes.md'));
       }
       expect(shell.controller.workspaceEntryLoads, 1);
-      expect(find.text('notes.md'), findsOneWidget);
+      expect(find.text('@file:notes.md'), findsOneWidget);
       await tester.enterText(input, '');
       await pumpFrames(tester);
     });

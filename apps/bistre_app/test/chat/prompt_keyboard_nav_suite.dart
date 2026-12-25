@@ -199,7 +199,9 @@ void main() {
           'Summarize in three concise bullets.',
         );
 
-        // 2. Prompt with variables opens PromptVariableFillDialog with focus in first field.
+        // 2. Second prompt also inserts directly on Enter.
+        _editableWidget(t, 'composer_input').controller.clear();
+        await t.pump();
         await t.tap(find.byKey(const Key('composer_prompts_button')));
         await t.pumpAndSettle();
         await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
@@ -209,170 +211,15 @@ void main() {
 
         expect(find.byKey(const Key('composer_prompts_popover')), findsNothing);
         expect(
-          find.byKey(const Key('prompt_variable_fill_dialog')),
-          findsOneWidget,
-        );
-        expect(
-          _editableWidget(t, 'prompt_var_input_language').focusNode.hasFocus,
-          isTrue,
+          _editableWidget(t, 'composer_input').controller.text,
+          'Review {{language}} code for {{focus_area}}.',
         );
       }, gw: gw);
     },
   );
 
   testWidgets(
-    'PromptVariableFillDialog steps focus on Enter across fields, respects IME, and inserts on final field',
-    (t) async {
-      final gw = _gatewayWithPrompts([
-        _prompt(
-          'p1',
-          'Review template',
-          'Check {{language}} for {{focus_area}} in {{scope}}.',
-        ),
-      ]);
-      await withShell(t, (s) async {
-        await t.tap(find.byKey(const Key('composer_prompts_button')));
-        await t.pumpAndSettle();
-        await t.sendKeyEvent(LogicalKeyboardKey.enter);
-        await t.pumpAndSettle();
-
-        expect(
-          find.byKey(const Key('prompt_variable_fill_dialog')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const Key('prompt_dialog_keyboard_hint')),
-          findsOneWidget,
-        );
-        expect(
-          _editableWidget(t, 'prompt_var_input_language').focusNode.hasFocus,
-          isTrue,
-        );
-
-        // Active IME composition in field 0 must not advance focus or submit.
-        final langCtrl = _editableWidget(
-          t,
-          'prompt_var_input_language',
-        ).controller;
-        langCtrl.value = const TextEditingValue(
-          text: 'Da',
-          selection: TextSelection.collapsed(offset: 2),
-          composing: TextRange(start: 0, end: 2),
-        );
-        await t.pump();
-        await t.sendKeyEvent(LogicalKeyboardKey.enter);
-        await t.pump();
-        expect(
-          _editableWidget(t, 'prompt_var_input_language').focusNode.hasFocus,
-          isTrue,
-        );
-        expect(
-          find.byKey(const Key('prompt_variable_fill_dialog')),
-          findsOneWidget,
-        );
-
-        // Commit text and press Enter in field 0 -> moves focus to field 1.
-        await t.enterText(_editableIn('prompt_var_input_language'), 'Dart');
-        await t.pump(const Duration(milliseconds: 250));
-        await t.sendKeyEvent(LogicalKeyboardKey.enter);
-        await t.pumpAndSettle();
-        expect(
-          find.byKey(const Key('prompt_variable_fill_dialog')),
-          findsOneWidget,
-        );
-        expect(
-          _editableWidget(t, 'prompt_var_input_focus_area').focusNode.hasFocus,
-          isTrue,
-        );
-
-        // Enter in field 1 -> moves focus to field 2.
-        await t.enterText(
-          _editableIn('prompt_var_input_focus_area'),
-          'keyboard focus',
-        );
-        await t.pump();
-        await t.sendKeyEvent(LogicalKeyboardKey.enter);
-        await t.pumpAndSettle();
-        expect(
-          find.byKey(const Key('prompt_variable_fill_dialog')),
-          findsOneWidget,
-        );
-        expect(
-          _editableWidget(t, 'prompt_var_input_scope').focusNode.hasFocus,
-          isTrue,
-        );
-
-        // Enter in final field 2 -> inserts resolved prompt and closes dialog.
-        await t.enterText(_editableIn('prompt_var_input_scope'), 'composer');
-        await t.pump();
-        await t.sendKeyEvent(LogicalKeyboardKey.enter);
-        await t.pumpAndSettle();
-        expect(
-          find.byKey(const Key('prompt_variable_fill_dialog')),
-          findsNothing,
-        );
-        expect(
-          _editableWidget(t, 'composer_input').controller.text,
-          'Check Dart for keyboard focus in composer.',
-        );
-      }, gw: gw);
-    },
-  );
-
-  testWidgets(
-    'PromptVariableFillDialog submits immediately on Ctrl+Enter and Cmd+Enter from non-final fields',
-    (t) async {
-      final gw = _gatewayWithPrompts([
-        _prompt(
-          'p1',
-          'Defaults template',
-          'Review {{language|Dart}} for {{focus_area|focus}}.',
-        ),
-      ]);
-      await withShell(t, (s) async {
-        // Ctrl+Enter from field 0 submits immediately.
-        await t.tap(find.byKey(const Key('composer_prompts_button')));
-        await t.pumpAndSettle();
-        await t.sendKeyEvent(LogicalKeyboardKey.enter);
-        await t.pumpAndSettle();
-        await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-        await t.sendKeyEvent(LogicalKeyboardKey.enter);
-        await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-        await t.pumpAndSettle();
-        expect(
-          find.byKey(const Key('prompt_variable_fill_dialog')),
-          findsNothing,
-        );
-        expect(
-          _editableWidget(t, 'composer_input').controller.text,
-          'Review Dart for focus.',
-        );
-
-        // Clear composer, reopen, and verify Cmd+Enter (Meta+Enter) from field 0 submits immediately.
-        _editableWidget(t, 'composer_input').controller.clear();
-        await t.pump();
-        await t.tap(find.byKey(const Key('composer_prompts_button')));
-        await t.pumpAndSettle();
-        await t.sendKeyEvent(LogicalKeyboardKey.enter);
-        await t.pumpAndSettle();
-        await t.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-        await t.sendKeyEvent(LogicalKeyboardKey.enter);
-        await t.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-        await t.pumpAndSettle();
-        expect(
-          find.byKey(const Key('prompt_variable_fill_dialog')),
-          findsNothing,
-        );
-        expect(
-          _editableWidget(t, 'composer_input').controller.text,
-          'Review Dart for focus.',
-        );
-      }, gw: gw);
-    },
-  );
-
-  testWidgets(
-    'Escape closes prompt popover and variable fill dialog cleanly and restores composer focus',
+    'Escape closes prompt popover cleanly and restores composer focus',
     (t) async {
       final gw = _gatewayWithPrompts([
         _prompt('p1', 'With var', 'Hello {{name}}'),
@@ -390,23 +237,6 @@ void main() {
         await t.sendKeyEvent(LogicalKeyboardKey.escape);
         await t.pumpAndSettle();
         expect(find.byKey(const Key('composer_prompts_popover')), findsNothing);
-
-        // Open variable dialog and press Escape -> closes dialog and restores composer focus.
-        await t.tap(find.byKey(const Key('composer_prompts_button')));
-        await t.pumpAndSettle();
-        await t.sendKeyEvent(LogicalKeyboardKey.enter);
-        await t.pumpAndSettle();
-        expect(
-          find.byKey(const Key('prompt_variable_fill_dialog')),
-          findsOneWidget,
-        );
-
-        await t.sendKeyEvent(LogicalKeyboardKey.escape);
-        await t.pumpAndSettle();
-        expect(
-          find.byKey(const Key('prompt_variable_fill_dialog')),
-          findsNothing,
-        );
         expect(_editableWidget(t, 'composer_input').focusNode.hasFocus, isTrue);
       }, gw: gw);
     },

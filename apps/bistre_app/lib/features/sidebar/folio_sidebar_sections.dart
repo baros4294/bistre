@@ -36,12 +36,18 @@ final class ChatListThread extends SidebarChatEntry {
 }
 
 /// Groups [threads] into Today, Yesterday, Previous 7 days, and Older buckets.
-List<SidebarChatEntry> buildSidebarDateEntries(List<EngineThread> threads) {
+List<SidebarChatEntry> buildSidebarDateEntries(
+  List<EngineThread> threads, {
+  required DateTime now,
+  bool showDates = true,
+}) {
   if (threads.isEmpty) return const <SidebarChatEntry>[];
-  final now = DateTime.now();
-  final todayStart = DateTime(now.year, now.month, now.day);
-  final yesterdayStart = todayStart.subtract(const Duration(days: 1));
-  final weekStart = todayStart.subtract(const Duration(days: 7));
+  if (!showDates) {
+    return <SidebarChatEntry>[for (final t in threads) ChatListThread(t)];
+  }
+  final todayMs = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
+  final yesterdayMs = todayMs - Duration.millisecondsPerDay;
+  final weekMs = todayMs - 7 * Duration.millisecondsPerDay;
   final buckets = <L10nKey, List<EngineThread>>{
     L10nKey.sidebarGroupToday: <EngineThread>[],
     L10nKey.sidebarGroupYesterday: <EngineThread>[],
@@ -49,12 +55,12 @@ List<SidebarChatEntry> buildSidebarDateEntries(List<EngineThread> threads) {
     L10nKey.sidebarGroupOlder: <EngineThread>[],
   };
   for (final t in threads) {
-    final dt = DateTime.fromMillisecondsSinceEpoch(t.updatedAtMs);
-    final key = !dt.isBefore(todayStart)
+    final ms = t.updatedAtMs;
+    final key = (ms < 1000000000 || ms >= todayMs)
         ? L10nKey.sidebarGroupToday
-        : !dt.isBefore(yesterdayStart)
+        : ms >= yesterdayMs
         ? L10nKey.sidebarGroupYesterday
-        : !dt.isBefore(weekStart)
+        : ms >= weekMs
         ? L10nKey.sidebarGroupWeek
         : L10nKey.sidebarGroupOlder;
     buckets[key]!.add(t);

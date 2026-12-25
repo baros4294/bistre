@@ -7,7 +7,7 @@ import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/content_direction.dart';
 import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
-import 'package:bistre_app/features/settings/providers/provider_share_import.dart'
+import 'package:bistre_app/features/settings/providers/provider_model_config_row.dart'
     show ProviderModelsList;
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';

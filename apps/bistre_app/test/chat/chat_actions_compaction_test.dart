@@ -15,7 +15,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
-import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 import 'model_picker_favorites_cases.dart';
@@ -373,7 +372,7 @@ void main() {
         await ctrl.bootstrap('memory');
         await ctrl.selectThread(thread.id);
 
-        await pumpFresh(
+        final l10n = await pumpFresh(
           t,
           Center(
             child: SizedBox(

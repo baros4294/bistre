@@ -558,7 +558,7 @@ void main() {
     (t) async {
       final sem = t.ensureSemantics();
       try {
-        final l10n = await pumpFresh(
+        await pumpFresh(
           t,
           const SidebarEmptyListState(
             icon: BistreUiIcon.pin,

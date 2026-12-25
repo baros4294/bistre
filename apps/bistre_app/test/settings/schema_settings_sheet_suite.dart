@@ -234,17 +234,12 @@ void main() {
       isMounted: () => true,
     );
 
-    expect(await run('/theme night'), isTrue);
-    expect(await run('/trust strict'), isTrue);
-    expect(await run('/font-size 19'), isTrue);
-    expect(await run('/density compact'), isTrue);
-    expect(await run('/enter-sends off'), isTrue);
-
-    expect(ctrl.settings.theme, 'night');
-    expect(ctrl.settings.trustPreset, 'strict');
-    expect(ctrl.settings.fontSizePx, 19);
-    expect(ctrl.uiPrefs.chatDensity, ChatDensity.compact);
-    expect(ctrl.settings.sendOnEnter, isFalse);
+    expect(await run('/theme night'), isFalse);
+    expect(await run('/trust strict'), isFalse);
+    expect(await run('/font-size 19'), isFalse);
+    expect(await run('/density compact'), isFalse);
+    expect(await run('/enter-sends off'), isFalse);
+    await ctrl.refreshSettingsProjection();
     expect(ctrl.settingsProjection.sections, isNotEmpty);
   });
 

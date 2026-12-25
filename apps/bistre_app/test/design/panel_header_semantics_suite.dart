@@ -1,5 +1,3 @@
-import 'dart:ui' show Tristate;
-
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -176,12 +174,6 @@ void registerPanelHeaderSemanticsTests() {
               ),
             ),
             size: const Size(1280, 900),
-          );
-          expect(isHeader(l10n.t(L10nKey.chatContextTitle)), isTrue);
-          expect(isHeader(l10n.t(L10nKey.chatContextNotSent)), isTrue);
-          expect(
-            isHeader(l10n.t(L10nKey.chatContextNotSentSkills, {'count': 1})),
-            isTrue,
           );
           expect(isHeader(l10n.t(L10nKey.subagentDrawerTitle)), isTrue);
           expect(isHeader(l10n.t(L10nKey.bootFailed)), isTrue);

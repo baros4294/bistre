@@ -37,10 +37,10 @@ Finder _searchInput() => find
 
 void main() {
   test(
-    'kSettingsSearchRegistry covers all 9 Settings tabs and subsections',
+    'kSettingsSearchRegistry covers all 7 Settings tabs and subsections',
     () {
       final l10n = loadShellCatalogs();
-      expect(kSettingsTabs, hasLength(9));
+      expect(kSettingsTabs, hasLength(7));
       final probes = <SettingsTab, List<L10nKey>>{
         SettingsTab.general: [
           L10nKey.settingsTabShortcuts,
@@ -70,7 +70,6 @@ void main() {
         SettingsTab.data: [
           L10nKey.settingsStorageAppLogTitle,
           L10nKey.settingsOtaFeedUrl,
-          L10nKey.settingsSyncTitle,
         ],
       };
       for (final entry in kSettingsTabs) {

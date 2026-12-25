@@ -8,7 +8,6 @@ import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -125,15 +124,6 @@ void registerTypographyTabularScalingTests() {
           ),
         );
 
-      const breakdown = EngineContextBreakdown(
-        totalSent: 4200,
-        limitTokens: 128000,
-        reserveTokens: 4000,
-        estimatedRequestCostMicros: 12500,
-        categories: [
-          EngineContextCategory(kind: 'messages', tokens: 4200, count: 3),
-        ],
-      );
       const usage = NodeUsageMeta(
         modelId: 'test-chat-model',
         inputTokens: 418,

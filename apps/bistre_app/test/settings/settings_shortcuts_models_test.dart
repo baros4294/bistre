@@ -215,7 +215,7 @@ void main() {
       );
       await scrollSettingsTo(t, find.byType(ShortcutsSettingsView));
       final edges = <double>[];
-      for (final id in const ['palette', 'theme', 'layout', 'escape']) {
+      for (final id in const ['palette', 'theme', 'new_chat', 'escape']) {
         final r = _k('shortcut_row_$id');
         await scrollSettingsTo(t, r);
         final rBox = t.getRect(r);

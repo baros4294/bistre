@@ -8,7 +8,6 @@ import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dar
 import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/schedule_words.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
-import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/shell/android_setup_modals.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -560,54 +559,6 @@ Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);
   await tester.pumpAndSettle();
 }
-
-const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(
-  totalRequests: 4,
-  totalInputTokens: 1500,
-  totalOutputTokens: 500,
-  totalCostMicros: 1250000,
-  byModel: <EngineSpendBreakdownRow>[
-    EngineSpendBreakdownRow(
-      key: 'test-reasoning-model',
-      requests: 1,
-      inputTokens: 900,
-      outputTokens: 300,
-      costMicros: 900000,
-    ),
-    EngineSpendBreakdownRow(
-      key: 'test-chat-model',
-      requests: 3,
-      inputTokens: 600,
-      outputTokens: 200,
-      costMicros: 350000,
-    ),
-  ],
-  byProvider: <EngineSpendBreakdownRow>[
-    EngineSpendBreakdownRow(
-      key: 'openai',
-      requests: 4,
-      inputTokens: 1500,
-      outputTokens: 500,
-      costMicros: 1250000,
-    ),
-  ],
-  byPurpose: <EnginePurposeUsage>[
-    EnginePurposeUsage(
-      purpose: EngineSpendPurpose.chat,
-      requests: 3,
-      costMicros: 1100000,
-      inputTokens: 1300,
-      outputTokens: 450,
-    ),
-    EnginePurposeUsage(
-      purpose: EngineSpendPurpose.title,
-      requests: 1,
-      costMicros: 150000,
-      inputTokens: 200,
-      outputTokens: 50,
-    ),
-  ],
-);
 
 Future<(RecordingStubGateway, FolioController, String)> _bootedBudgetChat({
   int? dailyCapMicros = 5000000,
