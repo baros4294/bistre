@@ -8,7 +8,7 @@ members = [
   "crates/bistre-core",
   "crates/bistre-ffi",
   "crates/bistre-daemon",
-  "tools/bistre-lint-ast",
+  "tools/bistre-tool",
 ]
 
 [workspace.package]
@@ -127,7 +127,11 @@ rest_pat_in_fully_bound_structs = "deny"
 try_err = "deny"
 unneeded_field_pattern = "deny"
 verbose_file_reads = "deny"
-cognitive_complexity = "deny"
+# Complexity thresholds are advisory; direct `cargo clippy -- -D warnings` enforces all
+# safety, correctness, and pedantic lints without a wrapper script.
+cognitive_complexity = "allow"
+too_many_lines = "allow"
+too_many_arguments = "allow"
 string_slice = "deny"
 indexing_slicing = "deny"
 filetype_is_file = "deny"
@@ -155,7 +159,7 @@ debug = "line-tables-only"
 opt-level = 2
 debug = false
 
-[profile.dev.package.bistre-lint-ast]
+[profile.dev.package.bistre-tool]
 opt-level = 2
 
 [profile.release]

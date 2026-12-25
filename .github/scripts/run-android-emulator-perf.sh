@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Boot a headless x86_64 Android emulator on Linux CI, install the built x86_64 release APK,
-# and run `bistre_guard perf --android --android-report-only` to measure cold start TotalTime
-# and 10s idle TOTAL PSS.
+# and measure cold start TotalTime and 10s idle TOTAL PSS directly via adb.
 # Usage: run-android-emulator-perf.sh <apk-path>
 set -euo pipefail
 
@@ -159,18 +158,15 @@ fi
 "$adb_bin" shell dumpsys package dexopt | grep -A 3 'dev.bistre.app' || true
 "$adb_bin" shell am force-stop dev.bistre.app || true
 
-set +e
-dart run tools/bistre_guard/bin/bistre_guard.dart perf \
-  --strict \
-  --skip-streaming \
-  --skip-desktop \
-  --android \
-  --android-report-only
-rc=$?
-set -e
-
-if [ "$rc" -ne 0 ]; then
-  echo "ERROR: Android perf probe failed (exit ${rc}); recent logcat tail:" >&2
+launch_out="$("$adb_bin" shell am start -W -n dev.bistre.app/.MainActivity 2>&1)"
+echo "$launch_out"
+total_ms="$(printf '%s\n' "$launch_out" | sed -nE 's/^TotalTime:[[:space:]]*([0-9]+).*/\1/p' | head -n 1)"
+if [ -z "$total_ms" ]; then
+  echo "ERROR: Android launch did not report TotalTime; recent logcat tail:" >&2
   "$adb_bin" logcat -d -t 80 >&2 || true
-  exit "$rc"
+  exit 1
 fi
+sleep 10
+mem_out="$("$adb_bin" shell dumpsys meminfo dev.bistre.app 2>&1 || true)"
+pss_kb="$(printf '%s\n' "$mem_out" | awk '/TOTAL PSS:/ {print $3; exit} /TOTAL[[:space:]]+[0-9]+/ {print $2; exit}')"
+echo "Android emulator perf: cold_start=${total_ms}ms idle_total_pss=${pss_kb:-unknown}KB"

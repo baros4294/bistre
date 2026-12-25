@@ -57,7 +57,6 @@ bool isBistreFeaturesLib(RuleContext context) {
 bool isCatchEnforcedFile(RuleContext context) {
   final path = normalizedRulePath(context);
   if (isGeneratedDartPath(path)) return false;
-  if (path.contains('/tools/bistre_guard/test/')) return false;
   if (path.contains('/tools/bistre_lints/test/')) return false;
   return path.contains('/apps/bistre_app/') || path.contains('/tools/');
 }
@@ -67,7 +66,6 @@ bool isCatchEnforcedFile(RuleContext context) {
 bool isBistreTestFile(RuleContext context) {
   final path = normalizedRulePath(context);
   if (isGeneratedDartPath(path)) return false;
-  if (path.contains('/tools/bistre_guard/test/')) return false;
   if (path.contains('/tools/bistre_lints/test/')) return false;
   return path.contains('/apps/bistre_app/test/') ||
       (path.contains('/tools/') && path.endsWith('_test.dart'));

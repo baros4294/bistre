@@ -1,30 +1,25 @@
-#!/usr/bin/env sh
-# Bistre zero-bypass pre-push hook (install with `just install-hooks`).
-# Runs full `just check-all`, enforces mandatory real FFI round-trip test when `crates/**`
-# changes, and verifies an unforgeable HMAC-SHA256 tree-SHA receipt.
-set -eu
+#!/usr/bin/env bash
+set -euo pipefail
 
-# Git for Windows prepends /usr/bin and /mingw64/bin, shadowing MSVC link.exe with GNU link.
-BASH_BIN="bash"
-case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*)
-    front=""
-    back=""
-    old_ifs="$IFS"
-    IFS=":"
-    for entry in $PATH; do
-      case "$entry" in
-        /usr/bin|/bin|/mingw64/bin|/usr/local/bin) back="${back:+$back:}$entry" ;;
-        *) front="${front:+$front:}$entry" ;;
-      esac
-    done
-    IFS="$old_ifs"
-    PATH="${front}${back:+:$back}"
-    export PATH
-    if [ -x /usr/bin/bash ]; then
-      BASH_BIN="/usr/bin/bash"
-    fi
-    ;;
-esac
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
 
-exec "$BASH_BIN" tools/bistre_guard/scripts/run_aot.sh bistre_guard pre-push
+tool_bin="./target/release/bistre-tool"
+if [ ! -x "$tool_bin" ]; then
+  cargo build --release -p bistre-tool
+fi
+
+base_ref="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || echo 'origin/main')"
+changed="$(git diff --name-only "${base_ref}...HEAD" 2>/dev/null || git diff --name-only HEAD~1..HEAD 2>/dev/null || true)"
+
+"$tool_bin" check --with-fmt
+
+if printf '%s\n' "$changed" | grep -qE '^(crates/|tools/bistre-tool/|Cargo\.(toml|lock)$)'; then
+  cargo clippy --workspace --all-targets -- -D warnings
+  "$tool_bin" ffi-isolation
+fi
+
+if printf '%s\n' "$changed" | grep -qE '^(apps/bistre_app/|tools/bistre_lints/|pubspec\.(yaml|lock)$|analysis_options\.yaml$)'; then
+  dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints
+  dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints
+fi

@@ -47,6 +47,10 @@ required-features = ["heavy-tests"]
 name = "callgrind_harness"
 required-features = ["heavy-tests"]
 
+[[test]]
+name = "delete_batch_bench"
+required-features = ["heavy-tests"]
+
 [dependencies]
 bistre-protocol.workspace = true
 bistre-crypto.workspace = true

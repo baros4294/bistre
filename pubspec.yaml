@@ -7,5 +7,3 @@ environment:
 workspace:
   - apps/bistre_app
   - tools/bistre_lints
-  - tools/bistre_i18n
-  - tools/bistre_guard

@@ -9,6 +9,13 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+heavy-tests = []
+
+[[test]]
+name = "ipc_pool_bench"
+required-features = ["heavy-tests"]
+
 [dependencies]
 base64.workspace = true
 bistre-crypto.workspace = true

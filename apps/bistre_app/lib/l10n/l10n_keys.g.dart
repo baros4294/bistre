@@ -1,6 +1,6 @@
 // GENERATED CODE. DO NOT MODIFY BY HAND.
 // Source: l10n/catalog/en.bistre-l10n.json
-// Run: dart run tools/bistre_i18n/bin/bistre_i18n.dart gen
+// Run: just i18n-gen
 
 /// Compile-time checked localization keys backed by runtime ICU catalogs.
 enum L10nKey {

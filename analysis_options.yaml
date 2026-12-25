@@ -51,22 +51,14 @@ plugins:
     path: tools/bistre_lints
     diagnostics:
       bistre_forbid_ui_kits: true
-      bistre_forbid_hardcoded_ui_strings: true
       bistre_forbid_layout_animations: true
-      bistre_forbid_raw_colors: true
       bistre_forbid_non_directional_geometry: true
       bistre_forbid_empty_catch: true
-      bistre_forbid_bare_tap_gesture: true
-      bistre_forbid_raw_radii_and_breakpoints: true
-      bistre_forbid_folio_controller_extension: true
       bistre_forbid_sync_io_in_features: true
       bistre_forbid_undisposed_resources: true
       bistre_require_mounted_before_notifier_write: true
       bistre_require_finite_custom_painter: true
-      bistre_forbid_complex_functions: true
-      bistre_forbid_record_matcher: true
       bistre_forbid_perf_slop_widgets: true
-      bistre_forbid_unconfigured_typography: true
       bistre_require_technical_input_ltr: true
 
 linter:

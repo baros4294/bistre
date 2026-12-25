@@ -284,20 +284,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bistre-lint-ast"
-version = "2.8.0"
-dependencies = [
- "hex",
- "proc-macro2",
- "quote",
- "regex",
- "serde",
- "serde_json",
- "sha2",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "bistre-protocol"
 version = "2.8.0"
 dependencies = [
@@ -322,6 +308,20 @@ dependencies = [
  "tempfile",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "bistre-tool"
+version = "2.8.0"
+dependencies = [
+ "flate2",
+ "proc-macro2",
+ "quote",
+ "regex",
+ "serde",
+ "serde_json",
+ "syn 2.0.119",
+ "zip",
 ]
 
 [[package]]
