@@ -27,7 +27,7 @@ const String _sampleDiff = '''
  }
 ''';
 
-void main() {
+void registerSurfaceCraftGuards() {
   setUpAll(loadBundledFonts);
 
   testWidgets(

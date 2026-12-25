@@ -25,47 +25,37 @@ Widget buildFolioWelcomeDesk(
         0.0,
         double.infinity,
       );
-      if (needsSetup) {
-        return SingleChildScrollView(
-          controller: scrollController,
-          padding: BistreSpacing.xy(
-            isPhone ? BistreSpacing.s16 : BistreSpacing.s24,
-            isPhone ? BistreSpacing.s16 : BistreSpacing.s24,
-          ),
-          child:
-              ProviderQuickSetupCard(
-                    key: const ValueKey('first_run_setup_card'),
-                    controller: controller,
-                    onOpenProviders: () =>
-                        controller.openSettings(SettingsTab.providers),
-                  )
-                  .constrain(maxWidth: 620)
-                  .align(AlignmentDirectional.center)
-                  .constrain(minHeight: minHeight),
-        );
-      }
+      final pad = isPhone ? BistreSpacing.s16 : BistreSpacing.s24;
+      final content = needsSetup
+          ? ProviderQuickSetupCard(
+              key: const ValueKey('first_run_setup_card'),
+              controller: controller,
+              onOpenProviders: () =>
+                  controller.openSettings(SettingsTab.providers),
+            ).constrain(maxWidth: 620)
+          : ReadingColumn(
+              child: RubricMark(
+                padding: BistreSpacing.steb(
+                  BistreSpacing.s12,
+                  BistreSpacing.s4,
+                  BistreSpacing.s8,
+                  BistreSpacing.s4,
+                ),
+                child: InkText.title(l10n.t(L10nKey.chatEmptyIntro)),
+              ),
+            );
       return SingleChildScrollView(
         controller: scrollController,
-        padding: BistreSpacing.steb(
-          0,
-          isPhone ? BistreSpacing.s16 : BistreSpacing.s24,
-          0,
-          BistreSpacing.s24,
-        ),
-        child:
-            ReadingColumn(
-                  child: RubricMark(
-                    padding: BistreSpacing.steb(
-                      BistreSpacing.s12,
-                      BistreSpacing.s4,
-                      BistreSpacing.s8,
-                      BistreSpacing.s4,
-                    ),
-                    child: InkText.title(l10n.t(L10nKey.chatEmptyIntro)),
-                  ),
-                )
-                .align(AlignmentDirectional.bottomCenter)
-                .constrain(minHeight: minHeight),
+        padding: needsSetup
+            ? BistreSpacing.xy(pad, pad)
+            : BistreSpacing.steb(0, pad, 0, BistreSpacing.s24),
+        child: content
+            .align(
+              needsSetup
+                  ? AlignmentDirectional.center
+                  : AlignmentDirectional.bottomCenter,
+            )
+            .constrain(minHeight: minHeight),
       );
     },
   );

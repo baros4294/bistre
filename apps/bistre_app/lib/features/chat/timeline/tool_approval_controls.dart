@@ -53,13 +53,7 @@ class ToolApprovalControls extends StatefulWidget {
 class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   final _fbCtrl = TextEditingController();
   final _fbFocus = FocusNode();
-  bool _commentOpen = false, _hasNote = false, _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _fbCtrl.addListener(_onFbChanged);
-  }
+  bool _commentOpen = false, _busy = false;
 
   @override
   void didUpdateWidget(covariant ToolApprovalControls old) {
@@ -71,16 +65,9 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
 
   @override
   void dispose() {
-    _fbCtrl
-      ..removeListener(_onFbChanged)
-      ..dispose();
+    _fbCtrl.dispose();
     _fbFocus.dispose();
     super.dispose();
-  }
-
-  void _onFbChanged() {
-    final has = _fbCtrl.text.trim().isNotEmpty;
-    if (has != _hasNote && mounted) setState(() => _hasNote = has);
   }
 
   _StrCb? _fb(String d) => switch (d) {
@@ -162,46 +149,36 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     };
   }
 
-  Widget _buildActionBar(BistreLocalizationController l) {
+  Widget _buildActionBar(BistreLocalizationController l, bool hasNote) {
     final px = widget.entry.allowlistPrefix?.trim() ?? '';
     void go(String d, [bool save = false]) =>
         unawaited(_send(d, _fbCtrl.text, save));
     Widget b(String d, L10nKey k, [String? h, int s = 0]) =>
         _actionBtn(l.t(k), () => go(d), h, s);
-    final kOk = _hasNote
-        ? L10nKey.toolApproveWithNote
-        : L10nKey.toolApproveOnce;
-    final kNo = _hasNote ? L10nKey.toolDenyWithNote : L10nKey.toolDeny;
-    final kSt = _hasNote ? L10nKey.toolStopWithNote : L10nKey.toolStop;
+    final kOk = hasNote ? L10nKey.toolApproveWithNote : L10nKey.toolApproveOnce;
+    final kNo = hasNote ? L10nKey.toolDenyWithNote : L10nKey.toolDeny;
+    final kSt = hasNote ? L10nKey.toolStopWithNote : L10nKey.toolStop;
     return CallbackShortcuts(
       bindings: _scopedBindings(),
-      child: bistreWrap(
-        [
-          if (_can('approve_once')) b('approve_once', kOk, 'Ctrl+Enter', 1),
-          if (_can('approve_for_thread'))
-            b(
-              'approve_for_thread',
-              L10nKey.toolApproveChat,
-              'Ctrl+Shift+Enter',
-            ),
-          if (px.isNotEmpty && _can('approve_once'))
-            _actionBtn(
-              l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
-              () => go('approve_once', true),
-            ),
+      child: bistreWrap([
+        if (_can('approve_once')) b('approve_once', kOk, 'Ctrl+Enter', 1),
+        if (_can('approve_for_thread'))
+          b('approve_for_thread', L10nKey.toolApproveChat, 'Ctrl+Shift+Enter'),
+        if (px.isNotEmpty && _can('approve_once'))
           _actionBtn(
-            l.t(L10nKey.toolComment),
-            _toggleComment,
-            null,
-            0,
-            _commentOpen,
+            l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
+            () => go('approve_once', true),
           ),
-          if (_can('deny')) b('deny', kNo),
-          if (_can('stop')) b('stop', kSt, null, 2),
-        ],
-        spacing: 6,
-        runSpacing: 6,
-      ),
+        _actionBtn(
+          l.t(L10nKey.toolComment),
+          _toggleComment,
+          null,
+          0,
+          _commentOpen,
+        ),
+        if (_can('deny')) b('deny', kNo),
+        if (_can('stop')) b('stop', kSt, null, 2),
+      ], spacing: 6),
     );
   }
 
@@ -209,7 +186,10 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     return bistreColumn([
-      _buildActionBar(l),
+      ValueListenableBuilder(
+        valueListenable: _fbCtrl,
+        builder: (_, v, _) => _buildActionBar(l, v.text.trim().isNotEmpty),
+      ),
       if (_commentOpen) ...[
         const SizedBox(height: 8),
         QuillInput(

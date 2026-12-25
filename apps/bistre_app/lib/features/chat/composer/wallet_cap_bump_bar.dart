@@ -60,9 +60,9 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
       if (!_customOpen) _invalid = false;
     });
     if (_customOpen) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _customOpen) _amountFocus.requestFocus();
-      });
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => mounted && _customOpen ? _amountFocus.requestFocus() : null,
+      );
     }
   }
 
@@ -109,11 +109,6 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
     final l10n = BistreLocalizations.of(context);
     final rtl = l10n.textDirection == TextDirection.rtl;
     final baseline = _currentBaselineMicros();
-    final inputWidth = math.min(
-      math.max(96.0, MediaQuery.sizeOf(context).width - 140.0),
-      120.0,
-    );
-
     return bistreColumn([
       bistreWrap(
         [
@@ -144,10 +139,44 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
           ),
         ],
         spacing: 6,
-        runSpacing: 6,
         center: true,
       ),
-      _buildCustomDisclosure(l10n, inputWidth),
+      DisclosureReveal(
+        open: _customOpen,
+        child: BistreSpacing.only(t: 8).pad(
+          bistreWrap(
+            [
+              SizedBox(
+                width: (MediaQuery.sizeOf(context).width - 140.0).clamp(
+                  96.0,
+                  120.0,
+                ),
+                child: QuillInput(
+                  key: const ValueKey('wallet_bump_custom_input'),
+                  controller: _amountCtrl,
+                  focusNode: _amountFocus,
+                  placeholder: l10n.t(L10nKey.placeholderAmountUsd),
+                  semanticsLabel: l10n.t(L10nKey.settingsBudgetCustomAmount),
+                  maxLines: 1,
+                  compact: true,
+                  onChanged: (_) =>
+                      _invalid ? setState(() => _invalid = false) : null,
+                  onSubmitted: _submitCustom,
+                ),
+              ),
+              EngravedButton(
+                key: const ValueKey('wallet_bump_apply'),
+                label: l10n.t(L10nKey.chatFixRaiseAndRetry),
+                primary: true,
+                compact: true,
+                onPressed: _busy ? null : _submitCustom,
+              ),
+            ],
+            spacing: 6,
+            center: true,
+          ),
+        ),
+      ),
       BistreLiveStatus.text(
         _invalid ? l10n.t(L10nKey.settingsBudgetInvalidAmount) : '',
         color: theme.statusErr,
@@ -155,43 +184,4 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
       ),
     ], start: true);
   }
-
-  Widget _buildCustomDisclosure(
-    BistreLocalizationController l10n,
-    double inputWidth,
-  ) => DisclosureReveal(
-    open: _customOpen,
-    child: BistreSpacing.only(t: 8).pad(
-      bistreWrap(
-        [
-          SizedBox(
-            width: inputWidth,
-            child: QuillInput(
-              key: const ValueKey('wallet_bump_custom_input'),
-              controller: _amountCtrl,
-              focusNode: _amountFocus,
-              placeholder: l10n.t(L10nKey.placeholderAmountUsd),
-              semanticsLabel: l10n.t(L10nKey.settingsBudgetCustomAmount),
-              maxLines: 1,
-              compact: true,
-              onChanged: (_) {
-                if (_invalid) setState(() => _invalid = false);
-              },
-              onSubmitted: _submitCustom,
-            ),
-          ),
-          EngravedButton(
-            key: const ValueKey('wallet_bump_apply'),
-            label: l10n.t(L10nKey.chatFixRaiseAndRetry),
-            primary: true,
-            compact: true,
-            onPressed: _busy ? null : _submitCustom,
-          ),
-        ],
-        spacing: 6,
-        runSpacing: 6,
-        center: true,
-      ),
-    ),
-  );
 }

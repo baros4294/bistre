@@ -14,6 +14,22 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 
+/// Elevated Sepia Book composer sheet shared by [FolioComposer] and [QuickAskScreen].
+Widget bistreComposerSheet(
+  BistreThemeData theme, {
+  Key? key,
+  required bool focused,
+  required Widget child,
+}) => bistrePanel(
+  theme.bgElevated,
+  key: key,
+  radius: BistreRadius.sheet,
+  border: focused ? theme.accentBrass : theme.borderControl,
+  borderWidth: focused ? 1.5 : 1,
+  boxShadow: theme.floatingShadow,
+  child: child,
+);
+
 /// Below this window width the composer is the phone form: one row (+, ring, field, action).
 
 Widget _composerHitTarget(String tip, Widget child) => TapTargetExpander(

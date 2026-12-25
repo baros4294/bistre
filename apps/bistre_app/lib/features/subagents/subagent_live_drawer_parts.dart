@@ -48,10 +48,6 @@ Widget buildSubagentDrawerHeader(
   VoidCallback? onOpenConflict,
 }) {
   final statusColor = subagentStatusColor(theme, run.status);
-  final metaParts = <String>[
-    l10n.t(subagentProfileKey(run)),
-    if (subagentHeldByKey(run.heldBy) case final h?) l10n.t(h),
-  ];
   return BistreSpacing.only(s: 16, t: 14, e: 12, b: 12).pad(
     bistreColumn([
       BistrePanelHeader(
@@ -86,7 +82,13 @@ Widget buildSubagentDrawerHeader(
               fontWeight: FontWeight.w600,
             ),
           ], spacing: 6),
-          InkText.caption(l10n.joinMeta(metaParts), color: theme.inkSecondary),
+          InkText.caption(
+            l10n.joinMeta([
+              l10n.t(subagentProfileKey(run)),
+              if (subagentHeldByKey(run.heldBy) case final h?) l10n.t(h),
+            ]),
+            color: theme.inkSecondary,
+          ),
           if (run.hasPendingWorktreeReview && onOpenConflict != null)
             EngravedButton(
               label: l10n.t(

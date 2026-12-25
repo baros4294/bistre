@@ -13,7 +13,7 @@ import '../../l10n/l10n_keys.g.dart';
 import '../../platform/desktop_host.dart';
 import '../chat/composer/composer_asides.dart' show buildComposerAttachmentChip;
 import '../chat/composer/composer_phone_controls.dart'
-    show ComposerCircleAction;
+    show ComposerCircleAction, bistreComposerSheet;
 import '../chat/feed/folio_message_feed.dart';
 import '../shell/chrome/model_picker_popover.dart';
 import '../shell/controller/folio_controller.dart';
@@ -67,28 +67,14 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   VoidCallback? _detachShown;
   String? _selectedProjectId;
   String? _lastActiveThreadId;
-  bool _pinned = false, _busyAttachment = false, _focused = false;
-  bool _hasText = false;
+  bool _pinned = false, _busyAttachment = false;
 
   @override
   void initState() {
     super.initState();
     _syncActiveThreadProject(widget.controller);
-    _composerFocus.addListener(_onFocusChanged);
-    _textController.addListener(_onTextChanged);
     _detachShown = BistreQuickAskHost.attachQuickAskShownListener(_onShown);
     WidgetsBinding.instance.addPostFrameCallback((_) => _onShown());
-  }
-
-  void _onFocusChanged() {
-    if (_focused != _composerFocus.hasFocus && mounted) {
-      setState(() => _focused = _composerFocus.hasFocus);
-    }
-  }
-
-  void _onTextChanged() {
-    final has = _textController.text.trim().isNotEmpty;
-    if (has != _hasText && mounted) setState(() => _hasText = has);
   }
 
   void _syncActiveThreadProject(FolioController ctrl) {
@@ -101,12 +87,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   @override
   void dispose() {
     _detachShown?.call();
-    _composerFocus
-      ..removeListener(_onFocusChanged)
-      ..dispose();
-    _textController
-      ..removeListener(_onTextChanged)
-      ..dispose();
+    _composerFocus.dispose();
+    _textController.dispose();
     super.dispose();
   }
 
@@ -114,8 +96,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     if (mounted) _composerFocus.requestFocus();
   }
 
-  Object? _handleEscape() {
-    if (AnchoredPopoverRegistry.dismissTop()) return null;
+  void _handleEscape() {
+    if (AnchoredPopoverRegistry.dismissTop()) return;
     if (_contextPopoverCtrl.isShowing) {
       _contextPopoverCtrl.hide();
     } else if (_modelPopoverCtrl.isShowing) {
@@ -127,7 +109,6 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     } else if (!_pinned) {
       unawaited(BistreQuickAskHost.hideQuickAskWindow());
     }
-    return null;
   }
 
   Future<void> _togglePin() async {
@@ -142,10 +123,10 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   Future<void> _sendToActiveMainChat() async {
     final ctrl = widget.controller;
     final text = _textController.text.trim();
-    final paths = [
-      for (final att in ctrl.attachments)
-        if (att.path.isNotEmpty) att.path,
-    ];
+    final paths = ctrl.attachments
+        .map((a) => a.path)
+        .where((p) => p.isNotEmpty)
+        .toList();
     if (text.isEmpty && paths.isEmpty) {
       ctrl.showToast(L10nKey.quickAskNothingToSend);
       return;
@@ -169,11 +150,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
 
   Future<void> _submit() async {
     final ctrl = widget.controller, text = _textController.text.trim();
-    if (ctrl.isStreaming
-        ? text.isEmpty
-        : (text.isEmpty && ctrl.attachments.isEmpty)) {
-      return;
-    }
+    if (text.isEmpty && (ctrl.isStreaming || ctrl.attachments.isEmpty)) return;
     _textController.clear();
     final ok = await ctrl.submitPassage(
       text,
@@ -271,7 +248,10 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
       child: Actions(
         actions: <Type, Action<Intent>>{
           DismissIntent: CallbackAction<DismissIntent>(
-            onInvoke: (_) => _handleEscape(),
+            onInvoke: (_) {
+              _handleEscape();
+              return null;
+            },
           ),
         },
         child: Focus(
@@ -312,11 +292,13 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final proj = _selectedProjectId == null
-        ? null
-        : ctrl.projects.where((p) => p.id == _selectedProjectId).firstOrNull;
-    final projName = proj?.name.trim().isNotEmpty == true
-        ? proj!.name.trim()
+    final rawName = ctrl.projects
+        .where((p) => p.id == _selectedProjectId)
+        .firstOrNull
+        ?.name
+        .trim();
+    final projName = rawName != null && rawName.isNotEmpty
+        ? rawName
         : l10n.t(L10nKey.quickAskContextLoose);
     final isPlan = ctrl.activeThread?.mode == 'plan';
     return buildQuickAskHeader(
@@ -370,21 +352,17 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   ) => ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming
       ? BistreSpacing.sym(24)
             .pad(
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 6,
-                children: [
-                  InkText.title(
-                    l10n.t(L10nKey.quickAskTitle),
-                    textAlign: TextAlign.center,
-                  ),
-                  InkText.caption(
-                    l10n.t(L10nKey.quickAskEmptyHint),
-                    color: theme.inkMuted,
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
+              bistreColumn([
+                InkText.title(
+                  l10n.t(L10nKey.quickAskTitle),
+                  textAlign: TextAlign.center,
+                ),
+                InkText.caption(
+                  l10n.t(L10nKey.quickAskEmptyHint),
+                  color: theme.inkMuted,
+                  textAlign: TextAlign.center,
+                ),
+              ], spacing: 6),
             )
             .centered
       : FolioMessageFeed(
@@ -397,58 +375,51 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) {
-    final attachments = ctrl.attachments;
-    final hasContent = _hasText || attachments.isNotEmpty;
-    return BistreSpacing.steb(10, 4, 10, 8).pad(
-      DecoratedBox(
-        key: const ValueKey('quick_ask_composer_sheet'),
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          borderRadius: BistreRadius.sheet,
-          border: Border.all(
-            color: _focused ? theme.accentBrass : theme.borderControl,
-            width: _focused ? 1.5 : 1,
-          ),
-          boxShadow: theme.floatingShadow,
-        ),
-        child: bistreColumn([
-          if (ctrl.pendingSteering.isNotEmpty)
-            BistreSpacing.steb(
-              10,
-              8,
-              10,
-              0,
-            ).pad(buildQuickAskQueuedStrip(theme, l10n, ctrl)),
-          if (attachments.isNotEmpty)
-            BistreSpacing.steb(10, 8, 10, 0).pad(
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: bistreRow([
-                  for (final att in attachments)
-                    buildComposerAttachmentChip(theme, l10n, ctrl, att),
-                ], spacing: 6),
+  ) => ListenableBuilder(
+    listenable: Listenable.merge([_composerFocus, _textController]),
+    builder: (_, _) {
+      final attachments = ctrl.attachments;
+      final stripPad = BistreSpacing.steb(10, 8, 10, 0);
+      final hasContent =
+          _textController.text.trim().isNotEmpty || attachments.isNotEmpty;
+      return BistreSpacing.steb(10, 4, 10, 8).pad(
+        bistreComposerSheet(
+          theme,
+          key: const ValueKey('quick_ask_composer_sheet'),
+          focused: _composerFocus.hasFocus,
+          child: bistreColumn([
+            if (ctrl.pendingSteering.isNotEmpty)
+              stripPad.pad(buildQuickAskQueuedStrip(theme, l10n, ctrl)),
+            if (attachments.isNotEmpty)
+              stripPad.pad(
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: bistreRow([
+                    for (final att in attachments)
+                      buildComposerAttachmentChip(theme, l10n, ctrl, att),
+                  ], spacing: 6),
+                ),
+              ),
+            BistreSpacing.steb(14, 8, 14, 14).pad(
+              QuillInput(
+                controller: _textController,
+                focusNode: _composerFocus,
+                placeholder: l10n.t(L10nKey.quickAskPlaceholder),
+                semanticsLabel: l10n.t(L10nKey.quickAskTitle),
+                maxLines: 4,
+                compact: true,
+                frameless: true,
+                showFocusBorder: false,
+                submitOnEnter: ctrl.sendOnEnter,
+                onSubmitted: () => unawaited(_submit()),
               ),
             ),
-          BistreSpacing.steb(14, 8, 14, 14).pad(
-            QuillInput(
-              controller: _textController,
-              focusNode: _composerFocus,
-              placeholder: l10n.t(L10nKey.quickAskPlaceholder),
-              semanticsLabel: l10n.t(L10nKey.quickAskTitle),
-              maxLines: 4,
-              compact: true,
-              frameless: true,
-              showFocusBorder: false,
-              submitOnEnter: ctrl.sendOnEnter,
-              onSubmitted: () => unawaited(_submit()),
-            ),
-          ),
-          _buildComposerActions(l10n, ctrl, hasContent),
-        ]),
-      ),
-    );
-  }
+            _buildComposerActions(l10n, ctrl, hasContent),
+          ]),
+        ),
+      );
+    },
+  );
 
   Widget _buildComposerActions(
     BistreLocalizationController l10n,

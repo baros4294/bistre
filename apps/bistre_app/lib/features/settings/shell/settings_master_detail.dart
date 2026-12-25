@@ -32,28 +32,25 @@ class SettingsDrilldownRow extends StatelessWidget {
       label: label,
       borderRadius: BorderRadius.zero,
       onTap: onTap,
-      builder: (_, hovered) => DecoratedBox(
-        decoration: hovered
-            ? BoxDecoration(color: theme.hoverTint)
-            : const BoxDecoration(),
-        child: BistreSpacing.xy(BistreSpacing.s16, 13).pad(
-          Row(
-            spacing: BistreSpacing.s12,
-            children: [
-              if (icon case final lead?) lead.glyph(16, theme.accentBrass),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                spacing: 2,
-                children: [
-                  InkText.compact(label, color: theme.inkPrimary),
-                  if (description != null && description!.isNotEmpty)
-                    InkText.caption(description!, color: theme.inkSecondary),
-                ],
-              ).exp,
-              BistreUiIcon.chevronEnd.glyph(14, theme.inkMuted),
-            ],
-          ),
+      builder: (_, hovered) => bistrePanel(
+        hovered ? theme.hoverTint : null,
+        padding: BistreSpacing.xy(BistreSpacing.s16, 13),
+        child: bistreRow(
+          [
+            if (icon case final lead?) lead.glyph(16, theme.accentBrass),
+            bistreColumn(
+              [
+                InkText.compact(label, color: theme.inkPrimary),
+                if (description != null && description!.isNotEmpty)
+                  InkText.caption(description!, color: theme.inkSecondary),
+              ],
+              spacing: 2,
+              start: true,
+            ).exp,
+            BistreUiIcon.chevronEnd.glyph(14, theme.inkMuted),
+          ],
+          spacing: BistreSpacing.s12,
+          max: true,
         ),
       ).constrain(minHeight: minTapTarget),
     );

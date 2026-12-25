@@ -338,21 +338,15 @@ class HeaderModelSubtitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 4,
-      children: [
-        Flexible(
-          child: InkText.caption(
-            label,
-            color: theme.inkSecondary,
-            maxLines: maxLines,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        BistreUiIcon.chevronDown.glyph(11, theme.inkMuted),
-      ],
-    );
+    return bistreRow([
+      InkText.caption(
+        label,
+        color: theme.inkSecondary,
+        maxLines: maxLines,
+        overflow: TextOverflow.ellipsis,
+      ).flexible,
+      BistreUiIcon.chevronDown.glyph(11, theme.inkMuted),
+    ], spacing: 4);
   }
 }
 

@@ -115,32 +115,29 @@ class _InlineTitleEditorState extends State<InlineTitleEditor> {
   @override
   Widget build(BuildContext context) {
     if (!_editing) return widget.displayBuilder(context, _start, _triggerFocus);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: _maxWidth),
-      child: IntrinsicWidth(
-        child: Focus(
-          // Esc never reaches the shell from here.
-          onKeyEvent: (_, event) {
-            if (event is KeyDownEvent &&
-                event.logicalKey == LogicalKeyboardKey.escape &&
-                !isImeComposing(_ctrl.value)) {
-              _finish(commit: false);
-              return KeyEventResult.handled;
-            }
-            return KeyEventResult.ignored;
-          },
-          child: QuillInput(
-            controller: _ctrl,
-            focusNode: _focus,
-            placeholder: widget.placeholder,
-            semanticsLabel: widget.placeholder,
-            maxLines: 1,
-            compact: true,
-            onSubmitted: () => _finish(commit: true),
-            onTapOutside: (_) => _finish(commit: true, onlyIfUnclaimed: true),
-          ),
+    return IntrinsicWidth(
+      child: Focus(
+        // Esc never reaches the shell from here.
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape &&
+              !isImeComposing(_ctrl.value)) {
+            _finish(commit: false);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: QuillInput(
+          controller: _ctrl,
+          focusNode: _focus,
+          placeholder: widget.placeholder,
+          semanticsLabel: widget.placeholder,
+          maxLines: 1,
+          compact: true,
+          onSubmitted: () => _finish(commit: true),
+          onTapOutside: (_) => _finish(commit: true, onlyIfUnclaimed: true),
         ),
       ),
-    ).flexible;
+    ).constrain(maxWidth: _maxWidth).flexible;
   }
 }
