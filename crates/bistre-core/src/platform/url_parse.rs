@@ -19,7 +19,7 @@ impl fmt::Display for UrlParseError {
 impl std::error::Error for UrlParseError {}
 
 /// Parsed URL with cheap `as_str()` access and safe mutation helpers.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Url {
     scheme: String,
     has_authority: bool,
@@ -31,6 +31,22 @@ pub struct Url {
     query: Option<String>,
     fragment: Option<String>,
     serialized: String,
+}
+
+impl fmt::Debug for Url {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Url")
+            .field("scheme", &self.scheme)
+            .field("has_authority", &self.has_authority)
+            .field("username", &self.username)
+            .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("path", &self.path)
+            .field("query", &self.query)
+            .field("fragment", &self.fragment)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Url {
@@ -553,7 +569,7 @@ fn remove_dot_segments(path: &str) -> String {
         match seg {
             "" | "." => {}
             ".." => {
-                let _ = stack.pop();
+                stack.pop();
             }
             other => stack.push(other),
         }
@@ -666,6 +682,15 @@ mod tests {
                 ("key".to_owned(), "a b&c".to_owned()),
             ]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn url_debug_redacts_password() -> TestResult {
+        let url = Url::parse("https://alice:super-secret@example.com/path")?;
+        let rendered = format!("{url:?}");
+        assert!(rendered.contains("[REDACTED]"));
+        assert!(!rendered.contains("super-secret"));
         Ok(())
     }
 }

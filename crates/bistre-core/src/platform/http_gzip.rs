@@ -240,7 +240,7 @@ impl GzipStreamDecoder {
             .unwrap_or(input_slice.len());
         let produced =
             usize::try_from(self.decompress.total_out().saturating_sub(before_out)).unwrap_or(0);
-        let _ = self.pending.drain(..consumed);
+        self.pending.drain(..consumed);
         out.truncate(produced);
         if produced > 0 {
             self.crc.update(&out);
