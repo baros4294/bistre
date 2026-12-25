@@ -17,7 +17,6 @@ import '../../chat/composer/media_options_control.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 import 'kv_persistence_helper.dart';
-import 'stores/thread_workspace_helpers.dart';
 
 /// Direct settings, appearance, fonts, shortcuts, tabs, navigation, workbench,
 /// split-view, and modal controller.
@@ -291,12 +290,11 @@ class SettingsController {
 
   Future<void> loadExtendedKvPrefs() =>
       _folio.nonFatalVoid('load_extended_prefs', () async {
-        final (rawDm, rawLimit, rawMedia, rawFolders, _) = await (
+        final (rawDm, rawLimit, rawMedia, rawFolders) = await (
           _gw.getKvMeta('settings.default_models'),
           _gw.getKvMeta(kHistoryLimitKvKey),
           _gw.getKvMeta(MediaOptions.kvKey),
           _gw.getKvMeta('agent.workspace_folders'),
-          _folio.loadProjects(),
         ).wait;
         if (decodeKvJsonMap(rawDm) case final m?) {
           _cat.defaultModels = DefaultModelsConfig.fromJson(m);
@@ -320,7 +318,13 @@ class SettingsController {
         _prefs.disabledThinkingLevels = _prefs.settings.disabledThinkingLevels
             .toSet();
         if (decodeKvStringList(rawFolders) case final fs?) {
-          _ts.workspaceFolders = fs;
+          final root = _ts.workspaceRootPath.trim();
+          _ts.workspaceFolders = root.isNotEmpty && !fs.contains(root)
+              ? <String>[...fs, root]
+              : fs;
+          if (root.isEmpty && fs.isNotEmpty) {
+            _ts.workspaceRootPath = fs.first;
+          }
         } else if (_ts.workspaceRootPath.isNotEmpty) {
           _ts.workspaceFolders = <String>[_ts.workspaceRootPath];
         }
@@ -635,7 +639,7 @@ class SettingsController {
 
   void openAssistantEditor([String? assistantId]) {
     _cat.editingAssistantId = assistantId;
-    _prefs.openInlineEditor(project: false);
+    _prefs.openAssistantEditor();
     _folio.notify(StoreMask.catalog | StoreMask.prefs);
   }
 
@@ -665,51 +669,6 @@ class SettingsController {
     if (_prefs.highlightedSettingKey == null) return;
     _prefs.highlightedSettingKey = null;
     _folio.notify(StoreMask.prefs);
-  }
-
-  String? get activeProjectWorkspaceId => _prefs.activeProjectWorkspaceId;
-
-  EngineProject? get activeProjectWorkspace =>
-      _prefs.activeProjectWorkspaceId == null
-      ? null
-      : _cat.projects
-            .where((p) => p.id == _prefs.activeProjectWorkspaceId)
-            .firstOrNull;
-
-  void openProjectWorkspace(String projectId) {
-    final target = _cat.projects.where((p) => p.id == projectId).firstOrNull;
-    if (target == null) return;
-    _prefs
-      ..activeProjectWorkspaceId = projectId
-      ..commandPaletteOpen = false
-      ..settingsOpen = false
-      ..projectEditorOpen = false
-      ..assistantEditorOpen = false;
-    _folio.notify(StoreMask.prefs);
-    unawaited(refreshAgentWorkspace(_folio));
-  }
-
-  void closeProjectWorkspace() {
-    if (_prefs.activeProjectWorkspaceId == null) return;
-    _prefs.activeProjectWorkspaceId = null;
-    _folio.notify(StoreMask.prefs);
-  }
-
-  Future<EngineWorkspaceHooksStatus?> projectHooks(String folder) async =>
-      folder.trim().isEmpty
-      ? null
-      : _folio.guardNullable(() => _gw.workspaceHooksStatus(folder.trim()));
-
-  Future<void> approveProjectHooks(String folder, String digest) =>
-      _folio.guardVoid(() async {
-        await _gw.approveWorkspaceHooks(folder.trim(), digest);
-        _folio.showToast(L10nKey.toastSettingsSaved);
-      });
-
-  void openProjectEditor(String projectId) {
-    _cat.editingProjectId = projectId;
-    _prefs.openInlineEditor(project: true);
-    _folio.notify(StoreMask.catalog | StoreMask.prefs);
   }
 
   void toggleCommandPalette() {
@@ -821,7 +780,6 @@ class SettingsController {
     for (final (open, dismiss) in <(bool, VoidCallback)>[
       (_med.previewingAttachment != null, _folio.closeAttachmentPreview),
       (_med.inspectingTurnNode != null, _folio.closeTurnDetails),
-      (_prefs.projectEditorOpen, _folio.dismissProjectEditor),
       (_prefs.assistantEditorOpen, _folio.dismissAssistantEditor),
       (_prefs.pinnedPanelOpen, closePinnedPanel),
       (_prefs.rewindMenuOpen, closeRewindMenu),
@@ -830,13 +788,6 @@ class SettingsController {
       (_prefs.commandPaletteOpen, closeCommandPalette),
       if (includeWorkspace) ...[
         (_prefs.settingsOpen, closeSettings),
-        (
-          _prefs.activeProjectWorkspaceId != null,
-          () {
-            _prefs.activeProjectWorkspaceId = null;
-            _folio.notify(StoreMask.prefs);
-          },
-        ),
         (_ts.quotedExcerpt != null, _folio.threadController.clearQuote),
         (_prefs.searchPanelOpen, toggleSearchPanel),
         (
@@ -997,19 +948,6 @@ extension SettingsControllerFacade on FolioController {
   void togglePinnedPanel() => settingsController.togglePinnedPanel();
   void clearHighlightedSetting() =>
       settingsController.clearHighlightedSetting();
-  String? get activeProjectWorkspaceId =>
-      settingsController.activeProjectWorkspaceId;
-  EngineProject? get activeProjectWorkspace =>
-      settingsController.activeProjectWorkspace;
-  void openProjectWorkspace(String projectId) =>
-      settingsController.openProjectWorkspace(projectId);
-  void closeProjectWorkspace() => settingsController.closeProjectWorkspace();
-  Future<EngineWorkspaceHooksStatus?> projectHooks(String folder) =>
-      settingsController.projectHooks(folder);
-  Future<void> approveProjectHooks(String folder, String digest) =>
-      settingsController.approveProjectHooks(folder, digest);
-  void openProjectEditor(String projectId) =>
-      settingsController.openProjectEditor(projectId);
   void toggleCommandPalette() => settingsController.toggleCommandPalette();
   void closeCommandPalette() => settingsController.closeCommandPalette();
   void closeRewindMenu() => settingsController.closeRewindMenu();
