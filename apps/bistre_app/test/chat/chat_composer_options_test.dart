@@ -610,7 +610,7 @@ void main() {
           findsOneWidget,
         );
         expect(find.text(s.t(L10nKey.chatToolsWebSearch)), findsOneWidget);
-        expect(find.text(s.t(L10nKey.modeAct)), findsNothing);
+        expect(find.text(s.t(L10nKey.modeAct)), findsOneWidget);
         expect(find.text(s.t(L10nKey.chatPersistentMode)), findsNothing);
         expect(find.byType(ComposerFolderButton), findsOneWidget);
         expect(find.text(s.t(L10nKey.chatToolsPrefillLabel)), findsNothing);
@@ -682,7 +682,7 @@ void main() {
           expect(find.byType(ComposerToolsControl), findsOneWidget);
           expect(
             find.byKey(const ValueKey<String>('composer_plan_mode_pill')),
-            findsOneWidget,
+            findsNothing,
           );
           expect(t.takeException(), isNull);
         });

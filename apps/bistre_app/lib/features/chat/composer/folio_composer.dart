@@ -420,20 +420,12 @@ class _FolioComposerState extends State<FolioComposer> {
         ComposerTrayToggle(
           open: _trayOpen,
           marked:
+              ctrl.activeThreadMode == 'plan' ||
               isExplicitThinkingValue(ctrl.settings.reasoningEffort) ||
               !ctrl.isPersistentMode ||
               (info != null && ctrl.mediaOptions.hasActiveFor(info)),
           onToggle: () => setState(() => _trayOpen = !_trayOpen),
         ),
-        if (ctrl.activeThreadMode == 'plan')
-          BistreSpacing.only(s: 4).pad(
-            buildComposerPlanModePill(
-              context,
-              ctrl,
-              key: const ValueKey('composer_plan_mode_badge'),
-              compact: true,
-            ),
-          ),
         if (showGauge)
           BistreSpacing.only(s: 8)
               .pad(SizedBox(height: rowH, child: _gauge(true).centered)),
@@ -504,8 +496,6 @@ class _FolioComposerState extends State<FolioComposer> {
                       ),
                     ),
                     ComposerToolsControl(controller: ctrl, compact: true),
-                    if (ctrl.activeThread != null)
-                      buildComposerPlanModePill(context, ctrl),
                     ...buildComposerModelControls(ctrl, info, compact: true),
                   ],
                   spacing: 4,
@@ -538,15 +528,6 @@ class _FolioComposerState extends State<FolioComposer> {
       ..._baseLeadingButtons(l10n),
       const SizedBox(width: 4),
       ComposerToolsControl(controller: ctrl, compact: c),
-      if (ctrl.activeThread != null) ...[
-        const SizedBox(width: 4),
-        buildComposerPlanModePill(
-          context,
-          ctrl,
-          key: const ValueKey('composer_plan_mode_pill'),
-          compact: c,
-        ),
-      ],
       const SizedBox(width: 4),
       ...buildComposerModelControls(ctrl, info, compact: c),
     ];
