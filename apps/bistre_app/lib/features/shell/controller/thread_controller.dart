@@ -1162,13 +1162,77 @@ class ThreadController {
 
   Future<bool> compactActiveThread({
     int keepRecentTurns = 4,
-    String? instructions,
-  }) async => false;
+    int? targetTokens,
+  }) async {
+    final active = _ts.activeThread;
+    if (active == null || _folio.isThreadStreaming(active.id)) return false;
+    try {
+      final result = await _gw.pruneThreadContext(
+        threadId: active.id,
+        keepRecentTurns: keepRecentTurns,
+        targetTokens: targetTokens,
+      );
+      if (_ses.disposed || _ts.activeThread?.id != active.id) return false;
+      final summary = result.handoffSummary?.trim() ?? '';
+      final shrunk = result.pruned && result.tokensAfter < result.tokensBefore;
+      if (shrunk && (result.reachedTarget || summary.isEmpty)) {
+        final excluded = await _gw.listExcludedNodes(active.id);
+        await _folio.reloadActiveNodes(active.id);
+        if (_ses.disposed || _ts.activeThread?.id != active.id) return false;
+        _ses.chatState.excluded = excluded.toSet();
+        await _refreshContextBreakdownNow(active.id);
+        _folio.notify(StoreMask.threadCtx | StoreMask.session | StoreMask.feed);
+        return true;
+      }
+      if (!result.reachedTarget && summary.isNotEmpty) {
+        return await _startContinuationThread(active, summary);
+      }
+      return false;
+    } on Object catch (err) {
+      _folio.noteNonFatal('compact_active_thread', err);
+      return false;
+    }
+  }
 
-  Future<bool> rewriteCompactionSummary(String nodeId, String text) async =>
-      false;
+  Future<void> _refreshContextBreakdownNow(String threadId) async {
+    final leaf = _folio.visibleBranchNodes.lastOrNull?.id;
+    _ts.contextUsageKey = null;
+    if (leaf == null) {
+      _ts.contextBreakdown.value = EngineContextBreakdown.empty;
+      return;
+    }
+    final seq = ++_ts.contextUsageSeq;
+    final usage = await _gw.contextBreakdown(threadId, leaf);
+    if (_ses.disposed || seq != _ts.contextUsageSeq) return;
+    _ts.contextBreakdown.value = usage;
+    _ts.contextUsageKey = '$threadId|$leaf|${_ts.pinnedContextNodeId}';
+  }
 
-  Future<void> undoCompaction(String id) async {}
+  Future<bool> _startContinuationThread(
+    EngineThread source,
+    String summary,
+  ) async {
+    final created = await _gw.createThread(
+      source.title.trim().isEmpty ? _ts.defaultThreadTitle : source.title,
+      source.mode,
+      topic: source.topic,
+      assistantId: source.assistantId,
+      projectId: source.workspaceId,
+    );
+    await _gw.appendNode(
+      threadId: created.id,
+      role: 'system',
+      content: summary,
+    );
+    if (_ses.disposed) return false;
+    _ts.upsertThread(created, reorder: true);
+    await _folio.sessionController.activateThread(created);
+    if (_ses.disposed) return false;
+    await _refreshContextBreakdownNow(created.id);
+    _folio.showToast(L10nKey.toastResumedFromSummary);
+    _folio.notify(StoreMask.threadSwitch);
+    return true;
+  }
 
   // --- Branch Focus, Checkpoints & Rewind ---
 
@@ -1862,14 +1926,11 @@ extension ThreadControllerFacade on FolioController {
       threadController.contextBreakdownWithDraft(draft);
   Future<bool> compactActiveThread({
     int keepRecentTurns = 4,
-    String? instructions,
+    int? targetTokens,
   }) => threadController.compactActiveThread(
     keepRecentTurns: keepRecentTurns,
-    instructions: instructions,
+    targetTokens: targetTokens,
   );
-  Future<bool> rewriteCompactionSummary(String nodeId, String text) =>
-      threadController.rewriteCompactionSummary(nodeId, text);
-  Future<void> undoCompaction(String id) => threadController.undoCompaction(id);
   Future<String?> loadCheckpointDiff(String checkpointId) =>
       threadController.loadCheckpointDiff(checkpointId);
   Future<void> rewindCheckpoint(String checkpointId) =>
