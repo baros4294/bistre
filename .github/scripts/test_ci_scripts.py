@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+"""Stdlib-only unit tests for `.github/scripts/` Python modules and path invariants."""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import json
+import os
+import pathlib
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent
+REPO_ROOT = SCRIPTS_DIR.parent.parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import ci_planner  # noqa: E402
+import render_release_notes  # noqa: E402
+import verify_release_manifest  # noqa: E402
+
+NO_FLAGS = {
+    "touches_lockfile": False,
+    "touches_ffi_abi": False,
+    "touches_public_api": False,
+    "touches_platform_cfg": False,
+    "touches_android_cfg": False,
+}
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _make_valid_manifest(
+    dist_dir: pathlib.Path,
+    tag: str = "v2.8.0",
+    repo: str = "baros4294/bistre",
+    expires_at_unix_ms: int = 1_800_000_000_000,
+) -> dict:
+    targets: dict[str, dict[str, object]] = {}
+    for target in verify_release_manifest.REQUIRED_TARGETS:
+        fname = verify_release_manifest.expected_asset_filename(target, tag)
+        payload = f"fixture-binary-{target}-{tag}".encode("utf-8")
+        (dist_dir / fname).write_bytes(payload)
+        targets[target] = {
+            "url": verify_release_manifest.expected_asset_url(repo, tag, target),
+            "sha256": _sha256_bytes(payload),
+            "size_bytes": len(payload),
+        }
+    return {
+        "format": 2,
+        "semver": tag.lstrip("v"),
+        "track": "stable",
+        "release_notes": f"Bistre {tag} release notes.",
+        "expires_at_unix_ms": expires_at_unix_ms,
+        "targets": targets,
+    }
+
+
+class CiPlannerTests(unittest.TestCase):
+    def test_plan_single_pr_rust_crate_routing(self) -> None:
+        pr_plan = ci_planner.plan_single_pr(["crates/bistre-protocol/src/lib.rs"], NO_FLAGS)
+        self.assertEqual(pr_plan["selected_jobs"], ["guard-and-lint", "rust-linux"])
+        self.assertIn("bistre-core", pr_plan["impacted_crates"])
+        self.assertIn("bistre-ffi", pr_plan["impacted_crates"])
+        self.assertFalse(pr_plan["dart_guard"])
+        self.assertFalse(pr_plan["rust_full_workspace"])
+
+        main_plan = ci_planner.plan_single_pr(
+            ["crates/bistre-protocol/src/lib.rs"], NO_FLAGS, is_main_commit=True
+        )
+        self.assertIn("rust-linux", main_plan["selected_jobs"])
+        self.assertIn("rust-windows", main_plan["selected_jobs"])
+
+    def test_plan_single_pr_dart_and_android_kotlin(self) -> None:
+        dart_plan = ci_planner.plan_single_pr(["apps/bistre_app/lib/main.dart"], NO_FLAGS)
+        self.assertEqual(dart_plan["selected_jobs"], ["guard-and-lint", "flutter-test-linux"])
+        self.assertTrue(dart_plan["dart_guard"])
+
+        kt_file = next(iter(ci_planner.ANDROID_KOTLIN_SERVICE_FILES))
+        pr_kt = ci_planner.plan_single_pr([kt_file], NO_FLAGS)
+        self.assertEqual(pr_kt["selected_jobs"], ["guard-and-lint", "flutter-test-linux"])
+        self.assertTrue(pr_kt["dart_guard"])
+
+        main_kt = ci_planner.plan_single_pr([kt_file], NO_FLAGS, is_main_commit=True)
+        self.assertIn("android-arm64-16kb", main_kt["selected_jobs"])
+        self.assertIn("flutter-test-linux", main_kt["selected_jobs"])
+
+    def test_plan_single_pr_packaging_and_lockfiles(self) -> None:
+        pkg_file = "packaging/linux/dev.bistre.bistre_app.metainfo.xml"
+        self.assertEqual(
+            ci_planner.plan_single_pr([pkg_file], NO_FLAGS)["selected_jobs"],
+            ["guard-and-lint"],
+        )
+        main_pkg = ci_planner.plan_single_pr([pkg_file], NO_FLAGS, is_main_commit=True)
+        self.assertEqual(
+            main_pkg["selected_jobs"],
+            ["guard-and-lint", "packaging-validate", "flutter-desktop-linux"],
+        )
+
+        lock_flags = {**NO_FLAGS, "touches_lockfile": True}
+        pr_lock = ci_planner.plan_single_pr(["Cargo.lock"], lock_flags)
+        self.assertIn("workflow-security", pr_lock["selected_jobs"])
+        self.assertIn("rust-linux", pr_lock["selected_jobs"])
+        self.assertIn("ffi-roundtrip", pr_lock["selected_jobs"])
+        self.assertTrue(pr_lock["rust_full_workspace"])
+
+        main_lock = ci_planner.plan_single_pr(["Cargo.lock"], lock_flags, is_main_commit=True)
+        self.assertEqual(main_lock["selected_jobs"], ci_planner.ALL_JOBS)
+
+    def test_plan_single_pr_docs_and_github_scripts(self) -> None:
+        self.assertEqual(ci_planner.plan_single_pr(["docs/NOTES.md"], NO_FLAGS)["selected_jobs"], [])
+        self.assertEqual(
+            ci_planner.plan_single_pr(["docs/CI_AND_RELEASE.md"], NO_FLAGS)["selected_jobs"],
+            ["guard-and-lint"],
+        )
+
+        test_plan = ci_planner.plan_single_pr([".github/scripts/test_ci_scripts.py"], NO_FLAGS)
+        self.assertEqual(test_plan["selected_jobs"], ["guard-and-lint", "workflow-security"])
+        self.assertFalse(test_plan["dart_guard"])
+        self.assertFalse(test_plan["rust_full_workspace"])
+
+        retry_main = ci_planner.plan_single_pr(
+            [".github/scripts/with-download-retry.sh"], NO_FLAGS, is_main_commit=True
+        )
+        self.assertEqual(retry_main["selected_jobs"], ci_planner.ALL_JOBS)
+
+        unknown_main = ci_planner.plan_single_pr(
+            [".github/scripts/unregistered.sh"], NO_FLAGS, is_main_commit=True
+        )
+        self.assertEqual(unknown_main["selected_jobs"], ci_planner.ALL_JOBS)
+
+    def test_inspect_git_diff_flags_lockfile_and_ffi_abi(self) -> None:
+        lock_flags = ci_planner.inspect_git_diff_flags("", "", ["pubspec.lock"])
+        self.assertTrue(lock_flags["touches_lockfile"])
+        self.assertFalse(lock_flags["touches_ffi_abi"])
+
+        ffi_flags = ci_planner.inspect_git_diff_flags(
+            "", "", ["apps/bistre_app/lib/bridge/frb_generated.dart"]
+        )
+        self.assertFalse(ffi_flags["touches_lockfile"])
+        self.assertTrue(ffi_flags["touches_ffi_abi"])
+
+        with tempfile.TemporaryDirectory() as td:
+            repo = pathlib.Path(td)
+
+            def git(*args: str) -> str:
+                return subprocess.check_output(
+                    ["git", *args], cwd=repo, text=True, stderr=subprocess.DEVNULL
+                ).strip()
+
+            git("init")
+            src = repo / "crates/bistre-core/src/sample.rs"
+            src.parent.mkdir(parents=True, exist_ok=True)
+            src.write_text("fn internal() {}\n", encoding="utf-8")
+            git("add", ".")
+            git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "base")
+            base_sha = git("rev-parse", "HEAD")
+
+            src.write_text("#[frb]\npub fn exported() {}\n", encoding="utf-8")
+            git("add", ".")
+            git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "head")
+            head_sha = git("rev-parse", "HEAD")
+
+            diff_flags = ci_planner.inspect_git_diff_flags(
+                base_sha, head_sha, ["crates/bistre-core/src/sample.rs"], repo_root=repo
+            )
+            self.assertTrue(diff_flags["touches_public_api"])
+            self.assertTrue(diff_flags["touches_ffi_abi"])
+
+    def test_ci_planner_static_repo_paths_exist(self) -> None:
+        for cname, info in ci_planner.DEFAULT_RUST_CRATES.items():
+            self.assertTrue((REPO_ROOT / info["rel_dir"]).is_dir(), f"Missing {cname} rel_dir")
+            for cfg_file in info.get("platform_cfg_files", []):
+                self.assertTrue((REPO_ROOT / cfg_file).is_file(), f"Missing {cfg_file}")
+
+        for kt_path in ci_planner.ANDROID_KOTLIN_SERVICE_FILES:
+            self.assertTrue((REPO_ROOT / kt_path).is_file(), f"Missing Kotlin file: {kt_path}")
+
+        for script_path in ci_planner.GITHUB_SCRIPT_JOBS:
+            self.assertTrue((REPO_ROOT / script_path).is_file(), f"Missing script: {script_path}")
+
+        prefixes = ("apps/", "crates/", "packaging/", "tools/", "docs/", "l10n/", ".github/", ".config/", ".cargo/")
+        tree = ast.parse((SCRIPTS_DIR / "ci_planner.py").read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.startswith(prefixes):
+                target = REPO_ROOT / node.value.rstrip("/")
+                exists = target.is_dir() if node.value.endswith("/") else target.exists()
+                self.assertTrue(exists, f"Stale path literal in ci_planner.py: {node.value!r}")
+
+
+class RenderReleaseNotesTests(unittest.TestCase):
+    def test_classify_artifact_and_fmt_size(self) -> None:
+        self.assertEqual(
+            render_release_notes.classify_artifact("bistre-v2.8.0-windows-x64-setup.exe"),
+            (10, "Windows", "x64", "Installer (`.exe`, OTA)", "primary"),
+        )
+        self.assertEqual(render_release_notes.classify_artifact("bistre-v2.8.0-android-arm64.apk")[4], "primary")
+        self.assertEqual(render_release_notes.classify_artifact("manifest.json")[4], "supply_chain")
+        self.assertEqual(
+            render_release_notes.classify_artifact("sha256sums-linux-x64.txt"),
+            (60, "Checksums", "linux-x64", "SHA-256 Digest List", "supply_chain"),
+        )
+        self.assertIsNone(render_release_notes.classify_artifact("random-notes.txt"))
+
+        self.assertEqual(render_release_notes.fmt_size(None), "Signed at publish")
+        self.assertEqual(render_release_notes.fmt_size(512), "512 B")
+        self.assertEqual(render_release_notes.fmt_size(2048), "2.0 KiB")
+        self.assertEqual(render_release_notes.fmt_size(2 * 1024 * 1024), "2.00 MiB")
+
+    def test_parse_checksum_files_and_read_pinned_pubkey(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "sha256sums-linux-x64.txt").write_text(
+                f"{'A' * 64}  *dist/bistre-v2.8.0-linux-x64.AppImage\n"
+                f"{'b' * 64}  bistre-v2.8.0-linux-x64.deb\n"
+                "malformed line\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                render_release_notes.parse_checksum_files(root),
+                {
+                    "bistre-v2.8.0-linux-x64.AppImage": "a" * 64,
+                    "bistre-v2.8.0-linux-x64.deb": "b" * 64,
+                },
+            )
+
+            fake_updater = root / "updater.rs"
+            fake_updater.write_text(
+                'pub(crate) const OFFICIAL_RELEASE_PUBKEY_B64: &str =\n    "RWTestPubKey123";\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(render_release_notes.read_pinned_pubkey(fake_updater), "RWTestPubKey123")
+            self.assertEqual(render_release_notes.read_pinned_pubkey(root / "missing.rs"), "")
+
+        real_pubkey = render_release_notes.read_pinned_pubkey(
+            REPO_ROOT / "crates/bistre-core/src/ota/updater.rs"
+        )
+        self.assertTrue(real_pubkey.startswith("RW"))
+
+    def test_render_release_notes_curated_precedence_and_checksums(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            dist = pathlib.Path(td)
+            appimage_bytes, apk_bytes = b"appimage-binary-content", b"apk-binary-content"
+            appimage_sha, apk_sha = _sha256_bytes(appimage_bytes), _sha256_bytes(apk_bytes)
+            (dist / "bistre-v2.8.0-linux-x64.AppImage").write_bytes(appimage_bytes)
+            (dist / "bistre-v2.8.0-android-arm64.apk").write_bytes(apk_bytes)
+            (dist / "sha256sums-linux-x64.txt").write_text(
+                f"{appimage_sha}  bistre-v2.8.0-linux-x64.AppImage\n", encoding="utf-8"
+            )
+
+            raw_notes = (
+                "## What's Changed\n* Raw PR entry\n\n"
+                "**Full Changelog**: https://github.com/baros4294/bistre/compare/v2.7.0...v2.8.0\n"
+            )
+            rendered = render_release_notes.render_release_notes(
+                dist, "v2.8.0", "baros4294/bistre", raw_notes, "RWTestPubKey123",
+                curated_section="- Highlighted curated change.",
+            )
+            self.assertIn("# Bistre v2.8.0", rendered)
+            self.assertIn("**Stable** release", rendered)
+            self.assertIn("minisign -V -P RWTestPubKey123 -m manifest.json -x manifest.json.minisig", rendered)
+            self.assertIn("- Highlighted curated change.", rendered)
+            self.assertNotIn("* Raw PR entry", rendered)
+            self.assertIn("**Full Changelog**:", rendered)
+            self.assertIn(f"{appimage_sha}  bistre-v2.8.0-linux-x64.AppImage", rendered)
+            self.assertIn(f"{apk_sha}  bistre-v2.8.0-android-arm64.apk", rendered)
+            self.assertLess(rendered.index(appimage_sha), rendered.index(apk_sha))
+
+            fallback = render_release_notes.render_release_notes(
+                dist, "v2.8.0-rc.1", "baros4294/bistre", raw_notes, "RWTestPubKey123"
+            )
+            self.assertIn("**Prerelease** release", fallback)
+            self.assertIn("* Raw PR entry", fallback)
+
+
+class VerifyReleaseManifestTests(unittest.TestCase):
+    def test_verify_pre_sign_valid_and_error_cases(self) -> None:
+        now_ms = 1_700_000_000_000
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            dist = root / "dist"
+            dist.mkdir()
+            mpath = root / "manifest.json"
+            valid = _make_valid_manifest(dist)
+            mpath.write_text(json.dumps(valid), encoding="utf-8")
+
+            self.assertEqual(
+                verify_release_manifest.verify_pre_sign(mpath, dist, "v2.8.0", "baros4294/bistre", now_ms=now_ms),
+                0,
+            )
+
+            with self.assertRaisesRegex(SystemExit, "valid release tag"):
+                verify_release_manifest.verify_pre_sign(mpath, dist, "dry-run", "baros4294/bistre", now_ms=now_ms)
+
+            cases = [
+                ({**valid, "unexpected_key": True}, "unknown top-level"),
+                ({**valid, "semver": "not-a-semver"}, "invalid semver"),
+            ]
+            bad_sha = json.loads(json.dumps(valid))
+            bad_sha["targets"]["linux-x64"]["sha256"] = "0" * 64
+            cases.append((bad_sha, "sha256 mismatch"))
+
+            bad_size = json.loads(json.dumps(valid))
+            bad_size["targets"]["linux-x64"]["size_bytes"] += 1
+            cases.append((bad_size, "size mismatch"))
+
+            for payload, pattern in cases:
+                mpath.write_text(json.dumps(payload), encoding="utf-8")
+                with self.assertRaisesRegex(SystemExit, pattern):
+                    verify_release_manifest.verify_pre_sign(mpath, dist, "v2.8.0", "baros4294/bistre", now_ms=now_ms)
+
+    def test_verify_post_sign_stub_minisign_args_and_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            mpath, sig_path = root / "manifest.json", root / "manifest.json.minisig"
+            updater_rs, args_out = root / "updater.rs", root / "captured_args.json"
+            stub_ok, stub_fail = root / "minisign-ok", root / "minisign-fail"
+
+            mpath.write_text("{}", encoding="utf-8")
+            sig_path.write_text("untrusted comment: test\n", encoding="utf-8")
+            updater_rs.write_text(
+                'pub(crate) const OFFICIAL_RELEASE_PUBKEY_B64: &str = "RWStubPubKey999";\n',
+                encoding="utf-8",
+            )
+            stub_ok.write_text(
+                "#!/usr/bin/env python3\nimport json, pathlib, sys\n"
+                f"pathlib.Path({str(args_out)!r}).write_text(json.dumps(sys.argv[1:]), encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            os.chmod(stub_ok, stat.S_IRWXU)
+
+            self.assertEqual(verify_release_manifest.verify_post_sign(mpath, sig_path, updater_rs, stub_ok), 0)
+            self.assertEqual(
+                json.loads(args_out.read_text(encoding="utf-8")),
+                ["-V", "-P", "RWStubPubKey999", "-m", str(mpath), "-x", str(sig_path)],
+            )
+
+            stub_fail.write_text(
+                "#!/usr/bin/env python3\nimport sys\nsys.stderr.write('bad sig\\n')\nsys.exit(2)\n",
+                encoding="utf-8",
+            )
+            os.chmod(stub_fail, stat.S_IRWXU)
+            with self.assertRaisesRegex(SystemExit, r"exit 2.*bad sig"):
+                verify_release_manifest.verify_post_sign(mpath, sig_path, updater_rs, stub_fail)
+
+
+if __name__ == "__main__":
+    unittest.main()

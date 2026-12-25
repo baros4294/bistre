@@ -11,8 +11,8 @@ use crate::provider_prefs::{ProviderAdvancedPrefs, load_provider_overrides};
 use crate::replay_policy::{ChainPlan, ReplayContext};
 use crate::turn_context::{
     PromptBudget, TurnHistoryOptions, apply_media_fallbacks, history_open_permitted,
-    load_thread_mode, project_turn_history_with_mode, reserve_paid_request,
-    resolve_turn_tool_catalog_strict, utc_day_start_unix_ms,
+    load_thread_mode, maybe_fold_active_branch, project_turn_history_with_mode,
+    reserve_paid_request, resolve_turn_tool_catalog_strict, utc_day_start_unix_ms,
 };
 use crate::wallet::{SpendReservation, estimate_preflight_surcharge};
 
@@ -94,7 +94,10 @@ impl DurableRun<'_> {
                 ),
                 Err((err, run_id)) => return StepPrep::Fatal(err, run_id),
             };
-        let mut loaded = match self.load_step_context(mode, overrides, &base_catalog).await {
+        let mut loaded = match self
+            .load_step_context(mode, overrides, &base_catalog, ctx_window)
+            .await
+        {
             Ok(v) => v,
             Err((err, run_id)) => return StepPrep::Fatal(err, run_id),
         };
@@ -222,11 +225,21 @@ impl DurableRun<'_> {
         mode: ThreadMode,
         overrides: crate::provider_prefs::ProviderRequestOverrides,
         catalog: &ActiveToolCatalog,
+        ctx_window: Option<u64>,
     ) -> Result<LoadedStep, (BistreError, Option<String>)> {
         let (st, tid) = (self.storage, self.thread_id);
         let (prompt, base_tokens) =
             self.frozen_prefix
                 .resolve_system_prompt(st, tid, mode, self.system_prompt);
+        let fold_res = maybe_fold_active_branch(
+            st,
+            tid,
+            &mut self.current_parent_id,
+            ctx_window,
+            base_tokens,
+            self.services.now_unix_ms(),
+        );
+        self.map_fatal(fold_res, false)?;
         let opts = TurnHistoryOptions {
             keep_assistant_tail: core::mem::take(&mut self.resume_paused),
             history_open_available: None,

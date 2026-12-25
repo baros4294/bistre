@@ -14,6 +14,7 @@ use crate::{
 use crate::{
     chat_files::ChatFile,
     context_breakdown::{ContextBreakdown, InspectedRequest},
+    context_prune::PruneThreadContextResult,
     engine_grounding::NodeGrounding,
     engine_runs::utc_day_start_unix_ms,
     events::emit,

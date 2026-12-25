@@ -224,29 +224,6 @@ pub(crate) fn sync_node_cjk_insert(
     .map(|_| ())
 }
 
-/// Replaces extracted CJK tokens for an updated `nodes` row when search triggers are active.
-pub(crate) fn sync_node_cjk_update_by_id(
-    conn: &Connection,
-    thread_id: &str,
-    node_id: &str,
-    content: &str,
-) -> BistreResult<()> {
-    if !cjk_index_active(conn)? {
-        return Ok(());
-    }
-    let Some(rowid) = crate::query_opt::<i64, _, _>(
-        conn,
-        "SELECT rowid FROM nodes WHERE id = ?1 AND thread_id = ?2",
-        params![node_id, thread_id],
-        |row| row.get(0),
-    )?
-    else {
-        return Ok(());
-    };
-    crate::thread_repo::exec_cached(conn, "DELETE FROM nodes_fts_cjk WHERE rowid = ?1", [rowid])?;
-    sync_node_cjk_insert(conn, rowid, content)
-}
-
 /// Splits queries on whitespace and Latin/CJK script boundaries (`"API設計"` -> `["API", "設計"]`).
 pub(crate) fn split_mixed_terms(raw: &str) -> Vec<String> {
     let mut terms = Vec::new();

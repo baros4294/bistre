@@ -295,21 +295,56 @@ pub(crate) fn checkpoint_truncate_checked_with_pool(
     ))
 }
 
+/// Outcome of a cancellable background integrity verification pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackgroundIntegrityOutcome {
+    /// Foreign-key and structural integrity checks completed with zero errors.
+    Verified,
+    /// Verification yielded early because `ReadPool::quiesce` or shutdown interrupted it.
+    Cancelled,
+}
+
+fn is_sql_interrupted(err: &SqlErr) -> bool {
+    matches!(err, SqlErr::SqliteFailure(e, _) if e.code == ErrorCode::OperationInterrupted)
+}
+
 /// Verifies foreign-key integrity and database structural/index integrity (`D3-02`).
 /// Runs full `PRAGMA integrity_check` for databases `<= 256 MiB`, falling back to
 /// `PRAGMA quick_check` for multi-GB databases.
 pub fn verify_db_integrity(conn: &Connection, db_path: &Path) -> BistreResult<()> {
+    let _outcome = verify_db_integrity_mode(conn, db_path, false)?;
+    Ok(())
+}
+
+/// Interruptible variant of [`verify_db_integrity`] for post-boot background verification on a
+/// pooled read-only connection. Treats `SQLITE_INTERRUPT` as [`BackgroundIntegrityOutcome::Cancelled`].
+pub(crate) fn verify_db_integrity_interruptible(
+    conn: &Connection,
+    db_path: &Path,
+) -> BistreResult<BackgroundIntegrityOutcome> {
+    verify_db_integrity_mode(conn, db_path, true)
+}
+
+fn verify_db_integrity_mode(
+    conn: &Connection,
+    db_path: &Path,
+    allow_interrupt: bool,
+) -> BistreResult<BackgroundIntegrityOutcome> {
     let corrupt = |tag| {
         let detail = format!("{STORAGE_DETAIL_CORRUPT}_{tag}");
         BistreError::with_detail(DiagnosticKey::StorageIoError, detail)
     };
-    if crate::query_one(
-        conn,
-        "SELECT COUNT(*) FROM pragma_foreign_key_check",
-        [],
-        |r| r.get::<_, i64>(0),
-    )? != 0
-    {
+    let fk_res = conn
+        .prepare_cached("SELECT COUNT(*) FROM pragma_foreign_key_check")
+        .and_then(|mut stmt| stmt.query_row([], |r| r.get::<_, i64>(0)));
+    let fk_count = match fk_res {
+        Ok(n) => n,
+        Err(err) if allow_interrupt && is_sql_interrupted(&err) => {
+            return Ok(BackgroundIntegrityOutcome::Cancelled);
+        }
+        Err(err) => return Err(map_sqlite_err(err)),
+    };
+    if fk_count != 0 {
         return Err(corrupt("foreign_key"));
     }
     let db_bytes = ["", "-wal"].into_iter().fold(0_u64, |acc, s| {
@@ -320,11 +355,31 @@ pub fn verify_db_integrity(conn: &Connection, db_path: &Path) -> BistreResult<()
     } else {
         "quick_check"
     };
-    let status: String = conn
-        .pragma_query_value(None, pragma, |r| r.get(0))
-        .map_err(map_sqlite_err)?;
+    let status = match conn.pragma_query_value(None, pragma, |r| r.get::<_, String>(0)) {
+        Ok(s) => s,
+        Err(err) if allow_interrupt && is_sql_interrupted(&err) => {
+            return Ok(BackgroundIntegrityOutcome::Cancelled);
+        }
+        Err(err) => return Err(map_sqlite_err(err)),
+    };
     if !status.eq_ignore_ascii_case("ok") {
         return Err(corrupt(pragma));
     }
+    Ok(BackgroundIntegrityOutcome::Verified)
+}
+
+/// Test-only helper injecting a dangling `nodes` row with `foreign_keys = OFF` to simulate
+/// latent on-disk corruption without modifying `storage.clean_shutdown`.
+#[cfg(any(test, feature = "test-support"))]
+pub fn inject_orphan_node_for_test(db_path: &Path) -> BistreResult<()> {
+    let conn = open_writer_connection(db_path, false)?;
+    conn.pragma_update(None, "foreign_keys", "OFF")
+        .map_err(map_sqlite_err)?;
+    conn.execute(
+        "INSERT INTO nodes (id, thread_id, parent_id, role, content, created_at_ms)
+         VALUES ('orphan-bg', 'missing-thread', NULL, 'user', 'latent', 1)",
+        [],
+    )
+    .map_err(map_sqlite_err)?;
     Ok(())
 }

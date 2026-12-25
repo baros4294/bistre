@@ -5,6 +5,8 @@
 //! a per-call 128-bit cryptographic random hex nonce so untrusted text cannot forge
 //! a closing delimiter and break out of the data boundary.
 
+const TRUNCATION_MARKER: &str = "\n[...truncated...]";
+
 /// Wraps untrusted `content` from `source` in a randomized-nonce XML-like boundary.
 ///
 /// The nonce is freshly generated from the OS CSPRNG on every call. Any literal
@@ -31,6 +33,24 @@ pub(crate) fn wrap_untrusted(source: &str, content: &str) -> String {
         content.to_owned()
     };
     format!("<untrusted_data_{nonce} source=\"{clean_source}\">\n{safe_body}\n{close_tag}")
+}
+
+/// Truncates `content` on a UTF-8 char boundary to at most `max_bytes` (appending a
+/// truncation marker when clipped) *before* wrapping in a randomized-nonce boundary.
+///
+/// Centralizing truncate-before-wrap guarantees closing `</untrusted_data_<nonce>>`
+/// tags are never severed by downstream byte budgets.
+#[must_use]
+pub(crate) fn wrap_untrusted_bounded(source: &str, content: &str, max_bytes: usize) -> String {
+    if content.len() <= max_bytes {
+        return wrap_untrusted(source, content);
+    }
+    let cut = content.floor_char_boundary(max_bytes);
+    let prefix = content.get(..cut).unwrap_or("");
+    let mut bounded = String::with_capacity(cut.saturating_add(TRUNCATION_MARKER.len()));
+    bounded.push_str(prefix);
+    bounded.push_str(TRUNCATION_MARKER);
+    wrap_untrusted(source, &bounded)
 }
 
 fn sanitize_source(source: &str) -> String {
@@ -68,5 +88,35 @@ mod tests {
         let wrapped = wrap_untrusted("bad\"source<>", "payload");
         assert!(!wrapped.contains("bad\"source"));
         assert!(wrapped.contains("source=\"bad_source__\""));
+    }
+
+    #[test]
+    fn wrap_untrusted_bounded_preserves_closing_tag_when_truncated() {
+        let payload = format!("{}éééé{}", "a".repeat(60), "b".repeat(60));
+        let wrapped = wrap_untrusted_bounded("workspace_file:AGENTS.md", &payload, 65);
+        let nonce = wrapped
+            .strip_prefix("<untrusted_data_")
+            .and_then(|rest| rest.split_once(' '))
+            .map_or("", |(n, _)| n);
+        assert_eq!(nonce.len(), 32);
+        assert!(wrapped.ends_with(&format!("\n</untrusted_data_{nonce}>")));
+        assert!(wrapped.contains("\n[...truncated...]\n</untrusted_data_"));
+        assert!(!wrapped.contains(&"b".repeat(10)));
+    }
+
+    #[test]
+    fn wrap_untrusted_bounded_leaves_short_content_unmarked_and_handles_zero_cap() {
+        let short = wrap_untrusted_bounded("blob:a.txt", "ok", 1024);
+        assert!(short.contains("\nok\n</untrusted_data_"));
+        assert!(!short.contains("[...truncated...]"));
+
+        let zero = wrap_untrusted_bounded("blob:a.txt", "oversized", 0);
+        let nonce = zero
+            .strip_prefix("<untrusted_data_")
+            .and_then(|rest| rest.split_once(' '))
+            .map_or("", |(n, _)| n);
+        assert_eq!(nonce.len(), 32);
+        assert!(zero.ends_with(&format!("\n</untrusted_data_{nonce}>")));
+        assert!(zero.contains("[...truncated...]"));
     }
 }

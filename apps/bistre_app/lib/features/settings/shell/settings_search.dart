@@ -121,14 +121,6 @@ final List<SettingsSearchEntry> _kUiOnlyEntries = List.unmodifiable([
   ),
   _ui(_gen, 'shortcuts', 'appearance.shortcuts', L10nKey.settingsTabShortcuts),
   _ui(
-    _gen,
-    'shortcuts',
-    'appearance.shortcuts.quick_entry',
-    L10nKey.shortcutsQuickEntry,
-    desc: L10nKey.shortcutsQuickEntryHint,
-    platform: 'windows',
-  ),
-  _ui(
     _app,
     'appearance',
     'appearance.theme_presets',

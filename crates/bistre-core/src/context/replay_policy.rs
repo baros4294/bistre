@@ -229,8 +229,30 @@ pub fn without_null_fields(value: &Value) -> Value {
     strip(value, 32)
 }
 
+/// Returns `true` when `n` is a projected DAG `BranchFold` summary record.
+#[must_use]
+pub(crate) fn is_branch_fold_record(n: &NodeRecord) -> bool {
+    if n.role != NodeRole::System {
+        return false;
+    }
+    let Some(raw) = n.provider_meta_json.as_deref() else {
+        return false;
+    };
+    if !raw.contains("\"branch_fold\"") {
+        return false;
+    }
+    match serde_json::from_str::<Value>(raw) {
+        Ok(v) => v
+            .get("branch_fold")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        Err(_) => false,
+    }
+}
+
 fn is_compaction_node(n: &NodeRecord) -> bool {
-    n.role == NodeRole::User && n.content.starts_with("[Earlier conversation summary]")
+    is_branch_fold_record(n)
+        || (n.role == NodeRole::User && n.content.starts_with("[Earlier conversation summary]"))
 }
 
 /// When the history was last compacted: the newest summary marker's time, if any.

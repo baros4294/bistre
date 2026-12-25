@@ -6,7 +6,6 @@ import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
 import '../../../platform/font_manager.dart';
 import '../../../platform/host_memory.dart';
 import '../../../platform/pasted_file_staging.dart';
@@ -24,8 +23,7 @@ import 'thread_store.dart';
 import 'ui_prefs_store.dart';
 
 export '../chrome/shell_search_coordinator.dart' show InlineFindMatch;
-export '../chrome/shortcut_combo.dart'
-    show ShortcutActionSpec, kDefaultQuickEntryShortcut;
+export '../chrome/shortcut_combo.dart' show ShortcutActionSpec;
 export 'assistant_tool_config.dart';
 export 'catalog_controller.dart';
 export 'catalog_store.dart';
@@ -152,7 +150,6 @@ class FolioController extends FolioControllerBase {
   bool get settingsOpen => prefs.settingsOpen;
   bool get settingsOpenedExplicitly => prefs.settingsOpenedExplicitly;
   SettingsTab get settingsTab => prefs.settingsTab;
-  bool get projectEditorOpen => prefs.projectEditorOpen;
   bool get assistantEditorOpen => prefs.assistantEditorOpen;
   String? get editingAssistantId => catalog.editingAssistantId;
   bool get commandPaletteOpen => prefs.commandPaletteOpen;
@@ -257,7 +254,9 @@ class FolioController extends FolioControllerBase {
       siblings.length - 1,
     );
     threadStore.branchSelectionVersion++;
+    threadStore.branchGeneration++;
     notify(StoreMask.thread);
+    unawaited(threadController.refreshTodos());
   }
 
   @override
@@ -270,6 +269,7 @@ class FolioController extends FolioControllerBase {
     threadStore.branchSelectionVersion++;
     threadStore.branchGeneration++;
     notify(StoreMask.threadCtx);
+    unawaited(threadController.refreshTodos());
   }
 
   int? get activeContextLimitOrFetch {
@@ -333,43 +333,18 @@ class FolioController extends FolioControllerBase {
     return true;
   }, false);
 
-  // --- Quick Entry & Projects ---
-
-  Future<void> setQuickEntryShortcut(String combo) async {
-    await saveUiPrefs(prefs.uiPrefs.copyWith(quickEntryShortcut: combo));
-    await BistreDesktopHost.setQuickEntryHotkey(combo);
-  }
+  // --- Projects ---
 
   List<EngineProject> get projects => catalog.projects;
-  String? get editingProjectId => catalog.editingProjectId;
-
-  EngineProject? projectOf(EngineThread? thread) => thread == null
-      ? null
-      : catalog.projects.where((p) => p.id == thread.workspaceId).firstOrNull;
 
   @override
-  String get workspaceRootPath {
-    final folder = projectOf(threadStore.activeThread)?.folderPath.trim() ?? '';
-    return folder.isNotEmpty ? folder : threadStore.workspaceRootPath;
-  }
-
-  @override
-  Future<void> loadProjects() async {}
-
-  Future<EngineProject?> saveProject(EngineProject project) async => null;
-
-  Future<void> deleteProject(String projectId) async {}
+  String get workspaceRootPath => threadStore.workspaceRootPath;
 
   Future<void> moveThreadToProject(String threadId, String? projectId) =>
       guardVoid(() async {
         await gateway.moveThreadsToProjectBatch([threadId], projectId);
         await _reloadProjectsAndChats();
       });
-
-  EngineProject? get folderProject => switch (projectOf(activeThread)) {
-    final p? when p.folderPath.trim().isNotEmpty => p,
-    _ => null,
-  };
 
   Future<void> createChatInProject(String projectId) =>
       createNewFolio(projectId: projectId);

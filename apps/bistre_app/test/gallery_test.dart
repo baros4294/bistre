@@ -8,6 +8,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/sent_picture_thumb.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
@@ -226,6 +227,15 @@ Future<void> _shootPopovers(GalleryShooter g) async {
     textScale: 2.0,
     fixtures: seedExtraGalleryProviders,
     prepare: (s) => s.tap(find.textContaining('OpenAI')),
+  );
+  await g.shoot(
+    'popover-thinking-context-deep-sepia-200',
+    theme: 'deep_sepia',
+    textScale: 2.0,
+    fixtures: seedContextAndSkills,
+    prepare: (s) async => s.ctrl.refreshMemorySkillsAndCron().then(
+      (_) => s.tap(find.byType(ContextGaugeRing)),
+    ),
   );
   await g.shoot(
     'overlay-command-palette-desktop',

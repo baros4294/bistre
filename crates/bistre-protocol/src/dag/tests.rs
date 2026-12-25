@@ -25,20 +25,24 @@ fn content_addressing_deterministic_sensitive() -> TestResult {
     let p2 = msg_payload(NodeRole::User, "hello world");
     let p_mut = msg_payload(NodeRole::User, "hello world!");
 
-    let id1 = compute_node_id(NodeKind::Message, &[], &p1)?;
-    let id2 = compute_node_id(NodeKind::Message, &[], &p2)?;
-    let id_mut = compute_node_id(NodeKind::Message, &[], &p_mut)?;
+    let id1 = compute_node_id("t1", NodeKind::Message, &[], &p1)?;
+    let id2 = compute_node_id("t1", NodeKind::Message, &[], &p2)?;
+    let id_other_thread = compute_node_id("t2", NodeKind::Message, &[], &p1)?;
+    let id_mut = compute_node_id("t1", NodeKind::Message, &[], &p_mut)?;
 
     assert_eq!(id1, id2);
+    assert_ne!(id1, id_other_thread);
     assert_ne!(id1, id_mut);
     assert_eq!(id1.as_str().len(), 64);
 
     let child_a = compute_node_id(
+        "t1",
         NodeKind::Message,
         std::slice::from_ref(&id1),
         &msg_payload(NodeRole::Assistant, "reply"),
     )?;
     let child_b = compute_node_id(
+        "t1",
         NodeKind::Message,
         std::slice::from_ref(&id_mut),
         &msg_payload(NodeRole::Assistant, "reply"),
@@ -50,6 +54,7 @@ fn content_addressing_deterministic_sensitive() -> TestResult {
 #[test]
 fn node_id_parser_hex_validation() -> TestResult {
     let id = compute_node_id(
+        "t1",
         NodeKind::Plan,
         &[],
         &NodePayload::Plan {
@@ -152,8 +157,12 @@ fn dag_rejects_invalid_graph_writes() -> TestResult {
         Some(DiagnosticKey::StorageParentThreadMismatch)
     );
 
-    let missing_parent_id =
-        compute_node_id(NodeKind::Message, &[], &msg_payload(NodeRole::User, "x"))?;
+    let missing_parent_id = compute_node_id(
+        "t1",
+        NodeKind::Message,
+        &[],
+        &msg_payload(NodeRole::User, "x"),
+    )?;
     let orphan = DagNode::new(
         "t1".to_owned(),
         vec![missing_parent_id],

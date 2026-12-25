@@ -2,11 +2,10 @@
 
 use super::{
     BistreResult, Connection, DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID, DiagnosticKey,
-    MAX_BRANCH_DEPTH, NodeRecord, NodeRole, StorageHandle, ThreadMode, ThreadPatch, ThreadSummary,
-    Uuid, clean_opt_string, map_sqlite_err, map_thread_row, normalize_topic, now_unix_ms, params,
-    schema,
+    NodeRecord, NodeRole, StorageHandle, ThreadMode, ThreadPatch, ThreadSummary, Uuid,
+    clean_opt_string, map_sqlite_err, map_thread_row, normalize_topic, now_unix_ms, params, schema,
 };
-use crate::durability::{err_detail, exec_batch, not_found, query_exists};
+use crate::durability::{err_detail, exec_batch, not_found};
 
 pub(crate) const THREAD_COLUMNS: &str = "id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms";
 pub(crate) const THREAD_SELECT: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads";
@@ -315,58 +314,19 @@ impl StorageHandle {
         )
     }
 
-    /// Deletes a single DAG node cleanly, reparenting direct children and updating `active_head_node_id`.
+    /// Deletes a single DAG node cleanly, re-hashing descendants and updating `dag_refs` and `active_head_node_id`.
     pub fn delete_node(&self, thread_id: String, node_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
         self.run_node_delete(move |tx| {
-            let parent_id = fetch_node_parent(tx, &thread_id, &node_id)?;
-            let current_head: Option<String> = crate::query_opt(
-                tx,
-                "SELECT active_head_node_id FROM threads WHERE id = ?1",
-                [&thread_id],
-                |row| row.get(0),
-            )?
-            .flatten();
-            exec_cached(
-                tx,
-                "UPDATE nodes SET parent_id = ?1 WHERE parent_id = ?2 AND thread_id = ?3",
-                params![&parent_id, &node_id, &thread_id],
-            )?;
-            exec_cached(
-                tx,
-                "DELETE FROM attachments WHERE thread_id = ?1 AND node_id = ?2",
-                params![&thread_id, &node_id],
-            )?;
-            exec_cached(
-                tx,
-                "DELETE FROM nodes WHERE id = ?1 AND thread_id = ?2",
-                params![&node_id, &thread_id],
-            )?;
-            let next_head = if current_head.as_deref() != Some(node_id.as_str()) {
-                current_head
-            } else if parent_id.is_some() {
-                parent_id
-            } else {
-                crate::query_opt(
-                    tx,
-                    "SELECT id FROM nodes WHERE thread_id = ?1 ORDER BY rowid DESC LIMIT 1",
-                    [&thread_id],
-                    |row| row.get(0),
-                )?
-            };
-            exec_cached(
-                tx,
-                "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
-                params![next_head, now, &thread_id],
-            )?;
+            crate::dag::mutations::delete_node_in_tx(tx, &thread_id, &node_id, now)?;
             Ok(true)
         })
     }
 
     /// Copies the branch that ends at `leaf_id` into a new chat with the source chat's title
-    /// and settings, and returns it. Every message gets a new id, references to the old ids
-    /// in its metadata are rewritten to the new ones, and the files sent with the messages
-    /// are shared (attachment rows are copied; the stored files are never deleted per chat).
+    /// and settings, and returns it. Every message gets a new content-addressed DAG id, references
+    /// to the old ids in its metadata are rewritten to the new ones, and the files sent with the
+    /// messages are shared (attachment rows are copied; the stored files are never deleted per chat).
     /// Each `kv_meta` value at `<prefix><thread_id>` for a prefix in `carried_kv` is copied
     /// to `<prefix><new id>` with the same rewrite.
     pub fn fork_thread(
@@ -390,46 +350,22 @@ impl StorageHandle {
             let summary = copy_thread_row_returning(
                 tx,
                 &plan.new_thread_id,
-                plan.head_id.as_deref(),
+                plan.head_id.as_ref().map(bistre_protocol::NodeId::as_str),
                 now,
                 &source_id,
             )?;
-            crate::fork_plan::insert_fork_plan_rows(tx, &plan)?;
+            crate::fork_plan::insert_fork_plan_rows(tx, &plan, now)?;
             Ok(summary)
         })
     }
 
     /// Deletes `node_id` with every message after it (all its replies and their branches) and
-    /// the attachment rows of those messages, in one transaction. The active head moves to the
-    /// node's parent when it was among them.
+    /// the attachment rows of those messages, in one transaction. The active head and `dag_refs`
+    /// move to the node's parent when it was among them.
     pub fn delete_from_node(&self, thread_id: String, node_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
         self.run_node_delete(move |tx| {
-            let parent_id = fetch_node_parent(tx, &thread_id, &node_id)?;
-            exec_batch(
-                tx,
-                "CREATE TEMP TABLE IF NOT EXISTS doomed_nodes (id TEXT PRIMARY KEY); DELETE FROM doomed_nodes;",
-            )?;
-            exec_cached(
-                tx,
-                "WITH RECURSIVE sub(id, depth) AS ( SELECT id, 0 FROM nodes WHERE id = ?1 AND thread_id = ?2 UNION SELECT n.id, s.depth + 1 FROM nodes n JOIN sub s ON n.parent_id = s.id WHERE n.thread_id = ?2 AND s.depth < ?3 ) INSERT OR IGNORE INTO doomed_nodes (id) SELECT id FROM sub",
-                params![&node_id, &thread_id, MAX_BRANCH_DEPTH],
-            )?;
-            let head_gone = query_exists(
-                tx,
-                "SELECT EXISTS (SELECT 1 FROM threads t JOIN doomed_nodes d ON d.id = t.active_head_node_id WHERE t.id = ?1)",
-                &thread_id,
-            )?;
-            let del_att = "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IN (SELECT id FROM doomed_nodes)";
-            let del_nodes = "DELETE FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)";
-            exec_cached(tx, del_att, [&thread_id])?;
-            exec_cached(tx, del_nodes, [&thread_id])?;
-            exec_cached(tx, "DELETE FROM doomed_nodes", [])?;
-            exec_cached(
-                tx,
-                "UPDATE threads SET active_head_node_id = CASE WHEN ?1 THEN ?2 ELSE active_head_node_id END, updated_at_ms = ?3 WHERE id = ?4",
-                params![head_gone, &parent_id, now, &thread_id],
-            )?;
+            crate::dag::mutations::delete_from_node_in_tx(tx, &thread_id, &node_id, now)?;
             Ok(true)
         })
     }
@@ -439,14 +375,7 @@ impl StorageHandle {
     pub fn clear_thread_messages(&self, thread_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
         self.run_node_delete(move |tx| {
-            let upd =
-                "UPDATE threads SET active_head_node_id = NULL, updated_at_ms = ?1 WHERE id = ?2";
-            if exec_cached(tx, upd, params![now, &thread_id])? == 0 {
-                return Err(not_found());
-            }
-            let del_att = "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IS NOT NULL";
-            exec_cached(tx, del_att, [&thread_id])?;
-            Ok(exec_cached(tx, "DELETE FROM nodes WHERE thread_id = ?1", [&thread_id])? != 0)
+            crate::dag::mutations::clear_thread_messages_in_tx(tx, &thread_id, now)
         })
     }
 
@@ -459,15 +388,6 @@ impl StorageHandle {
             Ok(())
         })
     }
-}
-
-fn fetch_node_parent(
-    tx: &rusqlite::Transaction<'_>,
-    thread_id: &str,
-    node_id: &str,
-) -> BistreResult<Option<String>> {
-    let sql = "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2";
-    crate::query_opt(tx, sql, params![node_id, thread_id], |r| r.get(0))?.ok_or_else(not_found)
 }
 
 pub(crate) fn exec_cached<P: rusqlite::Params>(

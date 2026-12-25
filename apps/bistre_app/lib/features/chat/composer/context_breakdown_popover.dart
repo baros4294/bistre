@@ -1,0 +1,474 @@
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/layout/formatters.dart';
+import '../../../design/layout/label_control_layout.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import 'context_breakdown_skills_section.dart';
+import 'context_mcp_page.dart';
+
+export '../../../design/layout/formatters.dart' show contextPercent;
+
+/// The context window breakdown (`docs/UI_DESIGN.md`): what fills the next request, row by row,
+/// with each share of the window, the reserve kept free for shortening, and free space; then
+/// what is not sent (MCP schemas loaded on demand). The MCP row opens a second page listing
+/// each server's tools. Esc goes back a page, then closes. Core owns every number.
+class ContextBreakdownPanel extends StatefulWidget {
+  const ContextBreakdownPanel({
+    super.key,
+    required this.breakdown,
+    required this.limitTokens,
+    required this.sessionSpendMicros,
+    required this.uploadedFilesCount,
+    required this.onClose,
+    this.onShorten,
+    this.onOpenPrices,
+    this.skillsState = const <EngineSkillStateEntry>[],
+    this.onToggleMcpTool,
+  });
+
+  final EngineContextBreakdown breakdown;
+  final int? limitTokens;
+  final int sessionSpendMicros, uploadedFilesCount;
+  final VoidCallback onClose;
+  final VoidCallback? onShorten, onOpenPrices;
+  final List<EngineSkillStateEntry> skillsState;
+  final ContextMcpToolToggle? onToggleMcpTool;
+
+  @override
+  State<ContextBreakdownPanel> createState() => _ContextBreakdownPanelState();
+}
+
+class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
+  bool _mcpPage = false;
+
+  /// Holds focus inside the popover so Esc reaches this panel first (back a page, then the
+  /// overlay closes).
+  final FocusNode _focus = FocusNode(debugLabel: 'context-breakdown');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _setPage(bool mcp) {
+    setState(() => _mcpPage = mcp);
+    _focus.requestFocus();
+  }
+
+  String _tokensLabel(BistreLocalizationController l10n, int tokens) =>
+      l10n.t(L10nKey.chatContextTokens, {'tokens': l10n.compactCount(tokens)});
+
+  L10nKey _labelFor(String kind) => switch (kind) {
+    'messages' => L10nKey.chatContextCatMessages,
+    'built_in_tools' => L10nKey.chatContextCatBuiltInTools,
+    'mcp_tools' => L10nKey.chatContextCatMcpTools,
+    'system_prompt' => L10nKey.chatContextCatSystemPrompt,
+    'project_instructions' => L10nKey.chatContextCatProjectInstructions,
+    'workspace_instructions' => L10nKey.chatContextCatWorkspaceInstructions,
+    'workspace_rules' => L10nKey.chatContextCatWorkspaceRules,
+    'skills_index' => L10nKey.chatContextCatSkillsIndex,
+    'loaded_skills' => L10nKey.chatContextCatLoadedSkills,
+    'saved_memory' => L10nKey.chatContextCatSavedMemory,
+    'attachments' => L10nKey.chatContextCatAttachments,
+    'draft' => L10nKey.chatContextCatDraft,
+    'deferred_mcp_tools' => L10nKey.chatContextCatDeferredMcpTools,
+    _ => L10nKey.chatContextCatOther,
+  };
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape &&
+        _mcpPage) {
+      _setPage(false);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    focusNode: _focus,
+    onKeyEvent: _onKey,
+    child: FolioFadeSlide(
+      key: ValueKey<bool>(_mcpPage),
+      beginOffset: _mcpPage ? const Offset(0.06, 0) : const Offset(-0.06, 0),
+      child: _mcpPage
+          ? buildContextMcpPage(
+              context,
+              widget.breakdown,
+              () => _setPage(false),
+              onToggleTool: widget.onToggleMcpTool,
+            )
+          : _buildMain(),
+    ),
+  );
+
+  Widget _buildMain() {
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context),
+        b = widget.breakdown,
+        limit = b.limitTokens ?? widget.limitTokens,
+        used = b.totalSent;
+    final sent = contextSentSegments(theme, b),
+        notSent = b.categories.where((c) => !c.sent && c.tokens > 0).toList();
+    final reserve = limit == null ? 0 : math.min(b.reserveTokens, limit),
+        free = limit == null ? 0 : math.max(0, limit - used - reserve);
+    final reserveColor = theme.contextSegmentColor('reserve');
+    final hasDrill = b.mcp.isNotEmpty;
+    final bar = [
+      for (final s in sent) (s.tokens, s.color),
+      if (reserve > 0) (reserve, reserveColor),
+      if (free > 0) (free, theme.bgSurface),
+    ];
+    final barTotal = bar.fold<int>(0, (sum, r) => sum + r.$1);
+    final noPct = l10n.t(L10nKey.chatContextNoPercent);
+    String pct(int t) => limit == null || limit <= 0
+        ? noPct
+        : formatContextPercent(l10n, L10nKey.chatContextPercent, t, limit);
+    _Row mk(
+      String l,
+      int t,
+      Color d, {
+      String? p,
+      bool brd = false,
+      VoidCallback? tap,
+    }) => (
+      l: l,
+      t: _tokensLabel(l10n, t),
+      p: p ?? pct(t),
+      d: d,
+      brd: brd,
+      tap: tap,
+    );
+    final tr = l10n.t;
+    final primary = [
+      for (final s in sent)
+        mk(
+          tr(_labelFor(s.kind), {'count': s.count ?? 0}),
+          s.tokens,
+          s.color,
+          tap: s.kind == 'mcp_tools' && hasDrill ? () => _setPage(true) : null,
+        ),
+      if (reserve > 0)
+        mk(tr(L10nKey.chatContextCatReserve), reserve, reserveColor),
+      if (limit != null)
+        mk(tr(L10nKey.chatContextCatFree), free, theme.bgSurface, brd: true),
+    ];
+    final deferred = [
+      for (final c in notSent)
+        mk(
+          tr(_labelFor(c.kind), {'count': c.count ?? 0}),
+          c.tokens,
+          theme.contextSegmentColor(c.kind),
+          p: noPct,
+          tap: hasDrill ? () => _setPage(true) : null,
+        ),
+    ];
+    final title = BistrePanelHeader(title: tr(L10nKey.chatContextTitle));
+
+    return bistreColumn([
+      if (limit != null && limit > 0)
+        LabelControlLayout(
+          gap: 8,
+          stackGap: 2,
+          minLabelWidth: 140,
+          label: title,
+          control: InkText.label(
+            formatContextPercent(
+              l10n,
+              L10nKey.chatContextPercentUsed,
+              used,
+              limit,
+            ),
+            color: theme.accentBrass,
+            tabularFigures: true,
+          ),
+        )
+      else
+        title,
+      const SizedBox(height: BistreSpacing.s8),
+      bistrePanel(
+        theme.bgSurface,
+        radius: BistreRadius.tiny,
+        border: theme.borderControl,
+        child: ClipRRect(
+          borderRadius: BistreRadius.tiny,
+          child: SizedBox(
+            height: 8,
+            child: bistreRow(
+              [
+                for (final r in bar)
+                  if (r.$1 > 0)
+                    Expanded(
+                      flex: math.max(1, r.$1 * 1000 ~/ barTotal),
+                      child: ColoredBox(color: r.$2),
+                    ),
+              ],
+              max: true,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 4),
+      InkText.caption(
+        l10n.joinMeta([
+          limit == null
+              ? _tokensLabel(l10n, used)
+              : tr(L10nKey.chatContextGaugeOfLimit, {
+                  'used': l10n.compactCount(used),
+                  'limit': l10n.compactCount(limit),
+                }),
+          if (b.promptCacheHitPct case final hitPct?)
+            tr(L10nKey.chatContextPromptCacheHit, {'percent': hitPct}),
+        ]),
+        tabularFigures: true,
+      ),
+      const SizedBox(height: BistreSpacing.s8),
+      LayoutBuilder(
+        builder: (ctx, c) {
+          final lo = _measureRows(
+            ctx,
+            theme,
+            [...primary, ...deferred],
+            c.maxWidth,
+            hasDrill,
+          );
+          return bistreColumn([
+            for (final r in primary) _buildRow(theme, l10n, r, lo, hasDrill),
+            if (deferred.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              const FolioDivider(),
+              const SizedBox(height: 6),
+              InkText.caption(tr(L10nKey.chatContextNotSent), isHeader: true),
+              for (final r in deferred) _buildRow(theme, l10n, r, lo, hasDrill),
+            ],
+          ]);
+        },
+      ),
+      if (widget.skillsState.isNotEmpty)
+        buildContextNotSentSkillsSection(context, widget.skillsState),
+      if (widget.uploadedFilesCount > 0)
+        BistreSpacing.symV(3).pad(
+          InkText.caption(
+            tr(L10nKey.chatContextFiles, {'count': widget.uploadedFilesCount}),
+          ),
+        ),
+      const SizedBox(height: BistreSpacing.s8),
+      ..._buildFooter(l10n, b),
+    ]);
+  }
+
+  _RowLayout _measureRows(
+    BuildContext context,
+    BistreThemeData theme,
+    List<_Row> rows,
+    double maxWidth,
+    bool hasDrill,
+  ) {
+    final dir = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final lblSt = BistreTypography.bodyCompact(
+      theme.inkPrimary,
+      config: theme.typography,
+    );
+    final metaSt = BistreTypography.captionMeta(
+      theme.inkSecondary,
+      config: theme.typography,
+      tabularFigures: true,
+    );
+    double w(String s, TextStyle st) =>
+        measureSingleLineWidth(s, st, textDirection: dir, textScaler: scaler);
+    var tokW = 56.0, pctW = 42.0;
+    for (final r in rows) {
+      tokW = math.max(tokW, w(r.t, metaSt));
+      pctW = math.max(pctW, w(r.p, metaSt));
+    }
+    final minLbl = 100.0 * textScaleOf(context);
+    final meta = tokW + 8.0 + pctW + (hasDrill ? 15.0 : 0.0);
+    final stack =
+        maxWidth.isFinite &&
+        rows.any(
+          (r) => 22.0 + math.min(w(r.l, lblSt), minLbl) + meta > maxWidth,
+        );
+    return (stack: stack, tokW: tokW, pctW: pctW);
+  }
+
+  Widget _buildRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    _Row r,
+    _RowLayout lo,
+    bool hasDrill,
+  ) {
+    final chevron = SizedBox(
+      width: 15,
+      child: r.tap == null
+          ? null
+          : BistreUiIcon.chevronEnd
+                .glyph(11, theme.inkMuted)
+                .align(AlignmentDirectional.centerEnd),
+    );
+    Widget meta(String text, Color color, double minW) {
+      final t = InkText.caption(
+        text,
+        color: color,
+        textAlign: lo.stack ? TextAlign.start : TextAlign.end,
+        singleLine: !lo.stack,
+        tabularFigures: true,
+      );
+      return lo.stack ? t : t.constrain(minWidth: minW);
+    }
+
+    final tokW = meta(r.t, theme.inkMuted, lo.tokW);
+    final pctW = meta(r.p, theme.inkSecondary, lo.pctW);
+    final content = BistreSpacing.symV(4).pad(
+      LabelControlLayout(
+        gap: 6,
+        stackGap: 2,
+        forceStacked: lo.stack,
+        label: bistreRow([
+          bistrePanel(
+            r.d,
+            radius: BistreRadius.tiny,
+            border: r.brd ? theme.borderControl : null,
+            child: const SizedBox.square(dimension: 8),
+          ),
+          const SizedBox(width: 8),
+          InkText.compact(r.l).exp,
+          if (lo.stack && hasDrill && r.tap != null) chevron,
+        ], max: true),
+        control: lo.stack
+            ? BistreSpacing.only(s: 16)
+                  .pad(bistreWrap([tokW, pctW], spacing: 8, runSpacing: 2))
+            : bistreRow([
+                tokW,
+                const SizedBox(width: 8),
+                pctW,
+                if (hasDrill) chevron,
+              ]),
+      ),
+    );
+    final rowLabel = l10n.t(L10nKey.chatContextRowSemantics, {
+      'label': r.l,
+      'tokens': r.t,
+      'percent': r.p,
+    });
+    return r.tap == null
+        ? Semantics(
+            container: true,
+            excludeSemantics: true,
+            label: rowLabel,
+            child: content,
+          )
+        : BistreInteractive(
+            onTap: r.tap,
+            semanticsLabel: rowLabel,
+            builder: (_, _, _) => content.constrain(minHeight: 40),
+          );
+  }
+
+  List<Widget> _buildFooter(
+    BistreLocalizationController l10n,
+    EngineContextBreakdown b,
+  ) {
+    Widget button(L10nKey key, VoidCallback cb) => EngravedButton(
+      label: l10n.t(key),
+      compact: true,
+      onPressed: () {
+        widget.onClose();
+        cb();
+      },
+    );
+    final showShorten =
+        widget.onShorten != null && (b.countOf('messages') ?? 0) > 2;
+    final estimate = InkText.caption(
+      l10n.joinMeta([
+        if (b.estimatedRequestCostMicros case final est?)
+          l10n.t(L10nKey.chatContextEstRequestCost, {
+            'cost': formatLocalizedUsd(l10n, est),
+          }),
+        if (widget.sessionSpendMicros > 0)
+          l10n.t(L10nKey.chatContextSessionCost, {
+            'cost': formatLocalizedUsd(l10n, widget.sessionSpendMicros),
+          }),
+        l10n.t(L10nKey.chatContextEstimateHint),
+      ]),
+      tabularFigures: true,
+    );
+    final actions = [
+      if (showShorten) button(L10nKey.chatCompactAction, widget.onShorten!),
+      if (widget.onOpenPrices case final openPrices?)
+        button(L10nKey.chatContextPrices, openPrices),
+    ];
+    if (!showShorten) {
+      return [
+        actions.isEmpty
+            ? estimate
+            : LabelControlLayout(
+                gap: 8,
+                label: estimate,
+                control: actions.first,
+              ),
+      ];
+    }
+    return [
+      estimate,
+      const SizedBox(height: BistreSpacing.s8),
+      bistreWrap(actions, spacing: 8, runSpacing: 6),
+    ];
+  }
+}
+
+/// Canonical segment entry shared by [ContextGaugeRing] and [ContextBreakdownPanel].
+typedef ContextGaugeSegment = ({
+  String kind,
+  int tokens,
+  int? count,
+  Color color,
+});
+
+/// Builds ordered sent segments with canonical colors from [BistreThemeData.contextSegmentColor].
+List<ContextGaugeSegment> contextSentSegments(
+  BistreThemeData theme,
+  EngineContextBreakdown b,
+) => [
+  for (final c in b.categories)
+    if (c.sent && c.tokens > 0)
+      (
+        kind: c.kind,
+        tokens: c.tokens,
+        count: c.count,
+        color: theme.contextSegmentColor(c.kind),
+      ),
+];
+
+typedef _Row = ({
+  String l,
+  String t,
+  String p,
+  Color d,
+  bool brd,
+  VoidCallback? tap,
+});
+typedef _RowLayout = ({bool stack, double tokW, double pctW});

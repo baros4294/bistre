@@ -120,6 +120,14 @@ void main() {
     final allEntries = settingsSearchEntries(proj);
     final anchors = <String>{};
     expect(allEntries.where((e) => !anchors.add(e.anchorKey)), isEmpty);
+    expect(
+      allEntries.where((e) => e.anchorKey.contains('quick_entry')),
+      isEmpty,
+    );
+    expect(
+      settingsMatchingEntries(l10n, proj, SettingsTab.general, 'quick entry'),
+      isEmpty,
+    );
     final longEntries = allEntries.where(
       (e) =>
           settingsPlatformMatches(e.platform) &&
