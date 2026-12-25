@@ -1,37 +1,589 @@
-//! The only place that builds `reqwest` clients (`clippy.toml` bans the builders elsewhere).
+//! The only place that builds `hyper` HTTP clients (`clippy.toml` bans the builders elsewhere).
 //!
 //! Four policies exist, each built lazily per engine:
 //! - **provider**: the shared provider client (OS verifier, keepalive, 300 s first-token read),
 //!   wrapped in a generation-tracked [`SwappableHttpPool`] so OS sleep/wake evicts stale sockets.
 //!   It follows **no** redirects: a cross-host redirect would carry `x-api-key` /
 //!   `x-goog-api-key` and, for 307/308, the request body.
-//! - **OTA**: update feeds and artifacts; credential-free, `.no_proxy()`, public-only DNS
+//! - **OTA**: update feeds and artifacts; credential-free, no proxy, public-only DNS
 //!   resolution, and at most [`MAX_OTA_REDIRECTS`] redirects rejecting HTTPS->HTTP downgrades,
 //!   loopback, and RFC1918 / non-public targets.
 //! - **loopback**: local MCP servers and local-server discovery (no proxy, no redirects).
 //! - **public web**: model-directed fetches through `PublicWebTransport` (public-IP pinning).
 #![expect(
     clippy::disallowed_methods,
-    reason = "the single sanctioned module for constructing reqwest clients"
+    reason = "the single sanctioned module for constructing hyper legacy HTTP clients"
 )]
 
-#[cfg(test)]
+use std::fmt;
+use std::future::Future;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use bistre_protocol::{BistreError, BistreResult, lock_or_recover};
-use reqwest::dns::Resolve;
+use bytes::Bytes;
+use http::header::{
+    ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_LENGTH, HeaderMap, HeaderName, HeaderValue,
+    LOCATION, PROXY_AUTHORIZATION, RANGE, USER_AGENT as HEADER_USER_AGENT,
+};
+use http::{Method, Request, StatusCode};
+use http_body_util::{BodyExt, Full};
+use hyper::body::Incoming;
+use hyper_rustls::HttpsConnectorBuilder;
+use hyper_util::client::legacy::Client as HyperClient;
+use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::client::legacy::connect::dns::Name as DnsName;
+use hyper_util::rt::TokioExecutor;
+use rustls::ClientConfig;
+use rustls_platform_verifier::Verifier;
+use tower_service::Service;
 
+use crate::platform::http_gzip::GzipStreamDecoder;
+use crate::platform::http_proxy::{AppConnector, resolve_env_proxy};
 use crate::providers::ensure_tls_provider;
 use crate::sse::INITIAL_LINE_TIMEOUT;
 use crate::tool_spill::err_internal;
+use crate::url_parse::{Url, UrlParseError};
 
 const USER_AGENT: &str = concat!("Bistre/", env!("CARGO_PKG_VERSION"));
 
 /// Hard global ceiling on bodies read through [`read_body_capped`].
 pub(crate) const MAX_CAPPED_BODY_BYTES: usize = 256 * 1024 * 1024;
+
+/// Most redirects an OTA feed or artifact request follows.
+pub(crate) const MAX_OTA_REDIRECTS: usize = 6;
+
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+/// Resolved socket addresses returned by a [`DnsResolver`].
+pub(crate) type DnsAddrs = Box<dyn Iterator<Item = SocketAddr> + Send>;
+
+/// Boxed future returned by [`DnsResolver::resolve`].
+pub(crate) type DnsResolving = Pin<Box<dyn Future<Output = Result<DnsAddrs, BoxError>> + Send>>;
+
+/// Custom DNS resolver abstraction used for SSRF public-IP pinning and test host overrides.
+pub(crate) trait DnsResolver: Send + Sync {
+    fn resolve(&self, name: DnsName) -> DnsResolving;
+}
+
+#[derive(Clone)]
+struct DynDnsService(Arc<dyn DnsResolver>);
+
+impl Service<DnsName> for DynDnsService {
+    type Response = DnsAddrs;
+    type Error = BoxError;
+    type Future = DnsResolving;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, name: DnsName) -> Self::Future {
+        self.0.resolve(name)
+    }
+}
+
+struct SystemDnsResolver;
+
+impl DnsResolver for SystemDnsResolver {
+    fn resolve(&self, name: DnsName) -> DnsResolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
+                .await
+                .map_err(|e| Box::new(e) as BoxError)?
+                .collect();
+            Ok(Box::new(addrs.into_iter()) as DnsAddrs)
+        })
+    }
+}
+
+#[cfg(test)]
+struct OverrideDnsResolver {
+    host: String,
+    addr: SocketAddr,
+}
+
+#[cfg(test)]
+impl DnsResolver for OverrideDnsResolver {
+    fn resolve(&self, name: DnsName) -> DnsResolving {
+        if name.as_str().eq_ignore_ascii_case(&self.host) {
+            let addr = self.addr;
+            return Box::pin(async move { Ok(Box::new(std::iter::once(addr)) as DnsAddrs) });
+        }
+        SystemDnsResolver.resolve(name)
+    }
+}
+
+/// Transport error returned by [`HttpClient`] and [`HttpResponse`].
+#[derive(Debug)]
+pub struct HttpError {
+    message: String,
+    timeout: bool,
+}
+
+impl HttpError {
+    fn msg(reason: impl Into<String>) -> Self {
+        Self {
+            message: reason.into(),
+            timeout: false,
+        }
+    }
+
+    fn timeout(reason: &'static str) -> Self {
+        Self {
+            message: reason.to_owned(),
+            timeout: true,
+        }
+    }
+
+    pub fn is_timeout(&self) -> bool {
+        self.timeout
+    }
+}
+
+impl fmt::Display for HttpError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for HttpError {}
+
+/// Conversion into a parsed [`Url`] for [`HttpClient`] request constructors.
+pub trait IntoUrl {
+    fn into_url(self) -> Result<Url, UrlParseError>;
+}
+
+impl IntoUrl for Url {
+    fn into_url(self) -> Result<Url, UrlParseError> {
+        Ok(self)
+    }
+}
+
+impl IntoUrl for &Url {
+    fn into_url(self) -> Result<Url, UrlParseError> {
+        Ok(self.clone())
+    }
+}
+
+impl IntoUrl for &str {
+    fn into_url(self) -> Result<Url, UrlParseError> {
+        Url::parse(self)
+    }
+}
+
+impl IntoUrl for String {
+    fn into_url(self) -> Result<Url, UrlParseError> {
+        Url::parse(&self)
+    }
+}
+
+impl IntoUrl for &String {
+    fn into_url(self) -> Result<Url, UrlParseError> {
+        Url::parse(self)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RedirectPolicy {
+    None,
+    Ota,
+}
+
+#[derive(Debug, Clone)]
+struct ClientPolicy {
+    user_agent: Option<&'static str>,
+    redirect_policy: RedirectPolicy,
+    use_env_proxy: bool,
+    read_timeout: Option<Duration>,
+    total_timeout: Option<Duration>,
+}
+
+/// Thin internal HTTP/1.1 client backed by `hyper`, `hyper-util`, and `hyper-rustls`.
+#[derive(Clone)]
+pub struct HttpClient {
+    inner: HyperClient<AppConnector<DynDnsService>, Full<Bytes>>,
+    policy: ClientPolicy,
+}
+
+impl fmt::Debug for HttpClient {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpClient")
+            .field("policy", &self.policy)
+            .finish_non_exhaustive()
+    }
+}
+
+impl HttpClient {
+    pub fn get(&self, url: impl IntoUrl) -> HttpRequestBuilder {
+        self.request(Method::GET, url)
+    }
+
+    pub fn post(&self, url: impl IntoUrl) -> HttpRequestBuilder {
+        self.request(Method::POST, url)
+    }
+
+    pub fn delete(&self, url: impl IntoUrl) -> HttpRequestBuilder {
+        self.request(Method::DELETE, url)
+    }
+
+    pub fn request(&self, method: Method, url: impl IntoUrl) -> HttpRequestBuilder {
+        HttpRequestBuilder {
+            client: self.clone(),
+            method,
+            url: url.into_url(),
+            headers: HeaderMap::new(),
+            header_err: None,
+            body: Bytes::new(),
+            timeout: None,
+        }
+    }
+}
+
+/// Builder for a single outbound HTTP request.
+#[derive(Debug)]
+pub struct HttpRequestBuilder {
+    client: HttpClient,
+    method: Method,
+    url: Result<Url, UrlParseError>,
+    headers: HeaderMap,
+    header_err: Option<&'static str>,
+    body: Bytes,
+    timeout: Option<Duration>,
+}
+
+impl HttpRequestBuilder {
+    pub fn headers(mut self, headers: HeaderMap) -> Self {
+        for (name, value) in headers {
+            if let Some(n) = name {
+                self.headers.insert(n, value);
+            }
+        }
+        self
+    }
+
+    pub fn header<K, V>(mut self, key: K, value: V) -> Self
+    where
+        K: TryInto<HeaderName>,
+        V: TryInto<HeaderValue>,
+    {
+        match (key.try_into(), value.try_into()) {
+            (Ok(k), Ok(v)) => {
+                self.headers.insert(k, v);
+            }
+            _ => {
+                self.header_err = Some("invalid_header");
+            }
+        }
+        self
+    }
+
+    pub fn body(mut self, body: impl Into<Bytes>) -> Self {
+        self.body = body.into();
+        self
+    }
+
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
+    }
+
+    /// Dispatches the request, enforcing timeouts and (for OTA) validated redirects.
+    pub async fn send(self) -> Result<HttpResponse, HttpError> {
+        if let Some(err) = self.header_err {
+            return Err(HttpError::msg(err));
+        }
+        let initial_url = self.url.map_err(|e| HttpError::msg(e.to_string()))?;
+        let total_timeout = self.timeout.or(self.client.policy.total_timeout);
+        let fut = execute_request(
+            self.client,
+            self.method,
+            initial_url,
+            self.headers,
+            self.body,
+        );
+        match total_timeout {
+            Some(limit) => tokio::time::timeout(limit, fut)
+                .await
+                .map_err(|_| HttpError::timeout("request_timeout"))?,
+            None => fut.await,
+        }
+    }
+}
+
+async fn execute_request(
+    client: HttpClient,
+    mut method: Method,
+    initial_url: Url,
+    mut headers: HeaderMap,
+    mut body: Bytes,
+) -> Result<HttpResponse, HttpError> {
+    let origin = initial_url.clone();
+    let mut current = initial_url;
+    let mut hops = 0_usize;
+    loop {
+        let resp = send_once(&client, &method, &current, &headers, body.clone()).await?;
+        if client.policy.redirect_policy == RedirectPolicy::Ota && resp.status().is_redirection() {
+            hops += 1;
+            let loc = resp
+                .headers()
+                .get(LOCATION)
+                .and_then(|v| match v.to_str() {
+                    Ok(s) => Some(s),
+                    Err(_) => None,
+                })
+                .ok_or_else(|| HttpError::msg("ota_redirect_missing_location"))?;
+            let next = current
+                .join(loc)
+                .map_err(|_| HttpError::msg("ota_redirect_invalid_location"))?;
+            validate_ota_redirect(&origin, &next, hops).map_err(HttpError::msg)?;
+            if matches!(
+                resp.status(),
+                StatusCode::MOVED_PERMANENTLY | StatusCode::FOUND | StatusCode::SEE_OTHER
+            ) && method != Method::HEAD
+            {
+                method = Method::GET;
+                body = Bytes::new();
+            }
+            if next.scheme() != current.scheme()
+                || next.host_str() != current.host_str()
+                || next.port_or_known_default() != current.port_or_known_default()
+            {
+                headers = crate::ssrf::filter_cross_origin_redirect_headers(&headers);
+            }
+            current = next;
+            continue;
+        }
+        return Ok(resp);
+    }
+}
+
+async fn send_once(
+    client: &HttpClient,
+    method: &Method,
+    url: &Url,
+    headers: &HeaderMap,
+    body: Bytes,
+) -> Result<HttpResponse, HttpError> {
+    let uri = url.to_uri().map_err(|e| HttpError::msg(e.to_string()))?;
+    let mut req_builder = Request::builder().method(method.clone()).uri(uri.clone());
+    let mut out_headers = headers.clone();
+    if let Some(ua) = client.policy.user_agent
+        && !out_headers.contains_key(HEADER_USER_AGENT)
+    {
+        out_headers.insert(HEADER_USER_AGENT, HeaderValue::from_static(ua));
+    }
+    if !out_headers.contains_key(ACCEPT_ENCODING) && !out_headers.contains_key(RANGE) {
+        out_headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("gzip"));
+    }
+    if client.policy.use_env_proxy
+        && uri.scheme_str() == Some("http")
+        && let Some(proxy) = resolve_env_proxy(&uri)
+        && let Some(auth) = proxy.basic_auth
+        && let Ok(val) = HeaderValue::from_str(&auth)
+    {
+        out_headers.insert(PROXY_AUTHORIZATION, val);
+    }
+    if let Some(map) = req_builder.headers_mut() {
+        *map = out_headers;
+    }
+    let req = req_builder
+        .body(Full::new(body))
+        .map_err(|e| HttpError::msg(e.to_string()))?;
+    let send_fut = client.inner.request(req);
+    let raw_resp = match client.policy.read_timeout {
+        Some(limit) => tokio::time::timeout(limit, send_fut)
+            .await
+            .map_err(|_| HttpError::timeout("read_timeout"))?
+            .map_err(|e| HttpError::msg(e.to_string()))?,
+        None => send_fut.await.map_err(|e| HttpError::msg(e.to_string()))?,
+    };
+    let (parts, incoming) = raw_resp.into_parts();
+    let is_gzip = parts
+        .headers
+        .get_all(CONTENT_ENCODING)
+        .iter()
+        .any(|v| match v.to_str() {
+            Ok(s) => s
+                .split(',')
+                .any(|tok| tok.trim().eq_ignore_ascii_case("gzip")),
+            Err(_) => false,
+        });
+    Ok(HttpResponse {
+        status: parts.status,
+        headers: parts.headers,
+        body: incoming,
+        read_timeout: client.policy.read_timeout,
+        gzip: if is_gzip {
+            Some(GzipStreamDecoder::new())
+        } else {
+            None
+        },
+        eof: false,
+    })
+}
+
+/// Streaming HTTP response with transparent bounded RFC 1952 gzip decompression.
+pub struct HttpResponse {
+    status: StatusCode,
+    headers: HeaderMap,
+    body: Incoming,
+    read_timeout: Option<Duration>,
+    gzip: Option<GzipStreamDecoder>,
+    eof: bool,
+}
+
+impl fmt::Debug for HttpResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpResponse")
+            .field("status", &self.status)
+            .field("gzip", &self.gzip.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl HttpResponse {
+    pub fn status(&self) -> StatusCode {
+        self.status
+    }
+
+    pub fn headers(&self) -> &HeaderMap {
+        &self.headers
+    }
+
+    pub fn content_length(&self) -> Option<u64> {
+        if self.gzip.is_some() {
+            return None;
+        }
+        let val = self.headers.get(CONTENT_LENGTH)?;
+        match val.to_str() {
+            Ok(s) => match s.trim().parse::<u64>() {
+                Ok(n) => Some(n),
+                Err(_) => None,
+            },
+            Err(_) => None,
+        }
+    }
+
+    /// Reads the next chunk of response bytes (decompressed in bounded chunks if gzipped).
+    pub async fn chunk(&mut self) -> Result<Option<Bytes>, HttpError> {
+        if self.gzip.is_some() {
+            return self.next_gzip_chunk().await;
+        }
+        self.next_raw_chunk().await
+    }
+
+    /// Collects the full response body into `Bytes`.
+    pub async fn bytes(mut self) -> Result<Bytes, HttpError> {
+        let mut out = Vec::new();
+        while let Some(chunk) = self.chunk().await? {
+            out.extend_from_slice(&chunk);
+        }
+        Ok(Bytes::from(out))
+    }
+
+    async fn next_raw_chunk(&mut self) -> Result<Option<Bytes>, HttpError> {
+        loop {
+            let next_fut = self.body.frame();
+            let frame_opt = match self.read_timeout {
+                Some(limit) => tokio::time::timeout(limit, next_fut)
+                    .await
+                    .map_err(|_| HttpError::timeout("read_timeout"))?,
+                None => next_fut.await,
+            };
+            let Some(frame_res) = frame_opt else {
+                self.eof = true;
+                return Ok(None);
+            };
+            let frame = frame_res.map_err(|e| HttpError::msg(e.to_string()))?;
+            if let Ok(data) = frame.into_data()
+                && !data.is_empty()
+            {
+                return Ok(Some(data));
+            }
+        }
+    }
+
+    async fn next_gzip_chunk(&mut self) -> Result<Option<Bytes>, HttpError> {
+        loop {
+            if let Some(dec) = self.gzip.as_mut() {
+                if let Some(chunk) = dec.next_output_chunk(self.eof).map_err(HttpError::msg)? {
+                    return Ok(Some(chunk));
+                }
+                if dec.is_done() || self.eof {
+                    return Ok(None);
+                }
+            } else {
+                return Ok(None);
+            }
+            match self.next_raw_chunk().await? {
+                Some(raw) => {
+                    if let Some(dec) = self.gzip.as_mut() {
+                        dec.push_input(&raw);
+                    }
+                }
+                None => {
+                    self.eof = true;
+                }
+            }
+        }
+    }
+}
+
+struct ClientBuildSpec {
+    resolver: Arc<dyn DnsResolver>,
+    policy: ClientPolicy,
+    connect_timeout: Duration,
+    tcp_keepalive: Option<Duration>,
+    pool_idle_timeout: Option<Duration>,
+}
+
+fn build_tls_config() -> Result<Arc<ClientConfig>, HttpError> {
+    ensure_tls_provider();
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let verifier =
+        Verifier::new(Arc::clone(&provider)).map_err(|e| HttpError::msg(e.to_string()))?;
+    let cfg = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| HttpError::msg(e.to_string()))?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(verifier))
+        .with_no_client_auth();
+    Ok(Arc::new(cfg))
+}
+
+fn build_hyper_client(spec: ClientBuildSpec) -> Result<HttpClient, HttpError> {
+    let tls_config = build_tls_config()?;
+    let mut http = HttpConnector::new_with_resolver(DynDnsService(spec.resolver));
+    http.enforce_http(false);
+    http.set_connect_timeout(Some(spec.connect_timeout));
+    http.set_keepalive(spec.tcp_keepalive);
+    http.set_nodelay(true);
+    let https = HttpsConnectorBuilder::new()
+        .with_tls_config((*tls_config).clone())
+        .https_or_http()
+        .enable_http1()
+        .wrap_connector(http);
+    let connector = AppConnector::new(
+        https,
+        tls_config,
+        spec.policy.use_env_proxy,
+        spec.connect_timeout,
+    );
+    let mut builder = HyperClient::builder(TokioExecutor::new());
+    if let Some(idle) = spec.pool_idle_timeout {
+        builder.pool_idle_timeout(idle);
+    }
+    Ok(HttpClient {
+        inner: builder.build(connector),
+        policy: spec.policy,
+    })
+}
 
 /// Monotonic generation bumped on OS wake / network restoration so idle TCP/HTTP pools drop.
 static HTTP_POOL_GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -54,16 +606,16 @@ pub(crate) fn evict_idle_http_pools() -> u64 {
     next
 }
 
-/// Generation-tracked lazy HTTP client holder that rebuilds its `reqwest::Client` whenever
+/// Generation-tracked lazy HTTP client holder that rebuilds its [`HttpClient`] whenever
 /// [`evict_idle_http_pools`] advances the generation. Pre-seeded clients stay pinned.
 pub(crate) struct SwappableHttpPool {
-    builder: fn() -> BistreResult<reqwest::Client>,
+    builder: fn() -> BistreResult<HttpClient>,
     pinned: bool,
-    slot: Mutex<Option<(u64, reqwest::Client)>>,
+    slot: Mutex<Option<(u64, HttpClient)>>,
 }
 
-impl std::fmt::Debug for SwappableHttpPool {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for SwappableHttpPool {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SwappableHttpPool")
             .field("pinned", &self.pinned)
             .finish_non_exhaustive()
@@ -73,8 +625,8 @@ impl std::fmt::Debug for SwappableHttpPool {
 impl SwappableHttpPool {
     /// Creates a lazy pool; when `preseeded` is `Some`, that client stays pinned across wakes.
     pub(crate) fn with_optional_client(
-        preseeded: Option<reqwest::Client>,
-        builder: fn() -> BistreResult<reqwest::Client>,
+        preseeded: Option<HttpClient>,
+        builder: fn() -> BistreResult<HttpClient>,
     ) -> Self {
         let pinned = preseeded.is_some();
         let initial = preseeded.map(|c| (http_pool_generation(), c));
@@ -85,8 +637,8 @@ impl SwappableHttpPool {
         }
     }
 
-    /// Returns a live `reqwest::Client` for the current wake generation, rebuilding on demand.
-    pub(crate) fn get(&self) -> BistreResult<reqwest::Client> {
+    /// Returns a live [`HttpClient`] for the current wake generation, rebuilding on demand.
+    pub(crate) fn get(&self) -> BistreResult<HttpClient> {
         let current_gen = http_pool_generation();
         {
             let guard = lock_or_recover(&self.slot, "http_pool");
@@ -118,49 +670,48 @@ impl SwappableHttpPool {
 }
 
 /// Returns the shared generation-tracked provider client, freshly rebuilt after OS wake.
-pub(crate) fn shared_provider_client() -> BistreResult<reqwest::Client> {
+pub(crate) fn shared_provider_client() -> BistreResult<HttpClient> {
     SHARED_PROVIDER_POOL.get()
+}
+
+fn provider_spec(resolver: Arc<dyn DnsResolver>) -> ClientBuildSpec {
+    ClientBuildSpec {
+        resolver,
+        policy: ClientPolicy {
+            user_agent: Some(USER_AGENT),
+            redirect_policy: RedirectPolicy::None,
+            use_env_proxy: true,
+            read_timeout: Some(INITIAL_LINE_TIMEOUT),
+            total_timeout: None,
+        },
+        connect_timeout: Duration::from_secs(15),
+        tcp_keepalive: Some(Duration::from_secs(15)),
+        pool_idle_timeout: Some(Duration::from_mins(1)),
+    }
 }
 
 /// Builds a fresh provider client. The socket read timeout equals the 300 s first-token
 /// budget; the tighter 90 s idle budget between chunks is enforced by the stream loop.
-pub(crate) fn provider_client() -> BistreResult<reqwest::Client> {
-    provider_client_builder()
-        .build()
+pub(crate) fn provider_client() -> BistreResult<HttpClient> {
+    build_hyper_client(provider_spec(Arc::new(SystemDnsResolver)))
         .map_err(|_| err_internal("http_client_init"))
 }
 
 /// The provider client for tests, resolving `host` to a loopback mock server so a request is
 /// treated as a paid, non-local provider.
 #[cfg(test)]
-pub(crate) fn provider_client_resolving(
-    host: &str,
-    addr: SocketAddr,
-) -> BistreResult<reqwest::Client> {
-    provider_client_builder()
-        .resolve(host, addr)
-        .build()
-        .map_err(|_| err_internal("http_client_init"))
+pub(crate) fn provider_client_resolving(host: &str, addr: SocketAddr) -> BistreResult<HttpClient> {
+    let resolver = Arc::new(OverrideDnsResolver {
+        host: host.to_owned(),
+        addr,
+    });
+    build_hyper_client(provider_spec(resolver)).map_err(|_| err_internal("http_client_init"))
 }
-
-fn provider_client_builder() -> reqwest::ClientBuilder {
-    ensure_tls_provider();
-    reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(INITIAL_LINE_TIMEOUT)
-        .tcp_keepalive(Duration::from_secs(15))
-        .pool_idle_timeout(Duration::from_mins(1))
-}
-
-/// Most redirects an OTA feed or artifact request follows.
-pub(crate) const MAX_OTA_REDIRECTS: usize = 6;
 
 /// Validates an initial OTA feed or artifact URL before issuing a request.
 /// Accepts public `https://` URLs and loopback `http://` test feeds; refuses RFC1918,
 /// link-local, loopback `https://`, embedded credentials, and non-HTTP(S) schemes.
-pub(crate) fn validate_ota_initial_url(url: &reqwest::Url) -> Result<(), &'static str> {
+pub(crate) fn validate_ota_initial_url(url: &Url) -> Result<(), &'static str> {
     if !url.username().is_empty() || url.password().is_some() {
         return Err("ota_embedded_credentials");
     }
@@ -184,16 +735,9 @@ pub(crate) fn validate_ota_initial_url(url: &reqwest::Url) -> Result<(), &'stati
 }
 
 /// Validates one OTA redirect hop from `origin` to `target`.
-///
-/// - Rejects hop counts at or above [`MAX_OTA_REDIRECTS`].
-/// - Rejects any HTTPS->HTTP downgrade unconditionally.
-/// - Rejects loopback, `localhost`, RFC1918, link-local, ULA, and embedded-credential targets
-///   for all `https://` origins.
-/// - Permits `http://` loopback -> `http://` loopback strictly for local loopback test feeds
-///   while still rejecting RFC1918 and plain-HTTP public hosts.
 pub(crate) fn validate_ota_redirect(
-    origin: &reqwest::Url,
-    target: &reqwest::Url,
+    origin: &Url,
+    target: &Url,
     hop_count: usize,
 ) -> Result<(), &'static str> {
     if hop_count >= MAX_OTA_REDIRECTS {
@@ -222,86 +766,90 @@ pub(crate) fn validate_ota_redirect(
     Err("insecure OTA redirect")
 }
 
-/// Builds the hardened OTA client: credential-free, `.no_proxy()`, public-only DNS resolver,
+/// Builds the hardened OTA client: credential-free, no proxy, public-only DNS resolver,
 /// and strict redirect validation rejecting downgrades, loopback, and RFC1918 targets.
-pub(crate) fn ota_client() -> BistreResult<reqwest::Client> {
-    ensure_tls_provider();
-    reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .no_proxy()
-        .dns_resolver(Arc::new(crate::ssrf::PublicOnlyDnsResolver::ota()))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            let Some(origin) = attempt.previous().first() else {
-                return attempt.error("missing OTA redirect origin");
-            };
-            match validate_ota_redirect(origin, attempt.url(), attempt.previous().len()) {
-                Ok(()) => attempt.follow(),
-                Err(reason) => attempt.error(reason),
-            }
-        }))
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_mins(1))
-        .build()
-        .map_err(|_| err_internal("ota_client_init"))
+pub(crate) fn ota_client() -> BistreResult<HttpClient> {
+    build_hyper_client(ClientBuildSpec {
+        resolver: Arc::new(crate::ssrf::PublicOnlyDnsResolver::ota()),
+        policy: ClientPolicy {
+            user_agent: Some(USER_AGENT),
+            redirect_policy: RedirectPolicy::Ota,
+            use_env_proxy: false,
+            read_timeout: Some(Duration::from_mins(1)),
+            total_timeout: None,
+        },
+        connect_timeout: Duration::from_secs(15),
+        tcp_keepalive: None,
+        pool_idle_timeout: Some(Duration::from_mins(1)),
+    })
+    .map_err(|_| err_internal("ota_client_init"))
 }
 
 /// Builds a loopback-only client: no proxy, redirects refused, `timeout` per request.
-pub(crate) fn loopback_client(
-    connect: Duration,
-    timeout: Duration,
-) -> BistreResult<reqwest::Client> {
-    ensure_tls_provider();
-    reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(connect)
-        .timeout(timeout)
-        .build()
-        .map_err(|_| err_internal("loopback_client_init"))
-}
-
-/// The public-web rules: a DNS resolver that admits only public addresses, no proxy, no
-/// redirects, and a 10 s connect timeout.
-fn public_builder(resolver: Arc<dyn Resolve>) -> reqwest::ClientBuilder {
-    ensure_tls_provider();
-    reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .dns_resolver(resolver)
-        .connect_timeout(Duration::from_secs(10))
+pub(crate) fn loopback_client(connect: Duration, timeout: Duration) -> BistreResult<HttpClient> {
+    build_hyper_client(ClientBuildSpec {
+        resolver: Arc::new(SystemDnsResolver),
+        policy: ClientPolicy {
+            user_agent: None,
+            redirect_policy: RedirectPolicy::None,
+            use_env_proxy: false,
+            read_timeout: None,
+            total_timeout: Some(timeout),
+        },
+        connect_timeout: connect,
+        tcp_keepalive: None,
+        pool_idle_timeout: Some(Duration::from_mins(1)),
+    })
+    .map_err(|_| err_internal("loopback_client_init"))
 }
 
 /// Builds the public-web client: 30 s per read and 60 s per request.
-pub(crate) fn public_web_client(
-    resolver: Arc<dyn Resolve>,
-) -> Result<reqwest::Client, reqwest::Error> {
-    public_builder(resolver)
-        .read_timeout(Duration::from_secs(30))
-        .timeout(Duration::from_mins(1))
-        .build()
+pub(crate) fn public_web_client(resolver: Arc<dyn DnsResolver>) -> Result<HttpClient, HttpError> {
+    build_hyper_client(ClientBuildSpec {
+        resolver,
+        policy: ClientPolicy {
+            user_agent: Some(USER_AGENT),
+            redirect_policy: RedirectPolicy::None,
+            use_env_proxy: false,
+            read_timeout: Some(Duration::from_secs(30)),
+            total_timeout: Some(Duration::from_mins(1)),
+        },
+        connect_timeout: Duration::from_secs(10),
+        tcp_keepalive: None,
+        pool_idle_timeout: Some(Duration::from_mins(1)),
+    })
 }
 
 /// Builds the public-web client for streams that may stay silent: no read timeout, so each
 /// request sets its own total timeout.
 pub(crate) fn public_stream_client(
-    resolver: Arc<dyn Resolve>,
-) -> Result<reqwest::Client, reqwest::Error> {
-    public_builder(resolver).build()
+    resolver: Arc<dyn DnsResolver>,
+) -> Result<HttpClient, HttpError> {
+    build_hyper_client(ClientBuildSpec {
+        resolver,
+        policy: ClientPolicy {
+            user_agent: Some(USER_AGENT),
+            redirect_policy: RedirectPolicy::None,
+            use_env_proxy: false,
+            read_timeout: None,
+            total_timeout: None,
+        },
+        connect_timeout: Duration::from_secs(10),
+        tcp_keepalive: None,
+        pool_idle_timeout: Some(Duration::from_mins(1)),
+    })
 }
 
 /// Reads the post-decompression body of `resp` up to `min(max_bytes, MAX_CAPPED_BODY_BYTES)`:
 /// returns `broken` on I/O error and `too_large` as soon as the decompressed stream exceeds cap.
 pub(crate) async fn read_body_capped(
-    mut resp: reqwest::Response,
+    mut resp: HttpResponse,
     max_bytes: usize,
     broken: BistreError,
     too_large: BistreError,
 ) -> BistreResult<Vec<u8>> {
     let cap = max_bytes.min(MAX_CAPPED_BODY_BYTES);
-    let encoded = resp
-        .headers()
-        .contains_key(reqwest::header::CONTENT_ENCODING);
+    let encoded = resp.headers().contains_key(CONTENT_ENCODING);
     if !encoded
         && resp
             .content_length()
@@ -340,8 +888,6 @@ mod tests {
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-    /// The OTA client follows redirects (GitHub release links) but never to plain `http` on a
-    /// public host or RFC1918 targets.
     #[tokio::test]
     async fn ota_redirects_only_to_https_or_loopback() -> TestResult {
         let target = MockServer::start(vec![Scripted::status(200)]).await?;
@@ -385,8 +931,8 @@ mod tests {
 
     #[test]
     fn ota_redirect_policy_blocks_downgrade_loopback_and_rfc1918() -> TestResult {
-        let origin = reqwest::Url::parse("https://github.com/baros4294/bistre/releases/latest")?;
-        let public_ok = reqwest::Url::parse("https://objects.githubusercontent.com/pkg.AppImage")?;
+        let origin = Url::parse("https://github.com/baros4294/bistre/releases/latest")?;
+        let public_ok = Url::parse("https://objects.githubusercontent.com/pkg.AppImage")?;
         assert!(validate_ota_redirect(&origin, &public_ok, 1).is_ok());
         assert!(validate_ota_redirect(&origin, &public_ok, MAX_OTA_REDIRECTS).is_err());
         for blocked in [
@@ -403,20 +949,20 @@ mod tests {
             "https://[::ffff:127.0.0.1]/pkg",
             "https://user:pass@example.com/pkg",
         ] {
-            let url = reqwest::Url::parse(blocked)?;
+            let url = Url::parse(blocked)?;
             assert!(
                 validate_ota_redirect(&origin, &url, 1).is_err(),
                 "{blocked} must be refused"
             );
         }
-        let http_public_origin = reqwest::Url::parse("http://example.com/releases/latest")?;
+        let http_public_origin = Url::parse("http://example.com/releases/latest")?;
         assert!(
             validate_ota_redirect(&http_public_origin, &public_ok, 1).is_err(),
             "non-loopback http origin must be refused"
         );
-        let http_loopback_origin = reqwest::Url::parse("http://127.0.0.1:8080/feed")?;
+        let http_loopback_origin = Url::parse("http://127.0.0.1:8080/feed")?;
         assert!(validate_ota_redirect(&http_loopback_origin, &public_ok, 1).is_ok());
-        let https_loopback = reqwest::Url::parse("https://127.0.0.1/pkg")?;
+        let https_loopback = Url::parse("https://127.0.0.1/pkg")?;
         assert!(validate_ota_redirect(&http_loopback_origin, &https_loopback, 1).is_err());
         Ok(())
     }
@@ -484,7 +1030,7 @@ mod tests {
             "file:///etc/passwd",
             "mailto:user@example.com",
         ] {
-            let parsed = reqwest::Url::parse(raw)?;
+            let parsed = Url::parse(raw)?;
             let err = crate::ssrf::validate_public_url_host(&parsed)
                 .err()
                 .ok_or("empty or missing host must be rejected")?;
@@ -519,7 +1065,7 @@ mod tests {
             ),
         ];
         for (resolver, host, expected_detail) in cases {
-            let name: reqwest::dns::Name = host.parse()?;
+            let name: DnsName = host.parse()?;
             let err = resolver
                 .resolve(name)
                 .await

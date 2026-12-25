@@ -77,7 +77,7 @@ pub(crate) async fn search_registry(
     query: &str,
     cursor: Option<&str>,
 ) -> BistreResult<McpRegistryPage> {
-    let mut url = reqwest::Url::parse(REGISTRY_SERVERS_URL)
+    let mut url = crate::url_parse::Url::parse(REGISTRY_SERVERS_URL)
         .map_err(|_| crate::tool_spill::err_invalid("registry_url"))?;
     {
         let mut q = url.query_pairs_mut();

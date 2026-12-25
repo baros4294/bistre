@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use reqwest::header::HeaderMap;
+use http::header::HeaderMap;
 
 use crate::error_policy::MAX_ERROR_BODY_SCAN_BYTES;
 use crate::platform::civil_date::days_from_civil;

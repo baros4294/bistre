@@ -354,7 +354,7 @@ pub(crate) async fn listen_once(
     let mut resp =
         crate::mcp::open_listen_stream(transport, server, bearer, last_event_id.as_deref()).await?;
     match resp.status() {
-        reqwest::StatusCode::UNAUTHORIZED => return Ok(StreamEnd::Unauthorized),
+        http::StatusCode::UNAUTHORIZED => return Ok(StreamEnd::Unauthorized),
         s if s.is_client_error() => return Ok(StreamEnd::Declined),
         s if !s.is_success() => return Err(mcp_err("mcp_listen_status")),
         _ => {}

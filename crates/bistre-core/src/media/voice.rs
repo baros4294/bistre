@@ -15,7 +15,7 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, MoneyMicros, ProviderDialect, ProviderProfile,
     UsageMetrics,
 };
-use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
+use http::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::{Value, json};
 
 pub(crate) use super::live_voice_wire::live_ws_target_with_auth;
@@ -164,7 +164,7 @@ impl<'a> SpeechOptions<'a> {
     reason = "Explicit immutable HTTP parameters keep TTS key-rotation POST pure and testable."
 )]
 async fn post_tts_with_rotation(
-    http: &reqwest::Client,
+    http: &crate::http_clients::HttpClient,
     url: &str,
     base_url: &str,
     keys: &KeyRing,
@@ -173,6 +173,8 @@ async fn post_tts_with_rotation(
     max_bytes: usize,
 ) -> BistreResult<Vec<u8>> {
     let slots = key_attempt_slots(keys, base_url)?;
+    let payload =
+        serde_json::to_vec(body).map_err(|_| crate::tool_spill::err_invalid("tts_json_encode"))?;
     for (idx, key) in slots.iter().enumerate() {
         let mut headers = HeaderMap::new();
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -180,7 +182,7 @@ async fn post_tts_with_rotation(
         let resp = http
             .post(target)
             .headers(headers)
-            .json(body)
+            .body(payload.clone())
             .timeout(TTS_REQUEST_TIMEOUT)
             .send()
             .await
@@ -210,7 +212,7 @@ async fn post_tts_with_rotation(
 }
 
 pub(crate) async fn synthesize_speech_with_privacy(
-    http: &reqwest::Client,
+    http: &crate::http_clients::HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     model: &str,
@@ -286,7 +288,7 @@ pub(crate) async fn synthesize_speech_with_privacy(
     reason = "Explicit immutable parameters keep Gemini TTS serialization pure and testable."
 )]
 async fn synthesize_gemini_tts(
-    http: &reqwest::Client,
+    http: &crate::http_clients::HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     cfg: &MediaHttpConfig,
@@ -345,7 +347,7 @@ async fn synthesize_gemini_tts(
     reason = "Explicit immutable parameters keep OpenAI TTS serialization pure and testable."
 )]
 async fn synthesize_openai_tts(
-    http: &reqwest::Client,
+    http: &crate::http_clients::HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     cfg: &MediaHttpConfig,

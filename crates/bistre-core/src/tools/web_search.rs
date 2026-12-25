@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
-use reqwest::header::HeaderMap;
+use http::header::HeaderMap;
 use serde_json::Value;
 
 use crate::http_clients::loopback_client;
@@ -67,7 +67,7 @@ impl WebSearchBackend {
 
 fn validate_search_url(raw: &str) -> BistreResult<()> {
     let invalid = || crate::tool_spill::err_invalid("invalid_search_endpoint");
-    let parsed = reqwest::Url::parse(raw.trim()).map_err(|_| invalid())?;
+    let parsed = crate::url_parse::Url::parse(raw.trim()).map_err(|_| invalid())?;
     matches!(parsed.scheme(), "http" | "https")
         .then_some(())
         .ok_or_else(invalid)

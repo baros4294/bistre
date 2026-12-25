@@ -28,7 +28,7 @@ fn backend_parse_accepts_auto_searxng_ddg_custom_and_rejects_bad_scheme() -> Bis
 fn retry_after_header_bounds_provider_cooldown() {
     let mut headers = HeaderMap::new();
     headers.insert(
-        reqwest::header::RETRY_AFTER,
+        http::header::RETRY_AFTER,
         HeaderValue::from_static("120"),
     );
     assert_eq!(cooldown_for_status(429, &headers), Duration::from_mins(2));

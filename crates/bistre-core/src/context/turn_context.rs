@@ -57,7 +57,7 @@ pub(crate) fn is_auto_retryable(err: &BistreError) -> bool {
 /// Shared network and tool-execution services for one streaming run.
 #[derive(Clone)]
 pub(crate) struct StreamServices {
-    pub(crate) http: reqwest::Client,
+    pub(crate) http: crate::http_clients::HttpClient,
     pub(crate) web: crate::ssrf::PublicWebTransport,
     pub(crate) mcp_http: crate::mcp::McpHttpTransport,
     pub(crate) vault: Arc<bistre_crypto::LocalSecretVault>,

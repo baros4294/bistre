@@ -4,7 +4,7 @@ Bistre speaks directly to AI providers and local tools from `crates/bistre-core`
 
 ## Provider Wire Dialects
 
-`ProviderDialect` supports four native HTTP/SSE wire protocols over `reqwest` + `rustls` with `rustls-platform-verifier`:
+`ProviderDialect` supports four native HTTP/SSE wire protocols over `hyper` + `rustls` with `rustls-platform-verifier`:
 
 1. **OpenAI Responses (`openai`)**: `/v1/responses` streaming SSE, reasoning summaries, server-side compaction, image/audio/video generation, and built-in web search.
 2. **OpenAI Chat Completions (`openai_compatible`)**: `/v1/chat/completions` for OpenRouter, Ollama, LM Studio, vLLM, and custom compatible gateways, with streaming tool calls and reasoning delta extraction.

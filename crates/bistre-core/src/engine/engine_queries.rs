@@ -59,7 +59,7 @@ pub(crate) fn run_boot_housekeeping(
     vault: &Arc<bistre_crypto::LocalSecretVault>,
     power: &PowerCoordinator,
     web: &ssrf::PublicWebTransport,
-    preseeded_http: Option<&reqwest::Client>,
+    preseeded_http: Option<&http_clients::HttpClient>,
 ) -> BistreResult<Arc<registry::PricingRegistry>> {
     storage.release_all_wallet_reservations()?;
     crate::events::note_write(
@@ -100,7 +100,7 @@ pub(crate) fn run_boot_housekeeping(
 
 /// Initializes the lazily populated provider HTTP client pool, pre-seeding a test client if given.
 pub(crate) fn init_http_lock(
-    preseeded: Option<reqwest::Client>,
+    preseeded: Option<http_clients::HttpClient>,
 ) -> http_clients::SwappableHttpPool {
     http_clients::SwappableHttpPool::with_optional_client(preseeded, providers::build_http_client)
 }
@@ -190,12 +190,12 @@ impl InProcessEngine {
     }
 
     /// Lazily builds the primary provider HTTP client on first use and evicts across OS wakes.
-    pub(crate) fn http_client(&self) -> BistreResult<reqwest::Client> {
+    pub(crate) fn http_client(&self) -> BistreResult<http_clients::HttpClient> {
         self.http.get()
     }
 
     /// Lazily builds the credential-free OTA HTTP client on first use and evicts across OS wakes.
-    pub(crate) fn ota_http_client(&self) -> BistreResult<reqwest::Client> {
+    pub(crate) fn ota_http_client(&self) -> BistreResult<http_clients::HttpClient> {
         self.ota_http.get()
     }
 

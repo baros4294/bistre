@@ -49,7 +49,7 @@ pub(crate) struct UpdateProgress {
 /// Downloads and verifies an OTA payload offline via SHA-256 before staging into `<data_dir>/ota_staging/`.
 #[cfg(test)]
 pub(crate) async fn stage_update_artifact(
-    http: &reqwest::Client,
+    http: &crate::http_clients::HttpClient,
     data_dir: &Path,
     check: &VerifiedManifest,
     current_version: &str,
@@ -62,7 +62,7 @@ pub(crate) async fn stage_update_artifact(
 /// [`stage_update_artifact`] with explicit opt-in for reinstalling the exact running version.
 #[cfg(test)]
 pub(crate) async fn stage_update_artifact_with_mode(
-    http: &reqwest::Client,
+    http: &crate::http_clients::HttpClient,
     data_dir: &Path,
     check: &VerifiedManifest,
     current_version: &str,
@@ -139,10 +139,10 @@ fn cleanup_partial_file(path: &Path) {
 }
 
 async fn open_download_response(
-    http: &reqwest::Client,
+    http: &crate::http_clients::HttpClient,
     url: &str,
     declared_size: u64,
-) -> BistreResult<(reqwest::Response, u64)> {
+) -> BistreResult<(crate::http_clients::HttpResponse, u64)> {
     let resp = http
         .get(url)
         .send()
@@ -169,7 +169,7 @@ async fn open_download_response(
 }
 
 async fn stream_chunks_to_partial<F>(
-    resp: &mut reqwest::Response,
+    resp: &mut crate::http_clients::HttpResponse,
     mut file: File,
     total_bytes: u64,
     on_progress: &mut F,
@@ -271,7 +271,7 @@ async fn fail_stage(
 }
 
 async fn stream_and_verify_partial<F>(
-    resp: &mut reqwest::Response,
+    resp: &mut crate::http_clients::HttpResponse,
     file: File,
     total_bytes: u64,
     expected_size: u64,
@@ -314,7 +314,7 @@ where
 
 /// Downloads, hashes, and atomically stages a verified update payload, emitting throttled progress.
 pub(crate) async fn stage_update_artifact_with_progress<F>(
-    http: &reqwest::Client,
+    http: &crate::http_clients::HttpClient,
     data_dir: &Path,
     check: &VerifiedManifest,
     current_version: &str,

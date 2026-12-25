@@ -15,8 +15,16 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, OnceLock};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::{Method, StatusCode, Url};
+use http::header::{
+    ACCEPT, ACCEPT_LANGUAGE, CONTENT_TYPE, HeaderMap, HeaderValue, LOCATION, USER_AGENT,
+};
+use http::{Method, StatusCode};
+use hyper_util::client::legacy::connect::dns::Name;
+
+use crate::http_clients::{
+    DnsAddrs, DnsResolver, DnsResolving, HttpClient, HttpError, HttpResponse,
+};
+use crate::url_parse::Url;
 
 /// Maximum manually followed redirects.
 pub(crate) const MAX_REDIRECT_HOPS: usize = 6;
@@ -40,8 +48,8 @@ pub(crate) struct PublicFetch {
 
 #[derive(Debug, Default)]
 struct LazyPublicClients {
-    client: OnceLock<Result<reqwest::Client, BistreError>>,
-    stream_client: OnceLock<Result<reqwest::Client, BistreError>>,
+    client: OnceLock<Result<HttpClient, BistreError>>,
+    stream_client: OnceLock<Result<HttpClient, BistreError>>,
 }
 
 /// Hardened transport for model-directed web traffic (lazy-initialized on first use).
@@ -69,9 +77,9 @@ impl PublicWebTransport {
     }
 
     fn lazy_init(
-        slot: &OnceLock<Result<reqwest::Client, BistreError>>,
-        build: fn(Arc<dyn Resolve>) -> Result<reqwest::Client, reqwest::Error>,
-    ) -> BistreResult<&reqwest::Client> {
+        slot: &OnceLock<Result<HttpClient, BistreError>>,
+        build: fn(Arc<dyn DnsResolver>) -> Result<HttpClient, HttpError>,
+    ) -> BistreResult<&HttpClient> {
         slot.get_or_init(|| {
             build(Arc::new(PublicOnlyDnsResolver::generic()))
                 .map_err(|_| blocked("public_transport_init_failed"))
@@ -80,11 +88,11 @@ impl PublicWebTransport {
         .map_err(Clone::clone)
     }
 
-    fn client(&self) -> BistreResult<&reqwest::Client> {
+    fn client(&self) -> BistreResult<&HttpClient> {
         Self::lazy_init(&self.clients.client, crate::http_clients::public_web_client)
     }
 
-    fn stream_client(&self) -> BistreResult<&reqwest::Client> {
+    fn stream_client(&self) -> BistreResult<&HttpClient> {
         Self::lazy_init(
             &self.clients.stream_client,
             crate::http_clients::public_stream_client,
@@ -93,7 +101,7 @@ impl PublicWebTransport {
 
     /// `GET` with manual redirect validation and a streamed `max_bytes` body cap.
     pub(crate) async fn get(&self, url: &str, max_bytes: usize) -> BistreResult<PublicFetch> {
-        self.get_with_headers(url, &reqwest::header::HeaderMap::new(), max_bytes)
+        self.get_with_headers(url, &HeaderMap::new(), max_bytes)
             .await
     }
 
@@ -103,7 +111,7 @@ impl PublicWebTransport {
     pub(crate) async fn get_with_headers(
         &self,
         url: &str,
-        headers: &reqwest::header::HeaderMap,
+        headers: &HeaderMap,
         max_bytes: usize,
     ) -> BistreResult<PublicFetch> {
         let client = self.client()?;
@@ -121,7 +129,7 @@ impl PublicWebTransport {
             if resp.status().is_redirection() {
                 let location = resp
                     .headers()
-                    .get(reqwest::header::LOCATION)
+                    .get(LOCATION)
                     .ok_or_else(|| blocked("redirect_without_location"))?
                     .to_str()
                     .map_err(|_| blocked("redirect_without_location"))?;
@@ -149,10 +157,10 @@ impl PublicWebTransport {
         &self,
         method: Method,
         url: &str,
-        headers: reqwest::header::HeaderMap,
+        headers: HeaderMap,
         body: PublicBody,
         max_bytes: usize,
-    ) -> BistreResult<(StatusCode, reqwest::header::HeaderMap, Vec<u8>)> {
+    ) -> BistreResult<(StatusCode, HeaderMap, Vec<u8>)> {
         let mut req = self
             .client()?
             .request(method, validate_public_url(url)?)
@@ -177,14 +185,22 @@ impl PublicWebTransport {
     pub(crate) async fn open_json_stream(
         &self,
         url: &str,
-        headers: reqwest::header::HeaderMap,
+        mut headers: HeaderMap,
         body: Option<&serde_json::Value>,
         max_open: std::time::Duration,
-    ) -> BistreResult<reqwest::Response> {
+    ) -> BistreResult<HttpResponse> {
         let client = self.stream_client()?;
         let parsed = validate_public_url(url)?;
         let req = match body {
-            Some(b) => client.post(parsed).headers(headers).json(b),
+            Some(b) => {
+                let payload = serde_json::to_vec(b).map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::InvalidInput, "json_encode")
+                })?;
+                if !headers.contains_key(CONTENT_TYPE) {
+                    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+                }
+                client.post(parsed).headers(headers).body(payload)
+            }
             None => client.get(parsed).headers(headers),
         };
         let resp = req.timeout(max_open).send().await.map_err(|_| {
@@ -200,7 +216,7 @@ impl PublicWebTransport {
 /// Streams post-decompression bytes from `resp` up to `min(max_bytes, MAX_PUBLIC_DECOMPRESSED_BYTES)`.
 /// When `fail_on_truncate` is true, overflow fails closed with `response_too_large`.
 pub(crate) async fn read_capped_mode(
-    mut resp: reqwest::Response,
+    mut resp: HttpResponse,
     final_url: &str,
     max_bytes: usize,
     fail_on_truncate: bool,
@@ -209,7 +225,7 @@ pub(crate) async fn read_capped_mode(
     let status = resp.status().as_u16();
     let content_type = resp
         .headers()
-        .get(reqwest::header::CONTENT_TYPE)
+        .get(CONTENT_TYPE)
         .and_then(|v| match v.to_str() {
             Ok(s) => Some(s.to_owned()),
             Err(_) => None,
@@ -284,15 +300,9 @@ pub(crate) fn validate_public_url(raw: &str) -> BistreResult<Url> {
 
 /// Returns a filtered copy of `headers` keeping ONLY the minimal safe non-sensitive header
 /// allowlist for cross-origin redirects (`accept`, `accept-language`, `user-agent`).
-pub fn filter_cross_origin_redirect_headers(
-    headers: &reqwest::header::HeaderMap,
-) -> reqwest::header::HeaderMap {
-    let mut safe = reqwest::header::HeaderMap::new();
-    for name in [
-        reqwest::header::ACCEPT,
-        reqwest::header::ACCEPT_LANGUAGE,
-        reqwest::header::USER_AGENT,
-    ] {
+pub fn filter_cross_origin_redirect_headers(headers: &HeaderMap) -> HeaderMap {
+    let mut safe = HeaderMap::new();
+    for name in [ACCEPT, ACCEPT_LANGUAGE, USER_AGENT] {
         for value in headers.get_all(&name) {
             safe.append(name.clone(), value.clone());
         }
@@ -404,8 +414,8 @@ impl PublicOnlyDnsResolver {
     }
 }
 
-impl Resolve for PublicOnlyDnsResolver {
-    fn resolve(&self, name: Name) -> Resolving {
+impl DnsResolver for PublicOnlyDnsResolver {
+    fn resolve(&self, name: Name) -> DnsResolving {
         let host = name.as_str().to_owned();
         let localhost_detail = self.localhost_detail;
         let no_public_address_detail = self.no_public_address_detail;
@@ -425,7 +435,7 @@ impl Resolve for PublicOnlyDnsResolver {
                 return Err(Box::new(blocked(no_public_address_detail))
                     as Box<dyn std::error::Error + Send + Sync>);
             }
-            Ok(Box::new(resolved.into_iter()) as Addrs)
+            Ok(Box::new(resolved.into_iter()) as DnsAddrs)
         })
     }
 }
