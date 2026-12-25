@@ -114,7 +114,12 @@ fn storage_settings_and_bg_task_rpcs_offload_to_blocking_pool() -> TestResult {
     })??;
     assert!(deleted);
 
+    let stale = std::time::SystemTime::now() - Duration::from_mins(11);
     root.write("attachments/orphan.txt", b"orphan-bytes")?;
+    std::fs::File::options()
+        .write(true)
+        .open(dir.path().join("attachments/orphan.txt"))?
+        .set_modified(stale)?;
     let freed = assert_runs_on_blocking_pool(|| engine.clean_unused_storage_files())??;
     assert!(freed >= 12);
 
@@ -290,11 +295,17 @@ fn two_worker_runtime_avoids_stalls_during_storage_gc_and_request_inspect() -> T
         let gc_dir_two = tempfile::tempdir()?;
         let gc_eng_one = open_test_engine(gc_dir_one.path())?;
         let gc_eng_two = open_test_engine(gc_dir_two.path())?;
+        let stale = std::time::SystemTime::now() - Duration::from_mins(11);
         for dir in [gc_dir_one.path(), gc_dir_two.path()] {
             let root = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())?;
             root.create_dir_all("attachments")?;
             for i in 0..2_500_u32 {
-                root.write(format!("attachments/orphan_{i:04}.tmp"), b"junk-data")?;
+                let rel = format!("attachments/orphan_{i:04}.tmp");
+                root.write(&rel, b"junk-data")?;
+                std::fs::File::options()
+                    .write(true)
+                    .open(dir.join(rel))?
+                    .set_modified(stale)?;
             }
         }
         let (gc_max_lag_ms, gc_wall) = measure_async_timer_lag("clean_unused_storage_files", || async {

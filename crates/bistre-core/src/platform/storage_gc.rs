@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::io::Read as _;
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 use bistre_protocol::BistreResult;
 use bistre_storage::StorageHandle;
@@ -16,6 +17,9 @@ use crate::tool_spill::{err_internal, err_invalid, err_not_found};
 /// Bounded per-batch filesystem GC page size and total safety cap.
 const GC_BATCH_SIZE: usize = 256;
 const MAX_GC_FILES_VISITED: usize = 65_536;
+/// Minimum modification-time age before unreferenced attachments or temp/partial files are
+/// eligible for garbage collection.
+pub(crate) const GC_MTIME_GRACE_WINDOW: Duration = Duration::from_mins(10);
 
 /// Builds the live referenced-path set from a single consistent SQLite snapshot covering
 /// `attachments`, `nodes`, `steering_queue`, and `background_tasks`.
@@ -65,9 +69,21 @@ fn collect_steering_attachment_refs(raw: &str, out: &mut HashSet<String>) {
     }
 }
 
+fn is_older_than_grace(meta: &std::fs::Metadata, now: SystemTime, min_age: Duration) -> bool {
+    let Ok(modified) = meta.modified() else {
+        return false;
+    };
+    let Ok(age) = now.duration_since(modified) else {
+        return false;
+    };
+    age >= min_age
+}
+
 fn collect_gc_candidates_paginated(
     data_dir: &Path,
     live_refs: &HashSet<String>,
+    now: SystemTime,
+    min_age: Duration,
 ) -> Vec<(String, u64)> {
     let mut doomed = Vec::new();
     walk_confined_files(data_dir, 4, MAX_GC_FILES_VISITED, |rel_str, meta| {
@@ -77,7 +93,13 @@ fn collect_gc_candidates_paginated(
         let is_temp = rel_str.contains("/.tmp-")
             || has_ext_ci(&rel_str, "tmp")
             || has_ext_ci(&rel_str, "partial");
-        if categorize_rel_path(&rel_str) == "attachments" || is_temp || is_stale_update(&rel_str) {
+        let needs_grace = categorize_rel_path(&rel_str) == "attachments" || is_temp;
+        let eligible = if needs_grace {
+            is_older_than_grace(meta, now, min_age)
+        } else {
+            is_stale_update(&rel_str)
+        };
+        if eligible {
             doomed.push((rel_str, meta.len()));
         }
     });
@@ -90,8 +112,17 @@ pub(crate) fn clean_unused_storage_files(
     data_dir: &Path,
     storage: &StorageHandle,
 ) -> BistreResult<u64> {
+    clean_unused_storage_files_at(data_dir, storage, SystemTime::now(), GC_MTIME_GRACE_WINDOW)
+}
+
+pub(crate) fn clean_unused_storage_files_at(
+    data_dir: &Path,
+    storage: &StorageHandle,
+    now: SystemTime,
+    min_age: Duration,
+) -> BistreResult<u64> {
     let live_refs = collect_live_storage_ref_set(data_dir, storage)?;
-    let doomed = collect_gc_candidates_paginated(data_dir, &live_refs);
+    let doomed = collect_gc_candidates_paginated(data_dir, &live_refs, now, min_age);
     let mut freed = 0_u64;
     for batch in doomed.chunks(GC_BATCH_SIZE) {
         for (rel_path, size_bytes) in batch {

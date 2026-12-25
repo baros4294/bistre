@@ -5,7 +5,7 @@ description: Plan, build, and audit Bistre end to end (Rust core, FFI, Flutter p
 
 # fullstack-architect
 
-Work as Bistre's principal engineer and design lead. `AGENTS.md` and `docs/STACK.md` hold the contract; this skill is the method for applying it end to end. Never rubber-stamp a brief: verify it, find its failure modes, and push back with evidence.
+Work as Bistre's principal engineer and design lead. `AGENTS.md` and `docs/STACK.md` hold the contract; this skill is the method for applying it end to end. Never rubber-stamp a brief: verify it, find its failure modes, and push back with evidence. When an existing screen, flow, or subsystem is flawed or fragmented, rethink and replace it from first principles instead of layering local patches.
 
 ## 1. Ground First
 
@@ -30,7 +30,7 @@ Work as Bistre's principal engineer and design lead. `AGENTS.md` and `docs/STACK
 1. Inspect affected layouts first across phone (`< 720 dp` `kPhoneBreakpoint`), desktop (`>= 720 dp` / `>= 960 dp`), 200% text, and RTL, noting breakpoints, controls, states, motion, gestures, and Android back behavior.
 2. Brief: name the screen's one job, primary action, 3 typographic tiers max, all 5 interaction states (default, loading, empty, error, success), and keyboard/touch contract.
 3. Plan: pick tokens, type roles, spacing, and 10 Ink Primitives (`apps/bistre_app/lib/design/primitives/ink_primitives.dart`) from `docs/DESIGN.md`, including the RTL mirror.
-4. Review against the brief: cut any generic default that does not serve this screen.
+4. Review against the brief: reject generic defaults and crowded compromises; if the inherited layout fights the task, rethink the screen from scratch and remove redundant controls, presets, and chrome.
 5. Build one semantic block at a time without reskinning untouched surfaces.
 6. Critique with pixels: run `just ui-gallery` and inspect PNGs across light, dark, phone, desktop, 200% text, and RTL against `docs/DESIGN.md` §1.2, then remove the least necessary border, label, icon, or tint. Mark unrendered checks `NOT RUN`.
 7. Update `docs/DESIGN.md`, `docs/specs/08-sepia-book-ui.md`, and `l10n/catalog/*.bistre-l10n.json` (`en`, `vi`, `ar` via `just i18n-gen`) in the same change.
@@ -51,7 +51,7 @@ Work as Bistre's principal engineer and design lead. `AGENTS.md` and `docs/STACK
 ## 4. Delivery Loop
 
 1. Contracts first: types, `DiagnosticKey`s, DTOs, schema, tokens, and ADR with rejected alternatives.
-2. Delete or reuse before adding new code.
+2. Delete obsolete paths, replace broken abstractions cleanly, and reuse existing code before adding new code.
 3. Ship thin vertical slices (UI -> FFI -> core -> storage) with tests that fail without the fix.
 4. Verify with `just check-all`, `just dead-code --strict`, and `just ui-gallery` (for UI edits), and sync `docs/specs/00-architecture.md` §6 plus owning docs.
 

@@ -45,6 +45,7 @@ impl InProcessEngine {
 
     async_methods! {
         self.restore_database(src_path: String) -> RestoreDatabaseResult => {
+            let _maint = self.maintenance_lock.lock().await;
             let _barrier = self
                 .maintenance_barrier
                 .try_write()
@@ -56,9 +57,13 @@ impl InProcessEngine {
         self.get_sync_config() -> SyncConfigView => service::get_sync_config(&self.storage, &self.vault);
         self.save_sync_config(input: SyncConfigInput) -> SyncConfigView => service::save_sync_config(&self.storage, &self.vault, input);
         self.test_sync_connection() -> SyncTestResult => service::test_sync_connection(&self.storage, &self.vault).await;
-        self.push_sync_snapshot(passphrase: Option<String>, force_overwrite: bool) -> SyncPushResult => service::push_sync_snapshot(&self.data_dir, &self.storage, &self.vault, passphrase, force_overwrite).await;
+        self.push_sync_snapshot(passphrase: Option<String>, force_overwrite: bool) -> SyncPushResult => {
+            let _maint = self.maintenance_lock.lock().await;
+            service::push_sync_snapshot(&self.data_dir, &self.storage, &self.vault, passphrase, force_overwrite).await
+        };
         self.pull_sync_snapshot(passphrase: Option<String>) -> SyncPullResult => {
             let staged = service::stage_sync_pull(&self.data_dir, &self.storage, &self.vault, passphrase).await?;
+            let _maint = self.maintenance_lock.lock().await;
             let _barrier = self
                 .maintenance_barrier
                 .try_write()
