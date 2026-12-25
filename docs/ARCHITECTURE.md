@@ -12,7 +12,7 @@ The Cargo workspace (Rust edition 2024, MSRV 1.100, version `2.8.0`) contains se
 - `crates/bistre-core`: `InProcessEngine`, provider clients, `ParsedHistory` context assembly, `TurnStepSnapshot` per-turn caching, Wallet Shield fixed-point spend accounting, agent harness, tool runtime, MCP client, subagents, skills, cron scheduler, sync archives, and OTA manifest verification.
 - `crates/bistre-ipc-client`: desktop client connecting to `bistre-daemon` over Unix domain sockets (Linux) or named pipes (Windows) with framed JSON-RPC and event subscriptions.
 - `crates/bistre-daemon`: headless desktop engine host managing the single `InProcessEngine`, sleep-immunity / wake-lock lifecycle, and multi-window IPC (main shell and Quick Ask).
-- `crates/bistre-ffi`: `flutter_rust_bridge` v2 adapter (`=2.13.0`). Desktop builds compile thin IPC delegation to `bistre-daemon` by default; Android builds enable `--features in-process-engine` to host `InProcessEngine` in-process alongside the Kotlin foreground service.
+- `crates/bistre-ffi`: direct `dart:ffi` C ABI bridge. Desktop builds compile thin IPC delegation to `bistre-daemon` by default; Android builds enable `--features in-process-engine` to host `InProcessEngine` in-process alongside the Kotlin foreground service.
 - `tools/bistre-tool`: repository guard, formatting, dead-code, i18n, and FFI isolation checker (`bistre-tool check`, `bistre-tool ffi-isolation`).
 
 ## Runtime Topology
