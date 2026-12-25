@@ -26,6 +26,7 @@ Future<int> runFlutterShardedTests(
   bool githubAnnotations = false,
   bool strictRuntimes = false,
   bool? forceVerbose,
+  bool showSpinner = true,
 }) async {
   SingleRunLock? lock;
   if (acquireLock) {
@@ -112,7 +113,7 @@ Future<int> runFlutterShardedTests(
 
     Timer? ticker;
     var frameIdx = 0;
-    if (reporter.caps.isTty) {
+    if (showSpinner && reporter.caps.isTty) {
       ticker = Timer.periodic(const Duration(milliseconds: 120), (_) {
         final sp = reporter
             .glyphs
@@ -139,7 +140,7 @@ Future<int> runFlutterShardedTests(
       exitVal = await proc.exitCode;
     } finally {
       ticker?.cancel();
-      if (reporter.caps.isTty) {
+      if (showSpinner && reporter.caps.isTty) {
         stderr.write('\r\x1b[2K');
       }
     }

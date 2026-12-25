@@ -57,8 +57,8 @@
     "apps/bistre_app/lib/design/theme/bistre_theme.dart": 571,
     "apps/bistre_app/lib/features/chat/composer/folio_composer.dart": 588,
     "apps/bistre_app/lib/features/chat/composer/media_options_popover.dart": 490,
-    "apps/bistre_app/lib/features/chat/feed/folio_message_feed.dart": 796,
-    "apps/bistre_app/lib/features/chat/feed/folio_passage_item.dart": 724,
+    "apps/bistre_app/lib/features/chat/feed/folio_message_feed.dart": 766,
+    "apps/bistre_app/lib/features/chat/feed/folio_passage_item.dart": 723,
     "apps/bistre_app/lib/features/chat/markdown/markdown_block_parser.dart": 627,
     "apps/bistre_app/lib/features/chat/markdown/markdown_cards.dart": 478,
     "apps/bistre_app/lib/features/chat/markdown/markdown_folio_view.dart": 526,
@@ -101,7 +101,8 @@
     "crates/bistre-core/src/tools/web_search.rs": 579,
     "crates/bistre-protocol/src/records.rs": 482,
     "crates/bistre-storage/src/thread_repo.rs": 521,
-    "tools/bistre-lint-ast/src/guard/gates/doc_indexes.rs": 477
+    "tools/bistre-lint-ast/src/guard/gates/doc_indexes.rs": 477,
+    "tools/bistre_guard/lib/check_all.dart": 508
   },
   "pre_2b_ast_allowlist": {
     "crates/bistre-storage/src/wal_maintenance.rs::rust-sqlite-without-rowid": 1
@@ -453,6 +454,6 @@
     "apps/bistre_app/analysis_options.yaml": "5bd79b1564a34088451093b2777c12669b90596e1a857008b774bd4fb4a3f34a",
     "clippy.toml": "b438ee072847fb96623af920eae100b757f793affe8f243f4974ae09e4735e61",
     "deny.toml": "f6334bb4f6a1e5de7a2eeab42c9937ec8704ed410d97ff5a72f7db783d3c5728",
-    "justfile": "ce140d019a0413ff227caa2247459ac1f532f6e756e80702128079e3ffb1e982"
+    "justfile": "b39d8dcb1d091aa9fc1d936c13df7e5e7399b6b7d63101243789b4f2c0f72c3c"
   }
 }

@@ -128,6 +128,14 @@ ALL_JOBS: List[str] = [
     "android-arm64-16kb",
 ]
 
+PR_EXCLUDED_JOBS: Set[str] = {
+    "packaging-validate",
+    "rust-windows",
+    "flutter-desktop-linux",
+    "flutter-desktop-windows",
+    "android-arm64-16kb",
+}
+
 GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
     ".github/scripts/provision-android-sdk.sh": {
         "android-arm64-16kb",
@@ -575,6 +583,8 @@ def plan_single_pr(
     if directly_touched_crates:
         has_guard_lint = True
         has_rust_linux = True
+        if is_main_commit:
+            has_rust_windows = True
 
     selected_jobs_set: Set[str] = set(extra_jobs)
     if has_guard_lint or has_supply_chain or has_github or has_packaging:
@@ -598,6 +608,8 @@ def plan_single_pr(
         selected_jobs_set.add("flutter-desktop-windows")
     if has_android:
         selected_jobs_set.add("android-arm64-16kb")
+    if not is_main_commit:
+        selected_jobs_set.difference_update(PR_EXCLUDED_JOBS)
     if not selected_jobs_set and files:
         selected_jobs_set.add("guard-and-lint")
     selected_jobs: List[str] = [job for job in ALL_JOBS if job in selected_jobs_set]
@@ -629,16 +641,11 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
             [
                 {
                     "os": "ubuntu-24.04",
-                    "shard": 1,
-                    "shards": 2,
-                    "label": "ubuntu-24.04, shard 1/2",
-                },
-                {
-                    "os": "ubuntu-24.04",
-                    "shard": 2,
-                    "shards": 2,
-                    "label": "ubuntu-24.04, shard 2/2",
-                },
+                    "shard": shard,
+                    "shards": 4,
+                    "label": f"ubuntu-24.04, shard {shard}/4",
+                }
+                for shard in (1, 2, 3, 4)
             ]
             if rust_linux
             else []
@@ -647,10 +654,11 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
             [
                 {
                     "os": "windows-2025",
-                    "shard": 1,
-                    "shards": 1,
-                    "label": "windows-2025",
+                    "shard": shard,
+                    "shards": 4,
+                    "label": f"windows-2025, shard {shard}/4",
                 }
+                for shard in (1, 2, 3, 4)
             ]
             if rust_windows
             else []
@@ -668,6 +676,7 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
         "packaging": str("packaging-validate" in jobs).lower(),
         "rust_linux": str(rust_linux).lower(),
         "rust_windows": str(rust_windows).lower(),
+        "rust_test": str(bool(rust_test_matrix)).lower(),
         "rust_os_matrix": json.dumps(rust_os, separators=(",", ":")),
         "rust_test_matrix": json.dumps(rust_test_matrix, separators=(",", ":")),
         "ffi_roundtrip": str("ffi-roundtrip" in jobs).lower(),
@@ -708,7 +717,7 @@ def should_plan_selectively(
     if event == "workflow_dispatch":
         if base_ref or pr_number:
             return is_pr_scoped_dispatch(event, base_ref, pr_number)
-        return bool(normalized_ref)
+        return bool(normalized_ref) and normalized_ref != "refs/heads/main"
     return False
 
 
@@ -750,9 +759,11 @@ def main() -> int:
             for line in pathlib.Path(args.changed_file).read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
+        is_pr_dispatch = is_pr_scoped_dispatch(args.event, args.base_ref, args.pr_number)
         is_main_commit = (
-            args.event in ("push", "workflow_dispatch")
+            args.event == "push"
             and args.ref.strip() == "refs/heads/main"
+            and not is_pr_dispatch
         )
         flags = inspect_git_diff_flags(
             args.base_sha,

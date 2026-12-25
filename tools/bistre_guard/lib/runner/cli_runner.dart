@@ -121,6 +121,7 @@ Future<int> runWrappedStep({
   required String executable,
   required List<String> args,
   String? workingDirectory,
+  Map<String, String>? environment,
   String reproCommand = '',
   List<String> verboseExtraArgs = const <String>[],
   bool acquireLock = false,
@@ -128,6 +129,7 @@ Future<int> runWrappedStep({
   bool githubAnnotations = false,
   String? summaryFile,
   bool? forceVerbose,
+  bool showSpinner = true,
 }) async {
   SingleRunLock? lock;
   if (acquireLock) {
@@ -150,6 +152,7 @@ Future<int> runWrappedStep({
         executable,
         fullArgs,
         workingDirectory: workDir,
+        environment: environment,
         mode: ProcessStartMode.inheritStdio,
         runInShell: Platform.isWindows,
       );
@@ -181,6 +184,7 @@ Future<int> runWrappedStep({
       executable,
       args,
       workingDirectory: workDir,
+      environment: environment,
       runInShell: Platform.isWindows,
     );
     final outFuture = proc.stdout.transform(utf8.decoder).join();
@@ -188,7 +192,7 @@ Future<int> runWrappedStep({
 
     Timer? spinnerTimer;
     var frameIdx = 0;
-    if (reporter.caps.isTty) {
+    if (showSpinner && reporter.caps.isTty) {
       spinnerTimer = Timer.periodic(const Duration(milliseconds: 120), (_) {
         final frame = reporter
             .glyphs
@@ -215,7 +219,7 @@ Future<int> runWrappedStep({
       code = await proc.exitCode;
     } finally {
       spinnerTimer?.cancel();
-      if (reporter.caps.isTty) {
+      if (showSpinner && reporter.caps.isTty) {
         stderr.write('\r\x1b[2K');
       }
     }

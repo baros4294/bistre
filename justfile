@@ -43,10 +43,15 @@ _i18n *args:
 check-fast:
   @just _guard check-fast
 
-# Run full verification suite (parallel static gates, locked Rust & 4-shard Flutter tests, ledger + receipt)
+# Run fast verification suite (parallel static gates + concurrent Rust fast tests & 4-shard Flutter tests)
 [group('verify')]
 check-all:
   @just _guard check-all
+
+# Run exhaustive verification suite (includes Rust doctests and heavy fuzz/proptest/stress/bench binaries)
+[group('verify')]
+check-full:
+  @just _guard check-full
 
 # Run unified repository guards (native Rust engine: policy lock, syn AST, i18n, ratchets, shard coverage, docs, CI, formatting)
 [group('verify')]
