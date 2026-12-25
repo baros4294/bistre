@@ -49,18 +49,10 @@ static void cancel_post_boot_trim(MyApplication* self) {
 // Most files one drop sends, as on Windows.
 constexpr guint kMaxDroppedFiles = 16;
 
-// Bounded cold-start handoff queue cap (matching AndroidHostContract.MAX_PENDING_HANDOFFS).
-constexpr guint kMaxPendingHandoffs = 16;
-
 struct PendingHandoff {
   gchar* id;
   gchar* kind;
   gchar* thread_id;
-};
-
-struct HandoffPushCtx {
-  GWeakRef app_ref;
-  gchar* handoff_id;
 };
 
 static void pending_handoff_free(gpointer data) {
@@ -76,34 +68,6 @@ static void clear_pending_handoffs(MyApplication* self) {
   if (self == nullptr || self->pending_handoffs == nullptr) return;
   g_queue_free_full(self->pending_handoffs, pending_handoff_free);
   self->pending_handoffs = nullptr;
-}
-
-static void remove_pending_handoff_by_id(MyApplication* self, const gchar* id) {
-  if (self == nullptr || self->pending_handoffs == nullptr || id == nullptr) return;
-  for (GList* l = self->pending_handoffs->head; l != nullptr; l = l->next) {
-    auto* item = static_cast<PendingHandoff*>(l->data);
-    if (item != nullptr && g_strcmp0(item->id, id) == 0) {
-      g_queue_delete_link(self->pending_handoffs, l);
-      pending_handoff_free(item);
-      return;
-    }
-  }
-}
-
-static void on_handoff_push_reply_cb(GObject* object, GAsyncResult* result, gpointer user_data) {
-  auto* ctx = static_cast<HandoffPushCtx*>(user_data);
-  g_autoptr(GError) error = nullptr;
-  g_autoptr(FlMethodResponse) response =
-      fl_method_channel_invoke_method_finish(FL_METHOD_CHANNEL(object), result, &error);
-  if (response != nullptr && FL_IS_METHOD_SUCCESS_RESPONSE(response)) {
-    g_autoptr(MyApplication) self = MY_APPLICATION(g_weak_ref_get(&ctx->app_ref));
-    if (self != nullptr) {
-      remove_pending_handoff_by_id(self, ctx->handoff_id);
-    }
-  }
-  g_weak_ref_clear(&ctx->app_ref);
-  g_free(ctx->handoff_id);
-  g_free(ctx);
 }
 
 // Most `;`-joined patterns one dialog filter takes.
