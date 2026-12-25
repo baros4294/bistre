@@ -40,9 +40,9 @@ Direct installers for Windows, Linux, and Android. Once installed, Bistre verifi
 
 ## Screenshots
 
-| Dark theme (Pure Black) | Tables, LaTeX math, Mermaid |
+| Dark theme (Warm Dark) | Tables, LaTeX math, Mermaid |
 |---|---|
-| ![Bistre Pure Black theme](apps/bistre_app/test/goldens/linux/shell-inspector.png) | ![Tables, LaTeX math, and Mermaid diagram](apps/bistre_app/test/goldens/linux/shell-chat-rich-table-math-mermaid.png) |
+| ![Bistre Warm Dark theme](apps/bistre_app/test/goldens/linux/hc-chat-night-desktop.png) | ![Tables, LaTeX math, and Mermaid diagram](apps/bistre_app/test/goldens/linux/shell-chat-rich-table-math-mermaid.png) |
 
 <p align="center">
   <img src="apps/bistre_app/test/goldens/linux/matrix-chat-day-phone-100-vi.png" alt="Mobile chat in Warm Sepia" width="240" />
@@ -74,7 +74,7 @@ One pure-Rust core handles protocols, storage, budgeting, tools, and cryptograph
 
 ```text
 apps/bistre_app           Thin pure-Widgets Flutter UI (zero HTTP, SQL, or domain logic)
-crates/bistre-ffi         flutter_rust_bridge v2 DTO bridge & 16 ms delta coalescing (IPC-only on desktop)
+crates/bistre-ffi         Direct dart:ffi C ABI bridge & 16 ms delta coalescing (IPC-only on desktop)
 crates/bistre-ipc-client  Desktop Named Pipe / Unix domain socket mux client & daemon relaunch
 crates/bistre-core        Providers, SSE, tokenizer, compaction, tools, MCP, Wallet Shield
 crates/bistre-storage     Single-writer SQLite WAL actor, Expand-Contract migrations (v25), FTS5 search
@@ -83,9 +83,10 @@ crates/bistre-protocol    Shared domain types, MoneyMicros, and typed Diagnostic
 crates/bistre-daemon      Active-scoped desktop daemon (IPC, housekeeping, OS sleep guard)
 ```
 
-- Architecture and live implementation status: [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md)
-- Technical specifications: [`docs/specs/`](docs/specs/) · Architecture Decision Records: [`docs/adr/`](docs/adr/)
-- Design system and visual tokens: [`docs/DESIGN.md`](docs/DESIGN.md)
+- Architecture and crate topology: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- Providers, agent loop, tools, and MCP: [`docs/PROVIDERS_AND_AGENT.md`](docs/PROVIDERS_AND_AGENT.md)
+- Design system and visual tokens: [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md)
+- CI, quality gates, and release packaging: [`docs/CI_AND_RELEASE.md`](docs/CI_AND_RELEASE.md)
 
 ## Quick Start (Development)
 
@@ -105,16 +106,9 @@ cd apps/bistre_app && flutter run -d windows   # or -d linux
 # Run all formatting, architecture guard, lint, i18n, Rust, and Flutter gates
 just check-all
 
-# Render UI gallery screenshots (desktop, phone, 200% text, RTL)
-just ui-gallery
-
 # Print or raise the app version (see CONTRIBUTING.md, Releases)
 just version
 just bump minor
-
-# Check local build cache budgets; keep only the debug and Android caches
-just disk
-just prune
 ```
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full developer workflow, translation guide, and CI overview.
@@ -131,5 +125,4 @@ Bistre ships with hot-loadable ICU message catalogs under [`l10n/catalog/`](l10n
 
 - Security: See [`SECURITY.md`](SECURITY.md) for vulnerability reporting and our cryptographic release verification model.
 - Contributing: See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.md`](AGENTS.md) for engineering invariants.
-- Code of Conduct: Participation is governed by [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 - License: Released under the [MIT License](LICENSE). Third-party attributions live in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

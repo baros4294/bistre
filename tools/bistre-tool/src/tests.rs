@@ -338,3 +338,56 @@ fn i18n_helpers_parse_placeholders_and_dart_idents() {
     );
     assert!(ph.contains("count") && ph.contains("name") && ph.len() == 2);
 }
+
+#[test]
+fn doc_links_catches_broken_and_allows_valid_external_anchor_and_fenced() -> Result<(), String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/bistre-doc-links-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    std::fs::create_dir_all(root.join("docs/sub")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(&root.join("EXISTING.md"), "# Exists\n")?;
+    crate::io_util::write_string(
+        &root.join("README.md"),
+        concat!(
+            "[ok](EXISTING.md)\n",
+            "[frag](EXISTING.md#section)\n",
+            "[query](EXISTING.md?raw=1)\n",
+            "[dir](docs/sub/)\n",
+            "[ext1](https://example.com/a)\n",
+            "[ext2](http://example.com/b)\n",
+            "[mail](mailto:test@example.com)\n",
+            "[anchor](#local-heading)\n",
+            "```md\n",
+            "[ignored-in-fence](MISSING_FENCED.md)\n",
+            "```\n",
+            "[broken](MISSING_ROOT.md)\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("docs/GUIDE.md"),
+        "[parent](../EXISTING.md)\n[missing-doc](NO_SUCH.md#top)\n",
+    )?;
+
+    let mut findings = Vec::new();
+    crate::text_checks::check_doc_links(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 2, "expected 2 findings, got: {findings:?}");
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.file == "README.md" && f.line == 12 && f.rule == "doc-link"),
+        "expected broken link finding in README.md:12, got: {findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.file == "docs/GUIDE.md" && f.line == 2 && f.rule == "doc-link"),
+        "expected broken link finding in docs/GUIDE.md:2, got: {findings:?}"
+    );
+    Ok(())
+}

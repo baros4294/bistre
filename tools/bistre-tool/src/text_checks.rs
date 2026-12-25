@@ -131,6 +131,70 @@ pub fn check_version_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
     }
 }
 
+/// Verifies relative markdown links in `README.md`, `CONTRIBUTING.md`, and `docs/*.md`.
+pub fn check_doc_links(repo_root: &Path, findings: &mut Vec<Finding>) {
+    let mut files = vec!["README.md".to_owned(), "CONTRIBUTING.md".to_owned()];
+    if let Ok(entries) = std::fs::read_dir(repo_root.join("docs")) {
+        let mut docs: Vec<String> = entries
+            .flatten()
+            .filter(|e| {
+                e.path()
+                    .extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("md"))
+            })
+            .filter_map(|e| match e.file_name().into_string() {
+                Ok(n) => Some(format!("docs/{n}")),
+                Err(_) => None,
+            })
+            .collect();
+        docs.sort();
+        files.extend(docs);
+    }
+    for rel in files {
+        let full = repo_root.join(&rel);
+        let Some(text) = read_string_opt(&full) else {
+            continue;
+        };
+        let base = full.parent().unwrap_or(repo_root);
+        let mut in_fence = false;
+        for (idx, line) in text.lines().enumerate() {
+            if line.trim_start().starts_with("```") {
+                in_fence = !in_fence;
+            } else if !in_fence {
+                let mut rest = line;
+                while let Some((before, after)) = rest.split_once("](") {
+                    let Some((raw, tail)) = after.split_once(')') else {
+                        break;
+                    };
+                    rest = tail;
+                    let target = raw
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("")
+                        .trim_matches(['<', '>']);
+                    let ext = ["#", "http://", "https://", "mailto:"]
+                        .iter()
+                        .any(|p| target.starts_with(p));
+                    let path_part = target.split(['#', '?']).next().unwrap_or("");
+                    if before.contains('[')
+                        && !ext
+                        && !path_part.is_empty()
+                        && std::fs::metadata(base.join(path_part)).is_err()
+                    {
+                        findings.push(Finding::error(
+                            &rel,
+                            idx + 1,
+                            "doc-link",
+                            format!("Broken relative link `{target}`."),
+                            "Update or remove the broken relative link.",
+                        ));
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Verifies desktop `bistre-ffi` (default IPC-only features) does not pull in heavy core crates.
 pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
     let out = run_cmd(
