@@ -431,7 +431,7 @@ void main() {
     },
   );
 
-  test('context segment palette keeps unique high-contrast separated colors in light and dark sepia', () {
+  test('context segment palette and ring track keep high-contrast separated colors in light and dark sepia', () {
     final kinds = BistreContrast.contextSegmentPalette.keys.toList();
     final deepSepia = BistreThemePreset.tryById('deep_sepia')!.theme;
     double rgbDistance(Color a, Color b) {
@@ -474,11 +474,30 @@ void main() {
         }
       }
       expect(minRgbDist, greaterThanOrEqualTo(40.0));
+
+      final track = theme.contextRingTrack;
+      expect(
+        BistreAccentOption.contrastRatio(track, theme.bgElevated),
+        greaterThanOrEqualTo(1.5),
+      );
+      var minTrackContrast = 21.0;
+      var minTrackDist = double.infinity;
+      for (final kind in kinds) {
+        if (kind == 'reserve') continue;
+        final c = theme.contextSegmentColor(kind);
+        minTrackContrast = math.min(
+          minTrackContrast,
+          BistreAccentOption.contrastRatio(c, track),
+        );
+        minTrackDist = math.min(minTrackDist, rgbDistance(c, track));
+      }
+      expect(minTrackContrast, greaterThanOrEqualTo(3.0));
+      expect(minTrackDist, greaterThanOrEqualTo(150.0));
     }
   });
 
   testWidgets(
-    'ContextBreakdownPanel bar segments match legend swatches with distinct colors in light and dark',
+    'ContextGaugeRing and ContextBreakdownPanel share identical distinct segment colors in light and dark',
     (t) async {
       const breakdown = EngineContextBreakdown(
         categories: [
@@ -527,10 +546,28 @@ void main() {
         );
         await pumpFrames(t, 4);
 
+        final painter =
+            t
+                    .widget<CustomPaint>(
+                      find.descendant(
+                        of: find.byType(ContextGaugeRing),
+                        matching: find.byWidgetPredicate(
+                          (w) =>
+                              w is CustomPaint &&
+                              w.painter is ContextGaugePainter,
+                        ),
+                      ),
+                    )
+                    .painter!
+                as ContextGaugePainter;
         final expectedSentColors = <Color>[
           for (final kind in sentKinds) theme.contextSegmentColor(kind),
         ];
-        expect(expectedSentColors.toSet().length, sentKinds.length);
+        expect(painter.track, theme.contextRingTrack);
+        expect(
+          painter.segments.map((s) => s.color).toList(),
+          expectedSentColors,
+        );
 
         await t.tap(find.byType(ContextGaugeRing));
         await pumpFrames(t, 6);
@@ -588,8 +625,20 @@ void main() {
   );
 
   testWidgets(
-    'ContextBreakdownPanel opens cleanly from ContextGaugeRing on 360dp phone dark 200%',
+    'ContextGaugeRing handles overLimit, fallback thresholds, and 360dp phone dark 200% popover',
     (t) async {
+      Finder ringPainterFor(Key key) => find.descendant(
+        of: find.byKey(key),
+        matching: find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.painter is ContextGaugePainter,
+        ),
+      );
+      const warnKey = ValueKey<String>('warn-ring');
+      const overKey = ValueKey<String>('over-ring');
+      const warnBreakdown = EngineContextBreakdown(
+        totalSent: 800,
+        limitTokens: 1000,
+      );
       const breakdown = EngineContextBreakdown(
         categories: [
           EngineContextCategory(kind: 'system_prompt', tokens: 8000),
@@ -601,22 +650,42 @@ void main() {
       );
       await pumpThemed(
         t,
-        const Align(
-          alignment: AlignmentDirectional.bottomCenter,
-          child: ContextGaugeRing(
-            usage: breakdown,
-            limitTokens: 128000,
-            showLabel: false,
-            overLimit: true,
-          ),
+        const Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            ContextGaugeRing(
+              key: warnKey,
+              usage: warnBreakdown,
+              limitTokens: 1000,
+              showLabel: false,
+            ),
+            ContextGaugeRing(
+              key: overKey,
+              usage: breakdown,
+              limitTokens: 128000,
+              showLabel: false,
+              overLimit: true,
+            ),
+          ],
         ),
         theme: BistreThemeData.warmDark,
         size: const Size(360, 760),
         textScale: 2.0,
       );
       await pumpFrames(t, 4);
+      final warnPainter =
+          t.widget<CustomPaint>(ringPainterFor(warnKey)).painter!
+              as ContextGaugePainter;
+      expect(warnPainter.fallbackFill, BistreThemeData.warmDark.statusWarn);
+      expect(warnPainter.track, BistreThemeData.warmDark.contextRingTrack);
 
-      await t.tap(find.byType(ContextGaugeRing));
+      final overPainter =
+          t.widget<CustomPaint>(ringPainterFor(overKey)).painter!
+              as ContextGaugePainter;
+      expect(overPainter.overLimit, isTrue);
+      expect(overPainter.fallbackFill, BistreThemeData.warmDark.statusErr);
+
+      await t.tap(find.byKey(overKey));
       await pumpFrames(t, 6);
       expect(find.byType(ContextBreakdownPanel), findsOneWidget);
       expect(t.takeException(), isNull);
