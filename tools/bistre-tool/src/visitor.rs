@@ -97,12 +97,8 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
     }
 
     fn visit_item_mod(&mut self, node: &'ast ItemMod) {
-        let is_frb_generated_decl = self.rel == "crates/bistre-ffi/src/lib.rs"
-            && node.ident == "frb_generated"
-            && node.content.is_none();
-
         for attr in &node.attrs {
-            check_attribute(self.rel, attr, is_frb_generated_decl, self.findings);
+            check_attribute(self.rel, attr, false, self.findings);
         }
 
         let prev_scope = self.scope;

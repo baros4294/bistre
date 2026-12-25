@@ -6,7 +6,6 @@ import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/overlays/session_tree_overlay.dart';
-import 'package:bistre_app/features/quick_ask/quick_ask_screen.dart';
 import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -311,7 +310,6 @@ void registerControlContrastCases() {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SizedBox(width: 600, child: ChatTabStrip(controller: ctrl)),
-                SizedBox(height: 220, child: QuickAskScreen(controller: ctrl)),
                 SizedBox(
                   height: 240,
                   child: SingleChildScrollView(
@@ -334,18 +332,6 @@ void registerControlContrastCases() {
             theme.borderControl,
             theme.bgCanvas,
             'selected chat tab border',
-          );
-          _expectTokenContrast(
-            _borderOfAncestor(
-              tester,
-              find.descendant(
-                of: find.byType(QuickAskScreen),
-                matching: find.text(ctrl.activeProviderModelDisplay),
-              ),
-            ),
-            theme.borderControl,
-            theme.bgSurface,
-            'Quick Ask model pill border',
           );
           final zeroBar = find.descendant(
             of: find.byKey(const ValueKey<String>('spend_daily_strip')),

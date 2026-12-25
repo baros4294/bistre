@@ -1,7 +1,13 @@
-import 'dart:async';
+import 'dart:async' show unawaited;
+import 'dart:collection' show LinkedHashMap;
+import 'dart:convert' show jsonDecode;
 
+import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/api.dart' show parseMarkdownAstJsonOrNull;
+import '../../../design/controls/bistre_action_row.dart';
+import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/layout/line_selection.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -9,22 +15,20 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/desktop_host.dart';
 import '../feed/content_direction.dart';
 import '../feed/search_highlight_spans.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
-import 'markdown_block_parser.dart';
-import 'markdown_cards.dart';
 import 'markdown_code_card.dart';
-import 'markdown_stream_cache.dart';
-import 'markdown_streaming.dart';
 import 'math_folio_view.dart';
 import 'mermaid_canvas_view.dart';
 
 export 'code_syntax_highlighter.dart' show highlightCodeSpans;
 export 'markdown_code_card.dart' show kCodeChunkLines;
 
-/// Pure `package:flutter/widgets.dart` CommonMark + GFM editorial Markdown, Table, TeX Math,
-/// Mermaid Vector Diagram, and framed code renderer.
+/// Thin pure-`widgets.dart` Markdown block renderer consuming the Rust `pulldown-cmark` AST
+/// (`bistre_protocol::markdown_ast`) over direct `dart:ffi`, delegating Mermaid, SVG, and
+/// LaTeX blocks to Bistre's Flutter renderers.
 class MarkdownFolioView extends StatefulWidget {
   const MarkdownFolioView({
     super.key,
@@ -43,555 +47,654 @@ class MarkdownFolioView extends StatefulWidget {
 
   final String markdown;
   final ValueChanged<String> onCopyCode;
-
-  /// Saves a code block to a file (`code`, `language`); hidden when null.
   final void Function(String code, String language)? onSaveCode;
-
-  /// Optional link opener override (defaults to [BistreDesktopHost.openWebLink]).
   final ValueChanged<String>? onOpenLink;
-
-  /// Settings > Appearance: off shows `$…$`, `$$…$$`, `\(...\)`, and `\[...\]` as written.
   final bool renderMath;
-
-  /// Settings > Appearance: code blocks start folded.
   final bool foldCodeBlocks;
-
-  /// Secondary-ink compact typography and tighter rhythm (used inside thinking drawers).
   final bool compact;
-
-  /// Stabilizes dangling inline syntax (`**`, `*`, `` ` ``, `[label](partial`) while streaming.
   final bool isStreaming;
-
-  /// Optional chunked rope from `LiveTurnNotifier` for `O(1)` incremental streaming without
-  /// flattening the prefix into a single `String` on every VSync frame.
   final LiveTextRope? streamRope;
   final Object? streamId;
   final int streamVersion;
 
-  static const int parseCacheMaxChars = MarkdownStreamCache.parseCacheMaxChars;
-  static void clearParseCache() => MarkdownStreamCache.clear();
+  static const int _kMaxCacheEntries = 128;
+  static final LinkedHashMap<String, List<Map<String, Object?>>> _astCache =
+      LinkedHashMap<String, List<Map<String, Object?>>>();
+
+  static void clearParseCache() => _astCache.clear();
 
   @visibleForTesting
-  static ParsedMarkdownDoc debugParse(String source) =>
-      MarkdownStreamCache.parseStreaming(source);
+  static int get debugParseCacheEntries => _astCache.length;
+
   @visibleForTesting
-  static int get debugParseCacheEntries =>
-      MarkdownStreamCache.debugCacheEntries;
+  static void debugClearParseCache() => _astCache.clear();
+
   @visibleForTesting
-  static int get debugParseCacheChars => MarkdownStreamCache.debugCacheChars;
-  @visibleForTesting
-  static void debugClearParseCache() => MarkdownStreamCache.clear();
-  @visibleForTesting
-  static int debugStreamBlockBuildCount = 0;
+  static List<Map<String, Object?>> parseBlocks(String source) {
+    if (source.isEmpty) return const <Map<String, Object?>>[];
+    final cached = _astCache.remove(source);
+    if (cached != null) {
+      _astCache[source] = cached;
+      return cached;
+    }
+    final blocks = _parseFromRust(source);
+    if (source.length <= 32768) {
+      if (_astCache.length >= _kMaxCacheEntries) {
+        _astCache.remove(_astCache.keys.first);
+      }
+      _astCache[source] = blocks;
+    }
+    return blocks;
+  }
+
+  static List<Map<String, Object?>> _parseFromRust(String source) {
+    final rawJson = parseMarkdownAstJsonOrNull(source);
+    if (rawJson != null) {
+      try {
+        final decoded = jsonDecode(rawJson);
+        if (decoded is Map<String, Object?>) {
+          final rawBlocks = decoded['blocks'];
+          if (rawBlocks is List<Object?>) {
+            return rawBlocks.whereType<Map<String, Object?>>().toList(
+              growable: false,
+            );
+          }
+        }
+      } on FormatException {
+        // Fall through to safe single-paragraph fallback below.
+      }
+    }
+    return <Map<String, Object?>>[
+      <String, Object?>{
+        'kind': 'paragraph',
+        'inlines': <Map<String, Object?>>[
+          <String, Object?>{'kind': 'text', 'text': source},
+        ],
+      },
+    ];
+  }
 
   @override
   State<MarkdownFolioView> createState() => _MarkdownFolioViewState();
 }
 
 class _MarkdownFolioViewState extends State<MarkdownFolioView> {
-  Object? _frozenCacheKey;
-  final List<MdBlock> _frozenBlocks = [];
-  final List<Widget> _frozenWidgets = [];
-  Object? _staticBodyKey;
-  Widget? _cachedStaticBody;
+  final List<TapGestureRecognizer> _recognizers = <TapGestureRecognizer>[];
 
-  void _clearFrozenPrefix() {
-    _frozenBlocks.clear();
-    _frozenWidgets.clear();
-  }
-
-  void _handleCopyCode(String code) => widget.onCopyCode(code);
-
-  void _handleSaveCode(String code, String language) =>
-      widget.onSaveCode?.call(code, language);
-
-  void _handleOpenLink(String url) => widget.onOpenLink?.call(url);
-
-  @override
-  void didUpdateWidget(covariant MarkdownFolioView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.streamId != null &&
-        (oldWidget.streamId != widget.streamId ||
-            (oldWidget.isStreaming && !widget.isStreaming))) {
-      MarkdownStreamCache.releaseStream(oldWidget.streamId);
+  void _disposeRecognizers() {
+    for (final r in _recognizers) {
+      r.dispose();
     }
-    if (!widget.isStreaming && _frozenWidgets.isNotEmpty) {
-      _clearFrozenPrefix();
-      _frozenCacheKey = null;
-    }
+    _recognizers.clear();
   }
 
   @override
   void dispose() {
-    MarkdownStreamCache.releaseStream(widget.streamId);
+    _disposeRecognizers();
     super.dispose();
+  }
+
+  void _openLink(String url) {
+    final opener = widget.onOpenLink;
+    if (opener != null) {
+      opener(url);
+      return;
+    }
+    unawaited(BistreDesktopHost.openWebLink(url));
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final ambientDir = Directionality.of(context);
-    if (!widget.isStreaming && widget.streamRope == null) {
-      final staticKey = (
-        widget.markdown,
-        theme,
-        ambientDir,
-        widget.renderMath,
-        widget.foldCodeBlocks,
-        widget.compact,
-        widget.onSaveCode != null,
-        widget.onOpenLink != null,
-        MathFontGate.ready.value,
-        SearchHighlightScope.maybeOf(context)?.spec,
-      );
-      if (_cachedStaticBody != null && _staticBodyKey == staticKey) {
-        return _cachedStaticBody!;
-      }
-      _staticBodyKey = staticKey;
-      return _cachedStaticBody = _buildDocument(context);
-    }
-    _cachedStaticBody = null;
-    _staticBodyKey = null;
-    return _buildDocument(context);
-  }
+    _disposeRecognizers();
+    final source = widget.streamRope?.toString() ?? widget.markdown;
+    if (source.trim().isEmpty) return const SizedBox.shrink();
 
-  Widget _buildDocument(BuildContext context) {
-    final rope = widget.streamRope;
-    final parsed = (rope != null && widget.streamId != null)
-        ? MarkdownStreamCache.parseRopeStreaming(
-            streamId: widget.streamId!,
-            version: widget.streamVersion,
-            rope: rope,
+    final theme = BistreTheme.of(context);
+    final blocks = MarkdownFolioView.parseBlocks(source);
+    if (blocks.isEmpty) return const SizedBox.shrink();
+
+    final baseStyle = widget.compact
+        ? BistreTypography.bodyCompact(
+            theme.inkSecondary,
+            config: theme.typography,
           )
-        : MarkdownStreamCache.parseStreaming(
-            widget.markdown,
-            isStreaming: widget.isStreaming,
+        : BistreTypography.bodyProse(
+            theme.inkPrimary,
+            config: theme.typography,
           );
-    final effectiveBlocks = widget.isStreaming
-        ? stabilizeTrailingBlocks(parsed.blocks)
-        : parsed.blocks;
-    // A message reads in its own direction, not the app's (see [contentDirection]).
-    final direction = parsed.direction;
-    final ambientDir = Directionality.of(context);
-    final needsDir = direction != null && direction != ambientDir;
-    Widget blocks(BuildContext context) => MdDisplay(
-      renderMath: widget.renderMath,
-      onOpenLink: widget.onOpenLink == null ? null : _handleOpenLink,
-      refs: parsed.refs,
-      child: !needsDir
-          ? _buildBlocks(context, effectiveBlocks, parsed.refs)
-          : Directionality(
-              textDirection: direction,
-              child: Builder(
-                builder: (ctx) =>
-                    _buildBlocks(ctx, effectiveBlocks, parsed.refs),
-              ),
-            ),
-    );
-    if (!parsed.hasMath || !widget.renderMath) return blocks(context);
-    // Inline math: load the math face on demand and repaint once it is registered.
-    unawaited(MathFontGate.ensureLoaded());
-    return ValueListenableBuilder(
-      valueListenable: MathFontGate.ready,
-      builder: (context, _, _) => blocks(context),
-    );
-  }
-
-  Widget _buildBlocks(
-    BuildContext context,
-    List<MdBlock> blocks,
-    Map<String, Object?> refs,
-  ) {
-    final theme = BistreTheme.of(context);
+    final gap = widget.compact ? 6.0 : 10.0;
+    final children = <Widget>[];
+    for (var i = 0; i < blocks.length; i++) {
+      final rendered = _buildBlock(context, theme, blocks[i], baseStyle);
+      if (rendered != null) {
+        if (children.isNotEmpty) children.add(SizedBox(height: gap));
+        children.add(rendered);
+      }
+    }
     return LineSelection(
-      child: _buildBlockColumn(
-        context,
-        theme,
-        blocks,
-        inQuote: false,
-        listDepth: 0,
-        cacheFrozenPrefix: widget.isStreaming,
-        refsIdentity: refs,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: children,
       ),
     );
   }
 
-  Widget _buildBlockColumn(
+  Widget? _buildBlock(
     BuildContext context,
     BistreThemeData theme,
-    List<MdBlock> blocks, {
-    required bool inQuote,
-    required int listDepth,
-    bool tight = false,
-    bool cacheFrozenPrefix = false,
-    Object? refsIdentity,
-  }) {
-    final codeGap = widget.compact ? BistreSpacing.s8 : BistreSpacing.s12;
-    final bodyGap = tight
-        ? BistreSpacing.s4
-        : (widget.compact ? BistreSpacing.s4 : BistreSpacing.s8);
-
-    if (cacheFrozenPrefix) {
-      final hasSaveCode = widget.onSaveCode != null;
-      final refsKey = refsIdentity is Map && refsIdentity.isEmpty
-          ? null
-          : refsIdentity;
-      final cacheKey = (
-        theme,
-        Directionality.of(context),
-        widget.renderMath,
-        widget.foldCodeBlocks,
-        widget.compact,
-        hasSaveCode,
-        refsKey,
-      );
-      if (cacheKey != _frozenCacheKey) {
-        _frozenCacheKey = cacheKey;
-        _clearFrozenPrefix();
-      }
-      final frozenLimit = blocks.length > 1 ? blocks.length - 1 : 0;
-      if (_frozenBlocks.length > frozenLimit) {
-        _frozenBlocks.removeRange(frozenLimit, _frozenBlocks.length);
-        _frozenWidgets.removeRange(frozenLimit, _frozenWidgets.length);
-      }
-    }
-
-    Widget resolveBlock(int i) {
-      final block = blocks[i];
-      if (!cacheFrozenPrefix || i >= blocks.length - 1) {
-        if (cacheFrozenPrefix) MarkdownFolioView.debugStreamBlockBuildCount++;
-        return _buildBlock(
-          context,
-          theme,
-          block,
-          inQuote: inQuote,
-          listDepth: listDepth,
-        );
-      }
-      if (i < _frozenBlocks.length && identical(_frozenBlocks[i], block)) {
-        return _frozenWidgets[i];
-      }
-      MarkdownFolioView.debugStreamBlockBuildCount++;
-      final built = KeyedSubtree(
-        key: ValueKey<int>(i),
-        child: _buildBlock(
-          context,
-          theme,
-          block,
-          inQuote: inQuote,
-          listDepth: listDepth,
-        ),
-      );
-      if (i < _frozenBlocks.length) {
-        _frozenBlocks[i] = block;
-        _frozenWidgets[i] = built;
-      } else {
-        _frozenBlocks.add(block);
-        _frozenWidgets.add(built);
-      }
-      return built;
-    }
-
-    return bistreColumn([
-      for (var i = 0; i < blocks.length; i++) ...[
-        if (i > 0)
-          SizedBox(
-            height: _gapBetween(blocks[i - 1], blocks[i], codeGap, bodyGap),
-          ),
-        resolveBlock(i),
-      ],
-    ]);
-  }
-
-  double _gapBetween(
-    MdBlock prev,
-    MdBlock next,
-    double codeGap,
-    double bodyGap,
+    Map<String, Object?> block,
+    TextStyle baseStyle,
   ) {
-    if (next is MdHeading) {
-      return widget.compact ? BistreSpacing.s8 : BistreSpacing.s12;
-    }
-    if (prev is MdHeading) return BistreSpacing.s4;
-    if (prev is MdCodeBlock ||
-        next is MdCodeBlock ||
-        prev is MdTable ||
-        next is MdTable ||
-        prev is MdMathBlock ||
-        next is MdMathBlock) {
-      return codeGap;
-    }
-    return bodyGap;
-  }
-
-  Widget _buildBlock(
-    BuildContext context,
-    BistreThemeData theme,
-    MdBlock block, {
-    required bool inQuote,
-    required int listDepth,
-  }) {
-    final typo = theme.typography;
-    final proseStyle = widget.compact || inQuote
-        ? BistreTypography.bodyCompact(theme.inkSecondary, config: typo)
-        : BistreTypography.bodyProse(theme.inkPrimary, config: typo);
-    return switch (block) {
-      MdHeading() => _wrapBlockDirection(
-        context,
-        block.text,
-        Semantics(
-          header: true,
-          child:
-              BistreSpacing.only(
-                t: widget.compact
-                    ? BistreSpacing.s4
-                    : (block.level <= 2 ? BistreSpacing.s4 : 2),
-              ).pad(
-                InlineRichText(
-                  text: block.text,
-                  baseStyle: _headingStyle(
-                    theme,
-                    block.level,
-                    inQuote: inQuote,
-                  ),
-                ),
-              ),
-        ),
-      ),
-      MdRule() => BistreSpacing.xy(
-        0,
-        BistreSpacing.s4,
-      ).pad(const FolioDivider()),
-      MdQuote() => _buildQuote(context, theme, block, listDepth: listDepth),
-      MdList() => _buildList(
-        context,
-        theme,
-        block,
-        inQuote: inQuote,
-        listDepth: listDepth,
-      ),
-      MdCodeBlock() =>
-        block.language.toLowerCase() == 'mermaid'
-            ? MermaidCanvasView(
-                source: block.code,
-                onCopySource: _handleCopyCode,
-              )
-            : FencedCodeCard(
-                language: block.language,
-                code: (block.sourceBuffer == null && block.sourceRope == null)
-                    ? block.code
-                    : '',
-                sourceBuffer: block.sourceBuffer,
-                sourceRope: block.sourceRope,
-                codeStart: block.codeStart,
-                codeEnd: block.codeEnd,
-                onCopyCode: _handleCopyCode,
-                onSave: widget.onSaveCode == null ? null : _handleSaveCode,
-                startFolded: widget.foldCodeBlocks,
-                isOpen: block.open,
-              ),
-      MdMathBlock() =>
-        widget.renderMath && (!block.open || !widget.isStreaming)
-            ? MathFolioView(latex: block.latex, onCopyLatex: _handleCopyCode)
-            : InkText(
-                typedMath(block.latex),
-                role: widget.compact
-                    ? InkTextRole.bodyCompact
-                    : InkTextRole.bodyProse,
-                color: widget.compact ? theme.inkSecondary : theme.inkPrimary,
-              ),
-      MdTable() => GfmTableCard(
-        headers: block.headers,
-        alignments: block.alignments,
-        rows: block.rows,
-        rawMarkdown: block.rawMarkdown,
-        onCopy: _handleCopyCode,
-      ),
-      MdDetails() => MdDetailsCard(
-        summary: block.summary,
-        child: _buildBlockColumn(
-          context,
-          theme,
-          block.blocks,
-          inQuote: inQuote,
-          listDepth: listDepth,
-        ),
-      ),
-      MdParagraph() => _wrapBlockDirection(
-        context,
-        block.text,
-        InlineRichText(text: block.text, baseStyle: proseStyle),
-      ),
-    };
-  }
-
-  TextStyle _headingStyle(
-    BistreThemeData theme,
-    int level, {
-    required bool inQuote,
-  }) {
-    final typo = theme.typography;
-    final color = widget.compact || inQuote
-        ? theme.inkSecondary
-        : theme.inkPrimary;
-    if (widget.compact || inQuote) {
-      return BistreTypography.labelStrong(color, config: typo);
-    }
-    return switch (level) {
-      1 => BistreTypography.titleLarge(color, config: typo),
-      2 => BistreTypography.titleMedium(
-        color,
-        config: typo,
-      ).copyWith(fontSize: (typo.baseFontSizePx * 1.22).clamp(16.0, 30.0)),
-      3 => BistreTypography.titleMedium(color, config: typo),
-      4 => BistreTypography.bodyProse(
-        color,
-        config: typo,
-      ).copyWith(fontWeight: FontWeight.w600),
-      _ => BistreTypography.labelStrong(theme.inkSecondary, config: typo),
-    };
-  }
-
-  Widget _buildQuote(
-    BuildContext context,
-    BistreThemeData theme,
-    MdQuote quote, {
-    required int listDepth,
-  }) {
-    final l10n = BistreLocalizations.of(context);
-    final callout = quote.calloutKind;
-    final accent = switch (callout) {
-      MdCalloutKind.tip => theme.statusOk,
-      MdCalloutKind.warning => theme.statusWarn,
-      MdCalloutKind.caution => theme.statusErr,
-      MdCalloutKind.note ||
-      MdCalloutKind.important ||
-      null => theme.accentBrass,
-    };
-    final calloutLabel = switch (callout) {
-      MdCalloutKind.note => l10n.t(L10nKey.chatCalloutNote),
-      MdCalloutKind.tip => l10n.t(L10nKey.chatCalloutTip),
-      MdCalloutKind.important => l10n.t(L10nKey.chatCalloutImportant),
-      MdCalloutKind.warning => l10n.t(L10nKey.chatCalloutWarning),
-      MdCalloutKind.caution => l10n.t(L10nKey.chatCalloutCaution),
-      null => null,
-    };
-    final calloutIcon = switch (callout) {
-      MdCalloutKind.note => BistreUiIcon.info,
-      MdCalloutKind.tip => BistreUiIcon.think,
-      MdCalloutKind.important => BistreUiIcon.info,
-      MdCalloutKind.warning || MdCalloutKind.caution => BistreUiIcon.shield,
-      null => null,
-    };
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgSurface.withValues(alpha: theme.isDark ? 0.45 : 0.55),
-        borderRadius: const BorderRadiusDirectional.only(
-          topEnd: Radius.circular(8),
-          bottomEnd: Radius.circular(8),
-        ),
-        border: BorderDirectional(start: BorderSide(color: accent, width: 2.5)),
-      ),
-      child: BistreSpacing.steb(BistreSpacing.s12, 8, BistreSpacing.s12, 8).pad(
-        bistreColumn([
-          if (calloutLabel != null && calloutIcon != null) ...[
-            bistreRow([
-              BistreIcon(calloutIcon, size: 14, color: accent),
-              InkText.label(calloutLabel, color: accent).flexible,
-            ], spacing: 6),
-            if (quote.blocks.isNotEmpty) const SizedBox(height: 6),
-          ],
-          if (quote.blocks.isNotEmpty)
-            _buildBlockColumn(
-              context,
-              theme,
-              quote.blocks,
-              inQuote: true,
-              listDepth: listDepth,
-              tight: true,
+    final kind = block['kind'] as String? ?? '';
+    switch (kind) {
+      case 'heading':
+        final level = (block['level'] as num?)?.toInt().clamp(1, 6) ?? 1;
+        final inlines = _asMaps(block['inlines']);
+        final style = _headingStyle(theme, level);
+        return Padding(
+          padding: EdgeInsetsDirectional.only(top: level <= 2 ? 6 : 2),
+          child: _buildInlineRichText(context, theme, inlines, style),
+        );
+      case 'paragraph':
+        final inlines = _asMaps(block['inlines']);
+        if (inlines.isEmpty) return null;
+        return _buildInlineRichText(context, theme, inlines, baseStyle);
+      case 'code_block':
+        final language = (block['language'] as String? ?? '').trim();
+        final code = block['code'] as String? ?? '';
+        return FencedCodeCard(
+          language: language,
+          code: code,
+          onCopyCode: widget.onCopyCode,
+          onSave: widget.onSaveCode,
+          startFolded: widget.foldCodeBlocks,
+        );
+      case 'mermaid_block':
+        final source = block['source'] as String? ?? '';
+        return MermaidCanvasView(
+          source: source,
+          onCopySource: widget.onCopyCode,
+        );
+      case 'svg_block':
+        final source = block['source'] as String? ?? '';
+        return FencedCodeCard(
+          language: 'svg',
+          code: source,
+          onCopyCode: widget.onCopyCode,
+          onSave: widget.onSaveCode,
+        );
+      case 'latex_block':
+        final expr = block['expression'] as String? ?? '';
+        if (!widget.renderMath) {
+          return FencedCodeCard(
+            language: 'tex',
+            code: expr,
+            onCopyCode: widget.onCopyCode,
+          );
+        }
+        return MathFolioView(latex: expr, onCopyLatex: widget.onCopyCode);
+      case 'block_quote':
+        final inner = _asMaps(block['blocks']);
+        final quoteStyle = baseStyle.copyWith(color: theme.inkSecondary);
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            border: BorderDirectional(
+              start: BorderSide(color: theme.accentBrass, width: 2.5),
             ),
-        ]),
-      ),
-    );
+          ),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(start: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              spacing: 6,
+              children: [
+                for (final child in inner)
+                  if (_buildBlock(context, theme, child, quoteStyle)
+                      case final w?)
+                    w,
+              ],
+            ),
+          ),
+        );
+      case 'list':
+        return _buildList(context, theme, block, baseStyle);
+      case 'table':
+        return _buildTable(context, theme, block);
+      case 'thematic_break':
+        return const Padding(
+          padding: EdgeInsetsDirectional.symmetric(vertical: 4),
+          child: FolioDivider(),
+        );
+      default:
+        return null;
+    }
   }
 
   Widget _buildList(
     BuildContext context,
     BistreThemeData theme,
-    MdList list, {
-    required bool inQuote,
-    required int listDepth,
-  }) {
-    final itemGap = list.tight
-        ? (widget.compact ? 3.0 : 5.0)
-        : (widget.compact ? 6.0 : 10.0);
-    final bulletGlyph = switch (listDepth % 3) {
-      0 => '•',
-      1 => '◦',
-      _ => '▪',
-    };
-    return BistreSpacing.only(s: listDepth == 0 ? 4 : 16).pad(
-      bistreColumn([
-        for (final item in list.items)
+    Map<String, Object?> block,
+    TextStyle baseStyle,
+  ) {
+    final ordered = block['ordered'] == true;
+    final start = (block['start'] as num?)?.toInt() ?? 1;
+    final items = _asMaps(block['items']);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      children: [
+        for (var i = 0; i < items.length; i++)
           _buildListItem(
             context,
             theme,
-            item,
-            ordered: list.ordered,
-            bulletGlyph: bulletGlyph,
-            inQuote: inQuote,
-            listDepth: listDepth,
-            tight: list.tight,
+            items[i],
+            baseStyle,
+            marker: _listMarker(ordered, start + i, items[i]['checked']),
           ),
-      ], spacing: itemGap),
+      ],
     );
+  }
+
+  String _listMarker(bool ordered, int number, Object? checked) {
+    if (checked is bool) return checked ? '[x]' : '[ ]';
+    return ordered ? '$number.' : '\u2022';
   }
 
   Widget _buildListItem(
     BuildContext context,
     BistreThemeData theme,
-    MdListItem item, {
-    required bool ordered,
-    required String bulletGlyph,
-    required bool inQuote,
-    required int listDepth,
-    required bool tight,
+    Map<String, Object?> item,
+    TextStyle baseStyle, {
+    required String marker,
   }) {
-    final markerWidget = item.checked != null
-        ? TaskCheckbox(checked: item.checked!)
-        : BistreSpacing.only(e: 6)
-              .pad(
-                InkText(
-                  ordered ? item.marker : bulletGlyph,
-                  role: InkTextRole.labelStrong,
-                  color: theme.accentBrass,
-                  textAlign: ordered ? TextAlign.end : TextAlign.start,
-                  tabularFigures: true,
-                ),
-              )
-              .constrain(minWidth: widget.compact ? 16 : 20);
-
-    return bistreRow(
-      [
-        markerWidget,
-        _buildBlockColumn(
-          context,
-          theme,
-          item.blocks,
-          inQuote: inQuote,
-          listDepth: listDepth + 1,
-          tight: tight,
-        ).exp,
-      ],
-      max: true,
+    final childBlocks = _asMaps(item['blocks']);
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(end: 8),
+          child: Text(marker, style: baseStyle.copyWith(color: theme.inkMuted)),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            spacing: 4,
+            children: [
+              for (final child in childBlocks)
+                if (_buildBlock(context, theme, child, baseStyle) case final w?)
+                  w,
+            ],
+          ),
+        ),
+      ],
     );
   }
 
-  Widget _wrapBlockDirection(BuildContext context, String text, Widget child) {
-    final own = contentDirection(text);
-    if (own == null || own == Directionality.of(context)) return child;
-    return Directionality(textDirection: own, child: child);
+  Widget _buildTable(
+    BuildContext context,
+    BistreThemeData theme,
+    Map<String, Object?> block,
+  ) {
+    final l10n = BistreLocalizations.of(context);
+    final rawAligns = block['alignments'] as List<Object?>? ?? const [];
+    final alignments = [
+      for (final a in rawAligns)
+        switch (a) {
+          'center' => TextAlign.center,
+          'right' => TextAlign.end,
+          _ => TextAlign.start,
+        },
+    ];
+    final headerCells = [
+      for (final cell in (block['header'] as List<Object?>? ?? const []))
+        _asMaps(cell),
+    ];
+    final bodyRows = [
+      for (final row in _asMaps(block['rows']))
+        [
+          for (final cell in (row['cells'] as List<Object?>? ?? const []))
+            _asMaps(cell),
+        ],
+    ];
+    final colCount = headerCells.length;
+    if (colCount == 0) return const SizedBox.shrink();
+
+    final headerStyle = BistreTypography.labelStrong(
+      theme.inkPrimary,
+      config: theme.typography,
+    );
+    final cellStyle = BistreTypography.bodyCompact(
+      theme.inkPrimary,
+      config: theme.typography,
+    );
+    final maxCellWidth =
+        300.0 * MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
+    final cardBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
+    final altRowDec = BoxDecoration(
+      color: theme.bgSurface.withValues(alpha: 0.25),
+    );
+
+    Widget cellWidget(
+      List<Map<String, Object?>> inlines,
+      TextStyle style,
+      int col,
+    ) => BistreSpacing.xy(14, 8).pad(
+      _buildInlineRichText(
+        context,
+        theme,
+        inlines,
+        style,
+        textAlign: col < alignments.length ? alignments[col] : TextAlign.start,
+      ).constrain(maxWidth: maxCellWidth),
+    );
+
+    String cellPlain(List<Map<String, Object?>> inlines) {
+      final buf = StringBuffer();
+      _collectPlainInlines(inlines, buf);
+      return buf.toString();
+    }
+
+    String buildCsv() {
+      String esc(String s) =>
+          s.contains(',') || s.contains('"') || s.contains('\n')
+          ? '"${s.replaceAll('"', '""')}"'
+          : s;
+      final buf = StringBuffer()
+        ..writeln(headerCells.map((c) => esc(cellPlain(c))).join(','));
+      for (final row in bodyRows) {
+        buf.writeln(row.map((c) => esc(cellPlain(c))).join(','));
+      }
+      return buf.toString().trimRight();
+    }
+
+    String buildMd() {
+      String rowLine(List<List<Map<String, Object?>>> cells) =>
+          '| ${cells.map((c) => cellPlain(c).replaceAll('|', r'\|')).join(' | ')} |';
+      final sep = '| ${List.filled(colCount, '---').join(' | ')} |';
+      final buf = StringBuffer()
+        ..writeln(rowLine(headerCells))
+        ..writeln(sep);
+      for (final row in bodyRows) {
+        buf.writeln(rowLine(row));
+      }
+      return buf.toString().trimRight();
+    }
+
+    return buildMarkdownCardFrame(
+      theme,
+      children: [
+        SelectionContainer.disabled(
+          child: bistrePanel(
+            theme.bgSurface,
+            padding: BistreSpacing.steb(12, 5, 8, 5),
+            child: bistreRow([
+              const BistreIcon.accent(BistreUiIcon.tableGrid, size: 13),
+              const Spacer(),
+              BistreCopyIconButton(
+                icon: BistreUiIcon.exportIcon,
+                semanticsLabel: l10n.t(L10nKey.chatTableCopyCsv),
+                copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                onCopy: () => widget.onCopyCode(buildCsv()),
+              ),
+              BistreCopyIconButton(
+                semanticsLabel: l10n.t(L10nKey.chatTableCopyMd),
+                copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                onCopy: () => widget.onCopyCode(buildMd()),
+              ),
+            ], max: true),
+          ),
+        ),
+        const FolioDivider(),
+        LayoutBuilder(
+          builder: (_, c) => FocusableHorizontalScroller(
+            fadeColor: cardBg,
+            borderRadius: BistreRadius.card,
+            child: Table(
+              defaultColumnWidth: const IntrinsicColumnWidth(flex: 1.0),
+              border: TableBorder.symmetric(
+                inside: BorderSide(
+                  color: theme.borderHairline.withValues(alpha: 0.65),
+                ),
+              ),
+              children: [
+                TableRow(
+                  decoration: BoxDecoration(
+                    color: theme.bgSurface.withValues(alpha: 0.60),
+                  ),
+                  children: [
+                    for (var col = 0; col < colCount; col++)
+                      Semantics(
+                        header: true,
+                        child: cellWidget(headerCells[col], headerStyle, col),
+                      ),
+                  ],
+                ),
+                for (var r = 0; r < bodyRows.length; r++)
+                  TableRow(
+                    decoration: r.isOdd ? altRowDec : null,
+                    children: [
+                      for (var col = 0; col < colCount; col++)
+                        cellWidget(
+                          col < bodyRows[r].length
+                              ? bodyRows[r][col]
+                              : const [],
+                          cellStyle,
+                          col,
+                        ),
+                    ],
+                  ),
+              ],
+            ).constrain(minWidth: c.hasBoundedWidth ? c.maxWidth : 0.0),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInlineRichText(
+    BuildContext context,
+    BistreThemeData theme,
+    List<Map<String, Object?>> inlines,
+    TextStyle baseStyle, {
+    TextAlign textAlign = TextAlign.start,
+  }) {
+    final highlightCursor = SearchHighlightScope.maybeOf(context);
+    final plainBuf = StringBuffer();
+    _collectPlainInlines(inlines, plainBuf);
+    final textDir =
+        contentDirection(plainBuf.toString()) ?? Directionality.of(context);
+    final spans = _buildInlineSpans(theme, inlines, baseStyle, highlightCursor);
+    final reg = SelectionContainer.maybeOf(context);
+    return RichText(
+      text: TextSpan(style: baseStyle, children: spans),
+      textAlign: textAlign,
+      textDirection: textDir,
+      textScaler: MediaQuery.textScalerOf(context),
+      selectionRegistrar: reg,
+      selectionColor: reg == null
+          ? null
+          : DefaultSelectionStyle.of(context).selectionColor ??
+                DefaultSelectionStyle.defaultColor,
+    );
+  }
+
+  List<InlineSpan> _buildInlineSpans(
+    BistreThemeData theme,
+    List<Map<String, Object?>> inlines,
+    TextStyle style,
+    SearchHighlightCursor? highlightCursor, {
+    TapGestureRecognizer? linkRecognizer,
+  }) {
+    final spans = <InlineSpan>[];
+    for (final node in inlines) {
+      switch (node['kind'] as String? ?? '') {
+        case 'text':
+          final text = node['text'] as String? ?? '';
+          if (highlightCursor != null) {
+            final ranges = findSearchMatchRanges(
+              text,
+              highlightCursor.spec.query,
+            );
+            final startOccurrence = highlightCursor.claim(ranges.length);
+            final split = splitHighlightedTextSpans(
+              text,
+              style,
+              theme,
+              highlightCursor.spec,
+              startOccurrence: startOccurrence,
+              precomputedRanges: ranges,
+            );
+            spans.addAll(split.spans);
+          } else {
+            spans.add(
+              TextSpan(text: text, style: style, recognizer: linkRecognizer),
+            );
+          }
+        case 'code':
+          final code = node['code'] as String? ?? '';
+          final codeStyle = BistreTypography.codeBlock(
+            theme.inkPrimary,
+            config: theme.typography,
+          ).copyWith(backgroundColor: theme.bgSurface);
+          spans.add(
+            TextSpan(
+              text: ' $code ',
+              style: codeStyle,
+              recognizer: linkRecognizer,
+            ),
+          );
+        case 'latex':
+          final expr = node['expression'] as String? ?? '';
+          if (widget.renderMath) {
+            unawaited(MathFontGate.ensureLoaded());
+            spans.add(
+              TextSpan(
+                text: MathFolioView.renderInlineUnicode(expr),
+                style: style.copyWith(fontFamily: MathFontGate.family),
+                recognizer: linkRecognizer,
+              ),
+            );
+          } else {
+            spans.add(
+              TextSpan(
+                text: '\$$expr\$',
+                style: style,
+                recognizer: linkRecognizer,
+              ),
+            );
+          }
+        case 'emphasis':
+          spans.addAll(
+            _buildInlineSpans(
+              theme,
+              _asMaps(node['children']),
+              style.copyWith(fontStyle: FontStyle.italic),
+              highlightCursor,
+              linkRecognizer: linkRecognizer,
+            ),
+          );
+        case 'strong':
+          spans.addAll(
+            _buildInlineSpans(
+              theme,
+              _asMaps(node['children']),
+              style.copyWith(fontWeight: FontWeight.w600),
+              highlightCursor,
+              linkRecognizer: linkRecognizer,
+            ),
+          );
+        case 'strikethrough':
+          spans.addAll(
+            _buildInlineSpans(
+              theme,
+              _asMaps(node['children']),
+              style.copyWith(decoration: TextDecoration.lineThrough),
+              highlightCursor,
+              linkRecognizer: linkRecognizer,
+            ),
+          );
+        case 'link':
+          final url = node['url'] as String? ?? '';
+          final recognizer = TapGestureRecognizer()
+            ..onTap = () => _openLink(url);
+          _recognizers.add(recognizer);
+          final linkStyle = style.copyWith(
+            color: theme.accentBrass,
+            decoration: TextDecoration.underline,
+            decorationColor: theme.accentBrass,
+          );
+          spans.addAll(
+            _buildInlineSpans(
+              theme,
+              _asMaps(node['children']),
+              linkStyle,
+              highlightCursor,
+              linkRecognizer: recognizer,
+            ),
+          );
+        case 'image':
+          final alt = (node['alt'] as String? ?? '').trim();
+          final url = (node['url'] as String? ?? '').trim();
+          final label = alt.isNotEmpty ? alt : url;
+          spans.add(
+            TextSpan(
+              text: '[$label]',
+              style: style.copyWith(color: theme.inkMuted),
+            ),
+          );
+        case 'soft_break':
+          spans.add(TextSpan(text: ' ', style: style));
+        case 'hard_break':
+          spans.add(TextSpan(text: '\n', style: style));
+      }
+    }
+    return spans;
+  }
+
+  TextStyle _headingStyle(BistreThemeData theme, int level) => switch (level) {
+    1 => BistreTypography.titleLarge(
+      theme.inkPrimary,
+      config: theme.typography,
+    ),
+    2 => BistreTypography.titleMedium(
+      theme.inkPrimary,
+      config: theme.typography,
+    ),
+    _ => BistreTypography.labelStrong(
+      theme.inkPrimary,
+      config: theme.typography,
+    ),
+  };
+
+  static List<Map<String, Object?>> _asMaps(Object? raw) => raw is List<Object?>
+      ? raw.whereType<Map<String, Object?>>().toList(growable: false)
+      : const <Map<String, Object?>>[];
+
+  static void _collectPlainInlines(
+    List<Map<String, Object?>> inlines,
+    StringBuffer out,
+  ) {
+    for (final node in inlines) {
+      switch (node['kind'] as String? ?? '') {
+        case 'text':
+          out.write(node['text'] as String? ?? '');
+        case 'code':
+          out.write(node['code'] as String? ?? '');
+        case 'latex':
+          out.write(node['expression'] as String? ?? '');
+        case 'emphasis' || 'strong' || 'strikethrough' || 'link':
+          _collectPlainInlines(_asMaps(node['children']), out);
+        case 'image':
+          out.write(node['alt'] as String? ?? '');
+        case 'soft_break':
+          out.write(' ');
+        case 'hard_break':
+          out.writeln();
+      }
+    }
   }
 }

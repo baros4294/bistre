@@ -5,7 +5,6 @@ import 'package:bistre_app/design/controls/bistre_segmented_control.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_cards.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/file_transfer_host.dart';
@@ -45,13 +44,10 @@ void _resetIsolatedState() {
   BistreSegmentedControl.debugClearWidthCache();
   HoverHint.resetOverlaySuppression();
   MarkdownFolioView.debugClearParseCache();
-  InlineRichTextState.debugResetCacheStats();
   clearSyntaxHighlightCaches();
   BistreDesktopHost.debugOnCopyPictureBuffer = null;
   BistreDesktopHost.debugLinuxHostCallOverride = null;
   BistreDesktopHost.quickEntryRefused.value = false;
-  BistreQuickAskHost.quickEntryUnsupported.value = false;
-  BistreQuickAskHost.debugInvokeOverride = null;
   BistreFileTransferHost.requireSafCommitOverride = null;
   debugDefaultTargetPlatformOverride = null;
   final messenger =

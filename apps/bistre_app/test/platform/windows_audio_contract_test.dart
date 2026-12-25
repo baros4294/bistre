@@ -179,11 +179,8 @@ void main() {
       );
     }
 
-    final quickAsk = File('windows/runner/quick_ask_window.cpp')
-        .readAsStringSync();
     final audioChannel = File('windows/runner/host_audio_channel.cpp')
         .readAsStringSync();
-    expect(quickAsk, contains('audio_channel_->TryHandleMethodCall'));
     for (final method in const [
       '"startMicCapture"',
       '"stopMicCapture"',

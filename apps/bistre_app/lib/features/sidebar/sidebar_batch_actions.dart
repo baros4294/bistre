@@ -4,7 +4,7 @@ import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller_base.dart';
 import '../shell/controller/kv_persistence_helper.dart';
 
-/// Atomic multi-thread sidebar actions (bulk move, bulk pin/unpin, bulk delete with 8 s Undo).
+/// Atomic multi-thread sidebar actions (bulk move, bulk pin/unpin, direct bulk delete).
 extension SidebarBatchActions on FolioControllerBase {
   List<String> _dedupIds(List<String> ids) =>
       ids.where((id) => id.isNotEmpty).toSet().toList();
@@ -29,7 +29,7 @@ extension SidebarBatchActions on FolioControllerBase {
       if (session.disposed) return;
       final threads = await gateway.listThreads();
       if (session.disposed) return;
-      threadStore.threads = withoutPendingDeletes(threads);
+      threadStore.threads = threads;
       _syncActiveThread();
       syncChatFolder();
       if (moved > 0) {
@@ -50,7 +50,7 @@ extension SidebarBatchActions on FolioControllerBase {
     try {
       final updated = await gateway.setThreadsPinnedBatch(unique, isPinned);
       if (session.disposed) return;
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
+      threadStore.threads = await gateway.listThreads();
       if (session.disposed) return;
       _syncActiveThread();
       if (updated > 0) {
@@ -65,8 +65,7 @@ extension SidebarBatchActions on FolioControllerBase {
     }
   }
 
-  /// Bulk-deletes [threadIds] after an 8 s Undo window. Active runs stop immediately;
-  /// SQLite deletion commits in one atomic transaction only when the window expires.
+  /// Directly deletes [threadIds] in SQLite after stopping any active runs.
   Future<void> deleteThreadsBatch(
     List<String> threadIds, {
     bool single = false,
@@ -74,103 +73,47 @@ extension SidebarBatchActions on FolioControllerBase {
     final ids = _dedupIds(threadIds);
     if (ids.isEmpty) return;
     final idSet = ids.toSet();
-    threadStore.pendingThreadDeletes.scheduleBatch(
-      ids,
-      (token) =>
-          unawaited(_commitThreadDeleteBatch(ids, token, single: single)),
-    );
     final activeIds = activeThreadIdsIn(idSet);
     for (final id in ids) {
       cleanupThreadState(id);
       threadStore.openTabIds.remove(id);
     }
     if (activeIds.isNotEmpty) {
-      unawaited(
-        cancelActiveRunsBounded(
-          this,
-          activeIds,
-          single ? 'delete_cancel_run' : 'batch_delete_cancel_run',
-        ),
+      await cancelActiveRunsBounded(
+        this,
+        activeIds,
+        single ? 'delete_cancel_run' : 'batch_delete_cancel_run',
       );
     }
     threadStore.branchGeneration++;
-    final remaining = threadStore.threads
-        .where((t) => !idSet.contains(t.id))
-        .toList();
-    threadStore.threads = remaining;
-    final activeDeleted =
-        threadStore.activeThread != null &&
-        idSet.contains(threadStore.activeThread!.id);
-    if (activeDeleted) {
-      if (remaining.isNotEmpty && !prefs.uiPrefs.newChatAfterDelete) {
-        await activateThread(remaining.first);
-      } else {
-        await createNewFolio();
-      }
-    }
-    if (session.disposed) return;
-    showToast(
-      single ? L10nKey.toastDeleted : L10nKey.toastChatsDeleted,
-      args: single ? null : <String, Object?>{'count': ids.length},
-      actionKey: L10nKey.toastUndo,
-      onAction: () => unawaited(
-        single ? undoDeleteThread(ids.first) : undoDeleteThreadsBatch(ids),
-      ),
-      duration: const Duration(seconds: 8),
-    );
-    notify();
-  }
-
-  /// Restores every chat in a pending bulk-delete batch before SQLite commit.
-  Future<void> undoDeleteThreadsBatch(List<String> threadIds) async {
-    var cancelledAny = false;
-    for (final id in threadIds) {
-      if (threadStore.pendingThreadDeletes.cancel(id)) {
-        cancelledAny = true;
-      }
-    }
-    if (!cancelledAny || session.disposed) return;
-    dismissToast();
-    try {
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      if (!session.disposed) showToast(L10nKey.toastRestored);
-    } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-    }
-    if (!session.disposed) notify();
-  }
-
-  Future<void> _commitThreadDeleteBatch(
-    List<String> threadIds,
-    int batchToken, {
-    bool single = false,
-  }) async {
-    if (session.disposed) return;
-    final commitIds = <String>[];
-    for (final id in threadIds) {
-      if (!threadStore.pendingThreadDeletes.claim(id, batchToken)) continue;
-      cleanupThreadState(id);
-      commitIds.add(id);
-    }
-    if (commitIds.isEmpty) return;
     await guardVoid(() async {
-      if (single && commitIds.length == 1) {
-        await gateway.deleteThread(commitIds.first);
+      if (single && ids.length == 1) {
+        await gateway.deleteThread(ids.first);
       } else {
-        await gateway.deleteThreadsBatch(commitIds);
+        await gateway.deleteThreadsBatch(ids);
       }
       if (session.disposed) return;
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
+      final remaining = await gateway.listThreads();
       if (session.disposed) return;
-      if (threadStore.threads.isEmpty) {
-        await createNewFolio();
-      } else if (threadStore.activeThread != null &&
-          commitIds.contains(threadStore.activeThread!.id)) {
-        await activateThread(threadStore.threads.first);
+      threadStore.threads = remaining;
+      final activeDeleted =
+          threadStore.activeThread != null &&
+          idSet.contains(threadStore.activeThread!.id);
+      if (activeDeleted || remaining.isEmpty) {
+        if (remaining.isNotEmpty && !prefs.uiPrefs.newChatAfterDelete) {
+          await activateThread(remaining.first);
+        } else {
+          await createNewFolio();
+        }
       }
       if (session.disposed) return;
       await refreshStorageHealth(this);
-      if (!session.disposed) notify();
+      if (session.disposed) return;
+      showToast(
+        single ? L10nKey.toastDeleted : L10nKey.toastChatsDeleted,
+        args: single ? null : <String, Object?>{'count': ids.length},
+      );
+      notify();
     });
   }
 }

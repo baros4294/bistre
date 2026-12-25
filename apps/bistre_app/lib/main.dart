@@ -3,18 +3,17 @@ import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException;
 import 'package:flutter/widgets.dart';
-import 'package:path_provider/path_provider.dart';
 
 import 'app/bistre_root_app_shell.dart';
-import 'app/perf_probe.dart';
 import 'bridge/bistre_engine.dart';
 import 'design/primitives/ink_primitives.dart';
 import 'features/chat/markdown/code_syntax_highlighter.dart';
 import 'features/chat/markdown/markdown_folio_view.dart';
 import 'features/chat/timeline/tool_timeline_view.dart'
     show clearTimelineMemoCaches;
-import 'features/quick_ask/quick_ask_app.dart';
 import 'features/shell/controller/folio_controller.dart';
 import 'features/shell/screen/folio_shell_screen.dart';
 import 'l10n/bistre_localizations.dart';
@@ -24,11 +23,15 @@ import 'platform/crash_recorder.dart';
 import 'platform/desktop_host.dart';
 import 'platform/host_memory.dart';
 
+const MethodChannel _kHostDataDirChannel = MethodChannel(
+  'dev.bistre.bistre_app/host',
+);
+
 /// Resolves the isolated local data directory for SQLite + encrypted `SecretVault`:
 /// 1. Explicit `BISTRE_DATA_DIR` environment variable override (when set)
 /// 2. Debug / dev builds: `<repo>/.bistre-dev/` (strictly isolated from real user data;
-///    falls back to `%LOCALAPPDATA%\Bistre-Dev` if launched detached outside repo)
-/// 3. Release / production builds: OS application data directory (`%LOCALAPPDATA%\Bistre` on Windows)
+///    falls back to OS app-data directory if launched detached outside repo)
+/// 3. Release / production builds: direct OS application data directory (no `path_provider`).
 Future<(Directory, bool)> resolveBistreDataDir() async {
   (Directory, bool) ensure(Directory d, bool dev) {
     if (!d.existsSync()) d.createSync(recursive: true);
@@ -42,9 +45,6 @@ Future<(Directory, bool)> resolveBistreDataDir() async {
       kDebugMode || envOverride.contains('.bistre-dev'),
     );
   }
-  final localAppData = Platform.isWindows
-      ? (Platform.environment['LOCALAPPDATA'] ?? '')
-      : '';
   if (kDebugMode) {
     final repoRoot =
         _findRepoRoot(Directory.current) ??
@@ -53,14 +53,46 @@ Future<(Directory, bool)> resolveBistreDataDir() async {
       return ensure(Directory('${repoRoot.path}/.bistre-dev'), true);
     }
   }
-  if (localAppData.isNotEmpty) {
+  if (Platform.isWindows) {
+    final localAppData = Platform.environment['LOCALAPPDATA']?.trim() ?? '';
+    if (localAppData.isNotEmpty) {
+      return ensure(
+        Directory('$localAppData\\${kDebugMode ? 'Bistre-Dev' : 'Bistre'}'),
+        kDebugMode,
+      );
+    }
+  }
+  if (Platform.isAndroid) {
+    try {
+      final androidDir = await _kHostDataDirChannel.invokeMethod<String>(
+        'getAppDataDir',
+      );
+      if (androidDir != null && androidDir.trim().isNotEmpty) {
+        return ensure(
+          Directory('${androidDir.trim()}/bistre_data'),
+          kDebugMode,
+        );
+      }
+    } on MissingPluginException {
+      // Headless unit test without Android host activity.
+    }
+  }
+  final home = Platform.environment['HOME']?.trim() ?? '';
+  if (Platform.isMacOS && home.isNotEmpty) {
+    const folder = kDebugMode ? 'Bistre-Dev' : 'Bistre';
     return ensure(
-      Directory('$localAppData\\${kDebugMode ? 'Bistre-Dev' : 'Bistre'}'),
+      Directory('$home/Library/Application Support/$folder'),
       kDebugMode,
     );
   }
-  final supportDir = await getApplicationSupportDirectory();
-  return ensure(Directory('${supportDir.path}/bistre_data'), kDebugMode);
+  final xdg = Platform.environment['XDG_DATA_HOME']?.trim() ?? '';
+  final base = xdg.isNotEmpty
+      ? xdg
+      : (home.isNotEmpty ? '$home/.local/share' : Directory.systemTemp.path);
+  return ensure(
+    Directory('$base/${kDebugMode ? 'bistre-dev' : 'bistre'}'),
+    kDebugMode,
+  );
 }
 
 Directory? _findRepoRoot(Directory start) {
@@ -78,7 +110,6 @@ Directory? _findRepoRoot(Directory start) {
 }
 
 Future<void> main(List<String> args) async {
-  final isQuickAsk = args.contains('--quick-ask');
   final bootClock = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
   // Bound decoded image memory (8 MiB normal on 8 GB hosts; lowered to 4 MiB on < 4 GB).
@@ -104,70 +135,30 @@ Future<void> main(List<String> args) async {
     isDevEnvironment: kDebugMode,
   );
 
-  // Opt-in perf probe for `just perf` (Spec 11 §5): metrics are appended as `key=value` lines to
-  // the file named by `BISTRE_PERF_PROBE`. Never instantiated in normal use.
-  final probePath = Platform.environment['BISTRE_PERF_PROBE']?.trim() ?? '';
-  final BistrePerfProbe? perfProbe = probePath.isEmpty
-      ? null
-      : BistrePerfProbe(
-          bootClock: bootClock,
-          write: (line) {
-            try {
-              File(probePath)
-                  .writeAsStringSync('$line\n', mode: FileMode.append);
-            } on FileSystemException {
-              // Probe output is best-effort; a missing directory must never affect the app.
-            }
-          },
-          currentRssBytes: () => ProcessInfo.currentRss,
-          streamProbeEnabled:
-              Platform.environment['BISTRE_PERF_STREAM_PROBE']?.trim() == '1',
-        );
-  perfProbe?.attachStartupTimings();
-
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (perfProbe != null) {
-      perfProbe.recordFirstFrame();
-    } else {
-      debugPrint(
-        '[BISTRE_PERF] first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
-      );
-    }
+    debugPrint(
+      '[BISTRE_PERF] first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
+    );
     unawaited(
       _bootstrapAfterFirstFrame(
         l10nController: l10nController,
         folioController: folioController,
-        perfProbe: perfProbe,
-        isQuickAsk: isQuickAsk,
       ),
     );
   });
 
-  perfProbe?.recordRunApp();
   runApp(
-    isQuickAsk
-        ? BistreQuickAskApp(
-            l10nController: l10nController,
-            folioController: folioController,
-          )
-        : BistreApp(
-            l10nController: l10nController,
-            folioController: folioController,
-          ),
+    BistreApp(l10nController: l10nController, folioController: folioController),
   );
 }
 
 Future<void> _bootstrapAfterFirstFrame({
   required BistreLocalizationController l10nController,
   required FolioController folioController,
-  required BistrePerfProbe? perfProbe,
-  bool isQuickAsk = false,
 }) async {
   unawaited(configureGpuResourceCacheCap(lowMemory: false));
-  final dirSw = perfProbe == null ? null : (Stopwatch()..start());
   final l10nFuture = l10nController.hydrateBundled();
   final (dataDir, isDevEnv) = await resolveBistreDataDir();
-  if (dirSw != null) perfProbe?.recordL10nAndDir(dirSw.elapsedMilliseconds);
 
   // Local-only redacted crash recorder (zero telemetry; scrubs API keys/bearer tokens).
   void recordCrash(Object error, StackTrace? stack) {
@@ -194,16 +185,9 @@ Future<void> _bootstrapAfterFirstFrame({
   await folioController.bootstrap(
     dataDir.path,
     deferPostBoot: true,
-    restoreMainWindowBounds: !isQuickAsk,
     l10nReady: l10nFuture,
   );
-  if (!isQuickAsk && Platform.isLinux) _syncTrayLabels(l10nController);
-  if (perfProbe != null) {
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => perfProbe.onChatReady(folioController),
-    );
-    WidgetsBinding.instance.scheduleFrame();
-  }
+  if (Platform.isLinux) _syncTrayLabels(l10nController);
 }
 
 void _syncTrayLabels(BistreLocalizationController l10n) => unawaited(
@@ -327,13 +311,6 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
       unawaited(widget.folioController.persistCurrentWindowBounds());
       // A phone may kill the app once it is in the background.
       unawaited(widget.folioController.flushPendingDraft());
-    }
-    // On desktop `inactive` fires on every focus loss (Alt-Tab), so pending deletes are
-    // committed only when the app is really going away; a phone may be killed once paused.
-    final mobile = Platform.isAndroid || Platform.isIOS;
-    if (state == AppLifecycleState.detached ||
-        (mobile && state == AppLifecycleState.paused)) {
-      unawaited(widget.folioController.flushPendingDeletes());
     }
     // Back from the background: core ends streams that died meanwhile, and the
     // chats' live state is rechecked against core's run list.

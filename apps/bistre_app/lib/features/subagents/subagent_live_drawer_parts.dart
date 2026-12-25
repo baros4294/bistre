@@ -5,10 +5,10 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_status_mark.dart';
 import '../../design/controls/press_feedback.dart';
+import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/bistre_live_status.dart';
-import '../../design/primitives/folio_skeleton_rows.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -238,7 +238,7 @@ class SubagentStepRow extends StatelessWidget {
       if (loading)
         BistreLiveStatus(
           announcement: l.t(L10nKey.asyncPanelLoading),
-          child: const FolioSkeletonRows(rowCount: 2),
+          child: const FolioProgressBar(progress: null),
         )
       else if (errorMessage case final err? when err.isNotEmpty)
         SubagentInlineErrorBanner(message: err, onRetry: onRetry)

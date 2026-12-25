@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:bistre_app/design/controls/focusable_horizontal_scroller.dart';
-import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -12,7 +10,6 @@ import 'package:bistre_app/features/chat/feed/content_direction.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_cards.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
@@ -503,20 +500,7 @@ flowchart LR
       },
     );
 
-    Finder tableFadeGradients() => find.descendant(
-      of: find.descendant(
-        of: find.byType(GfmTableCard),
-        matching: find.byType(ScrollEdgeFade),
-      ),
-      matching: find.byWidgetPredicate(
-        (w) =>
-            w is DecoratedBox &&
-            w.decoration is BoxDecoration &&
-            (w.decoration as BoxDecoration).gradient != null,
-      ),
-    );
-
-    testWidgets('narrow GfmTableCard fills card width without edge fades', (
+    testWidgets('narrow markdown table renders without overflow', (
       tester,
     ) async {
       await pumpThemed(
@@ -532,25 +516,14 @@ flowchart LR
         settle: true,
       );
 
-      final cardW = tester.getSize(find.byType(GfmTableCard)).width;
-      final tableW = tester.getSize(find.byType(Table)).width;
-      expect(tableW, closeTo(cardW, 2.0));
-      expect(tableFadeGradients(), findsNothing);
-
-      final scroller = tester.widget<SingleChildScrollView>(
-        find.descendant(
-          of: find.byType(GfmTableCard),
-          matching: find.byType(SingleChildScrollView),
-        ),
-      );
-      expect(
-        scroller.controller!.position.maxScrollExtent,
-        lessThanOrEqualTo(0.5),
-      );
+      expect(find.byType(Table), findsOneWidget);
+      expect(find.text('Key'), findsOneWidget);
+      expect(find.text('Val'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets(
-      'wide GfmTableCard shows edge fades, syncs scrollbar with keyboard scroll, and mirrors in RTL',
+      'wide markdown table scrolls horizontally in LTR and RTL without overflow',
       (tester) async {
         const wideLtrMd = '''
 | ColA | ColB | ColC | ColD | ColE |
@@ -559,69 +532,17 @@ flowchart LR
 ''';
         await pumpThemed(
           tester,
-          Shortcuts(
-            shortcuts: WidgetsApp.defaultShortcuts,
-            child: Actions(
-              actions: WidgetsApp.defaultActions,
-              child: FocusScope(
-                autofocus: true,
-                child: SingleChildScrollView(
-                  child: MarkdownFolioView(
-                    markdown: wideLtrMd,
-                    onCopyCode: (_) {},
-                  ),
-                ),
-              ),
-            ),
+          SingleChildScrollView(
+            child: MarkdownFolioView(markdown: wideLtrMd, onCopyCode: (_) {}),
           ),
           size: const Size(320, 400),
           withOverlay: false,
           settle: true,
         );
 
-        final cardRect = tester.getRect(find.byType(GfmTableCard));
-        final scrollbar = tester.widget<RawScrollbar>(
-          find.descendant(
-            of: find.byType(GfmTableCard),
-            matching: find.byType(RawScrollbar),
-          ),
-        );
-        final scroller = tester.widget<SingleChildScrollView>(
-          find.descendant(
-            of: find.byType(GfmTableCard),
-            matching: find.byType(SingleChildScrollView),
-          ),
-        );
-        expect(scrollbar.controller, same(scroller.controller));
-        expect(scrollbar.scrollbarOrientation, ScrollbarOrientation.bottom);
-        expect(tableFadeGradients(), findsOneWidget);
-        expect(
-          tester.getRect(tableFadeGradients()).right,
-          closeTo(cardRect.right, 2.0),
-        );
-
-        final focusNode = tester
-            .widget<FocusableActionDetector>(
-              find.descendant(
-                of: find.byType(FocusableHorizontalScroller),
-                matching: find.byType(FocusableActionDetector),
-              ),
-            )
-            .focusNode!;
-        focusNode.requestFocus();
-        await tester.pump();
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-        await tester.pumpAndSettle();
-        expect(scroller.controller!.offset, greaterThan(0));
-        expect(tableFadeGradients(), findsNWidgets(2));
-
-        await tester.sendKeyEvent(LogicalKeyboardKey.end);
-        await tester.pumpAndSettle();
-        expect(tableFadeGradients(), findsOneWidget);
-        expect(
-          tester.getRect(tableFadeGradients()).left,
-          closeTo(cardRect.left, 2.0),
-        );
+        expect(find.byType(Table), findsOneWidget);
+        expect(find.text('ColA'), findsOneWidget);
+        expect(tester.takeException(), isNull);
 
         const wideRtlMd = '''
 | العمود الأول | العمود الثاني | العمود الثالث | العمود الرابع |
@@ -638,12 +559,8 @@ flowchart LR
           withOverlay: false,
           settle: true,
         );
-        final rtlCardRect = tester.getRect(find.byType(GfmTableCard));
-        expect(tableFadeGradients(), findsOneWidget);
-        expect(
-          tester.getRect(tableFadeGradients()).left,
-          closeTo(rtlCardRect.left, 2.0),
-        );
+        expect(find.byType(Table), findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
   });

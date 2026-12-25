@@ -6,14 +6,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
-    show ExternalLibrary;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  final gateway = FrbBistreEngineGateway(
-    externalLibrary: _locateBuiltLibrary(),
-  );
+  final gateway = FrbBistreEngineGateway(libraryPath: _locateBuiltLibrary());
 
   test('FRB round-trip: init, assistants CRUD, providers, OS vault key, and unconfigured send', () async {
     final tmpDir = _openIsolatedTempDir(gateway);
@@ -452,19 +448,25 @@ _streamOneLoopbackTurn(
   return (custom, thread, userNode, nodesAfterStream);
 }
 
-/// On Linux the test host does not put hook-built native assets on the loader
-/// path, so the round-trip loads the `libbistre_ffi.so` that the build hook
-/// produced for this run. Other platforms use the default loader.
-ExternalLibrary? _locateBuiltLibrary() {
-  if (!Platform.isLinux) return null;
-  final candidates = <File>[
-    for (final dir in <String>['.dart_tool', 'build'])
-      if (Directory(dir).existsSync())
-        ...Directory(dir)
-            .listSync(recursive: true, followLinks: false)
-            .whereType<File>()
-            .where((f) => f.path.endsWith('/libbistre_ffi.so')),
-  ]..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
-  if (candidates.isEmpty) return null;
-  return ExternalLibrary.open(candidates.first.path);
+/// On Linux/Windows locates the compiled `libbistre_ffi.so` / `bistre_ffi.dll`
+/// from the workspace `target/` directory for live FFI round-trip tests.
+String? _locateBuiltLibrary() {
+  final name = Platform.isWindows ? 'bistre_ffi.dll' : 'libbistre_ffi.so';
+  var dir = Directory.current.absolute;
+  for (var depth = 0; depth < 6; depth++) {
+    if (File('${dir.path}${Platform.pathSeparator}Cargo.toml').existsSync()) {
+      for (final profile in const <String>['debug', 'release']) {
+        final candidate = File(
+          '${dir.path}${Platform.pathSeparator}target'
+          '${Platform.pathSeparator}$profile${Platform.pathSeparator}$name',
+        );
+        if (candidate.existsSync()) return candidate.path;
+      }
+      break;
+    }
+    final parent = dir.parent;
+    if (parent.path == dir.path) break;
+    dir = parent;
+  }
+  return null;
 }

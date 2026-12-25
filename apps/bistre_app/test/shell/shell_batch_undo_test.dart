@@ -277,23 +277,17 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
         await _do(t, () => c.deleteMessageNode(a1.id), false);
-        expect(deletedIds(), isEmpty);
-        await c.flushPendingDeletes();
         expect(deletedIds(), [a1.id]);
 
         await _do(t, () => c.deleteMessageNode(u2.id), false);
-        expect(deletedIds(), [a1.id]);
-        await _do(t, () => c.submitPassage('Next turn'));
         expect(deletedIds(), [a1.id, u2.id]);
+        await _do(t, () => c.submitPassage('Next turn'));
 
         await _do(t, () => c.deleteMessageNode(u1.id), false);
         await _do(t, () => c.deleteThread(a.id), false);
         await _do(t, () => c.deleteMessageNode(b1.id), false);
         await _do(t, c.clearAllThreads, false);
-        for (var i = 0; i < 8; i++) {
-          await t.pump(const Duration(seconds: 1));
-        }
-        expect(deletedIds(), [a1.id, u2.id]);
+        expect(deletedIds(), [a1.id, u2.id, u1.id, b1.id]);
       });
     },
   );

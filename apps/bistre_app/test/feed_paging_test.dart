@@ -454,7 +454,7 @@ void main() {
   });
 
   testWidgets(
-    'deleteThreadsBatch skips cancels for 50 idle threads and cancels only 3 active with Undo',
+    'deleteThreadsBatch skips cancels for 50 idle threads and cancels only 3 active',
     (t) async {
       final gw = RecordingStubGateway();
       final threads = List<EngineThread>.generate(
@@ -463,30 +463,25 @@ void main() {
       );
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
-        final allIds = threads.map((th) => th.id).toList();
-        await c.deleteThreadsBatch(allIds);
+        final idleBatch = threads.skip(10).map((th) => th.id).toList();
+        await c.deleteThreadsBatch(idleBatch);
         await t.pump();
         expect(gw.callsTo('cancelActiveRun'), isEmpty);
-        await c.undoDeleteThreadsBatch(allIds);
-        await t.pump();
-        expect(c.threads.map((th) => th.id), containsAll(allIds));
+        expect(gw.callsTo('deleteThreadsBatch'), hasLength(1));
 
         c.session.liveRuns[threads[0].id] = 'n0';
         c.session.startingRuns.add(threads[1].id);
         c.session.chatState.backgroundTasks = <EngineBackgroundTask>[
           _stubBgTask('bg-active', threads[2].id, 'running'),
         ];
-        final batch = threads.take(10).map((th) => th.id).toList();
-        await c.deleteThreadsBatch(batch);
+        final activeBatch = threads.take(10).map((th) => th.id).toList();
+        await c.deleteThreadsBatch(activeBatch);
         await t.pump();
         expect(
           gw.callsTo('cancelActiveRun').map((call) => call.arg(0)).toSet(),
           <String>{threads[0].id, threads[1].id, threads[2].id},
         );
-        await c.undoDeleteThreadsBatch(batch);
-        await t.pump();
-        expect(c.threads.map((th) => th.id), containsAll(batch));
-        expect(gw.callsTo('deleteThreadsBatch'), isEmpty);
+        expect(gw.callsTo('deleteThreadsBatch'), hasLength(2));
       });
     },
   );

@@ -289,7 +289,7 @@ void main() {
   );
 
   testWidgets(
-    'FolioSkeletonRows, FolioProgressBar, and UnifiedThinkingToolDrawer isolate repaints and scale skeleton heights at 200%',
+    'FolioProgressBar and UnifiedThinkingToolDrawer isolate repaints',
     (t) async {
       await pumpThemed(
         t,
@@ -297,7 +297,6 @@ void main() {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            const FolioSkeletonRows(rowCount: 2, reduceMotionOverride: true),
             const FolioProgressBar(progress: null, reduceMotionOverride: true),
             UnifiedThinkingToolDrawer(
               steps: const [],
@@ -309,21 +308,6 @@ void main() {
         ),
         size: const Size(420, 480),
         settle: true,
-      );
-      final height1x = t.getSize(find.byType(FolioSkeletonRows)).height;
-      expect(
-        find.descendant(
-          of: find.byType(FolioSkeletonRows),
-          matching: find.byType(RepaintBoundary),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byType(FolioSkeletonRows),
-          matching: find.byType(CustomPaint),
-        ),
-        findsOneWidget,
       );
       expect(
         find.descendant(
@@ -349,16 +333,6 @@ void main() {
         ),
         findsWidgets,
       );
-
-      await pumpThemed(
-        t,
-        const FolioSkeletonRows(rowCount: 2, reduceMotionOverride: true),
-        size: const Size(420, 480),
-        textScale: 2.0,
-        settle: true,
-      );
-      final height2x = t.getSize(find.byType(FolioSkeletonRows)).height;
-      expect(height2x, greaterThan(height1x));
     },
   );
 

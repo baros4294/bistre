@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart' show immutable;
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/async_panel_state.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart' show BistreQuickAskHost;
+import '../../../platform/desktop_host.dart' show BistreDesktopHost;
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
 import 'thread_store.dart' show ThreadStore;
@@ -394,14 +394,14 @@ extension FolioControllerGuardExt on FolioControllerBase {
     String? detail,
   }) {
     if (kind == 'failure' &&
-        !BistreQuickAskHost.claimFailureAlert(threadId, key ?? ''))
+        !BistreDesktopHost.claimFailureAlert(threadId, key ?? ''))
       return;
     final title =
         threadStore.findThread(threadId)?.title ??
         threadStore.defaultThreadTitle;
     unawaited(
-      BistreQuickAskHost.notifyIfUnfocused(
-        body: BistreQuickAskHost.formatDesktopAlertBody(
+      BistreDesktopHost.notifyIfUnfocused(
+        body: BistreDesktopHost.formatDesktopAlertBody(
           kind: kind,
           threadTitle: title,
           masked: prefs.settings.maskWindowTitleAndNotifications,

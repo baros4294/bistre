@@ -54,7 +54,7 @@ impl Finding {
 }
 
 /// Exact generated Rust files exempted from hand-written AST rules.
-pub const EXACT_GENERATED_RUST_FILES: &[&str] = &["crates/bistre-ffi/src/frb_generated.rs"];
+pub const EXACT_GENERATED_RUST_FILES: &[&str] = &[];
 
 /// Audited Rust files permitted to use an audited `unsafe_code` expect attribute.
 pub const AUDITED_UNSAFE_FILES: &[&str] = &[
@@ -69,6 +69,7 @@ pub const AUDITED_UNSAFE_FILES: &[&str] = &[
     "crates/bistre-core/tests/office_text_alloc.rs",
     "crates/bistre-daemon/src/main.rs",
     "crates/bistre-daemon/src/power_win32.rs",
+    "crates/bistre-ffi/src/c_abi.rs",
     "crates/bistre-ffi/src/lib.rs",
 ];
 

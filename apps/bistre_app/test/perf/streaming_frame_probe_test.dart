@@ -16,7 +16,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/gallery_harness.dart';
-import '../support/recording_stub_gateway.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -290,7 +289,6 @@ void _registerAsyncPanelTests() {
         settle: true,
       );
 
-      expect(find.byType(FolioSkeletonRows), findsOneWidget);
       expect(find.byType(BistreLiveStatus), findsOneWidget);
       expect(find.text('Nothing here'), findsNothing);
 
@@ -347,7 +345,6 @@ void _registerAsyncPanelTests() {
         find.byKey(const ValueKey<String>('spend_breakdown_total_badge')),
       );
       expect((badge.label, badge.status), ('--', WaxSealStatus.neutral));
-      expect(find.byType(FolioSkeletonRows), findsOneWidget);
       expect(
         find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
         findsNothing,
@@ -355,7 +352,6 @@ void _registerAsyncPanelTests() {
 
       initial.complete(_kSampleBreakdown);
       await tester.pumpAndSettle();
-      expect(find.byType(FolioSkeletonRows), findsNothing);
       expect(find.text('test-reasoning-model'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey<String>('spend_range_today')));
@@ -459,13 +455,10 @@ void _registerAsyncPanelTests() {
         ),
       );
       await t.pump();
-
-      expect(find.byType(FolioSkeletonRows), findsOneWidget);
       expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsNothing);
 
       cpsCompleter.complete(const <EngineCheckpoint>[]);
       await t.pump();
-      expect(find.byType(FolioSkeletonRows), findsOneWidget);
       expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsNothing);
 
       filesCompleter.complete(const <EngineChatFile>[]);

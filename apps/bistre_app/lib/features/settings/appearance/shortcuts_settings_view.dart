@@ -11,7 +11,7 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../quick_ask/quick_ask_app.dart' show buildQuickEntryNoticeText;
+import '../../../platform/desktop_host.dart';
 import '../../shell/chrome/shortcut_combo.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart'
@@ -343,7 +343,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
           BistreSpacing.steb(BistreSpacing.s16, 0, BistreSpacing.s16, 14).pad(
             bistreColumn([
               InkText.caption(l10n.t(L10nKey.shortcutsQuickEntryHint)),
-              buildQuickEntryNoticeText(theme, l10n, combo),
+              _buildQuickEntryNoticeText(theme, l10n, combo),
               if (combo.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 EngravedButton(
@@ -403,6 +403,37 @@ Widget _shortcutRow(
       ),
     ),
   ),
+);
+
+Widget _buildQuickEntryNoticeText(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  String combo,
+) => ListenableBuilder(
+  listenable: Listenable.merge([
+    BistreDesktopHost.quickEntryRefused,
+    BistreDesktopHost.quickEntryUnsupported,
+  ]),
+  builder: (_, _) {
+    if (combo.isEmpty) return const SizedBox.shrink();
+    if (BistreDesktopHost.quickEntryRefused.value) {
+      return BistreSpacing.only(t: 6).pad(
+        InkText.caption(
+          l10n.t(L10nKey.shortcutsQuickEntryRefused),
+          color: theme.statusErr,
+        ),
+      );
+    }
+    if (BistreDesktopHost.quickEntryUnsupported.value) {
+      return BistreSpacing.only(t: 6).pad(
+        InkText.caption(
+          l10n.t(L10nKey.shortcutsQuickEntryUnsupported),
+          color: theme.inkMuted,
+        ),
+      );
+    }
+    return const SizedBox.shrink();
+  },
 );
 
 Widget _keycapStrip(BistreThemeData theme, String combo) => Directionality(

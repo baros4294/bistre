@@ -72,22 +72,12 @@ void main() {
         await t.pump();
         await _do(t, () => c.deleteThread(chat.id), false);
         expect(args('cancelActiveRun'), contains(chat.id));
-        expect(
-          (c.threads.any((x) => x.id == chat.id), c.toast.value?.actionKey),
-          (false, L10nKey.toastUndo),
-        );
-        final undo = _txt(s.t(L10nKey.toastUndo));
-        expect(undo, findsOne);
+        expect(c.threads.any((x) => x.id == chat.id), isFalse);
+        expect(args('deleteThread'), [chat.id]);
         await _do(t, () => life(AppLifecycleState.inactive), false);
-        expect(gw.callsTo('deleteThread'), isEmpty);
-        await _tap(t, undo);
-        expect(c.threads.any((x) => x.id == chat.id), isTrue);
-        expect((await gw.listThreads()).map((x) => x.id), contains(chat.id));
         life(AppLifecycleState.resumed);
         await c.deleteThread(other.id);
-        expect(gw.callsTo('deleteThread'), isEmpty);
-        await c.flushPendingDeletes();
-        expect(args('deleteThread'), [other.id]);
+        expect(args('deleteThread'), [chat.id, other.id]);
       });
       await withShell(t, gw: await seedZaiDefaultModelGateway(), (s) async {
         final c = s.controller;

@@ -9,7 +9,6 @@ import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
 import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
 import 'package:bistre_app/features/chat/timeline/tool_approval_controls.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
-import 'package:bistre_app/features/quick_ask/quick_ask_screen.dart';
 import 'package:bistre_app/features/settings/agent/mcp_server_row.dart';
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
@@ -24,7 +23,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
-import '../support/recording_stub_gateway.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -310,28 +308,6 @@ void registerToggleAndDisclosureSemanticsTests() {
         await t.pumpAndSettle();
         expect(
           _btnSem(t, filterBtn).flagsCollection.isExpanded,
-          Tristate.isTrue,
-        );
-
-        await pumpFresh(
-          t,
-          QuickAskScreen(controller: ctrl),
-          size: const Size(520, 460),
-          settle: true,
-        );
-        final pillFinder = find.byWidgetPredicate(
-          (w) =>
-              w is BistreInteractive &&
-              w.semanticsLabel == ctrl.activeProviderModelDisplay,
-        );
-        expect(
-          _btnSem(t, pillFinder).flagsCollection.isExpanded,
-          Tristate.isFalse,
-        );
-        await t.tap(pillFinder);
-        await t.pumpAndSettle();
-        expect(
-          _btnSem(t, pillFinder).flagsCollection.isExpanded,
           Tristate.isTrue,
         );
 

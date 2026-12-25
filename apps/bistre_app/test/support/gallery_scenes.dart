@@ -8,7 +8,6 @@ import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
-import 'package:bistre_app/features/quick_ask/quick_ask_app.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -103,7 +102,6 @@ class GalleryShooter {
     String locale = 'en',
     String? theme,
     bool highContrast = false,
-    bool quickAsk = false,
     bool connected = true,
     bool seed = true,
     bool settle = true,
@@ -152,9 +150,7 @@ class GalleryShooter {
     await tester.pumpWidget(
       RepaintBoundary(
         key: key,
-        child: quickAsk
-            ? BistreQuickAskApp(l10nController: l10n, folioController: ctrl)
-            : BistreApp(l10nController: l10n, folioController: ctrl),
+        child: BistreApp(l10nController: l10n, folioController: ctrl),
       ),
     );
     await tester.pumpAndSettle();

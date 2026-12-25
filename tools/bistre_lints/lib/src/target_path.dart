@@ -3,10 +3,6 @@ import 'package:analyzer/analysis_rule/rule_context.dart';
 /// Exact repo-relative allowlist of generated Dart files (never substring-matched).
 const Set<String> exactGeneratedDartPaths = <String>{
   'apps/bistre_app/lib/l10n/l10n_keys.g.dart',
-  'apps/bistre_app/lib/bridge/frb_generated.dart',
-  'apps/bistre_app/lib/bridge/frb_generated.io.dart',
-  'apps/bistre_app/lib/bridge/frb_generated.web.dart',
-  'apps/bistre_app/lib/bridge/api.dart',
 };
 
 String normalizedRulePath(RuleContext context) =>

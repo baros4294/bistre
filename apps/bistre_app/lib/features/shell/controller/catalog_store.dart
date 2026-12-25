@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 import '../../../bridge/bistre_engine.dart';
 import 'assistant_tool_config.dart';
 import 'folio_controller_models.dart';
-import 'stores/catalog_pending_deletes.dart';
 
 /// Pair identifying a specific model served by a specific provider.
 typedef CatalogModelRef = ({String providerId, String modelId});
@@ -130,7 +129,6 @@ class CatalogStore extends ChangeNotifier {
     ];
   }
 
-  final CatalogPendingDeletes pendingDeletes = CatalogPendingDeletes();
   int providerKeysRevision = 0;
 
   bool _disposed = false;

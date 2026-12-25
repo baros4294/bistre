@@ -73,34 +73,6 @@ Future<void> loadWorkspaceEntriesIntoStore(
   }();
 }
 
-/// Runs a thread compaction mutation with pending-delete flush, generation check, and reload.
-Future<bool> runThreadCompactionMutation(
-  FolioControllerBase ctrl, {
-  required Future<void> Function(String threadId) flushPendingNodeDeletes,
-  required Future<void> Function(String threadId) action,
-  L10nKey? toast,
-  bool clearDiagnostic = false,
-}) async {
-  final active = ctrl.threadStore.activeThread;
-  if (active == null) return false;
-  final gen = ctrl.threadStore.threadGeneration;
-  return ctrl.guardOr(false, () async {
-    await flushPendingNodeDeletes(active.id);
-    if (!ctrl.isStillOn(active.id, gen)) return false;
-    await action(active.id);
-    await ctrl.reloadActiveNodes(active.id);
-    ctrl.invalidateContextUsage();
-    if (clearDiagnostic) ctrl.session.lastDiagnosticKey = null;
-    if (toast != null) ctrl.showToast(toast);
-    ctrl.notify(
-      clearDiagnostic
-          ? StoreMask.thread | StoreMask.sessionComposer
-          : StoreMask.thread,
-    );
-    return true;
-  });
-}
-
 /// Persists or clears (`mode == null`) a single tool permission override optimistically in KV storage.
 Future<void> persistToolPermission(
   FolioControllerBase ctrl,
@@ -266,10 +238,8 @@ Future<void> refreshAgentWorkspace(
           : Future<List<EngineSkillIndex>>.value(const <EngineSkillIndex>[]),
     ).wait;
     if (ctrl.session.disposed) return;
-    ctrl.catalog.memoryEntries = ctrl.catalog.pendingDeletes.filterMemory(
-      memories,
-    );
-    ctrl.catalog.cronJobs = ctrl.catalog.pendingDeletes.filterCron(jobs);
+    ctrl.catalog.memoryEntries = memories;
+    ctrl.catalog.cronJobs = jobs;
     ctrl.catalog.skillsState = skillsState;
     ctrl.catalog.discoveredSkills = skills;
     ctrl.notify(StoreMask.catalog);

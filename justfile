@@ -11,7 +11,7 @@ tool-build:
 # Fast local check: bistre-tool checks + Rust/Dart formatting.
 check: tool-build
     ./target/release/bistre-tool check --with-fmt
-    dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints
+    dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints
 
 # Full local verification: check + lint + fast tests.
 check-all: check lint test
@@ -35,12 +35,12 @@ lint-dart:
 # Format all Rust and Dart sources in place.
 fmt:
     cargo fmt --all
-    dart format apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints
+    dart format apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints
 
 # Verify Rust and Dart formatting without modifying files.
 fmt-check:
     cargo fmt --all -- --check
-    dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints
+    dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints
 
 # Run fast Rust, Flutter, and tooling unit tests.
 test: test-rust test-flutter test-tools

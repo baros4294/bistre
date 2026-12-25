@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/focusable_horizontal_scroller.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
-import 'package:bistre_app/design/primitives/folio_skeleton_rows.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -206,7 +205,7 @@ void registerSubagentOverlayTests() {
         size: const Size(640, 760),
       );
       await pumpFrames(t, 2);
-      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.commonRetry)), findsNothing);
 
       final localizedErr = l10n.tRawKey('diag.internal.error');
       indexPending.completeError(Exception('diag.internal.error'));
@@ -221,7 +220,7 @@ void registerSubagentOverlayTests() {
 
       await t.tap(stepFinder);
       await pumpFrames(t, 2);
-      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(find.text('Recovered slice output'), findsNothing);
 
       slicePending.completeError(Exception('diag.internal.error'));
       await pumpFrames(t, 4);

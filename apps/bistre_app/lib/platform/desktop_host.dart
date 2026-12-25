@@ -14,10 +14,8 @@ import 'calm_chime.dart';
 import 'crash_recorder.dart';
 import 'desktop_host_helpers.dart';
 import 'desktop_window_bounds.dart';
-import 'quick_ask_host.dart';
 
 export 'desktop_window_bounds.dart';
-export 'quick_ask_host.dart';
 
 /// Thin native desktop host bridge (`bistre/desktop_host`).
 ///
@@ -58,6 +56,78 @@ class BistreDesktopHost {
   /// True while the saved quick entry shortcut is on but Windows refused it (another app
   /// holds it); Settings > Shortcuts says so.
   static final ValueNotifier<bool> quickEntryRefused = ValueNotifier(false);
+  static final ValueNotifier<bool> quickEntryUnsupported = ValueNotifier(false);
+  static final Map<String, String> _lastFailureAlertKey = <String, String>{};
+
+  static bool claimFailureAlert(String threadId, String key) {
+    if (threadId.isEmpty) return false;
+    final token = key.isEmpty ? 'error' : key;
+    if (_lastFailureAlertKey[threadId] == token) return false;
+    _lastFailureAlertKey[threadId] = token;
+    return true;
+  }
+
+  static void clearFailureAlertForThread(String threadId) {
+    _lastFailureAlertKey.remove(threadId);
+  }
+
+  static String formatDesktopAlertBody({
+    required String kind,
+    required String threadTitle,
+    required bool masked,
+    String? detail,
+  }) {
+    final safeTitle = masked || threadTitle.trim().isEmpty
+        ? 'Bistre'
+        : threadTitle.trim();
+    if (kind == 'complete') return '$safeTitle: Reply ready';
+    if (kind == 'approval') {
+      return masked
+          ? '$safeTitle: Action waiting for approval'
+          : '$safeTitle: ${detail?.trim().isNotEmpty == true ? detail!.trim() : 'Action waiting for approval'}';
+    }
+    return '$safeTitle: Action needed';
+  }
+
+  static Future<void> notifyIfUnfocused({
+    required String body,
+    bool playSound = false,
+    String urgency = 'normal',
+    String? threadId,
+    bool Function()? shouldSkip,
+  }) async {
+    if (shouldSkip?.call() == true) return;
+    if (await isWindowFocused()) return;
+    if (shouldSkip?.call() == true) return;
+    await showNotification(
+      title: 'Bistre',
+      body: body,
+      playSound: playSound,
+      urgency: urgency,
+      threadId: threadId,
+    );
+  }
+
+  static Uint8List? decodeScreenshotPayload(Object? raw) {
+    if (raw is Uint8List) {
+      return raw.isEmpty || raw.length > kMaxPastedImageBytes ? null : raw;
+    }
+    if (raw is List<int>) {
+      if (raw.isEmpty || raw.length > kMaxPastedImageBytes) return null;
+      return Uint8List.fromList(raw);
+    }
+    if (raw is String && raw.isNotEmpty) {
+      try {
+        final decoded = base64Decode(raw);
+        return decoded.isEmpty || decoded.length > kMaxPastedImageBytes
+            ? null
+            : decoded;
+      } on FormatException {
+        return null;
+      }
+    }
+    return null;
+  }
 
   static void _logNonFatal(String tag, Object error) => debugPrint(
     '[bistre] non-fatal $tag: ${CrashRecorder.redactSecrets('$error')}',
@@ -102,9 +172,7 @@ class BistreDesktopHost {
           _notify(_windowBoundsListeners, b);
         }
       default:
-        if (!BistreAndroidHostCallbacks.handleHostCall(call)) {
-          BistreQuickAskHost.handleHostCall(call);
-        }
+        BistreAndroidHostCallbacks.handleHostCall(call);
     }
   }
 
@@ -186,14 +254,8 @@ class BistreDesktopHost {
   /// shortcut, replacing the previous one; `''` turns it off. Windows only; elsewhere
   /// nothing is registered.
   static Future<void> setQuickEntryHotkey(String combo) async {
-    if (Platform.isLinux) {
-      return BistreQuickAskHost.syncLinuxQuickEntryHotkey(
-        combo,
-        quickEntryRefused,
-      );
-    }
     if (!Platform.isWindows) return;
-    BistreQuickAskHost.quickEntryUnsupported.value = false;
+    quickEntryUnsupported.value = false;
     final ok = await _invoke<bool?>('setQuickEntryHotkey', null, {
       'combo': combo,
     });
@@ -227,10 +289,7 @@ class BistreDesktopHost {
       if (raw['files'] case final List<Object?> listed)
         ...listed.whereType<String>().where((p) => p.isNotEmpty),
     ];
-    return (
-      files: files,
-      png: BistreQuickAskHost.decodeScreenshotPayload(raw['png']),
-    );
+    return (files: files, png: decodeScreenshotPayload(raw['png']));
   }
 
   static VoidCallback attachSystemThemeListener(VoidCallback callback) =>
@@ -405,13 +464,7 @@ class BistreDesktopHost {
     required String open,
     required String quit,
   }) async {
-    if (Platform.isLinux) {
-      return BistreQuickAskHost.setLinuxTrayLabels(
-        quickAsk: quickAsk,
-        open: open,
-        quit: quit,
-      );
-    } else if (Platform.isWindows) {
+    if (Platform.isWindows) {
       await _invokeBool('setTrayLabels', {
         'quickAsk': quickAsk,
         'open': open,

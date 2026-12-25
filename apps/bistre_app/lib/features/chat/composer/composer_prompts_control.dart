@@ -9,10 +9,10 @@ import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/controls/bistre_two_press_confirm.dart';
 import '../../../design/layout/label_control_layout.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/folio_skeleton_rows.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -317,9 +317,12 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
   ) {
     final ctrl = widget.controller;
     if (!ctrl.catalog.library.promptsLoaded) {
-      return FolioSkeletonRows(
-        key: const Key('composer_prompts_skeleton'),
-        reduceMotionOverride: ctrl.reduceMotionOverride,
+      return BistreSpacing.symV(BistreSpacing.s16).pad(
+        FolioProgressBar(
+          key: const Key('composer_prompts_loading'),
+          progress: null,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+        ),
       );
     }
     if (filtered.isEmpty) {

@@ -205,7 +205,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     session.clearThreadData(threadId);
     media.clearAttachmentsFor(threadId);
     threadStore.manuallyRenamedThreads.remove(threadId);
-    threadStore.pendingNodeDeletes.drain((k) => k.$1 == threadId);
     if (prefs.splitSecondaryThreadId == threadId) {
       prefs.splitSecondaryThreadId = null;
       prefs.splitViewOpen = false;
@@ -406,10 +405,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     bool background = false,
   });
   Future<void> loadPendingUpdate();
-  Future<void> undoDeleteThread(String threadId);
-  Future<void> flushPendingDeletes();
-  Future<void> flushPendingNodeDeletes({String? threadId});
-  List<EngineThread> withoutPendingDeletes(List<EngineThread> threads);
   Future<void> persistMcpServers({L10nKey? toast});
   Future<int?> fetchModelsForProvider(
     String providerId, {
@@ -508,7 +503,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
       media.liveVoiceSessionId = null;
       unawaited(gateway.stopLiveVoiceSession(activeVoiceId));
     }
-    unawaited(flushPendingDeletes());
     stores.dispose();
     super.dispose();
   }

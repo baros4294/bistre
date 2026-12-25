@@ -276,7 +276,6 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false;
     return FolioAsyncPanel<List<EngineSearchHit>>(
       state: _panelState,
-      skeletonStyle: FolioSkeletonStyle.cards,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       onRetry: () => unawaited(_runSearch()),
       emptyAnnouncement: emptyLabel,

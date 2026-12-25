@@ -199,6 +199,7 @@ class EngineRenderRow {
   });
 
   final String key, kind, role, body;
+  String get id => key;
   final String? nodeId, title, askQuestion, planTitle, planSummary;
   final int? nodeIndex;
   final int createdAtMs;

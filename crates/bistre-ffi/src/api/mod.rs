@@ -1,12 +1,11 @@
-//! Thin `flutter_rust_bridge` v2 boundary: runtime lifecycle, single JSON RPC dispatch over
+//! Thin FFI boundary: runtime lifecycle, single JSON RPC dispatch over
 //! IPC-only desktop transport (`bistre-ipc-client`) or opt-in `in-process-engine` (`bistre-core`),
-//! zero-copy streaming deltas, binary audio/checkpoint blobs, and Linux desktop helpers.
+//! zero-copy streaming deltas, binary audio/checkpoint blobs, Markdown AST projection,
+//! and Linux desktop helpers.
 
 use bistre_protocol::{DiagnosticKey, ProviderDialect};
-use flutter_rust_bridge::frb;
 use serde_json::{Value, json};
 
-use crate::frb_generated::StreamSink;
 #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
 use crate::state::ActiveEngine;
 use crate::state::{
@@ -24,7 +23,6 @@ pub(crate) use stream::{buffer_deltas_with, encode_event_frame, flush_pending_wi
 
 /// Event frame pushed to Flutter: hot 16 ms text/thinking deltas bypass JSON encoding.
 /// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`), `3` = lagged.
-#[frb]
 #[derive(Debug, Clone)]
 pub struct EventFrame {
     pub kind: u8,
@@ -72,7 +70,6 @@ impl EventFrame {
 }
 
 /// Files or raw PNG bytes retrieved from the Linux clipboard.
-#[frb]
 #[derive(Debug, Clone)]
 pub struct ClipboardAttachments {
     pub files: Vec<String>,
@@ -108,7 +105,6 @@ where
 }
 
 /// Initializes the local Rust engine or connects to `bistre-daemon`, returning `AppHealthSnapshot` JSON.
-#[frb]
 pub async fn init_runtime(data_dir: String, vault_key: Option<Vec<u8>>) -> Result<String, String> {
     let health = init_runtime_with(|| open_engine(&data_dir, vault_key)).await?;
     crate::purge_android_allocator_caches();
@@ -116,14 +112,12 @@ pub async fn init_runtime(data_dir: String, vault_key: Option<Vec<u8>>) -> Resul
 }
 
 /// Shuts down the active engine (checkpoints SQLite WAL in-process; detaches from daemon).
-#[frb]
 pub async fn shutdown_runtime() -> Result<(), String> {
     let _lifecycle = LIFECYCLE_LOCK.lock().await;
     retire_engine().await
 }
 
 /// Dispatches any `EngineClient` RPC method by name with positional JSON array arguments.
-#[frb]
 pub async fn rpc_call(method: String, params_json: String) -> Result<String, String> {
     let engine = current_engine()?;
     let params: Value = serde_json::from_str(&params_json)
@@ -140,7 +134,6 @@ pub async fn rpc_call(method: String, params_json: String) -> Result<String, Str
 }
 
 /// Synthesizes text to raw audio bytes without base64 round-trip across FFI.
-#[frb]
 pub async fn synthesize_speech(
     provider_id: String,
     model_id: String,
@@ -154,7 +147,6 @@ pub async fn synthesize_speech(
 }
 
 /// Fetches raw pre-image bytes for one workspace checkpoint without base64 round-trip across FFI.
-#[frb]
 pub async fn get_checkpoint_blob(checkpoint_id: String) -> Result<Option<Vec<u8>>, String> {
     current_engine()?
         .get_checkpoint_blob(checkpoint_id)
@@ -163,7 +155,6 @@ pub async fn get_checkpoint_blob(checkpoint_id: String) -> Result<Option<Vec<u8>
 }
 
 /// Transcribes a desktop dictation WAV clip without base64 round-trip across FFI.
-#[frb]
 pub async fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> Result<String, String> {
     current_engine()?
         .transcribe_dictation_audio(wav_bytes)
@@ -173,29 +164,26 @@ pub async fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> Result<String, St
 
 /// Resets the IPC relaunch circuit-breaker budget and wakes the event-stream supervisor
 /// immediately without tearing down the active engine.
-#[frb]
-pub async fn reconnect_event_stream() -> Result<(), String> {
+pub fn reconnect_event_stream() -> Result<(), String> {
     current_engine()?.reconnect_event_stream();
     Ok(())
 }
 
 /// Cancels any active `subscribe_events` stream task immediately without waiting for the next event.
-#[frb]
-pub async fn unsubscribe_events() -> Result<(), String> {
+pub fn unsubscribe_events() -> Result<(), String> {
     cancel_event_subscribers();
     Ok(())
 }
 
-/// Streams engine events to Dart with 16 ms contiguous `DeltaBatch` coalescing and generation cancellation.
-#[frb]
-pub async fn subscribe_events(sink: StreamSink<EventFrame>) -> Result<(), String> {
+/// Streams engine events to a callback with 16 ms contiguous `DeltaBatch` coalescing and generation cancellation.
+pub async fn subscribe_events_with(emit: impl FnMut(EventFrame) -> bool) -> Result<(), String> {
     let stream = current_event_stream()?;
-    pump_event_stream(stream, |frame| sink.add(frame).is_ok()).await;
+    pump_event_stream(stream, emit).await;
     Ok(())
 }
 
 /// Every API format with its default server URL and chat endpoint path (JSON array).
-#[frb(sync)]
+#[must_use]
 pub fn provider_dialect_descriptors_json() -> String {
     let items: Vec<Value> = ProviderDialect::ALL
         .into_iter()
@@ -212,7 +200,7 @@ pub fn provider_dialect_descriptors_json() -> String {
 }
 
 /// Curated static provider presets with canonical URLs, API-key flags, and offline icon slugs.
-#[frb(sync)]
+#[must_use]
 pub fn provider_presets_json() -> String {
     let items: Vec<Value> = bistre_protocol::PROVIDER_PRESETS
         .into_iter()
@@ -230,20 +218,26 @@ pub fn provider_presets_json() -> String {
 }
 
 /// Resolves a provider's chat and models URLs exactly as outbound requests build them (JSON).
-#[frb(sync)]
-pub fn resolve_provider_endpoint_json(dialect: String, base_url: String) -> String {
-    let r = bistre_protocol::resolve_endpoint(ProviderDialect::parse(&dialect), &base_url);
+#[must_use]
+pub fn resolve_provider_endpoint_json(dialect: &str, base_url: &str) -> String {
+    let r = bistre_protocol::resolve_endpoint(ProviderDialect::parse(dialect), base_url);
     json!({ "chat_url": r.chat_url, "models_url": r.models_url }).to_string()
 }
 
 /// The built-in chat-title prompt shown while the user's override is empty.
-#[frb(sync)]
+#[must_use]
 pub fn default_title_prompt() -> String {
     bistre_protocol::DEFAULT_TITLE_PROMPT.to_owned()
 }
 
+/// Parses Markdown text into a serialized `bistre_protocol::MarkdownDocument` JSON payload.
+#[must_use]
+pub fn parse_markdown_ast_json(markdown: &str) -> String {
+    let doc = bistre_protocol::parse_markdown_ast(markdown);
+    serde_json::to_string(&doc).unwrap_or_else(|_| r#"{"schema_version":1,"blocks":[]}"#.to_owned())
+}
+
 /// Dispatches Linux desktop helper actions (`pick_folder`, `notify`, `open_*`, `speak_*`).
-#[frb]
 pub async fn linux_host_call(action: String, args_json: String) -> Result<String, String> {
     let args: Value = serde_json::from_str(&args_json)
         .map_err(|_| format!("{}:args", DiagnosticKey::InvalidInput.as_key()))?;
@@ -335,7 +329,6 @@ pub async fn linux_host_call(action: String, args_json: String) -> Result<String
 }
 
 /// Plays a short RIFF/WAVE clip on Linux through `pw-play`, `paplay`, or `aplay`.
-#[frb]
 pub async fn linux_play_wav_bytes(wav_bytes: Vec<u8>) -> Result<bool, String> {
     #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
     {
@@ -368,7 +361,6 @@ pub async fn linux_play_wav_bytes(wav_bytes: Vec<u8>) -> Result<bool, String> {
 }
 
 /// Reads copied files or raw PNG bytes from the Linux clipboard.
-#[frb]
 pub async fn linux_clipboard_attachments() -> Result<ClipboardAttachments, String> {
     #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
     {

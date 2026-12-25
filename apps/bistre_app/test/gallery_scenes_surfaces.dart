@@ -144,18 +144,6 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     },
   );
   await g.shoot(
-    'surface-quick-ask-desktop',
-    size: const Size(680, 480),
-    theme: 'day',
-    quickAsk: true,
-  );
-  await g.shoot(
-    'surface-quick-ask-night',
-    size: const Size(680, 480),
-    theme: 'night',
-    quickAsk: true,
-  );
-  await g.shoot(
     'surface-toast-banner',
     settle: false,
     prepare: (s) async {

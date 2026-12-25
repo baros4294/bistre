@@ -73,7 +73,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       onInvoke: (i) => _invokeShellAction(i.action),
     ),
   };
-  VoidCallback? _detachQuickAskOpen;
+  VoidCallback? _detachHostListeners;
 
   Object? _invokeShellAction(String action) {
     final c = widget.controller;
@@ -104,7 +104,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   void initState() {
     super.initState();
     _attachController(widget.controller);
-    _detachQuickAskOpen = attachShellQuickAskListeners(
+    _detachHostListeners = attachShellHostListeners(
       widget.controller,
       _composerFocus,
       () => mounted,
@@ -217,7 +217,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   @override
   void dispose() {
     _detachController(widget.controller);
-    _detachQuickAskOpen?.call();
+    _detachHostListeners?.call();
     _mobileSidebarCtrl.dispose();
     _composerFocus.dispose();
     _searchController.dispose();

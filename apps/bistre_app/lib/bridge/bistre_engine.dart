@@ -2,11 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
-    show ExternalLibrary;
-
 import '../platform/vault_key_host.dart';
-import 'api.dart' as frb;
+import 'api.dart' as ffi_api;
 import 'bistre_engine_gateway.dart';
 import 'engine_catalog_rpc.dart';
 import 'engine_events.dart';
@@ -14,7 +11,6 @@ import 'engine_harness_records.dart';
 import 'engine_records.dart';
 import 'engine_spend_records.dart';
 import 'engine_sync_records.dart';
-import 'frb_generated.dart';
 import 'vault_rpc_mixin.dart';
 
 export 'bistre_engine_gateway.dart';
@@ -28,7 +24,7 @@ export 'engine_usage.dart';
 
 typedef _J = Map<String, Object?>;
 
-/// Production FFI gateway backed by `flutter_rust_bridge 2.13` Native Assets and
+/// Production FFI gateway backed by direct `dart:ffi` C-ABI bindings and
 /// `bistre_core::dispatch_engine_rpc`.
 class FrbBistreEngineGateway
     with
@@ -41,10 +37,9 @@ class FrbBistreEngineGateway
         FrbSubagentRpcMixin,
         FrbVaultRpcMixin
     implements BistreEngineGateway {
-  FrbBistreEngineGateway({ExternalLibrary? externalLibrary})
-    : _externalLibrary = externalLibrary;
+  FrbBistreEngineGateway({String? libraryPath}) : _libraryPath = libraryPath;
 
-  final ExternalLibrary? _externalLibrary;
+  final String? _libraryPath;
   bool _libInitialized = false;
 
   Future<void> _void(String m, [List<Object?> p = const []]) =>
@@ -92,7 +87,7 @@ class FrbBistreEngineGateway
     if (!_libInitialized) {
       preloadedKey = obtainAndroidVaultKey();
       try {
-        await BistreRustLib.init(externalLibrary: _externalLibrary);
+        ffi_api.BistreNativeBridge.ensureInitialized(libraryPath: _libraryPath);
       } catch (_) {
         unawaited(
           preloadedKey.then((r) {
@@ -359,7 +354,7 @@ class FrbBistreEngineGateway
     required String modelId,
     required String text,
     String? voice,
-  }) => frb.synthesizeSpeech(
+  }) => ffi_api.synthesizeSpeech(
     providerId: providerId,
     modelId: modelId,
     text: text,
@@ -598,18 +593,18 @@ class FrbBistreEngineGateway
   @override
   List<EngineDialectDescriptor> dialectDescriptors() =>
       EngineDialectDescriptor.listFromJson(
-        frb.providerDialectDescriptorsJson(),
+        ffi_api.providerDialectDescriptorsJson(),
       );
   @override
   List<EngineProviderPreset> providerPresets() =>
-      EngineProviderPreset.listFromJson(frb.providerPresetsJson());
+      EngineProviderPreset.listFromJson(ffi_api.providerPresetsJson());
 
   @override
-  String defaultTitlePrompt() => frb.defaultTitlePrompt();
+  String defaultTitlePrompt() => ffi_api.defaultTitlePrompt();
   @override
   EngineResolvedEndpoint resolveProviderEndpoint(String d, String u) =>
       EngineResolvedEndpoint.fromJson(
-        jsonDecode(frb.resolveProviderEndpointJson(dialect: d, baseUrl: u))
+        jsonDecode(ffi_api.resolveProviderEndpointJson(dialect: d, baseUrl: u))
             as _J,
       );
   @override
@@ -670,7 +665,7 @@ class FrbBistreEngineGateway
   }) => _list('list_checkpoints', EngineCheckpoint.fromJson, [threadId, limit]);
   @override
   Future<Uint8List?> getCheckpointBlob(String checkpointId) =>
-      frb.getCheckpointBlob(checkpointId: checkpointId);
+      ffi_api.getCheckpointBlob(checkpointId: checkpointId);
   @override
   Future<String?> setContextStartPin({
     required String threadId,
@@ -789,7 +784,7 @@ class FrbBistreEngineGateway
   Future<int> threadHistoryRev(String id) => _int('thread_history_rev', [id]);
   @override
   Future<String> transcribeDictationAudio(List<int> wavBytes) =>
-      frb.transcribeDictationAudio(wavBytes: wavBytes);
+      ffi_api.transcribeDictationAudio(wavBytes: wavBytes);
   @override
   Future<List<EngineBackgroundTask>> listBackgroundTasks({
     String? threadId,
@@ -810,7 +805,7 @@ class FrbBistreEngineGateway
   @override
   Stream<BistreEvent> subscribeEvents() => openCancelableFrbEventStream();
   @override
-  Future<void> reconnectEventStream() => frb.reconnectEventStream();
+  Future<void> reconnectEventStream() => ffi_api.reconnectEventStream();
   @override
-  Future<void> shutdown() => frb.shutdownRuntime();
+  Future<void> shutdown() => ffi_api.shutdownRuntime();
 }
