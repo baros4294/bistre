@@ -23,7 +23,6 @@ ICON_WARN = "\u25b2"
 ICON_SKIP = "\u25cb"
 BAR_FULL = "\u2588"
 BAR_EMPTY = "\u2591"
-EM_DASH = "\u2014"
 
 MAX_ANNOTATIONS = 25
 MAX_LOG_LINES = 25
@@ -78,7 +77,7 @@ def md_cell(text: str) -> str:
 
 def fmt_duration(seconds: Optional[float]) -> str:
     if seconds is None:
-        return EM_DASH
+        return "-"
     if seconds < 0:
         seconds = 0.0
     if seconds < 0.1:
@@ -111,7 +110,7 @@ def progress_bar(ratio: float, width: int = 12) -> str:
 
 def budget_bar(used: float, limit: float, width: int = 10) -> str:
     if limit <= 0:
-        return EM_DASH
+        return "-"
     ratio = used / limit
     clamped = max(0.0, min(1.0, ratio))
     filled = int(round(clamped * width))
@@ -441,7 +440,7 @@ def parse_perf_log(path_str: str) -> List[PerfMetricRow]:
         except ValueError:
             b_val_f = None
         measured = f"{val_str} {unit}".strip()
-        budget = f"{b_val_str} {b_unit}".strip() if b_val_str else EM_DASH
+        budget = f"{b_val_str} {b_unit}".strip() if b_val_str else "-"
         rows.append(PerfMetricRow(status, name, measured, budget, val_f, b_val_f))
     return rows
 
@@ -504,7 +503,7 @@ def render_gate_table(gates: Sequence[GateRow]) -> List[str]:
     for g in gates:
         lines.append(
             f"| {md_cell(g.name)} | {status_badge(g.status)} | "
-            f"{fmt_duration(g.duration_s)} | {md_cell(g.detail or EM_DASH)} |"
+            f"{fmt_duration(g.duration_s)} | {md_cell(g.detail or '-')} |"
         )
     if executed:
         lines.append("")
@@ -523,7 +522,7 @@ def render_triage_callout(
 ) -> List[str]:
     lines = [
         "> [!CAUTION]",
-        f"> **Failure Triage {EM_DASH} {md_cell(failing_gate)}**",
+        f"> **Failure Triage: {md_cell(failing_gate)}**",
     ]
     for item in summary_lines:
         lines.append(f"> - {item}")
@@ -581,7 +580,7 @@ def _render_guard(args: argparse.Namespace) -> Tuple[str, List[str]]:
             )
 
     lines = [
-        f"## Bistre CI {EM_DASH} Guard & Static Analysis",
+        "## Bistre CI: Guard & Static Analysis",
         "",
         f"**Verdict:** {status_badge(overall)} | **Violations:** `{len(findings)}`",
         "",
@@ -594,7 +593,7 @@ def _render_guard(args: argparse.Namespace) -> Tuple[str, List[str]]:
         if findings:
             for f in findings[:5]:
                 loc = f"`{f.file}:{f.line}`" if f.file and f.line > 0 else (f"`{f.file}`" if f.file else "")
-                hint = f" {EM_DASH} {md_cell(f.fix_hint)}" if f.fix_hint else ""
+                hint = f": {md_cell(f.fix_hint)}" if f.fix_hint else ""
                 bullets.append(f"`[{f.rule}]` {loc} {md_cell(f.message)}{hint}".strip())
             if len(findings) > 5:
                 bullets.append(f"Plus {len(findings) - 5} more violation(s) below.")
@@ -616,9 +615,9 @@ def _render_guard(args: argparse.Namespace) -> Tuple[str, List[str]]:
             ]
         )
         for f in findings[:50]:
-            loc = f"`{f.file}:{f.line}`" if f.file and f.line > 0 else (f"`{f.file}`" if f.file else EM_DASH)
+            loc = f"`{f.file}:{f.line}`" if f.file and f.line > 0 else (f"`{f.file}`" if f.file else "-")
             lines.append(
-                f"| `{md_cell(f.rule)}` | {loc} | {md_cell(f.message)} | {md_cell(f.fix_hint or EM_DASH)} |"
+                f"| `{md_cell(f.rule)}` | {loc} | {md_cell(f.message)} | {md_cell(f.fix_hint or '-')} |"
             )
         if len(findings) > 50:
             lines.append(f"\n_Showing first 50 of {len(findings)} findings._")
@@ -653,7 +652,7 @@ def _render_rust(args: argparse.Namespace) -> Tuple[str, List[str]]:
 
     os_label = args.os or "unknown-os"
     lines = [
-        f"## Bistre CI {EM_DASH} Rust Core & FFI ({os_label})",
+        f"## Bistre CI: Rust Core & FFI ({os_label})",
         "",
     ]
     if total > 0:
@@ -706,8 +705,8 @@ def _render_rust(args: argparse.Namespace) -> Tuple[str, List[str]]:
             delta_pct = cg.get("delta_pct")
             cap_pct = cg.get("cap_pct", 3.0)
             cg_status = "fail" if cg.get("status") == "exceeded" else "pass"
-            delta_str = f"{delta_pct:+.2f}%" if isinstance(delta_pct, (int, float)) else EM_DASH
-            base_str = f"`{base_ir:,}`" if isinstance(base_ir, int) else EM_DASH
+            delta_str = f"{delta_pct:+.2f}%" if isinstance(delta_pct, (int, float)) else "-"
+            base_str = f"`{base_ir:,}`" if isinstance(base_ir, int) else "-"
             lines.extend(
                 [
                     "",
@@ -776,7 +775,7 @@ def _render_flutter(args: argparse.Namespace) -> Tuple[str, List[str]]:
             )
 
     lines = [
-        f"## Bistre CI {EM_DASH} Flutter Tests & Goldens (Linux)",
+        "## Bistre CI: Flutter Tests & Goldens (Linux)",
         "",
     ]
     summary_bits = [f"**Verdict:** {status_badge(overall)}"]
@@ -798,7 +797,7 @@ def _render_flutter(args: argparse.Namespace) -> Tuple[str, List[str]]:
             suite_arg = first.suite if first.suite.startswith("test/") else f"test/{first.suite}"
             repro = f"cd apps/bistre_app && flutter test {suite_arg}" if first.suite.endswith(".dart") else "just test-flutter"
             bullets = [
-                f"`{c.suite}` {EM_DASH} `{md_cell(c.name)}`: {md_cell(c.message.splitlines()[0] if c.message else 'failed')}"
+                f"`{c.suite}` / `{md_cell(c.name)}`: {md_cell(c.message.splitlines()[0] if c.message else 'failed')}"
                 for c in failed_cases[:5]
             ]
             if len(failed_cases) > 5:
@@ -849,7 +848,7 @@ def _render_desktop(args: argparse.Namespace) -> Tuple[str, List[str]]:
 
     os_label = args.os or "unknown-os"
     lines = [
-        f"## Bistre CI {EM_DASH} Desktop Release & Perf ({os_label})",
+        f"## Bistre CI: Desktop Release & Perf ({os_label})",
         "",
         f"**Verdict:** {status_badge(overall)}",
         "",
@@ -879,7 +878,7 @@ def _render_desktop(args: argparse.Namespace) -> Tuple[str, List[str]]:
             gauge = (
                 budget_bar(m.value, m.budget_value)
                 if (m.value is not None and m.budget_value is not None)
-                else EM_DASH
+                else "-"
             )
             lines.append(
                 f"| {md_cell(m.name)} | {status_badge(m.status)} | `{md_cell(m.measured)}` | "
@@ -919,7 +918,7 @@ def _render_android(args: argparse.Namespace) -> Tuple[str, List[str]]:
     )
 
     lines = [
-        f"## Bistre CI {EM_DASH} Android arm64 & 16 KiB Check",
+        "## Bistre CI: Android arm64 & 16 KiB Check",
         "",
         f"**Verdict:** {status_badge(overall)}",
         "",
@@ -940,13 +939,13 @@ def _render_android(args: argparse.Namespace) -> Tuple[str, List[str]]:
             "| Check | Measured | Hard Cap | Usage |",
             "| :--- | ---: | ---: | :--- |",
             f"| Direct Release APK (`arm64-v8a`) | "
-            f"`{fmt_bytes(apk_bytes) if apk_bytes is not None else EM_DASH}` | `32.00 MiB` | "
-            f"{budget_bar(apk_bytes, ANDROID_APK_CAP_BYTES) if apk_bytes is not None else EM_DASH} |",
+            f"`{fmt_bytes(apk_bytes) if apk_bytes is not None else 'N/A'}` | `32.00 MiB` | "
+            f"{budget_bar(apk_bytes, ANDROID_APK_CAP_BYTES) if apk_bytes is not None else '-'} |",
             f"| Native `libbistre_ffi.so` | "
-            f"`{fmt_bytes(so_bytes) if so_bytes is not None else EM_DASH}` | `10.00 MiB` | "
-            f"{budget_bar(so_bytes, ANDROID_SO_CAP_BYTES) if so_bytes is not None else EM_DASH} |",
-            f"| 16 KiB `zipalign -c -P 16 4` | {status_badge('pass' if zipalign_ok else 'fail')} | `16 KiB` | {EM_DASH} |",
-            f"| 16 KiB ELF `PT_LOAD` Alignment | {status_badge('pass' if elf_ok else 'fail')} | `p_align >= 16384` | {EM_DASH} |",
+            f"`{fmt_bytes(so_bytes) if so_bytes is not None else 'N/A'}` | `10.00 MiB` | "
+            f"{budget_bar(so_bytes, ANDROID_SO_CAP_BYTES) if so_bytes is not None else '-'} |",
+            f"| 16 KiB `zipalign -c -P 16 4` | {status_badge('pass' if zipalign_ok else 'fail')} | `16 KiB` | - |",
+            f"| 16 KiB ELF `PT_LOAD` Alignment | {status_badge('pass' if elf_ok else 'fail')} | `p_align >= 16384` | - |",
             "",
         ]
     )
@@ -989,7 +988,7 @@ def _render_android(args: argparse.Namespace) -> Tuple[str, List[str]]:
                 gauge = (
                     budget_bar(m.value, m.budget_value)
                     if (m.value is not None and m.budget_value is not None)
-                    else EM_DASH
+                    else "-"
                 )
                 lines.append(
                     f"| {md_cell(m.name)} | {status_badge(m.status)} | `{md_cell(m.measured)}` | "
@@ -1003,7 +1002,7 @@ def _render_packaging(args: argparse.Namespace) -> Tuple[str, List[str]]:
     log_tail = read_log_tail(args.log_tail)
     overall = infer_overall_status(args.status, gates, [])
     lines = [
-        f"## Bistre CI {EM_DASH} Packaging Validation",
+        "## Bistre CI: Packaging Validation",
         "",
         f"**Verdict:** {status_badge(overall)}",
         "",
@@ -1049,7 +1048,7 @@ def _render_gate(args: argparse.Namespace) -> Tuple[str, List[str]]:
 
     overall = "fail" if failed_jobs else "pass"
     lines = [
-        f"## Bistre CI {EM_DASH} Gate Rollup",
+        "## Bistre CI: Gate Rollup",
         "",
         f"**Verdict:** {status_badge(overall)} | "
         f"**Planned Jobs:** {progress_bar(passed_planned / max(1, planned_count))} "
@@ -1058,7 +1057,7 @@ def _render_gate(args: argparse.Namespace) -> Tuple[str, List[str]]:
     ]
     if failed_jobs:
         bullets = [
-            f"`{jname}` finished with `{res}` {EM_DASH} open the **{jname}** job summary for diagnostics and local repro."
+            f"`{jname}` finished with `{res}`: open the **{jname}** job summary for diagnostics and local repro."
             for jname, res in failed_jobs
         ]
         lines.extend(render_triage_callout("CI Gate Blocked", bullets, "just check-all"))
@@ -1092,7 +1091,7 @@ def _render_cache(args: argparse.Namespace) -> Tuple[str, List[str]]:
     reclaimed_b = max(0, before_b - after_b)
     cap_b = int(args.cap_gib * 1024 * 1024 * 1024)
     lines = [
-        f"## Bistre CI {EM_DASH} Cache Hygiene",
+        "## Bistre CI: Cache Hygiene",
         "",
         f"**Active Cache Budget:** {budget_bar(after_b, cap_b)} (`{fmt_bytes(after_b)}` / `{args.cap_gib:.2f} GiB` cap)",
         "",
@@ -1116,11 +1115,11 @@ def _render_policy(args: argparse.Namespace) -> Tuple[str, List[str]]:
     same_repo = same_repo_raw == "true"
     blocked = bool(protected) and not same_repo
     overall = "fail" if blocked else "pass"
-    base_short = args.base_sha[:12] if args.base_sha else EM_DASH
-    head_short = args.head_sha[:12] if args.head_sha else EM_DASH
+    base_short = args.base_sha[:12] if args.base_sha else "-"
+    head_short = args.head_sha[:12] if args.head_sha else "-"
 
     lines = [
-        f"## Bistre Policy Gate {EM_DASH} Lane 2 Protected Surfaces",
+        "## Bistre Policy Gate: Lane 2 Protected Surfaces",
         "",
         f"**Verdict:** {status_badge(overall)}",
         "",
@@ -1141,7 +1140,7 @@ def _render_policy(args: argparse.Namespace) -> Tuple[str, List[str]]:
         [
             "| Check | Value |",
             "| :--- | :--- |",
-            f"| Pull Request | `#{args.pr_number}` |" if args.pr_number else f"| Pull Request | {EM_DASH} |",
+            f"| Pull Request | `#{args.pr_number}` |" if args.pr_number else "| Pull Request | - |",
             f"| Commit Pair | `{base_short}..{head_short}` |",
             f"| Protected Files Touched | `{len(protected)}` |",
             f"| Same-Repo PR | `{'true' if same_repo else 'false'}` |",
@@ -1183,7 +1182,7 @@ def _render_fuzz(args: argparse.Namespace) -> Tuple[str, List[str]]:
     kind = "Dart Parser Fuzz" if (args.flutter_report and not args.junit_dir) else "Rust Extended Fuzz"
     os_label = args.os or "ubuntu-24.04"
     lines = [
-        f"## Bistre Nightly {EM_DASH} {kind} ({os_label})",
+        f"## Bistre Nightly: {kind} ({os_label})",
         "",
     ]
     if total > 0:
@@ -1272,7 +1271,7 @@ def _render_plan(args: argparse.Namespace) -> Tuple[str, List[str]]:
     ]
     active_count = sum(1 for _, enabled, _ in all_rows if enabled)
     lines = [
-        f"## Bistre CI {EM_DASH} Selective Job Plan",
+        "## Bistre CI: Selective Job Plan",
         "",
         f"**Trigger:** `{md_cell(args.event or 'unknown')}` | "
         f"**Active Lanes:** `{active_count}/{len(all_rows)}` | "
@@ -1293,7 +1292,7 @@ def _render_plan(args: argparse.Namespace) -> Tuple[str, List[str]]:
 def _render_codeql(args: argparse.Namespace) -> Tuple[str, List[str]]:
     overall = infer_overall_status(args.status, [], [])
     lines = [
-        f"## Bistre Security {EM_DASH} CodeQL ({args.language})",
+        f"## Bistre Security: CodeQL ({args.language})",
         "",
         f"**Verdict:** {status_badge(overall)}",
         "",
