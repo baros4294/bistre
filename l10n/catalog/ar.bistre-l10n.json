@@ -2800,6 +2800,13 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "chat.mode.heading": {
+      "message": "الوضع",
+      "context": "Heading for conversation mode selector",
+      "tone": "calm_editorial",
+      "max_chars": 17,
+      "placeholders": {}
+    },
     "chat.model.all_families": {
       "message": "كل العائلات",
       "context": "Filter chip showing all model vendor families",

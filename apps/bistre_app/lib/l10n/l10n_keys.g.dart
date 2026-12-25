@@ -340,6 +340,7 @@ enum L10nKey {
   chatMermaidKindFlowchartTd('chat.mermaid.kind_flowchart_td'),
   chatMermaidKindSequence('chat.mermaid.kind_sequence'),
   chatMermaidKindState('chat.mermaid.kind_state'),
+  chatModeHeading('chat.mode.heading'),
   chatModelAllFamilies('chat.model.all_families'),
   chatModelAllProviders('chat.model.all_providers'),
   chatModelCapAudio('chat.model.cap.audio'),
