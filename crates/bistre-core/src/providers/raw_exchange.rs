@@ -33,7 +33,7 @@ struct RawLog(Mutex<VecDeque<RawExchange>>);
 
 static LOG: LazyLock<RawLog> = LazyLock::new(RawLog::default);
 
-static SHARE_CODE_RE: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
+static SHARE_CODE_RE: LazyLock<Option<regex_lite::Regex>> = LazyLock::new(|| {
     crate::compile_static_regex!(r"ai-provider:v1:[A-Za-z0-9+/=_-]+", "raw_exchange")
 });
 

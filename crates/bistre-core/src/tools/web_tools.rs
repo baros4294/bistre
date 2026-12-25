@@ -7,7 +7,7 @@
 
 use crate::tools::ToolExecutionOutput;
 use bistre_protocol::{BistreResult, ToolRiskTier};
-use regex::Regex;
+use regex_lite::Regex;
 use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
 use std::sync::LazyLock;
 use std::time::Instant;
@@ -347,7 +347,7 @@ fn convert_pre_code_blocks(html: &str) -> String {
     let Some(re) = RE_PRE_CODE.as_ref() else {
         return html.to_owned();
     };
-    re.replace_all(html, |c: &regex::Captures<'_>| {
+    re.replace_all(html, |c: &regex_lite::Captures<'_>| {
         let plain = strip_html_raw(c.get(1).map_or("", |m| m.as_str()), "");
         format!("\n\n```\n{}\n```\n\n", plain.trim())
     })
@@ -358,7 +358,7 @@ fn convert_headings(html: &str) -> String {
     let Some(re) = RE_HEADING.as_ref() else {
         return html.to_owned();
     };
-    re.replace_all(html, |caps: &regex::Captures<'_>| {
+    re.replace_all(html, |caps: &regex_lite::Captures<'_>| {
         let lvl = caps
             .get(1)
             .and_then(|m| m.as_str().bytes().next())
@@ -380,7 +380,7 @@ fn convert_links(html: &str, base_url: &str) -> String {
         return html.to_owned();
     };
     let parsed_base = reqwest::Url::parse(base_url);
-    re.replace_all(html, |caps: &regex::Captures<'_>| {
+    re.replace_all(html, |caps: &regex_lite::Captures<'_>| {
         let decoded = decode_html_entities(caps.get(1).map_or("", |m| m.as_str()));
         let href: String = decoded.chars().filter(|c| !c.is_ascii_control()).collect();
         let href = href.trim();

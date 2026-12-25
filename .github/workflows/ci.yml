@@ -1503,6 +1503,30 @@ jobs:
           fi
 
           t0="$(date +%s)"
+          forbidden_deps="$(cargo tree --locked -p bistre-daemon -e normal | grep -E '\b(globset|ignore|aho-corasick)\b' || true)"
+          if [ -n "$forbidden_deps" ]; then
+            t1="$(date +%s)"
+            printf 'Daemon Dependency Guard\tfail\t%s\tcargo tree --locked -p bistre-daemon -e normal\tforbidden deps present\n' "$((t1 - t0))" >> "$gates_tsv"
+            printf 'Forbidden dependencies detected in bistre-daemon normal tree:\n%s\n' "$forbidden_deps" > "$fail_log"
+            exit 1
+          fi
+          printf 'Daemon Dependency Guard\tpass\t%s\tcargo tree --locked -p bistre-daemon -e normal\tno globset/ignore/aho-corasick\n' "$(($(date +%s) - t0))" >> "$gates_tsv"
+
+          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+            t0="$(date +%s)"
+            daemon_max_bytes=10200000
+            daemon_bytes="$(stat -c%s "$daemon_bin")"
+            echo "bistre-daemon size: ${daemon_bytes} bytes (ceiling: ${daemon_max_bytes} bytes)"
+            if [ "$daemon_bytes" -gt "$daemon_max_bytes" ]; then
+              t1="$(date +%s)"
+              printf 'Daemon Binary Size Ratchet\tfail\t%s\tcargo build --locked --profile release-daemon -p bistre-daemon\t%s > %s bytes\n' "$((t1 - t0))" "$daemon_bytes" "$daemon_max_bytes" >> "$gates_tsv"
+              printf 'bistre-daemon binary size regression: %s bytes exceeds ceiling %s bytes\n' "$daemon_bytes" "$daemon_max_bytes" > "$fail_log"
+              exit 1
+            fi
+            printf 'Daemon Binary Size Ratchet\tpass\t%s\tcargo build --locked --profile release-daemon -p bistre-daemon\t%s <= %s bytes\n' "$(($(date +%s) - t0))" "$daemon_bytes" "$daemon_max_bytes" >> "$gates_tsv"
+          fi
+
+          t0="$(date +%s)"
           tmp_dir="${RUNNER_TEMP}/bistre-daemon-smoke"
           rm -rf "$tmp_dir"
           mkdir -p "$tmp_dir"

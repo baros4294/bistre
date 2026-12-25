@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use bistre_protocol::lock_or_recover;
-use regex::Regex;
+use regex_lite::Regex;
 
 /// Maximum entries retained in memory before oldest entries are evicted.
 pub(crate) const MAX_DIAG_LOG_ENTRIES: usize = 256;

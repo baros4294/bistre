@@ -5,7 +5,7 @@ use crate::context::parsed_history::ParsedHistory;
 use crate::replay_policy::{ParsedTurnWireMeta, blake3_short_hash};
 use crate::tools::ParsedToolCall;
 use bistre_protocol::{NodeRecord, NodeRole};
-use regex::Regex;
+use regex_lite::Regex;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;

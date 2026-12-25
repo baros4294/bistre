@@ -74,7 +74,7 @@ pub(crate) use tool_spill::{err_internal as internal_err, err_invalid as invalid
 /// Compiles a static regex inside a `LazyLock` initializer, warning once on error instead of panicking.
 macro_rules! compile_static_regex {
     ($pat:expr, $context:expr) => {
-        match ::regex::Regex::new($pat) {
+        match ::regex_lite::Regex::new($pat) {
             Ok(re) => Some(re),
             Err(err) => {
                 ::tracing::warn!(%err, context = $context, "static regex failed to compile");

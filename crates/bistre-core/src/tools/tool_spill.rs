@@ -325,7 +325,7 @@ pub(crate) fn grep_thread_blob(
     if pattern.is_empty() || pattern.len() > 256 {
         return Err(err_invalid("invalid_regex"));
     }
-    let regex: regex::Regex = pattern.parse().map_err(|_| err_invalid("invalid_regex"))?;
+    let regex = regex_lite::Regex::new(pattern).map_err(|_| err_invalid("invalid_regex"))?;
     let (name, file) = open_thread_blob(data_dir, thread_id, raw_blob_id, true)?;
 
     let limit = max_matches
