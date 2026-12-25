@@ -8,7 +8,6 @@ import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/sidebar/folio_sidebar_bulk_bar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -559,7 +558,7 @@ void main() {
     (t) async {
       final sem = t.ensureSemantics();
       try {
-        final l10n = await pumpFresh(
+        await pumpFresh(
           t,
           const SidebarEmptyListState(
             icon: BistreUiIcon.pin,
@@ -576,57 +575,6 @@ void main() {
           ),
           (true, 'No pinned chats yet'),
         );
-
-        var count = 1;
-        var confirming = false;
-        late StateSetter setHostState;
-        await pumpFresh(
-          t,
-          StatefulBuilder(
-            builder: (_, setState) {
-              setHostState = setState;
-              return Center(
-                child: SizedBox(
-                  width: 320,
-                  child: SidebarBulkActionBar(
-                    selectedCount: count,
-                    allVisibleSelected: false,
-                    allSelectedPinned: false,
-                    isConfirmingDelete: confirming,
-                    hasVisibleThreads: true,
-                    onToggleSelectAll: () {},
-                    onMove: () {},
-                    onTogglePin: () {},
-                    onDelete: () => setState(() => confirming = true),
-                    onCancel: () {},
-                  ),
-                ),
-              );
-            },
-          ),
-        );
-
-        String countLabel(int n) => l10n.t(
-          L10nKey.sidebarBulkSelectedCount,
-          <String, Object?>{'count': n},
-        );
-        final barLive = find.descendant(
-          of: find.byType(SidebarBulkActionBar),
-          matching: find.byType(BistreLiveStatus),
-        );
-        expect(_liveState(t, barLive.first), (true, countLabel(1)));
-        expect(_liveState(t, barLive.last), (true, ''));
-
-        setHostState(() => count = 2);
-        await t.pump();
-        expect(_liveState(t, barLive.first), (true, countLabel(2)));
-
-        await t.tap(find.text(l10n.t(L10nKey.sidebarBulkDelete)));
-        await t.pump();
-        expect(_liveState(t, barLive.last), (
-          true,
-          l10n.t(L10nKey.threadConfirmDelete),
-        ));
       } finally {
         sem.dispose();
       }

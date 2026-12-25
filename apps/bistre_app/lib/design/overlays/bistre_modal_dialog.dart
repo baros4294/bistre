@@ -19,6 +19,59 @@ Future<void> pushBistreModal(
   ),
 );
 
+/// Shows an explicit confirmation modal backed by [BistreModalDialog] and
+/// returns `true` only when the user clicks the confirm button.
+Future<bool> showBistreConfirmDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirmLabel,
+  required String cancelLabel,
+  bool reduceMotionOverride = false,
+}) async {
+  final result = await Navigator.of(context).push<bool>(
+    PageRouteBuilder<bool>(
+      opaque: false,
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+      pageBuilder: (routeCtx, _, _) {
+        final theme = BistreTheme.of(routeCtx);
+        return BistreModalDialog(
+          title: title,
+          icon: BistreUiIcon.shield,
+          closeLabel: cancelLabel,
+          maxWidth: 420,
+          debugLabel: 'confirm_dialog',
+          reduceMotionOverride: reduceMotionOverride,
+          onClose: () => Navigator.of(routeCtx).pop(false),
+          footer: bistreWrap(
+            [
+              EngravedButton(
+                key: const Key('bistre_confirm_cancel'),
+                label: cancelLabel,
+                compact: true,
+                onPressed: () => Navigator.of(routeCtx).pop(false),
+              ),
+              EngravedButton(
+                key: const Key('bistre_confirm_accept'),
+                label: confirmLabel,
+                compact: true,
+                icon: BistreUiIcon.trash,
+                iconColor: theme.statusErr,
+                onPressed: () => Navigator.of(routeCtx).pop(true),
+              ),
+            ],
+            spacing: BistreSpacing.s8,
+            alignment: WrapAlignment.end,
+          ),
+          child: InkText.compact(message, color: theme.inkSecondary),
+        );
+      },
+    ),
+  );
+  return result == true;
+}
+
 /// Reusable modal dialog shell wrapping [FolioModalBackdrop] + elevated [FolioSurface]
 /// + canonical header and close button.
 class BistreModalDialog extends StatelessWidget {

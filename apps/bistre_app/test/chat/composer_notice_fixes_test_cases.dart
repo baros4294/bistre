@@ -40,7 +40,6 @@ void registerComposerNoticeFixTests() {
         'prov': L10nKey.settingsTabProviders,
         'ws': L10nKey.chatFixWorkspaceFolders,
         'perm': L10nKey.chatFixToolPermissions,
-        'sync': L10nKey.chatFixSyncSettings,
         'mcp': L10nKey.chatFixMcpServers,
       };
       for (final row in const [
@@ -51,8 +50,6 @@ void registerComposerNoticeFixTests() {
         'diag.tool.path_denied|ws|agent|agent.workspace_dir',
         'diag.tool.tier_blocked|perm|agent|agent.permissions',
         'diag.tool.approval_required|perm|agent|agent.permissions',
-        'diag.sync.conflict|sync|data|updates.sync',
-        'diag.sync.failed|sync|data|updates.sync',
         'diag.mcp.request_failed|mcp|agent|agent.mcp',
       ]) {
         final [diagKey, lbl, tabName, anchor] = row.split('|');

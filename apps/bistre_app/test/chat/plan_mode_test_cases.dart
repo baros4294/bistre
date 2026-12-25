@@ -111,7 +111,7 @@ void registerPlanModeTests() {
           matching: find.byType(EditableText),
         );
         await t.tap(input);
-        await t.enterText(input, '/comp');
+        await t.enterText(input, '/tre');
         await t.pumpAndSettle();
         expect(find.byType(ComposerTriggerMenu), findsOneWidget);
         await t.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -310,14 +310,14 @@ void registerPlanModeTests() {
             .map((i) => i.token.trim())
             .toList();
         expect(mentionTokens, contains('@mount'));
-        for (final dead in const [
+        for (final realMention in const [
           '@diff',
-          '@file',
+          '@file:',
           '@memory',
-          '@thread',
-          '@mcp',
+          '@thread:',
+          '@mcp:',
         ]) {
-          expect(mentionTokens, isNot(contains(dead)));
+          expect(mentionTokens, contains(realMention));
         }
 
         final tc = TextEditingController();

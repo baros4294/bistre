@@ -15,7 +15,41 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/feed/content_direction.dart';
 import '../shell/controller/folio_controller.dart';
-import 'folio_sidebar_bulk_bar.dart';
+
+List<ContextMenuEntry> buildThreadContextMenuEntries({
+  required BistreLocalizationController l10n,
+  required bool isPinned,
+  required VoidCallback onTogglePin,
+  required VoidCallback onRename,
+  required VoidCallback onRegenerateTitle,
+  required VoidCallback onRequestDelete,
+  required bool isGeneratingTitle,
+  required bool isConfirmingDelete,
+}) => <ContextMenuEntry>[
+  ContextMenuEntry(
+    icon: isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+    label: l10n.t(isPinned ? L10nKey.threadUnpin : L10nKey.threadPin),
+    onSelected: onTogglePin,
+  ),
+  ContextMenuEntry(
+    icon: BistreUiIcon.edit,
+    label: l10n.t(L10nKey.threadRename),
+    onSelected: onRename,
+  ),
+  ContextMenuEntry(
+    icon: BistreUiIcon.refresh,
+    label: l10n.t(L10nKey.threadRegenerateTitle),
+    onSelected: isGeneratingTitle ? null : onRegenerateTitle,
+  ),
+  ContextMenuEntry(
+    icon: BistreUiIcon.trash,
+    label: l10n.t(
+      isConfirmingDelete ? L10nKey.threadConfirmDelete : L10nKey.threadDelete,
+    ),
+    destructive: true,
+    onSelected: onRequestDelete,
+  ),
+];
 
 const Map<ShortcutActivator, Intent> _kEnterOnlyShortcut = {
   SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -79,14 +113,14 @@ class AssistantListTile extends StatelessWidget {
     required this.isSelected,
     required this.canDelete,
     required this.onTap,
-    required this.onEdit,
+    this.onEdit,
     required this.onDelete,
   });
 
   final EngineAssistant assistant;
   final bool isSelected, canDelete;
-  final VoidCallback onTap, onEdit;
-  final VoidCallback? onDelete;
+  final VoidCallback onTap;
+  final VoidCallback? onEdit, onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -138,13 +172,14 @@ class AssistantListTile extends StatelessWidget {
           max: true,
         ),
         actions: [
-          BistreIconButton(
-            icon: BistreUiIcon.edit,
-            size: 13,
-            dimension: 24,
-            semanticsLabel: aLabel(L10nKey.settingsAssistantsEditNamed),
-            onPressed: onEdit,
-          ),
+          if (onEdit != null)
+            BistreIconButton(
+              icon: BistreUiIcon.edit,
+              size: 13,
+              dimension: 24,
+              semanticsLabel: aLabel(L10nKey.settingsAssistantsEditNamed),
+              onPressed: onEdit,
+            ),
           if (canDelete && onDelete != null)
             BistreIconButton(
               icon: BistreUiIcon.trash,
@@ -177,14 +212,10 @@ class ThreadListTile extends StatefulWidget {
     required this.onRename,
     required this.onRegenerateTitle,
     required this.onRequestDelete,
-    this.onMoveToProject,
-    this.onOpenInSplitView,
     this.confirmBeforeDelete = false,
     this.onCancelDelete,
     this.reduceMotionOverride = false,
     this.focusNode,
-    this.selectionMode = false,
-    this.isChecked = false,
   });
 
   final EngineThread thread;
@@ -192,11 +223,10 @@ class ThreadListTile extends StatefulWidget {
   /// What the chat's run is doing: a small labelled mark at the row's end.
   final ThreadRunState runState;
   final bool isSelected, isConfirmingDelete, isGeneratingTitle;
-  final bool selectionMode, isChecked;
   final String? subtitle;
   final VoidCallback onTap, onTogglePin, onRename, onRegenerateTitle;
   final VoidCallback onRequestDelete;
-  final VoidCallback? onMoveToProject, onOpenInSplitView, onCancelDelete;
+  final VoidCallback? onCancelDelete;
   final bool confirmBeforeDelete, reduceMotionOverride;
   final FocusNode? focusNode;
 
@@ -212,20 +242,16 @@ class _ThreadListTileState extends State<ThreadListTile> {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context),
         title = widget.thread.title;
-    final entries = widget.selectionMode
-        ? const <ContextMenuEntry>[]
-        : buildThreadContextMenuEntries(
-            l10n: l10n,
-            isPinned: widget.thread.isPinned,
-            onTogglePin: widget.onTogglePin,
-            onMoveToProject: widget.onMoveToProject,
-            onOpenInSplitView: widget.onOpenInSplitView,
-            onRename: widget.onRename,
-            onRegenerateTitle: widget.onRegenerateTitle,
-            onRequestDelete: widget.onRequestDelete,
-            isGeneratingTitle: widget.isGeneratingTitle,
-            isConfirmingDelete: widget.isConfirmingDelete,
-          );
+    final entries = buildThreadContextMenuEntries(
+      l10n: l10n,
+      isPinned: widget.thread.isPinned,
+      onTogglePin: widget.onTogglePin,
+      onRename: widget.onRename,
+      onRegenerateTitle: widget.onRegenerateTitle,
+      onRequestDelete: widget.onRequestDelete,
+      isGeneratingTitle: widget.isGeneratingTitle,
+      isConfirmingDelete: widget.isConfirmingDelete,
+    );
     return BistreSpacing.only(b: 2).pad(
       ContextMenuRegion(
         entries: entries,
@@ -234,11 +260,8 @@ class _ThreadListTileState extends State<ThreadListTile> {
           builder: (_, menuOpen, _) => _sidebarRowFrame(
             theme,
             focusNode: widget.focusNode,
-            isSelected: widget.selectionMode
-                ? widget.isChecked
-                : widget.isSelected,
+            isSelected: widget.isSelected,
             forceShowActions: widget.isConfirmingDelete || menuOpen,
-            hideActions: widget.selectionMode,
             padding: BistreSpacing.steb(10, 8, 6, 8),
             semanticsLabel: joinSemanticsLabel(title, widget.subtitle),
             onTap: widget.onTap,
@@ -246,11 +269,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
                 ? _runStateMark(theme, l10n, widget.runState)
                 : null,
             leading: bistreRow([
-              if (widget.selectionMode)
-                buildSidebarSelectionCheckbox(theme, widget.isChecked)
-              // The single bold rubric mark (`docs/DESIGN.md` §1.1).
-              else if (widget.isSelected)
-                const RubricMark.bar(),
+              if (widget.isSelected) const RubricMark.bar(),
               bistreColumn([
                 OwnDirection(
                   text: widget.thread.title,

@@ -5,16 +5,12 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
-import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
-import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
+import 'package:bistre_app/features/settings/providers/provider_model_config_row.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
-import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart';
 import 'package:bistre_app/features/settings/shell/storage_file_manager_row.dart';
-import 'package:bistre_app/features/settings/shell/updates_storage_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -74,6 +70,10 @@ void main() {
         findsOneWidget,
       );
       await tapVisible(t, inLc(f(L10nKey.settingsStorageAppLogClear)));
+      await tapSettled(
+        t,
+        find.byKey(const ValueKey<String>('bistre_confirm_accept')),
+      );
       expect(readLog(), isEmpty);
       expect(inLc(find.textContaining('heal_gemini_step_list')), findsNothing);
     });
@@ -249,32 +249,6 @@ void main() {
         expect(c.settings.maskWindowTitleAndNotifications, isTrue);
 
         c.closeSettings();
-        c.toggleInspector();
-        await t.pumpAndSettle();
-        final drawer = find.byType(ChatInspectorDrawer);
-        final chatLimitInput = find.descendant(
-          of: find.descendant(
-            of: drawer,
-            matching: find.byWidgetPredicate(
-              (w) =>
-                  w is QuillInput &&
-                  w.semanticsLabel == s.t(L10nKey.settingsBudgetChatLimit),
-            ),
-          ),
-          matching: find.byType(EditableText),
-        );
-        final chatApply = find.descendant(
-          of: drawer,
-          matching: find.text(s.t(L10nKey.settingsBudgetApplyAmount)),
-        );
-        await t.enterText(chatLimitInput, '4.50');
-        await tapVisible(t, chatApply);
-        expect(c.activeChatSpendLimitMicros, 4500000);
-        await t.enterText(chatLimitInput, '99.00');
-        await t.pump();
-        await c.setActiveChatSpendLimitMicros(2000000);
-        await t.pumpAndSettle();
-        expect(t.widget<EditableText>(chatLimitInput).controller.text, '2.00');
       });
     },
   );
@@ -340,162 +314,6 @@ void main() {
           find.text(s.t(L10nKey.settingsAgentMcpInvalidCmd)),
           findsOneWidget,
         );
-      });
-    },
-  );
-
-  testWidgets('WebDAV/S3 snapshot sync config save and test connection', (
-    t,
-  ) async {
-    var saved = const EngineSyncConfig();
-    final gw = RecordingStubGateway();
-    gw.on<EngineSyncConfig>('getSyncConfig', (_) => saved);
-    gw.on<EngineSyncConfig>('saveSyncConfig', (c) {
-      final i = c.arg(0)! as EngineSyncConfigInput;
-      return saved = EngineSyncConfig(
-        backend: i.backend,
-        endpoint: i.endpoint,
-        remotePrefix: i.remotePrefix,
-        username: i.username,
-        bucket: i.bucket,
-        region: i.region,
-        hasCredentials: (i.secret ?? '').isNotEmpty,
-        deviceId: 'dev-local',
-      );
-    });
-    gw.on<EngineSyncTestResult>(
-      'testSyncConnection',
-      (_) =>
-          const EngineSyncTestResult(reachable: true, hasRemoteSnapshot: false),
-    );
-    await withShell(t, gw: gw, (s) async {
-      await openSettingsTab(
-        t,
-        s.controller,
-        SettingsTab.data,
-        sectionKey: 'sync',
-      );
-      final scroller = find
-          .descendant(
-            of: find.byType(UpdatesStorageSettingsView),
-            matching: find.byType(Scrollable),
-          )
-          .first;
-      await t.scrollUntilVisible(
-        find.text(s.t(L10nKey.settingsSyncBackendS3)),
-        300,
-        scrollable: scroller,
-      );
-      await tapVisible(t, find.text(s.t(L10nKey.settingsSyncBackendS3)));
-      expect(find.byKey(const Key('sync.bucket')), findsOneWidget);
-      await tapVisible(t, find.text(s.t(L10nKey.settingsSyncBackendWebdav)));
-      expect(find.byKey(const Key('sync.bucket')), findsNothing);
-      await t.enterText(
-        find.byKey(const Key('sync.endpoint')),
-        'https://dav.example.com/remote',
-      );
-      await t.enterText(find.byKey(const Key('sync.secret')), 'dav-secret');
-      await t.scrollUntilVisible(
-        find.byKey(const Key('sync.test')),
-        250,
-        scrollable: scroller,
-      );
-      await tapVisible(t, find.byKey(const Key('sync.save')));
-      expect(s.controller.toastKey, L10nKey.toastSyncSaved);
-      await tapVisible(t, find.byKey(const Key('sync.test')));
-      expect(s.controller.toastKey, L10nKey.toastSyncTestOk);
-    });
-  });
-
-  testWidgets(
-    'Snapshot sync conflict force-overwrite, pull confirm, and local restore',
-    (t) async {
-      const remote = EngineRemoteSyncManifest(
-        formatVersion: 1,
-        revision: 4,
-        deviceId: 'dev-other',
-        timestampMs: 1700000000000,
-        schemaVersion: 18,
-        snapshotObject: 'snapshot-r4.bistre-sync',
-        contentHash: 'abc123',
-        ciphertextBytes: 1024,
-        includesProviders: false,
-      );
-      final gw = RecordingStubGateway();
-      gw.on<EngineSyncConfig>(
-        'getSyncConfig',
-        (_) => const EngineSyncConfig(
-          backend: 'webdav',
-          endpoint: 'https://dav.example.com/remote',
-          hasCredentials: true,
-          hasCachedPassphrase: true,
-          deviceId: 'dev-local',
-        ),
-      );
-      gw.on<EngineSyncPushResult>('pushSyncSnapshot', (c) {
-        final force = (c.named['forceOverwrite'] as bool?) ?? false;
-        return force
-            ? const EngineSyncPushResult(status: 'pushed', manifest: remote)
-            : const EngineSyncPushResult(
-                status: 'conflict',
-                remoteManifest: remote,
-              );
-      });
-      gw.on<EngineSyncPullResult>(
-        'pullSyncSnapshot',
-        (_) => const EngineSyncPullResult(
-          manifest: remote,
-          restore: EngineRestoreDatabaseResult(
-            safetyBackupPath: '/tmp/pre.bak',
-            schemaVersion: 18,
-            threadCount: 1,
-            nodeCount: 2,
-          ),
-        ),
-      );
-      gw.on<EngineRestoreDatabaseResult>(
-        'restoreDatabase',
-        (_) => const EngineRestoreDatabaseResult(
-          safetyBackupPath: '/tmp/pre.bak',
-          schemaVersion: 18,
-          threadCount: 1,
-          nodeCount: 2,
-        ),
-      );
-      await withShell(t, gw: gw, (s) async {
-        await openSettingsTab(
-          t,
-          s.controller,
-          SettingsTab.data,
-          sectionKey: 'sync',
-        );
-        final scroller = find
-            .descendant(
-              of: find.byType(UpdatesStorageSettingsView),
-              matching: find.byType(Scrollable),
-            )
-            .first;
-        await t.scrollUntilVisible(
-          find.byKey(const Key('sync.pull')),
-          300,
-          scrollable: scroller,
-        );
-        await tapVisible(t, find.byKey(const Key('sync.push')));
-        expect(find.byKey(const Key('sync.conflict.force')), findsOneWidget);
-        await tapVisible(t, find.byKey(const Key('sync.conflict.force')));
-        expect(s.controller.toastKey, L10nKey.toastSyncPushed);
-        await tapVisible(t, find.byKey(const Key('sync.pull')));
-        expect(gw.callsTo('pullSyncSnapshot'), isEmpty);
-        await tapVisible(t, find.byKey(const Key('sync.pull')));
-        expect(gw.callsTo('pullSyncSnapshot'), hasLength(1));
-        expect(s.controller.toastKey, L10nKey.toastSyncPulled);
-        final syncCtrl = SnapshotSyncController(s.controller);
-        addTearDown(syncCtrl.dispose);
-        expect(
-          await syncCtrl.restoreDatabaseFrom('/tmp/backup.sqlite3'),
-          isTrue,
-        );
-        expect(s.controller.toastKey, L10nKey.toastDatabaseRestored);
       });
     },
   );
@@ -665,12 +483,10 @@ void main() {
                   searchCtrl: searchCtrl,
                   searchFocus: searchFocus,
                   creating: false,
-                  subpage: 'list',
                   selectedId: ctrl.providers.first.id,
                   phone: false,
                   onSearchChanged: () => setState(() {}),
                   onOpenCreate: (_) {},
-                  onOpenImport: () {},
                   onSelectProvider: (_) {},
                 ),
               ),
@@ -690,28 +506,6 @@ void main() {
           l10n.t(L10nKey.commonNoMatches),
         ));
         expect(searchFocus.hasFocus, isTrue);
-
-        await pumpFresh(
-          tester,
-          Center(
-            child: SizedBox(
-              width: 480,
-              child: SpendBreakdownSection(controller: ctrl),
-            ),
-          ),
-        );
-        await tester.pump();
-        await tester.pump(BistreLiveStatus.defaultDebounce);
-        expect(
-          liveState(
-            tester,
-            find.descendant(
-              of: find.byType(SpendBreakdownSection),
-              matching: find.byType(BistreLiveStatus),
-            ),
-          ),
-          (true, l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
-        );
       } finally {
         sem.dispose();
       }
@@ -781,16 +575,6 @@ void main() {
       await t.tap(cleanBtnFinder);
       await t.pump();
       expect(gw.callsTo('cleanUnusedStorageFiles'), hasLength(1));
-
-      final sync = SnapshotSyncController(s.controller);
-      addTearDown(sync.dispose);
-      gw.gate('restoreDatabase');
-      final pending = sync.restoreDatabaseFrom('/tmp/backup.sqlite3');
-      await t.pump();
-      expect(sync.busy, isTrue);
-      gw.release('restoreDatabase');
-      await pending;
-      expect(sync.busy, isFalse);
     });
   });
 }

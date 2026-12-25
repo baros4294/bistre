@@ -7,7 +7,6 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
 import 'package:bistre_app/features/shell/chrome/global_search_hit_card.dart';
 import 'package:bistre_app/features/shell/chrome/inline_find_bar.dart';
-import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer_parts.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -645,16 +644,6 @@ void main() {
         );
 
         await withShell(tester, (shell) async {
-          var switcherClosed = false;
-          await verifyModal(
-            TabSwitcherModal(
-              controller: shell.controller,
-              isWide: true,
-              onClose: () => switcherClosed = true,
-            ),
-            () => switcherClosed,
-          );
-
           var detailsClosed = false;
           await verifyModal(
             TurnDetailsModal(

@@ -7,7 +7,6 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
-import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
 import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
@@ -238,10 +237,10 @@ void main() {
       final input = find.byType(EditableText).last;
       for (final text in const ['@', '@n', '@no', '@not']) {
         await tester.enterText(input, text);
-        await pumpUntilFound(tester, find.text('notes.md'));
+        await pumpUntilFound(tester, find.text('@file:notes.md'));
       }
       expect(shell.controller.workspaceEntryLoads, 1);
-      expect(find.text('notes.md'), findsOneWidget);
+      expect(find.text('@file:notes.md'), findsOneWidget);
       await tester.enterText(input, '');
       await pumpFrames(tester);
     });
@@ -559,47 +558,6 @@ void main() {
               selectedIndex: 0,
               onSelect: (_) {},
               onHoverIndex: (_) {},
-            ),
-          ),
-        );
-        expect(
-          await focusAndCountRings(tester, find.byType(BistreInteractive)),
-          1,
-        );
-
-        await pumpFresh(
-          tester,
-          SizedBox(
-            width: 320,
-            child: ContextBreakdownPanel(
-              breakdown: const EngineContextBreakdown(
-                categories: [
-                  EngineContextCategory(
-                    kind: 'mcp_tools',
-                    tokens: 200,
-                    count: 1,
-                  ),
-                ],
-                totalSent: 1000,
-                limitTokens: 8000,
-                mcp: [
-                  EngineMcpServerUsage(
-                    serverId: 'srv1',
-                    label: 'Docs',
-                    tools: [
-                      EngineMcpToolUsage(
-                        name: 'search',
-                        tokens: 200,
-                        deferred: true,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              limitTokens: 8000,
-              sessionSpendMicros: 0,
-              uploadedFilesCount: 0,
-              onClose: () {},
             ),
           ),
         );

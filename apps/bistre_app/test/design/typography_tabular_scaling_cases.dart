@@ -2,17 +2,12 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/primitives/ink_text_style.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
-import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
 import 'package:bistre_app/features/chat/timeline/live_run_status_bar.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
-import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
+import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
-import 'package:bistre_app/features/studio/chat_inspector_parts.dart';
-import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -129,15 +124,6 @@ void registerTypographyTabularScalingTests() {
           ),
         );
 
-      const breakdown = EngineContextBreakdown(
-        totalSent: 4200,
-        limitTokens: 128000,
-        reserveTokens: 4000,
-        estimatedRequestCostMicros: 12500,
-        categories: [
-          EngineContextCategory(kind: 'messages', tokens: 4200, count: 3),
-        ],
-      );
       const usage = NodeUsageMeta(
         modelId: 'test-chat-model',
         inputTokens: 418,
@@ -156,14 +142,6 @@ void registerTypographyTabularScalingTests() {
                 summaryText: '↑418 ↓246 \$0.0031',
               ),
               Builder(builder: (ctx) => buildUsageBreakdownRows(ctx, usage)),
-              const ContextGaugeRing(usage: breakdown, limitTokens: 128000),
-              ContextBreakdownPanel(
-                breakdown: breakdown,
-                limitTokens: 128000,
-                sessionSpendMicros: 50000,
-                uploadedFilesCount: 0,
-                onClose: () {},
-              ),
               InlineLiveRunStatus(controller: ctrl),
               UnifiedThinkingToolDrawer(
                 steps: const [
@@ -191,24 +169,6 @@ void registerTypographyTabularScalingTests() {
         tester,
         find
             .descendant(
-              of: find.byType(ContextGaugeRing),
-              matching: find.byType(Text),
-            )
-            .first,
-      );
-      _expectTabularText(
-        tester,
-        find
-            .descendant(
-              of: find.byType(ContextBreakdownPanel),
-              matching: find.textContaining('%'),
-            )
-            .first,
-      );
-      _expectTabularText(
-        tester,
-        find
-            .descendant(
               of: find.byType(InlineLiveRunStatus),
               matching: find.byType(Text),
             )
@@ -226,80 +186,26 @@ void registerTypographyTabularScalingTests() {
     },
   );
 
-  testWidgets(
-    'inspector and spend breakdown numeric surfaces enable tabularFigures',
-    (tester) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final l10n = loadShellCatalogs();
-      final ctrl = FolioController(
-        gateway: gw,
-        defaultThreadTitle: 'New',
-        translateKey: l10n.t,
-      );
-      final limitCtrl = TextEditingController();
-      final limitFocus = FocusNode();
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-        limitCtrl.dispose();
-        limitFocus.dispose();
-      });
-      await ctrl.bootstrap('memory');
-      await ctrl.updateActiveThreadOverrides(temperatureMilli: 700);
-
-      await pumpThemed(
-        tester,
-        Builder(
-          builder: (context) {
-            final theme = BistreTheme.of(context);
-            final localizations = BistreLocalizations.of(context);
-            return SingleChildScrollView(
-              child: Column(
-                children: [
-                  SizedBox(
-                    height: 600,
-                    child: ChatInspectorDrawer(controller: ctrl),
-                  ),
-                  buildInspectorDisclosure(
-                    theme,
-                    label: 'Generation',
-                    badge: '2 custom',
-                    open: false,
-                    reduceMotionOverride: true,
-                    onToggle: () {},
-                    child: const SizedBox.shrink(),
-                  ),
-                  buildInspectorUsageSpend(
-                    theme,
-                    localizations,
-                    (730, 342, 4600),
-                    limitCtrl,
-                    limitFocus,
-                    hasActiveLimit: false,
-                    limitInvalid: false,
-                    onLimitChanged: () {},
-                    onApplyLimit: () {},
-                    onRemoveLimit: () {},
-                  ),
-                  const BudgetTodaySpendCard(
-                    spendBadgeLabel: '\$1.42 / \$5.00',
-                    isUnlimited: false,
-                    ratio: 0.28,
-                    reduceMotionOverride: true,
-                  ),
-                ],
-              ),
-            );
-          },
+  testWidgets('budget spend numeric surfaces enable tabularFigures', (
+    tester,
+  ) async {
+    await pumpThemed(
+      tester,
+      const SingleChildScrollView(
+        child: Column(
+          children: [
+            BudgetTodaySpendCard(
+              spendBadgeLabel: '\$1.42 / \$5.00',
+              isUnlimited: false,
+              ratio: 0.28,
+              reduceMotionOverride: true,
+            ),
+          ],
         ),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      _expectTabularText(tester, find.text('0.70'));
-      _expectTabularText(tester, find.text('2 custom'));
-      _expectTabularText(tester, find.textContaining('730'));
-      _expectTabularText(tester, find.textContaining('0.0046'));
-      _expectTabularText(tester, find.text('\$1.42 / \$5.00'));
-    },
-  );
+    _expectTabularText(tester, find.text('\$1.42 / \$5.00'));
+  });
 }

@@ -6,7 +6,7 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/settings/providers/default_models_settings_view.dart';
-import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
+import 'package:bistre_app/features/settings/providers/provider_model_config_row.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
@@ -162,70 +162,6 @@ void main() {
     expect(urls.any((u) => u.endsWith('/v1beta')), isFalse);
   });
 
-  for (final size in const [Size(1280, 960), Size(400, 900)]) {
-    testWidgets(
-      'share code omits key unless asked and imports fresh (${size.width.toInt()} px)',
-      (t) async {
-        final copied = mockClipboard(t);
-        final (c, l) = await _pumpProviders(t, size: size);
-        final orig = c.providers.first;
-        final before = c.providers.length;
-        final phone = size.width < 680;
-        if (phone) await tapScrolled(t, find.text(orig.name).first);
-
-        final share = find.text(l.t(L10nKey.providerShareConfig));
-        await tapScrolled(t, share);
-        expect(copied, hasLength(1));
-        expect(copied.single, startsWith('ai-provider:v1:'));
-        expect(
-          decodeSharePayload(copied.single).containsKey('apiKey'),
-          isFalse,
-        );
-
-        await tapScrolled(t, switchByLabel(l.t(L10nKey.providerShareWithKey)));
-        await tapScrolled(t, share);
-        expect(
-          decodeSharePayload(copied.last)['apiKey'],
-          'sk-test-primary-key',
-        );
-
-        if (phone) {
-          await tapScrolled(
-            t,
-            find.widgetWithText(
-              EngravedButton,
-              l.t(L10nKey.settingsTabProviders),
-            ),
-          );
-        }
-        await tapScrolled(t, find.text(l.t(L10nKey.providerAddButton)).first);
-        final field = find.byWidgetPredicate(
-          (w) =>
-              w is QuillInput &&
-              w.semanticsLabel == l.t(L10nKey.providerImportTitle),
-        );
-        await scrollSettingsTo(t, field);
-        await t.enterText(field, 'not a code');
-        final imp = find.text(l.t(L10nKey.providerImportAction));
-        await tapScrolled(t, imp);
-        expect(find.text(l.t(L10nKey.providerImportInvalid)), findsOneWidget);
-        expect(c.providers, hasLength(before));
-
-        await t.enterText(field, copied.first);
-        await t.pump();
-        expect(find.text(l.t(L10nKey.providerImportInvalid)), findsNothing);
-        await tapScrolled(t, imp);
-        expect(c.providers, hasLength(before + 1));
-        final copy = c.providers.last;
-        expect(copy.id, isNot(orig.id));
-        expect(
-          (copy.name, copy.baseUrl, copy.hasApiKey),
-          (orig.name, orig.baseUrl, false),
-        );
-      },
-    );
-  }
-
   testWidgets(
     'failed connection names URL and Private requests gates server storage',
     (t) async {
@@ -292,13 +228,12 @@ void main() {
   );
 
   testWidgets(
-    'Providers UI shows share code, aligned eye icon, model removal, and format dropdown',
+    'Providers UI shows aligned eye icon, model removal, and format dropdown',
     (t) async {
       await withShell(t, (s) async {
         await s.controller.fetchModelsForProvider('openai');
         s.controller.openSettings();
         await t.pumpAndSettle();
-        expect(find.text(s.t(L10nKey.providerImportShareCode)), findsWidgets);
         expect(
           iconButtonByLabel(s.t(L10nKey.providerModelSettings)),
           findsOneWidget,
@@ -433,56 +368,6 @@ void main() {
         ),
         ('flex', true, 64000),
       );
-    },
-  );
-
-  testWidgets(
-    'provider share code warns on API key export and requires two-step key import',
-    (t) async {
-      final gw = wireShareCodeGateway();
-      final (_, l) = await _pumpProviders(t, gw: gw);
-      final toggle = switchByLabel(l.t(L10nKey.providerShareWithKey));
-      await scrollSettingsTo(t, toggle);
-      expect(find.text(l.t(L10nKey.providerShareStripNote)), findsOneWidget);
-      expect(find.text(l.t(L10nKey.providerShareKeyWarning)), findsNothing);
-      await _tap(t, toggle);
-      expect(find.text(l.t(L10nKey.providerShareKeyWarning)), findsOneWidget);
-
-      await _tap(t, find.text(l.t(L10nKey.providerImportShareCode)).first);
-      expect(
-        find.text(l.t(L10nKey.providerImportSecurityNote)),
-        findsOneWidget,
-      );
-      final payload = jsonEncode(<String, Object?>{
-        'name': 'Shared Relay',
-        'dialect': 'custom_openai',
-        'baseUrl': 'https://relay.example/v1',
-        'defaultModel': kTestLocalModel,
-        'apiKey': 'sk-shared-secret-value',
-      });
-      final code = 'ai-provider:v1:${base64Url.encode(utf8.encode(payload))}';
-      final card = find.byType(ProviderShareImportCard);
-      await t.enterText(
-        find.descendant(of: card, matching: find.byType(EditableText)),
-        code,
-      );
-      await t.pumpAndSettle();
-      expect(find.text(l.t(L10nKey.providerImportKeyWarning)), findsOneWidget);
-      await _tap(
-        t,
-        find.descendant(
-          of: card,
-          matching: find.text(l.t(L10nKey.providerImportAction)),
-        ),
-      );
-      expect(gw.callsTo('importProviderShareCode'), isEmpty);
-      final confirmBtn = find.descendant(
-        of: card,
-        matching: find.text(l.t(L10nKey.providerImportConfirmKey)),
-      );
-      expect(confirmBtn, findsOneWidget);
-      await _tap(t, confirmBtn);
-      expect(gw.callsTo('importProviderShareCode'), hasLength(1));
     },
   );
 

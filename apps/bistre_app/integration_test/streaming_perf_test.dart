@@ -176,7 +176,7 @@ void main() {
     final settingsSummary = await measureMotion(() async {
       ctrl.openSettings();
       await tester.pumpAndSettle();
-      ctrl.openSettings(SettingsTab.assistants);
+      ctrl.openSettings(SettingsTab.agent);
       await tester.pumpAndSettle();
       ctrl.openSettings(SettingsTab.appearance);
       await tester.pumpAndSettle();

@@ -13,7 +13,6 @@ import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
-import 'package:bistre_app/features/settings/library/assistant_icon_tile.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/features/studio/runs_dock_panel.dart';
@@ -533,7 +532,6 @@ void main() {
             node: node,
             assistantName: 'Bistre',
             activeProvider: null,
-            layoutMode: FolioLayoutMode.openFolio,
             showTokenMetrics: false,
             prefs: const UiDisplayPrefs(chatDensity: ChatDensity.detailed),
             branchInfo: null,
@@ -670,15 +668,6 @@ void main() {
                     l10n: BistreLocalizations.of(context),
                     onSelectPreset: (_) {},
                   ),
-                  AssistantIconPickerRow(
-                    iconSlug: AssistantPresetIcon.values.first.storedSlug,
-                    open: true,
-                    emojiController: emojiController,
-                    emojiFocusNode: emojiFocusNode,
-                    onToggleOpen: () {},
-                    onSelectPreset: (_) {},
-                    onEmojiChanged: (_) {},
-                  ),
                 ],
               ),
             ),
@@ -690,7 +679,6 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(checkIconsIn(find.byType(AccentSwatchPill).first), findsOneWidget);
       expect(checkIconsIn(find.byType(ThemePresetChoices)), findsOneWidget);
-      expect(checkIconsIn(find.byType(AssistantIconPickerRow)), findsOneWidget);
     },
   );
 

@@ -15,27 +15,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/gallery_gateway.dart';
 import 'support/gallery_scenes.dart';
 
-/// Captures full-app scenes for all 13 non-Settings interactive UI surfaces.
+/// Captures full-app scenes for surviving interactive UI surfaces.
 Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
   await g.shoot(
-    'surface-document-mode-desktop',
+    'surface-shared-todo-ledger',
     theme: 'day',
+    fixtures: _seedSharedTodoLedger,
     prepare: (s) async {
-      if (s.ctrl.layoutMode != FolioLayoutMode.openFolio) {
-        s.ctrl.toggleLayoutMode();
-      }
+      await s.ctrl.refreshTodos();
       await s.tester.pumpAndSettle();
-    },
-  );
-  await g.shoot(
-    'surface-document-mode-phone',
-    size: GallerySize.phone,
-    theme: 'deep_sepia',
-    prepare: (s) async {
-      if (s.ctrl.layoutMode != FolioLayoutMode.openFolio) {
-        s.ctrl.toggleLayoutMode();
-      }
-      await s.tester.pumpAndSettle();
+      await s.tap(find.byKey(const Key('shared_todo_ledger_toggle')));
     },
   );
   await g.shoot(
@@ -84,17 +73,6 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
       await s.tester.pumpAndSettle();
       final field = find.byType(EditableText).first;
       await s.tester.enterText(field, 'WAL');
-      await s.tester.pumpAndSettle();
-    },
-  );
-  await g.shoot(
-    'surface-tab-switcher-modal',
-    theme: 'night',
-    prepare: (s) async {
-      await s.ctrl.selectThread('t-2');
-      await s.ctrl.selectThread('t-rich');
-      await s.ctrl.selectThread('t-1');
-      s.ctrl.openTabSwitcher();
       await s.tester.pumpAndSettle();
     },
   );
@@ -155,84 +133,38 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
       await s.tester.pump(const Duration(milliseconds: 200));
     },
   );
-  await g.shoot(
-    'surface-split-secondary-pane',
-    size: GallerySize.wide,
-    theme: 'deep_sepia',
-    prepare: (s) async {
-      s.ctrl.toggleSplitView(secondaryThreadId: 't-rich');
-      await s.tester.pumpAndSettle();
-    },
-  );
-  await g.shoot(
-    'surface-project-workspace-desktop',
-    theme: 'day',
-    fixtures: _seedProjectWorkspace,
-    prepare: (s) async {
-      s.ctrl.openProjectWorkspace('proj-bistre');
-      await s.tester.pumpAndSettle();
-    },
-  );
-  await g.shoot(
-    'surface-project-workspace-phone',
-    size: GallerySize.phone,
-    theme: 'day',
-    fixtures: _seedProjectWorkspace,
-    prepare: (s) async {
-      s.ctrl.openProjectWorkspace('proj-bistre');
-      await s.tester.pumpAndSettle();
-    },
-  );
 }
 
-void _seedProjectWorkspace(GalleryGateway gw) {
-  final now = galleryClock().millisecondsSinceEpoch;
-  const project = EngineProject(
-    id: 'proj-bistre',
-    name: 'bistre',
-    folderPath: '/work/bistre',
-    instructions:
-        'Follow Sepia Book ink primitives and keep schema zero-migration.',
+void _seedSharedTodoLedger(GalleryGateway gw) {
+  gw.on<List<EngineTodoItemRecord>>(
+    'listTodosForBranch',
+    (_) => const <EngineTodoItemRecord>[
+      EngineTodoItemRecord(
+        id: 'todo-1',
+        threadId: 't-1',
+        title: 'Isolate SQLite WAL writer onto dedicated actor thread',
+        details: 'Keep read transactions lock-free during checkpoints.',
+        status: 'completed',
+        proofLinks: <EngineTodoProofLink>[
+          EngineTodoProofLink(
+            kind: 'file',
+            target: 'crates/bistre-storage/src/wal.rs',
+          ),
+        ],
+      ),
+      EngineTodoItemRecord(
+        id: 'todo-2',
+        threadId: 't-1',
+        title: 'Wire @file and @diff context mentions to Rust resolver',
+        status: 'in_progress',
+      ),
+      EngineTodoItemRecord(
+        id: 'todo-3',
+        threadId: 't-1',
+        title: 'Verify Linux gallery goldens with visual inspection',
+      ),
+    ],
   );
-  gw.threads[0] = gw.threads[0].withWorkspace(project.id);
-  gw.threads[1] = gw.threads[1].withWorkspace(project.id);
-  gw
-    ..projects.add(project)
-    ..on<List<EngineMemoryEntry>>(
-      'listMemoryEntries',
-      (_) => <EngineMemoryEntry>[
-        EngineMemoryEntry(
-          id: 'pm-1',
-          scope: 'project',
-          scopeId: project.id,
-          key: 'guards',
-          content: 'Keep all repository guards green before pushing.',
-          pinned: true,
-          updatedAtMs: now - 3600000,
-        ),
-        EngineMemoryEntry(
-          id: 'pm-2',
-          scope: 'project',
-          scopeId: project.id,
-          key: 'schema',
-          content: 'Reuse existing workspaces, memory_entries, and cron_jobs tables.',
-          updatedAtMs: now - 7200000,
-        ),
-      ],
-    )
-    ..on<List<EngineCronJob>>(
-      'listCronJobs',
-      (_) => <EngineCronJob>[
-        EngineCronJob(
-          id: 'pc-1',
-          name: 'Nightly workspace audit',
-          scheduleExpr: '0 2 * * *',
-          prompt: 'Run cargo test and flutter analyze on /work/bistre.',
-          workspaceId: project.id,
-          nextRunMs: now + 21600000,
-        ),
-      ],
-    );
 }
 
 /// Seeds global-search hits for both LTR and RTL GlobalSearchModal captures.

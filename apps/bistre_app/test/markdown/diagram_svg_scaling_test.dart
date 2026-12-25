@@ -659,7 +659,6 @@ flowchart LR
         settle: true,
       );
       expect(isHdr(ink(l10n.t(L10nKey.appTitle))), isTrue);
-      expect(isHdr(ink(l10n.t(L10nKey.settingsTabProjects))), isTrue);
       expect(isHdr(ink(l10n.t(L10nKey.sidebarGroupToday))), isTrue);
 
       ctrl.setSidebarTab(SidebarTab.pinned);

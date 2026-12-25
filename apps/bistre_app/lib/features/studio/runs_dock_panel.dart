@@ -15,7 +15,6 @@ import '../settings/shell/settings_helpers.dart'
     show SettingsControllerListenerMixin;
 import '../shell/controller/folio_controller.dart';
 import 'chat_files_tab.dart';
-import 'chat_inspector_drawer.dart';
 import 'studio_overview_sections.dart';
 import 'studio_run_card.dart';
 import 'studio_section_header.dart';
@@ -230,10 +229,6 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     final body = switch (ctrl.workbenchTab) {
       WorkbenchTab.work => _buildWorkTab(theme, l10n, ctrl),
       WorkbenchTab.files => ChatFilesTab(controller: ctrl),
-      WorkbenchTab.chat => ChatInspectorDrawer(
-        controller: ctrl,
-        embedded: true,
-      ),
     };
 
     return ColoredBox(
@@ -267,10 +262,6 @@ class _RunsDockPanelState extends State<RunsDockPanel>
               BistreSegmentedOption<WorkbenchTab>(
                 value: WorkbenchTab.files,
                 label: l10n.t(L10nKey.studioTabFiles),
-              ),
-              BistreSegmentedOption<WorkbenchTab>(
-                value: WorkbenchTab.chat,
-                label: l10n.t(L10nKey.sidebarTabChat),
               ),
             ],
           ),

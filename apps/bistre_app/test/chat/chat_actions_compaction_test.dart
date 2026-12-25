@@ -10,13 +10,11 @@ import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
-import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 import 'model_picker_favorites_cases.dart';
@@ -373,38 +371,8 @@ void main() {
         });
         await ctrl.bootstrap('memory');
         await ctrl.selectThread(thread.id);
+
         final l10n = await pumpFresh(
-          t,
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: ChatInspectorDrawer(controller: ctrl),
-          ),
-        );
-        final actionsToggle = find.text(
-          l10n.t(L10nKey.chatInspectorConversationActions),
-        );
-        await t.ensureVisible(actionsToggle);
-        await t.tap(actionsToggle);
-        await t.pumpAndSettle();
-
-        final clearBtn = find.widgetWithText(
-          EngravedButton,
-          l10n.t(L10nKey.chatInspectorClearMessages),
-        );
-        final drawerLive = find.descendant(
-          of: find.byType(ChatInspectorDrawer),
-          matching: find.byType(BistreLiveStatus),
-        );
-        expect(liveState(drawerLive), (true, ''));
-        await t.ensureVisible(clearBtn);
-        await t.tap(clearBtn);
-        await t.pump();
-        expect(liveState(drawerLive), (
-          true,
-          l10n.t(L10nKey.chatInspectorClearConfirm),
-        ));
-
-        await pumpFresh(
           t,
           Center(
             child: SizedBox(
@@ -507,105 +475,6 @@ void main() {
       rebuild(() => selectedIndex = 0);
       await tester.pumpAndSettle();
       expect(pos.pixels, 0);
-    },
-  );
-
-  testWidgets('ChatInspectorDrawer title and section labels expose isHeader', (
-    tester,
-  ) async {
-    final handle = tester.ensureSemantics();
-    final gw = seedProjectGateway().$1;
-    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    addTearDown(() async {
-      ctrl.dispose();
-      await gw.shutdown();
-    });
-    await ctrl.bootstrap('/tmp/bistre_inspector_headers');
-    final l10n = loadShellCatalogs();
-    try {
-      await pumpFresh(
-        tester,
-        ChatInspectorDrawer(controller: ctrl),
-        size: const Size(340, 1400),
-        settle: true,
-      );
-      for (final key in <L10nKey>[
-        L10nKey.chatInspectorTitle,
-        L10nKey.chatInspectorOverridePrompt,
-        L10nKey.settingsBudgetChatLimit,
-      ]) {
-        final label = l10n.t(key);
-        final finder = find
-            .byWidgetPredicate((w) => w is InkText && w.data == label)
-            .first;
-        await tester.ensureVisible(finder);
-        await tester.pump();
-        expect(
-          tester
-              .getSemantics(finder)
-              .getSemanticsData()
-              .flagsCollection
-              .isHeader,
-          isTrue,
-          reason: 'Missing header: $label',
-        );
-      }
-    } finally {
-      handle.dispose();
-    }
-  });
-
-  testWidgets(
-    'Studio Chat tab separates Chat usage readout from USD spending limit control',
-    (tester) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final th = gw.seedThread(title: 'Usage Chat', updatedAtMs: 2000);
-      gw.seedNode(threadId: th.id, role: 'assistant', content: 'Done.');
-      gw.on<EngineThreadSummary>(
-        'listThreadSummary',
-        (_) => EngineThreadSummary(
-          threadId: th.id,
-          totalNodes: 1,
-          userTurns: 0,
-          assistantTurns: 1,
-          pinnedCount: 0,
-          totalInputTokens: 730,
-          totalOutputTokens: 342,
-          settledCostMicros: 4600,
-          historyRev: 1,
-        ),
-      );
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('/tmp/bistre_inspector_usage_sep');
-      await ctrl.refreshThreadSummary();
-      final l10n = loadShellCatalogs();
-      await pumpFresh(
-        tester,
-        ChatInspectorDrawer(controller: ctrl),
-        size: const Size(340, 1400),
-        settle: true,
-      );
-      final usageHdr = find.text(l10n.t(L10nKey.chatInspectorUsageTitle));
-      final tokensTxt = find.text(
-        l10n.t(L10nKey.chatTokensMeta, {'input': 730, 'output': 342}),
-      );
-      final limitHdr = find.text(l10n.t(L10nKey.settingsBudgetChatLimit));
-      expect(usageHdr, findsOneWidget);
-      expect(tokensTxt, findsOneWidget);
-      expect(limitHdr, findsOneWidget);
-      expect(find.text('Spend limit'), findsNothing);
-      expect(
-        tester.getTopLeft(usageHdr).dy,
-        lessThan(tester.getTopLeft(tokensTxt).dy),
-      );
-      expect(
-        tester.getTopLeft(tokensTxt).dy,
-        lessThan(tester.getTopLeft(limitHdr).dy),
-      );
     },
   );
 

@@ -16,7 +16,6 @@ import '../shell/settings_helpers.dart'
 import '../shell/settings_rows.dart';
 import 'default_model_slot_row.dart';
 import 'model_picker_field.dart';
-import 'usage_by_purpose_section.dart';
 
 /// Dedicated Default Models settings tab:
 /// - Global default provider & model
@@ -397,7 +396,6 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           patch: ({pid, mid}) =>
               dm.copyWith(sttProviderId: pid, sttModelId: mid),
         ),
-        UsageByPurposeSection(controller: ctrl),
       ]),
     );
   }

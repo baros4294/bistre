@@ -200,15 +200,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
   List<String> activeThreadIdsIn(Iterable<String> candidateIds) =>
       session.activeThreadIdsIn(candidateIds);
 
-  /// Clears all per-thread maps, attachments, and split-pane references.
+  /// Clears all per-thread maps and attachments.
   void cleanupThreadState(String threadId) {
     session.clearThreadData(threadId);
     media.clearAttachmentsFor(threadId);
     threadStore.manuallyRenamedThreads.remove(threadId);
-    if (prefs.splitSecondaryThreadId == threadId) {
-      prefs.splitSecondaryThreadId = null;
-      prefs.splitViewOpen = false;
-    }
   }
 
   Future<void> guardVoid(Future<void> Function() action, {String? threadId}) =>

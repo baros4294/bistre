@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/label_control_layout.dart';
+import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -293,10 +294,20 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
           if (_showQuickEntry)
             _buildQuickEntry(theme, l10n, ctrl, stacked: stackQuickEntry),
           EngravedButton(
+            key: const Key('shortcuts_reset_defaults'),
             label: l10n.t(L10nKey.shortcutsResetDefaults),
-            onPressed: () {
+            onPressed: () async {
               _cancelRecording();
-              unawaited(ctrl.resetShortcuts());
+              final ok = await showBistreConfirmDialog(
+                context,
+                title: l10n.t(L10nKey.shortcutsResetDefaults),
+                message: 'Reset all custom keyboard shortcuts back to their default bindings?',
+                confirmLabel: l10n.t(L10nKey.shortcutsResetDefaults),
+                cancelLabel: l10n.t(L10nKey.threadCancel),
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+              );
+              if (!ok) return;
+              await ctrl.resetShortcuts();
             },
           ).align(AlignmentDirectional.centerStart),
         ], spacing: BistreSpacing.s16);

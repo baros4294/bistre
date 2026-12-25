@@ -9,7 +9,6 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
-import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/default_model_slot_row.dart';
 import 'package:bistre_app/features/settings/providers/default_models_settings_view.dart';
@@ -216,7 +215,7 @@ void main() {
       );
       await scrollSettingsTo(t, find.byType(ShortcutsSettingsView));
       final edges = <double>[];
-      for (final id in const ['palette', 'theme', 'layout', 'escape']) {
+      for (final id in const ['palette', 'theme', 'new_chat', 'escape']) {
         final r = _k('shortcut_row_$id');
         await scrollSettingsTo(t, r);
         final rBox = t.getRect(r);
@@ -443,22 +442,6 @@ void main() {
       expect(c.settings.trustPreset, 'strict');
       await pickDropdownOption(t, dd, l2.t(L10nKey.settingsTrustOffLabel));
       expect(c.settings.trustPreset, 'off');
-
-      l2 = await pumpFresh(
-        t,
-        AssistantsSettingsView(controller: c),
-        size: const Size(1280, 960),
-        settle: true,
-      );
-      await tapSettled(t, find.text(l2.t(L10nKey.sidebarAddAssistant)));
-      final create = find.text(l2.t(L10nKey.settingsAssistantsCreateAction));
-      await t.ensureVisible(create);
-      await t.pumpAndSettle(const Duration(milliseconds: 250));
-      await tapSettled(t, create);
-      expect(
-        find.text(l2.t(L10nKey.diagValidationInvalidInput)),
-        findsOneWidget,
-      );
 
       l2 = await pumpFresh(
         t,

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -50,7 +51,11 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
       ? '••••••••'
       : '${raw.substring(0, 4)}••••${raw.substring(raw.length - 4)}';
 
-  Widget _buildStoredKeyRow(BistreLocalizationController l10n, int index) {
+  Widget _buildStoredKeyRow(
+    BuildContext context,
+    BistreLocalizationController l10n,
+    int index,
+  ) {
     final revealed = revealedIndices.contains(index);
     final keyLabel = index == 0
         ? l10n.t(L10nKey.providerKeyPrimaryBadge)
@@ -96,11 +101,22 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
           ),
         ],
         BistreIconButton(
+          key: ValueKey('provider_key_remove_$index'),
           icon: BistreUiIcon.trash,
           size: 13,
           dimension: 28,
           semanticsLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
           onPressed: () async {
+            final ok = await showBistreConfirmDialog(
+              context,
+              title: l10n.t(L10nKey.providerKeyRemove, keyArgs),
+              message:
+                  'Remove this API key from ${provider.name}? Requests using this key will stop working until a replacement is saved.',
+              confirmLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
+              cancelLabel: l10n.t(L10nKey.threadCancel),
+              reduceMotionOverride: controller.reduceMotionOverride,
+            );
+            if (!ok) return;
             onClearRevealed();
             await controller.removeProviderApiKeyAt(provider.id, index);
             await onReloadStoredKeys();
@@ -126,7 +142,10 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
     }
   }
 
-  Widget _buildActions(BistreLocalizationController l10n) => bistreWrap([
+  Widget _buildActions(
+    BuildContext context,
+    BistreLocalizationController l10n,
+  ) => bistreWrap([
     EngravedButton(
       label: l10n.t(
         storedKeys.isEmpty
@@ -139,9 +158,20 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
     ),
     if (provider.hasApiKey && storedKeys.isEmpty)
       EngravedButton(
+        key: const Key('provider_api_key_clear'),
         label: l10n.t(L10nKey.providerActionClearKey),
         compact: true,
         onPressed: () async {
+          final ok = await showBistreConfirmDialog(
+            context,
+            title: l10n.t(L10nKey.providerActionClearKey),
+            message:
+                'Clear the stored API key for ${provider.name}? You will need to enter a new key to send requests.',
+            confirmLabel: l10n.t(L10nKey.providerActionClearKey),
+            cancelLabel: l10n.t(L10nKey.threadCancel),
+            reduceMotionOverride: controller.reduceMotionOverride,
+          );
+          if (!ok) return;
           onClearRevealed();
           await controller.clearProviderApiKey(provider.id);
           await onReloadStoredKeys();
@@ -162,7 +192,7 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
           bistreColumn([
             if (storedKeys.isNotEmpty) ...[
               for (var i = 0; i < storedKeys.length; i++) ...[
-                _buildStoredKeyRow(l10n, i),
+                _buildStoredKeyRow(context, l10n, i),
                 const SizedBox(height: 6),
               ],
               const SizedBox(height: 6),
@@ -196,7 +226,7 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             // Wraps: both labels side by side do not fit a phone at 200% text.
-            _buildActions(l10n),
+            _buildActions(context, l10n),
           ]),
         ),
       ],

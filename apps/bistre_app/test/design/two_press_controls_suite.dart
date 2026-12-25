@@ -5,10 +5,8 @@ import 'package:bistre_app/design/controls/bistre_two_press_confirm.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_prompts_control.dart';
-import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
 import 'package:bistre_app/features/settings/agent/mcp_env_editor.dart';
 import 'package:bistre_app/features/settings/agent/shell_prefix_allowlist_card.dart';
-import 'package:bistre_app/features/settings/library/prompt_presets_row.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
 import 'package:bistre_app/features/subagents/subagent_models.dart';
@@ -183,68 +181,6 @@ void main() {
       await t.tap(find.text(confirmText));
       await pumpFrames(t, 6);
       expect(gw.callsTo('deletePromptTemplate').length, 1);
-    },
-  );
-
-  testWidgets(
-    'PromptPresetsRow guards preset removal with two-press confirmation',
-    (t) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      gw.promptTemplates.add(
-        const EnginePromptTemplate(
-          id: 'sys-1',
-          title: 'Strict Reviewer',
-          body: 'Strict Reviewer\nFlag every edge case.',
-          scope: 'system',
-        ),
-      );
-      final c = await _bootCtrl(gw);
-      addTearDown(c.dispose);
-      await c.ensurePromptsLoaded();
-      final promptCtrl = TextEditingController();
-      addTearDown(promptCtrl.dispose);
-
-      final l10n = await pumpThemed(
-        t,
-        SizedBox(
-          width: 340,
-          child: Builder(
-            builder: (ctx) => buildPromptPresetsRow(ctx, c, promptCtrl),
-          ),
-        ),
-        size: const Size(390, 640),
-        textScale: 2.0,
-      );
-      await pumpFrames(t, 4);
-
-      final rmKey = find.byKey(
-        const ValueKey<String>('preset_remove_Strict Reviewer'),
-      );
-      final confirmText = l10n.t(L10nKey.settingsPresetsRemoveConfirm);
-      await t.tap(rmKey);
-      await t.pump();
-      expect(c.promptPresets.length, 1);
-      expect(find.text(confirmText), findsOneWidget);
-      final live = t.widget<BistreLiveStatus>(
-        find.descendant(of: rmKey, matching: find.byType(BistreLiveStatus)),
-      );
-      expect(live.announcement, confirmText);
-      expect(t.takeException(), isNull);
-
-      await _sendEscape(t);
-      expect(find.text(confirmText), findsNothing);
-
-      await t.tap(rmKey);
-      await t.pump();
-      await t.pump(_armExpiry);
-      expect(find.text(confirmText), findsNothing);
-      expect(c.promptPresets.length, 1);
-
-      await t.tap(rmKey);
-      await t.pump();
-      await t.tap(find.text(confirmText));
-      await pumpFrames(t, 6);
-      expect(c.promptPresets, isEmpty);
     },
   );
 

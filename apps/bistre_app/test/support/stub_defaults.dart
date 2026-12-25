@@ -31,6 +31,8 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'getCheckpointBlob': _c<Uint8List?>(null),
   'getCheckpointDiff': _c<String?>(null),
   'listThreadGrounding': _empty<EngineGroundingSource>,
+  'resolveContextMentions': _c(const EngineResolveContextResponse()),
+  'listTodosForBranch': _empty<EngineTodoItemRecord>,
   'listExcludedNodes': _empty<String>,
   'listChatFiles': _empty<EngineChatFile>,
   'listAppSkills': _empty<EngineSkillIndex>,

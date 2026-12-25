@@ -783,6 +783,22 @@ class FrbBistreEngineGateway
   @override
   Future<int> threadHistoryRev(String id) => _int('thread_history_rev', [id]);
   @override
+  Future<EngineResolveContextResponse> resolveContextMentions(
+    String threadId,
+    List<EngineContextMentionRequest> mentions,
+  ) => _obj('resolve_context_mentions', EngineResolveContextResponse.fromJson, [
+    threadId,
+    [for (final m in mentions) m.toJson()],
+  ]);
+  @override
+  Future<List<EngineTodoItemRecord>> listTodosForBranch(
+    String threadId, {
+    String? headNodeId,
+  }) => _list('list_todos_for_branch', EngineTodoItemRecord.fromJson, [
+    threadId,
+    headNodeId,
+  ]);
+  @override
   Future<String> transcribeDictationAudio(List<int> wavBytes) =>
       ffi_api.transcribeDictationAudio(wavBytes: wavBytes);
   @override

@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -204,6 +206,128 @@ class StorageExportImportSection extends StatelessWidget {
       title: l10n.t(L10nKey.settingsStorageExportImportTitle),
       subtitle: l10n.t(L10nKey.settingsStorageExportImportHint),
       children: [_buildChatsRow(l10n), _buildSettingsRow(l10n)],
+    );
+  }
+}
+
+/// Database backup, two-step validated restore, and unused-file cleanup bar.
+class StorageDatabaseActions extends StatefulWidget {
+  const StorageDatabaseActions({
+    super.key,
+    required this.controller,
+    required this.onBackup,
+  });
+
+  final FolioController controller;
+  final VoidCallback onBackup;
+
+  @override
+  State<StorageDatabaseActions> createState() => _StorageDatabaseActionsState();
+}
+
+class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
+  String? _pendingRestorePath;
+  bool _busy = false;
+
+  Future<void> _pickRestoreFile() async {
+    final l10n = BistreLocalizations.of(context);
+    final chosen = await BistreDesktopHost.pickLocalFile(
+      title: l10n.t(L10nKey.settingsStorageRestoreDb),
+      filterLabel: l10n.t(L10nKey.fileFilterDatabase),
+      filterSpec: '*.sqlite3',
+    );
+    if (chosen != null && chosen.isNotEmpty && mounted) {
+      setState(() => _pendingRestorePath = chosen);
+    }
+  }
+
+  Future<void> _restoreDatabase(String srcPath) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final ctrl = widget.controller;
+    try {
+      await ctrl.gateway.restoreDatabase(srcPath);
+      final health = await ctrl.gateway.getHealth();
+      final snap = await SessionStore.loadBootPayload(
+        gateway: ctrl.gateway,
+        initialHealth: health,
+        nodeWindowLimit: ThreadStore.kInitialNodesPageSize,
+        onSnapshotFallback: (e) =>
+            ctrl.noteNonFatal('restore_snapshot_fallback', e),
+      );
+      if (ctrl.disposed) return;
+      ctrl.session.health = snap.health;
+      ctrl.replaceSettings(snap.settings);
+      await ctrl.onLocaleSynced?.call(ctrl.prefs.settings.locale);
+      ctrl.catalog
+        ..providers = snap.providers
+        ..assistants = snap.assistants;
+      final threads = snap.threads;
+      ctrl.threadStore.threads = threads;
+      if (threads.isNotEmpty) {
+        await ctrl.activateThread(
+          threads.first,
+          snapshot: snap.activeThreadId == threads.first.id ? snap : null,
+        );
+      }
+      ctrl.showToast(L10nKey.toastDatabaseRestored, tone: ToastTone.ok);
+    } catch (e) {
+      ctrl.noteNonFatal('restore_database', e);
+      ctrl.showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context),
+        tr = BistreLocalizations.of(context).t;
+    final ctrl = widget.controller;
+    EngravedButton btn(L10nKey k, VoidCallback? onTap, [Key? key]) =>
+        EngravedButton(key: key, label: tr(k), compact: true, onPressed: onTap);
+    return ListenableBuilder(
+      listenable: ctrl.session,
+      builder: (context, _) {
+        final blocked = _busy || ctrl.hasAnyActiveRun;
+        return BistreActionBar(
+          secondary: [
+            btn(L10nKey.settingsStorageBackupDb, widget.onBackup),
+            if (_pendingRestorePath case final restorePath?) ...[
+              EngravedButton(
+                key: const Key('storage.restore.confirm'),
+                label: tr(L10nKey.settingsStorageRestoreDbConfirm, {
+                  'name': restorePath.split(RegExp(r'[/\\]')).last,
+                }),
+                compact: true,
+                icon: BistreUiIcon.refresh,
+                iconColor: theme.statusErr,
+                onPressed: blocked
+                    ? null
+                    : () {
+                        setState(() => _pendingRestorePath = null);
+                        unawaited(_restoreDatabase(restorePath));
+                      },
+              ),
+              btn(
+                L10nKey.settingsStorageRestoreDbCancel,
+                () => setState(() => _pendingRestorePath = null),
+                const Key('storage.restore.cancel'),
+              ),
+            ] else
+              btn(
+                L10nKey.settingsStorageRestoreDb,
+                blocked ? null : () => unawaited(_pickRestoreFile()),
+                const Key('storage.restore'),
+              ),
+            btn(
+              L10nKey.settingsStorageCleanUnused,
+              blocked ? null : () => unawaited(ctrl.cleanUnusedStorageFiles()),
+              const Key('storage.cleanUnused'),
+            ),
+          ],
+        );
+      },
     );
   }
 }

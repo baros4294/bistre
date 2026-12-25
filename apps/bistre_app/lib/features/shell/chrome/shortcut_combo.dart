@@ -29,7 +29,6 @@ class ShortcutActionSpec {
     ShortcutActionSpec._('find_in_chat', L10nKey.shortcutFindInChat, 'Ctrl+F'),
     ShortcutActionSpec._('search', L10nKey.shortcutSearch, 'Ctrl+Shift+F'),
     ShortcutActionSpec._('theme', L10nKey.shortcutTheme, 'Ctrl+Shift+L'),
-    ShortcutActionSpec._('layout', L10nKey.shortcutLayout, 'Ctrl+Shift+M'),
     ShortcutActionSpec._('shortcuts', L10nKey.shortcutShortcuts, 'Ctrl+/'),
     ShortcutActionSpec._(
       'jump_prompt',

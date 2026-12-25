@@ -16,17 +16,14 @@ import '../../settings/shell/settings_helpers.dart' show rebindListenable;
 import '../../studio/runs_dock_panel.dart';
 import '../chrome/command_palette.dart';
 import '../chrome/global_search_modal.dart';
-import '../chrome/inline_editor_dialog.dart';
-import '../chrome/tab_switcher_modal.dart';
 import '../chrome/thread_export_sheet.dart';
 import '../controller/folio_controller.dart';
 import 'folio_shell_parts.dart';
 
-/// True when any shell modal overlay (palette, switcher, session tree, rewind, pins, or previews) is open.
+/// True when any shell modal overlay (palette, session tree, rewind, pins, or previews) is open.
 bool hasFolioModalOverlayOpen(FolioController ctrl) =>
     ctrl.commandPaletteOpen ||
     ctrl.globalSearchOpen ||
-    ctrl.tabSwitcherOpen ||
     ctrl.sessionTreeOpen ||
     ctrl.rewindMenuOpen ||
     ctrl.pinnedPanelOpen ||
@@ -129,14 +126,9 @@ Widget buildFolioModalOverlays({
   listenable: controller,
   selector: () => (
     controller.settingsOpen,
-    controller.projectEditorOpen,
-    controller.editingProjectId,
-    controller.assistantEditorOpen,
-    controller.editingAssistantId,
     controller.workbenchOpen,
     controller.commandPaletteOpen,
     controller.globalSearchOpen,
-    controller.tabSwitcherOpen,
     controller.sessionTreeOpen,
     controller.sessionTreePromptsOnly,
     controller.rewindMenuOpen,
@@ -150,7 +142,6 @@ Widget buildFolioModalOverlays({
     ..._buildNavigationOverlays(
       context,
       controller,
-      isWide: isWide,
       canDockInspector: canDockInspector,
       onTriggerFindInChat: onTriggerFindInChat,
       onTriggerSearch: onTriggerSearch,
@@ -161,16 +152,6 @@ Widget buildFolioModalOverlays({
       PinnedRepliesModal(
         controller: controller,
         onClose: controller.closePinnedPanel,
-      ),
-    if (controller.projectEditorOpen)
-      InlineProjectEditorModal(
-        key: ValueKey('project_editor_${controller.editingProjectId}'),
-        controller: controller,
-      ),
-    if (controller.assistantEditorOpen)
-      InlineAssistantEditorModal(
-        key: ValueKey('assistant_editor_${controller.editingAssistantId}'),
-        controller: controller,
       ),
     ...buildFolioDetailOverlays(controller, BistreLocalizations.of(context)),
   ]),
@@ -183,7 +164,6 @@ Widget _overlayStack(List<Widget> overlays) => overlays.isEmpty
 List<Widget> _buildNavigationOverlays(
   BuildContext context,
   FolioController ctrl, {
-  required bool isWide,
   required bool canDockInspector,
   required VoidCallback onTriggerFindInChat,
   required VoidCallback onTriggerSearch,
@@ -219,12 +199,6 @@ List<Widget> _buildNavigationOverlays(
       initialQuery: globalSearchInitialQuery,
       onClose: ctrl.closeGlobalSearch,
       onSelectHit: onSelectGlobalSearchHit,
-    ),
-  if (ctrl.tabSwitcherOpen)
-    TabSwitcherModal(
-      controller: ctrl,
-      isWide: isWide,
-      onClose: ctrl.closeTabSwitcher,
     ),
   if (ctrl.sessionTreeOpen)
     SessionTreeOverlay(

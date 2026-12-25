@@ -4,11 +4,10 @@ import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
-import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/content_direction.dart';
 import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
-import 'package:bistre_app/features/settings/providers/provider_share_import.dart'
+import 'package:bistre_app/features/settings/providers/provider_model_config_row.dart'
     show ProviderModelsList;
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -210,10 +209,6 @@ void main() {
         has(const ['Reply draft #2', '2 / 2']);
         await tapVisible(t, find.bySemanticsLabel('Previous version'));
         has(const ['Reply draft #1', '1 / 2']);
-        await pumpAct(t, c.toggleInspector);
-        await tapVisible(t, find.text('Conversation actions'));
-        expect(find.text('Export Markdown'), findsNothing);
-        await pumpAct(t, c.toggleInspector);
         const mods = [LogicalKeyboardKey.controlLeft];
         await sendKeyChord(t, mods, LogicalKeyboardKey.keyK);
         expect(find.text('Quick actions'), findsOne);
@@ -282,13 +277,10 @@ void main() {
           isNot(contains(b.id)),
         );
 
-        // Deleting a thread open in SplitSecondaryPane clears its maps and closes split view.
-        c.toggleSplitView(secondaryThreadId: a.id);
+        // Deleting a thread clears its live streaming state.
         c.attachLocalFile('/tmp/alpha.txt', threadId: a.id);
-        expect((c.splitViewOpen, c.splitSecondaryThreadId), (true, a.id));
         await c.deleteThread(a.id);
         await pumpFrames(t);
-        expect((c.splitViewOpen, c.splitSecondaryThreadId), (false, null));
         expect(c.isThreadStreaming(a.id), isFalse);
       });
     },
@@ -423,89 +415,49 @@ void main() {
     },
   );
 
-  testWidgets(
-    'ContextGaugeRing omits bare 0 label when limit is null or zero and used is 0',
-    (t) async {
-      await pumpFresh(
-        t,
-        const ContextGaugeRing(usage: EngineContextBreakdown.empty),
+  testWidgets('Desktop header exposes search, studio, and shortcut tooltips', (
+    t,
+  ) async {
+    await withShell(t, (s) async {
+      final c = s.controller;
+      final searchLabel = s.t(L10nKey.shellHeaderSearchMessages);
+      final studioLabel = s.t(L10nKey.studioTitle);
+      final actionsLabel = s.t(L10nKey.shellHeaderChatActions);
+      final searchTooltip = formatHeaderTooltip(
+        s.l10n,
+        searchLabel,
+        c.shortcutFor('search'),
       );
-      expect(find.text('0'), findsNothing);
-      await pumpFresh(
-        t,
-        const ContextGaugeRing(
-          usage: EngineContextBreakdown.empty,
-          limitTokens: 0,
-        ),
-      );
-      expect(find.text('0'), findsNothing);
-      await pumpFresh(
-        t,
-        const ContextGaugeRing(
-          usage: EngineContextBreakdown(
-            categories: <EngineContextCategory>[
-              EngineContextCategory(kind: 'messages', tokens: 240, count: 2),
-            ],
-            totalSent: 240,
+      expect(_headerSem(searchLabel), findsOneWidget);
+      expect(_headerSem(studioLabel), findsOneWidget);
+      expect(_headerSem(s.t(L10nKey.chatInspectorTitle)), findsNothing);
+      expect(_headerSem(actionsLabel), findsOneWidget);
+      expect(_headerIconBtn(t, searchLabel).tooltip, searchTooltip);
+      expect(searchTooltip, contains(c.shortcutFor('search')));
+      expect(
+        find.descendant(
+          of: find.byType(ChatHeaderActions),
+          matching: find.byWidgetPredicate(
+            (w) => w is HoverHint && w.message == actionsLabel,
           ),
         ),
+        findsOneWidget,
       );
-      expect(find.text('240'), findsOneWidget);
-    },
-  );
+      expect(_headerIconBtn(t, searchLabel).active, isFalse);
 
-  testWidgets(
-    'Desktop header exposes search, inspector, split view, and shortcut tooltips',
-    (t) async {
-      await withShell(t, (s) async {
-        final c = s.controller;
-        final searchLabel = s.t(L10nKey.shellHeaderSearchMessages);
-        final studioLabel = s.t(L10nKey.studioTitle);
-        final splitLabel = s.t(L10nKey.paletteSplitView);
-        final actionsLabel = s.t(L10nKey.shellHeaderChatActions);
-        final searchTooltip = formatHeaderTooltip(
-          s.l10n,
-          searchLabel,
-          c.shortcutFor('search'),
-        );
-        expect(_headerSem(searchLabel), findsOneWidget);
-        expect(_headerSem(studioLabel), findsOneWidget);
-        expect(_headerSem(s.t(L10nKey.chatInspectorTitle)), findsNothing);
-        expect(_headerSem(splitLabel), findsOneWidget);
-        expect(_headerSem(actionsLabel), findsOneWidget);
-        expect(_headerIconBtn(t, searchLabel).tooltip, searchTooltip);
-        expect(searchTooltip, contains(c.shortcutFor('search')));
-        expect(
-          find.descendant(
-            of: find.byType(ChatHeaderActions),
-            matching: find.byWidgetPredicate(
-              (w) => w is HoverHint && w.message == actionsLabel,
-            ),
-          ),
-          findsOneWidget,
-        );
-        expect(_headerIconBtn(t, searchLabel).active, isFalse);
+      await tapSettled(t, _headerSem(searchLabel));
+      expect(c.searchPanelOpen, isTrue);
+      expect(_headerIconBtn(t, searchLabel).active, isTrue);
+      await tapSettled(t, _headerSem(searchLabel));
+      expect(c.searchPanelOpen, isFalse);
 
-        await tapSettled(t, _headerSem(searchLabel));
-        expect(c.searchPanelOpen, isTrue);
-        expect(_headerIconBtn(t, searchLabel).active, isTrue);
-        await tapSettled(t, _headerSem(searchLabel));
-        expect(c.searchPanelOpen, isFalse);
-
-        await tapSettled(t, _headerSem(studioLabel));
-        expect(c.workbenchOpen, isTrue);
-        expect(_headerIconBtn(t, studioLabel).active, isTrue);
-        await tapSettled(t, _headerSem(studioLabel));
-        expect(c.workbenchOpen, isFalse);
-
-        await tapSettled(t, _headerSem(splitLabel));
-        expect(c.splitViewOpen, isTrue);
-        expect(_headerIconBtn(t, splitLabel).active, isTrue);
-        await tapSettled(t, _headerSem(splitLabel));
-        expect(c.splitViewOpen, isFalse);
-      });
-    },
-  );
+      await tapSettled(t, _headerSem(studioLabel));
+      expect(c.workbenchOpen, isTrue);
+      expect(_headerIconBtn(t, studioLabel).active, isTrue);
+      await tapSettled(t, _headerSem(studioLabel));
+      expect(c.workbenchOpen, isFalse);
+    });
+  });
 
   testWidgets(
     'Narrow desktop (< 960 dp) hides split view while keeping search and inspector',

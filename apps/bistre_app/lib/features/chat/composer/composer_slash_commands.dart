@@ -19,12 +19,7 @@ bool flushImeComposition(TextEditingController controller) {
 }
 
 final RegExp _kArgCommandRe = RegExp(
-  r'^\s*/(compact|goal|btw|guide|draft)(?:\s+(\S[\s\S]*?))?\s*$',
-);
-
-final RegExp _kSettingsSlashVerbRe = RegExp(
-  r'^/(?:theme|font-size|layout|density|trust|budget|private|enter-sends|motion|thinking|compact-at|persistent|code-wrap|locale)\s+\S',
-  caseSensitive: false,
+  r'^\s*/(goal|btw|guide|draft)(?:\s+(\S[\s\S]*?))?\s*$',
 );
 
 /// Verifies an async composer insertion (`/skill`, `/draft`, clipboard paste) still targets
@@ -50,7 +45,6 @@ FutureOr<void> Function()? _bareCommandAction(
 ) {
   final canAct = !ctrl.isStreaming && ctrl.visibleBranchNodes.isNotEmpty;
   return switch (trimmed) {
-    '/compact' => ctrl.compactActiveThread,
     '/tree' => ctrl.openSessionTree,
     '/diff' => ctrl.openStudioDiff,
     '/clear' => ctrl.createNewFolio,
@@ -71,14 +65,13 @@ FutureOr<void> Function()? _bareCommandAction(
           ? ctrl.continueTurn(last)
           : ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage));
     },
-    '/summarize' => () => canAct ? ctrl.summarizeIntoNewChat() : null,
     _ => null,
   };
 }
 
 /// Runs bare slash commands, enabled `/<skill>` tokens, and argument commands
-/// (`/compact [what to keep]`, `/goal [goal]`, `/btw <question>`, `/guide <direction>`,
-/// `/draft [note]`). Returns whether [text] was handled locally.
+/// (`/goal [goal]`, `/btw <question>`, `/guide <direction>`, `/draft [note]`).
+/// Returns whether [text] was handled locally.
 Future<bool> runComposerArgumentCommand({
   required String text,
   required FolioController ctrl,
@@ -118,19 +111,12 @@ Future<bool> runComposerArgumentCommand({
       return true;
     }
   }
-  if (_kSettingsSlashVerbRe.hasMatch(trimmed)) {
-    clearSentText(text);
-    await ctrl.applySlashSetting(trimmed);
-    return true;
-  }
   final match = _kArgCommandRe.firstMatch(text);
   if (match == null) return false;
   final name = match.group(1)!, rest = match.group(2)?.trim() ?? '';
   if (name != 'goal' && name != 'draft' && rest.isEmpty) return false;
   clearSentText(text);
   switch (name) {
-    case 'compact':
-      await ctrl.compactActiveThread(instructions: rest);
     case 'goal':
       await ctrl.setThreadGoal(rest);
     case 'guide':

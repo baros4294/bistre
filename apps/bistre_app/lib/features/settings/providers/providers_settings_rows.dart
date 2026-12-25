@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
@@ -14,7 +12,6 @@ import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import 'provider_presets.dart';
-import 'provider_share_import.dart';
 
 class ProviderListRow extends StatelessWidget {
   const ProviderListRow({
@@ -207,7 +204,6 @@ Widget buildProviderEmptyState(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
   required void Function(EngineProviderPreset? tpl) onOpenCreate,
-  required VoidCallback onOpenImport,
 }) => FolioSurface(
   tone: FolioTone.elevated,
   padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
@@ -224,20 +220,12 @@ Widget buildProviderEmptyState(
       color: theme.inkSecondary,
     ),
     const SizedBox(height: BistreSpacing.s16),
-    bistreWrap([
-      EngravedButton(
-        label: l10n.t(L10nKey.providerAddButton),
-        primary: true,
-        icon: BistreUiIcon.plus,
-        onPressed: () => onOpenCreate(null),
-      ),
-      EngravedButton(
-        label: l10n.t(L10nKey.providerImportShareCode),
-        icon: BistreUiIcon.download,
-        iconSize: 13,
-        onPressed: onOpenImport,
-      ),
-    ], spacing: 8),
+    EngravedButton(
+      label: l10n.t(L10nKey.providerAddButton),
+      primary: true,
+      icon: BistreUiIcon.plus,
+      onPressed: () => onOpenCreate(null),
+    ),
   ], start: true),
 );
 
@@ -403,33 +391,16 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
           ),
         ],
       ),
-      const SizedBox(height: BistreSpacing.s16),
-      ProviderShareImportCard(controller: ctrl, onImported: widget.onCreated),
     ]);
   }
 }
 
 List<Widget> buildProviderFooterActions({
-  required BistreThemeData theme,
   required BistreLocalizationController l10n,
-  required FolioController ctrl,
   required EngineProvider provider,
-  required bool shareWithKey,
-  required ValueChanged<bool> onShareWithKeyChanged,
   required VoidCallback onSave,
   required VoidCallback onDeleteConfirmed,
 }) => <Widget>[
-  if (provider.hasApiKey)
-    settingsToggleRow(
-      label: l10n.t(L10nKey.providerShareWithKey),
-      description: l10n.t(L10nKey.providerShareWithKeyHint),
-      value: shareWithKey,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-      onChanged: onShareWithKeyChanged,
-      bottom: shareWithKey
-          ? SettingsNoticeBox(message: l10n.t(L10nKey.providerShareKeyWarning))
-          : InkText.caption(l10n.t(L10nKey.providerShareStripNote)),
-    ),
   (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
     BistreActionBar(
       primary: EngravedButton(
@@ -438,17 +409,6 @@ List<Widget> buildProviderFooterActions({
         onPressed: onSave,
       ),
       secondary: [
-        EngravedButton(
-          label: l10n.t(L10nKey.providerShareConfig),
-          icon: BistreUiIcon.copy,
-          iconSize: 13,
-          onPressed: () => unawaited(
-            ctrl.copyProviderShareCode(
-              provider,
-              includeApiKey: shareWithKey && provider.hasApiKey,
-            ),
-          ),
-        ),
         BistreTwoPressConfirmButton.labeled(
           key: ValueKey('provider_delete_${provider.id}'),
           label: l10n.t(L10nKey.providerDeleteButton),

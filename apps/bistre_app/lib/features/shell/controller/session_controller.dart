@@ -750,6 +750,7 @@ class SessionController {
         _ts.bumpThreadRevision(event.threadId);
         if (event.threadId == _ts.activeThread?.id) {
           unawaited(_folio.threadController.refreshThreadGrounding());
+          unawaited(_folio.threadController.refreshTodos());
           unawaited(refreshChatActionState());
           unawaited(_folio.catalogController.refreshChatFiles());
           unawaited(_folio.catalogController.refreshCheckpoints());
@@ -853,6 +854,7 @@ class SessionController {
       if (tid != null) ...<Future<void>>[
         refreshChatActionState(notifyOnComplete: false),
         _folio.threadController.refreshThreadGrounding(notifyOnComplete: false),
+        _folio.threadController.refreshTodos(notifyOnComplete: false),
         _folio.catalogController.refreshCheckpoints(),
         _folio.catalogController.refreshChatFiles(notifyOnComplete: false),
       ],
@@ -948,7 +950,6 @@ class SessionController {
     required bool deferExtras,
     required VoidCallback commitStore,
   }) {
-    if (_ts.activeThread?.id != thread.id) _prefs.splitDiffTarget = null;
     swapLiveTurnFor(_ts.activeThread?.id, thread.id);
     _ses.unreadDone.remove(thread.id);
     _ses.activeThreadId = thread.id;
@@ -982,6 +983,10 @@ class SessionController {
         notifyOnComplete: false,
       ),
       _folio.threadController.refreshThreadGrounding(
+        notifyOnComplete: false,
+        generation: generation,
+      ),
+      _folio.threadController.refreshTodos(
         notifyOnComplete: false,
         generation: generation,
       ),

@@ -11,7 +11,6 @@ import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
-import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -540,21 +539,7 @@ void main() {
 
         final l10n = await pumpFresh(
           tester,
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 500,
-                height: 320,
-                child: TabSwitcherModal(
-                  controller: ctrl,
-                  isWide: true,
-                  onClose: () {},
-                ),
-              ),
-              FloatingVoicePill(controller: ctrl),
-            ],
-          ),
+          FloatingVoicePill(controller: ctrl),
         );
         await tester.pump();
 
@@ -571,12 +556,6 @@ void main() {
           visit(root);
           return out;
         }
-
-        final replyingBg = l10n.t(L10nKey.shellTabsReplyingBackground);
-        final modalLabels = labelsOf(
-          tester.getSemantics(find.byType(TabSwitcherModal)),
-        );
-        expect(modalLabels.where((l) => l.contains(replyingBg)).length, 1);
 
         final voiceLabels = labelsOf(
           tester.getSemantics(find.byType(FloatingVoicePill)),

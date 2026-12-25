@@ -4,15 +4,12 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
-import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
-import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
-import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
+import 'package:bistre_app/features/settings/providers/provider_model_config_row.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_master_detail.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
-import 'package:bistre_app/features/settings/shell/snapshot_sync_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -40,10 +37,10 @@ Finder _searchInput() => find
 
 void main() {
   test(
-    'kSettingsSearchRegistry covers all 9 Settings tabs and subsections',
+    'kSettingsSearchRegistry covers all 7 Settings tabs and subsections',
     () {
       final l10n = loadShellCatalogs();
-      expect(kSettingsTabs, hasLength(9));
+      expect(kSettingsTabs, hasLength(7));
       final probes = <SettingsTab, List<L10nKey>>{
         SettingsTab.general: [
           L10nKey.settingsTabShortcuts,
@@ -61,11 +58,6 @@ void main() {
           L10nKey.settingsDefaultModelsThinkingLevelsHeading,
           L10nKey.settingsHistoryLimit,
         ],
-        SettingsTab.assistants: [
-          L10nKey.settingsPresetsLabel,
-          L10nKey.settingsAssistantsGreeting,
-        ],
-        SettingsTab.projects: [L10nKey.settingsProjectsInstructions],
         SettingsTab.trust: [
           L10nKey.settingsTrustMaskTitles,
           L10nKey.settingsPricesHeading,
@@ -78,7 +70,6 @@ void main() {
         SettingsTab.data: [
           L10nKey.settingsStorageAppLogTitle,
           L10nKey.settingsOtaFeedUrl,
-          L10nKey.settingsSyncTitle,
         ],
       };
       for (final entry in kSettingsTabs) {
@@ -350,8 +341,6 @@ void main() {
       await ctrl.bootstrap('/tmp/bistre_a11y_headers');
 
       for (final page in <Widget>[
-        AssistantsSettingsView(controller: ctrl),
-        ProjectsSettingsView(controller: ctrl),
         SingleChildScrollView(
           child: ProviderCreatePanel(
             controller: ctrl,
@@ -712,10 +701,6 @@ void main() {
           _anchorFinder('updates.data_dir'),
         );
         await tapSettled(t, find.text(s.t(L10nKey.settingsBack)));
-        await go(
-          L10nKey.settingsSubtabUpdatesSync,
-          find.byType(SnapshotSyncSection),
-        );
       });
     },
   );

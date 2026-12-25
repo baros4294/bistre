@@ -13,10 +13,7 @@ import 'package:bistre_app/features/chat/timeline/activity_timeline_rows.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_theme_customizer.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
-import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
-import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/sidebar/folio_sidebar_projects.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/rendering.dart';
@@ -181,132 +178,6 @@ void main() {
   );
 
   testWidgets(
-    'ProjectHeaderRow has zero nested buttons, exposes actions in semantics at rest, and reveals on focus-within',
-    (tester) async {
-      await _withSemantics(tester, () async {
-        const project = EngineProject(id: 'p1', name: 'Novel');
-        final l10n = await pumpFresh(
-          tester,
-          SizedBox(
-            width: 280,
-            child: ProjectHeaderRow(
-              project: project,
-              isCollapsed: false,
-              onToggle: () {},
-              onNewChat: () {},
-              onEdit: () {},
-            ),
-          ),
-        );
-
-        final projectNode = tester.getSemantics(find.byType(ProjectHeaderRow));
-        _assertNoNestedButtons(projectNode);
-
-        final newChatLabel = l10n.t(L10nKey.sidebarProjectNewChatIn, {
-          'name': 'Novel',
-        });
-        final settingsLabel = l10n.t(L10nKey.sidebarProjectSettings, {
-          'name': 'Novel',
-        });
-        final labels = _collectSemanticsLabels(projectNode);
-        expect(labels, contains(newChatLabel));
-        expect(labels, contains(settingsLabel));
-
-        final actions = find.descendant(
-          of: find.byType(ProjectHeaderRow),
-          matching: find.byType(RestAccessibleActions),
-        );
-        expect(tester.widget<RestAccessibleActions>(actions).visible, isFalse);
-
-        _focusButton(
-          tester,
-          find.descendant(
-            of: find.byType(ProjectHeaderRow),
-            matching: iconButtonByLabel(newChatLabel),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.widget<RestAccessibleActions>(actions).visible, isTrue);
-      });
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.linux),
-  );
-
-  testWidgets('ChatTabStrip and TabSwitcherModal have zero nested buttons', (
-    tester,
-  ) async {
-    await _withSemantics(tester, () async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final t1 = gw.seedThread(title: 'First tab', updatedAtMs: 2000);
-      final t2 = gw.seedThread(title: 'Second tab', updatedAtMs: 1000);
-
-      await withShell(tester, gw: gw, (shell) async {
-        await shell.controller.selectThread(t1.id);
-        await shell.controller.selectThread(t2.id);
-        await tester.pumpAndSettle();
-
-        expect(find.byType(ChatTabStrip), findsOneWidget);
-        _assertNoNestedButtons(tester.getSemantics(find.byType(ChatTabStrip)));
-
-        Future<void> verifyTabMetrics() async {
-          for (final title in const ['First tab', 'Second tab']) {
-            final select = find.descendant(
-              of: find.byType(ChatTabStrip),
-              matching: find.byWidgetPredicate(
-                (w) => w is BistreInteractive && w.semanticsLabel == title,
-              ),
-            );
-            final close = find.descendant(
-              of: find.byType(ChatTabStrip),
-              matching: iconButtonByLabel(
-                shell.l10n.t(L10nKey.shellCloseTabNamed, {'title': title}),
-              ),
-            );
-            expect(select, findsOneWidget);
-            expect(close, findsOneWidget);
-            final selRect = tester.getRect(select);
-            final closeRect = tester.getRect(close);
-            expect(selRect.height, greaterThanOrEqualTo(24.0));
-            expect(closeRect.left - selRect.right, greaterThanOrEqualTo(4.0));
-          }
-        }
-
-        await verifyTabMetrics();
-        await shell.controller.updateSettings(
-          shell.controller.settings.copyWith(fontSizePx: 12),
-        );
-        await tester.pumpAndSettle();
-        await verifyTabMetrics();
-
-        await pumpFresh(
-          tester,
-          SizedBox(
-            width: 720,
-            height: 520,
-            child: TabSwitcherModal(
-              controller: shell.controller,
-              isWide: true,
-              onClose: () {},
-            ),
-          ),
-          size: const Size(900, 700),
-        );
-        final modalNode = tester.getSemantics(find.byType(TabSwitcherModal));
-        _assertNoNestedButtons(modalNode);
-        final modalLabels = _collectSemanticsLabels(modalNode);
-        for (final title in const ['First tab', 'Second tab']) {
-          expect(
-            modalLabels,
-            contains(
-              shell.l10n.t(L10nKey.shellCloseTabNamed, {'title': title}),
-            ),
-          );
-        }
-      });
-    });
-  });
-
-  testWidgets(
     'SelectableModelRow, ToolTimelineRow, and AppearanceThemeCustomizer have zero nested buttons',
     (tester) async {
       await _withSemantics(tester, () async {
@@ -390,7 +261,6 @@ void main() {
               onOpenAttachment: (_) {},
               assistantName: 'Bistre',
               activeProvider: null,
-              layoutMode: FolioLayoutMode.openFolio,
               showTokenMetrics: false,
               branchInfo: null,
               showBottomDivider: false,

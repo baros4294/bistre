@@ -313,6 +313,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
       SchemaSettingsSheet(
         controller: ctrl,
         sectionIds: const ['appearance.layout'],
+        excludeRowIds: const {'layout_mode'},
       ),
     ];
   }

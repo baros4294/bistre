@@ -62,12 +62,7 @@ void registerSlashDispatchAndForkTests() {
         await tapSend('/clear');
         expect(s.controller.visibleBranchNodes, isEmpty);
 
-        for (final guarded in const [
-          '/fork',
-          '/rewind',
-          '/continue',
-          '/summarize',
-        ]) {
+        for (final guarded in const ['/fork', '/rewind', '/continue']) {
           await tapSend(guarded);
         }
         expect(gw.callsTo('sendAndStreamReply'), isEmpty);

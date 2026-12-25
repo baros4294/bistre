@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -226,6 +227,16 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
   }
 
   Future<void> _clear() async {
+    final l10n = BistreLocalizations.of(context);
+    final ok = await showBistreConfirmDialog(
+      context,
+      title: l10n.t(L10nKey.settingsStorageAppLogClear),
+      message: 'Clear the in-memory diagnostic log? Any uncopied entries will be permanently discarded.',
+      confirmLabel: l10n.t(L10nKey.settingsStorageAppLogClear),
+      cancelLabel: l10n.t(L10nKey.threadCancel),
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+    );
+    if (!ok || !mounted) return;
     await widget.controller.clearDebugLog();
     if (mounted) await _refresh();
   }
@@ -289,6 +300,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                     anchorKey: 'updates.diagnostic_log_clear',
                     borderRadius: BistreRadius.control,
                     child: EngravedButton(
+                      key: const Key('diagnostic_log_clear_btn'),
                       label: l10n.t(L10nKey.settingsStorageAppLogClear),
                       compact: true,
                       onPressed: busyAct(_clear),

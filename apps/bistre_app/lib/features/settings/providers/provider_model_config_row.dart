@@ -1,13 +1,194 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/layout/fuzzy_search.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import 'provider_share_import.dart';
+import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_rows.dart';
+import 'providers_settings_rows.dart';
+
+/// Sidebar list of providers with search and "+ Add provider" action.
+Widget buildProviderSidebarList({
+  required BistreThemeData theme,
+  required BistreLocalizationController l10n,
+  required FolioController ctrl,
+  required TextEditingController searchCtrl,
+  required FocusNode searchFocus,
+  required bool creating,
+  required String? selectedId,
+  required bool phone,
+  required VoidCallback onSearchChanged,
+  required void Function(EngineProviderPreset? tpl) onOpenCreate,
+  required ValueChanged<EngineProvider> onSelectProvider,
+}) {
+  final activeId = ctrl.activeProvider?.id;
+  final showSearch = !phone || ctrl.providers.length > 3;
+  final addBtn = EngravedButton(
+    label: l10n.t(L10nKey.providerAddButton),
+    primary: !creating && ctrl.providers.isEmpty,
+    compact: phone,
+    icon: BistreUiIcon.plus,
+    iconColor: (!creating && ctrl.providers.isEmpty)
+        ? theme.onAccentWax
+        : theme.accentBrass,
+    onPressed: () => onOpenCreate(ctrl.gateway.providerPresets().firstOrNull),
+  );
+  final shown = fuzzyFilter<EngineProvider>(
+    ctrl.providers,
+    showSearch ? searchCtrl.text : '',
+    (p) => <String>[p.name, p.defaultModel, p.dialect, p.baseUrl],
+  );
+  return bistreColumn([
+    addBtn,
+    if (showSearch) ...[
+      const SizedBox(height: BistreSpacing.s8),
+      buildSettingsSearchField(
+        l10n,
+        fieldKey: const ValueKey('providers_sidebar_search'),
+        controller: searchCtrl,
+        focusNode: searchFocus,
+        placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
+        onChanged: onSearchChanged,
+      ),
+    ],
+    const SizedBox(height: BistreSpacing.s12),
+    if (shown.isEmpty && ctrl.providers.isNotEmpty)
+      BistreLiveStatus.text(
+        l10n.t(L10nKey.commonNoMatches),
+        padding: BistreSpacing.xy(8, 10),
+        debounce: BistreLiveStatus.defaultDebounce,
+      )
+    else if (shown.isNotEmpty)
+      ...buildSettingsEntityList<EngineProvider>(
+        shown,
+        phone: phone,
+        itemBuilder: (p, cardRow) => ProviderListRow(
+          provider: p,
+          selected: !cardRow && !creating && selectedId == p.id,
+          isActiveGlobal: activeId == p.id && p.isReady,
+          cardRow: cardRow,
+          onTap: () => onSelectProvider(p),
+        ),
+      ),
+  ]);
+}
+
+/// Renders the filterable loaded-models section inside provider detail settings.
+class ProviderModelsList extends StatelessWidget {
+  const ProviderModelsList({
+    super.key,
+    required this.providerId,
+    required this.selectedModelId,
+    required this.models,
+    required this.filterCtrl,
+    required this.filterFocus,
+    required this.onFilterChanged,
+    required this.onSelectModel,
+    required this.onConfigureModel,
+    required this.onHideModel,
+  });
+
+  final String providerId, selectedModelId;
+  final List<EngineProviderModel> models;
+  final TextEditingController filterCtrl;
+  final FocusNode filterFocus;
+  final ValueChanged<String> onFilterChanged, onSelectModel, onConfigureModel;
+  final ValueChanged<String> onHideModel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final rowH = 40.0 * textScaleOf(context);
+    final listH = math.min(168.0, math.max(rowH, models.length * rowH));
+    return bistreColumn([
+      const SizedBox(height: 10),
+      QuillInput(
+        controller: filterCtrl,
+        focusNode: filterFocus,
+        placeholder: l10n.t(L10nKey.settingsProviderFilterModels),
+        semanticsLabel: l10n.t(L10nKey.settingsProviderFilterModels),
+        maxLines: 1,
+        submitOnEnter: false,
+        onSubmitted: () {},
+        onChanged: onFilterChanged,
+      ),
+      const SizedBox(height: 8),
+      SizedBox(
+        height: listH,
+        child: ScrollEdgeFade(
+          fadeColor: theme.bgElevated,
+          child: ListView.builder(
+            itemCount: models.length,
+            itemBuilder: (_, index) {
+              final m = models[index];
+              return SelectableModelRow(
+                model: m,
+                selected: selectedModelId == m.id,
+                onTap: () => onSelectModel(m.id),
+                onConfigure: () => onConfigureModel(m.id),
+                onHide: () => onHideModel(m.id),
+              );
+            },
+          ),
+        ),
+      ),
+    ]);
+  }
+}
+
+/// Compact labeled input row used in per-model provider configuration.
+class ProviderFieldRow extends StatelessWidget {
+  const ProviderFieldRow({
+    super.key,
+    required this.label,
+    required this.ctrl,
+    required this.focus,
+    required this.placeholder,
+    this.errorText,
+    this.hasError = false,
+    this.onChanged,
+  });
+
+  final String label, placeholder;
+  final TextEditingController ctrl;
+  final FocusNode focus;
+  final String? errorText;
+  final bool hasError;
+  final ValueChanged<String>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final err = errorText;
+    final invalid = hasError || (err != null && err.isNotEmpty);
+    return BistreSettingRow(
+      label: label,
+      trailing: QuillInput(
+        controller: ctrl,
+        focusNode: focus,
+        placeholder: placeholder,
+        semanticsLabel: label,
+        errorText: err,
+        maxLines: 1,
+        compact: true,
+        submitOnEnter: false,
+        hasError: invalid,
+        onChanged: onChanged,
+        onSubmitted: () {},
+      ).constrain(maxWidth: textScaledWidth(context, 148)),
+    );
+  }
+}
 
 /// Default model input + fetch + filterable model list row for a provider.
 Widget buildProviderModelConfigRow(

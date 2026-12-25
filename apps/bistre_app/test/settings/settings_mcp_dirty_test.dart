@@ -13,7 +13,7 @@ import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
-import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
+import 'package:bistre_app/features/settings/providers/provider_model_config_row.dart';
 import 'package:bistre_app/features/settings/shell/schema_settings_sheet.dart';
 import 'package:bistre_app/features/settings/shell/settings_error_banner.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
@@ -302,22 +302,11 @@ void main() {
         await t.enterText(nameIn, 'OpenAI Renamed');
         await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(find.byType(SettingsDirtyBar), findsOneWidget);
-        await openSettingsTab(t, c, SettingsTab.assistants);
+        await openSettingsTab(t, c, SettingsTab.data);
         expect(
           c.providers.firstWhere((p) => p.id == 'openai').name,
           'OpenAI Renamed',
         );
-
-        final asstName = inputByPlaceholder(
-          s.t(L10nKey.settingsAssistantsNamePlaceholder),
-        );
-        await scrollSettingsTo(t, asstName);
-        expect(find.byType(SettingsDirtyBar), findsNothing);
-        await t.enterText(asstName, 'Default Renamed');
-        await t.pumpAndSettle(const Duration(milliseconds: 250));
-        expect(find.byType(SettingsDirtyBar), findsOneWidget);
-        await openSettingsTab(t, c, SettingsTab.data);
-        expect(c.assistants.first.name, 'Default Renamed');
       });
     },
   );

@@ -200,7 +200,6 @@ Widget buildStreamingPassageCard(
   int committedDurationMs = 0,
   bool hasSignature = false,
   List<ToolActivityEntry> toolActivities = const [],
-  required FolioLayoutMode layoutMode,
   UiDisplayPrefs prefs = const UiDisplayPrefs(),
   required bool reduceMotionOverride,
   required ValueChanged<String> onCopyCode,
@@ -217,7 +216,6 @@ Widget buildStreamingPassageCard(
       if (prefs.showToolCards || e.status == 'awaiting_approval')
         ToolTimelineStep(entry: e),
   ];
-  final phone = isPhoneWidth(context);
   final staticHeaderPrefix = bistreRow([
     providerLabIcon(provider, modelId: modelId, size: 15),
     InkText.label(
@@ -270,9 +268,7 @@ Widget buildStreamingPassageCard(
             foldCodeBlocks: prefs.autoCollapseCodeBlocks,
             reduceMotionOverride: reduceMotionOverride,
             liveStatusWidget: liveStatusWidget,
-            peekFadeColor: layoutMode == FolioLayoutMode.bubbles
-                ? theme.bgElevated
-                : theme.bgCanvas,
+            peekFadeColor: theme.bgCanvas,
             onCopyCode: onCopyCode,
             onQuoteThinking: onQuoteThinking,
             onToolApproval: onToolApproval,
@@ -294,31 +290,11 @@ Widget buildStreamingPassageCard(
             isStreaming: true,
           ),
       ];
-      final isBubbles = layoutMode == FolioLayoutMode.bubbles;
-      final contentCol = contentChildren.isEmpty
+      final body = contentChildren.isEmpty
           ? null
           : bistreColumn(contentChildren, spacing: 8, max: true);
-      final body = contentCol == null
-          ? null
-          : isBubbles
-          ? FolioSurface(
-              tone: FolioTone.elevated,
-              padding: EdgeInsetsDirectional.all(
-                phone ? BistreSpacing.s12 : BistreSpacing.s16,
-              ),
-              borderRadius: BistreRadius.r14,
-              boxShadow: theme.cardShadow,
-              child: contentCol,
-            )
-          : contentCol;
-      return BistreSpacing.symV(
-        isBubbles ? BistreSpacing.s8 : BistreSpacing.s12,
-      ).pad(
-        bistreColumn([
-          headerRow,
-          ?body,
-        ], spacing: isBubbles ? BistreSpacing.s8 : 10),
-      );
+      return BistreSpacing.symV(BistreSpacing.s12)
+          .pad(bistreColumn([headerRow, ?body], spacing: 10));
     },
   );
 }

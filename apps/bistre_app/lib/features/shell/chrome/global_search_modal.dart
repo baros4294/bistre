@@ -15,8 +15,8 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
 import 'global_search_hit_card.dart';
 
-/// Keyboard-navigable cross-chat search modal (`Ctrl+Shift+F`) with project,
-/// speaker role, and date-range filters backed by pre-LIMIT SQLite FTS5 queries.
+/// Keyboard-navigable cross-chat search modal (`Ctrl+Shift+F`) with
+/// speaker role and date-range filters backed by pre-LIMIT SQLite FTS5 queries.
 class GlobalSearchModal extends StatefulWidget {
   const GlobalSearchModal({
     super.key,
@@ -53,7 +53,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
   @override
   bool get paletteReduceMotion => widget.controller.reduceMotionOverride;
 
-  String? _selectedProjectId, _selectedRole;
+  String? _selectedRole;
   int? _selectedDays;
   _SearchState _panelState = const _SearchState.empty();
   int _searchSeq = 0;
@@ -103,7 +103,6 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     try {
       final hits = await widget.controller.searchGlobalMessages(
         q,
-        workspaceId: _selectedProjectId,
         role: _selectedRole,
         createdAfterMs: _selectedDays == null
             ? null
@@ -168,7 +167,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         size: 14,
       ),
       children: [
-        _buildFilterBar(l10n, ctrl),
+        _buildFilterBar(l10n),
         const FolioDivider(),
         _buildResultsBody(context, theme, l10n, clampedIndex).flexible,
       ],
@@ -193,10 +192,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     ],
   );
 
-  Widget _buildFilterBar(
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
+  Widget _buildFilterBar(BistreLocalizationController l10n) {
     final t = l10n.t;
     return BistreSpacing.xy(14, 8).pad(
       Row(
@@ -206,15 +202,6 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: bistreRow([
-              _filterDropdown<String>(
-                'global_search_project_filter',
-                _selectedProjectId,
-                [
-                  (null, t(L10nKey.searchFilterAllProjects)),
-                  for (final p in ctrl.projects) (p.id, p.name),
-                ],
-                (v) => _selectedProjectId = v,
-              ).constrain(maxWidth: 220),
               _filterDropdown<String>(
                 'global_search_role_filter',
                 _selectedRole,
@@ -233,13 +220,13 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
               ], (v) => _selectedDays = v),
             ], spacing: BistreSpacing.s8),
           ).exp,
-          if ((_selectedProjectId ?? _selectedRole ?? _selectedDays) != null)
+          if ((_selectedRole ?? _selectedDays) != null)
             EngravedButton(
               key: const ValueKey('global_search_clear_filters'),
               label: t(L10nKey.searchFilterClear),
               compact: true,
               onPressed: () => _applyFilter(() {
-                _selectedProjectId = _selectedRole = null;
+                _selectedRole = null;
                 _selectedDays = null;
               }),
             ),

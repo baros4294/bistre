@@ -10,7 +10,6 @@ import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
-import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
@@ -166,15 +165,11 @@ void main() {
       });
 
       await withShell(t, (s) async {
-        final c = s.controller
-          ..toggleInspector()
-          ..toggleCommandPalette();
+        final c = s.controller..toggleCommandPalette();
         await t.pumpAndSettle();
-        expect((c.commandPaletteOpen, c.inspectorOpen), (true, true));
+        expect(c.commandPaletteOpen, isTrue);
         await popRoute(t);
-        expect((c.commandPaletteOpen, c.inspectorOpen), (false, true));
-        await popRoute(t);
-        expect(c.inspectorOpen, isFalse);
+        expect(c.commandPaletteOpen, isFalse);
       });
     },
   );
@@ -378,20 +373,6 @@ void main() {
         expect(keyIn, findsOne);
         await tapSettled(t, _btn(s.t(L10nKey.settingsTabProviders)));
         expect(keyIn, findsNothing);
-
-        final back = _btn(s.t(L10nKey.settingsTitle));
-        await tapSettled(t, back);
-        await tapSettled(t, f(L10nKey.settingsTabAssistants).first);
-        final editTitle = f(L10nKey.settingsAssistantsEditTitle);
-        expect(editTitle, findsNothing);
-        await tapSettled(t, _txt(c.assistants.first.name).first);
-        expect(editTitle, findsOne);
-
-        await tapSettled(t, back);
-        expect(c.projects, isEmpty);
-        await tapSettled(t, f(L10nKey.settingsTabProjects).first);
-        expect(_btn(s.t(L10nKey.settingsProjectsNew)), findsNothing);
-        expect(f(L10nKey.settingsProjectsNew), findsOne);
       });
     },
   );
@@ -557,7 +538,6 @@ void main() {
         await tapSettled(t, find.byType(ComposerTrayToggle));
         expect(_sem(s.t(L10nKey.composerAttachFile)), findsOneWidget);
         expect(find.byType(ComposerToolsControl), findsOneWidget);
-        expect(find.byType(ContextGaugeRing), findsOneWidget);
         expect(t.takeException(), isNull);
       });
     },

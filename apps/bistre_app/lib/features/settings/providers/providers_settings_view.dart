@@ -15,7 +15,6 @@ import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import 'provider_api_keys_section.dart';
 import 'provider_model_config_row.dart';
-import 'provider_share_import.dart';
 import 'provider_subpages.dart';
 import 'providers_settings_rows.dart';
 
@@ -56,7 +55,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   bool _lastWide = true;
   bool _showKey = false;
   bool _iconPickerOpen = false;
-  bool _shareWithKey = false;
   EngineProviderPreset? _createPreset;
   String _subpage = 'main'; // main | advanced | model
   String? _editingModelId;
@@ -246,7 +244,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     final epoch = ++_advLoadEpoch;
     _selectedId = p.id;
     _creating = false;
-    _shareWithKey = false;
     _iconPickerOpen = false;
     _showKey = false;
     _subpage = 'main';
@@ -286,15 +283,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         if (!isImeComposing(body.value)) body.text = pair.$2;
       }),
     );
-  }
-
-  void _openImportFlow() {
-    _flushIfDirty();
-    setState(() {
-      _creating = false;
-      _subpage = 'import';
-      _mobileShowingDetail = true;
-    });
   }
 
   Future<void> _flushUnsavedConfig(EngineProvider p) async {
@@ -367,19 +355,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         .firstOrNull;
 
     Widget buildRightPane() {
-      if (_subpage == 'import') {
-        return bistreColumn([
-          SettingsSubpageHeader(
-            onBack: () => setState(() => _subpage = 'main'),
-          ),
-          ProviderShareImportCard(
-            controller: ctrl,
-            autofocus: true,
-            onImported: (created) =>
-                setState(() => _loadProviderIntoForm(created)),
-          ),
-        ], spacing: BistreSpacing.s16);
-      }
       if (_creating) {
         return ProviderCreatePanel(
           controller: ctrl,
@@ -394,7 +369,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
           theme,
           l10n,
           onOpenCreate: _openCreateFlow,
-          onOpenImport: _openImportFlow,
         );
       }
       if (_subpage == 'advanced') {
@@ -470,7 +444,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
           searchCtrl: _ctrl(_ProviderField.providerSearch),
           searchFocus: _node(_ProviderField.providerSearch),
           creating: _creating,
-          subpage: _subpage,
           selectedId: _selectedId,
           phone: !wide,
           onSearchChanged: () => setState(() {}),
@@ -478,7 +451,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
             _flushIfDirty();
             _openCreateFlow(tpl);
           },
-          onOpenImport: _openImportFlow,
           onSelectProvider: (p) {
             _flushIfDirty(exceptId: p.id);
             setState(() {
@@ -731,12 +703,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                 unawaited(ctrl.removeModelForProvider(p.id, id)),
           ),
           ...buildProviderFooterActions(
-            theme: theme,
             l10n: l10n,
-            ctrl: ctrl,
             provider: p,
-            shareWithKey: _shareWithKey,
-            onShareWithKeyChanged: (v) => setState(() => _shareWithKey = v),
             onSave: () => unawaited(_flushUnsavedConfig(p)),
             onDeleteConfirmed: () => unawaited(() async {
               await ctrl.deleteProvider(p.id);

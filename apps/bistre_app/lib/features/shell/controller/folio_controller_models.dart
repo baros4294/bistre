@@ -13,12 +13,10 @@ import 'thread_store.dart' show ThreadStore;
 
 export 'folio_provider_configs.dart';
 
-enum FolioLayoutMode { bubbles, openFolio }
-
 enum SidebarTab { assistant, chat, pinned }
 
 /// Active tab inside the unified right-side Workbench dock.
-enum WorkbenchTab { work, files, chat }
+enum WorkbenchTab { work, files }
 
 /// Active file diff shown full-height inside `SplitSecondaryPane`.
 @immutable
@@ -62,8 +60,6 @@ enum SettingsTab {
   appearance,
   providers,
   defaultModels,
-  assistants,
-  projects,
   trust,
   agent,
   data,

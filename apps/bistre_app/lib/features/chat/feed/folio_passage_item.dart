@@ -44,7 +44,6 @@ class PassageItem extends StatefulWidget {
     this.userAvatarPath = '',
     required this.assistantName,
     required this.activeProvider,
-    required this.layoutMode,
     required this.showTokenMetrics,
     this.prefs = const UiDisplayPrefs(),
     this.isPinnedContextStart = false,
@@ -91,7 +90,6 @@ class PassageItem extends StatefulWidget {
   final EngineProvider? activeProvider;
   final FolioController? controller;
   final void Function(String providerId, String modelId)? onRegenerateWithModel;
-  final FolioLayoutMode layoutMode;
   final UiDisplayPrefs prefs;
   final BranchSlotInfo? branchInfo;
   final bool showTokenMetrics, isPinnedContextStart, isPinnedReply;
@@ -347,65 +345,7 @@ class _PassageItemState extends State<PassageItem>
       headerActions,
     );
     final Widget inner;
-    if (widget.layoutMode == FolioLayoutMode.bubbles) {
-      if (isAssistant) {
-        // DESIGN §1.1: the bubble holds only the message; who spoke sits above it,
-        // and on phone action controls move below so long model names never clip.
-        inner = BistreSpacing.symV(6).pad(
-          bistreColumn([
-            BistreSpacing.steb(4, 0, 4, 2).pad(speakerHeader),
-            FolioSurface(
-              tone: FolioTone.elevated,
-              padding: phone
-                  ? BistreSpacing.steb(12, 10, 12, 12)
-                  : BistreSpacing.steb(16, 12, 16, 14),
-              borderRadius: BistreRadius.r14,
-              boxShadow: theme.cardShadow,
-              child: contentBody,
-            ),
-            if (phone)
-              _phoneBar(
-                actionBar,
-                pad: BistreSpacing.steb(4, 0, 4, 0),
-                alignStart: true,
-              ),
-          ], spacing: 4),
-        );
-      } else {
-        inner = BistreSpacing.only(t: 6, b: 6, s: phone ? 28 : 48)
-            .pad(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  IntrinsicWidth(
-                    child: bistreColumn([
-                      BistreSpacing.xy(4, 0).pad(speakerHeader),
-                      FolioSurface(
-                        padding: BistreSpacing.xy(
-                          phone ? 12 : 15,
-                          phone ? 9 : 10,
-                        ),
-                        customBorderRadius: const BorderRadiusDirectional.only(
-                          topStart: Radius.circular(16),
-                          topEnd: Radius.circular(4),
-                          bottomStart: Radius.circular(16),
-                          bottomEnd: Radius.circular(16),
-                        ),
-                        child: contentBody,
-                      ),
-                    ], spacing: 4),
-                  ),
-                  if (phone)
-                    _phoneBar(
-                      actionBar,
-                      pad: const EdgeInsetsDirectional.only(top: 4, end: 2),
-                    ),
-                ],
-              ).constrain(maxWidth: 560),
-            )
-            .align(AlignmentDirectional.centerEnd);
-      }
-    } else if (!isAssistant) {
+    if (!isAssistant) {
       inner = BistreSpacing.only(t: BistreSpacing.s8, b: BistreSpacing.s12).pad(
         RubricMark(
           fill: theme.bgSurface.withValues(alpha: theme.isDark ? 0.58 : 0.65),

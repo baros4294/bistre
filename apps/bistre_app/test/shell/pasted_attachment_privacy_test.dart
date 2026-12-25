@@ -6,7 +6,6 @@ import 'dart:ui' show Tristate;
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
-import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart';
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
@@ -577,9 +576,7 @@ void main() {
       isDevEnvironment: true,
     );
     await ctrl.bootstrap('memory');
-    final syncCtrl = SnapshotSyncController(ctrl);
     addTearDown(() async {
-      syncCtrl.dispose();
       ctrl.dispose();
       await gw.shutdown();
     });
@@ -592,11 +589,7 @@ void main() {
       ..on<void>('requestDataWipe', (_) => fail(unavail))
       ..on<bool>('cancelDataWipe', (_) => fail(unavail))
       ..on<void>('setMcpToken', (_) => fail(io))
-      ..on<void>('setKvMeta', (_) => fail('diag.storage.disk_full'))
-      ..on<EngineSyncTestResult>(
-        'testSyncConnection',
-        (_) => fail('diag.sync.failed'),
-      );
+      ..on<void>('setKvMeta', (_) => fail('diag.storage.disk_full'));
 
     const skill = EngineSkillIndex(
       name: 'demo',
@@ -613,7 +606,6 @@ void main() {
         () => ctrl.setAssistantGreeting(ctrl.assistants.first.id, 'Hello!'),
         'diag.storage.disk_full',
       ),
-      (syncCtrl.testConnection, 'diag.sync.failed'),
     ]) {
       ctrl.clearSettingsDiagnostic();
       await run();
