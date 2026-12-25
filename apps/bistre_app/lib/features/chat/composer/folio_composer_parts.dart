@@ -215,7 +215,7 @@ void runComposerSlashCommand({
   required bool Function() isMounted,
 }) {
   // These take the rest of the line: the command waits in the field for it.
-  if (const {'/goal', '/btw', '/guide', '/draft'}.contains(token)) {
+  if (const {'/btw', '/guide', '/draft'}.contains(token)) {
     textController.setTextCollapsed('$token ');
   } else {
     unawaited(
@@ -292,7 +292,6 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
             ('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
             if (idle && nodes.any((n) => n.role == 'user'))
               ('/rewind', L10nKey.composerSlashRewindDesc, BistreUiIcon.rewind),
-            ('/goal', L10nKey.composerSlashGoalDesc, BistreUiIcon.check),
             ('/draft', L10nKey.composerSlashDraftDesc, BistreUiIcon.edit),
             if (nodes.isNotEmpty) ...[
               ('/btw', L10nKey.composerSlashBtwDesc, BistreUiIcon.chat),

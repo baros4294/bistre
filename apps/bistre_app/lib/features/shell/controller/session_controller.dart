@@ -16,6 +16,7 @@ import '../../../platform/host_memory.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../chat/feed/plain_preview.dart';
+import '../../chat/timeline/tool_args_cache.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import '../../subagents/subagent_models.dart'
     show hasActiveThreadSubagentActivity, isSubagentToolRef;
@@ -741,6 +742,9 @@ class SessionController {
               _ts.selectedChildIndex[parentKey] = siblings.length - 1;
               _ts.branchSelectionVersion++;
               _ts.branchGeneration++;
+              if (_folio.threadController.hasInFlightTodoRefresh) {
+                unawaited(_folio.threadController.refreshTodos());
+              }
             }
           }
           _folio.notify(StoreMask.threadCtx);
@@ -1279,6 +1283,10 @@ class SessionController {
             (event.checkpointId?.isNotEmpty ?? false)) {
           unawaited(_folio.catalogController.refreshCheckpoints());
         }
+        if (event.threadId == _ts.activeThread?.id &&
+            _isMutatingTodoToolEvent(event)) {
+          unawaited(_folio.threadController.refreshTodos());
+        }
         return (
           event.threadId,
           event.runId,
@@ -1294,6 +1302,17 @@ class SessionController {
         (isSubagentToolRef(tool.toLowerCase()) || _ses.isSubagentRun(runId))) {
       maybeEnsureSubagentRunsLoaded(forceRefresh: force);
     }
+  }
+
+  bool _isMutatingTodoToolEvent(ToolExecutionUpdatedEvent event) {
+    if (event.status != 'completed') return false;
+    final name = event.toolName.trim().toLowerCase();
+    if (name == 'todo_write') return true;
+    if (name != 'todo') return false;
+    final args = decodeToolArgsMapCached(event.argumentsJson);
+    final action = (args['action'] as String?)?.trim().toLowerCase();
+    if (action != null && action.isNotEmpty) return action != 'list';
+    return event.riskTier.isNotEmpty && event.riskTier != 'tier0_read_only';
   }
 
   void maybeEnsureSubagentRunsLoaded({bool forceRefresh = false}) {
