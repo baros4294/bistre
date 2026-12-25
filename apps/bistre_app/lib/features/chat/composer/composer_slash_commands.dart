@@ -22,6 +22,11 @@ final RegExp _kArgCommandRe = RegExp(
   r'^\s*/(compact|goal|btw|guide|draft)(?:\s+(\S[\s\S]*?))?\s*$',
 );
 
+final RegExp _kSettingsSlashVerbRe = RegExp(
+  r'^/(?:theme|font-size|layout|density|trust|budget|private|enter-sends|motion|thinking|compact-at|persistent|code-wrap|locale)\s+\S',
+  caseSensitive: false,
+);
+
 /// Verifies an async composer insertion (`/skill`, `/draft`, clipboard paste) still targets
 /// the same active thread and draft epoch before mutating [textController].
 bool canApplyAsyncComposerInsert(
@@ -112,6 +117,11 @@ Future<bool> runComposerArgumentCommand({
       if (body.trim().isNotEmpty) insert(tid, epoch, '$body\n');
       return true;
     }
+  }
+  if (_kSettingsSlashVerbRe.hasMatch(trimmed)) {
+    clearSentText(text);
+    await ctrl.applySlashSetting(trimmed);
+    return true;
   }
   final match = _kArgCommandRe.firstMatch(text);
   if (match == null) return false;

@@ -443,7 +443,8 @@ abstract interface class EngineMediaGateway {
 }
 
 /// Persistent app settings and key-value preferences (`UiPrefsStore`).
-abstract interface class EnginePrefsGateway {
+abstract interface class EnginePrefsGateway
+    implements EngineSettingsProjectionGateway {
   Future<EngineSettings> loadSettings();
   Future<EngineSettings> saveSettings(EngineSettings settings);
   Future<String> exportSettingsJson();

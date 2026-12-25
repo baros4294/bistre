@@ -22,6 +22,7 @@ import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart';
 import '../support/test_helpers.dart';
+import 'schema_settings_sheet_suite.dart' as schema_suite;
 
 Finder _rich(String x) => find.textContaining(x, findRichText: true);
 Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
@@ -608,4 +609,6 @@ void main() {
     const detailed = UiDisplayPrefs(chatDensity: ChatDensity.detailed);
     expect((detailed.showUserTimestamp, detailed.showModelIcon), (true, true));
   });
+
+  schema_suite.main();
 }
