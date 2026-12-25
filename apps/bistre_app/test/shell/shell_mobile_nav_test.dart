@@ -621,9 +621,19 @@ void main() {
           final tabsRect = t.getRect(tabs);
           expect(tabsRect.left, greaterThanOrEqualTo(sbRect.left + 11.5));
           expect(tabsRect.right, lessThanOrEqualTo(sbRect.right - 11.5));
+          expect(
+            find.descendant(
+              of: tabs,
+              matching: find.text(s.t(L10nKey.sidebarTabAssistant)),
+            ),
+            findsNothing,
+          );
+          expect(SidebarTab.fromStorage('assistant'), SidebarTab.chat);
+          expect(SidebarTab.fromStorage('pinned'), SidebarTab.pinned);
+          expect(SidebarTab.fromStorage('chat'), SidebarTab.chat);
+          expect(SidebarTab.fromStorage(null), SidebarTab.chat);
           final tabCentersY = <double>[];
           for (final key in const [
-            L10nKey.sidebarTabAssistant,
             L10nKey.sidebarTabChat,
             L10nKey.sidebarTabPinned,
           ]) {
@@ -633,7 +643,6 @@ void main() {
             tabCentersY.add(r.center.dy);
           }
           expect(tabCentersY[1], closeTo(tabCentersY[0], 1.0));
-          expect(tabCentersY[2], closeTo(tabCentersY[0], 1.0));
           final filterRect = t.getRect(
             find
                 .ancestor(

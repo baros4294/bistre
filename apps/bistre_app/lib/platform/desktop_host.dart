@@ -45,7 +45,6 @@ class BistreDesktopHost {
   static final _windowBoundsListeners = <void Function(DesktopWindowBounds)>{};
   static final _micPcmListeners = <void Function(String)>{};
   static final _filesDroppedListeners = <void Function(List<String>)>{};
-  static final _quickEntryListeners = <VoidCallback>{};
   static final _mediaPlaybackFailedListeners = <VoidCallback>{};
   static final _hostPasteListeners = <VoidCallback>{};
   static bool _channelHandlerAttached = false;
@@ -53,10 +52,6 @@ class BistreDesktopHost {
   static const _kChimeTempPrefix = 'bistre_chime_';
   static const _kMaxStaleChimeSweep = 32, _kMaxTempDirScan = 512;
 
-  /// True while the saved quick entry shortcut is on but Windows refused it (another app
-  /// holds it); Settings > Shortcuts says so.
-  static final ValueNotifier<bool> quickEntryRefused = ValueNotifier(false);
-  static final ValueNotifier<bool> quickEntryUnsupported = ValueNotifier(false);
   static final Map<String, String> _lastFailureAlertKey = <String, String>{};
 
   static bool claimFailureAlert(String threadId, String key) {
@@ -154,8 +149,6 @@ class BistreDesktopHost {
         _notifyVoid(_hostPasteListeners);
       case 'onMediaPlaybackFailed':
         _notifyVoid(_mediaPlaybackFailedListeners);
-      case 'onQuickEntry':
-        _notifyVoid(_quickEntryListeners);
       case 'onFilesDropped':
         if (call.arguments case final List<Object?> raw) {
           _notify(
@@ -244,24 +237,6 @@ class BistreDesktopHost {
   static void detachFilesDroppedListener(
     void Function(List<String> paths) callback,
   ) => _filesDroppedListeners.remove(callback);
-
-  /// The quick entry shortcut was pressed in any app (Windows); the host has already
-  /// brought the window to the front.
-  static VoidCallback attachQuickEntryListener(VoidCallback callback) =>
-      _addListener(_quickEntryListeners, callback);
-
-  /// Registers [combo] (the saved `Ctrl+Alt+B` form) as the system-wide quick entry
-  /// shortcut, replacing the previous one; `''` turns it off. Windows only; elsewhere
-  /// nothing is registered.
-  static Future<void> setQuickEntryHotkey(String combo) async {
-    if (!Platform.isWindows) return;
-    quickEntryUnsupported.value = false;
-    final ok = await _invoke<bool?>('setQuickEntryHotkey', null, {
-      'combo': combo,
-    });
-    // Only the host's `false` means another app holds the combo; the notice says so.
-    quickEntryRefused.value = combo.isNotEmpty && ok == false;
-  }
 
   /// The files or the picture (PNG/JPEG/WebP bytes, at most [kMaxPastedImageBytes]) copied to the
   /// clipboard: Windows and Android through the host, Linux through core (`wl-paste` or
@@ -458,18 +433,13 @@ class BistreDesktopHost {
   static String linuxAutostartEntry(String executable) =>
       linuxAutostartEntryImpl(executable);
 
-  /// The tray menu's labels (Quick Ask, Open, Quit) in the app's language.
+  /// The tray menu's labels (Open, Quit) in the app's language.
   static Future<void> setTrayLabels({
-    required String quickAsk,
     required String open,
     required String quit,
   }) async {
     if (Platform.isWindows) {
-      await _invokeBool('setTrayLabels', {
-        'quickAsk': quickAsk,
-        'open': open,
-        'quit': quit,
-      });
+      await _invokeBool('setTrayLabels', {'open': open, 'quit': quit});
     }
   }
 

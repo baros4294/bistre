@@ -23,7 +23,7 @@ import 'diagnostic_log_card.dart' show MobileSettingsCard;
 import 'settings_error_banner.dart';
 import 'settings_helpers.dart' show disposeNotifiers;
 import 'settings_rows.dart' show buildSettingsSearchField;
-import 'settings_search_registry.dart';
+import 'settings_search.dart';
 import 'settings_workspace.dart';
 import 'updates_storage_settings_view.dart';
 
@@ -245,7 +245,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       );
       final visible = [
         for (final t in kSettingsTabs)
-          if (settingsTabMatches(l10n, t, q)) t,
+          if (settingsTabMatches(l10n, ctrl.settingsProjection, t, q)) t,
       ];
       body = visible.isEmpty
           ? BistreLiveStatus.text(
@@ -263,7 +263,12 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (_, i) {
                   final t = visible[i];
-                  final matches = settingsMatchingEntries(l10n, t.$1, q);
+                  final matches = settingsMatchingEntries(
+                    l10n,
+                    ctrl.settingsProjection,
+                    t.$1,
+                    q,
+                  );
                   return MobileSettingsCard(
                     icon: t.$3,
                     label: l10n.t(t.$2),
@@ -362,7 +367,10 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     onAnchorConsumed: ctrl.prefs.clearSettingsTarget,
     onHighlightCleared: ctrl.clearHighlightedSetting,
     announcementForAnchor: (anchorKey) {
-      final entry = settingsSearchEntryByAnchor(anchorKey);
+      final entry = settingsSearchEntryByAnchor(
+        ctrl.settingsProjection,
+        anchorKey,
+      );
       return entry == null
           ? null
           : l10n.t(L10nKey.settingsSearchRevealed, {

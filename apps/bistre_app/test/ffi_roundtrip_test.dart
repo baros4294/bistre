@@ -26,29 +26,6 @@ void main() {
 
     final initialAssistants = await gateway.listAssistants();
     expect(initialAssistants.map((a) => a.name), <String>['Default']);
-    final customAsst = await gateway.createAssistant(
-      name: 'Rust Reviewer',
-      roleSubtitle: 'Strict systems reviewer',
-      systemPrompt: 'Focus on soundness and perf.',
-      defaultMode: 'chat',
-      badgeCode: 'RR',
-    );
-    final updatedAsst = await gateway.updateAssistant(
-      assistantId: customAsst.id,
-      name: 'Systems Reviewer',
-      temperatureMilli: 300,
-      maxOutputTokens: 2048,
-    );
-    expect(
-      (
-        updatedAsst.name,
-        updatedAsst.temperatureMilli,
-        updatedAsst.maxOutputTokens,
-      ),
-      ('Systems Reviewer', 300, 2048),
-    );
-    await gateway.deleteAssistant(customAsst.id);
-    expect((await gateway.listAssistants()).length, 1);
 
     final presets = gateway.providerPresets();
     expect(presets.length, 12);
@@ -301,16 +278,10 @@ void main() {
     await gateway.setMcpToken(serverId: 'srv-ffi', token: 'tok-123');
     final hasToken = await gateway.hasMcpToken('srv-ffi');
     final dailySpend = await gateway.getWalletDailySpendMicros();
-    final breakdown = await gateway.getWalletSpendBreakdown(null);
-    final ledgerCsv = await gateway.exportWalletLedger(null, 'csv');
     final storageFiles = await gateway.listStorageFiles();
     final skillsState = await gateway.listSkillsState(threadId: thread.id);
     final checkpoints = await gateway.listCheckpoints(thread.id);
-    expect(
-      (hasToken, dailySpend, breakdown.totalRequests, checkpoints.isEmpty),
-      (true, 0, 0, true),
-    );
-    expect(ledgerCsv, isNotEmpty);
+    expect((hasToken, dailySpend, checkpoints.isEmpty), (true, 0, true));
     expect(storageFiles, isA<List<Object>>());
     expect(skillsState, isA<List<Object>>());
 

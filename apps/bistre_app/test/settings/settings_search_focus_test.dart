@@ -1,3 +1,4 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -8,7 +9,7 @@ import 'package:bistre_app/features/settings/providers/provider_model_config_row
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_master_detail.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
-import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
+import 'package:bistre_app/features/settings/shell/settings_search.dart';
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -17,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/ota_fixtures.dart';
 import '../support/settings_fixtures.dart';
+import '../support/settings_projection_stub.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart';
 import '../support/test_helpers.dart';
@@ -36,67 +38,112 @@ Finder _searchInput() => find
     .first;
 
 void main() {
-  test(
-    'kSettingsSearchRegistry covers all 7 Settings tabs and subsections',
-    () {
-      final l10n = loadShellCatalogs();
-      expect(kSettingsTabs, hasLength(7));
-      final probes = <SettingsTab, List<L10nKey>>{
-        SettingsTab.general: [
-          L10nKey.settingsTabShortcuts,
-          L10nKey.settingsLanguageHeading,
-        ],
-        SettingsTab.appearance: [
-          L10nKey.settingsAppearanceChatDensity,
-          L10nKey.settingsAppearanceTheme,
-        ],
-        SettingsTab.providers: [
-          L10nKey.providerFieldName,
-          L10nKey.providerFieldBaseUrl,
-        ],
-        SettingsTab.defaultModels: [
-          L10nKey.settingsDefaultModelsThinkingLevelsHeading,
-          L10nKey.settingsHistoryLimit,
-        ],
-        SettingsTab.trust: [
-          L10nKey.settingsTrustMaskTitles,
-          L10nKey.settingsPricesHeading,
-        ],
-        SettingsTab.agent: [
-          L10nKey.automationsTitle,
-          L10nKey.memoryTitle,
-          L10nKey.skillsTitle,
-        ],
-        SettingsTab.data: [
-          L10nKey.settingsStorageAppLogTitle,
-          L10nKey.settingsOtaFeedUrl,
-        ],
-      };
-      for (final entry in kSettingsTabs) {
+  test('projection-derived settings search covers all 7 Settings tabs, platform filters, and excludes quick_entry', () {
+    final l10n = loadShellCatalogs();
+    final projection = buildStubSettingsProjection(RecordingStubGateway());
+    final entries = settingsSearchEntries(projection);
+    expect(kSettingsTabs, hasLength(7));
+    final probes = <SettingsTab, List<L10nKey>>{
+      SettingsTab.general: [
+        L10nKey.settingsTabShortcuts,
+        L10nKey.settingsLanguageHeading,
+      ],
+      SettingsTab.appearance: [
+        L10nKey.settingsAppearanceChatDensity,
+        L10nKey.settingsAppearanceTheme,
+      ],
+      SettingsTab.providers: [
+        L10nKey.providerFieldName,
+        L10nKey.providerFieldBaseUrl,
+      ],
+      SettingsTab.defaultModels: [
+        L10nKey.settingsDefaultModelsThinkingLevelsHeading,
+        L10nKey.settingsHistoryLimit,
+      ],
+      SettingsTab.trust: [
+        L10nKey.settingsTrustMaskTitles,
+        L10nKey.settingsPricesHeading,
+      ],
+      SettingsTab.agent: [
+        L10nKey.automationsTitle,
+        L10nKey.memoryTitle,
+        L10nKey.skillsTitle,
+      ],
+      SettingsTab.data: [
+        L10nKey.settingsStorageAppLogTitle,
+        L10nKey.settingsOtaFeedUrl,
+      ],
+    };
+    for (final entry in kSettingsTabs) {
+      expect(entries.where((e) => e.tab == entry.$1), isNotEmpty);
+      for (final key in probes[entry.$1]!) {
+        final q = l10n.t(key).toLowerCase();
         expect(
-          kSettingsSearchRegistry.where((e) => e.tab == entry.$1),
-          isNotEmpty,
+          settingsTabMatches(l10n, projection, entry, q),
+          isTrue,
+          reason: '${entry.$1.name} should match ${key.key}',
         );
-        for (final key in probes[entry.$1]!) {
-          final q = l10n.t(key).toLowerCase();
-          expect(
-            settingsTabMatches(l10n, entry, q),
-            isTrue,
-            reason: '${entry.$1.name} should match ${key.key}',
-          );
-        }
       }
-    },
-  );
+    }
+    expect(
+      entries.any((e) => e.anchorKey == 'agent.daemon_keep_alive'),
+      isTrue,
+    );
+    expect(entries.any((e) => e.anchorKey.contains('quick_entry')), isFalse);
+    expect(
+      settingsMatchingEntries(
+        l10n,
+        projection,
+        SettingsTab.general,
+        'quick entry',
+      ),
+      isEmpty,
+    );
+    expect(
+      SettingsSearchPlatform.desktop.isVisibleOn(
+        isWindows: false,
+        isLinux: false,
+        isMacOS: true,
+        isAndroid: false,
+      ),
+      isTrue,
+    );
+    expect(
+      SettingsSearchPlatform.desktopOrAndroid.isVisibleOn(
+        isWindows: false,
+        isLinux: false,
+        isMacOS: false,
+        isAndroid: true,
+      ),
+      isTrue,
+    );
+    expect(
+      SettingsSearchPlatform.desktopOrAndroid.isVisibleOn(
+        isWindows: false,
+        isLinux: false,
+        isMacOS: true,
+        isAndroid: false,
+      ),
+      isTrue,
+    );
+    expect(
+      SettingsSearchPlatform.desktopOrAndroid.isVisibleOn(
+        isWindows: false,
+        isLinux: false,
+        isMacOS: false,
+        isAndroid: false,
+      ),
+      isFalse,
+    );
+  });
 
   test('settingsMatchingEntries ranks prefix > substring > description and includes long labels', () {
     final l10n = loadShellCatalogs();
+    final projection = buildStubSettingsProjection(RecordingStubGateway());
+    final entries = settingsSearchEntries(projection);
     final anchors = <String>{};
-    expect(
-      kSettingsSearchRegistry.where((e) => !anchors.add(e.anchorKey)),
-      isEmpty,
-    );
-    final longEntries = kSettingsSearchRegistry.where(
+    expect(entries.where((e) => !anchors.add(e.anchorKey)), isEmpty);
+    final longEntries = entries.where(
       (e) =>
           e.platform.isVisibleOnCurrentPlatform &&
           l10n.t(e.labelKey).length > 36,
@@ -105,6 +152,7 @@ void main() {
     for (final entry in longEntries) {
       final matches = settingsMatchingEntries(
         l10n,
+        projection,
         entry.tab,
         l10n.t(entry.labelKey),
       );
@@ -112,6 +160,7 @@ void main() {
     }
     final fontMatches = settingsMatchingEntries(
       l10n,
+      projection,
       SettingsTab.appearance,
       'font',
     );
@@ -133,6 +182,7 @@ void main() {
         .replaceAll(RegExp(r'[^a-zA-Z]'), '');
     final descMatches = settingsMatchingEntries(
       l10n,
+      projection,
       SettingsTab.appearance,
       descWord,
     );
@@ -154,6 +204,7 @@ void main() {
         await t.pumpAndSettle();
         final allShow = settingsMatchingEntries(
           s.l10n,
+          s.controller.settingsProjection,
           SettingsTab.general,
           'chat',
         );
@@ -172,6 +223,7 @@ void main() {
         await t.pumpAndSettle();
         final lang = settingsMatchingEntries(
           s.l10n,
+          s.controller.settingsProjection,
           SettingsTab.general,
           'language',
         ).first;
@@ -211,7 +263,12 @@ void main() {
   testWidgets(
     'settings search reduced motion, disclosure auto-expand, mobile chips, and registry integrity',
     (t) async {
-      await withShell(t, (s) async {
+      final gw = RecordingStubGateway()
+        ..on<EnginePowerGuardStatus>(
+          'powerGuardStatus',
+          (_) => const EnginePowerGuardStatus(daemonConnected: true),
+        );
+      await withShell(t, gw: gw, (s) async {
         t.platformDispatcher.accessibilityFeaturesTestValue =
             const FakeAccessibilityFeatures(disableAnimations: true);
         addTearDown(
@@ -259,7 +316,9 @@ void main() {
         }
 
         final missing = <String>[];
-        for (final entry in kSettingsSearchRegistry) {
+        final duplicates = <String>[];
+        final entries = settingsSearchEntries(s.controller.settingsProjection);
+        for (final entry in entries) {
           if (!entry.platform.isVisibleOnCurrentPlatform) continue;
           if (s.controller.settingsTab != entry.tab ||
               _anchorFinder(entry.anchorKey).evaluate().isEmpty) {
@@ -271,11 +330,15 @@ void main() {
             );
             await t.pumpAndSettle();
           }
-          if (_anchorFinder(entry.anchorKey).evaluate().isEmpty) {
+          final count = _anchorFinder(entry.anchorKey).evaluate().length;
+          if (count == 0) {
             missing.add('${entry.tab.name}:${entry.anchorKey}');
+          } else if (count > 1) {
+            duplicates.add('${entry.tab.name}:${entry.anchorKey} (x$count)');
           }
         }
         expect(missing, isEmpty, reason: 'Unmounted anchors: $missing');
+        expect(duplicates, isEmpty, reason: 'Duplicate anchors: $duplicates');
       });
 
       await withShell(t, layout: ShellLayout.phone, (s) async {
@@ -285,6 +348,7 @@ void main() {
         await t.pumpAndSettle();
         final matches = settingsMatchingEntries(
           s.l10n,
+          s.controller.settingsProjection,
           SettingsTab.appearance,
           'font',
         );

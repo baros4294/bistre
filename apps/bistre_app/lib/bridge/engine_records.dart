@@ -142,6 +142,32 @@ class EngineStorageStats {
       activeRuns = jsonInt(m, 'active_runs');
 }
 
+/// Summary returned after restoring a local SQLite database backup.
+class EngineRestoreDatabaseResult {
+  const EngineRestoreDatabaseResult({
+    required this.safetyBackupPath,
+    required this.schemaVersion,
+    required this.threadCount,
+    required this.nodeCount,
+    this.restoredAttachments = 0,
+    this.restoredProviders = 0,
+  });
+
+  final String safetyBackupPath;
+  final int schemaVersion, threadCount, nodeCount, restoredAttachments;
+  final int restoredProviders;
+
+  static EngineRestoreDatabaseResult fromJson(Map<String, Object?> m) =>
+      EngineRestoreDatabaseResult(
+        safetyBackupPath: jsonStr(m, 'safety_backup_path'),
+        schemaVersion: jsonInt(m, 'schema_version'),
+        threadCount: jsonInt(m, 'thread_count'),
+        nodeCount: jsonInt(m, 'node_count'),
+        restoredAttachments: jsonInt(m, 'restored_attachments'),
+        restoredProviders: jsonInt(m, 'restored_providers'),
+      );
+}
+
 class EngineUpdateCheck {
   const EngineUpdateCheck({
     required this.currentVersion,

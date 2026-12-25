@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -90,6 +91,7 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
     final desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
     return switch (platform) {
       'desktop' => desktop,
+      'desktop_or_android' => desktop || Platform.isAndroid,
       'windows' => Platform.isWindows,
       'android' => Platform.isAndroid,
       'desktop_non_wayland' =>
@@ -98,6 +100,32 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
                 (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty),
       _ => true,
     };
+  }
+
+  Future<void> _triggerAction(
+    BuildContext context,
+    BistreLocalizationController l10n,
+    EngineSettingRowSpec row,
+    String label,
+    String? desc,
+  ) async {
+    final c = row.control;
+    if (c.destructive) {
+      final confirmed = await showBistreConfirmDialog(
+        context,
+        title: label,
+        message: desc ?? label,
+        confirmLabel: _tr(l10n, c.labelKey),
+        cancelLabel: l10n.t(L10nKey.threadCancel),
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
+      );
+      if (!confirmed || !mounted) return;
+    }
+    if (widget.onAction != null) {
+      widget.onAction!(c.actionId);
+    } else {
+      _mutate(EngineSettingMutation.action(row.id), quiet: false);
+    }
   }
 
   String _tr(BistreLocalizationController l10n, String key) =>
@@ -162,9 +190,8 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
           label: _tr(l10n, c.labelKey),
           destructive: c.destructive,
           compact: true,
-          onPressed: () => widget.onAction != null
-              ? widget.onAction!(c.actionId)
-              : _mutate(EngineSettingMutation.action(row.id), quiet: false),
+          onPressed: () =>
+              unawaited(_triggerAction(context, l10n, row, label, desc)),
         ),
       ),
     };
@@ -268,7 +295,7 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
           if (widget.wrapInSection) {
             widgets.add(
               BistreSettingsSection(
-                anchorKey: sec.id == 'trust.budget' ? 'trust.prices' : null,
+                anchorKey: sec.id == 'trust.prices' ? 'trust.prices' : null,
                 title: _tr(l10n, sec.titleKey),
                 children: items,
               ),

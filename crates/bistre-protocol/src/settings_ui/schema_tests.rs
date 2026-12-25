@@ -9,16 +9,74 @@ use crate::{
 fn projection_covers_every_setting_id_uniquely() {
     let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
     let mut seen = HashSet::new();
+    let mut seen_anchors = HashSet::new();
     for section in &proj.sections {
         assert_ne!(section.id, "");
         assert_ne!(section.title_key, "");
         for row in &section.rows {
             assert!(seen.insert(row.id), "duplicate setting id: {:?}", row.id);
+            assert!(
+                seen_anchors.insert(row.anchor_key.clone()),
+                "duplicate anchor key: {}",
+                row.anchor_key
+            );
             assert_ne!(row.anchor_key, "");
             assert_ne!(row.label_key, "");
         }
     }
     assert_eq!(seen.len(), SettingId::ALL.len());
+}
+
+#[test]
+fn projection_splits_agent_data_and_exposes_all_five_themes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
+    let by_id = |id: &str| proj.sections.iter().find(|s| s.id == id);
+
+    let updates = by_id("data.updates").ok_or("missing data.updates")?;
+    assert!(
+        updates
+            .rows
+            .iter()
+            .all(|r| r.id != SettingId::ResetUserSettings)
+    );
+    let storage = by_id("data.storage").ok_or("missing data.storage")?;
+    assert_eq!(storage.rows.len(), 1);
+    assert_eq!(
+        storage.rows.first().map(|r| r.id),
+        Some(SettingId::ResetUserSettings)
+    );
+
+    let workspace = by_id("agent.workspace").ok_or("missing agent.workspace")?;
+    assert_eq!(workspace.rows.len(), 1);
+    assert_eq!(
+        workspace.rows.first().map(|r| r.id),
+        Some(SettingId::PersistentMode)
+    );
+    let sleep = by_id("agent.sleep").ok_or("missing agent.sleep")?;
+    assert!(sleep.rows.iter().all(|r| r.id != SettingId::PersistentMode));
+    assert!(
+        sleep
+            .rows
+            .iter()
+            .any(|r| r.id == SettingId::DaemonKeepAliveWhenActive)
+    );
+
+    let theme_sec = by_id("appearance.theme").ok_or("missing appearance.theme")?;
+    let theme_row = theme_sec
+        .rows
+        .iter()
+        .find(|r| r.id == SettingId::Theme)
+        .ok_or("missing theme row")?;
+    let crate::ControlSpec::SegmentedChoice { choices, .. } = &theme_row.control else {
+        return Err("expected SegmentedChoice for Theme".into());
+    };
+    let vals: Vec<&str> = choices.iter().map(|c| c.value.as_str()).collect();
+    assert_eq!(
+        vals,
+        vec!["system", "day", "deep_sepia", "night", "pure_black"]
+    );
+    Ok(())
 }
 
 #[test]

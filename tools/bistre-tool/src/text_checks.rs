@@ -224,3 +224,97 @@ pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Verifies every Flutter `*_test.dart` file under `apps/bistre_app/test/` (excluding
+/// `shards/`, `gallery_test.dart`, and `ffi_roundtrip_test.dart`) is registered in at
+/// least one `apps/bistre_app/test/shards/shard_*_test.dart` entrypoint.
+pub fn check_flutter_test_shards(repo_root: &Path, findings: &mut Vec<Finding>) {
+    let test_root = repo_root.join("apps/bistre_app/test");
+    if std::fs::read_dir(&test_root).is_err() {
+        return;
+    }
+
+    let mut test_files = Vec::new();
+    collect_dart_test_files(&test_root, &test_root, &mut test_files);
+    test_files.sort();
+
+    let mut registered = std::collections::BTreeSet::new();
+    let shards_dir = test_root.join("shards");
+    if let Ok(entries) = std::fs::read_dir(&shards_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !name.starts_with("shard_") || !name.ends_with("_test.dart") {
+                continue;
+            }
+            if let Some(content) = read_string_opt(&path) {
+                extract_registered_shard_paths(&content, &mut registered);
+            }
+        }
+    }
+
+    for rel in test_files {
+        if rel.starts_with("shards/")
+            || rel == "gallery_test.dart"
+            || rel == "ffi_roundtrip_test.dart"
+        {
+            continue;
+        }
+        if !registered.contains(&rel) {
+            findings.push(Finding::error(
+                &format!("apps/bistre_app/test/{rel}"),
+                1,
+                "flutter-test-shard-coverage",
+                format!(
+                    "Flutter test file `apps/bistre_app/test/{rel}` is not registered in any shard under apps/bistre_app/test/shards/"
+                ),
+                "Import and add a ShardSuite entry for this test file in one of apps/bistre_app/test/shards/shard_*_test.dart.",
+            ));
+        }
+    }
+}
+
+fn collect_dart_test_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|ft| ft.is_dir()) {
+            collect_dart_test_files(root, &path, out);
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !name.ends_with("_test.dart") {
+            continue;
+        }
+        if let Ok(rel) = path.strip_prefix(root) {
+            let normalized = rel.to_string_lossy().replace('\\', "/");
+            out.push(normalized);
+        }
+    }
+}
+
+fn extract_registered_shard_paths(
+    content: &str,
+    registered: &mut std::collections::BTreeSet<String>,
+) {
+    for quote in ['\'', '"'] {
+        let mut rest = content;
+        while let Some((_, after_start)) = rest.split_once(quote) {
+            let Some((candidate, after_end)) = after_start.split_once(quote) else {
+                break;
+            };
+            if candidate.ends_with("_test.dart") {
+                let normalized = candidate.replace('\\', "/");
+                let trimmed = normalized.strip_prefix("../").unwrap_or(&normalized);
+                registered.insert(trimmed.to_owned());
+            }
+            rest = after_end;
+        }
+    }
+}

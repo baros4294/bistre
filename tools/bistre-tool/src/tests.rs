@@ -391,3 +391,54 @@ fn doc_links_catches_broken_and_allows_valid_external_anchor_and_fenced() -> Res
     );
     Ok(())
 }
+
+#[test]
+fn flutter_test_shard_coverage_passes_registered_and_excluded_and_fails_unregistered()
+-> Result<(), String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/bistre-shard-guard-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let test_root = root.join("apps/bistre_app/test");
+    std::fs::create_dir_all(test_root.join("shards")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(test_root.join("chat")).map_err(|e| e.to_string())?;
+
+    crate::io_util::write_string(&test_root.join("gallery_test.dart"), "void main() {}\n")?;
+    crate::io_util::write_string(
+        &test_root.join("ffi_roundtrip_test.dart"),
+        "void main() {}\n",
+    )?;
+    crate::io_util::write_string(
+        &test_root.join("chat/registered_test.dart"),
+        "void main() {}\n",
+    )?;
+    crate::io_util::write_string(
+        &test_root.join("chat/unregistered_test.dart"),
+        "void main() {}\n",
+    )?;
+    crate::io_util::write_string(
+        &test_root.join("shards/shard_1_test.dart"),
+        concat!(
+            "import '../chat/registered_test.dart' as s01;\n",
+            "const suites = [ShardSuite('chat/registered_test.dart', s01.main)];\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::text_checks::check_flutter_test_shards(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 1, "expected 1 finding, got: {findings:?}");
+    let finding = findings
+        .first()
+        .ok_or_else(|| "missing expected finding".to_owned())?;
+    assert_eq!(finding.rule, "flutter-test-shard-coverage");
+    assert_eq!(
+        finding.file,
+        "apps/bistre_app/test/chat/unregistered_test.dart"
+    );
+    Ok(())
+}

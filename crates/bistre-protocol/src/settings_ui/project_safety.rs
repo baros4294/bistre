@@ -43,20 +43,30 @@ pub(super) fn trust_budget_section(s: &AppSettings) -> SettingSection {
                     technical_ltr: true,
                 },
             ),
-            toggle_ext(
-                RowMeta {
-                    id: SettingId::PricingAutoRefresh,
-                    anchor: "trust.prices_auto_refresh",
-                    tab: t,
-                    sec,
-                    label: "settings.prices.auto_refresh",
-                    desc: Some("settings.prices.auto_refresh_hint"),
-                    platform: SettingPlatform::All,
-                    verb: None,
-                },
-                s.pricing_auto_refresh,
-            ),
         ],
+    }
+}
+
+pub(super) fn trust_prices_section(s: &AppSettings) -> SettingSection {
+    let t = SettingTabId::Trust;
+    let sec = "trust.prices";
+    SettingSection {
+        id: sec.to_owned(),
+        tab: t,
+        title_key: "settings.prices.heading".to_owned(),
+        rows: vec![toggle_ext(
+            RowMeta {
+                id: SettingId::PricingAutoRefresh,
+                anchor: "trust.prices_auto_refresh",
+                tab: t,
+                sec,
+                label: "settings.prices.auto_refresh",
+                desc: Some("settings.prices.auto_refresh_hint"),
+                platform: SettingPlatform::All,
+                verb: None,
+            },
+            s.pricing_auto_refresh,
+        )],
     }
 }
 
@@ -136,11 +146,14 @@ pub(super) fn trust_preset_section(s: &AppSettings) -> SettingSection {
     }
 }
 
-pub(super) fn agent_behavior_section(s: &AppSettings, u: &UiPrefsRecord) -> SettingSection {
+pub(super) fn agent_workspace_section(s: &AppSettings) -> SettingSection {
     let g = SettingTabId::Agent;
-    let sec = "agent.behavior";
-    let mut rows = vec![
-        toggle_ext(
+    let sec = "agent.workspace";
+    SettingSection {
+        id: sec.to_owned(),
+        tab: g,
+        title_key: "settings.agent.workspace_dir".to_owned(),
+        rows: vec![toggle_ext(
             RowMeta {
                 id: SettingId::PersistentMode,
                 anchor: "agent.persistent_mode",
@@ -152,7 +165,14 @@ pub(super) fn agent_behavior_section(s: &AppSettings, u: &UiPrefsRecord) -> Sett
                 verb: Some("/persistent"),
             },
             s.persistent_mode,
-        ),
+        )],
+    }
+}
+
+pub(super) fn agent_sleep_section(s: &AppSettings, u: &UiPrefsRecord) -> SettingSection {
+    let g = SettingTabId::Agent;
+    let sec = "agent.sleep";
+    let mut rows = vec![
         toggle_ext(
             RowMeta {
                 id: SettingId::KeepAwakeWhileRunning,
@@ -334,24 +354,34 @@ pub(super) fn data_updates_section(s: &AppSettings) -> SettingSection {
                     technical_ltr: true,
                 },
             ),
-            make_row(
-                RowMeta {
-                    id: SettingId::ResetUserSettings,
-                    anchor: "updates.reset_settings",
-                    tab: d,
-                    sec,
-                    label: "settings.storage.reset_settings",
-                    desc: Some("settings.storage.reset_settings_hint"),
-                    platform: SettingPlatform::All,
-                    verb: None,
-                },
-                ControlSpec::Action {
-                    action_id: "reset_user_settings".to_owned(),
-                    label_key: "settings.storage.reset_settings_action".to_owned(),
-                    destructive: true,
-                },
-            ),
         ],
+    }
+}
+
+pub(super) fn data_storage_section() -> SettingSection {
+    let d = SettingTabId::Data;
+    let sec = "data.storage";
+    SettingSection {
+        id: sec.to_owned(),
+        tab: d,
+        title_key: "settings.storage.section_title".to_owned(),
+        rows: vec![make_row(
+            RowMeta {
+                id: SettingId::ResetUserSettings,
+                anchor: "updates.reset_settings",
+                tab: d,
+                sec,
+                label: "settings.storage.reset_settings",
+                desc: Some("settings.storage.reset_settings_hint"),
+                platform: SettingPlatform::All,
+                verb: None,
+            },
+            ControlSpec::Action {
+                action_id: "reset_user_settings".to_owned(),
+                label_key: "settings.storage.reset_settings_action".to_owned(),
+                destructive: true,
+            },
+        )],
     }
 }
 

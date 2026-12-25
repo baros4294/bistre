@@ -167,6 +167,8 @@ class SettingsController {
         final saved = await _gw.saveSettings(next);
         if (seq != _prefs.settingsSeq) return false;
         _prefs.settings = saved;
+        await refreshSettingsProjection();
+        if (_ses.disposed || seq != _prefs.settingsSeq) return false;
         if (_prefs.settingsOpen) _folio.clearSettingsDiagnostic();
         if (showSavedToast) _folio.showToast(L10nKey.toastSettingsSaved);
         if (notifyUi) _folio.notify(StoreMask.prefsAppearance);
@@ -228,6 +230,7 @@ class SettingsController {
     await _folio.threadController.loadAgentWorkspaceConfig();
     await _folio.catalogController.loadAllAssistantTools();
     await _folio.catalogController.refreshLibrary();
+    await refreshSettingsProjection();
     if (_ses.disposed) return;
     _folio.appearance.value = _folio.currentAppearance();
     await _folio.onLocaleSynced?.call(_prefs.settings.locale);
@@ -309,11 +312,6 @@ class SettingsController {
         if (_prefs.uiPrefs.runOnStartup) {
           unawaited(BistreDesktopHost.setAutoStart(true));
         }
-        unawaited(
-          BistreDesktopHost.setQuickEntryHotkey(
-            _prefs.uiPrefs.quickEntryShortcut,
-          ),
-        );
         if (decodeKvJsonMap(rawMedia) case final m?) {
           _prefs.mediaOptions = MediaOptions.fromJson(m);
         }
@@ -560,8 +558,7 @@ class SettingsController {
 
   // --- Sidebar, Modals, Workbench & Navigation ---
 
-  Listenable get sidebarList =>
-      _folio.stores.sidebarList(_prefs.sidebarTab == SidebarTab.assistant);
+  Listenable get sidebarList => _folio.stores.sidebarFilter;
 
   void _setBoolFlag(bool current, void Function() update) {
     if (!current) return;

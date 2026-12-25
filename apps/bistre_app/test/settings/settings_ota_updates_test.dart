@@ -8,7 +8,7 @@ import 'package:bistre_app/features/settings/providers/budget_safety_settings_vi
 import 'package:bistre_app/features/settings/providers/provider_model_config_row.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
-import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
+import 'package:bistre_app/features/settings/shell/settings_search.dart';
 import 'package:bistre_app/features/settings/shell/storage_file_manager_row.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -32,7 +32,7 @@ void main() {
       Finder f(L10nKey k) => find.text(s.t(k));
       expect(gw.callsTo('checkForUpdates'), isEmpty);
       expect(
-        kSettingsSearchRegistry.any(
+        settingsSearchEntries(s.controller.settingsProjection).any(
           (e) =>
               e.tab == SettingsTab.data &&
               e.labelKey == L10nKey.settingsStorageAppLogTitle,

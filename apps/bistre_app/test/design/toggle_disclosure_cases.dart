@@ -11,7 +11,7 @@ import 'package:bistre_app/features/chat/timeline/tool_approval_controls.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/settings/agent/mcp_server_row.dart';
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
-import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
+import 'package:bistre_app/features/settings/shell/settings_search.dart';
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';

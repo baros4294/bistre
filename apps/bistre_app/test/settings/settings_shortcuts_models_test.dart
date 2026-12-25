@@ -1,12 +1,9 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
-import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
@@ -19,7 +16,6 @@ import 'package:bistre_app/features/shell/chrome/shortcut_combo.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/calm_chime.dart';
-import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,81 +32,26 @@ Finder _k(String s) => find.byKey(ValueKey<String>(s));
 
 void main() {
   testWidgets(
-    'quick entry registers, validates, conflicts, turns off, and focuses new chat',
+    'ShortcutsSettingsView renders no Quick Entry section and legacy ui_prefs JSON is tolerated',
     (t) async {
-      if (!Platform.isWindows) return;
-      var combos = mockQuickEntryHost(t);
-      await withShell(t, (s) async {
-        s.controller.closeSettings();
-        await t.pumpAndSettle(const Duration(milliseconds: 250));
-        await openSettingsTab(t, s.controller, SettingsTab.appearance);
-        expect(combos.first, kDefaultQuickEntryShortcut);
-        await recordQuickEntry(t, s, const [], LogicalKeyboardKey.f5);
-        expect(find.text(s.t(L10nKey.shortcutsNeedsModifier)), findsWidgets);
-        await sendKeyChord(t, const [
-          LogicalKeyboardKey.controlLeft,
-        ], LogicalKeyboardKey.keyK);
-        final taken = s.t(L10nKey.shortcutsTaken, {
-          'action': s.t(L10nKey.shortcutPalette),
-        });
-        expect(find.text(taken), findsWidgets);
-        expect(combos, [kDefaultQuickEntryShortcut]);
-        await recordQuickEntry(t, s, const [
-          LogicalKeyboardKey.controlLeft,
-          LogicalKeyboardKey.altLeft,
-        ], LogicalKeyboardKey.keyK);
-        expect(
-          (s.controller.uiPrefs.quickEntryShortcut, combos.last),
-          ('Ctrl+Alt+K', 'Ctrl+Alt+K'),
-        );
+      final parsed = UiDisplayPrefs.fromJson(<String, Object?>{
+        'quickEntryShortcut': 'Ctrl+Alt+K',
+        'confirmBeforeDeletingChat': true,
       });
-
-      combos = mockQuickEntryHost(t, registers: false);
+      expect(parsed.confirmBeforeDeletingChat, isTrue);
       await withShell(t, (s) async {
-        s.controller.closeSettings();
-        await t.pumpAndSettle(const Duration(milliseconds: 250));
-        await openSettingsTab(t, s.controller, SettingsTab.appearance);
-        final ref = find.text(s.t(L10nKey.shortcutsQuickEntryRefused));
-        await scrollSettingsTo(t, ref);
-        expect(ref, findsOneWidget);
-        await tapScrolled(
+        await openSettingsTab(
           t,
-          find.widgetWithText(EngravedButton, s.t(L10nKey.shortcutsTurnOff)),
+          s.controller,
+          SettingsTab.general,
+          sectionKey: 'shortcuts',
         );
+        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
+        expect(find.text(s.t(L10nKey.shortcutsQuickEntry)), findsNothing);
         expect(
-          (s.controller.uiPrefs.quickEntryShortcut, combos.last),
-          ('', ''),
+          find.text(s.t(L10nKey.shortcutsQuickEntryRefused)),
+          findsNothing,
         );
-        expect(
-          _in(
-            find.byType(ShortcutsSettingsView),
-            find.text(s.t(L10nKey.shortcutsOff)),
-          ),
-          findsOneWidget,
-        );
-        expect(ref, findsNothing);
-        mockHostChannel(t, (_) => throw MissingPluginException());
-        await s.controller.setQuickEntryShortcut('Ctrl+Alt+K');
-        await t.pumpAndSettle(const Duration(milliseconds: 250));
-        expect(ref, findsNothing);
-      });
-
-      mockQuickEntryHost(t);
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final chat = gw.seedThread(title: 'Trip', updatedAtMs: 1000);
-      gw.seedNode(threadId: chat.id, role: 'user', content: 'Where to?');
-      await withShell(t, gw: gw, (s) async {
-        final c = s.controller;
-        await openSettingsTab(t, c, SettingsTab.appearance);
-        await triggerQuickEntryHost(t);
-        expect(c.settingsOpen, isFalse);
-        expect(c.activeThread?.id, isNot(chat.id));
-        expect(c.visibleBranchNodes, isEmpty);
-        final ed = _in(find.byType(FolioComposer), find.byType(EditableText));
-        expect(t.widget<EditableText>(ed).focusNode.hasFocus, isTrue);
-        final n = c.threads.length;
-        await triggerQuickEntryHost(t);
-        expect(c.threads.length, n);
       });
     },
   );
@@ -594,12 +535,10 @@ void main() {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
       addTearDown(() async {
-        BistreDesktopHost.quickEntryRefused.value = false;
         c.dispose();
         await gw.shutdown();
       });
       await c.bootstrap('memory');
-      BistreDesktopHost.quickEntryRefused.value = true;
       final l = await pumpFresh(
         t,
         Shortcuts(
@@ -607,7 +546,7 @@ void main() {
           child: Actions(
             actions: WidgetsApp.defaultActions,
             child: FocusTraversalGroup(
-              child: ShortcutsSettingsView(controller: c, showQuickEntry: true),
+              child: ShortcutsSettingsView(controller: c),
             ),
           ),
         ),
@@ -624,9 +563,6 @@ void main() {
           (w) => w is Semantics && w.properties.liveRegion == true,
         ),
       );
-
-      final refusedText = find.text(l.t(L10nKey.shortcutsQuickEntryRefused));
-      expect(liveRegionFor(refusedText), findsOneWidget);
 
       final paletteRow = _k('shortcut_row_palette');
       final sidebarRow = _k('shortcut_row_sidebar');

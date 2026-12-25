@@ -92,11 +92,15 @@ void main() {
 
       final l10n = await pumpFresh(
         tester,
-        SingleChildScrollView(
-          child: SchemaSettingsSheet(
-            controller: ctrl,
-            sectionIds: const ['test.synthetic'],
-            onAction: actions.add,
+        Navigator(
+          onGenerateRoute: (_) => PageRouteBuilder<void>(
+            pageBuilder: (_, _, _) => SingleChildScrollView(
+              child: SchemaSettingsSheet(
+                controller: ctrl,
+                sectionIds: const ['test.synthetic'],
+                onAction: actions.add,
+              ),
+            ),
           ),
         ),
         size: const Size(1280, 960),
@@ -105,6 +109,15 @@ void main() {
 
       final resetBtn = find.text(l10n.t(L10nKey.settingsProfileAvatarClear));
       await tester.tap(resetBtn);
+      await tester.pumpAndSettle(const Duration(milliseconds: 200));
+      expect(actions, isEmpty);
+      await tester.tap(find.text(l10n.t(L10nKey.threadCancel)));
+      await tester.pumpAndSettle(const Duration(milliseconds: 200));
+      expect(actions, isEmpty);
+
+      await tester.tap(resetBtn);
+      await tester.pumpAndSettle(const Duration(milliseconds: 200));
+      await tester.tap(resetBtn.last);
       await tester.pumpAndSettle(const Duration(milliseconds: 200));
       expect(actions, ['reset_all']);
 
@@ -276,6 +289,106 @@ void main() {
       }
 
       expect(missing, isEmpty, reason: 'Missing l10n keys: $missing');
+    },
+  );
+
+  test('settingsProjection refreshes centrally after updateSettings, importSettingsJson, and resetSettingsToDefaults', () async {
+    final gw = RecordingStubGateway();
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_proj_refresh');
+    await ctrl.refreshSettingsProjection();
+
+    EngineSettingRowSpec? findRow(String id) {
+      for (final sec in ctrl.settingsProjection.sections) {
+        for (final row in sec.rows) {
+          if (row.id == id) return row;
+        }
+      }
+      return null;
+    }
+
+    await ctrl.updateSettings(
+      ctrl.settings.copyWith(
+        theme: 'deep_sepia',
+        walletDailyCeilingMicros: 5000000,
+      ),
+    );
+    expect(findRow('theme')?.control.textValue, 'deep_sepia');
+    expect(findRow('wallet_unlimited')?.control.boolValue, isFalse);
+
+    gw.on<EngineSettings>(
+      'importSettingsJson',
+      (_) => gw.settings = gw.settings.copyWith(
+        theme: 'pure_black',
+        fontSizePx: 20,
+      ),
+    );
+    final ok = await ctrl.importSettingsJson(
+      '{"theme":"pure_black","font_size_px":20}',
+    );
+    expect(ok, isTrue);
+    expect(findRow('theme')?.control.textValue, 'pure_black');
+    expect(findRow('font_size_px')?.control.intValue, 20);
+
+    await ctrl.resetUserSettings();
+    expect(findRow('theme')?.control.textValue, ctrl.settings.theme);
+    expect(
+      findRow('wallet_unlimited')?.control.boolValue,
+      ctrl.settings.isWalletUnlimited,
+    );
+  });
+
+  testWidgets(
+    'Appearance theme dropdown exposes all 5 themes including deep_sepia and pure_black',
+    (tester) async {
+      final gw = RecordingStubGateway();
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_theme_choices');
+      await ctrl.updateSettings(ctrl.settings.copyWith(theme: 'deep_sepia'));
+
+      final themeRow = ctrl.settingsProjection
+          .sectionById('appearance.theme')!
+          .rows
+          .firstWhere((r) => r.id == 'theme');
+      expect(themeRow.control.choices.map((c) => c.value).toList(), const [
+        'system',
+        'day',
+        'deep_sepia',
+        'night',
+        'pure_black',
+      ]);
+
+      final l10n = await pumpFresh(
+        tester,
+        SingleChildScrollView(
+          child: SchemaSettingsSheet(
+            controller: ctrl,
+            sectionIds: const ['appearance.theme'],
+          ),
+        ),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+      expect(
+        find.text(l10n.t(L10nKey.settingsAppearancePresetDeepSepia)),
+        findsOneWidget,
+      );
+
+      await ctrl.updateSettings(ctrl.settings.copyWith(theme: 'pure_black'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(l10n.t(L10nKey.settingsAppearancePresetPureBlack)),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 }

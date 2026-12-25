@@ -104,6 +104,7 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
     if !staged {
         text_checks::check_version_sync(repo_root, &mut findings);
         text_checks::check_doc_links(repo_root, &mut findings);
+        text_checks::check_flutter_test_shards(repo_root, &mut findings);
         findings.extend(i18n::check_i18n(repo_root));
     }
 
