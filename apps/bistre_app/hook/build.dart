@@ -9,6 +9,10 @@ const List<String> androidRustflags = <String>[
   '-C link-arg=-Wl,--gc-sections',
   '-C link-arg=-Wl,--icf=safe',
   '-C link-arg=-Wl,--no-eh-frame-hdr',
+  '-C link-arg=-Wl,--exclude-libs,ALL',
+  '-C link-arg=-Wl,-Bsymbolic',
+  '-C link-arg=-Wl,--as-needed',
+  '-C link-arg=-Wl,--pack-dyn-relocs=relr',
   '-C link-arg=-Wl,-soname,libbistre_ffi.so',
   '-C link-arg=-Wl,-z,max-page-size=16384',
 ];
@@ -16,6 +20,9 @@ const List<String> androidRustflags = <String>[
 /// Size-focused C flags for the bundled SQLite amalgamation on Android.
 const List<String> androidSqliteCflags = <String>[
   '-Oz',
+  '-ffunction-sections',
+  '-fdata-sections',
+  '-fvisibility=hidden',
   '-fno-unwind-tables',
   '-fno-asynchronous-unwind-tables',
   '-DSQLITE_OMIT_LOAD_EXTENSION',

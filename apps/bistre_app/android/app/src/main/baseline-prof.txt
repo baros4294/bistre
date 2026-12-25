@@ -19,4 +19,3 @@ HSPLio/flutter/plugin/common/MethodChannel;->**(**)**
 HSPLio/flutter/plugin/common/StandardMethodCodec;->**(**)**
 HSPLio/flutter/view/VsyncWaiter;->**(**)**
 HSPLorg/rustls/platformverifier/**;->**(**)**
-HSPLcom/github/dart_lang/jni/**;->**(**)**
