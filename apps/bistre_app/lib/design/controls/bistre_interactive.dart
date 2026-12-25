@@ -64,6 +64,11 @@ class BistreInteractive extends StatefulWidget {
 
 class _BistreInteractiveState extends State<BistreInteractive> {
   bool _hovered = false, _focused = false;
+  late final Map<Type, Action<Intent>> _actions = <Type, Action<Intent>>{
+    ActivateIntent: CallbackAction<ActivateIntent>(
+      onInvoke: (_) => _activate(),
+    ),
+  };
 
   Null _activate() {
     if (widget.enabled) widget.onTap?.call();
@@ -121,11 +126,7 @@ class _BistreInteractiveState extends State<BistreInteractive> {
       onShowHoverHighlight: _onHover,
       onShowFocusHighlight: _onFocus,
       shortcuts: widget.shortcuts ?? BistreInteractive.defaultShortcuts,
-      actions: <Type, Action<Intent>>{
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) => _activate(),
-        ),
-      },
+      actions: _actions,
       child: Semantics(
         button: !widget.link,
         link: widget.link,

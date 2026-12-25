@@ -172,11 +172,13 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         : parsed.blocks;
     // A message reads in its own direction, not the app's (see [contentDirection]).
     final direction = parsed.direction;
+    final ambientDir = Directionality.of(context);
+    final needsDir = direction != null && direction != ambientDir;
     Widget blocks(BuildContext context) => MdDisplay(
       renderMath: widget.renderMath,
       onOpenLink: widget.onOpenLink == null ? null : _handleOpenLink,
       refs: parsed.refs,
-      child: direction == null
+      child: !needsDir
           ? _buildBlocks(context, effectiveBlocks, parsed.refs)
           : Directionality(
               textDirection: direction,

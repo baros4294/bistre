@@ -54,6 +54,11 @@ class _FocusableHorizontalScrollerState
     canRequestFocus: false,
     debugLabel: 'FocusableHorizontalScroller',
   );
+  late final Map<Type, Action<Intent>> _actions = {
+    _HScrollIntent: CallbackAction<_HScrollIntent>(
+      onInvoke: (i) => _scroll(i.delta),
+    ),
+  };
   bool _canScroll = false, _focused = false, _scheduled = false;
 
   ScrollController get _ctrl => widget.controller ?? _owned!;
@@ -75,8 +80,8 @@ class _FocusableHorizontalScrollerState
         _owned?.dispose();
         _owned = null;
       }
+      _scheduleSync();
     }
-    _scheduleSync();
   }
 
   @override
@@ -114,10 +119,10 @@ class _FocusableHorizontalScrollerState
     return false;
   }
 
-  void _scroll(double delta) {
-    if (!_ctrl.hasClients) return;
+  Null _scroll(double delta) {
+    if (!_ctrl.hasClients) return null;
     final pos = _ctrl.position;
-    if (pos.maxScrollExtent <= 0.5) return;
+    if (pos.maxScrollExtent <= 0.5) return null;
     final step = (pos.viewportDimension * 0.25).clamp(48.0, 160.0);
     final sign = Directionality.of(context) == TextDirection.rtl ? -1.0 : 1.0;
     final target = delta.isInfinite
@@ -126,7 +131,7 @@ class _FocusableHorizontalScrollerState
             pos.minScrollExtent,
             pos.maxScrollExtent,
           );
-    if ((target - pos.pixels).abs() < 0.5) return;
+    if ((target - pos.pixels).abs() < 0.5) return null;
     if (BistreMotion.shouldReduceMotion(context)) {
       _ctrl.jumpTo(target);
     } else {
@@ -138,6 +143,7 @@ class _FocusableHorizontalScrollerState
         ),
       );
     }
+    return null;
   }
 
   @override
@@ -180,14 +186,7 @@ class _FocusableHorizontalScrollerState
           if (_focused != v) setState(() => _focused = v);
         },
         shortcuts: _shortcuts,
-        actions: <Type, Action<Intent>>{
-          _HScrollIntent: CallbackAction<_HScrollIntent>(
-            onInvoke: (i) {
-              _scroll(i.delta);
-              return null;
-            },
-          ),
-        },
+        actions: _actions,
         child: DecoratedBox(
           position: DecorationPosition.foreground,
           decoration: _focused && _canScroll
