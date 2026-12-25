@@ -448,7 +448,7 @@ fn doc_links_checks_html_src_and_href_relative_paths() -> Result<(), String> {
 }
 
 #[test]
-fn doc_links_checks_agents_md() -> Result<(), String> {
+fn doc_links_checks_agents_md_and_changelog_md() -> Result<(), String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
         "../../target/bistre-agents-links-test-{}-{}",
         std::process::id(),
@@ -458,24 +458,48 @@ fn doc_links_checks_agents_md() -> Result<(), String> {
     ));
     std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
     crate::io_util::write_string(&root.join("docs/OK.md"), "# Ok\n")?;
+    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
     crate::io_util::write_string(
         &root.join("AGENTS.md"),
         "[ok](docs/OK.md)\n[broken](docs/GONE.md)\n",
     )?;
+    crate::io_util::write_string(
+        &root.join("CHANGELOG.md"),
+        "[ok](docs/OK.md)\n[broken](docs/specs/00-architecture.md)\nHistorical `just removed-recipe` and `tools/bistre_guard/**`.\n",
+    )?;
 
-    let mut findings = Vec::new();
-    crate::doc_checks::check_doc_links(&root, &mut findings);
+    let mut link_findings = Vec::new();
+    crate::doc_checks::check_doc_links(&root, &mut link_findings);
+    let mut ref_findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut ref_findings);
     let _cleanup = std::fs::remove_dir_all(&root);
 
-    assert_eq!(findings.len(), 1, "expected 1 finding, got: {findings:?}");
+    assert_eq!(
+        link_findings.len(),
+        2,
+        "expected 2 findings, got: {link_findings:?}"
+    );
     assert!(
-        findings.iter().any(|f| {
+        link_findings.iter().any(|f| {
             f.file == "AGENTS.md"
                 && f.line == 2
                 && f.rule == "doc-link"
                 && f.message.contains("docs/GONE.md")
         }),
-        "expected broken link finding in AGENTS.md:2, got: {findings:?}"
+        "expected broken link finding in AGENTS.md:2, got: {link_findings:?}"
+    );
+    assert!(
+        link_findings.iter().any(|f| {
+            f.file == "CHANGELOG.md"
+                && f.line == 2
+                && f.rule == "doc-link"
+                && f.message.contains("docs/specs/00-architecture.md")
+        }),
+        "expected broken link finding in CHANGELOG.md:2, got: {link_findings:?}"
+    );
+    assert!(
+        ref_findings.is_empty(),
+        "expected CHANGELOG.md historical refs to be skipped by check_doc_refs, got: {ref_findings:?}"
     );
     Ok(())
 }

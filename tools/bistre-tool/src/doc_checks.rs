@@ -155,9 +155,11 @@ fn html_link_attr_len(bytes: &[u8], i: usize) -> usize {
 }
 
 /// Verifies relative markdown links and HTML `src`/`href` attributes in `AGENTS.md`,
-/// `README.md`, `CONTRIBUTING.md`, and `docs/*.md`.
+/// `CHANGELOG.md`, `README.md`, `CONTRIBUTING.md`, and `docs/*.md`.
 pub fn check_doc_links(repo_root: &Path, findings: &mut Vec<Finding>) {
-    for rel in collect_doc_files(repo_root) {
+    let mut files = collect_doc_files(repo_root);
+    files.push("CHANGELOG.md".to_owned());
+    for rel in files {
         let full = repo_root.join(&rel);
         let Some(text) = read_string_opt(&full) else {
             continue;
