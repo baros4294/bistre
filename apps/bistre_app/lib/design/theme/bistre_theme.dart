@@ -188,7 +188,6 @@ class BistreThemeData {
     this.typography = BistreTypographyConfig.defaults,
     this.reducedEffects = false,
     this.syntaxThemeId = '',
-    this.defaultSyntaxThemeId = '',
     this.codeBg,
   }) : _borderControl = borderControl;
 
@@ -235,15 +234,11 @@ class BistreThemeData {
   /// Active code block syntax theme id (`sepia_warm`, `github_light`, `espresso_amber`, `slate_dark`).
   final String syntaxThemeId;
 
-  /// Preset-aligned default syntax theme id used when [syntaxThemeId] is empty.
-  final String defaultSyntaxThemeId;
-
   /// Perceptually harmonized code-card background derived in OKLab from [bgCanvas].
   final Color? codeBg;
 
   /// Effective syntax theme id for token highlighting.
-  String get effectiveSyntaxThemeId =>
-      syntaxThemeId.isNotEmpty ? syntaxThemeId : defaultSyntaxThemeId;
+  String get effectiveSyntaxThemeId => syntaxThemeId;
 
   /// Resolves a complete theme combining the chosen color preset (or Light/Dark default),
   /// user accent preset or custom hex, and user typography preferences.
@@ -520,7 +515,6 @@ class BistreThemeData {
     typography,
     reducedEffects,
     syntaxThemeId,
-    defaultSyntaxThemeId,
     codeBg,
   ];
 
@@ -579,11 +573,7 @@ class BistreThemePreset {
   static BistreThemePreset resolvePreset(
     String themeId, {
     required bool isDark,
-  }) => tryById(
-    themeId.isEmpty || themeId == 'system'
-        ? (isDark ? 'night' : 'day')
-        : migratePresetId(themeId),
-  )!;
+  }) => tryById(activePresetId(themeId, isDark: isDark))!;
 
   static bool isDarkFor(String themeId, {required bool systemIsDark}) =>
       themeId.isEmpty || themeId == 'system'
