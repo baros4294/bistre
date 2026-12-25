@@ -58,7 +58,7 @@ abstract final class BistreContrast {
         'skills_index': (0xFF657A0C, 0xFFA3E635),
         'loaded_skills': (0xFF15803D, 0xFF4ADE80),
         'saved_memory': (0xFFC026A3, 0xFFF472B6),
-        'attachments': (0xFF0284C7, 0xFF38BDF8),
+        'attachments': (0xFF0369A1, 0xFF38BDF8),
         'draft': (0xFF831843, 0xFFFDE047),
         'deferred_mcp_tools': (0xFF334155, 0xFF94A3B8),
         'reserve': (0xFF64748B, 0xFFCBD5E1),
