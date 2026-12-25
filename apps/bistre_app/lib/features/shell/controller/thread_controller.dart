@@ -1091,7 +1091,7 @@ class ThreadController {
     await (
       refreshGitBranch(),
       refreshWorkspaceHooks(),
-      refreshAgentWorkspace(_folio, workspaceRootPath: cleanRoot),
+      refreshAgentWorkspace(_folio),
     ).wait;
   }
 

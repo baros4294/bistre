@@ -1,5 +1,5 @@
 //! Zero-dependency deterministic hotspots for Linux `valgrind --tool=callgrind` instruction-count
-//! gates (`<= 3%` Ir delta), plus the deterministic multi-hop prompt-cache prefix hit-rate test.
+//! gates (`<= 3%` Ir delta).
 //!
 //! Linux CI usage:
 //! `cargo test --release -p bistre-core --test callgrind_harness --no-run`
@@ -149,7 +149,6 @@ fn callgrind_fork_fts5() -> TestResult {
     assert_ne!(hits.len(), 0);
     Ok(())
 }
-
 /// Deterministic multi-hop/tool-turn replay asserting `>= 85%` aggregate prompt-cache prefix read
 /// hit rate across 24 consecutive turns under monotonic reversible tool masking.
 #[test]

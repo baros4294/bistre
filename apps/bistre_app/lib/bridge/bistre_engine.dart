@@ -719,11 +719,11 @@ class FrbBistreEngineGateway
   Future<void> deleteMemoryEntry(String id) =>
       _void('delete_memory_entry', [id]);
   @override
-  Future<List<EngineSkillIndex>> discoverWorkspaceSkills(String root) =>
-      _list('discover_workspace_skills', EngineSkillIndex.fromJson, [root]);
+  Future<List<EngineSkillIndex>> discoverSkills({String? threadId}) =>
+      _list('discover_skills', EngineSkillIndex.fromJson, [threadId]);
   @override
-  Future<String> loadSkillBody(String r, String p) =>
-      _str('load_skill_body', [r, p]);
+  Future<String> loadSkillBody(String skillPath, {String? threadId}) =>
+      _str('load_skill_body', [threadId, skillPath]);
   @override
   Future<List<EngineCronJob>> listCronJobs() =>
       _list('list_cron_jobs', EngineCronJob.fromJson);

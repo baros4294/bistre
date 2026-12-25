@@ -307,6 +307,7 @@ class SessionController {
         restoreUnreadDone(),
         _folio.threadController.loadAgentWorkspaceConfig(),
         _folio.settingsController.loadExtendedKvPrefs(),
+        _folio.settingsController.refreshSettingsProjection(notify: false),
         _folio.catalogController.loadAllAssistantTools(),
         if (!_ses.safeMode) _prefs.hydrateCustomFonts(),
       ]);
