@@ -431,7 +431,9 @@ class SessionController {
       case AndroidHostContract.pickerKindFile:
         attachLocalFile(result.path);
       case AndroidHostContract.pickerKindFolder:
-        unawaited(_folio.threadController.setWorkspaceRootPath(result.path));
+        unawaited(
+          _folio.threadController.addAndActivateWorkspaceFolder(result.path),
+        );
       default:
         _folio.notify(StoreMask.session);
     }

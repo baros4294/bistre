@@ -326,7 +326,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> reloadActiveNodes(String threadId);
   Future<int> refreshThreadSummary({bool notifyOnComplete = true});
   Future<int> refreshTreeOutline({bool notifyOnComplete = true});
-  Future<void> loadProjects();
   void syncChatFolder();
   void setLowMemoryMode(bool enabled);
   Future<void> activateThread(
@@ -474,15 +473,13 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void onToolActivityEvent(BistreEvent event);
   Future<void> handleHostActionRequested(HostActionRequestedEvent event);
 
-  void closeInlineEditor({required bool project, bool respectGuard = false}) {
-    if (prefs.dismissInlineEditor(project: project, respectGuard: respectGuard))
+  void closeInlineEditor({bool respectGuard = false}) {
+    if (prefs.dismissAssistantEditor(respectGuard: respectGuard)) {
       notify(StoreMask.prefs);
+    }
   }
 
-  void dismissProjectEditor() =>
-      closeInlineEditor(project: true, respectGuard: true);
-  void dismissAssistantEditor() =>
-      closeInlineEditor(project: false, respectGuard: true);
+  void dismissAssistantEditor() => closeInlineEditor(respectGuard: true);
 
   @override
   void dispose() {
