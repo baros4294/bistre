@@ -448,6 +448,194 @@ fn doc_links_checks_html_src_and_href_relative_paths() -> Result<(), String> {
 }
 
 #[test]
+fn doc_links_checks_agents_md_and_changelog_md() -> Result<(), String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/bistre-agents-links-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(&root.join("docs/OK.md"), "# Ok\n")?;
+    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
+    crate::io_util::write_string(
+        &root.join("AGENTS.md"),
+        "[ok](docs/OK.md)\n[broken](docs/GONE.md)\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("CHANGELOG.md"),
+        "[ok](docs/OK.md)\n[broken](docs/specs/00-architecture.md)\nHistorical `just removed-recipe` and `tools/bistre_guard/**`.\n",
+    )?;
+
+    let mut link_findings = Vec::new();
+    crate::doc_checks::check_doc_links(&root, &mut link_findings);
+    let mut ref_findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut ref_findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        link_findings.len(),
+        2,
+        "expected 2 findings, got: {link_findings:?}"
+    );
+    assert!(
+        link_findings.iter().any(|f| {
+            f.file == "AGENTS.md"
+                && f.line == 2
+                && f.rule == "doc-link"
+                && f.message.contains("docs/GONE.md")
+        }),
+        "expected broken link finding in AGENTS.md:2, got: {link_findings:?}"
+    );
+    assert!(
+        link_findings.iter().any(|f| {
+            f.file == "CHANGELOG.md"
+                && f.line == 2
+                && f.rule == "doc-link"
+                && f.message.contains("docs/specs/00-architecture.md")
+        }),
+        "expected broken link finding in CHANGELOG.md:2, got: {link_findings:?}"
+    );
+    assert!(
+        ref_findings.is_empty(),
+        "expected CHANGELOG.md historical refs to be skipped by check_doc_refs, got: {ref_findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn doc_refs_catches_stale_just_recipes_and_allows_valid_ones() -> Result<(), String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/bistre-doc-just-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(
+        &root.join("justfile"),
+        concat!(
+            "set shell := [\"bash\", \"-c\"]\n",
+            "alias c := check\n",
+            "check:\n",
+            "    echo ok\n",
+            "bump part:\n",
+            "    echo {{part}}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("AGENTS.md"),
+        concat!(
+            "Run `just check`, `just c`, `just bump minor`, `just --list`, `just <recipe>`.\n",
+            "Install with `cargo install just`.\n",
+            "Stale inline: `just codegen-frb` and `just policy-verify`.\n",
+            "```bash\n",
+            "# just ignored-comment\n",
+            "just check\n",
+            "just dead-code --strict\n",
+            "```\n",
+            "```text\n",
+            "just ignored-in-text-fence\n",
+            "```\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 3, "expected 3 findings, got: {findings:?}");
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "AGENTS.md"
+                && f.line == 3
+                && f.rule == "doc-just-recipe"
+                && f.message.contains("codegen-frb")
+        }),
+        "expected codegen-frb finding, got: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "AGENTS.md"
+                && f.line == 3
+                && f.rule == "doc-just-recipe"
+                && f.message.contains("policy-verify")
+        }),
+        "expected policy-verify finding, got: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "AGENTS.md"
+                && f.line == 7
+                && f.rule == "doc-just-recipe"
+                && f.message.contains("dead-code")
+        }),
+        "expected dead-code finding in bash fence, got: {findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn doc_refs_catches_deleted_repo_paths_and_handles_globs() -> Result<(), String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/bistre-doc-paths-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    std::fs::create_dir_all(root.join("tools/bistre-tool")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join(".agents/skills/plan")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join("l10n/catalog")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(&root.join("docs/GUIDE.md"), "# Guide\n")?;
+    crate::io_util::write_string(
+        &root.join("AGENTS.md"),
+        concat!(
+            "Valid: `tools/bistre-tool`, `.agents/skills/*/SKILL.md`, `l10n/catalog/<bcp47>.bistre-l10n.json`, `apps/bistre_app/build/`.\n",
+            "Stale globs: `tools/bistre_guard/**` and `.guard/**`.\n",
+            "Stale script: `python3 .github/scripts/mutants_manifest.py validate`.\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 3, "expected 3 findings, got: {findings:?}");
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "AGENTS.md"
+                && f.line == 2
+                && f.rule == "doc-path"
+                && f.message.contains("tools/bistre_guard/**")
+        }),
+        "expected tools/bistre_guard/** finding, got: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "AGENTS.md"
+                && f.line == 2
+                && f.rule == "doc-path"
+                && f.message.contains(".guard/**")
+        }),
+        "expected .guard/** finding, got: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "AGENTS.md"
+                && f.line == 3
+                && f.rule == "doc-path"
+                && f.message.contains(".github/scripts/mutants_manifest.py")
+        }),
+        "expected mutants_manifest.py finding, got: {findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn flutter_test_shards_accepts_registered_and_excluded_files_and_catches_unregistered()
 -> Result<(), String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(

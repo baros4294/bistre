@@ -28,7 +28,7 @@ The Cargo workspace (Rust edition 2024, MSRV 1.100, version `2.8.0`) contains se
 - **Agent and harness tables**: `agent_runs`, `agent_run_chunks`, `run_steps`, `steering_queue`, `todo_items`, `workspace_checkpoints`, `memory_entries`, `cron_jobs`, `background_tasks`, `tool_execution_intents`, `subagent_transcript_nodes`, `subagent_mailbox`.
 - **Operations tables**: `wallet_ledger`, `ota_state`, `engine_events_log`, `pending_remote_deletions`.
 - **Durability and backups**: WAL mode with `synchronous = FULL`, single writer serialization, bounded reader pool, and atomic backups using `rusqlite::backup::Backup` to a temporary file followed by `sync_all` and atomic rename.
-- **Sync archives**: `bistre-core/src/sync/archive.rs` packages encrypted workspace snapshots with SHA-256 verification per attachment stored in archive metadata and restores them through a staged transaction.
+- **Sync archives**: `crates/bistre-core/src/engine/chat_extras.rs` and `crates/bistre-core/src/platform/archive_validate.rs` package and validate workspace snapshots with SHA-256 verification per attachment and restore them through a staged transaction.
 
 ## Cryptography and Security Boundaries
 
