@@ -54,7 +54,7 @@
     "apps/bistre_app/lib/design/controls/bistre_color_picker.dart": 513,
     "apps/bistre_app/lib/design/controls/bistre_controls.dart": 475,
     "apps/bistre_app/lib/design/primitives/ink_primitives.dart": 724,
-    "apps/bistre_app/lib/design/theme/bistre_theme.dart": 578,
+    "apps/bistre_app/lib/design/theme/bistre_theme.dart": 571,
     "apps/bistre_app/lib/features/chat/composer/folio_composer.dart": 598,
     "apps/bistre_app/lib/features/chat/composer/media_options_popover.dart": 490,
     "apps/bistre_app/lib/features/chat/feed/folio_message_feed.dart": 796,
@@ -525,7 +525,7 @@
     "analysis_options.yaml": "aa9ebe23eeca5c221d71296b40ffbebb30b22fe0c8937d622106e4586aa8cc57",
     "apps/bistre_app/analysis_options.yaml": "5bd79b1564a34088451093b2777c12669b90596e1a857008b774bd4fb4a3f34a",
     "clippy.toml": "b438ee072847fb96623af920eae100b757f793affe8f243f4974ae09e4735e61",
-    "deny.toml": "08d4f5a51f1f8491ef5cf7a8bd919c30b4fbe983b3e17ad844c130551c39af81",
-    "justfile": "72efae709fbc0e38a8d3291846c5ad7834a92b0fa9aaff31a0b988d07ae2fe63"
+    "deny.toml": "f6334bb4f6a1e5de7a2eeab42c9937ec8704ed410d97ff5a72f7db783d3c5728",
+    "justfile": "ce140d019a0413ff227caa2247459ac1f532f6e756e80702128079e3ffb1e982"
   }
 }

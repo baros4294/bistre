@@ -268,11 +268,57 @@ pub fn escape_html(input: &str) -> String {
     out
 }
 
+/// Parses a `RUST_LOG`-style level or comma-separated `target=level` directive into a max
+/// `LevelFilter` without pulling `tracing-subscriber/env-filter` (`matchers` / dense DFA).
+#[must_use]
+pub fn parse_rust_log_level(raw: Option<&str>) -> tracing::level_filters::LevelFilter {
+    use std::str::FromStr;
+    use tracing::level_filters::LevelFilter;
+    raw.unwrap_or_default()
+        .split(',')
+        .filter_map(|part| {
+            let token = part.rsplit('=').next().unwrap_or(part).trim();
+            match LevelFilter::from_str(token) {
+                Ok(level) => Some(level),
+                Err(_) => None,
+            }
+        })
+        .max()
+        .unwrap_or(LevelFilter::ERROR)
+}
+
+/// Reads `RUST_LOG` from the process environment and parses it with [`parse_rust_log_level`].
+#[must_use]
+pub fn rust_log_level_from_env() -> tracing::level_filters::LevelFilter {
+    let raw = match std::env::var("RUST_LOG") {
+        Ok(value) => Some(value),
+        Err(_) => None,
+    };
+    parse_rust_log_level(raw.as_deref())
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
     use super::*;
+
+    #[test]
+    fn parse_rust_log_level_directives() {
+        use tracing::level_filters::LevelFilter;
+        assert_eq!(parse_rust_log_level(None), LevelFilter::ERROR);
+        assert_eq!(parse_rust_log_level(Some("")), LevelFilter::ERROR);
+        assert_eq!(parse_rust_log_level(Some("info")), LevelFilter::INFO);
+        assert_eq!(parse_rust_log_level(Some("OFF")), LevelFilter::OFF);
+        assert_eq!(
+            parse_rust_log_level(Some("warn,bistre_core=debug")),
+            LevelFilter::DEBUG
+        );
+        assert_eq!(
+            parse_rust_log_level(Some("bistre_daemon=trace,unknown")),
+            LevelFilter::TRACE
+        );
+    }
 
     #[test]
     fn data_dir_relocation_roundtrips_internal_paths_and_rejects_traversal() {

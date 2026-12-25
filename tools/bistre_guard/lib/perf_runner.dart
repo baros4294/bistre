@@ -49,8 +49,10 @@ int get desktopIdleThreadsBudget =>
 const int daemonIdleThreadsBudget = 6;
 const int daemonIdleRssBudgetBytes = 24 * 1024 * 1024;
 const int daemonIdleRssHardFailBytes = 32 * 1024 * 1024;
-const int desktopDaemonBudgetKib = 14336;
-const int desktopFfiLibBudgetKib = 2252;
+const int desktopDaemonBudgetKib = 13312;
+const int desktopDaemonHardFailKib = 14848;
+const int desktopFfiLibBudgetKib = 2048;
+const int desktopFfiLibHardFailKib = 2355;
 const int desktopBundleBudgetMb = 33;
 const double streamFrameP95BudgetMs = 7.5;
 const double streamFrameP95Budget60HzMs = 12;
@@ -436,7 +438,7 @@ List<PerfMetric> _buildReleaseMetrics({
         artifacts.daemonBytes ~/ 1024,
         'KiB',
         budget: desktopDaemonBudgetKib,
-        hardFail: 16384,
+        hardFail: desktopDaemonHardFailKib,
         mode: PerfBuildMode.releaseAot,
       ),
       if (artifacts.ffiLibBytes != null)
@@ -445,7 +447,7 @@ List<PerfMetric> _buildReleaseMetrics({
           artifacts.ffiLibBytes! ~/ 1024,
           'KiB',
           budget: desktopFfiLibBudgetKib,
-          hardFail: 2560,
+          hardFail: desktopFfiLibHardFailKib,
           mode: PerfBuildMode.releaseAot,
         ),
       PerfMetric(
