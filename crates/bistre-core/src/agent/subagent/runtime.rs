@@ -168,6 +168,8 @@ pub(crate) async fn prepare_child_worktree_session(
         };
         svc.record(parent_run_id, "git", st);
     }
+    let lock = services.subagent_scheduler.merge_lock(&repo_root);
+    let wt_guard = lock.lock().await;
     let state = prepare_overlay_worktree(&repo_root, &services.data_dir, srid)
         .await
         .inspect_err(|e| {
@@ -177,6 +179,7 @@ pub(crate) async fn prepare_child_worktree_session(
                 "overlay worktree failed"
             );
         })?;
+    drop(wt_guard);
     bind_worktree_root(child_tools, &state.worktree_path);
     let patch = AgentRunUpdate {
         worktree_path: Some(Some(state.worktree_path.clone())),
@@ -221,6 +224,7 @@ pub(crate) async fn acquire_writer_permit(
 
 async fn complete_worktree_helper(
     storage: &StorageHandle,
+    services: &StreamServices,
     events_tx: &broadcast::Sender<EngineEvent>,
     sub_run_id: Option<&str>,
     cancel_flag: &AtomicBool,
@@ -231,8 +235,15 @@ async fn complete_worktree_helper(
     bistre_protocol::BackgroundTaskStatus,
     String,
 ) {
-    let status_override =
-        finalize_child_worktree_session(storage, events_tx, sub_run_id, wt, &mut out).await;
+    let status_override = finalize_child_worktree_session(
+        storage,
+        events_tx,
+        &services.subagent_scheduler,
+        sub_run_id,
+        wt,
+        &mut out,
+    )
+    .await;
     let meta = HelperFinishMeta {
         cancelled: cancel_flag.load(Ordering::SeqCst),
         child_stopped: out.child_stopped,
@@ -277,7 +288,7 @@ pub(crate) async fn run_worktree_helper_task(
     }
     .await;
     let (out, wt) = res.unwrap_or_else(|err| (HelperRunOutcome::err(err, init_cost), None));
-    complete_worktree_helper(st, tx, srid, ctx.cancel_flag, wt.as_ref(), out).await
+    complete_worktree_helper(st, svc, tx, srid, ctx.cancel_flag, wt.as_ref(), out).await
 }
 
 pub(crate) fn writer_semaphore_for(
@@ -408,6 +419,7 @@ async fn run_resumed_subagent_task(
     };
     let (_, bg_st, summary) = complete_worktree_helper(
         st,
+        svc,
         tx,
         Some(&run.id),
         &env.parent_cancel_flag,

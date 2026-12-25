@@ -33,7 +33,6 @@ concurrency:
 env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_PROFILE_TEST_DEBUG: "0"
   PROPTEST_CASES: "8"
   RUST_VERSION: "1.100.0"
   FLUTTER_VERSION: "3.50.1"
@@ -1028,6 +1027,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
       contents: read # checkout repository for sharded Rust nextest runs
@@ -1279,6 +1279,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
       contents: read # checkout repository for daemon/FFI build and live Flutter-to-Rust FFI round-trip test
@@ -1334,9 +1335,9 @@ jobs:
       - name: Setup Rust toolchain, cargo cache, and cargo-nextest
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          cache-shared-key: rust-fortress-v4-${{ matrix.os }} # read-only reuse of rust-test cache (saved by rust-test shard 1 on main)
+          cache-shared-key: rust-ffi-v1-${{ matrix.os }} # caches both daemon+ffi default build and bistre-ffi --features in-process-engine test build on main
           cache-workspace-crates: "true"
-          cache-save-if: "false"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
           install-tools: cargo-nextest@0.9.152
       - name: Build daemon and FFI library for round-trip test
         shell: bash
@@ -2522,6 +2523,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
       contents: read # checkout repository for Callgrind Ir benchmark and bounded-memory stress checks

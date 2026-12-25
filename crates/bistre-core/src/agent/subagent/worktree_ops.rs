@@ -205,11 +205,15 @@ pub(crate) async fn apply_subagent_worktree(
 pub(crate) async fn discard_subagent_worktree(
     st: &StorageHandle,
     tx: &broadcast::Sender<EngineEvent>,
+    scheduler: &crate::agent::subagent::AdaptiveScheduler,
     data_dir: &Path,
     id: String,
 ) -> BistreResult<WorktreeConflictResult> {
     let (_, state) = resolve_subagent_worktree(st, data_dir, &id, true)?;
+    let lock = scheduler.merge_lock(Path::new(&state.source_root));
+    let guard = lock.lock().await;
     cleanup_state(&state).await?;
+    drop(guard);
     emit_status(
         st,
         tx,
@@ -265,7 +269,8 @@ pub(crate) async fn dispatch_subagent_worktree_tool(
             let res = if act == "apply" {
                 apply_subagent_worktree(st, tx, &svc.subagent_scheduler, &svc.data_dir, id).await?
             } else {
-                discard_subagent_worktree(st, tx, &svc.data_dir, id).await?
+                discard_subagent_worktree(st, tx, &svc.subagent_scheduler, &svc.data_dir, id)
+                    .await?
             };
             let ok = if act == "apply" {
                 res.applied || res.status == S::Completed
@@ -292,11 +297,14 @@ pub(crate) async fn dispatch_subagent_worktree_tool(
 pub(crate) async fn finalize_child_worktree_session(
     st: &StorageHandle,
     tx: &broadcast::Sender<EngineEvent>,
+    scheduler: &crate::agent::subagent::AdaptiveScheduler,
     sub_run_id: Option<&str>,
     state: Option<&SubagentWorktreeState>,
     out: &mut HelperRunOutcome,
 ) -> Option<S> {
     let state = state.filter(|_| !out.child_stopped)?;
+    let lock = scheduler.merge_lock(Path::new(&state.source_root));
+    let guard = lock.lock().await;
     if out.result.is_err() {
         note_write("worktree_cleanup", cleanup_state(state).await);
         return None;
@@ -319,6 +327,7 @@ pub(crate) async fn finalize_child_worktree_session(
             return None;
         }
     };
+    drop(guard);
     if let Some(srid) = sub_run_id {
         if let Some(warn) =
             detect_sibling_worktree_overlaps(st, srid, Path::new(&state.source_root), &files).await

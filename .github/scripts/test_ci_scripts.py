@@ -6157,9 +6157,9 @@ class CiTieringAndPlannerTests(unittest.TestCase):
 
         ffi_roundtrip_job = ci_yml.split("  ffi-roundtrip:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
         self.assertIn("if: needs.plan.outputs.ffi_roundtrip == 'true'", ffi_roundtrip_job)
-        self.assertIn("cache-shared-key: rust-fortress-v4-${{ matrix.os }}", ffi_roundtrip_job)
+        self.assertIn("cache-shared-key: rust-ffi-v1-${{ matrix.os }}", ffi_roundtrip_job)
         self.assertIn('cache-workspace-crates: "true"', ffi_roundtrip_job)
-        self.assertIn('cache-save-if: "false"', ffi_roundtrip_job)
+        self.assertIn("github.ref == 'refs/heads/main'", ffi_roundtrip_job)
         self.assertIn("mold-debs-v1-${{ runner.os }}-ubuntu-24.04", ffi_roundtrip_job)
         self.assertIn("ffi_roundtrip_test.dart", ffi_roundtrip_job)
         self.assertIn("-p bistre-ffi --features in-process-engine", ffi_roundtrip_job)
@@ -6679,8 +6679,15 @@ sys.exit(0)
         self.assertIn("id: security-tools-cache", workflow_sec_job)
         self.assertIn("ci-security-tools-v1-${{ runner.os }}-actionlint-1.7.12-zizmor-1.33.1", workflow_sec_job)
 
-        self.assertIn('PROPTEST_CASES: "8"', ci_yml)
-        self.assertIn('CARGO_PROFILE_TEST_DEBUG: "0"', ci_yml)
+        top_env = ci_yml.split("\njobs:\n", 1)[0]
+        self.assertIn('PROPTEST_CASES: "8"', top_env)
+        self.assertNotIn('CARGO_PROFILE_TEST_DEBUG: "0"', top_env)
+        rust_lint_section = ci_yml.split("  rust-lint:\n", 1)[1].split("\n  rust-test:\n", 1)[0]
+        rust_test_section = ci_yml.split("  rust-test:\n", 1)[1].split("\n  ffi-roundtrip:\n", 1)[0]
+        ffi_section = ci_yml.split("  ffi-roundtrip:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
+        self.assertNotIn('CARGO_PROFILE_TEST_DEBUG: "0"', rust_lint_section)
+        self.assertIn('CARGO_PROFILE_TEST_DEBUG: "0"', rust_test_section)
+        self.assertIn('CARGO_PROFILE_TEST_DEBUG: "0"', ffi_section)
         nextest_toml = (REPO_ROOT / ".config" / "nextest.toml").read_text(encoding="utf-8")
         self.assertIn("[profile.fast]", nextest_toml)
         self.assertIn("[profile.ci-fast]", nextest_toml)

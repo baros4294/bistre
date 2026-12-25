@@ -30,7 +30,7 @@ impl InProcessEngine {
         self.manage_subagent_worktree(action: String, sub_run_id: Option<String>) -> WorktreeConflictResult => self.manage_subagent_worktree_inner(&action, sub_run_id).await;
         self.get_subagent_conflict_diff(sub_run_id: String) -> WorktreeConflictResult => worktree_ops::get_subagent_conflict_diff(&self.storage, &self.data_dir, sub_run_id).await;
         self.apply_subagent_worktree(sub_run_id: String) -> WorktreeConflictResult => worktree_ops::apply_subagent_worktree(&self.storage, &self.events_tx, &self.subagent_scheduler, &self.data_dir, sub_run_id).await;
-        self.discard_subagent_worktree(sub_run_id: String) -> WorktreeConflictResult => worktree_ops::discard_subagent_worktree(&self.storage, &self.events_tx, &self.data_dir, sub_run_id).await;
+        self.discard_subagent_worktree(sub_run_id: String) -> WorktreeConflictResult => worktree_ops::discard_subagent_worktree(&self.storage, &self.events_tx, &self.subagent_scheduler, &self.data_dir, sub_run_id).await;
     }
 
     fn control_subagent_user(
@@ -100,6 +100,7 @@ impl InProcessEngine {
                 worktree_ops::discard_subagent_worktree(
                     &self.storage,
                     &self.events_tx,
+                    &self.subagent_scheduler,
                     &self.data_dir,
                     need()?,
                 )
