@@ -181,11 +181,30 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'listPinnedNodes' => g(() => stubPinnedNodes(gw, s(0))),
     'listTreeOutline' => g(() => stubTreeOutline(gw.nodesOf(s(0)))),
     'appendNode' => g(() => _appendNode(gw, c)),
-    'deleteNode' => g<void>(
-      () => gw.nodes.removeWhere(
-        (n) => n.threadId == c.named['threadId'] && n.id == c.named['nodeId'],
-      ),
-    ),
+    'deleteNode' => g<void>(() {
+      final tid = c.named['threadId'] as String?;
+      final nid = c.named['nodeId'] as String?;
+      final idx = gw.nodes.indexWhere((n) => n.threadId == tid && n.id == nid);
+      if (idx < 0) return;
+      final deleted = gw.nodes.removeAt(idx);
+      for (var i = 0; i < gw.nodes.length; i++) {
+        final n = gw.nodes[i];
+        if (n.threadId == tid && n.parentId == nid) {
+          gw.nodes[i] = EngineNode(
+            id: n.id,
+            threadId: n.threadId,
+            parentId: deleted.parentId,
+            role: n.role,
+            content: n.content,
+            providerMetaJson: n.providerMetaJson,
+            createdAtMs: n.createdAtMs,
+            attachments: n.attachments,
+            interrupted: n.interrupted,
+            truncated: n.truncated,
+          );
+        }
+      }
+    }),
     'clearThreadMessages' => g<void>(
       () => gw.nodes.removeWhere((n) => n.threadId == c.arg(0)),
     ),
@@ -232,7 +251,7 @@ List<EngineThread> _sortedThreads(RecordingStubGateway gw) =>
 EngineThread _createThread(RecordingStubGateway gw, StubCall c) {
   final ts = ++gw.clock;
   final t = EngineThread(
-    id: 'thread-${gw.threads.length + 1}',
+    id: 'thread-${++gw.threadSeq}',
     workspaceId: c.named['projectId'] as String? ?? 'ws-default',
     title: c.arg(0)! as String,
     mode: c.arg(1)! as String,

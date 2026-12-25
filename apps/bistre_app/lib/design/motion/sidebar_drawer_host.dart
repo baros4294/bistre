@@ -7,7 +7,7 @@ import '../overlays/popover_placement.dart';
 import '../theme/bistre_theme.dart';
 
 /// Standard Flutter desktop sidebar dock (zero custom spring physics or layout animations).
-class SidebarDock extends StatelessWidget {
+class SidebarDock extends StatefulWidget {
   const SidebarDock({
     super.key,
     required this.open,
@@ -30,42 +30,81 @@ class SidebarDock extends StatelessWidget {
   final bool reduceMotionOverride;
 
   @override
+  State<SidebarDock> createState() => _SidebarDockState();
+}
+
+class _SidebarDockState extends State<SidebarDock> {
+  final _DrawerFocusTrap _overlayTrap = _DrawerFocusTrap(
+    'sidebar_dock_overlay',
+  );
+  bool _overlayActive = false;
+
+  void _syncOverlayTrap(bool active) {
+    if (_overlayActive == active) return;
+    _overlayActive = active;
+    _overlayTrap.sync(active: active, onDismiss: widget.onDismissOverlay);
+  }
+
+  @override
+  void didUpdateWidget(covariant SidebarDock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.open && _overlayActive) {
+      _syncOverlayTrap(false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _overlayTrap.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!open) return child;
-    final panel = sidebar ?? sidebarBuilder!(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final theme = BistreTheme.of(context);
-        final shouldOverlay =
-            constraints.maxWidth < minDockedContentWidth + 240.0;
-        if (shouldOverlay) {
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              child,
-              if (onDismissOverlay case final dismiss?)
-                overlayDismissBackdrop(
-                  context,
-                  onDismiss: dismiss,
-                  color: theme.scrim,
-                ),
-              PositionedDirectional(
-                top: 0,
-                bottom: 0,
-                start: trailing ? null : 0,
-                end: trailing ? 0 : null,
-                child: panel,
-              ),
-            ],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: trailing
-              ? [Expanded(child: child), panel]
-              : [panel, Expanded(child: child)],
-        );
-      },
+    final boundedChild = RepaintBoundary(child: widget.child);
+    if (!widget.open) {
+      _syncOverlayTrap(false);
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [Expanded(child: boundedChild)],
+      );
+    }
+    final theme = BistreTheme.of(context);
+    final panel = widget.sidebar ?? widget.sidebarBuilder!(context);
+    final availableWidth = MediaQuery.sizeOf(context).width;
+    final shouldOverlay = availableWidth < widget.minDockedContentWidth + 240.0;
+    _syncOverlayTrap(shouldOverlay);
+    final boundedPanel = RepaintBoundary(child: panel);
+    if (shouldOverlay) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          excludeInertSubtree(excluding: true, child: boundedChild),
+          if (widget.onDismissOverlay case final dismiss?)
+            overlayDismissBackdrop(
+              context,
+              onDismiss: dismiss,
+              color: theme.scrim,
+            ),
+          PositionedDirectional(
+            top: 0,
+            bottom: 0,
+            start: widget.trailing ? null : 0,
+            end: widget.trailing ? 0 : null,
+            child: _overlayTrap.wrapPanel(
+              active: true,
+              onDismiss: widget.onDismissOverlay,
+              child: boundedPanel,
+            ),
+          ),
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: widget.trailing
+          ? [Expanded(child: boundedChild), boundedPanel]
+          : [boundedPanel, Expanded(child: boundedChild)],
     );
   }
 }
@@ -84,46 +123,66 @@ class SidebarDockSlideFollower extends StatelessWidget {
   final double trailingFactor;
 
   @override
-  Widget build(BuildContext context) => child;
+  Widget build(BuildContext context) => RepaintBoundary(child: child);
 }
 
 class _DrawerFocusTrap {
-  _DrawerFocusTrap(this._debugLabel);
-  final String _debugLabel;
-  final FocusScopeNode _scope = FocusScopeNode();
+  _DrawerFocusTrap(String debugLabel)
+    : _scope = FocusScopeNode(debugLabel: debugLabel);
+
+  final FocusScopeNode _scope;
   FocusNode? _returnFocus;
+  VoidCallback? _registeredDismiss;
 
   void captureReturnFocus() {
-    final current = FocusManager.instance.primaryFocus;
-    if (current != null && current.canRequestFocus) _returnFocus = current;
+    _returnFocus ??= FocusManager.instance.primaryFocus;
   }
 
-  void sync({required bool active, required VoidCallback onDismiss}) {
-    if (active) {
-      _scope.requestFocus();
+  void _unregisterDismiss() {
+    if (_registeredDismiss == null) return;
+    AnchoredPopoverRegistry.unregister(_registeredDismiss!);
+    _registeredDismiss = null;
+  }
+
+  void sync({required bool active, required VoidCallback? onDismiss}) {
+    if (active && onDismiss != null) {
+      captureReturnFocus();
+      if (_registeredDismiss != onDismiss) {
+        _unregisterDismiss();
+        _registeredDismiss = onDismiss;
+        AnchoredPopoverRegistry.register(onDismiss);
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _scope.context;
+        if (ctx != null && ctx.mounted) _scope.requestFocus();
+      });
     } else {
+      _unregisterDismiss();
       final ret = _returnFocus;
       _returnFocus = null;
-      if (ret != null && ret.canRequestFocus && ret.context != null) {
-        ret.requestFocus();
-      }
+      restoreFocusNextFrame(ret);
     }
   }
 
   Widget wrapPanel({
     required bool active,
-    required VoidCallback onDismiss,
+    required VoidCallback? onDismiss,
     required Widget child,
-  }) => FocusScope(
-    node: _scope,
-    debugLabel: _debugLabel,
-    canRequestFocus: active,
-    skipTraversal: !active,
-    child: child,
-  );
+  }) => !active
+      ? child
+      : Semantics(
+          scopesRoute: true,
+          explicitChildNodes: true,
+          child: BistreOverlayFocusTrap(
+            focusScopeNode: _scope,
+            onDismiss: onDismiss,
+            restoreFocus: false,
+            child: child,
+          ),
+        );
 
   void dispose() {
-    _returnFocus = null;
+    _unregisterDismiss();
     _scope.dispose();
   }
 }

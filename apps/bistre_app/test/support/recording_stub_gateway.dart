@@ -52,6 +52,7 @@ class RecordingStubGateway implements BistreEngineGateway {
 
   EngineSettings settings;
   int clock = 10;
+  int threadSeq = 0;
   int _replySeq = 0;
 
   Stream<BistreEvent> get eventStream => _events.stream;
@@ -80,7 +81,7 @@ class RecordingStubGateway implements BistreEngineGateway {
   EngineThread seedThread({required String title, int? updatedAtMs}) {
     final ts = updatedAtMs ?? ++clock;
     final t = EngineThread(
-      id: 'thread-${threads.length + 1}',
+      id: 'thread-${++threadSeq}',
       workspaceId: 'ws-default',
       title: title,
       mode: 'chat',

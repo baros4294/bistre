@@ -230,6 +230,9 @@ class BistreNativeBridge {
 
   static BistreNativeBridge? _instance;
   static bool _probeFailed = false;
+  static bool _runtimeInitialized = false;
+
+  static bool get isRuntimeInitialized => _runtimeInitialized;
 
   final _AllocDart _alloc;
   final _FreeDart _free;
@@ -611,14 +614,22 @@ class BistreNativeBridge {
   }
 }
 
-Future<String> initRuntime({required String dataDir, Uint8List? vaultKey}) =>
-    BistreNativeBridge.ensureInitialized().initRuntime(
-      dataDir: dataDir,
-      vaultKey: vaultKey,
-    );
+Future<String> initRuntime({
+  required String dataDir,
+  Uint8List? vaultKey,
+}) async {
+  final res = await BistreNativeBridge.ensureInitialized().initRuntime(
+    dataDir: dataDir,
+    vaultKey: vaultKey,
+  );
+  BistreNativeBridge._runtimeInitialized = true;
+  return res;
+}
 
-Future<void> shutdownRuntime() =>
-    BistreNativeBridge.ensureInitialized().shutdownRuntime();
+Future<void> shutdownRuntime() async {
+  BistreNativeBridge._runtimeInitialized = false;
+  await BistreNativeBridge.ensureInitialized().shutdownRuntime();
+}
 
 Future<String> rpcCall({required String method, required String paramsJson}) =>
     BistreNativeBridge.ensureInitialized().rpcCall(
@@ -680,15 +691,30 @@ String? parseMarkdownAstJsonOrNull(String markdown) =>
 Future<String> linuxHostCall({
   required String action,
   required String argsJson,
-}) => BistreNativeBridge.ensureInitialized().linuxHostCall(
-  action: action,
-  argsJson: argsJson,
-);
+}) {
+  if (!BistreNativeBridge.isRuntimeInitialized) {
+    return Future<String>.error(StateError('diag.runtime.not_initialized'));
+  }
+  return BistreNativeBridge.ensureInitialized().linuxHostCall(
+    action: action,
+    argsJson: argsJson,
+  );
+}
 
-Future<bool> linuxPlayWavBytes({required List<int> wavBytes}) =>
-    BistreNativeBridge.ensureInitialized().linuxPlayWavBytes(
-      wavBytes: wavBytes,
+Future<bool> linuxPlayWavBytes({required List<int> wavBytes}) {
+  if (!BistreNativeBridge.isRuntimeInitialized) {
+    return Future<bool>.error(StateError('diag.runtime.not_initialized'));
+  }
+  return BistreNativeBridge.ensureInitialized().linuxPlayWavBytes(
+    wavBytes: wavBytes,
+  );
+}
+
+Future<ClipboardAttachments> linuxClipboardAttachments() {
+  if (!BistreNativeBridge.isRuntimeInitialized) {
+    return Future<ClipboardAttachments>.error(
+      StateError('diag.runtime.not_initialized'),
     );
-
-Future<ClipboardAttachments> linuxClipboardAttachments() =>
-    BistreNativeBridge.ensureInitialized().linuxClipboardAttachments();
+  }
+  return BistreNativeBridge.ensureInitialized().linuxClipboardAttachments();
+}

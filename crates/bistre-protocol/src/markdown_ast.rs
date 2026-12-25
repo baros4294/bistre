@@ -229,6 +229,22 @@ pub fn parse_markdown_ast(markdown: &str) -> MarkdownDocument {
                         },
                         &mut block_stack,
                     );
+                } else if inline_stack.is_empty()
+                    && matches!(
+                        block_stack.last(),
+                        Some(BlockFrame::Document(_) | BlockFrame::BlockQuote(_))
+                    )
+                {
+                    if !trimmed.is_empty() {
+                        push_block(
+                            MarkdownBlock::Paragraph {
+                                inlines: vec![MarkdownInline::Text {
+                                    text: trimmed.to_owned(),
+                                }],
+                            },
+                            &mut block_stack,
+                        );
+                    }
                 } else {
                     push_text(raw, &mut block_stack, &mut inline_stack);
                 }

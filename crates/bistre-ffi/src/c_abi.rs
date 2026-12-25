@@ -84,6 +84,11 @@ unsafe fn read_utf8_lossy(ptr: *const u8, len: usize) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+fn report_panic(req_id: u64, cb: BistreAsyncCallback) {
+    let buf = string_to_buf("diag.internal.panic".to_owned());
+    cb(req_id, STATUS_ERR, buf.ptr, buf.len);
+}
+
 fn spawn_async<F>(req_id: u64, cb: BistreAsyncCallback, fut: F)
 where
     F: Future<Output = (i32, Vec<u8>)> + Send + 'static,
@@ -160,11 +165,15 @@ pub unsafe extern "C" fn bistre_free_bytes(ptr: *mut u8, len: usize) {
     if ptr.is_null() || len == 0 {
         return;
     }
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    if catch_unwind(AssertUnwindSafe(|| {
         let slice_ptr = ptr::slice_from_raw_parts_mut(ptr, len);
         // SAFETY: `ptr` and `len` originate from `into_raw_buf` via `Box<[u8]>::into_raw`.
         drop(unsafe { Box::from_raw(slice_ptr) });
-    }));
+    }))
+    .is_err()
+    {
+        tracing::error!("panic caught in bistre_free_bytes");
+    }
 }
 
 /// Returns JSON array of provider dialect descriptors.
@@ -245,7 +254,7 @@ pub unsafe extern "C" fn bistre_init_runtime(
     vault_key_len: usize,
     cb: BistreAsyncCallback,
 ) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    if catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let data_dir = unsafe { read_utf8(data_dir_ptr, data_dir_len) };
         let vault_key = if vault_key_ptr.is_null() || vault_key_len == 0 {
@@ -263,18 +272,26 @@ pub unsafe extern "C" fn bistre_init_runtime(
                 cb(req_id, STATUS_ERR, buf.ptr, buf.len);
             }
         }
-    }));
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
 }
 
 /// Shuts down the active engine.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
 pub extern "C" fn bistre_shutdown_runtime(req_id: u64, cb: BistreAsyncCallback) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    if catch_unwind(AssertUnwindSafe(|| {
         spawn_async(req_id, cb, async move {
             result_unit(api::shutdown_runtime().await)
         });
-    }));
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
 }
 
 /// Dispatches an engine RPC method by name with positional JSON array arguments.
@@ -291,7 +308,7 @@ pub unsafe extern "C" fn bistre_rpc_call(
     params_len: usize,
     cb: BistreAsyncCallback,
 ) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    if catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let method = unsafe { read_utf8(method_ptr, method_len) };
         // SAFETY: Caller upholds valid slice bounds for the call duration.
@@ -305,7 +322,11 @@ pub unsafe extern "C" fn bistre_rpc_call(
                 cb(req_id, STATUS_ERR, buf.ptr, buf.len);
             }
         }
-    }));
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
 }
 
 /// Synthesizes text to raw audio bytes.
@@ -326,7 +347,7 @@ pub unsafe extern "C" fn bistre_synthesize_speech(
     voice_len: usize,
     cb: BistreAsyncCallback,
 ) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    if catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let provider = unsafe { read_utf8(provider_ptr, provider_len) };
         // SAFETY: Caller upholds valid slice bounds for the call duration.
@@ -351,7 +372,11 @@ pub unsafe extern "C" fn bistre_synthesize_speech(
                 cb(req_id, STATUS_ERR, buf.ptr, buf.len);
             }
         }
-    }));
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
 }
 
 /// Fetches raw pre-image bytes for one workspace checkpoint.
@@ -366,7 +391,7 @@ pub unsafe extern "C" fn bistre_get_checkpoint_blob(
     cp_len: usize,
     cb: BistreAsyncCallback,
 ) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    if catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         match unsafe { read_utf8(cp_ptr, cp_len) } {
             Ok(id) => spawn_async(req_id, cb, async move {
@@ -381,7 +406,11 @@ pub unsafe extern "C" fn bistre_get_checkpoint_blob(
                 cb(req_id, STATUS_ERR, buf.ptr, buf.len);
             }
         }
-    }));
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
 }
 
 /// Transcribes a desktop dictation WAV clip.
@@ -396,57 +425,76 @@ pub unsafe extern "C" fn bistre_transcribe_dictation_audio(
     wav_len: usize,
     cb: BistreAsyncCallback,
 ) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    if catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let wav = unsafe { read_bytes(wav_ptr, wav_len) };
         spawn_async(req_id, cb, async move {
             result_string(api::transcribe_dictation_audio(wav).await)
         });
-    }));
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
 }
 
 /// Resets the IPC relaunch circuit-breaker budget and wakes the event-stream supervisor.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
 pub extern "C" fn bistre_reconnect_event_stream(req_id: u64, cb: BistreAsyncCallback) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    if catch_unwind(AssertUnwindSafe(|| {
         let (status, bytes) = result_unit(api::reconnect_event_stream());
         let buf = into_raw_buf(bytes);
         cb(req_id, status, buf.ptr, buf.len);
-    }));
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
 }
 
 /// Cancels any active event stream subscriber task.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
 pub extern "C" fn bistre_unsubscribe_events(req_id: u64, cb: BistreAsyncCallback) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    if catch_unwind(AssertUnwindSafe(|| {
         let (status, bytes) = result_unit(api::unsubscribe_events());
         let buf = into_raw_buf(bytes);
         cb(req_id, status, buf.ptr, buf.len);
-    }));
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
 }
 
 /// Subscribes to coalesced engine events, invoking `cb` for each frame and `EVENT_KIND_CLOSED` on exit.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
 pub extern "C" fn bistre_subscribe_events(cb: BistreEventCallback) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    if catch_unwind(AssertUnwindSafe(|| {
         let Ok(rt) = TOKIO_RUNTIME.as_ref() else {
             cb(EVENT_KIND_CLOSED, ptr::null_mut(), 0);
             return;
         };
         rt.spawn(async move {
-            let _ = api::subscribe_events_with(|frame| {
+            if let Err(err) = api::subscribe_events_with(|frame| {
                 let kind = frame.kind;
                 let buf = into_raw_buf(encode_event_payload(&frame));
                 cb(kind, buf.ptr, buf.len);
                 true
             })
-            .await;
+            .await
+            {
+                tracing::warn!(error = %err, "event stream subscription ended with error");
+            }
             cb(EVENT_KIND_CLOSED, ptr::null_mut(), 0);
         });
-    }));
+    }))
+    .is_err()
+    {
+        cb(EVENT_KIND_CLOSED, ptr::null_mut(), 0);
+    }
 }
 
 /// Dispatches Linux desktop helper actions.
@@ -463,7 +511,7 @@ pub unsafe extern "C" fn bistre_linux_host_call(
     args_len: usize,
     cb: BistreAsyncCallback,
 ) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    if catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let action = unsafe { read_utf8(action_ptr, action_len) };
         // SAFETY: Caller upholds valid slice bounds for the call duration.
@@ -477,7 +525,11 @@ pub unsafe extern "C" fn bistre_linux_host_call(
                 cb(req_id, STATUS_ERR, buf.ptr, buf.len);
             }
         }
-    }));
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
 }
 
 /// Plays a short RIFF/WAVE clip on Linux.
@@ -492,7 +544,7 @@ pub unsafe extern "C" fn bistre_linux_play_wav_bytes(
     wav_len: usize,
     cb: BistreAsyncCallback,
 ) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    if catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let wav = unsafe { read_bytes(wav_ptr, wav_len) };
         spawn_async(req_id, cb, async move {
@@ -502,7 +554,11 @@ pub unsafe extern "C" fn bistre_linux_play_wav_bytes(
                     .map(|ok| vec![u8::from(ok)]),
             )
         });
-    }));
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
 }
 
 /// Reads copied files or raw PNG bytes from the Linux clipboard.
@@ -510,7 +566,7 @@ pub unsafe extern "C" fn bistre_linux_play_wav_bytes(
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
 pub extern "C" fn bistre_linux_clipboard_attachments(req_id: u64, cb: BistreAsyncCallback) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    if catch_unwind(AssertUnwindSafe(|| {
         spawn_async(req_id, cb, async move {
             result_bytes(api::linux_clipboard_attachments().await.map(|att| {
                 let files_json = serde_json::to_vec(&att.files).unwrap_or_else(|_| b"[]".to_vec());
@@ -523,5 +579,9 @@ pub extern "C" fn bistre_linux_clipboard_attachments(req_id: u64, cb: BistreAsyn
                 out
             }))
         });
-    }));
+    }))
+    .is_err()
+    {
+        report_panic(req_id, cb);
+    }
 }

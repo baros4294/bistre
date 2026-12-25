@@ -810,7 +810,10 @@ class SessionController {
         unawaited(_reconcileEventsLagged());
       case WindowActionRequestedEvent():
         unawaited(() async {
-          if (event.action == 'quit') await shutdownEngine();
+          if (event.action == 'quit') {
+            await shutdownEngine();
+            await BistreDesktopHost.quitWindow();
+          }
         }());
       case EventStreamRestoredEvent():
         _ses.markEventStreamRestored();

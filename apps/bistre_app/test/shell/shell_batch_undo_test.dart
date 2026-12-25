@@ -1,3 +1,4 @@
+import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
@@ -62,52 +63,27 @@ void main() {
     });
   });
 
-  testWidgets(
-    'bulk delete supports 8s Undo restore and commits atomically on expiry',
-    (t) async {
-      final (gw, t1, t2) = _seedSidebarFixture();
-      await withShell(t, gw: gw, (s) async {
-        await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarSelectChats)));
-        await t.pumpAndSettle();
-        await t.tap(_sidebarText(t1.title));
-        await t.tap(_sidebarText(t2.title));
-        await t.pumpAndSettle();
+  testWidgets('bulk delete commits atomically and removes selected threads', (
+    t,
+  ) async {
+    final (gw, t1, t2) = _seedSidebarFixture();
+    await withShell(t, gw: gw, (s) async {
+      await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarSelectChats)));
+      await t.pumpAndSettle();
+      await t.tap(_sidebarText(t1.title));
+      await t.tap(_sidebarText(t2.title));
+      await t.pumpAndSettle();
 
-        await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarBulkDelete)));
-        await t.pumpAndSettle();
+      await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarBulkDelete)));
+      await t.pumpAndSettle();
 
-        expect(gw.callsTo('deleteThreadsBatch'), isEmpty);
-        expect(s.controller.threads.any((x) => x.id == t1.id), isFalse);
-        expect(s.controller.threads.any((x) => x.id == t2.id), isFalse);
-
-        final undo = find.text(s.t(L10nKey.toastUndo));
-        expect(undo, findsOneWidget);
-        await t.tap(undo);
-        await t.pumpAndSettle();
-
-        expect(gw.callsTo('deleteThreadsBatch'), isEmpty);
-        expect(s.controller.threads.any((x) => x.id == t1.id), isTrue);
-        expect(s.controller.threads.any((x) => x.id == t2.id), isTrue);
-
-        await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarSelectChats)));
-        await t.pumpAndSettle();
-        await t.tap(_sidebarText(t1.title));
-        await t.tap(_sidebarText(t2.title));
-        await t.pumpAndSettle();
-        await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarBulkDelete)));
-        await t.pump();
-
-        for (var i = 0; i < 9; i++) {
-          await t.pump(const Duration(seconds: 1));
-        }
-        await t.pumpAndSettle();
-
-        expect(gw.callsTo('deleteThreadsBatch'), hasLength(1));
-        expect(gw.threads.any((x) => x.id == t1.id), isFalse);
-        expect(gw.threads.any((x) => x.id == t2.id), isFalse);
-      });
-    },
-  );
+      expect(gw.callsTo('deleteThreadsBatch'), hasLength(1));
+      expect(s.controller.threads.any((x) => x.id == t1.id), isFalse);
+      expect(s.controller.threads.any((x) => x.id == t2.id), isFalse);
+      expect(gw.threads.any((x) => x.id == t1.id), isFalse);
+      expect(gw.threads.any((x) => x.id == t2.id), isFalse);
+    });
+  });
 
   testWidgets(
     'SidebarChatEntriesCache invalidates on workspace change and RTL renders cleanly',
@@ -146,7 +122,7 @@ void main() {
   );
 
   testWidgets(
-    'deleteMessageNode defers delete with Undo toast, reparents middle node, and restores on Undo',
+    'deleteMessageNode commits immediately, reparents middle node, and shows deleted toast',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final th = gw.seedThread(title: 'Branch chat');
@@ -171,33 +147,19 @@ void main() {
           u2.id,
         ]);
         await _do(t, () => c.deleteMessageNode(a1.id), false);
-        expect(gw.callsTo('deleteNode'), isEmpty);
+        expect(
+          gw.callsTo('deleteNode').map((x) => x.named['nodeId']).toList(),
+          [a1.id],
+        );
         expect(c.visibleBranchNodes.map((n) => n.id).toList(), [u1.id, u2.id]);
         expect(c.visibleBranchNodes.last.parentId, u1.id);
-        expect(
-          (c.toast.value?.key, c.toast.value?.actionKey),
-          (L10nKey.toastNodeDeleted, L10nKey.toastUndo),
-        );
-        final undo = _txt(s.t(L10nKey.toastUndo));
-        expect(undo, findsOne);
-        await _tap(t, undo);
-        expect(gw.callsTo('deleteNode'), isEmpty);
-        expect(c.visibleBranchNodes.map((n) => n.id).toList(), [
-          u1.id,
-          a1.id,
-          u2.id,
-        ]);
-        expect(c.toast.value?.key, L10nKey.toastRestored);
-        for (var i = 0; i < 8; i++) {
-          await t.pump(const Duration(seconds: 1));
-        }
-        expect(gw.callsTo('deleteNode'), isEmpty);
+        expect(c.toast.value?.key, L10nKey.toastNodeDeleted);
       });
     },
   );
 
   testWidgets(
-    'deleteMessageNode commits after 8s, tracks independent timers, and recovers on failure',
+    'deleteMessageNode commits sequential deletes and recovers on gateway failure',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final th = gw.seedThread(title: 'Timers');
@@ -217,37 +179,18 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
         await _do(t, () => c.deleteMessageNode(a1.id), false);
-        for (var i = 0; i < 4; i++) {
-          await t.pump(const Duration(seconds: 1));
-        }
         await _do(t, () => c.deleteMessageNode(u2.id), false);
-        expect(gw.callsTo('deleteNode'), isEmpty);
-        expect(c.visibleBranchNodes.map((n) => n.id).toList(), [u1.id]);
-        for (var i = 0; i < 4; i++) {
-          await t.pump(const Duration(seconds: 1));
-        }
-        expect(
-          gw.callsTo('deleteNode').map((x) => x.named['nodeId']).toList(),
-          [a1.id],
-        );
-        for (var i = 0; i < 4; i++) {
-          await t.pump(const Duration(seconds: 1));
-        }
         expect(
           gw.callsTo('deleteNode').map((x) => x.named['nodeId']).toList(),
           [a1.id, u2.id],
         );
-        expect(c.toast.value, isNull);
+        expect(c.visibleBranchNodes.map((n) => n.id).toList(), [u1.id]);
 
         gw.on<void>(
           'deleteNode',
           (_) => throw StateError('diag.storage.unavailable'),
         );
         await _do(t, () => c.deleteMessageNode(u1.id), false);
-        expect(c.visibleBranchNodes, isEmpty);
-        for (var i = 0; i < 8; i++) {
-          await t.pump(const Duration(seconds: 1));
-        }
         expect(c.lastDiagnosticKey, 'diag.storage.unavailable');
         expect(c.visibleBranchNodes.map((n) => n.id).toList(), [u1.id]);
       });
@@ -293,13 +236,17 @@ void main() {
   );
 
   testWidgets(
-    'Undo delete toast pauses on hover and focus, extends 10x, restores on Undo, and commits on dismiss',
+    'Delete toast pauses on hover, dismisses cleanly, and commits directly',
     (t) async {
       final (gw, a, b) = seedThreadPair('First chat', 'Second chat');
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
         await _do(t, () => c.deleteThread(a.id), false);
-        expect((c.toast.value?.extendable, c.toast.isPaused), (true, false));
+        expect(
+          gw.callsTo('deleteThread').map((call) => call.arg(0)),
+          contains(a.id),
+        );
+        expect(c.toast.value?.key, L10nKey.toastDeleted);
 
         final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
         addTearDown(mouse.removePointer);
@@ -310,27 +257,6 @@ void main() {
         await mouse.moveTo(Offset.zero);
         await t.pump();
         expect(c.toast.isPaused, isFalse);
-
-        final undoText = _txt(s.t(L10nKey.toastUndo));
-        final undoFocus = Focus.of(t.element(undoText));
-        undoFocus.requestFocus();
-        await t.pump();
-        expect(c.toast.isPaused, isTrue);
-        undoFocus.unfocus();
-        await t.pump();
-        expect(c.toast.isPaused, isFalse);
-
-        final extendBtn = _txt(s.t(L10nKey.toastExtendTime));
-        expect(extendBtn, findsOneWidget);
-        for (var i = 0; i < 10; i++) {
-          await _tap(t, extendBtn);
-        }
-        expect((c.toast.value?.extensionsUsed, c.toast.canExtend), (10, false));
-        expect(extendBtn, findsNothing);
-
-        await _tap(t, undoText);
-        expect(c.threads.any((x) => x.id == a.id), isTrue);
-        expect(gw.callsTo('deleteThread'), isEmpty);
 
         await _do(t, () => c.deleteThread(b.id), false);
         final dismissBtn = find.descendant(
@@ -347,7 +273,7 @@ void main() {
   );
 
   testWidgets(
-    'Undo delete toast commits superseded delete on replace, pauses for accessibleNavigation, and fits phone 200%',
+    'Delete toast commits directly, pauses for accessibleNavigation, and fits phone 200%',
     (t) async {
       final (gw, a, b) = seedThreadPair('Alpha', 'Beta');
       await withShell(t, gw: gw, (s) async {
@@ -364,8 +290,18 @@ void main() {
             const FakeAccessibilityFeatures(accessibleNavigation: true);
         addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
         await t.pump();
-        await _do(t, () => c.deleteThread(b.id), false);
+        c.toast.show(
+          ToastMessage(
+            L10nKey.toastDeleted,
+            actionKey: L10nKey.toastUndo,
+            onAction: () {},
+            extendable: true,
+          ),
+          const Duration(seconds: 8),
+        );
+        await t.pump();
         expect(c.toast.isPaused, isTrue);
+        await _do(t, () => c.deleteThread(b.id), false);
       });
       expect(
         gw.callsTo('deleteThread').map((call) => call.arg(0)),
@@ -377,8 +313,7 @@ void main() {
         s,
       ) async {
         await _do(t, () => s.controller.deleteThread(p1.id), false);
-        expect(_txt(s.t(L10nKey.toastUndo)), findsOneWidget);
-        expect(_txt(s.t(L10nKey.toastExtendTime)), findsOneWidget);
+        expect(_txt(s.t(L10nKey.toastDeleted)), findsOneWidget);
         expect(t.takeException(), isNull);
       });
     },

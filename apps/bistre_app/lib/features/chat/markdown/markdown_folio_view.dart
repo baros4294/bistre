@@ -2,11 +2,11 @@ import 'dart:async' show unawaited;
 import 'dart:collection' show LinkedHashMap;
 import 'dart:convert' show jsonDecode;
 
-import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/api.dart' show parseMarkdownAstJsonOrNull;
 import '../../../design/controls/bistre_action_row.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/layout/line_selection.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -69,20 +69,35 @@ class MarkdownFolioView extends StatefulWidget {
   @visibleForTesting
   static void debugClearParseCache() => _astCache.clear();
 
+  static final RegExp _kTexDisplayRe = RegExp(r'\\\[([\s\S]+?)\\\]');
+  static final RegExp _kTexInlineRe = RegExp(r'\\\((.+?)\\\)');
+
+  static String _normalizeTexDelimiters(String source) {
+    if (!source.contains(r'\(') && !source.contains(r'\[')) return source;
+    final parts = source.split('```');
+    for (var i = 0; i < parts.length; i += 2) {
+      parts[i] = parts[i]
+          .replaceAllMapped(_kTexDisplayRe, (m) => '\n\$\$${m.group(1)!}\$\$\n')
+          .replaceAllMapped(_kTexInlineRe, (m) => '\$${m.group(1)!}\$');
+    }
+    return parts.join('```');
+  }
+
   @visibleForTesting
   static List<Map<String, Object?>> parseBlocks(String source) {
     if (source.isEmpty) return const <Map<String, Object?>>[];
-    final cached = _astCache.remove(source);
+    final normalized = _normalizeTexDelimiters(source);
+    final cached = _astCache.remove(normalized);
     if (cached != null) {
-      _astCache[source] = cached;
+      _astCache[normalized] = cached;
       return cached;
     }
-    final blocks = _parseFromRust(source);
-    if (source.length <= 32768) {
+    final blocks = _parseFromRust(normalized);
+    if (normalized.length <= 32768) {
       if (_astCache.length >= _kMaxCacheEntries) {
         _astCache.remove(_astCache.keys.first);
       }
-      _astCache[source] = blocks;
+      _astCache[normalized] = blocks;
     }
     return blocks;
   }
@@ -119,21 +134,6 @@ class MarkdownFolioView extends StatefulWidget {
 }
 
 class _MarkdownFolioViewState extends State<MarkdownFolioView> {
-  final List<TapGestureRecognizer> _recognizers = <TapGestureRecognizer>[];
-
-  void _disposeRecognizers() {
-    for (final r in _recognizers) {
-      r.dispose();
-    }
-    _recognizers.clear();
-  }
-
-  @override
-  void dispose() {
-    _disposeRecognizers();
-    super.dispose();
-  }
-
   void _openLink(String url) {
     final opener = widget.onOpenLink;
     if (opener != null) {
@@ -145,11 +145,14 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
 
   @override
   Widget build(BuildContext context) {
-    _disposeRecognizers();
-    final source = widget.streamRope?.toString() ?? widget.markdown;
-    if (source.trim().isEmpty) return const SizedBox.shrink();
+    final rawSource = widget.streamRope?.sliceFrom(0) ?? widget.markdown;
+    if (rawSource.trim().isEmpty) return const SizedBox.shrink();
+    final source = widget.isStreaming
+        ? _stabilizeStreamingMarkdown(rawSource)
+        : rawSource;
 
     final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.maybeOf(context);
     final blocks = MarkdownFolioView.parseBlocks(source);
     if (blocks.isEmpty) return const SizedBox.shrink();
 
@@ -163,26 +166,133 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
             config: theme.typography,
           );
     final gap = widget.compact ? 6.0 : 10.0;
+    final contentDir = contentDirection(source) ?? Directionality.of(context);
+    final body = Directionality(
+      textDirection: contentDir,
+      child: Builder(
+        builder: (innerContext) {
+          final children = _buildBlockList(
+            innerContext,
+            theme,
+            l10n,
+            blocks,
+            baseStyle,
+            gap: gap,
+          );
+          return LineSelection(
+            key: ValueKey<String?>(l10n?.activeLocale),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: children,
+            ),
+          );
+        },
+      ),
+    );
+    return widget.isStreaming ? RepaintBoundary(child: body) : body;
+  }
+
+  static final RegExp _kDetailsOpenRe = RegExp(
+    r'^\s*<details\b[^>]*>(?:\s*<summary\b[^>]*>(.*?)</summary>)?',
+    caseSensitive: false,
+    dotAll: true,
+  );
+  static final RegExp _kSummaryRe = RegExp(
+    r'^\s*<summary\b[^>]*>(.*?)</summary>\s*$',
+    caseSensitive: false,
+    dotAll: true,
+  );
+  static final RegExp _kDetailsCloseRe = RegExp(
+    r'^\s*</details>\s*$',
+    caseSensitive: false,
+  );
+
+  List<Widget> _buildBlockList(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController? l10n,
+    List<Map<String, Object?>> blocks,
+    TextStyle baseStyle, {
+    required double gap,
+  }) {
     final children = <Widget>[];
     for (var i = 0; i < blocks.length; i++) {
-      final rendered = _buildBlock(context, theme, blocks[i], baseStyle);
+      final block = blocks[i];
+      if (block['kind'] == 'paragraph') {
+        final plain = _plainTextOfBlock(block);
+        final openMatch = _kDetailsOpenRe.firstMatch(plain);
+        if (openMatch != null) {
+          var summary = (openMatch.group(1) ?? '').trim();
+          final bodyBlocks = <Map<String, Object?>>[];
+          var j = i + 1;
+          for (; j < blocks.length; j++) {
+            final curPlain = _plainTextOfBlock(blocks[j]);
+            if (_kDetailsCloseRe.hasMatch(curPlain)) break;
+            if (summary.isEmpty) {
+              final sumMatch = _kSummaryRe.firstMatch(curPlain);
+              if (sumMatch != null) {
+                summary = (sumMatch.group(1) ?? '').trim();
+                continue;
+              }
+            }
+            bodyBlocks.add(blocks[j]);
+          }
+          if (children.isNotEmpty) children.add(SizedBox(height: gap));
+          children.add(
+            _MdDetailsBlock(
+              summary: summary.isEmpty ? 'Details' : summary,
+              baseStyle: baseStyle,
+              bodyBuilder: (ctx) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: _buildBlockList(
+                  ctx,
+                  theme,
+                  l10n,
+                  bodyBlocks,
+                  baseStyle,
+                  gap: gap,
+                ),
+              ),
+            ),
+          );
+          i = j;
+          continue;
+        }
+      }
+      final rendered = _buildBlock(context, theme, l10n, block, baseStyle);
       if (rendered != null) {
         if (children.isNotEmpty) children.add(SizedBox(height: gap));
         children.add(rendered);
       }
     }
-    return LineSelection(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: children,
-      ),
-    );
+    return children;
+  }
+
+  static String _plainTextOfBlock(Map<String, Object?> block) {
+    final buf = StringBuffer();
+    _collectPlainInlines(_asMaps(block['inlines']), buf);
+    return buf.toString();
+  }
+
+  static String _stabilizeStreamingMarkdown(String source) {
+    final split = source.lastIndexOf('\n\n');
+    final tail = split >= 0 ? source.substring(split + 2) : source;
+    final buf = StringBuffer(source);
+    if ('`'.allMatches(tail).length.isOdd) {
+      buf.write('`');
+    } else {
+      if (RegExp(r'\*\*').allMatches(tail).length.isOdd) buf.write('**');
+      if (RegExp(r'~~').allMatches(tail).length.isOdd) buf.write('~~');
+    }
+    return buf.toString();
   }
 
   Widget? _buildBlock(
     BuildContext context,
     BistreThemeData theme,
+    BistreLocalizationController? l10n,
     Map<String, Object?> block,
     TextStyle baseStyle,
   ) {
@@ -192,23 +302,31 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         final level = (block['level'] as num?)?.toInt().clamp(1, 6) ?? 1;
         final inlines = _asMaps(block['inlines']);
         final style = _headingStyle(theme, level);
-        return Padding(
-          padding: EdgeInsetsDirectional.only(top: level <= 2 ? 6 : 2),
-          child: _buildInlineRichText(context, theme, inlines, style),
+        return Semantics(
+          header: true,
+          child: Padding(
+            padding: EdgeInsetsDirectional.only(top: level <= 2 ? 6 : 2),
+            child: _buildInlineRichText(context, theme, l10n, inlines, style),
+          ),
         );
       case 'paragraph':
         final inlines = _asMaps(block['inlines']);
         if (inlines.isEmpty) return null;
-        return _buildInlineRichText(context, theme, inlines, baseStyle);
+        return _buildInlineRichText(context, theme, l10n, inlines, baseStyle);
       case 'code_block':
         final language = (block['language'] as String? ?? '').trim();
-        final code = block['code'] as String? ?? '';
-        return FencedCodeCard(
-          language: language,
-          code: code,
-          onCopyCode: widget.onCopyCode,
-          onSave: widget.onSaveCode,
-          startFolded: widget.foldCodeBlocks,
+        final rawCode = block['code'] as String? ?? '';
+        final code = rawCode.endsWith('\n')
+            ? rawCode.substring(0, rawCode.length - 1)
+            : rawCode;
+        return RepaintBoundary(
+          child: FencedCodeCard(
+            language: language,
+            code: code,
+            onCopyCode: widget.onCopyCode,
+            onSave: widget.onSaveCode,
+            startFolded: widget.foldCodeBlocks,
+          ),
         );
       case 'mermaid_block':
         final source = block['source'] as String? ?? '';
@@ -235,33 +353,11 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         }
         return MathFolioView(latex: expr, onCopyLatex: widget.onCopyCode);
       case 'block_quote':
-        final inner = _asMaps(block['blocks']);
-        final quoteStyle = baseStyle.copyWith(color: theme.inkSecondary);
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            border: BorderDirectional(
-              start: BorderSide(color: theme.accentBrass, width: 2.5),
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(start: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              spacing: 6,
-              children: [
-                for (final child in inner)
-                  if (_buildBlock(context, theme, child, quoteStyle)
-                      case final w?)
-                    w,
-              ],
-            ),
-          ),
-        );
+        return _buildBlockQuote(context, theme, l10n, block, baseStyle);
       case 'list':
-        return _buildList(context, theme, block, baseStyle);
+        return _buildList(context, theme, l10n, block, baseStyle);
       case 'table':
-        return _buildTable(context, theme, block);
+        return _buildTable(context, theme, l10n, block);
       case 'thematic_break':
         return const Padding(
           padding: EdgeInsetsDirectional.symmetric(vertical: 4),
@@ -272,9 +368,97 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     }
   }
 
+  static final RegExp _kCalloutRe = RegExp(
+    r'^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*',
+    caseSensitive: false,
+  );
+
+  Widget _buildBlockQuote(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController? l10n,
+    Map<String, Object?> block,
+    TextStyle baseStyle,
+  ) {
+    final rawInner = _asMaps(block['blocks']);
+    final inner = List<Map<String, Object?>>.of(rawInner);
+    L10nKey? calloutKey;
+    if (inner.isNotEmpty && inner.first['kind'] == 'paragraph') {
+      final firstInlines = _asMaps(inner.first['inlines']);
+      final leadingBuf = StringBuffer();
+      var leadingCount = 0;
+      for (final node in firstInlines) {
+        if (node['kind'] != 'text') break;
+        leadingBuf.write(node['text'] as String? ?? '');
+        leadingCount++;
+      }
+      final leadingTxt = leadingBuf.toString();
+      final m = _kCalloutRe.firstMatch(leadingTxt);
+      if (m != null) {
+        calloutKey = switch (m.group(1)!.toUpperCase()) {
+          'NOTE' => L10nKey.chatCalloutNote,
+          'TIP' => L10nKey.chatCalloutTip,
+          'IMPORTANT' => L10nKey.chatCalloutImportant,
+          'WARNING' => L10nKey.chatCalloutWarning,
+          'CAUTION' => L10nKey.chatCalloutCaution,
+          _ => null,
+        };
+        final rest = leadingTxt.substring(m.end);
+        final updatedInlines = <Map<String, Object?>>[
+          if (rest.isNotEmpty) <String, Object?>{'kind': 'text', 'text': rest},
+          for (var k = leadingCount; k < firstInlines.length; k++)
+            if (!(k == leadingCount &&
+                rest.isEmpty &&
+                (firstInlines[k]['kind'] == 'soft_break' ||
+                    firstInlines[k]['kind'] == 'hard_break')))
+              firstInlines[k],
+        ];
+        if (updatedInlines.isEmpty) {
+          inner.removeAt(0);
+        } else {
+          inner[0] = <String, Object?>{
+            'kind': 'paragraph',
+            'inlines': updatedInlines,
+          };
+        }
+      }
+    }
+    final quoteStyle = baseStyle.copyWith(color: theme.inkSecondary);
+    final accent = switch (calloutKey) {
+      L10nKey.chatCalloutWarning => theme.statusWarn,
+      L10nKey.chatCalloutCaution => theme.statusErr,
+      _ => theme.accentBrass,
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(start: BorderSide(color: accent, width: 2.5)),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: [
+            if (calloutKey != null)
+              InkText.label(
+                l10n?.t(calloutKey) ?? calloutKey.key,
+                color: accent,
+              ),
+            for (final child in inner)
+              if (_buildBlock(context, theme, l10n, child, quoteStyle)
+                  case final w?)
+                w,
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildList(
     BuildContext context,
     BistreThemeData theme,
+    BistreLocalizationController? l10n,
     Map<String, Object?> block,
     TextStyle baseStyle,
   ) {
@@ -290,6 +474,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
           _buildListItem(
             context,
             theme,
+            l10n,
             items[i],
             baseStyle,
             marker: _listMarker(ordered, start + i, items[i]['checked']),
@@ -306,18 +491,24 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
   Widget _buildListItem(
     BuildContext context,
     BistreThemeData theme,
+    BistreLocalizationController? l10n,
     Map<String, Object?> item,
     TextStyle baseStyle, {
     required String marker,
   }) {
     final childBlocks = _asMaps(item['blocks']);
+    final checked = item['checked'];
+    final markerWidget = Padding(
+      padding: const EdgeInsetsDirectional.only(end: 8),
+      child: Text(marker, style: baseStyle.copyWith(color: theme.inkMuted)),
+    );
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.only(end: 8),
-          child: Text(marker, style: baseStyle.copyWith(color: theme.inkMuted)),
-        ),
+        if (checked is bool)
+          Semantics(checked: checked, child: markerWidget)
+        else
+          markerWidget,
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -325,7 +516,8 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
             spacing: 4,
             children: [
               for (final child in childBlocks)
-                if (_buildBlock(context, theme, child, baseStyle) case final w?)
+                if (_buildBlock(context, theme, l10n, child, baseStyle)
+                    case final w?)
                   w,
             ],
           ),
@@ -337,9 +529,9 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
   Widget _buildTable(
     BuildContext context,
     BistreThemeData theme,
+    BistreLocalizationController? l10n,
     Map<String, Object?> block,
   ) {
-    final l10n = BistreLocalizations.of(context);
     final rawAligns = block['alignments'] as List<Object?>? ?? const [];
     final alignments = [
       for (final a in rawAligns)
@@ -386,6 +578,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       _buildInlineRichText(
         context,
         theme,
+        l10n,
         inlines,
         style,
         textAlign: col < alignments.length ? alignments[col] : TextAlign.start,
@@ -398,13 +591,16 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       return buf.toString();
     }
 
+    final headerPlainLabels = [
+      for (var col = 0; col < colCount; col++) cellPlain(headerCells[col]),
+    ];
+
     String buildCsv() {
       String esc(String s) =>
           s.contains(',') || s.contains('"') || s.contains('\n')
           ? '"${s.replaceAll('"', '""')}"'
           : s;
-      final buf = StringBuffer()
-        ..writeln(headerCells.map((c) => esc(cellPlain(c))).join(','));
+      final buf = StringBuffer()..writeln(headerPlainLabels.map(esc).join(','));
       for (final row in bodyRows) {
         buf.writeln(row.map((c) => esc(cellPlain(c))).join(','));
       }
@@ -436,13 +632,16 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
               const Spacer(),
               BistreCopyIconButton(
                 icon: BistreUiIcon.exportIcon,
-                semanticsLabel: l10n.t(L10nKey.chatTableCopyCsv),
-                copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                semanticsLabel: l10n?.t(L10nKey.chatTableCopyCsv) ?? 'Copy CSV',
+                copiedSemanticsLabel:
+                    l10n?.t(L10nKey.chatActionCopied) ?? 'Copied',
                 onCopy: () => widget.onCopyCode(buildCsv()),
               ),
               BistreCopyIconButton(
-                semanticsLabel: l10n.t(L10nKey.chatTableCopyMd),
-                copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                semanticsLabel:
+                    l10n?.t(L10nKey.chatTableCopyMd) ?? 'Copy Markdown',
+                copiedSemanticsLabel:
+                    l10n?.t(L10nKey.chatActionCopied) ?? 'Copied',
                 onCopy: () => widget.onCopyCode(buildMd()),
               ),
             ], max: true),
@@ -478,12 +677,17 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
                     decoration: r.isOdd ? altRowDec : null,
                     children: [
                       for (var col = 0; col < colCount; col++)
-                        cellWidget(
-                          col < bodyRows[r].length
-                              ? bodyRows[r][col]
-                              : const [],
-                          cellStyle,
-                          col,
+                        Semantics(
+                          label:
+                              '${headerPlainLabels[col]}: ${cellPlain(col < bodyRows[r].length ? bodyRows[r][col] : const [])}',
+                          excludeSemantics: true,
+                          child: cellWidget(
+                            col < bodyRows[r].length
+                                ? bodyRows[r][col]
+                                : const [],
+                            cellStyle,
+                            col,
+                          ),
                         ),
                     ],
                   ),
@@ -498,6 +702,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
   Widget _buildInlineRichText(
     BuildContext context,
     BistreThemeData theme,
+    BistreLocalizationController? l10n,
     List<Map<String, Object?>> inlines,
     TextStyle baseStyle, {
     TextAlign textAlign = TextAlign.start,
@@ -507,51 +712,109 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     _collectPlainInlines(inlines, plainBuf);
     final textDir =
         contentDirection(plainBuf.toString()) ?? Directionality.of(context);
-    final spans = _buildInlineSpans(theme, inlines, baseStyle, highlightCursor);
-    final reg = SelectionContainer.maybeOf(context);
-    return RichText(
-      text: TextSpan(style: baseStyle, children: spans),
+    final spans = _buildInlineSpans(
+      theme,
+      l10n,
+      inlines,
+      baseStyle,
+      highlightCursor,
+    );
+    return Text.rich(
+      TextSpan(style: baseStyle, children: spans),
       textAlign: textAlign,
       textDirection: textDir,
-      textScaler: MediaQuery.textScalerOf(context),
-      selectionRegistrar: reg,
-      selectionColor: reg == null
-          ? null
-          : DefaultSelectionStyle.of(context).selectionColor ??
-                DefaultSelectionStyle.defaultColor,
+      locale: l10n == null ? null : Locale(l10n.activeLocale),
     );
   }
 
+  static final RegExp _kBareUrlRe = RegExp(r'https?://\S+');
+
+  String _isolate(BistreLocalizationController? l10n, String text) =>
+      l10n?.isolate(text) ?? '\u2068$text\u2069';
+
+  String _isolateLtr(BistreLocalizationController? l10n, String text) =>
+      l10n?.isolateLtr(text) ?? bidiIsolateLtr(text);
+
+  InlineSpan _buildLinkSpan(
+    BistreThemeData theme,
+    BistreLocalizationController? l10n, {
+    required String url,
+    required String semanticsLabel,
+    required TextStyle linkStyle,
+    required List<InlineSpan> childSpans,
+  }) => WidgetSpan(
+    alignment: PlaceholderAlignment.baseline,
+    baseline: TextBaseline.alphabetic,
+    child: PressableArea(
+      link: true,
+      label: semanticsLabel,
+      excludeSemantics: true,
+      borderRadius: BistreRadius.tiny,
+      onPressed: () => _openLink(url),
+      child: Text.rich(TextSpan(style: linkStyle, children: childSpans)),
+    ),
+  );
+
   List<InlineSpan> _buildInlineSpans(
     BistreThemeData theme,
+    BistreLocalizationController? l10n,
     List<Map<String, Object?>> inlines,
     TextStyle style,
-    SearchHighlightCursor? highlightCursor, {
-    TapGestureRecognizer? linkRecognizer,
-  }) {
+    SearchHighlightCursor? highlightCursor,
+  ) {
     final spans = <InlineSpan>[];
     for (final node in inlines) {
       switch (node['kind'] as String? ?? '') {
         case 'text':
-          final text = node['text'] as String? ?? '';
-          if (highlightCursor != null) {
-            final ranges = findSearchMatchRanges(
-              text,
-              highlightCursor.spec.query,
+          final rawText = node['text'] as String? ?? '';
+          if (_kBareUrlRe.hasMatch(rawText)) {
+            final linkStyle = style.copyWith(
+              color: theme.accentBrass,
+              decoration: TextDecoration.underline,
+              decorationColor: theme.accentBrass,
             );
-            final startOccurrence = highlightCursor.claim(ranges.length);
-            final split = splitHighlightedTextSpans(
-              text,
+            var pos = 0;
+            for (final m in _kBareUrlRe.allMatches(rawText)) {
+              if (m.start > pos) {
+                _appendTextOrHighlight(
+                  spans,
+                  rawText.substring(pos, m.start),
+                  style,
+                  theme,
+                  highlightCursor,
+                );
+              }
+              final url = m.group(0)!;
+              spans.add(
+                _buildLinkSpan(
+                  theme,
+                  l10n,
+                  url: url,
+                  semanticsLabel: url,
+                  linkStyle: linkStyle,
+                  childSpans: [
+                    TextSpan(text: _isolateLtr(l10n, url), style: linkStyle),
+                  ],
+                ),
+              );
+              pos = m.end;
+            }
+            if (pos < rawText.length) {
+              _appendTextOrHighlight(
+                spans,
+                rawText.substring(pos),
+                style,
+                theme,
+                highlightCursor,
+              );
+            }
+          } else {
+            _appendTextOrHighlight(
+              spans,
+              rawText,
               style,
               theme,
-              highlightCursor.spec,
-              startOccurrence: startOccurrence,
-              precomputedRanges: ranges,
-            );
-            spans.addAll(split.spans);
-          } else {
-            spans.add(
-              TextSpan(text: text, style: style, recognizer: linkRecognizer),
+              highlightCursor,
             );
           }
         case 'code':
@@ -561,11 +824,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
             config: theme.typography,
           ).copyWith(backgroundColor: theme.bgSurface);
           spans.add(
-            TextSpan(
-              text: ' $code ',
-              style: codeStyle,
-              recognizer: linkRecognizer,
-            ),
+            TextSpan(text: ' ${_isolateLtr(l10n, code)} ', style: codeStyle),
           );
         case 'latex':
           final expr = node['expression'] as String? ?? '';
@@ -574,76 +833,116 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
             spans.add(
               TextSpan(
                 text: MathFolioView.renderInlineUnicode(expr),
+                semanticsLabel: l10n == null
+                    ? null
+                    : MathFolioView.renderInlineSpoken(expr, l10n),
                 style: style.copyWith(fontFamily: MathFontGate.family),
-                recognizer: linkRecognizer,
               ),
             );
           } else {
-            spans.add(
-              TextSpan(
-                text: '\$$expr\$',
-                style: style,
-                recognizer: linkRecognizer,
-              ),
-            );
+            spans.add(TextSpan(text: '\$$expr\$', style: style));
           }
         case 'emphasis':
           spans.addAll(
             _buildInlineSpans(
               theme,
+              l10n,
               _asMaps(node['children']),
               style.copyWith(fontStyle: FontStyle.italic),
               highlightCursor,
-              linkRecognizer: linkRecognizer,
             ),
           );
         case 'strong':
           spans.addAll(
             _buildInlineSpans(
               theme,
+              l10n,
               _asMaps(node['children']),
               style.copyWith(fontWeight: FontWeight.w600),
               highlightCursor,
-              linkRecognizer: linkRecognizer,
             ),
           );
         case 'strikethrough':
           spans.addAll(
             _buildInlineSpans(
               theme,
+              l10n,
               _asMaps(node['children']),
               style.copyWith(decoration: TextDecoration.lineThrough),
               highlightCursor,
-              linkRecognizer: linkRecognizer,
             ),
           );
         case 'link':
           final url = node['url'] as String? ?? '';
-          final recognizer = TapGestureRecognizer()
-            ..onTap = () => _openLink(url);
-          _recognizers.add(recognizer);
+          final linkChildren = _asMaps(node['children']);
+          final linkPlain = StringBuffer();
+          _collectPlainInlines(linkChildren, linkPlain);
+          final plainLabel = linkPlain.toString();
+          final scheme = Uri.tryParse(url.trim())?.scheme.toLowerCase() ?? '';
+          final allowedScheme =
+              scheme.isEmpty ||
+              scheme == 'http' ||
+              scheme == 'https' ||
+              scheme == 'mailto';
+          if (!allowedScheme) {
+            _appendTextOrHighlight(
+              spans,
+              '[$plainLabel]($url)',
+              style,
+              theme,
+              highlightCursor,
+            );
+            break;
+          }
           final linkStyle = style.copyWith(
             color: theme.accentBrass,
             decoration: TextDecoration.underline,
             decorationColor: theme.accentBrass,
           );
-          spans.addAll(
-            _buildInlineSpans(
+          final isUrlLabel = _kBareUrlRe.hasMatch(plainLabel.trim());
+          final isRtl = l10n?.textDirection == TextDirection.rtl;
+          final childSpans = _buildInlineSpans(
+            theme,
+            l10n,
+            linkChildren,
+            linkStyle,
+            highlightCursor,
+          );
+          final innerSpans = isRtl
+              ? <InlineSpan>[
+                  TextSpan(
+                    text: isUrlLabel ? '\u2066' : '\u2068',
+                    style: linkStyle,
+                  ),
+                  ...childSpans,
+                  TextSpan(text: '\u2069', style: linkStyle),
+                ]
+              : childSpans;
+          spans.add(
+            _buildLinkSpan(
               theme,
-              _asMaps(node['children']),
-              linkStyle,
-              highlightCursor,
-              linkRecognizer: recognizer,
+              l10n,
+              url: url,
+              semanticsLabel: plainLabel.trim().isNotEmpty ? plainLabel : url,
+              linkStyle: linkStyle,
+              childSpans: innerSpans,
             ),
           );
         case 'image':
           final alt = (node['alt'] as String? ?? '').trim();
           final url = (node['url'] as String? ?? '').trim();
-          final label = alt.isNotEmpty ? alt : url;
+          final label = alt.isNotEmpty
+              ? _isolate(l10n, alt)
+              : _isolateLtr(l10n, url);
+          final imgStyle = style.copyWith(color: theme.inkMuted);
           spans.add(
-            TextSpan(
-              text: '[$label]',
-              style: style.copyWith(color: theme.inkMuted),
+            _buildLinkSpan(
+              theme,
+              l10n,
+              url: url,
+              semanticsLabel: alt.isNotEmpty ? alt : url,
+              linkStyle: imgStyle,
+              childSpans: [TextSpan(text: '[$label]', style: imgStyle)],
             ),
           );
         case 'soft_break':
@@ -653,6 +952,30 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       }
     }
     return spans;
+  }
+
+  void _appendTextOrHighlight(
+    List<InlineSpan> spans,
+    String text,
+    TextStyle style,
+    BistreThemeData theme,
+    SearchHighlightCursor? highlightCursor,
+  ) {
+    if (highlightCursor != null) {
+      final ranges = findSearchMatchRanges(text, highlightCursor.spec.query);
+      final startOccurrence = highlightCursor.claim(ranges.length);
+      final split = splitHighlightedTextSpans(
+        text,
+        style,
+        theme,
+        highlightCursor.spec,
+        startOccurrence: startOccurrence,
+        precomputedRanges: ranges,
+      );
+      spans.addAll(split.spans);
+    } else {
+      spans.add(TextSpan(text: text, style: style));
+    }
   }
 
   TextStyle _headingStyle(BistreThemeData theme, int level) => switch (level) {
@@ -696,5 +1019,58 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
           out.writeln();
       }
     }
+  }
+}
+
+class _MdDetailsBlock extends StatefulWidget {
+  const _MdDetailsBlock({
+    required this.summary,
+    required this.baseStyle,
+    required this.bodyBuilder,
+  });
+
+  final String summary;
+  final TextStyle baseStyle;
+  final WidgetBuilder bodyBuilder;
+
+  @override
+  State<_MdDetailsBlock> createState() => _MdDetailsBlockState();
+}
+
+class _MdDetailsBlockState extends State<_MdDetailsBlock> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        PressableArea(
+          label: widget.summary,
+          expanded: _open,
+          onPressed: () => setState(() => _open = !_open),
+          child: bistreRow(
+            [
+              (_open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
+                  .glyph(12, theme.inkMuted),
+              Text(
+                widget.summary,
+                style: widget.baseStyle.copyWith(fontWeight: FontWeight.w600),
+              ).exp,
+            ],
+            spacing: 6,
+            max: true,
+          ),
+        ),
+        if (_open)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 18),
+            child: widget.bodyBuilder(context),
+          ),
+      ],
+    );
   }
 }

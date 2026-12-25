@@ -417,10 +417,13 @@ Widget _buildQuickEntryNoticeText(
   builder: (_, _) {
     if (combo.isEmpty) return const SizedBox.shrink();
     if (BistreDesktopHost.quickEntryRefused.value) {
-      return BistreSpacing.only(t: 6).pad(
-        InkText.caption(
-          l10n.t(L10nKey.shortcutsQuickEntryRefused),
-          color: theme.statusErr,
+      return Semantics(
+        liveRegion: true,
+        child: BistreSpacing.only(t: 6).pad(
+          InkText.caption(
+            l10n.t(L10nKey.shortcutsQuickEntryRefused),
+            color: theme.statusErr,
+          ),
         ),
       );
     }

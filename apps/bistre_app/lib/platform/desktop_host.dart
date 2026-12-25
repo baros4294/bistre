@@ -799,6 +799,13 @@ class BistreDesktopHost {
   static Future<bool> speakTextAloud(String text, {String? locale}) =>
       speakTextAloudImpl(_channel, text, locale: locale);
 
+  /// Cleans up temporary chime files and asks the Linux desktop host to close the window.
+  static Future<void> quitWindow() async {
+    if (!Platform.isLinux) return;
+    await cleanupChimeTempFiles();
+    await _invokeBool('quitWindow');
+  }
+
   /// Executes one approved `computer_use` (desktop) or `phone_use` (Android) host action
   /// through the native platform bridge and returns `{ok, outputText, imageBase64?}`.
   static Future<Map<String, Object?>> runComputerUseAction(

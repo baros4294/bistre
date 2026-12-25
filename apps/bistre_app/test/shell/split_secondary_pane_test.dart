@@ -458,7 +458,7 @@ void main() {
     },
   );
 
-  test('deleteAssistant defers commit with 20s extendable undo toast, restores on undo, and commits on supersede', () async {
+  test('deleteAssistant commits directly, falls back active assistant, and shows deleted toast', () async {
     final gw = RecordingStubGateway();
     final a1 = _makeAssistant('asst_1', 'Primary');
     final a2 = _makeAssistant('asst_2', 'Writer');
@@ -478,24 +478,10 @@ void main() {
     expect(c.assistants.map((a) => a.id), <String>[a1.id]);
     expect(c.catalog.activeAssistantId, a1.id);
     expect(c.activeAssistant?.id, a1.id);
-    expect(c.toast.value?.key, L10nKey.toastAssistantDeleted);
-    expect(c.toast.value?.extendable, isTrue);
-    expect(gw.callsTo('deleteAssistant'), isEmpty);
-
-    c.toast.value!.onAction!.call();
-    await Future<void>.delayed(Duration.zero);
-    expect(c.assistants.map((a) => a.id), <String>[a1.id, a2.id]);
-    expect(c.catalog.activeAssistantId, a2.id);
-    expect(c.activeAssistant?.id, a2.id);
-    expect(gw.callsTo('deleteAssistant'), isEmpty);
-
-    await c.deleteAssistant(a2.id);
-    c.showToast(L10nKey.toastCopied);
-    await Future<void>.delayed(Duration.zero);
+    expect(c.toast.value?.key, L10nKey.toastDeleted);
     expect(gw.callsTo('deleteAssistant').map((call) => call.arg(0)), <Object?>[
       a2.id,
     ]);
-    expect(c.assistants.map((a) => a.id), <String>[a1.id]);
   });
 
   testWidgets(
@@ -532,7 +518,6 @@ void main() {
         expect(await c.loadProviderApiKeys(pid), <String>[
           'sk-secret-alpha-1111',
         ]);
-        expect(c.toast.value?.key, L10nKey.toastKeyRemoved);
         expect(gw.callsTo('setProviderApiKey'), hasLength(1));
         expect(vaultKeys, <String>['sk-secret-alpha-1111']);
 

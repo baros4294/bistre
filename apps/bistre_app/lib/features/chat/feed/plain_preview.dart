@@ -49,7 +49,11 @@ void _flattenBlocks(List<Object?> blocks, StringBuffer out) {
         _flattenInlines(raw['inlines'] as List<Object?>? ?? const [], out);
         out.writeln();
       case 'code_block':
-        out.writeln(raw['code'] as String? ?? '');
+        final rawCode = raw['code'] as String? ?? '';
+        final code = rawCode.endsWith('\n')
+            ? rawCode.substring(0, rawCode.length - 1)
+            : rawCode;
+        out.writeln(code);
       case 'mermaid_block' || 'svg_block':
         out.writeln(raw['source'] as String? ?? '');
       case 'latex_block':
@@ -57,10 +61,21 @@ void _flattenBlocks(List<Object?> blocks, StringBuffer out) {
       case 'block_quote':
         _flattenBlocks(raw['blocks'] as List<Object?>? ?? const [], out);
       case 'list':
+        final ordered = raw['ordered'] == true;
+        final start = (raw['start'] as num?)?.toInt() ?? 1;
         final items = raw['items'] as List<Object?>? ?? const [];
-        for (final item in items) {
+        for (var i = 0; i < items.length; i++) {
+          final item = items[i];
           if (item is Map<String, Object?>) {
-            _flattenBlocks(item['blocks'] as List<Object?>? ?? const [], out);
+            final itemBuf = StringBuffer();
+            _flattenBlocks(
+              item['blocks'] as List<Object?>? ?? const [],
+              itemBuf,
+            );
+            final text = itemBuf.toString().trim();
+            if (text.isNotEmpty) {
+              out.writeln(ordered ? '${start + i}. $text' : '- $text');
+            }
           }
         }
       case 'table':

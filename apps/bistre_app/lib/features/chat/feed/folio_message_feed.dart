@@ -418,7 +418,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
   /// The message being revealed carries this key so it can be scrolled into view once
   /// the lazy list has built it.
-  final GlobalKey _revealKey = GlobalKey();
+  GlobalKey _revealKey = GlobalKey();
   String? _revealNodeId;
 
   void _onRevealRequested() {
@@ -427,7 +427,12 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final rows = widget.controller.renderProjection.rows;
     final rowIdx = rows.indexWhere((r) => r.matchesNodeId(nodeId));
     if (rowIdx < 0) return;
-    setState(() => _revealNodeId = nodeId);
+    setState(() {
+      if (_revealNodeId != nodeId) {
+        _revealKey = GlobalKey();
+        _revealNodeId = nodeId;
+      }
+    });
     _autoFollow = false;
     _revealIndex(rowIdx, 6);
   }
@@ -531,14 +536,16 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                       UserScrollNotification() => _handleUserScroll(n),
                       _ => false,
                     },
-                    child: RawScrollbar(
-                      controller: _scrollController,
-                      thumbColor: theme.inkMuted.withValues(alpha: 0.22),
-                      radius: const Radius.circular(999),
-                      thickness: 4,
-                      child: SubagentActionsScope(
-                        controller: ctrl,
-                        child: _buildFeedContent(context, l10n, ctrl),
+                    child: RepaintBoundary(
+                      child: RawScrollbar(
+                        controller: _scrollController,
+                        thumbColor: theme.inkMuted.withValues(alpha: 0.22),
+                        radius: const Radius.circular(999),
+                        thickness: 4,
+                        child: SubagentActionsScope(
+                          controller: ctrl,
+                          child: _buildFeedContent(context, l10n, ctrl),
+                        ),
                       ),
                     ),
                   ),
@@ -631,7 +638,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               : const SizedBox(height: 12),
         ),
         SliverList.builder(
-          addRepaintBoundaries: false,
           itemCount: itemCount,
           itemBuilder: (ctx, i) {
             final row = i < rows.length ? rows[i] : null;
