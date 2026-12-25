@@ -8,8 +8,7 @@ use bistre_protocol::{
     UsageMetrics,
 };
 use bistre_storage::{
-    AtomicAssistantCommit, AtomicRunCompletion, AtomicTurnFinalization, AtomicWalletSettlement,
-    StorageHandle,
+    AtomicAssistantCommit, AtomicTurnFinalization, AtomicWalletSettlement, StorageHandle,
 };
 use tokio::sync::broadcast;
 
@@ -112,7 +111,6 @@ pub(crate) struct AssistantCommitArgs<'a> {
     pub(crate) cost_known: bool,
     pub(crate) manual_continue_source_id: Option<&'a str>,
     pub(crate) strip_unexecuted_tools: bool,
-    pub(crate) run_completion: Option<AtomicRunCompletion>,
 }
 
 fn cleanup_orphan_media(paths: &[PathBuf]) {
@@ -244,8 +242,12 @@ fn record_commit_error(
     emit_err_diag(events_tx, err);
 }
 
-/// Persists a completed or partial assistant reply, WAL cleanup, optional terminal run status,
-/// optional wallet settlement, and `NodeCommitted` event log in ONE `BEGIN IMMEDIATE` transaction.
+/// Persists a completed or partial assistant reply, WAL cleanup, optional wallet settlement,
+/// and `NodeCommitted` event log in ONE `BEGIN IMMEDIATE` transaction.
+///
+/// Terminal `agent_runs` status is owned exclusively by `AgentRunMachine` finalization.
+/// If commit fails after a billed stream, `wallet` is settled outside the failed transaction
+/// so billed usage is never dropped.
 pub(crate) fn commit_assistant_reply(
     args: &AssistantCommitArgs<'_>,
     res: &mut StreamOutcome,
@@ -259,6 +261,15 @@ pub(crate) fn commit_assistant_reply(
     let (meta, written_media) = match build_assistant_meta_json(args, res) {
         Ok(pair) => pair,
         Err(err) => {
+            if let Some(w) = wallet {
+                w.settle(
+                    args.storage,
+                    args.events_tx,
+                    args.thread_id,
+                    &args.provider.id,
+                    args.model,
+                );
+            }
             record_commit_error(args.events_tx, failed_key, err);
             return None;
         }
@@ -266,7 +277,7 @@ pub(crate) fn commit_assistant_reply(
     let final_text = core::mem::take(&mut res.full_text);
     let now_ms = crate::turn_context::utc_now_unix_ms();
     let finalization = AtomicTurnFinalization {
-        run_completion: args.run_completion.clone(),
+        run_completion: None,
         wallet_settlement: wallet
             .as_ref()
             .map(|w| w.to_atomic(args.thread_id, &args.provider.id, args.model)),
@@ -285,6 +296,15 @@ pub(crate) fn commit_assistant_reply(
     match args.storage.commit_assistant_turn_atomic(commit) {
         Err(err) => {
             cleanup_orphan_media(&written_media);
+            if let Some(w) = wallet {
+                w.settle(
+                    args.storage,
+                    args.events_tx,
+                    args.thread_id,
+                    &args.provider.id,
+                    args.model,
+                );
+            }
             record_commit_error(args.events_tx, failed_key, err);
             None
         }
@@ -301,9 +321,6 @@ pub(crate) fn commit_assistant_reply(
                     node: committed.node,
                 },
             );
-            if let Some(run) = committed.run {
-                emit(args.events_tx, EngineEvent::RunStateChanged { run });
-            }
             Some(id)
         }
     }

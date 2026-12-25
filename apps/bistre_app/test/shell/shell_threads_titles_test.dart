@@ -4,6 +4,7 @@ import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/content_direction.dart';
 import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
@@ -412,6 +413,37 @@ void main() {
           },
         );
       }
+    },
+  );
+
+  testWidgets(
+    'ContextGaugeRing omits bare 0 label when limit is null or zero and used is 0',
+    (t) async {
+      await pumpFresh(
+        t,
+        const ContextGaugeRing(usage: EngineContextBreakdown.empty),
+      );
+      expect(find.text('0'), findsNothing);
+      await pumpFresh(
+        t,
+        const ContextGaugeRing(
+          usage: EngineContextBreakdown.empty,
+          limitTokens: 0,
+        ),
+      );
+      expect(find.text('0'), findsNothing);
+      await pumpFresh(
+        t,
+        const ContextGaugeRing(
+          usage: EngineContextBreakdown(
+            categories: <EngineContextCategory>[
+              EngineContextCategory(kind: 'messages', tokens: 240, count: 2),
+            ],
+            totalSent: 240,
+          ),
+        ),
+      );
+      expect(find.text('240'), findsOneWidget);
     },
   );
 

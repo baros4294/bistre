@@ -501,11 +501,9 @@ class ThreadController {
     final target = _ts.findThread(threadId);
     if (target == null) return;
     if (_ts.activeThread?.id != target.id) _ses.chatState.dictationSeq++;
-    final closedHub = _prefs.activeProjectWorkspaceId != null;
-    if (closedHub) _prefs.activeProjectWorkspaceId = null;
     await _folio.guardVoid(() async {
       await _folio.sessionController.activateThread(target);
-      _folio.notify(StoreMask.threadSwitch | (closedHub ? StoreMask.prefs : 0));
+      _folio.notify(StoreMask.threadSwitch);
     });
   }
 
@@ -524,8 +522,6 @@ class ThreadController {
       projectId: projectId,
     );
     if (_ses.disposed) return;
-    final closedHub = _prefs.activeProjectWorkspaceId != null;
-    if (closedHub) _prefs.activeProjectWorkspaceId = null;
     _ts.upsertThread(created, reorder: true);
     final (_, health, stats) = await (
       _folio.sessionController.activateThread(created),
@@ -535,11 +531,7 @@ class ThreadController {
     if (_ses.disposed) return;
     _ses.health = health;
     _cat.storageStats = stats;
-    _folio.notify(
-      StoreMask.threadSwitch |
-          StoreMask.catalog |
-          (closedHub ? StoreMask.prefs : 0),
-    );
+    _folio.notify(StoreMask.threadSwitch | StoreMask.catalog);
   });
 
   Future<void> deleteThread(String threadId) async {
@@ -976,16 +968,8 @@ class ThreadController {
     maxEntries: kMaxWorkspaceEntries,
   );
 
-  Future<void> setWorkspaceRootPath(String path) async {
-    final clean = path.trim();
-    _ts.workspaceRootPath = clean;
-    _ts.workspaceEntriesRoot = null;
-    _ts.workspaceEntries = const <(String, bool)>[];
-    if (await persistControllerKv(_folio, 'agent.workspace_root', clean)) {
-      unawaited(refreshWorkspaceHooks());
-      _folio.notify(StoreMask.thread);
-    }
-  }
+  Future<void> setWorkspaceRootPath(String path) =>
+      setActiveWorkspaceFolder(path);
 
   List<String> get workspaceFolders => _ts.workspaceFolders;
   String get activeGitBranch => _ts.activeGitBranch;
@@ -1070,11 +1054,26 @@ class ThreadController {
     await refreshWorkspaceHooks();
   }
 
-  Future<void> _setWorkspaceFolders(List<String> next) async {
+  Future<void> _applyWorkspaceFolders(
+    List<String> next,
+    String activeRoot,
+  ) async {
+    final cleanRoot = activeRoot.trim();
     _ts.workspaceFolders = next;
-    await _gw.setKvMeta('agent.workspace_folders', jsonEncode(next));
-    await setWorkspaceRootPath(next.firstOrNull ?? '');
-    unawaited(refreshGitBranch());
+    _ts.workspaceRootPath = cleanRoot;
+    _ts.workspaceEntriesRoot = null;
+    _ts.workspaceEntries = const <(String, bool)>[];
+    final (persistedFolders, persistedRoot) = await (
+      persistControllerKv(_folio, 'agent.workspace_folders', jsonEncode(next)),
+      persistControllerKv(_folio, 'agent.workspace_root', cleanRoot),
+    ).wait;
+    if (_ses.disposed || (!persistedFolders && !persistedRoot)) return;
+    _folio.notify(StoreMask.thread);
+    await (
+      refreshGitBranch(),
+      refreshWorkspaceHooks(),
+      refreshAgentWorkspace(_folio, workspaceRootPath: cleanRoot),
+    ).wait;
   }
 
   void _clearActiveGitBranch() {
@@ -1083,21 +1082,40 @@ class ThreadController {
     _folio.notify(StoreMask.thread);
   }
 
-  Future<void> addWorkspaceFolder(String path) async {
+  Future<void> setActiveWorkspaceFolder(String path) {
+    final clean = path.trim();
+    final cur = _ts.workspaceFolders;
+    final next = clean.isEmpty || cur.contains(clean)
+        ? cur
+        : <String>[...cur, clean];
+    return _applyWorkspaceFolders(next, clean);
+  }
+
+  Future<void> addAndActivateWorkspaceFolder(String path) async {
     final clean = path.trim();
     if (clean.isEmpty) return;
     final cur = _ts.workspaceFolders;
-    await _setWorkspaceFolders(
+    await _applyWorkspaceFolders(
       cur.contains(clean) ? cur : <String>[...cur, clean],
+      clean,
     );
   }
 
-  Future<void> removeWorkspaceFolder(String path) => _setWorkspaceFolders(
-    _ts.workspaceFolders.where((f) => f != path).toList(),
-  );
+  Future<void> addWorkspaceFolder(String path) =>
+      addAndActivateWorkspaceFolder(path);
+
+  Future<void> removeWorkspaceFolder(String path) {
+    final clean = path.trim();
+    final next = _ts.workspaceFolders.where((f) => f != clean).toList();
+    final active = _ts.workspaceRootPath.trim();
+    final nextRoot = active == clean || !next.contains(active)
+        ? (next.firstOrNull ?? '')
+        : active;
+    return _applyWorkspaceFolders(next, nextRoot);
+  }
 
   Future<void> clearWorkspaceFolders() =>
-      _setWorkspaceFolders(const <String>[]);
+      _applyWorkspaceFolders(const <String>[], '');
 
   Future<void> refreshGitBranch() async {
     final root = _folio.workspaceRootPath.trim();
@@ -1144,13 +1162,77 @@ class ThreadController {
 
   Future<bool> compactActiveThread({
     int keepRecentTurns = 4,
-    String? instructions,
-  }) async => false;
+    int? targetTokens,
+  }) async {
+    final active = _ts.activeThread;
+    if (active == null || _folio.isThreadStreaming(active.id)) return false;
+    try {
+      final result = await _gw.pruneThreadContext(
+        threadId: active.id,
+        keepRecentTurns: keepRecentTurns,
+        targetTokens: targetTokens,
+      );
+      if (_ses.disposed || _ts.activeThread?.id != active.id) return false;
+      final summary = result.handoffSummary?.trim() ?? '';
+      final shrunk = result.pruned && result.tokensAfter < result.tokensBefore;
+      if (shrunk && (result.reachedTarget || summary.isEmpty)) {
+        final excluded = await _gw.listExcludedNodes(active.id);
+        await _folio.reloadActiveNodes(active.id);
+        if (_ses.disposed || _ts.activeThread?.id != active.id) return false;
+        _ses.chatState.excluded = excluded.toSet();
+        await _refreshContextBreakdownNow(active.id);
+        _folio.notify(StoreMask.threadCtx | StoreMask.session | StoreMask.feed);
+        return true;
+      }
+      if (!result.reachedTarget && summary.isNotEmpty) {
+        return await _startContinuationThread(active, summary);
+      }
+      return false;
+    } on Object catch (err) {
+      _folio.noteNonFatal('compact_active_thread', err);
+      return false;
+    }
+  }
 
-  Future<bool> rewriteCompactionSummary(String nodeId, String text) async =>
-      false;
+  Future<void> _refreshContextBreakdownNow(String threadId) async {
+    final leaf = _folio.visibleBranchNodes.lastOrNull?.id;
+    _ts.contextUsageKey = null;
+    if (leaf == null) {
+      _ts.contextBreakdown.value = EngineContextBreakdown.empty;
+      return;
+    }
+    final seq = ++_ts.contextUsageSeq;
+    final usage = await _gw.contextBreakdown(threadId, leaf);
+    if (_ses.disposed || seq != _ts.contextUsageSeq) return;
+    _ts.contextBreakdown.value = usage;
+    _ts.contextUsageKey = '$threadId|$leaf|${_ts.pinnedContextNodeId}';
+  }
 
-  Future<void> undoCompaction(String id) async {}
+  Future<bool> _startContinuationThread(
+    EngineThread source,
+    String summary,
+  ) async {
+    final created = await _gw.createThread(
+      source.title.trim().isEmpty ? _ts.defaultThreadTitle : source.title,
+      source.mode,
+      topic: source.topic,
+      assistantId: source.assistantId,
+      projectId: source.workspaceId,
+    );
+    await _gw.appendNode(
+      threadId: created.id,
+      role: 'system',
+      content: summary,
+    );
+    if (_ses.disposed) return false;
+    _ts.upsertThread(created, reorder: true);
+    await _folio.sessionController.activateThread(created);
+    if (_ses.disposed) return false;
+    await _refreshContextBreakdownNow(created.id);
+    _folio.showToast(L10nKey.toastResumedFromSummary);
+    _folio.notify(StoreMask.threadSwitch);
+    return true;
+  }
 
   // --- Branch Focus, Checkpoints & Rewind ---
 
@@ -1827,6 +1909,10 @@ extension ThreadControllerFacade on FolioController {
       threadController.groundingFor(nodeId);
   Future<void> approveWorkspaceHooks() =>
       threadController.approveWorkspaceHooks();
+  Future<void> setActiveWorkspaceFolder(String path) =>
+      threadController.setActiveWorkspaceFolder(path);
+  Future<void> addAndActivateWorkspaceFolder(String path) =>
+      threadController.addAndActivateWorkspaceFolder(path);
   Future<void> addWorkspaceFolder(String path) =>
       threadController.addWorkspaceFolder(path);
   Future<void> removeWorkspaceFolder(String path) =>
@@ -1840,14 +1926,11 @@ extension ThreadControllerFacade on FolioController {
       threadController.contextBreakdownWithDraft(draft);
   Future<bool> compactActiveThread({
     int keepRecentTurns = 4,
-    String? instructions,
+    int? targetTokens,
   }) => threadController.compactActiveThread(
     keepRecentTurns: keepRecentTurns,
-    instructions: instructions,
+    targetTokens: targetTokens,
   );
-  Future<bool> rewriteCompactionSummary(String nodeId, String text) =>
-      threadController.rewriteCompactionSummary(nodeId, text);
-  Future<void> undoCompaction(String id) => threadController.undoCompaction(id);
   Future<String?> loadCheckpointDiff(String checkpointId) =>
       threadController.loadCheckpointDiff(checkpointId);
   Future<void> rewindCheckpoint(String checkpointId) =>

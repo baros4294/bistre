@@ -10,19 +10,24 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, GenerationParams, NodeRecord, NodeRole,
-    ProviderProfile, ReasoningEffort, ThreadMode, ToolRiskTier,
+    BistreError, BistreResult, DiagnosticKey, EngineEvent, GenerationParams, NodeRecord, NodeRole,
+    ProviderProfile, ReasoningEffort, SpendPurpose, ThreadMode, ToolRiskTier,
 };
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::agent_tools::{ActiveToolCatalog, ToolPermission, dispatch_single_tool};
+use crate::agent::RunApprovalPolicy;
+use crate::agent_tools::{ActiveToolCatalog, ToolPermission, permission_key};
 use crate::credentials::KeyRing;
 use crate::engine_runs::StreamServices;
 use crate::providers::{StreamRequestOptions, stream_completion_with_options};
+use crate::replay_policy::StoredToolCall;
+use crate::tool_batch::execute_subagent_tool_batch;
 use crate::tools::ToolExecutionOutput;
 use crate::tools::untrusted::wrap_untrusted;
+use crate::turn_context::{PromptBudget, reserve_paid_request};
 
 /// Hard ceiling on steps a stateless subagent may execute.
 const MAX_SUBAGENT_STEPS: u32 = 12;
@@ -34,12 +39,13 @@ const MAX_SUBAGENT_OUTPUT_CHARS: usize = 16_000;
 const READ_ONLY_TOOLS: &[&str] = &["read", "grep", "glob", "diff"];
 const READ_WRITE_TOOLS: &[&str] = &["read", "grep", "glob", "diff", "edit", "write", "shell"];
 
-/// Shared parent-turn provider/cancellation context passed through tool dispatch.
+/// Shared parent-turn provider/cancellation/policy context passed through tool dispatch.
 pub(crate) struct HelperContext<'a> {
     pub(crate) provider: &'a ProviderProfile,
     pub(crate) keys: &'a KeyRing,
     pub(crate) model: &'a str,
     pub(crate) cancel_flag: &'a Arc<AtomicBool>,
+    pub(crate) run_policy: &'a RunApprovalPolicy,
 }
 
 /// Subagent capability profile.
@@ -105,7 +111,9 @@ pub(crate) fn allowed_tools_for_subagent(
     parent_thread_mode: ThreadMode,
     parent_catalog: &ActiveToolCatalog,
 ) -> Vec<String> {
-    let effective_read_only = mode.is_read_only() || parent_thread_mode == ThreadMode::Plan;
+    let effective_read_only = mode.is_read_only()
+        || parent_thread_mode == ThreadMode::Plan
+        || parent_catalog.policy_unreadable;
     let candidates = if effective_read_only {
         READ_ONLY_TOOLS
     } else {
@@ -116,7 +124,7 @@ pub(crate) fn allowed_tools_for_subagent(
         .filter(|&&name| {
             parent_catalog
                 .permissions
-                .get(name)
+                .get(permission_key(name))
                 .copied()
                 .is_none_or(|p| p != ToolPermission::Off)
         })
@@ -124,12 +132,78 @@ pub(crate) fn allowed_tools_for_subagent(
         .collect()
 }
 
+fn build_subagent_catalog(
+    mode: SubagentMode,
+    parent_catalog: &ActiveToolCatalog,
+    allowed: &[String],
+) -> ActiveToolCatalog {
+    let child_schemas: Vec<Value> = parent_catalog
+        .canonical_schemas
+        .iter()
+        .filter(|schema| {
+            schema
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|n| allowed.iter().any(|a| a == n))
+        })
+        .cloned()
+        .collect();
+    ActiveToolCatalog {
+        canonical_schemas: child_schemas,
+        workspace_root: parent_catalog.workspace_root.clone(),
+        workspace_roots: parent_catalog.workspace_roots.clone(),
+        hook_roots: parent_catalog.hook_roots.clone(),
+        permissions: parent_catalog.permissions.clone(),
+        trust_preset: parent_catalog.trust_preset,
+        policy_unreadable: parent_catalog.policy_unreadable,
+        read_only: mode.is_read_only() || parent_catalog.read_only,
+        ..ActiveToolCatalog::default()
+    }
+}
+
+fn settle_subagent_spend(
+    reservation: Option<crate::wallet::SpendReservation>,
+    services: &StreamServices,
+    helper: &HelperContext<'_>,
+    prov_adv: &crate::provider_prefs::ProviderAdvancedPrefs,
+    usage: &bistre_protocol::UsageMetrics,
+) {
+    let Some(reservation) = reservation else {
+        return;
+    };
+    let rates = prov_adv.resolve_rates(
+        helper.model,
+        services.pricing.snapshot().lookup(
+            &crate::registry::CatalogScope::of(helper.provider),
+            helper.model,
+        ),
+    );
+    let cost = crate::providers::estimate_cost_micros(helper.provider, rates, usage)
+        .unwrap_or(bistre_protocol::MoneyMicros::ZERO);
+    if let Err(err) = reservation.settle(
+        cost,
+        usage.input_tokens,
+        usage.output_tokens,
+        "settled".to_owned(),
+    ) {
+        tracing::warn!(
+            key = err.key.as_key(),
+            "subagent wallet spend settle failed"
+        );
+    }
+}
+
 /// Entry point called by `agent_tools::dispatch_with_progress` for `spawn_subagent`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Forwards parent run handles so subagent turns share the parent tool pipeline."
+)]
 pub(crate) async fn dispatch_spawn_subagent(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     parent_catalog: &ActiveToolCatalog,
     helper: &HelperContext<'_>,
+    events_tx: &broadcast::Sender<EngineEvent>,
     thread_id: &str,
     run_id: &str,
     args: &Value,
@@ -160,42 +234,40 @@ pub(crate) async fn dispatch_spawn_subagent(
         ThreadMode::Act
     };
     let allowed = allowed_tools_for_subagent(mode, parent_mode, parent_catalog);
-    let child_schemas: Vec<Value> = parent_catalog
-        .canonical_schemas
-        .iter()
-        .filter(|schema| {
-            schema
-                .get("name")
-                .and_then(Value::as_str)
-                .is_some_and(|n| allowed.iter().any(|a| a == n))
-        })
-        .cloned()
-        .collect();
-    let sub_catalog = ActiveToolCatalog {
-        canonical_schemas: child_schemas,
-        workspace_root: parent_catalog.workspace_root.clone(),
-        workspace_roots: parent_catalog.workspace_roots.clone(),
-        permissions: parent_catalog.permissions.clone(),
-        trust_preset: parent_catalog.trust_preset,
-        read_only: mode.is_read_only() || parent_catalog.read_only,
-        ..ActiveToolCatalog::default()
-    };
+    let sub_catalog = build_subagent_catalog(mode, parent_catalog, &allowed);
     let tools_wire = sub_catalog.wire_tools_for_dialect(helper.provider.dialect);
+    let is_local = crate::net::is_loopback_url(&helper.provider.base_url);
+    let subagent_id = Uuid::now_v7().to_string();
 
     let mut history = vec![synthetic_node(thread_id, NodeRole::User, task.to_owned())];
     let system_prompt = mode.system_prompt().to_owned();
     let prov_adv = crate::provider_prefs::load_provider_advanced(storage, &helper.provider.id);
-    let (cancel_tok, _guard) =
-        crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(helper.cancel_flag);
     let fut = async {
         let mut final_text = String::new();
-        for _step in 0..max_steps {
-            if helper.cancel_flag.load(Ordering::Relaxed) {
+        for step in 0..max_steps {
+            if helper.cancel_flag.load(Ordering::SeqCst) {
                 return Err(BistreError::with_detail(
                     DiagnosticKey::ProviderRequestFailed,
                     "subagent_cancelled",
                 ));
             }
+            let reservation = if is_local {
+                None
+            } else {
+                let (res, _) = reserve_paid_request(
+                    storage,
+                    services,
+                    thread_id,
+                    helper.provider,
+                    &prov_adv,
+                    helper.model,
+                    PromptBudget::Prompt(&system_prompt),
+                    &history,
+                    SpendPurpose::Helper,
+                )
+                .await?;
+                Some(res)
+            };
             let gen_params = GenerationParams {
                 reasoning_effort: ReasoningEffort::Low,
                 ..GenerationParams::default()
@@ -226,31 +298,7 @@ pub(crate) async fn dispatch_spawn_subagent(
             )
             .await?;
 
-            let rates = prov_adv.resolve_rates(
-                helper.model,
-                services
-                    .pricing
-                    .snapshot()
-                    .lookup(&crate::registry::CatalogScope::ANY, helper.model),
-            );
-            let cost =
-                crate::providers::estimate_cost_micros(helper.provider, rates, &outcome.usage)
-                    .unwrap_or(bistre_protocol::MoneyMicros::ZERO);
-            if let Err(err) = storage.record_wallet_entry_with_usage(
-                Some(thread_id.to_owned()),
-                helper.provider.id.clone(),
-                helper.model.to_owned(),
-                cost,
-                outcome.usage.input_tokens,
-                outcome.usage.output_tokens,
-                "settled".to_owned(),
-                bistre_protocol::SpendPurpose::Helper,
-            ) {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "subagent wallet spend record failed"
-                );
-            }
+            settle_subagent_spend(reservation, services, helper, &prov_adv, &outcome.usage);
 
             if !outcome.full_text.trim().is_empty() {
                 final_text = outcome.full_text.clone();
@@ -264,41 +312,48 @@ pub(crate) async fn dispatch_spawn_subagent(
                 outcome.full_text,
             ));
 
-            let mut tool_outputs = Vec::new();
-            for call in outcome.tool_calls {
-                if !allowed.iter().any(|a| a == &call.name) {
-                    tool_outputs.push(format!(
-                        "[tool {} denied: outside subagent allowlist]",
-                        call.name
-                    ));
-                    continue;
-                }
-                let parsed: Value =
-                    serde_json::from_str(&call.arguments_json).unwrap_or_else(|_| json!({}));
-                let res = dispatch_single_tool(
-                    storage,
-                    services,
-                    &sub_catalog,
-                    thread_id,
-                    run_id,
-                    None,
-                    &call.name,
-                    &parsed,
-                    None,
-                    &cancel_tok,
-                )
-                .await;
-                match res {
-                    Ok(out) => tool_outputs.push(format!("[{}]: {}", call.name, out.output_text)),
-                    Err(err) => {
-                        tool_outputs.push(format!("[{} error]: {}", call.name, err.key.as_key()));
+            let stored_calls: Vec<StoredToolCall> = outcome
+                .tool_calls
+                .into_iter()
+                .enumerate()
+                .map(|(idx, call)| {
+                    let raw_id = if call.call_id.trim().is_empty() {
+                        format!("call_{idx}")
+                    } else {
+                        call.call_id
+                    };
+                    StoredToolCall {
+                        call_id: format!("subagent:{subagent_id}:s{step}:{raw_id}"),
+                        name: call.name,
+                        arguments_json: call.arguments_json,
+                        thought_signature: call.thought_signature,
                     }
-                }
+                })
+                .collect();
+            let batch = execute_subagent_tool_batch(
+                storage,
+                services,
+                events_tx,
+                helper.cancel_flag,
+                &sub_catalog,
+                thread_id,
+                run_id,
+                &stored_calls,
+                helper,
+                helper.run_policy,
+                &allowed,
+            )
+            .await;
+            if batch.cancelled {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::ProviderRequestFailed,
+                    "subagent_cancelled",
+                ));
             }
             history.push(synthetic_node(
                 thread_id,
                 NodeRole::User,
-                tool_outputs.join("\n\n"),
+                batch.outputs.join("\n\n"),
             ));
         }
         Ok(final_text)
@@ -340,3 +395,7 @@ fn synthetic_node(thread_id: &str, role: NodeRole, content: String) -> NodeRecor
         created_at_ms: crate::turn_context::utc_now_unix_ms(),
     }
 }
+
+#[cfg(test)]
+#[path = "spawn_subagent_tests.rs"]
+mod tests;

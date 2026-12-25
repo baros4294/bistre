@@ -217,6 +217,11 @@ abstract interface class EngineThreadGateway {
     String leafNodeId, {
     String draft = '',
   });
+  Future<EnginePruneThreadContextResult> pruneThreadContext({
+    required String threadId,
+    int keepRecentTurns = 4,
+    int? targetTokens,
+  });
   Future<void> allowUnpricedOnce(String threadId);
   Future<EngineWorkspaceHooksStatus?> workspaceHooksStatus(
     String workspaceRoot,

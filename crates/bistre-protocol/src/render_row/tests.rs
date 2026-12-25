@@ -259,3 +259,13 @@ fn branch_fold_banner_projects_turns() -> crate::BistreResult<()> {
     );
     Ok(())
 }
+
+#[test]
+fn compaction_summary_standalone_actions_are_empty() {
+    let idle_actions =
+        super::project_turn::standalone_actions(RenderRowKind::CompactionSummary, true, false);
+    let busy_actions =
+        super::project_turn::standalone_actions(RenderRowKind::CompactionSummary, false, true);
+    assert_eq!(idle_actions, Vec::new());
+    assert_eq!(busy_actions, Vec::new());
+}

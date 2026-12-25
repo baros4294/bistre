@@ -553,20 +553,23 @@ impl RunTurn<'_> {
     }
 }
 
-/// Saves the run's exhaustive final disposition and updates any open goal to `Stopped` when the
+/// Saves the run's final status and updates any open goal to `Stopped` when the
 /// run did not complete cleanly.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit persistence parameters from AgentRunMachine::FinalizeRun."
+)]
 pub(crate) fn finish_run(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     thread_id: &str,
     run_id: &str,
-    disposition: &crate::engine::crash_resume::RunDisposition,
+    final_status: bistre_protocol::RunStatus,
+    error_key: Option<String>,
     step_index: u32,
     total_cost: MoneyMicros,
 ) {
-    let final_status = disposition.run_status();
-    let error_key = disposition.error_key();
-    if disposition.is_stopped_or_failed() {
+    if final_status != bistre_protocol::RunStatus::Completed {
         crate::goal::mark_stopped_if_open(storage, events_tx, thread_id);
     }
     crate::diag_log::record(
