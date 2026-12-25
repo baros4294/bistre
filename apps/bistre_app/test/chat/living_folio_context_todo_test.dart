@@ -1,8 +1,13 @@
+import 'dart:io';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/features/chat/composer/composer_context_mentions.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/chat/composer/shared_todo_ledger_bar.dart';
+import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
 import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
@@ -39,9 +44,9 @@ void registerLivingFolioContextTodoTests() {
     },
   );
 
-  test(
-    'submitPassage resolves @ mentions via engine and prepends context blocks',
-    () async {
+  testWidgets(
+    'submitPassage sends structured context items, clean prose, and surfaces failed mention notice',
+    (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       gw.on<EngineResolveContextResponse>(
         'resolveContextMentions',
@@ -53,6 +58,14 @@ void registerLivingFolioContextTodoTests() {
               label: 'src/lib.rs',
               content: 'pub fn hello() {}',
             ),
+            EngineResolvedContextItem(
+              kind: 'file',
+              target: '.env',
+              label: '.env',
+              content: '',
+              ok: false,
+              errorDetail: 'path blocked for security',
+            ),
           ],
         ),
       );
@@ -62,20 +75,178 @@ void registerLivingFolioContextTodoTests() {
         await gw.shutdown();
       });
       await ctrl.bootstrap('memory');
-      await ctrl.submitPassage('Review @file:src/lib.rs please');
+      await ctrl.submitPassage('Review @file:src/lib.rs and @file:.env please');
 
       expect(gw.callsTo('resolveContextMentions'), hasLength(1));
-      final sendCalls = gw.callsTo('sendAndStreamReply');
+      final sendCalls = gw.callsTo('sendAndStreamReplyWithContext');
       expect(sendCalls, hasLength(1));
       final sentContent = sendCalls.single.args['userContent'] as String;
-      expect(
-        sentContent,
-        contains(
-          '<context kind="file" target="src/lib.rs" label="src/lib.rs">',
-        ),
+      expect(sentContent, 'Review @file:src/lib.rs and @file:.env please');
+      expect(sentContent, isNot(contains('<context ')));
+      final sentContext =
+          sendCalls.single.args['contextItems']
+              as List<EngineResolvedContextItem>;
+      expect(sentContext, hasLength(1));
+      expect(sentContext.single.target, 'src/lib.rs');
+      expect(ctrl.lastDiagnosticKey, 'diag.context.mention_failed');
+      expect(ctrl.lastDiagnosticReason, contains('@file:.env'));
+      expect(ctrl.lastDiagnosticReason, contains('path blocked for security'));
+
+      await pumpFresh(
+        tester,
+        SizedBox(width: 560, child: ComposerNotice(controller: ctrl)),
+        settle: true,
       );
-      expect(sentContent, contains('pub fn hello() {}'));
-      expect(sentContent, contains('Review @file:src/lib.rs please'));
+      expect(find.textContaining('@file:.env'), findsOneWidget);
+      expect(find.textContaining('path blocked for security'), findsOneWidget);
+    },
+  );
+
+  test('loadWorkspaceEntriesIntoStore indexes subdirectories and secondary roots while skipping dot entries', () async {
+    final rootA = await Directory.systemTemp.createTemp('bistre_root_a_');
+    final rootB = await Directory.systemTemp.createTemp('bistre_root_b_');
+    addTearDown(() async {
+      await rootA.delete(recursive: true);
+      await rootB.delete(recursive: true);
+    });
+    await Directory('${rootA.path}/src/nested').create(recursive: true);
+    await File('${rootA.path}/src/nested/lib.rs').writeAsString('fn a() {}');
+    await Directory('${rootA.path}/.git').create(recursive: true);
+    await File('${rootA.path}/.env').writeAsString('SECRET=1');
+    await Directory('${rootB.path}/docs').create(recursive: true);
+    await File('${rootB.path}/docs/guide.md').writeAsString('# Guide');
+
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('memory');
+    await ctrl.addWorkspaceFolder(rootA.path);
+    await ctrl.addWorkspaceFolder(rootB.path);
+    await ctrl.loadWorkspaceEntries();
+
+    final rootBName = rootB.path.split(Platform.pathSeparator).last;
+    expect(ctrl.workspaceEntries, contains(('src', true)));
+    expect(ctrl.workspaceEntries, contains(('src/nested/lib.rs', false)));
+    expect(
+      ctrl.workspaceEntries,
+      contains(('$rootBName/docs/guide.md', false)),
+    );
+    expect(ctrl.workspaceEntries.map((e) => e.$1), isNot(contains('.env')));
+    expect(ctrl.workspaceEntries.map((e) => e.$1), isNot(contains('.git')));
+  });
+
+  testWidgets(
+    'FolioComposer keeps @ trigger menu open across prefix and directory selections',
+    (tester) async {
+      final root = Directory.systemTemp.createTempSync('bistre_comp_root_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      Directory('${root.path}/sub').createSync(recursive: true);
+      File('${root.path}/sub/nested.rs').writeAsStringSync('fn main() {}');
+
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      final focus = FocusNode();
+      addTearDown(() async {
+        focus.dispose();
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await tester.runAsync(() async {
+        await ctrl.bootstrap('memory');
+        await ctrl.addWorkspaceFolder(root.path);
+        await ctrl.loadWorkspaceEntries();
+      });
+
+      await pumpFresh(
+        tester,
+        SizedBox(
+          width: 680,
+          height: 480,
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: FolioComposer(controller: ctrl, focusNode: focus),
+          ),
+        ),
+        settle: true,
+      );
+      await tester.enterText(find.byType(EditableText), '@');
+      await tester.pump();
+      expect(find.text('@file'), findsOneWidget);
+
+      await tester.tap(find.text('@file'));
+      await tester.pump();
+      expect(find.text('@file:sub'), findsOneWidget);
+
+      await tester.tap(find.text('@file:sub'));
+      await tester.pump();
+      expect(find.text('@file:sub/nested.rs'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'PassageItem renders compact context chips with clean prose and clean inline edit for structured and legacy nodes',
+    (tester) async {
+      const legacyRaw =
+          '<context kind="file" target="src/app.rs" label="src/app.rs">\n'
+          'fn main() {}\n'
+          '</context>\n\n'
+          'Explain @file:src/app.rs';
+      const legacyNode = EngineNode(
+        id: 'n-legacy',
+        threadId: 'th-1',
+        role: 'user',
+        content: legacyRaw,
+        createdAtMs: 1000,
+      );
+      String? editedSent;
+      await pumpFresh(
+        tester,
+        SizedBox(
+          width: 680,
+          child: PassageItem(
+            node: legacyNode,
+            assistantName: 'Assistant',
+            activeProvider: null,
+            showTokenMetrics: false,
+            branchInfo: null,
+            showBottomDivider: false,
+            reduceMotionOverride: true,
+            showActionsAtRest: true,
+            onOpenAttachment: (_) {},
+            onCopy: () {},
+            onCopyCode: (_) {},
+            onSaveCode: (_, _) async {},
+            onReply: () {},
+            onQuoteThinking: (_) {},
+            onToggleContextPin: null,
+            onEditResend: (edited) async {
+              editedSent = edited;
+              return true;
+            },
+            onRegenerate: null,
+            onDelete: null,
+            onBranchDelta: null,
+          ),
+        ),
+        settle: true,
+      );
+      expect(find.text('src/app.rs'), findsOneWidget);
+      expect(find.textContaining('<context'), findsNothing);
+      expect(find.textContaining('Explain @file:src/app.rs'), findsOneWidget);
+
+      final l10n = BistreLocalizations.of(
+        tester.element(find.byType(PassageItem)),
+      );
+      await tester.tap(
+        find.bySemanticsLabel(l10n.t(L10nKey.chatActionEdit)).first,
+      );
+      await tester.pumpAndSettle();
+      final editable = tester.widget<EditableText>(find.byType(EditableText));
+      expect(editable.controller.text, 'Explain @file:src/app.rs');
+      expect(editedSent, isNull);
     },
   );
 

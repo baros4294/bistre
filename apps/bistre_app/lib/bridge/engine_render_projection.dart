@@ -189,6 +189,7 @@ class EngineRenderRow {
     this.createdAtMs = 0,
     this.title,
     this.body = '',
+    this.contextChips = const <EngineContextChip>[],
     this.style = const EngineRenderRowStyle(),
     this.turn,
     this.askQuestion,
@@ -204,6 +205,7 @@ class EngineRenderRow {
   final int? nodeIndex;
   final int createdAtMs;
   final List<String> coveredNodeIds, askOptions;
+  final List<EngineContextChip> contextChips;
   final EngineRenderRowStyle style;
   final EngineRenderTurn? turn;
   final EngineRenderBranchFold? branchFold;
@@ -231,6 +233,10 @@ class EngineRenderRow {
       createdAtMs: _int(j, 'created_at_ms'),
       title: j['title'] as String?,
       body: _str(j, 'body'),
+      contextChips: [
+        for (final c in j['context_chips'] as List? ?? const [])
+          EngineContextChip.fromJson(_map(c)),
+      ],
       style: EngineRenderRowStyle.fromJson(_map(j['style'])),
       turn: j['turn'] is Map
           ? EngineRenderTurn.fromJson(_map(j['turn']))

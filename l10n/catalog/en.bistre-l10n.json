@@ -4644,6 +4644,13 @@
       "max_chars": 80,
       "placeholders": {}
     },
+    "diag.context.mention_failed": {
+      "message": "Some @ mentions could not be attached.",
+      "context": "Inline composer warning when one or more @file/@diff/@thread/@mcp mentions failed to resolve or returned empty content",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "diag.tool.path_denied": {
       "message": "That file is outside the folders Bistre may use, so it was not opened.",
       "context": "Rust DiagnosticKey::ToolPathDenied: a file or path outside what the tool or import may use was refused (outside the workspace, or a path that tries to escape a folder)",

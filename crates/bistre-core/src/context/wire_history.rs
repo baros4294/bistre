@@ -148,7 +148,29 @@ pub(crate) fn prepend_omitted_notes(notes: &[String], text: String) -> String {
 }
 
 pub(crate) fn user_text_with_summary_prefix(node: &NodeRecord) -> String {
-    node.content.clone()
+    let Some(raw_meta) = node.provider_meta_json.as_deref() else {
+        return node.content.clone();
+    };
+    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw_meta) else {
+        return node.content.clone();
+    };
+    let Some(raw_ctx) = map.get("context_attachments") else {
+        return node.content.clone();
+    };
+    let Ok(items) =
+        serde_json::from_value::<Vec<bistre_protocol::ResolvedContextItem>>(raw_ctx.clone())
+    else {
+        return node.content.clone();
+    };
+    let formatted = bistre_protocol::format_context_attachment_blocks(&items);
+    if formatted.is_empty() {
+        return node.content.clone();
+    }
+    if node.content.is_empty() {
+        formatted
+    } else {
+        format!("{formatted}\n\n{}", node.content)
+    }
 }
 
 pub(crate) fn prepare_user_turn_attachments(

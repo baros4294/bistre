@@ -211,7 +211,8 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
       () => gw.nodes.removeWhere((n) => n.threadId == c.arg(0)),
     ),
     'sendAndStreamReply' ||
-    'sendAndStreamReplyWithAttachments' => g(() => _send(gw, c)),
+    'sendAndStreamReplyWithAttachments' ||
+    'sendAndStreamReplyWithContext' => g(() => _send(gw, c)),
     'steerActiveRunNow' => g(() => _send(gw, c, key: 'content')),
     'regenerateReply' || 'regenerateReplyGuided' => g(() => _regen(gw, c)),
     'continueTurn' => g(() => _continue(gw, c)),
@@ -379,11 +380,25 @@ void _requireReady(_Gw gw) {
 EngineNode _send(_Gw gw, StubCall c, {String key = 'userContent'}) {
   _requireReady(gw);
   final tid = c.named['threadId']! as String;
+  final rawContext =
+      c.named['contextItems'] as List<EngineResolvedContextItem>? ??
+      const <EngineResolvedContextItem>[];
+  final chips = <EngineContextChip>[
+    for (final item in rawContext)
+      if (item.ok && item.content.trim().isNotEmpty)
+        EngineContextChip(
+          kind: item.kind,
+          target: item.target,
+          label: item.label.trim().isNotEmpty ? item.label : item.target,
+          truncated: item.truncated,
+        ),
+  ];
   final user = gw.seedNode(
     threadId: tid,
     parentId: c.named['parentId'] as String?,
     role: 'user',
     content: c.named[key]! as String,
+    contextChips: chips,
   );
   gw
     ..emit(NodeCommittedEvent(user))

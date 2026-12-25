@@ -142,6 +142,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         diag == 'diag.provider.reply_truncated' ||
         diag == 'diag.provider.stream_interrupted';
     final isHealNotice = diag == 'diag.provider.request_healed';
+    final isMentionWarning = diag == 'diag.context.mention_failed';
     final isChatCapBlock =
         diag == 'diag.wallet.ceiling_exceeded' &&
         ctrl.lastDiagnosticDetail == 'thread_spend_limit';
@@ -151,17 +152,21 @@ class _ComposerNoticeState extends State<ComposerNotice> {
               ? l10n.t(L10nKey.chatNoticeChatLimitExceeded)
               : l10n.resolveDiagnosticText(diag));
     final hasInterrupted = interrupted != null;
+    final reasonText = ctrl.lastDiagnosticReason != null
+        ? (isMentionWarning
+              ? l10n.isolate(ctrl.lastDiagnosticReason!)
+              : l10n.formatDiagnosticReason(ctrl.lastDiagnosticReason!))
+        : null;
 
     return buildDiagnosticBannerSurface(
       theme,
       l10n,
-      dotColor: needsContinue || isHealNotice || hasInterrupted
+      dotColor:
+          needsContinue || isHealNotice || isMentionWarning || hasInterrupted
           ? theme.statusWarn
           : theme.statusErr,
       message: displayText,
-      reason: ctrl.lastDiagnosticReason != null
-          ? l10n.formatDiagnosticReason(ctrl.lastDiagnosticReason!)
-          : null,
+      reason: reasonText,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       onDismiss: hasInterrupted
           ? ctrl.dismissInterruptedRun
@@ -169,6 +174,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       onCopyDetails:
           ctrl.lastDiagnosticKey != null &&
               !isHealNotice &&
+              !isMentionWarning &&
               diag != 'diag.wallet.ceiling_exceeded'
           ? () => unawaited(_copyFailureDiagnostic(ctrl))
           : null,

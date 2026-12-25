@@ -329,6 +329,20 @@ class FrbBistreEngineGateway
     [for (final a in attachments) a.toJson()],
   ]);
   @override
+  Future<EngineNode> sendAndStreamReplyWithContext({
+    required String threadId,
+    String? parentId,
+    required String userContent,
+    List<EngineAttachmentInput> attachments = const <EngineAttachmentInput>[],
+    required List<EngineResolvedContextItem> contextItems,
+  }) => _node('send_and_stream_reply_with_context', [
+    threadId,
+    parentId,
+    userContent,
+    [for (final a in attachments) a.toJson()],
+    [for (final c in contextItems) c.toJson()],
+  ]);
+  @override
   Future<int> importThreadsJson(String rawJson) =>
       _int('import_threads_json', [rawJson]);
   @override
