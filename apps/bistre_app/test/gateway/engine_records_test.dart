@@ -234,18 +234,6 @@ void main() {
     expect((cat.contextWindow, cat.hasMediaChoices), (128000, true));
     expect(cat.durationsS, <int>[5, 10]);
 
-    final usage = EnginePurposeUsage.fromJson({
-      'purpose': 'summary',
-      'requests': 2,
-      'cost': 500,
-      'input_tokens': 30,
-      'output_tokens': 20,
-    });
-    expect(
-      (usage.purpose, usage.totalTokens),
-      (EngineSpendPurpose.summary, 50),
-    );
-
     final unread = EngineUnreadDoneEntry.fromJson({
       'thread_id': 't1',
       'latest_rev': 5,
@@ -276,109 +264,55 @@ void main() {
     );
   });
 
-  test(
-    'engine_rewind_records and engine_spend_records decode all fields cleanly',
-    () {
-      expect(
-        EngineRewindFileAction.parse('delete'),
-        EngineRewindFileAction.delete,
-      );
-      expect(
-        EngineRewindFileAction.parse('recreate'),
-        EngineRewindFileAction.recreate,
-      );
-      expect(
-        EngineRewindFileAction.parse('other'),
-        EngineRewindFileAction.restore,
-      );
+  test('engine_rewind_records decode all fields cleanly', () {
+    expect(
+      EngineRewindFileAction.parse('delete'),
+      EngineRewindFileAction.delete,
+    );
+    expect(
+      EngineRewindFileAction.parse('recreate'),
+      EngineRewindFileAction.recreate,
+    );
+    expect(
+      EngineRewindFileAction.parse('other'),
+      EngineRewindFileAction.restore,
+    );
 
-      expect(const EngineRewindTarget.turn('n1').toJson(), {
-        'kind': 'turn',
-        'node_id': 'n1',
-      });
-      expect(const EngineRewindTarget.checkpoint('cp1').toJson(), {
-        'kind': 'checkpoint',
-        'checkpoint_id': 'cp1',
-      });
+    expect(const EngineRewindTarget.turn('n1').toJson(), {
+      'kind': 'turn',
+      'node_id': 'n1',
+    });
+    expect(const EngineRewindTarget.checkpoint('cp1').toJson(), {
+      'kind': 'checkpoint',
+      'checkpoint_id': 'cp1',
+    });
 
-      final preview = EngineRewindPreview.fromJson({
-        'active_run_blocking': true,
-        'files': [
-          {
-            'file_path': 'lib/a.dart',
-            'action': 'restore',
-            'diff_text': '-old\n+new',
-            'is_binary': false,
-            'has_external_conflict': true,
-          },
-        ],
-      });
-      expect(
-        (preview.activeRunBlocking, preview.files.first.hasExternalConflict),
-        (true, true),
-      );
+    final preview = EngineRewindPreview.fromJson({
+      'active_run_blocking': true,
+      'files': [
+        {
+          'file_path': 'lib/a.dart',
+          'action': 'restore',
+          'diff_text': '-old\n+new',
+          'is_binary': false,
+          'has_external_conflict': true,
+        },
+      ],
+    });
+    expect(
+      (preview.activeRunBlocking, preview.files.first.hasExternalConflict),
+      (true, true),
+    );
 
-      final res = EngineRewindResult.fromJson({
-        'restored_files': ['lib/a.dart'],
-        'conversation_rewound': true,
-      });
-      expect(res.restoredFiles, <String>['lib/a.dart']);
-      expect(res.conversationRewound, isTrue);
+    final res = EngineRewindResult.fromJson({
+      'restored_files': ['lib/a.dart'],
+      'conversation_rewound': true,
+    });
+    expect(res.restoredFiles, <String>['lib/a.dart']);
+    expect(res.conversationRewound, isTrue);
+  });
 
-      final spend = EngineWalletSpendBreakdown.fromJson({
-        'total_requests': 4,
-        'total_input_tokens': 1000,
-        'total_output_tokens': 500,
-        'total_cost': 2500,
-        'by_model': [
-          {
-            'key': 'test-chat-model',
-            'requests': 4,
-            'input_tokens': 1000,
-            'output_tokens': 500,
-            'cost': 2500,
-          },
-        ],
-        'by_provider': [
-          {
-            'key': 'openai',
-            'requests': 4,
-            'input_tokens': 1000,
-            'output_tokens': 500,
-            'cost': 2500,
-          },
-        ],
-        'by_purpose': [
-          {
-            'purpose': 'chat',
-            'requests': 4,
-            'cost': 2500,
-            'input_tokens': 1000,
-            'output_tokens': 500,
-          },
-        ],
-        'by_day': [
-          {
-            'day_utc': '2026-01-15',
-            'requests': 4,
-            'input_tokens': 1000,
-            'output_tokens': 500,
-            'cost': 2500,
-          },
-        ],
-      });
-      expect(
-        (
-          spend.totalCostMicros,
-          spend.byModel.first.totalTokens,
-          spend.byDay.first.dayUtc,
-        ),
-        (2500, 1500, '2026-01-15'),
-      );
-    },
-  );
-
-  test('engine_subagent_records and engine_sync_records decode nested responses cleanly', () {
+  test('engine_subagent_records decode nested responses cleanly', () {
     const req = EngineSubagentControlRequest(
       subRunId: 'sub1',
       action: 'inspect',
@@ -452,67 +386,20 @@ void main() {
       'read_only': true,
       'disable_model_invocation': false,
     });
-    expect(
-      (wt.applied, skillState.effectiveEnabled, skillState.enabledThread),
-      (true, false, false),
-    );
-  });
-
-  test('engine_sync_records decoders parse sync config, test, push, and pull responses', () {
-    final cfg = EngineSyncConfig.fromJson({
-      'backend': 'webdav',
-      'endpoint': 'https://dav.invalid',
-      'remote_prefix': 'bistre',
-      'has_credentials': true,
-      'last_synced_revision': 7,
-    });
-    const input = EngineSyncConfigInput(
-      backend: 's3',
-      endpoint: 'https://s3.invalid',
-      remotePrefix: 'p',
-      username: 'u',
-      bucket: 'b',
-      region: 'us-east-1',
-      includeProviders: false,
-      rememberPassphrase: true,
-    );
-    expect(
-      (cfg.backend, cfg.lastSyncedRevision, input.toJson()['bucket']),
-      ('webdav', 7, 'b'),
-    );
-
-    final manifestJson = <String, Object?>{
-      'format_version': 1,
-      'revision': 8,
-      'device_id': 'dev1',
-      'timestamp_ms': 999,
+    final restore = EngineRestoreDatabaseResult.fromJson({
+      'safety_backup_path': '/tmp/safe.db',
       'schema_version': 18,
-      'snapshot_object': 'snap.enc',
-      'content_hash': 'h1',
-      'ciphertext_bytes': 4096,
-      'includes_providers': false,
-    };
-    final testRes = EngineSyncTestResult.fromJson({
-      'reachable': true,
-      'has_remote_snapshot': true,
-      'remote_manifest': manifestJson,
-    });
-    final pushRes = EngineSyncPushResult.fromJson({
-      'status': 'conflict',
-      'remote_manifest': manifestJson,
-    });
-    final pullRes = EngineSyncPullResult.fromJson({
-      'manifest': manifestJson,
-      'restore': {
-        'safety_backup_path': '/tmp/safe.db',
-        'schema_version': 18,
-        'thread_count': 2,
-        'node_count': 10,
-      },
+      'thread_count': 2,
+      'node_count': 10,
     });
     expect(
-      (testRes.reachable, pushRes.isConflict, pullRes.restore.nodeCount),
-      (true, true, 10),
+      (
+        wt.applied,
+        skillState.effectiveEnabled,
+        skillState.enabledThread,
+        restore.nodeCount,
+      ),
+      (true, false, false, 10),
     );
   });
 
