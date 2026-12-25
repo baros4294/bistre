@@ -25,7 +25,8 @@ pub mod civil_date;
 pub mod compaction;
 pub mod dag;
 pub use dag::{
-    DagMigrationReport, DagNode, DagRef, InMemoryDag, NodeId, NodeKind, NodePayload, PlanScope,
+    DagMigrationReport, DagNode, DagRef, FoldBranchRequest, FoldBudget, FoldOutcome, FoldPlan,
+    InMemoryDag, NodeId, NodeKind, NodePayload, PlanScope,
 };
 pub mod dialect;
 pub mod failpoints;

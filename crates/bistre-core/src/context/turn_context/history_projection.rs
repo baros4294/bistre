@@ -252,7 +252,48 @@ fn sync_frontier_slot(
     dirty
 }
 
-/// Projects branch history using the bounded SQLite suffix query and an incremental
+/// Projects the active branch via the DAG `BranchFold` pipeline when a folded DAG ref matches
+/// `leaf_id`, falling back transparently to `list_effective_branch` for legacy pre-fold threads.
+pub(crate) fn project_branch_via_dag_fold(
+    storage: &StorageHandle,
+    thread_id: &str,
+    leaf_id: &str,
+    pinned_start: Option<&str>,
+) -> BistreResult<Vec<NodeRecord>> {
+    let legacy = storage.list_effective_branch(thread_id, leaf_id, pinned_start)?;
+    let Some(summary) = legacy
+        .iter()
+        .find(|n| n.role == NodeRole::CompactionSummary)
+    else {
+        return Ok(legacy);
+    };
+    let fold_id = compaction::parse_meta_json(summary.provider_meta_json.as_deref())
+        .and_then(|v| v.get("dag_fold_node_id")?.as_str().map(str::to_owned));
+    let Some(fold_id) = fold_id else {
+        return Ok(legacy);
+    };
+    if storage.get_dag_ref(thread_id, "folded")?.is_none() || leaf_id != summary.id {
+        return Ok(legacy);
+    }
+    let dag = storage.load_thread_dag(thread_id)?;
+    let Some(mut records) =
+        bistre_protocol::dag::project_dag_ref_records(&dag, thread_id, "folded")?
+    else {
+        return Ok(legacy);
+    };
+    if let Some(rec) = records
+        .iter_mut()
+        .find(|n| n.role == NodeRole::CompactionSummary && n.id == fold_id)
+    {
+        rec.id.clone_from(&summary.id);
+        rec.content.clone_from(&summary.content);
+        rec.provider_meta_json
+            .clone_from(&summary.provider_meta_json);
+    }
+    Ok(records)
+}
+
+/// Projects branch history using the DAG branch-folding pipeline and an incremental
 /// [`compaction::CompactionFrontier`] reused across consecutive steps of a run.
 pub(crate) fn project_turn_history_with_frontier(
     storage: &StorageHandle,
@@ -264,7 +305,7 @@ pub(crate) fn project_turn_history_with_frontier(
 ) -> BistreResult<Vec<NodeRecord>> {
     let pinned_start = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
     let raw_effective =
-        storage.list_effective_branch(thread_id, leaf_id, pinned_start.as_deref())?;
+        project_branch_via_dag_fold(storage, thread_id, leaf_id, pinned_start.as_deref())?;
     let excluded = crate::context_exclusion::load(storage, thread_id)?;
     let projected = crate::context_exclusion::apply(raw_effective, &excluded);
     let history_open_available = if let Some(flag) = opts.history_open_available {

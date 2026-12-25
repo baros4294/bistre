@@ -1,0 +1,310 @@
+//! Unit tests for deterministic DAG branch folding, budget enforcement, lossless replay,
+//! idempotency, and atomic tool-pair preservation.
+
+use serde_json::json;
+
+use crate::NodeRole;
+
+use super::fold::{
+    FoldBranchRequest, FoldBudget, FoldOutcome, default_dag_node_tokens,
+    deterministic_fold_summary, fold_branch_in_dag, plan_branch_fold,
+};
+use super::replay::{project_folded_context, unfold_branch};
+use super::{DagNode, InMemoryDag, NodeId, NodeKind, NodePayload};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn append_msg(
+    dag: &mut InMemoryDag,
+    thread_id: &str,
+    parent: Option<NodeId>,
+    role: NodeRole,
+    content: &str,
+    meta_and_ts: (Option<String>, i64),
+) -> Result<NodeId, Box<dyn std::error::Error>> {
+    let (meta, ts) = meta_and_ts;
+    let parents = parent.into_iter().collect();
+    let payload = NodePayload::Message {
+        role,
+        content: content.to_owned(),
+        provider_meta_json: meta,
+        sub_run_id: None,
+        legacy_node_id: None,
+    };
+    let node = DagNode::new(thread_id.to_owned(), parents, payload, ts)?;
+    let id = node.id.clone();
+    dag.insert(node)?;
+    Ok(id)
+}
+
+fn seed_linear_chat(
+    count: usize,
+    body_repeat: usize,
+) -> Result<(InMemoryDag, Vec<NodeId>), Box<dyn std::error::Error>> {
+    let mut dag = InMemoryDag::new();
+    let mut ids = Vec::with_capacity(count);
+    let mut parent = None;
+    for i in 0..count {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let body = format!("turn-{i}: {}", "payload ".repeat(body_repeat));
+        let ts = i64::try_from(i).unwrap_or(0);
+        let id = append_msg(&mut dag, "t-fold", parent, role, &body, (None, ts))?;
+        parent = Some(id.clone());
+        ids.push(id);
+    }
+    Ok((dag, ids))
+}
+
+#[test]
+fn deterministic_budget_produces_identical_folds() -> TestResult {
+    let (mut dag_a, ids_a) = seed_linear_chat(12, 24)?;
+    let (mut dag_b, ids_b) = seed_linear_chat(12, 24)?;
+    let head_a = ids_a.last().ok_or("head_a")?;
+    let head_b = ids_b.last().ok_or("head_b")?;
+    let budget = FoldBudget::with_recent(320, 140, 2);
+
+    let req_a = FoldBranchRequest {
+        thread_id: "t-fold",
+        head_id: head_a,
+        budget,
+        pinned_start: None,
+        ref_name: Some("folded"),
+        created_at_ms: 100,
+    };
+    let req_b = FoldBranchRequest {
+        thread_id: "t-fold",
+        head_id: head_b,
+        budget,
+        pinned_start: None,
+        ref_name: Some("folded"),
+        created_at_ms: 100,
+    };
+    let out_a = fold_branch_in_dag(
+        &mut dag_a,
+        &req_a,
+        deterministic_fold_summary,
+        &default_dag_node_tokens,
+    )?;
+    let out_b = fold_branch_in_dag(
+        &mut dag_b,
+        &req_b,
+        deterministic_fold_summary,
+        &default_dag_node_tokens,
+    )?;
+
+    assert_eq!(out_a, out_b);
+    let FoldOutcome::Folded {
+        fold_node,
+        new_head_id,
+        projected_tokens,
+        ..
+    } = out_a
+    else {
+        return Err("expected folded outcome".into());
+    };
+    assert!(projected_tokens <= budget.max_context_tokens);
+    assert_eq!(fold_node.kind, NodeKind::BranchFold);
+    let projected = project_folded_context(&dag_a, &new_head_id)?;
+    assert_eq!(
+        projected.first().map(|n| n.kind),
+        Some(NodeKind::BranchFold)
+    );
+    assert!(projected.len() >= 3);
+    Ok(())
+}
+
+#[test]
+fn lossless_replay_unfolds_nested_pinned_branches() -> TestResult {
+    let (mut dag, ids) = seed_linear_chat(10, 20)?;
+    let pin = ids.first().ok_or("pin")?.clone();
+    let head1 = ids.last().ok_or("head1")?.clone();
+    let budget = FoldBudget::with_recent(260, 110, 2);
+
+    let out1 = fold_branch_in_dag(
+        &mut dag,
+        &FoldBranchRequest {
+            thread_id: "t-fold",
+            head_id: &head1,
+            budget,
+            pinned_start: Some(&pin),
+            ref_name: Some("folded"),
+            created_at_ms: 50,
+        },
+        deterministic_fold_summary,
+        &default_dag_node_tokens,
+    )?;
+    let FoldOutcome::Folded {
+        fold_node: f1,
+        new_head_id: mut cursor,
+        ..
+    } = out1
+    else {
+        return Err("expected first fold".into());
+    };
+    assert_eq!(f1.parents.first(), Some(&pin));
+    assert_eq!(f1.parents.len(), 2);
+
+    for i in 10..16 {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let body = format!("turn-{i}: {}", "payload ".repeat(20));
+        cursor = append_msg(
+            &mut dag,
+            "t-fold",
+            Some(cursor),
+            role,
+            &body,
+            (None, i64::from(i)),
+        )?;
+    }
+
+    let out2 = fold_branch_in_dag(
+        &mut dag,
+        &FoldBranchRequest {
+            thread_id: "t-fold",
+            head_id: &cursor,
+            budget,
+            pinned_start: Some(&pin),
+            ref_name: Some("folded"),
+            created_at_ms: 90,
+        },
+        deterministic_fold_summary,
+        &default_dag_node_tokens,
+    )?;
+    let FoldOutcome::Folded {
+        new_head_id: head2,
+        projected_tokens,
+        ..
+    } = out2
+    else {
+        return Err("expected second fold".into());
+    };
+    assert!(projected_tokens <= budget.max_context_tokens);
+
+    let unfolded = unfold_branch(&dag, &head2)?;
+    assert_eq!(unfolded.len(), 16);
+    for (idx, node) in unfolded.iter().enumerate() {
+        let NodePayload::Message { content, .. } = &node.payload else {
+            return Err("expected message payload".into());
+        };
+        assert!(content.starts_with(&format!("turn-{idx}:")));
+    }
+    Ok(())
+}
+
+#[test]
+fn repeated_folding_is_idempotent_bounded_growth() -> TestResult {
+    let (mut dag, ids) = seed_linear_chat(10, 20)?;
+    let head = ids.last().ok_or("head")?.clone();
+    let budget = FoldBudget::with_recent(280, 120, 2);
+
+    let first = fold_branch_in_dag(
+        &mut dag,
+        &FoldBranchRequest {
+            thread_id: "t-fold",
+            head_id: &head,
+            budget,
+            pinned_start: None,
+            ref_name: Some("folded"),
+            created_at_ms: 100,
+        },
+        deterministic_fold_summary,
+        &default_dag_node_tokens,
+    )?;
+    let FoldOutcome::Folded { new_head_id, .. } = first else {
+        return Err("expected fold".into());
+    };
+    let dag_size_after_first = dag.len();
+
+    let second = fold_branch_in_dag(
+        &mut dag,
+        &FoldBranchRequest {
+            thread_id: "t-fold",
+            head_id: &new_head_id,
+            budget,
+            pinned_start: None,
+            ref_name: Some("folded"),
+            created_at_ms: 200,
+        },
+        deterministic_fold_summary,
+        &default_dag_node_tokens,
+    )?;
+    assert!(matches!(second, FoldOutcome::Unchanged { .. }));
+    assert_eq!(dag.len(), dag_size_after_first);
+
+    // Even under a tighter forced budget, a lone BranchFold before protected recent turns is not re-folded.
+    let tight = FoldBudget::with_recent(0, 120, 2);
+    let active = project_folded_context(&dag, &new_head_id)?;
+    let plan = plan_branch_fold(&active, &tight, None, &default_dag_node_tokens);
+    assert!(plan.is_none());
+    Ok(())
+}
+
+#[test]
+fn fold_preserves_atomic_assistant_tool_pairs() -> TestResult {
+    let mut dag = InMemoryDag::new();
+    let u0 = append_msg(
+        &mut dag,
+        "t-tool",
+        None,
+        NodeRole::User,
+        &"alpha ".repeat(40),
+        (None, 1),
+    )?;
+    let a0 = append_msg(
+        &mut dag,
+        "t-tool",
+        Some(u0),
+        NodeRole::Assistant,
+        &"beta ".repeat(40),
+        (None, 2),
+    )?;
+    let u1 = append_msg(
+        &mut dag,
+        "t-tool",
+        Some(a0),
+        NodeRole::User,
+        "Run tool",
+        (None, 3),
+    )?;
+    let call_meta = json!({
+        "tool_calls": [{ "call_id": "c1", "name": "read", "arguments_json": "{}" }]
+    })
+    .to_string();
+    let a1 = append_msg(
+        &mut dag,
+        "t-tool",
+        Some(u1),
+        NodeRole::Assistant,
+        "",
+        (Some(call_meta), 4),
+    )?;
+    let result_meta = json!({
+        "tool_result": { "call_id": "c1", "name": "read", "is_error": false }
+    })
+    .to_string();
+    let t1 = append_msg(
+        &mut dag,
+        "t-tool",
+        Some(a1.clone()),
+        NodeRole::Tool,
+        "file contents",
+        (Some(result_meta), 5),
+    )?;
+
+    let active = project_folded_context(&dag, &t1)?;
+    let budget = FoldBudget::with_recent(120, 40, 1);
+    let plan = plan_branch_fold(&active, &budget, None, &default_dag_node_tokens)
+        .ok_or("expected fold plan")?;
+    assert!(plan.kept_node_ids.contains(&a1));
+    assert!(plan.kept_node_ids.contains(&t1));
+    assert!(!plan.folded_node_ids.contains(&a1));
+    Ok(())
+}
