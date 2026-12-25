@@ -205,7 +205,8 @@ void main() {
         await t.enterText(edIn('composer_input'), 'Xin chào từ Bistre: مرحبا');
         await t.pump();
         await tapVisible(t, find.bySemanticsLabel('Send'));
-        has(const ['Reply draft #1', 'fn main() {}']);
+        has(const ['Reply draft #1']);
+        expect(find.text('fn main() {}', findRichText: true), findsOne);
         await tapVisible(t, find.bySemanticsLabel('Try again').last);
         has(const ['Reply draft #2', '2 / 2']);
         await tapVisible(t, find.bySemanticsLabel('Previous version'));
