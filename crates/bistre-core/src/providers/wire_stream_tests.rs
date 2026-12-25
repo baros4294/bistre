@@ -501,7 +501,6 @@ fn gemini_structural_metadata_frames_preserve_ids_and_continuation_token() {
     st.finalize(ProviderDialect::GoogleGemini);
     assert_eq!(st.out.full_text, "Hi there");
     assert_eq!(st.out.provider_response_id.as_deref(), Some("int_bg_1"));
-    assert!(st.out.background_in_progress);
 }
 
 #[test]

@@ -2,8 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/feed/cost_unavailable_button.dart';
 import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/services.dart';
@@ -109,6 +113,17 @@ void main() {
       tps({'output_tokens': 100, 'elapsed_ms': 2000}),
       closeTo(50.0, 0.01),
     );
+
+    for (final (u, lim, want) in const [
+      (398, 1000, '40'),
+      (500, 1000, '50'),
+      (3, 1000, '<1'),
+      (0, 1000, '0'),
+      (999, 1000, '99'),
+      (1000, 1000, '100'),
+    ]) {
+      expect(contextPercent(u, lim), want);
+    }
 
     expect(
       BistreDesktopHost.webLink(' HTTPS://Weather.example/a?b=1 '),
@@ -282,6 +297,79 @@ void main() {
     },
   );
 
+  testWidgets('ContextGaugeRing shows cost, files, MCP drill-down, Esc fade', (
+    tester,
+  ) async {
+    final l10n = await pumpFresh(
+      tester,
+      const Align(
+        alignment: AlignmentDirectional.bottomCenter,
+        child: ContextGaugeRing(
+          usage: EngineContextBreakdown(
+            categories: [
+              EngineContextCategory(kind: 'system_prompt', tokens: 120),
+              EngineContextCategory(kind: 'messages', tokens: 480, count: 4),
+            ],
+            totalSent: 600,
+          ),
+          limitTokens: 128000,
+          sessionSpendMicros: 50000,
+          uploadedFilesCount: 2,
+        ),
+      ),
+    );
+    await tester.tap(find.byType(ContextGaugeRing));
+    await pumpFrames(tester);
+    expect(
+      find.textContaining(
+        l10n.t(L10nKey.chatContextSessionCost, {'cost': r'$0.05'}),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text(l10n.t(L10nKey.chatContextFiles, {'count': 2})),
+      findsOneWidget,
+    );
+
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+      ..on<EngineContextBreakdown>(
+        'contextBreakdown',
+        (_) => kSampleContextBreakdown,
+      );
+    await seedConversation(gw, title: 'Busy', messages: 1);
+    await withShell(tester, gw: gw, (shell) async {
+      await tester.tap(find.byType(ContextGaugeRing));
+      await tester.pumpAndSettle();
+      for (final txt in [
+        shell.t(L10nKey.chatContextPercentUsed, {'percent': '50'}),
+        shell.t(L10nKey.chatContextPercent, {'percent': '40'}),
+        shell.t(L10nKey.chatContextCatReserve),
+        shell.t(L10nKey.chatContextNotSent),
+        shell.t(L10nKey.chatContextCatFree),
+      ]) {
+        expect(find.text(txt), findsOneWidget);
+      }
+      await tester.tap(
+        find.text(shell.t(L10nKey.chatContextCatMcpTools, {'count': 6})),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Files server'), findsOneWidget);
+      expect(
+        find.text(shell.t(L10nKey.chatContextToolOnDemand, {'name': 'stat'})),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Files server'), findsNothing);
+      expect(find.text(shell.t(L10nKey.chatContextNotSent)), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(find.text(shell.t(L10nKey.chatContextTitle)), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text(shell.t(L10nKey.chatContextTitle)), findsNothing);
+    });
+  });
+
   test(
     'conversation gauge tracks core estimate across thread switches',
     () async {
@@ -415,6 +503,137 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(generic), findsOneWidget);
       await s.dispose();
+    },
+  );
+
+  testWidgets(
+    'ContextGaugeRing popover scales on desktop 200% and stacks cleanly on 360dp phone 200%',
+    (tester) async {
+      Future<BistreLocalizationController> openAt(
+        Size size,
+        double scale,
+      ) async {
+        final l10n = await pumpFresh(
+          tester,
+          Align(
+            alignment: AlignmentDirectional.bottomEnd,
+            child: ContextGaugeRing(
+              usage: kSampleContextBreakdown,
+              limitTokens: 100000,
+              sessionSpendMicros: 4600,
+              onOpenPrices: () {},
+            ),
+          ),
+          size: size,
+          textScale: scale,
+        );
+        await tester.tap(find.byType(ContextGaugeRing));
+        await tester.pumpAndSettle();
+        return l10n;
+      }
+
+      // Desktop 100%: keeps 360 px width and single-line tabular rows.
+      var l10n = await openAt(const Size(1280, 800), 1.0);
+      final surface100 = tester.getRect(find.byType(FolioSurface));
+      expect(surface100.width, closeTo(360, 0.5));
+      final msg100 = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextCatMessages, {'count': 12})),
+      );
+      final tok100 = tester.getRect(
+        find.text(
+          l10n.t(L10nKey.chatContextTokens, {
+            'tokens': l10n.compactCount(39800),
+          }),
+        ),
+      );
+      expect(tok100.left, greaterThan(msg100.left));
+      expect(tok100.top, lessThan(msg100.bottom));
+
+      // Desktop 200%: widens to 1.6x (576 px) and keeps rows inline without clipping.
+      l10n = await openAt(const Size(1280, 800), 2.0);
+      final surface200 = tester.getRect(find.byType(FolioSurface));
+      expect(surface200.width, closeTo(576, 0.5));
+      final reserve200 = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextCatReserve)),
+      );
+      final tok200 = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextTokens, {'tokens': '15k'})),
+      );
+      expect(tok200.left, greaterThan(reserve200.left));
+      expect(tester.takeException(), isNull);
+
+      // Phone 360 dp at 200%: clamps to 336 px, stacks rows uniformly, and drills into MCP cleanly.
+      l10n = await openAt(const Size(360, 740), 2.0);
+      final surfacePhone = tester.getRect(find.byType(FolioSurface));
+      expect(surfacePhone.width, closeTo(336, 0.5));
+      final reservePhone = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextCatReserve)),
+      );
+      final tokPhone = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextTokens, {'tokens': '15k'})),
+      );
+      expect(tokPhone.top, greaterThanOrEqualTo(reservePhone.bottom - 1));
+      await tester.tap(
+        find.text(l10n.t(L10nKey.chatContextCatMcpTools, {'count': 6})),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Files server'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Files server'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'ContextBreakdownPanel exposes tap and focus semantics on MCP rows only',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final l10n = await pumpFresh(
+        tester,
+        ContextBreakdownPanel(
+          breakdown: kSampleContextBreakdown,
+          limitTokens: 100000,
+          sessionSpendMicros: 4600,
+          uploadedFilesCount: 0,
+          onClose: () {},
+        ),
+      );
+      String rowLabel(L10nKey key, int count, int tokens, [String? pct]) =>
+          l10n.t(L10nKey.chatContextRowSemantics, {
+            'label': l10n.t(key, {'count': count}),
+            'tokens': l10n.t(L10nKey.chatContextTokens, {
+              'tokens': l10n.compactCount(tokens),
+            }),
+            'percent': pct == null
+                ? l10n.t(L10nKey.chatContextNoPercent)
+                : l10n.t(L10nKey.chatContextPercent, {'percent': pct}),
+          });
+      for (final label in [
+        rowLabel(L10nKey.chatContextCatMcpTools, 6, 2000, '2'),
+        rowLabel(L10nKey.chatContextCatDeferredMcpTools, 4, 3000),
+      ]) {
+        expect(
+          tester.getSemantics(find.bySemanticsLabel(label)),
+          matchesSemantics(
+            label: label,
+            isButton: true,
+            isEnabled: true,
+            hasEnabledState: true,
+            isFocusable: true,
+            hasFocusAction: true,
+            hasTapAction: true,
+          ),
+        );
+      }
+      final msg = rowLabel(L10nKey.chatContextCatMessages, 12, 39800, '40');
+      expect(
+        tester.getSemantics(find.bySemanticsLabel(msg)),
+        matchesSemantics(label: msg),
+      );
+      semantics.dispose();
     },
   );
 

@@ -634,15 +634,6 @@ fn seed_2000_node_attachment_thread(
         .ok_or("missing seeded thread")?
         .id
         .clone();
-    let big_text = "extracted document text ".repeat(10_922);
-    for idx in 0..3_usize {
-        storage.seed_legacy_attachment_for_test(
-            &tid,
-            &format!("{:016x}", idx + 100),
-            &format!("attachments/{:016x}.pdf", idx + 100),
-            &big_text,
-        )?;
-    }
     let all_nodes = storage.list_nodes(&tid)?;
     Ok((tid, all_nodes))
 }
@@ -652,7 +643,7 @@ fn measure_projection_bytes(
     tid: &str,
     target_id: &str,
     all_nodes: &[NodeRecord],
-) -> Result<[usize; 5], Box<dyn std::error::Error>> {
+) -> Result<[usize; 3], Box<dyn std::error::Error>> {
     let base_node_bytes: usize = all_nodes
         .iter()
         .map(|r| r.content.len() + r.provider_meta_json.as_deref().map_or(0, str::len))
@@ -662,24 +653,12 @@ fn measure_projection_bytes(
         .ok_or("missing get_node")?;
     let opt_node_bytes =
         single.content.len() + single.provider_meta_json.as_deref().map_or(0, str::len);
-    let (_, base_att_bytes) = storage.read_legacy_attachments_bytes_for_test(tid)?;
-    let opt_att_bytes: usize = storage
-        .list_attachment_refs(tid)?
-        .iter()
-        .map(|a| a.sha256.len() + a.storage_rel_path.len())
-        .sum();
     let opt_meta_bytes: usize = storage
         .list_thread_attachment_meta_jsons(tid)?
         .iter()
         .map(String::len)
         .sum();
-    Ok([
-        base_node_bytes,
-        opt_node_bytes,
-        base_att_bytes,
-        opt_att_bytes,
-        opt_meta_bytes,
-    ])
+    Ok([base_node_bytes, opt_node_bytes, opt_meta_bytes])
 }
 
 #[test]
@@ -700,16 +679,12 @@ fn bench_targeted_node_lookup_projections() -> TestResult {
         .map(|n| n.id.clone())
         .collect();
     let mask_refs: Vec<&str> = mask_ids.iter().map(String::as_str).collect();
-    let [base_node_b, opt_node_b, base_att_b, opt_att_b, opt_meta_b] =
+    let [base_node_b, opt_node_b, opt_meta_b] =
         measure_projection_bytes(&storage, &tid, &target_id, &all_nodes)?;
 
     let n = iters(30, 5);
     let (mut base_node_us, mut opt_node_us) = (Vec::with_capacity(n), Vec::with_capacity(n));
-    let (mut opt_roles_us, mut base_att_us, mut opt_att_us) = (
-        Vec::with_capacity(n),
-        Vec::with_capacity(n),
-        Vec::with_capacity(n),
-    );
+    let mut opt_roles_us = Vec::with_capacity(n);
     let (mut opt_meta_us, mut opt_live_us) = (Vec::with_capacity(n), Vec::with_capacity(n));
 
     for _ in 0..n {
@@ -725,12 +700,6 @@ fn bench_targeted_node_lookup_projections() -> TestResult {
             mask_refs.len()
         );
         opt_roles_us.push(t2.elapsed().as_micros());
-        let t3 = Instant::now();
-        assert_eq!(storage.read_legacy_attachments_bytes_for_test(&tid)?.0, 3);
-        base_att_us.push(t3.elapsed().as_micros());
-        let t4 = Instant::now();
-        assert_eq!(storage.list_attachment_refs(&tid)?.len(), 3);
-        opt_att_us.push(t4.elapsed().as_micros());
         let t5 = Instant::now();
         assert_eq!(storage.list_thread_attachment_meta_jsons(&tid)?.len(), 3);
         opt_meta_us.push(t5.elapsed().as_micros());
@@ -748,18 +717,15 @@ fn bench_targeted_node_lookup_projections() -> TestResult {
     report_ms("baseline_list_nodes_2000", &base_node_us);
     report_ms("targeted_get_node_2000", &opt_node_us);
     report_ms("targeted_get_node_roles_16_of_2000", &opt_roles_us);
-    report_ms("baseline_full_attachments_sql_3x256k", &base_att_us);
-    report_ms("targeted_list_attachment_refs_3", &opt_att_us);
     report_ms(
         "targeted_list_thread_attachment_meta_jsons_2000",
         &opt_meta_us,
     );
     report_ms("targeted_collect_live_attachment_refs_2000", &opt_live_us);
     emit_line(&format!(
-        "[PERF_BENCH] bytes_read: list_nodes={base_node_b}B get_node={opt_node_b}B full_attachments_sql={base_att_b}B list_attachment_refs={opt_att_b}B thread_att_meta={opt_meta_b}B"
+        "[PERF_BENCH] bytes_read: list_nodes={base_node_b}B get_node={opt_node_b}B thread_att_meta={opt_meta_b}B"
     ));
     assert!(opt_node_b * 100 < base_node_b);
-    assert!(opt_att_b * 100 < base_att_b);
     assert!(opt_meta_b * 100 < base_node_b);
     Ok(())
 }
@@ -800,5 +766,57 @@ fn bench_cold_start_shutdown_10k_nodes() -> TestResult {
     }
     report_ms("cold_start_clean_shutdown_10k_nodes_1k_logs", &open_us);
     assert_eq!(open_us.len(), n_open);
+    Ok(())
+}
+
+fn measure_clean_cold_start_p50_us(
+    node_count: usize,
+    runs: usize,
+) -> Result<u128, Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join(format!("cold_start_{node_count}.sqlite"));
+    let per_thread = 100_usize;
+    let thread_count = node_count / per_thread;
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        let mut batch = Vec::with_capacity(thread_count);
+        for t in 0..thread_count {
+            batch.push(build_imported_thread(
+                &format!("Scale {node_count}-{t}"),
+                per_thread,
+                &format!("s{node_count}_{t}"),
+            ));
+        }
+        storage.import_threads_atomic(batch)?;
+        let _stats = storage.shutdown()?;
+    }
+    let mut samples = Vec::with_capacity(runs);
+    for _ in 0..runs {
+        let t0 = Instant::now();
+        let storage = StorageHandle::open(&db_path)?;
+        samples.push(t0.elapsed().as_micros());
+        assert!(storage.boot_integrity_skipped());
+        assert_eq!(storage.health()?.node_count, u64::try_from(node_count)?);
+        let _stats = storage.shutdown()?;
+    }
+    samples.sort_unstable();
+    Ok(samples.get(samples.len() / 2).copied().unwrap_or(0))
+}
+
+#[test]
+fn cold_start_clean_shutdown_scaling_ratchet() -> TestResult {
+    let base_nodes = if cfg!(debug_assertions) { 500 } else { 2_000 };
+    let runs = iters(7, 5);
+    let small_us = measure_clean_cold_start_p50_us(base_nodes, runs)?;
+    let medium_us = measure_clean_cold_start_p50_us(base_nodes * 2, runs)?;
+    let large_us = measure_clean_cold_start_p50_us(base_nodes * 4, runs)?;
+    emit_line(&format!(
+        "[PERF_BENCH] cold_start_clean_shutdown_scaling_ratchet: N({base_nodes})={small_us}us 2N={medium_us}us 4N={large_us}us"
+    ));
+    let ceiling_us = small_us.saturating_mul(3).saturating_add(25_000);
+    assert!(
+        large_us <= ceiling_us,
+        "4N clean cold-start exceeded sub-linear ceiling: N={small_us}us 2N={medium_us}us 4N={large_us}us ceiling={ceiling_us}us"
+    );
     Ok(())
 }

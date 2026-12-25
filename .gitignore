@@ -20,6 +20,7 @@
 **/android/captures/
 **/android/gradlew.bat.bak
 **/android/key.properties
+apps/bistre_app/android/app/src/main/jniLibs/**/*.so
 *.jks
 *.keystore
 

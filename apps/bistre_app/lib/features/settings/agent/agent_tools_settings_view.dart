@@ -15,6 +15,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/power_guard_host.dart';
+import '../../chat/feed/content_direction.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/android_setup_modals.dart';
 import '../shell/schema_settings_sheet.dart';
@@ -331,6 +332,44 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     );
   }
 
+  Widget _buildWorkspaceFolderRow(String folder) {
+    final ctrl = widget.controller;
+    final active = ctrl.workspaceRootPath.trim() == folder.trim();
+    return (const EdgeInsetsDirectional.only(bottom: 6)).pad(
+      bistreRow([
+        PressableArea(
+          label: folder,
+          selected: active,
+          onPressed: () => unawaited(ctrl.setActiveWorkspaceFolder(folder)),
+          child: bistreRow([
+            active
+                ? const BistreIcon.accent(BistreUiIcon.folder, size: 13)
+                : BistreUiIcon.folder.glyph(13, _t.inkMuted),
+            const SizedBox(width: 8),
+            OwnDirection(
+              text: folder,
+              child: InkText(
+                folder,
+                role: InkTextRole.codeBlock,
+                color: active ? _t.inkPrimary : _t.inkSecondary,
+                singleLine: true,
+              ),
+            ).exp,
+            if (active) ...[
+              const SizedBox(width: 6),
+              const BistreIcon.accent(BistreUiIcon.check, size: 12),
+            ],
+          ], max: true),
+        ).exp,
+        bistreCloseButton(
+          _l.t(L10nKey.settingsAgentRemoveFolder, {'folder': folder}),
+          () => unawaited(ctrl.removeWorkspaceFolder(folder)),
+          size: 12,
+        ),
+      ], max: true),
+    );
+  }
+
   List<Widget> _buildWorkspaceTab() {
     final tr = _l.t, ctrl = widget.controller;
     return [
@@ -355,16 +394,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                 )
               else
                 for (final folder in ctrl.workspaceFolders)
-                  buildAgentRemovableListRow(
-                    _t,
-                    BistreUiIcon.folder,
-                    folder,
-                    removeLabel: tr(L10nKey.settingsAgentRemoveFolder, {
-                      'folder': folder,
-                    }),
-                    onRemove: () =>
-                        unawaited(ctrl.removeWorkspaceFolder(folder)),
-                  ),
+                  _buildWorkspaceFolderRow(folder),
               const SizedBox(height: 10),
               bistreWrap(
                 [
@@ -379,7 +409,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                         title: tr(L10nKey.settingsAgentWorkspaceDir),
                       );
                       if (picked != null && picked.isNotEmpty) {
-                        await ctrl.addWorkspaceFolder(picked);
+                        await ctrl.addAndActivateWorkspaceFolder(picked);
                       }
                     },
                   ),

@@ -135,13 +135,24 @@ mod tests {
 
     #[test]
     fn parses_tray_labels_escapes_mnemonics() {
-        let labels = parse_tray_labels(r#"{"open":"Open Bistre","quit":"Quit_Now"}"#);
-        assert_eq!(labels.open, "Open Bistre");
+        let labels = parse_tray_labels(r#"{"open":"Open_Bistre","quit":"Quit_Now"}"#);
+        assert_eq!(labels.open, "Open_Bistre");
         assert_eq!(labels.quit, "Quit_Now");
+        assert_eq!(escape_dbusmenu_label(&labels.open), "Open__Bistre");
         assert_eq!(escape_dbusmenu_label(&labels.quit), "Quit__Now");
 
         let defaults = parse_tray_labels(r#"{"open":"   "}"#);
         assert_eq!(defaults, TrayLabels::default());
+
+        // Legacy payloads with unknown keys are tolerated cleanly on upgrade.
+        let legacy = parse_tray_labels(r#"{"unknown":"Ignored","open":"Show","quit":"Exit"}"#);
+        assert_eq!(
+            legacy,
+            TrayLabels {
+                open: "Show".to_owned(),
+                quit: "Exit".to_owned(),
+            }
+        );
     }
 
     #[test]
@@ -162,7 +173,7 @@ mod tests {
         engine
             .set_kv_meta(
                 UI_PREFS_KV_KEY.to_owned(),
-                r#"{"systemTrayEnabled":true}"#.to_owned(),
+                r#"{"systemTrayEnabled":true,"legacyUnknownKey":"kept"}"#.to_owned(),
             )
             .await?;
         engine

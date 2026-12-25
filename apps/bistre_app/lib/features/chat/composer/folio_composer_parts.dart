@@ -8,10 +8,13 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../settings/agent/mcp_permission_helpers.dart'
+    show setMcpToolEnabledFromContext;
 import '../../shell/controller/folio_controller.dart';
 import 'composer_slash_commands.dart';
 import 'composer_toolbar_layout.dart';
 import 'composer_trigger_menu.dart';
+import 'context_gauge_ring.dart';
 import 'media_options_control.dart';
 import 'prompt_library_ops.dart';
 import 'thinking_control.dart';
@@ -215,7 +218,7 @@ void runComposerSlashCommand({
   required bool Function() isMounted,
 }) {
   // These take the rest of the line: the command waits in the field for it.
-  if (const {'/goal', '/btw', '/guide', '/draft'}.contains(token)) {
+  if (const {'/btw', '/guide', '/draft'}.contains(token)) {
     textController.setTextCollapsed('$token ');
   } else {
     unawaited(
@@ -292,7 +295,6 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
             ('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
             if (idle && nodes.any((n) => n.role == 'user'))
               ('/rewind', L10nKey.composerSlashRewindDesc, BistreUiIcon.rewind),
-            ('/goal', L10nKey.composerSlashGoalDesc, BistreUiIcon.check),
             ('/draft', L10nKey.composerSlashDraftDesc, BistreUiIcon.edit),
             if (nodes.isNotEmpty) ...[
               ('/btw', L10nKey.composerSlashBtwDesc, BistreUiIcon.chat),
@@ -432,3 +434,26 @@ List<Widget> buildComposerModelControls(
     ),
   ],
 ];
+
+/// Builds the composer's [ContextGaugeRing] wired to live breakdown updates and MCP toggles.
+Widget buildComposerContextGauge(
+  FolioController ctrl, {
+  required bool compact,
+  required bool overLimit,
+  required String Function() draftText,
+}) => ValueListenableBuilder<EngineContextBreakdown>(
+  valueListenable: ctrl.contextBreakdown,
+  builder: (context, usage, _) => ContextGaugeRing(
+    usage: usage,
+    limitTokens: ctrl.activeContextLimitOrFetch,
+    sessionSpendMicros: ctrl.activeThreadSpendMicros,
+    uploadedFilesCount: ctrl.attachments.length,
+    showLabel: !compact,
+    overLimit: overLimit,
+    loadWithDraft: () => ctrl.contextBreakdownWithDraft(draftText()),
+    onShorten: () => unawaited(ctrl.compactActiveThread()),
+    onOpenPrices: () => ctrl.openSettings(SettingsTab.trust),
+    skillsState: ctrl.skillsState,
+    onToggleMcpTool: (s, t, e) => setMcpToolEnabledFromContext(ctrl, s, t, e),
+  ),
+);

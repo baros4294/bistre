@@ -142,6 +142,11 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
         "guard-and-lint",
         "workflow-security",
     },
+    ".github/scripts/build-android-ffi.sh": {
+        "android-arm64-16kb",
+        "guard-and-lint",
+        "workflow-security",
+    },
     ".github/scripts/verify-android-apk.sh": {
         "android-arm64-16kb",
         "guard-and-lint",
@@ -178,6 +183,10 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
         "workflow-security",
     },
     ".github/scripts/verify_release_manifest.py": {
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/test_ci_scripts.py": {
         "guard-and-lint",
         "workflow-security",
     },
@@ -363,7 +372,6 @@ def inspect_git_diff_flags(
     touches_ffi_abi = any(
         f.startswith("crates/bistre-ffi/")
         or f.startswith("apps/bistre_app/lib/bridge/")
-        or f.startswith("apps/bistre_app/hook/")
         or f == "apps/bistre_app/test/ffi_roundtrip_test.dart"
         for f in files
     )
@@ -517,7 +525,6 @@ def plan_single_pr(
         if (
             f.startswith("crates/")
             or f.startswith("apps/bistre_app/lib/bridge/")
-            or f.startswith("apps/bistre_app/hook/")
             or f == "apps/bistre_app/test/ffi_roundtrip_test.dart"
         ):
             has_rust_linux = True
@@ -525,7 +532,6 @@ def plan_single_pr(
         if (
             f.startswith("crates/bistre-ffi/")
             or f.startswith("apps/bistre_app/lib/bridge/")
-            or f.startswith("apps/bistre_app/hook/")
             or f == "apps/bistre_app/test/ffi_roundtrip_test.dart"
         ):
             has_ffi_boundary = True

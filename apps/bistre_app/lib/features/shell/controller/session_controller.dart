@@ -16,6 +16,7 @@ import '../../../platform/host_memory.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../chat/feed/plain_preview.dart';
+import '../../chat/timeline/tool_args_cache.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import '../../subagents/subagent_models.dart'
     show hasActiveThreadSubagentActivity, isSubagentToolRef;
@@ -431,7 +432,9 @@ class SessionController {
       case AndroidHostContract.pickerKindFile:
         attachLocalFile(result.path);
       case AndroidHostContract.pickerKindFolder:
-        unawaited(_folio.threadController.setWorkspaceRootPath(result.path));
+        unawaited(
+          _folio.threadController.addAndActivateWorkspaceFolder(result.path),
+        );
       default:
         _folio.notify(StoreMask.session);
     }
@@ -733,6 +736,9 @@ class SessionController {
               _ts.selectedChildIndex[parentKey] = siblings.length - 1;
               _ts.branchSelectionVersion++;
               _ts.branchGeneration++;
+              if (_folio.threadController.hasInFlightTodoRefresh) {
+                unawaited(_folio.threadController.refreshTodos());
+              }
             }
           }
           _folio.notify(StoreMask.threadCtx);
@@ -1271,6 +1277,10 @@ class SessionController {
             (event.checkpointId?.isNotEmpty ?? false)) {
           unawaited(_folio.catalogController.refreshCheckpoints());
         }
+        if (event.threadId == _ts.activeThread?.id &&
+            _isMutatingTodoToolEvent(event)) {
+          unawaited(_folio.threadController.refreshTodos());
+        }
         return (
           event.threadId,
           event.runId,
@@ -1286,6 +1296,17 @@ class SessionController {
         (isSubagentToolRef(tool.toLowerCase()) || _ses.isSubagentRun(runId))) {
       maybeEnsureSubagentRunsLoaded(forceRefresh: force);
     }
+  }
+
+  bool _isMutatingTodoToolEvent(ToolExecutionUpdatedEvent event) {
+    if (event.status != 'completed') return false;
+    final name = event.toolName.trim().toLowerCase();
+    if (name == 'todo_write') return true;
+    if (name != 'todo') return false;
+    final args = decodeToolArgsMapCached(event.argumentsJson);
+    final action = (args['action'] as String?)?.trim().toLowerCase();
+    if (action != null && action.isNotEmpty) return action != 'list';
+    return event.riskTier.isNotEmpty && event.riskTier != 'tier0_read_only';
   }
 
   void maybeEnsureSubagentRunsLoaded({bool forceRefresh = false}) {
@@ -1393,17 +1414,32 @@ class SessionController {
       );
   }
 
+  static String _clipPayload(String text, int max) =>
+      text.length > max ? text.substring(0, wholeUnits(text, max)) : text;
+
   void recordToolActivityFor(ToolActivityEntry entry) {
-    final capped = entry.outputText.length > kMaxToolActivityOutputChars
-        ? entry.copyWithOutput(
-            entry.outputText.substring(
-              0,
-              wholeUnits(entry.outputText, kMaxToolActivityOutputChars),
+    final diff = entry.diffText;
+    final needsCap =
+        entry.outputText.length > kMaxToolActivityOutputChars ||
+        entry.argumentsJson.length > kMaxToolActivityArgsChars ||
+        (diff != null && diff.length > kMaxToolActivityDiffChars);
+    final capped = needsCap
+        ? entry.copyWithPayloads(
+            argumentsJson: _clipPayload(
+              entry.argumentsJson,
+              kMaxToolActivityArgsChars,
             ),
+            outputText: _clipPayload(
+              entry.outputText,
+              kMaxToolActivityOutputChars,
+            ),
+            diffText: diff == null
+                ? null
+                : _clipPayload(diff, kMaxToolActivityDiffChars),
           )
         : entry;
     final list = List<ToolActivityEntry>.of(
-      _ses.toolActivitiesByThread[entry.threadId] ??
+      _ses.toolActivitiesByThread.remove(entry.threadId) ??
           const <ToolActivityEntry>[],
     );
     final idx = list.indexWhere(

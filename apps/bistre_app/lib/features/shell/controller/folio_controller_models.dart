@@ -166,8 +166,17 @@ const int kMaxWorkspaceEntries = 12;
 /// Longest tool output a timeline row keeps; the full output stays in the chat history.
 const int kMaxToolActivityOutputChars = 16 * 1024;
 
+/// Longest tool arguments JSON kept per timeline row.
+const int kMaxToolActivityArgsChars = 8 * 1024;
+
+/// Longest unified diff kept per timeline row.
+const int kMaxToolActivityDiffChars = 32 * 1024;
+
 /// Most tool rows kept per chat.
 const int kMaxToolActivitiesPerThread = 200;
+
+/// Most completed non-active chats whose tool timelines stay cached in memory.
+const int kMaxRetainedToolActivityThreads = 4;
 
 /// A saved system prompt, named by its first line.
 class PromptPreset {

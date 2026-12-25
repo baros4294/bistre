@@ -23,6 +23,7 @@ import 'composer_phone_controls.dart';
 import 'composer_prompt_session.dart';
 import 'composer_tools_control.dart';
 import 'composer_trigger_menu.dart';
+import 'draft_breakdown_debouncer.dart';
 import 'folio_composer_parts.dart';
 import 'shared_todo_ledger_bar.dart';
 import 'thinking_control.dart' show isExplicitThinkingValue;
@@ -69,6 +70,7 @@ class _FolioComposerState extends State<FolioComposer> {
 
   /// The text last handed to the draft save, so selection-only changes save nothing.
   String _lastDraftText = '', _triggerPrefix = '', _triggerQuery = '';
+  late final _draftBreakdown = DraftBreakdownDebouncer(widget.controller);
 
   /// Text that was sent while the IME was still composing; removed once it commits.
   String? _sentWhileComposing;
@@ -103,6 +105,7 @@ class _FolioComposerState extends State<FolioComposer> {
     if (text == _lastDraftText) return;
     _lastDraftText = text;
     widget.controller.scheduleDraftSave(text);
+    _draftBreakdown.schedule(text, isMounted: () => mounted);
   }
 
   void _handleTextChanged(String text) {
@@ -110,7 +113,7 @@ class _FolioComposerState extends State<FolioComposer> {
     if (nextTrigger == '@' && _triggerPrefix != '@') {
       unawaited(widget.controller.loadWorkspaceEntries());
     } else if (nextTrigger == '/' && _triggerPrefix != '/') {
-      unawaited(widget.controller.ensureLibraryLoaded());
+      unawaited(widget.controller.refreshDiscoveredSkills());
     }
     if (nextTrigger == _triggerPrefix && nextQuery == _triggerQuery) return;
     setState(() {
@@ -127,7 +130,7 @@ class _FolioComposerState extends State<FolioComposer> {
       _textController.setTextCollapsed(
         replaceComposerMentionToken(_textController.text, ''),
       );
-      unawaited(chooseChatFolder(ctrl, token, add: false));
+      unawaited(chooseChatFolder(ctrl, token));
       return;
     }
     if (tryApplyPromptTriggerToken(ctrl, token, _promptHostKey)) return;
@@ -158,6 +161,7 @@ class _FolioComposerState extends State<FolioComposer> {
 
   @override
   void dispose() {
+    _draftBreakdown.dispose();
     _imeGuard.reset();
     widget.controller.threadStore.removeListener(_syncDraftIfEpochChanged);
     _textController.removeListener(_onComposerTextChanged);
@@ -368,7 +372,13 @@ class _FolioComposerState extends State<FolioComposer> {
         },
       );
 
-  Widget _gauge(bool _) => const SizedBox.shrink();
+  Widget _gauge(bool compact) => buildComposerContextGauge(
+    widget.controller,
+    compact: compact,
+    overLimit:
+        widget.controller.lastDiagnosticKey == 'diag.provider.context_overflow',
+    draftText: () => _textController.text,
+  );
 
   List<Widget> _baseLeadingButtons(BistreLocalizationController l10n) {
     final ctrl = widget.controller, attach = l10n.t(L10nKey.composerAttachFile);
@@ -392,7 +402,11 @@ class _FolioComposerState extends State<FolioComposer> {
     EngineModelCatalogInfo? info,
     Widget composerField,
   ) {
-    final ctrl = widget.controller;
+    final ctrl = widget.controller, bd = ctrl.contextBreakdown.value;
+    final limit = bd.limitTokens ?? ctrl.activeContextLimitOrFetch;
+    final showGauge =
+        limit != null &&
+        (limit > 0 ? bd.totalSent >= limit * 0.75 : bd.totalSent > limit);
     final rowH = 36 * iconScaleOf(context);
     return bistreRow(
       [
@@ -405,6 +419,9 @@ class _FolioComposerState extends State<FolioComposer> {
               (info != null && ctrl.mediaOptions.hasActiveFor(info)),
           onToggle: () => setState(() => _trayOpen = !_trayOpen),
         ),
+        if (showGauge)
+          BistreSpacing.only(s: 8)
+              .pad(SizedBox(height: rowH, child: _gauge(true).centered)),
         BistreSpacing.only(s: 8, e: 4)
             .pad(
               composerField
@@ -478,6 +495,7 @@ class _FolioComposerState extends State<FolioComposer> {
                   runSpacing: 6,
                   center: true,
                 ).exp,
+                _gauge(true),
               ],
               spacing: 6,
               max: true,

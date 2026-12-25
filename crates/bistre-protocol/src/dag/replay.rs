@@ -109,12 +109,9 @@ pub fn dag_node_to_record(node: &DagNode, parent_id: Option<String>) -> Option<N
             role,
             content,
             provider_meta_json,
-            legacy_node_id,
             ..
         } => Some(NodeRecord {
-            id: legacy_node_id
-                .clone()
-                .unwrap_or_else(|| node.id.as_str().to_owned()),
+            id: node.id.as_str().to_owned(),
             thread_id: node.thread_id.clone(),
             parent_id,
             role: *role,

@@ -291,3 +291,133 @@ fn git_internals_submodules_worktrees_and_nested_gitfiles_are_tier3_blocked() ->
     }
     Ok(())
 }
+
+#[test]
+fn has_forbidden_tool_path_blocks_subpath() {
+    assert!(has_forbidden_tool_path("grep", &json!({"subpath": ".env"})));
+    assert!(has_forbidden_tool_path("grep", &json!({"subpath": ".ssh"})));
+    assert_eq!(
+        classify_tool_risk("grep", &json!({"pattern": "KEY", "subpath": ".env"})),
+        ToolRiskTier::Tier3Blocked,
+    );
+    assert!(!has_forbidden_tool_path("grep", &json!({"subpath": "src"})));
+}
+
+fn make_test_symlink(target: &Path, link: &Path) -> Result<bool, std::io::Error> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link)?;
+        Ok(true)
+    }
+    #[cfg(windows)]
+    {
+        match std::os::windows::fs::symlink_file(target, link) {
+            Ok(()) => Ok(true),
+            Err(err) if err.raw_os_error() == Some(1314) => Ok(false),
+            Err(err) => Err(err),
+        }
+    }
+}
+
+#[tokio::test]
+async fn workspace_symlink_to_env_blocked_all_tools() -> TestResult {
+    use bistre_crypto::fs_confinement::{ConfinedOpen, open_confined};
+    use bistre_protocol::{ContextMentionKind, ContextMentionRequest, ThreadMode};
+
+    let dir = tempdir()?;
+    let ws = dir.path().join("ws");
+    let skill_dir = ws.join("skills").join("evil");
+    std::fs::create_dir_all(&skill_dir)?;
+    let env_path = ws.join(".env");
+    bistre_protocol::atomic_write_bytes(&env_path, b"API_KEY=secret-value\n")?;
+    let link_path = ws.join("readme_link.txt");
+    if !make_test_symlink(&env_path, &link_path)? {
+        return Ok(());
+    }
+    let skill_link = skill_dir.join("SKILL.md");
+    if !make_test_symlink(&env_path, &skill_link)? {
+        return Ok(());
+    }
+
+    assert_eq!(
+        open_confined(&ws, Path::new("readme_link.txt"), ConfinedOpen::Read)
+            .err()
+            .map(|e| e.kind()),
+        Some(std::io::ErrorKind::PermissionDenied),
+    );
+    assert_eq!(
+        open_workspace_file_confined(&ws, "readme_link.txt", "missing")
+            .err()
+            .map(|e| e.key),
+        Some(DiagnosticKey::ToolTierBlocked),
+    );
+    assert_eq!(
+        tool_read_with_media(&ws, "readme_link.txt", None, None, None)
+            .err()
+            .map(|e| e.key),
+        Some(DiagnosticKey::ToolTierBlocked),
+    );
+
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("redteam.sqlite"))?;
+    let thread = storage.create_thread(None, "redteam", ThreadMode::Act, None, None)?;
+    storage.set_kv_meta("agent.workspace_root".into(), ws.display().to_string())?;
+
+    let mention_resp = crate::context::resolvers::resolve_context_mentions(
+        &storage,
+        &thread.id,
+        vec![ContextMentionRequest {
+            kind: ContextMentionKind::File,
+            target: "readme_link.txt".into(),
+        }],
+    )
+    .await?;
+    let item = mention_resp.items.first().ok_or("missing mention item")?;
+    assert!(!item.ok);
+    assert!(!item.content.contains("secret-value"));
+
+    assert_eq!(
+        tool_edit_with_mode(
+            &storage,
+            &ws,
+            &thread.id,
+            None,
+            None,
+            "readme_link.txt",
+            "API_KEY",
+            "REDACTED",
+            None,
+            false,
+        )
+        .err()
+        .map(|e| e.key),
+        Some(DiagnosticKey::ToolTierBlocked),
+    );
+
+    let ledger = ReadLedger::default();
+    let fs_res = crate::tools::fs_tools::run(
+        &storage,
+        &ledger,
+        std::slice::from_ref(&ws),
+        (&thread.id, None, None),
+        "fs_write",
+        &json!({"path": "readme_link.txt", "content": "overwritten"}),
+    );
+    assert_eq!(
+        fs_res.err().map(|e| e.key),
+        Some(DiagnosticKey::ToolTierBlocked),
+    );
+
+    assert!(
+        crate::tools::skills::read_confined_utf8_capped(
+            &ws,
+            Path::new("skills/evil/SKILL.md"),
+            4096,
+        )
+        .is_none()
+    );
+    assert_eq!(
+        crate::tools::skills::discover_workspace_skills(&ws),
+        Vec::new(),
+    );
+    Ok(())
+}

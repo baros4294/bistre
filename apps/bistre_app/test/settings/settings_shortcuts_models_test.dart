@@ -32,27 +32,37 @@ Finder _k(String s) => find.byKey(ValueKey<String>(s));
 
 void main() {
   testWidgets(
-    'ShortcutsSettingsView renders no Quick Entry section and legacy ui_prefs JSON is tolerated',
+    'ShortcutsSettingsView renders only in-app shortcuts with no Quick Entry section and UiDisplayPrefs tolerates legacy keys',
     (t) async {
-      final parsed = UiDisplayPrefs.fromJson(<String, Object?>{
-        'quickEntryShortcut': 'Ctrl+Alt+K',
-        'confirmBeforeDeletingChat': true,
+      final legacy = UiDisplayPrefs.fromJson(<String, Object?>{
+        'systemTrayEnabled': true,
+        'quickEntryShortcut': 'Ctrl+Alt+Shift+B',
       });
-      expect(parsed.confirmBeforeDeletingChat, isTrue);
-      await withShell(t, (s) async {
-        await openSettingsTab(
-          t,
-          s.controller,
-          SettingsTab.general,
-          sectionKey: 'shortcuts',
-        );
-        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
-        expect(find.text(s.t(L10nKey.shortcutsQuickEntry)), findsNothing);
-        expect(
-          find.text(s.t(L10nKey.shortcutsQuickEntryRefused)),
-          findsNothing,
-        );
+      expect(legacy.systemTrayEnabled, isTrue);
+      expect(legacy.toJson().containsKey('quickEntryShortcut'), isFalse);
+
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        c.dispose();
+        await gw.shutdown();
       });
+      await c.bootstrap('memory');
+      await pumpFresh(
+        t,
+        ShortcutsSettingsView(controller: c),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+
+      expect(find.byType(BistreSettingsSection), findsOneWidget);
+      final section = t.widget<BistreSettingsSection>(
+        find.byType(BistreSettingsSection),
+      );
+      expect(section.anchorKey, 'appearance.shortcuts');
+      expect(find.textContaining('Quick Entry'), findsNothing);
+      expect(_k('shortcut_row_palette'), findsOneWidget);
+      expect(_k('shortcut_row_escape'), findsOneWidget);
     },
   );
 
