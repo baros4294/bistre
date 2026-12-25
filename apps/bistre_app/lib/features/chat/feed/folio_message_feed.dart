@@ -759,7 +759,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final node = row.nodeId != null ? nodesById[row.nodeId!] : null;
     if (node == null) return const SizedBox.shrink();
     if (row.kind == 'compaction_summary') {
-      return col(CompactionSummaryCard(node: node, ctrl: ctrl));
+      return col(CompactionSummaryCard(node: node));
     }
     if (row.kind == 'goal_check_note') return col(const GoalCheckNote());
     if (row.kind == 'background_task_wakeup') {

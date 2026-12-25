@@ -222,22 +222,6 @@ RecordingStubGateway wireChatActionStubs(
       gw.nodes.add(n);
       return n;
     })
-    ..on<EngineNode>('rewriteCompactionSummary', (c) {
-      final at = gw.nodes.indexWhere(
-        (n) => n.id == c.named['nodeId'] && n.role == 'compaction_summary',
-      );
-      final o = gw.nodes[at];
-      return gw.nodes[at] = EngineNode(
-        id: o.id,
-        threadId: o.threadId,
-        parentId: o.parentId,
-        role: o.role,
-        content: (c.named['content']! as String).trim(),
-        providerMetaJson: o.providerMetaJson,
-        createdAtMs: o.createdAtMs,
-        attachments: o.attachments,
-      );
-    })
     ..on<EngineThread>('forkThread', (c) async {
       final tid = c.named['threadId']! as String;
       final src = gw.threads.firstWhere((t) => t.id == tid);
