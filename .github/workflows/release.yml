@@ -750,6 +750,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
       contents: read # checkout source and generate GitHub release notes text
@@ -779,7 +780,7 @@ jobs:
           echo "::endgroup::"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: # zizmor: ignore[cache-poisoning] -- unprivileged manifest assembly job (zero secrets); signed output is verified post-sign against pinned pubkey
-          shared-key: rust-fortress-v3-ubuntu-24.04
+          shared-key: rust-fortress-v4-ubuntu-24.04
           cache-workspace-crates: false
           save-if: false
           cache-bin: false

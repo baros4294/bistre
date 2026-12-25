@@ -14,6 +14,7 @@ concurrency:
 env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
   RUST_VERSION: "1.100.0"
   FLUTTER_VERSION: "3.50.1"
   PROPTEST_CASES: "256"
@@ -57,7 +58,7 @@ jobs:
       - name: Restore Rust nightly fuzz cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: rust-fortress-v3-${{ matrix.os }} # consumes ci.yml rust-fortress-v3 key and Linux mold linker flags
+          shared-key: rust-fortress-v4-${{ matrix.os }} # consumes ci.yml rust-fortress-v4 key and Linux mold linker flags
           cache-workspace-crates: false
           save-if: false
           cache-bin: false
@@ -102,20 +103,20 @@ jobs:
           }
 
           run_fuzz "office_text_alloc" "junit-office-text-alloc.xml" \
-            "cargo nextest run --locked -p bistre-core --test office_text_alloc" \
-            -p bistre-core --test office_text_alloc
+            "cargo nextest run --locked -p bistre-core --features heavy-tests --test office_text_alloc" \
+            -p bistre-core --features heavy-tests --test office_text_alloc
           run_fuzz "sandbox_confinement_redteam" "junit-sandbox-confinement.xml" \
-            "cargo nextest run --locked -p bistre-core --test sandbox_confinement_redteam" \
-            -p bistre-core --test sandbox_confinement_redteam
+            "cargo nextest run --locked -p bistre-core --features heavy-tests --test sandbox_confinement_redteam" \
+            -p bistre-core --features heavy-tests --test sandbox_confinement_redteam
           run_fuzz "skill_zip_fuzz" "junit-skill-zip-fuzz.xml" \
-            "cargo nextest run --locked -p bistre-core --test skill_zip_fuzz" \
-            -p bistre-core --test skill_zip_fuzz
+            "cargo nextest run --locked -p bistre-core --features heavy-tests --test skill_zip_fuzz" \
+            -p bistre-core --features heavy-tests --test skill_zip_fuzz
           run_fuzz "privacy_fail_closed_proptest" "junit-privacy-proptest.xml" \
-            "cargo nextest run --locked -p bistre-core --test privacy_fail_closed_proptest" \
-            -p bistre-core --test privacy_fail_closed_proptest
+            "cargo nextest run --locked -p bistre-core --features heavy-tests --test privacy_fail_closed_proptest" \
+            -p bistre-core --features heavy-tests --test privacy_fail_closed_proptest
           run_fuzz "storage_resilience_fuzz" "junit-storage-resilience-fuzz.xml" \
-            "cargo nextest run --locked -p bistre-storage --test storage_resilience_fuzz" \
-            -p bistre-storage --test storage_resilience_fuzz
+            "cargo nextest run --locked -p bistre-storage --features heavy-tests --test storage_resilience_fuzz" \
+            -p bistre-storage --features heavy-tests --test storage_resilience_fuzz
           run_fuzz "ssrf::tests" "junit-ssrf.xml" \
             "cargo nextest run --locked -p bistre-core --lib ssrf::tests" \
             -p bistre-core --lib ssrf::tests

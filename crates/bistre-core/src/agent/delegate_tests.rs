@@ -935,7 +935,9 @@ async fn run_two_workers(
     assert!(
         runs.iter().all(|r| r.status == expect_status),
         "expected {expect_status:?}, got: {:?}",
-        runs.iter().map(|r| r.status).collect::<Vec<_>>()
+        runs.iter()
+            .map(|r| (r.status, r.error_key.as_deref()))
+            .collect::<Vec<_>>()
     );
     assert_eq!(srv.finish().await.len(), expect_reqs);
     Ok(())

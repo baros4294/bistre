@@ -25,6 +25,7 @@ concurrency:
 env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
   PROPTEST_CASES: "32"
   RUST_VERSION: "1.100.0"
 
@@ -180,7 +181,7 @@ jobs:
       - name: Setup Rust toolchain, cache, and mutation tools
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          cache-shared-key: rust-fortress-v3-ubuntu-24.04
+          cache-shared-key: rust-fortress-v4-ubuntu-24.04
           cache-workspace-crates: "false"
           cache-save-if: "false"
           install-tools: cargo-mutants@26.2.0,cargo-nextest@0.9.152
@@ -268,7 +269,7 @@ jobs:
       - name: Setup Rust toolchain, cache, and mutation tools
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          cache-shared-key: rust-fortress-v3-ubuntu-24.04
+          cache-shared-key: rust-fortress-v4-ubuntu-24.04
           cache-workspace-crates: "false"
           cache-save-if: "false"
           install-tools: cargo-mutants@26.2.0,cargo-nextest@0.9.152
@@ -337,7 +338,7 @@ jobs:
       - name: Setup Rust toolchain, cache, and mutation tools
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          cache-shared-key: rust-fortress-v3-windows-2025
+          cache-shared-key: rust-fortress-v4-windows-2025
           cache-workspace-crates: "false"
           cache-save-if: "false"
           install-tools: cargo-mutants@26.2.0,cargo-nextest@0.9.152

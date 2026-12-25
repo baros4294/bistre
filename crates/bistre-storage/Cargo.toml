@@ -12,6 +12,11 @@ workspace = true
 [features]
 test-support = []
 failpoints = ["bistre-protocol/failpoints"]
+heavy-tests = []
+
+[[test]]
+name = "storage_resilience_fuzz"
+required-features = ["heavy-tests"]
 
 [dependencies]
 bistre-protocol.workspace = true

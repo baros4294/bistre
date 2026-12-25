@@ -275,16 +275,10 @@ Future<int> _runPhase2Rust(
   }
 
   final nextestEnv = full ? null : _fastProptestEnv;
-  final nextestArgs = <String>[
-    'nextest',
-    'run',
-    '--locked',
-    if (!full) ...<String>['--profile', 'fast'],
-    if (scoped)
-      for (final pkg in rustPackages) ...<String>['-p', pkg]
-    else
-      '--workspace',
-  ];
+  final nextestArgs = buildRustNextestArgs(
+    full: full,
+    rustPackages: rustPackages,
+  );
   final nextestCode = await runWrappedStep(
     repoRoot: repoRoot,
     title: full ? 'cargo-nextest' : 'cargo-nextest (fast)',
