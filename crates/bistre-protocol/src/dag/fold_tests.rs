@@ -308,3 +308,40 @@ fn fold_preserves_atomic_assistant_tool_pairs() -> TestResult {
     assert!(!plan.folded_node_ids.contains(&a1));
     Ok(())
 }
+
+#[test]
+fn dag_node_to_record_uses_canonical_node_id() -> TestResult {
+    let payload = NodePayload::Message {
+        role: NodeRole::User,
+        content: "hello".to_owned(),
+        provider_meta_json: None,
+        sub_run_id: None,
+        legacy_node_id: Some("legacy-uuid-discarded".to_owned()),
+    };
+    let node = DagNode::new("t1".to_owned(), Vec::new(), payload, 10)?;
+    let rec = super::replay::dag_node_to_record(&node, None).ok_or("expected record")?;
+    assert_eq!(rec.id, node.id.as_str());
+    assert_eq!(rec.role, NodeRole::User);
+    assert_eq!(rec.content, "hello");
+
+    let fold = DagNode::new(
+        "t1".to_owned(),
+        vec![node.id.clone()],
+        NodePayload::BranchFold {
+            summary: "[Folded 1 nodes]".to_owned(),
+            folded_branch_head: node.id,
+            folded_count: 1,
+        },
+        20,
+    )?;
+    let fold_rec = super::replay::dag_node_to_record(&fold, None).ok_or("expected fold record")?;
+    assert_eq!(fold_rec.id, fold.id.as_str());
+    assert_eq!(fold_rec.role, NodeRole::System);
+    assert!(
+        fold_rec
+            .provider_meta_json
+            .as_deref()
+            .is_some_and(|m| m.contains("\"branch_fold\":true"))
+    );
+    Ok(())
+}
