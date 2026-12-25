@@ -4,7 +4,7 @@ description: Author high-signal tests resistant to weak assertions, audit diffs 
 non_triggers:
   - Initial architecture scoping before implementation exists
 reads:
-  - docs/STACK.md
+  - docs/ARCHITECTURE.md
 writes:
   - Test files
 ---

@@ -53,7 +53,7 @@ pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHashe
     {
         match node.role {
             NodeRole::System | NodeRole::Unknown => {}
-            NodeRole::User | NodeRole::CompactionSummary => {
+            NodeRole::User => {
                 let (text, atts) = prepare_user_turn_attachments(
                     node,
                     &prep.retained_images,
@@ -418,7 +418,7 @@ pub(crate) fn build_gemini_generate_contents_with_opts<S: std::hash::BuildHasher
     for (idx, (node, meta)) in history.iter().zip(&prep.metas).enumerate() {
         match node.role {
             NodeRole::System | NodeRole::Unknown => {}
-            NodeRole::User | NodeRole::CompactionSummary => {
+            NodeRole::User => {
                 if crate::turn_context::is_ephemeral_trailing_context(node)
                     && let Some(prev) = out.last_mut()
                     && prev.get("role").and_then(Value::as_str) == Some("user")

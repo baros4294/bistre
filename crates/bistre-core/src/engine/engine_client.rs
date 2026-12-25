@@ -20,10 +20,10 @@ use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     DraftRecord, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord,
-    NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
-    ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter, SteeringLane, SteeringMessage,
-    StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
-    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
+    NodeRole, PowerGuardStatus, ProviderDialect, ProviderModelInfo, ProviderPatch, ProviderProfile,
+    RunStepRecord, SearchHit, SearchNodesFilter, SteeringLane, SteeringMessage, StorageFileEntry,
+    StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary,
+    TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
     catalog::prompts::EnginePromptClient, catalog::settings_projection::EngineSettingsClient,
     engine::render_projection::EngineRenderClient, hooks, mcp, ota_install, skills,
     sync::engine_ops::EngineSyncClient, tools::engine_ops::EngineRewindClient,
@@ -43,10 +43,6 @@ macro_rules! with_engine_rpc_table {
         $callback! {
             Reply Idempotent fn health() -> AppHealthSnapshot;
             Reply Idempotent fn boot_snapshot(node_window_limit: usize) -> BootSnapshot;
-            Reply Idempotent fn list_projects() -> Vec<ProjectRecord>;
-            Reply Mutating fn save_project(project: ProjectRecord) -> ProjectRecord;
-            Reply Mutating fn delete_project(project_id: String) -> ();
-            Reply Mutating fn move_thread_to_project(thread_id: String, project_id: Option<String>) -> ();
             Reply Mutating fn move_threads_to_project_batch(thread_ids: Vec<String>, project_id: Option<String>) -> u32;
             Reply Idempotent fn list_providers() -> Vec<ProviderProfile>;
             Reply Mutating fn update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile;
@@ -91,7 +87,6 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent fn list_excluded_nodes(thread_id: String) -> Vec<String>;
             Work Mutating fn edit_reply(thread_id: String, node_id: String, content: String) -> NodeRecord;
             Work Mutating fn ask_side_question(thread_id: String, question: String) -> String;
-            Work Mutating fn summarize_into_new_chat(thread_id: String) -> ThreadSummary;
             Reply Idempotent fn get_thread_goal(thread_id: String) -> Option<ThreadGoal>;
             Reply Mutating fn set_thread_goal(thread_id: String, objective: String) -> Option<ThreadGoal>;
             Reply Idempotent fn raw_exchange(request_id: String) -> Option<RawExchange>;
@@ -161,9 +156,6 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating fn respond_tool_approval(thread_id: String, run_id: String, call_id: String, response: ToolApprovalResponse) -> bool;
             Reply Mutating fn respond_host_action(request_id: String, ok: bool, output_text: String, image_base64: Option<String>) -> bool;
             Reply Idempotent fn list_checkpoints(thread_id: String, limit: u32) -> Vec<CheckpointMetadata>;
-            Work Mutating fn compact_thread(thread_id: String, keep_recent_turns: u32, custom_summary: Option<String>, instructions: Option<String>) -> NodeRecord;
-            Reply Mutating fn rewrite_compaction_summary(thread_id: String, node_id: String, content: String) -> NodeRecord;
-            Reply Mutating fn undo_compaction(thread_id: String, compaction_node_id: String) -> ();
             Reply Mutating fn set_context_start_pin(thread_id: String, node_id: Option<String>) -> Option<String>;
             Reply Idempotent fn get_context_start_pin(thread_id: String) -> Option<String>;
             Work Idempotent fn discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport;

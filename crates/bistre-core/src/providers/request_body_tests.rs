@@ -755,10 +755,4 @@ fn gemini_step_start_openai_cache_write_usage_and_break_even_math() {
     assert_eq!(usage.cached_input_tokens, 4_000);
     assert_eq!(usage.cache_creation_input_tokens, 7_000);
     assert_eq!(usage.cache_creation_1h_input_tokens, 4_000);
-
-    // Prefix-cache break-even math (`R * c * B > (1 - c) * S`).
-    let ok = crate::compaction::cache_break_even_allows;
-    assert!(!ok(1_000, 5_000, 10, 100));
-    assert!(ok(1_000, 5_000, 50, 100));
-    assert!(ok(1_000, 5_000, 1, 1_000));
 }

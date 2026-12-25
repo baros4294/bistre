@@ -27,12 +27,8 @@ extension SidebarBatchActions on FolioControllerBase {
     try {
       final moved = await gateway.moveThreadsToProjectBatch(unique, projectId);
       if (session.disposed) return;
-      final (projects, threads) = await (
-        gateway.listProjects(),
-        gateway.listThreads(),
-      ).wait;
+      final threads = await gateway.listThreads();
       if (session.disposed) return;
-      catalog.projects = projects;
       threadStore.threads = withoutPendingDeletes(threads);
       _syncActiveThread();
       syncChatFolder();

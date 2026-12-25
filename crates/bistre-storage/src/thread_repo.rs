@@ -7,13 +7,12 @@ use super::{
     schema,
 };
 use crate::durability::{err_detail, exec_batch, not_found, query_exists};
-use crate::forensic_scrub::commit_node_delete_tx;
 
 pub(crate) const THREAD_COLUMNS: &str = "id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms";
 pub(crate) const THREAD_SELECT: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads";
 
 /// Canonical per-thread `kv_meta` key prefixes removed via indexed PK lookups on `delete_thread`.
-pub(crate) const THREAD_KV_PREFIXES: [&str; 11] = [
+pub(crate) const THREAD_KV_PREFIXES: [&str; 10] = [
     "thread_todos:",
     "thread_reply_prefill:",
     "thread.last_viewed_rev:",
@@ -24,7 +23,6 @@ pub(crate) const THREAD_KV_PREFIXES: [&str; 11] = [
     "thread_masked_tools:",
     "thread_goal:",
     "thread_persistent:",
-    crate::COMPACTION_FRONTIER_KV_PREFIX,
 ];
 
 fn apply_thread_patch(
@@ -164,17 +162,7 @@ impl StorageHandle {
             )?
             .ok_or_else(not_found)?;
 
-            let workspace_changed = patch.workspace_id.is_some();
             let updated = apply_thread_patch(existing, patch, now)?;
-            if workspace_changed
-                && !query_exists(
-                    tx,
-                    "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",
-                    &updated.workspace_id,
-                )?
-            {
-                return Err(not_found());
-            }
             exec_cached(
                 tx,
                 "UPDATE threads SET workspace_id = ?1, title = ?2, is_pinned = ?3, topic = ?4, mode = ?5, assistant_id = ?6, provider_id_override = ?7, model_id_override = ?8, system_prompt_override = ?9, temperature_milli = ?10, max_output_tokens = ?11, top_p_milli = ?12, updated_at_ms = ?13 WHERE id = ?14",
@@ -194,7 +182,7 @@ impl StorageHandle {
         T: Send + 'static,
         F: FnMut(&mut Connection) -> BistreResult<T> + Send + 'static,
     {
-        let fts_repair = self.fts_repair.clone();
+        let fts_stale = std::sync::Arc::clone(&self.fts_stale);
         self.write(move |conn| match op(conn) {
             Err(err) if err.key == DiagnosticKey::StorageSearchIndexCorrupt => {
                 tracing::error!(
@@ -205,7 +193,7 @@ impl StorageHandle {
                     exec_batch(tx, schema::DROP_SEARCH_TRIGGERS_SQL)?;
                     crate::boot_snapshot::set_kv_meta_on(tx, "search.fts_stale", "1")
                 })?;
-                let _armed = fts_repair.arm_stale_repair();
+                fts_stale.store(true, std::sync::atomic::Ordering::Release);
                 op(conn)
             }
             other => other,
@@ -219,24 +207,16 @@ impl StorageHandle {
         self.write_node_change(move |conn| crate::run_tx(conn, |tx| op(tx)))
     }
 
-    /// Deletes a chat and everything derived from it in one transaction, recording a durable
-    /// pending-scrub flag in `kv_meta` when node rows are removed and scheduling a coalesced
-    /// background forensic scrub (`D4-05`).
+    /// Deletes a chat and everything derived from it in one transaction.
     pub fn delete_thread(&self, thread_id: String) -> BistreResult<()> {
         let event_ring = std::sync::Arc::clone(&self.event_ring);
-        let removed_nodes = self.write_node_change(move |conn| {
-            let tx = crate::immediate_tx(conn)?;
-            let Some(had_nodes) =
-                crate::thread_batch_repo::delete_thread_rows_in_tx(&tx, &thread_id)?
-            else {
+        self.write_node_change_tx(move |tx| {
+            if crate::thread_batch_repo::delete_thread_rows_in_tx(tx, &thread_id)?.is_none() {
                 return Err(not_found());
-            };
-            let committed = commit_node_delete_tx(tx, had_nodes)?;
+            }
             event_ring.purge_thread(&thread_id);
-            Ok(committed)
-        })?;
-        self.finish_node_delete(removed_nodes);
-        Ok(())
+            Ok(())
+        })
     }
 
     /// Lists threads ordered pinned first, then newest-updated first.
@@ -263,8 +243,9 @@ impl StorageHandle {
             created_at_ms: now_unix_ms(),
         };
         self.write_node_change_tx(move |tx| {
-            crate::thread_commit::append_thread_node(tx, &node)?;
-            Ok(node.clone())
+            let mut persisted = node.clone();
+            crate::thread_commit::append_thread_node(tx, &mut persisted)?;
+            Ok(persisted)
         })
     }
 
@@ -288,7 +269,7 @@ impl StorageHandle {
         let cap = i64::try_from(limit.clamp(1, 500)).unwrap_or(500);
         crate::query_all(
             &*self.open_reader()?,
-            crate::schema_v20::LIST_NODES_WITH_FILES_SQL,
+            crate::node_lookup::LIST_NODES_WITH_FILES_SQL,
             params![thread_id, cap],
             |row| {
                 Ok(NodeRecord {
@@ -378,39 +359,7 @@ impl StorageHandle {
                 "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
                 params![next_head, now, &thread_id],
             )?;
-            crate::thread_queries::clear_frontier_on(tx, &thread_id)?;
             Ok(true)
-        })
-    }
-
-    /// Rewrites the text of a compaction summary in `thread_id`, keeping its place in the chat
-    /// and its link to the messages it keeps. Summaries stand in for saved messages and may be
-    /// corrected; every other message is never rewritten (`not_a_compaction_node`).
-    pub fn rewrite_compaction_summary(
-        &self,
-        thread_id: &str,
-        node_id: &str,
-        content: &str,
-    ) -> BistreResult<NodeRecord> {
-        let (thread_id, node_id, content) =
-            (thread_id.to_owned(), node_id.to_owned(), content.to_owned());
-        let now = now_unix_ms();
-        self.write_node_change_tx(move |tx| {
-            let node = crate::query_opt(
-                tx,
-                "UPDATE nodes SET content = ?3 WHERE id = ?2 AND thread_id = ?1 AND role = ?4 RETURNING id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms",
-                params![&thread_id, &node_id, &content, NodeRole::CompactionSummary.as_str()],
-                map_node_row,
-            )?
-            .ok_or_else(|| err_detail(DiagnosticKey::StorageNotFound, "not_a_compaction_node"))?;
-            crate::schema_v22::sync_node_cjk_update_by_id(tx, &thread_id, &node_id, &content)?;
-            exec_cached(
-                tx,
-                "UPDATE threads SET updated_at_ms = ?1 WHERE id = ?2",
-                params![now, &thread_id],
-            )?;
-            crate::thread_queries::clear_frontier_on(tx, &thread_id)?;
-            Ok(node)
         })
     }
 
@@ -446,37 +395,6 @@ impl StorageHandle {
                 &source_id,
             )?;
             crate::fork_plan::insert_fork_plan_rows(tx, &plan)?;
-            Ok(summary)
-        })
-    }
-
-    /// Opens a new chat with `thread_id`'s title and settings whose history is one summary
-    /// message (`summary`, metadata `meta`), and returns it.
-    pub fn resume_from_summary(
-        &self,
-        thread_id: &str,
-        summary: &str,
-        meta: &str,
-    ) -> BistreResult<ThreadSummary> {
-        let text = summary.trim().to_owned();
-        if text.is_empty() {
-            return Err(err_detail(DiagnosticKey::InvalidInput, "empty_summary"));
-        }
-        let (source_id, new_thread_id, node_id, meta) = (
-            thread_id.to_owned(),
-            Uuid::now_v7().to_string(),
-            Uuid::now_v7().to_string(),
-            meta.to_owned(),
-        );
-        let now = now_unix_ms();
-        self.write_node_change_tx(move |tx| {
-            let summary = copy_thread_row_returning(tx, &new_thread_id, Some(&node_id), now, &source_id)?;
-            exec_cached(
-                tx,
-                "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6)",
-                params![&node_id, &new_thread_id, NodeRole::CompactionSummary.as_str(), &text, &meta, now],
-            )?;
-            crate::schema_v22::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &text)?;
             Ok(summary)
         })
     }
@@ -536,13 +454,10 @@ impl StorageHandle {
     where
         F: FnMut(&rusqlite::Transaction<'_>) -> BistreResult<bool> + Send + 'static,
     {
-        let removed_nodes = self.write_node_change(move |conn| {
-            let tx = crate::immediate_tx(conn)?;
-            let removed = f(&tx)?;
-            commit_node_delete_tx(tx, removed)
-        })?;
-        self.finish_node_delete(removed_nodes);
-        Ok(())
+        self.write_node_change_tx(move |tx| {
+            let _removed = f(tx)?;
+            Ok(())
+        })
     }
 }
 

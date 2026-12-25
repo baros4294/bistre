@@ -4,8 +4,6 @@
 pub(crate) mod cache_metrics;
 mod history_projection;
 
-#[cfg(test)]
-pub(crate) use crate::compaction::scaled_keep_recent_tokens;
 use crate::events::{emit, emit_logged, note_write};
 use crate::wallet;
 use crate::{
@@ -409,22 +407,6 @@ pub(crate) fn spending_capped(storage: &StorageHandle, thread_id: &str) -> bool 
 pub(crate) fn unpriced_allowed(services: &StreamServices, thread_id: &str) -> bool {
     bistre_protocol::lock_or_recover(&services.unpriced_allowed, "unpriced_allowed")
         .contains(thread_id)
-}
-
-/// Whether `tokens` reach the auto-compaction point (Settings > Default models) of a window of
-/// `ctx_limit` tokens. Unreadable settings use the default point.
-pub(crate) fn near_context_limit(storage: &StorageHandle, tokens: u64, ctx_limit: u64) -> bool {
-    let at_percent = warn_err(
-        storage.load_settings(),
-        "settings unreadable; auto compaction uses its default point",
-    )
-    .unwrap_or_default()
-    .auto_compact_at_percent;
-    compaction::should_auto_compact(
-        tokens,
-        ctx_limit,
-        compaction::auto_compact_reserve_percent(at_percent),
-    )
 }
 
 /// What the run does after a reply: go on with the follow-up the user queued meanwhile, stop,

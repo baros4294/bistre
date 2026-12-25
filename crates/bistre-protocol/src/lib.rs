@@ -22,11 +22,15 @@ pub use atomic_io::{
     unique_sibling_tmp,
 };
 pub mod civil_date;
-pub mod compaction;
 pub mod dag;
 pub use dag::{
-    DagMigrationReport, DagNode, DagRef, FoldBranchRequest, FoldBudget, FoldOutcome, FoldPlan,
-    InMemoryDag, NodeId, NodeKind, NodePayload, PlanScope,
+    DagNode, DagRef, FoldBranchRequest, FoldBudget, FoldOutcome, FoldPlan, InMemoryDag, NodeId,
+    NodeKind, NodePayload, PlanScope,
+};
+pub mod todo;
+pub use todo::{
+    CreateTodoInput, TodoItemRecord, TodoProofKind, TodoProofLink, TodoStatus, UpdateTodoPatch,
+    resolve_branch_todos,
 };
 pub mod dialect;
 pub mod failpoints;
@@ -487,7 +491,6 @@ pub enum NodeRole {
     User,
     Assistant,
     Tool,
-    CompactionSummary,
     #[serde(other)]
     Unknown,
 }
@@ -499,7 +502,6 @@ impl NodeRole {
             Self::User => "user",
             Self::Assistant => "assistant",
             Self::Tool => "tool",
-            Self::CompactionSummary => "compaction_summary",
             Self::Unknown => "unknown",
         }
     }
@@ -509,7 +511,6 @@ impl NodeRole {
             "system" => Self::System,
             "assistant" => Self::Assistant,
             "tool" => Self::Tool,
-            "compaction_summary" => Self::CompactionSummary,
             _ => Self::User,
         }
     }
@@ -545,22 +546,6 @@ pub struct AppHealthSnapshot {
     pub vault_state: VaultState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vault_detail: Option<String>,
-}
-
-/// A project: a named group of chats with a folder they work in and instructions every
-/// reply in them reads (a row of `workspaces`; `ThreadSummary::workspace_id` names it). An
-/// empty `folder_path` keeps the app's open folders.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProjectRecord {
-    #[serde(default)]
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub folder_path: String,
-    #[serde(default)]
-    pub instructions: String,
-    #[serde(default)]
-    pub created_at_ms: i64,
 }
 
 pub use settings::TrustPreset;

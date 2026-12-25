@@ -20,8 +20,6 @@ use crate::sealed::{Argon2Params, VaultKey};
 
 /// Magic prefix identifying an encrypted Bistre snapshot archive.
 pub const SNAPSHOT_MAGIC: &[u8; 12] = b"BISTRE-SYNC\0";
-/// Legacy encrypted snapshot envelope format version (pinned Argon2id v1 parameters).
-pub const SNAPSHOT_ENVELOPE_VERSION_V1: u16 = 1;
 /// Current encrypted snapshot envelope format version (explicit KDF parameters in AAD).
 pub const SNAPSHOT_ENVELOPE_VERSION: u16 = 2;
 /// Maximum encrypted or plaintext snapshot payload size accepted (`256 MiB`).
@@ -29,7 +27,6 @@ pub const MAX_SNAPSHOT_CIPHER_BYTES: usize = 256 * 1024 * 1024;
 
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 24;
-const HEADER_LEN_V1: usize = 12 + 2 + SALT_LEN + NONCE_LEN;
 const HEADER_LEN_V2: usize = 12 + 2 + 4 + 4 + 4 + SALT_LEN + NONCE_LEN;
 const POLY1305_TAG_LEN: usize = 16;
 const MAX_ENVELOPE_BYTES: usize = MAX_SNAPSHOT_CIPHER_BYTES + HEADER_LEN_V2 + POLY1305_TAG_LEN;
@@ -131,7 +128,7 @@ struct ParsedEnvelope<'a> {
 }
 
 fn parse_envelope_header(envelope: &[u8]) -> BistreResult<ParsedEnvelope<'_>> {
-    if envelope.len() < HEADER_LEN_V1 + POLY1305_TAG_LEN {
+    if envelope.len() < HEADER_LEN_V2 + POLY1305_TAG_LEN {
         return Err(sync_crypto_err("sync_envelope_truncated"));
     }
     check_max_len(envelope.len(), MAX_ENVELOPE_BYTES)?;
@@ -147,60 +144,35 @@ fn parse_envelope_header(envelope: &[u8]) -> BistreResult<ParsedEnvelope<'_>> {
         .try_into()
         .map_err(|_| sync_crypto_err("sync_envelope_corrupt"))?;
     let version = u16::from_le_bytes(version_bytes);
-    match version {
-        SNAPSHOT_ENVELOPE_VERSION_V1 => {
-            let (header, ciphertext) = envelope.split_at(HEADER_LEN_V1);
-            let salt: [u8; SALT_LEN] = header
-                .get(14..30)
-                .ok_or_else(|| sync_crypto_err("sync_envelope_corrupt"))?
-                .try_into()
-                .map_err(|_| sync_crypto_err("sync_envelope_corrupt"))?;
-            let nonce: [u8; NONCE_LEN] = header
-                .get(30..HEADER_LEN_V1)
-                .ok_or_else(|| sync_crypto_err("sync_envelope_corrupt"))?
-                .try_into()
-                .map_err(|_| sync_crypto_err("sync_envelope_corrupt"))?;
-            Ok(ParsedEnvelope {
-                kdf: Argon2Params::v1(),
-                salt,
-                nonce,
-                header,
-                ciphertext,
-            })
-        }
-        SNAPSHOT_ENVELOPE_VERSION => {
-            if envelope.len() < HEADER_LEN_V2 + POLY1305_TAG_LEN {
-                return Err(sync_crypto_err("sync_envelope_truncated"));
-            }
-            let (header, ciphertext) = envelope.split_at(HEADER_LEN_V2);
-            let kdf = Argon2Params {
-                m_cost: read_u32_le(header, 14..18)?,
-                t_cost: read_u32_le(header, 18..22)?,
-                p_cost: read_u32_le(header, 22..26)?,
-            };
-            if !kdf.validate() {
-                return Err(sync_crypto_err("sync_kdf_failed"));
-            }
-            let salt: [u8; SALT_LEN] = header
-                .get(26..42)
-                .ok_or_else(|| sync_crypto_err("sync_envelope_corrupt"))?
-                .try_into()
-                .map_err(|_| sync_crypto_err("sync_envelope_corrupt"))?;
-            let nonce: [u8; NONCE_LEN] = header
-                .get(42..HEADER_LEN_V2)
-                .ok_or_else(|| sync_crypto_err("sync_envelope_corrupt"))?
-                .try_into()
-                .map_err(|_| sync_crypto_err("sync_envelope_corrupt"))?;
-            Ok(ParsedEnvelope {
-                kdf,
-                salt,
-                nonce,
-                header,
-                ciphertext,
-            })
-        }
-        _ => Err(sync_crypto_err("sync_envelope_unsupported_version")),
+    if version != SNAPSHOT_ENVELOPE_VERSION {
+        return Err(sync_crypto_err("sync_envelope_unsupported_version"));
     }
+    let (header, ciphertext) = envelope.split_at(HEADER_LEN_V2);
+    let kdf = Argon2Params {
+        m_cost: read_u32_le(header, 14..18)?,
+        t_cost: read_u32_le(header, 18..22)?,
+        p_cost: read_u32_le(header, 22..26)?,
+    };
+    if !kdf.validate() {
+        return Err(sync_crypto_err("sync_kdf_failed"));
+    }
+    let salt: [u8; SALT_LEN] = header
+        .get(26..42)
+        .ok_or_else(|| sync_crypto_err("sync_envelope_corrupt"))?
+        .try_into()
+        .map_err(|_| sync_crypto_err("sync_envelope_corrupt"))?;
+    let nonce: [u8; NONCE_LEN] = header
+        .get(42..HEADER_LEN_V2)
+        .ok_or_else(|| sync_crypto_err("sync_envelope_corrupt"))?
+        .try_into()
+        .map_err(|_| sync_crypto_err("sync_envelope_corrupt"))?;
+    Ok(ParsedEnvelope {
+        kdf,
+        salt,
+        nonce,
+        header,
+        ciphertext,
+    })
 }
 
 /// Decrypts a `BISTRE-SYNC` v1 or v2 envelope, verifying magic, version, KDF parameters, and AEAD tag.
@@ -349,72 +321,29 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_v1_compat_v2_aad_tamper() -> Result<(), Box<dyn std::error::Error>> {
-        // Construct a legacy v1 envelope using pinned Argon2id v1 parameters.
-        let passphrase = b"legacy-v1-passphrase";
-        let plaintext = b"legacy-v1-snapshot-payload";
-        let mut salt = [0_u8; SALT_LEN];
-        let mut nonce = [0_u8; NONCE_LEN];
-        getrandom::fill(&mut salt).map_err(|e| e.to_string())?;
-        getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
-        let key = derive_snapshot_key(passphrase, &salt)?;
-        let cipher = XChaCha20Poly1305::new_from_slice(key.as_bytes())?;
-        let mut header_v1 = [0_u8; HEADER_LEN_V1];
-        let (h_magic, rest) = header_v1.split_at_mut(12);
-        let (h_ver, rest) = rest.split_at_mut(2);
-        let (h_salt, h_nonce) = rest.split_at_mut(SALT_LEN);
-        h_magic.copy_from_slice(SNAPSHOT_MAGIC);
-        h_ver.copy_from_slice(&SNAPSHOT_ENVELOPE_VERSION_V1.to_le_bytes());
-        h_salt.copy_from_slice(&salt);
-        h_nonce.copy_from_slice(&nonce);
-        let ct = cipher.encrypt(
-            &XNonce::from(nonce),
-            Payload {
-                msg: plaintext,
-                aad: &header_v1,
-            },
-        )?;
-        let mut v1_env = Vec::with_capacity(HEADER_LEN_V1 + ct.len());
-        v1_env.extend_from_slice(&header_v1);
-        v1_env.extend_from_slice(&ct);
-
-        let dec_v1 = decrypt_snapshot(passphrase, &v1_env)?;
-        assert_eq!(dec_v1.as_slice(), plaintext);
-
-        // Empty v1 envelope (exact minimum HEADER_LEN_V1 + POLY1305_TAG_LEN) must succeed;
-        // 1 byte shorter must fail as truncated.
-        let empty_v1_ct = cipher.encrypt(
-            &XNonce::from(nonce),
-            Payload {
-                msg: b"",
-                aad: &header_v1,
-            },
-        )?;
-        let mut empty_v1 = Vec::with_capacity(HEADER_LEN_V1 + empty_v1_ct.len());
-        empty_v1.extend_from_slice(&header_v1);
-        empty_v1.extend_from_slice(&empty_v1_ct);
-        assert_eq!(empty_v1.len(), HEADER_LEN_V1 + POLY1305_TAG_LEN);
-        assert!(decrypt_snapshot(passphrase, &empty_v1)?.is_empty());
-        let short_v1_err = decrypt_snapshot(
-            passphrase,
-            empty_v1
-                .get(..HEADER_LEN_V1 + POLY1305_TAG_LEN - 1)
-                .ok_or("short v1 slice")?,
-        )
-        .err()
-        .ok_or("short v1 must fail")?;
-        assert_eq!(
-            short_v1_err.detail_code.as_deref(),
-            Some("sync_envelope_truncated")
-        );
-
-        // Encrypt v2 and verify tampering with m_cost in header fails authentication.
+    fn snapshot_v2_aad_tamper_and_v1_rejected() -> Result<(), Box<dyn std::error::Error>> {
+        let passphrase = b"v2-passphrase";
+        let plaintext = b"v2-snapshot-payload";
         let v2_env = encrypt_snapshot(passphrase, plaintext)?;
         let ver_bytes: [u8; 2] = v2_env
             .get(12..14)
             .ok_or("missing v2 version header")?
             .try_into()?;
         assert_eq!(u16::from_le_bytes(ver_bytes), SNAPSHOT_ENVELOPE_VERSION);
+
+        // Downgrading version to 1 must be rejected.
+        let mut downgraded = v2_env.clone();
+        if let Some(v) = downgraded.get_mut(12..14) {
+            v.copy_from_slice(&1_u16.to_le_bytes());
+        }
+        assert_eq!(
+            decrypt_snapshot(passphrase, &downgraded)
+                .err()
+                .and_then(|e| e.detail_code),
+            Some("sync_envelope_unsupported_version".to_owned())
+        );
+
+        // Tampering with m_cost in header fails authentication.
         let mut tampered_kdf = v2_env;
         if let Some(byte) = tampered_kdf.get_mut(14) {
             *byte ^= 0x01;

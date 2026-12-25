@@ -34,14 +34,9 @@ pub(crate) fn apply(history: Vec<NodeRecord>, limit: Option<usize>) -> Vec<NodeR
     let Some(limit) = limit else {
         return history;
     };
-    let lead = usize::from(
-        history
-            .first()
-            .is_some_and(|n| n.role == NodeRole::CompactionSummary),
-    );
     let mut counted = 0_usize;
     let mut cut: Option<usize> = None;
-    for (i, node) in history.iter().enumerate().skip(lead).rev() {
+    for (i, node) in history.iter().enumerate().rev() {
         if matches!(node.role, NodeRole::User | NodeRole::Assistant) {
             counted += 1;
         }
@@ -52,11 +47,11 @@ pub(crate) fn apply(history: Vec<NodeRecord>, limit: Option<usize>) -> Vec<NodeR
             break;
         }
     }
-    let Some(cut) = cut.filter(|c| *c > lead) else {
+    let Some(cut) = cut.filter(|c| *c > 0) else {
         return history;
     };
     let mut kept = history;
-    kept.drain(lead..cut);
+    kept.drain(0..cut);
     kept
 }
 
@@ -83,9 +78,8 @@ mod tests {
     /// The cut keeps the summary, starts at a user message, and never splits a tool call
     /// from its result.
     #[test]
-    fn the_cut_starts_at_a_user_message_after_the_summary() {
+    fn the_cut_starts_at_a_user_message() {
         let history = vec![
-            node("s", NodeRole::CompactionSummary),
             node("u1", NodeRole::User),
             node("a1", NodeRole::Assistant),
             node("u2", NodeRole::User),
@@ -97,10 +91,10 @@ mod tests {
         assert_eq!(ids(&apply(history.clone(), None)), ids(&history));
         assert_eq!(
             ids(&apply(history.clone(), Some(4))),
-            ["s", "u2", "a2", "t2", "a3", "u3"]
+            ["u2", "a2", "t2", "a3", "u3"]
         );
-        assert_eq!(ids(&apply(history.clone(), Some(2))), ["s", "u3"]);
-        assert_eq!(ids(&apply(history.clone(), Some(1))), ["s", "u3"]);
+        assert_eq!(ids(&apply(history.clone(), Some(2))), ["u3"]);
+        assert_eq!(ids(&apply(history.clone(), Some(1))), ["u3"]);
         assert_eq!(ids(&apply(history.clone(), Some(50))), ids(&history));
     }
 

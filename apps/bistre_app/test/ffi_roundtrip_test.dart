@@ -262,17 +262,6 @@ void main() {
       contains('/models'),
     );
 
-    final project = await gateway.saveProject(
-      const EngineProject(
-        name: 'FFI Project',
-        instructions: 'Keep tests deterministic.',
-      ),
-    );
-    expect(
-      (await gateway.listProjects()).any((p) => p.id == project.id),
-      isTrue,
-    );
-
     final thread = await gateway.createThread('Expanded FFI', 'act');
     final updated = await gateway.updateThread(
       threadId: thread.id,
@@ -280,7 +269,6 @@ void main() {
       isPinned: true,
     );
     expect((updated.title, updated.isPinned), ('Renamed FFI', true));
-    await gateway.moveThreadToProject(thread.id, project.id);
 
     final n1 = await gateway.appendNode(
       threadId: thread.id,
@@ -346,7 +334,6 @@ void main() {
     await gateway.clearDiagnosticLog();
     expect(await gateway.getDiagnosticLog(), isA<String>());
     await gateway.deleteThread(thread.id);
-    await gateway.deleteProject(project.id);
   });
 }
 

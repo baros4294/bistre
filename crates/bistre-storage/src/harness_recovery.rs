@@ -130,7 +130,7 @@ impl StorageHandle {
                 }
 
                 let (indeterminate_tool_intents, replayable_tool_intents) =
-                    crate::schema_v18::recover_tool_intents_in_tx(tx, now)?;
+                    crate::tool_intents::recover_tool_intents_in_tx(tx, now)?;
 
                 let cron_sql = "UPDATE cron_jobs SET last_status = 'interrupted' WHERE last_status IN ('started', 'triggered')";
                 let recovered_cron = exec_cached(tx, cron_sql, [])?;

@@ -144,7 +144,7 @@ fn lazy_nested_rules_inject_once_per_thread_and_preserve_system_hash() -> TestRe
     let t2 = storage.create_thread(None, "t2", ThreadMode::Act, None, None)?;
 
     let frozen_before =
-        crate::turn_context::build_frozen_system_prompt(&storage, &t1.id, ThreadMode::Act, "Sys")?;
+        crate::turn_context::build_frozen_system_prompt(&storage, &t1.id, ThreadMode::Act, "Sys");
     let hash_before = blake3::hash(frozen_before.as_bytes());
     assert!(!frozen_before.contains("CRATES_PARENT_RULE"));
     assert!(!frozen_before.contains("API_GLOB_RULE"));
@@ -184,7 +184,7 @@ fn lazy_nested_rules_inject_once_per_thread_and_preserve_system_hash() -> TestRe
     assert!(other_thread.output_text.contains("API_GLOB_RULE"));
 
     let frozen_after =
-        crate::turn_context::build_frozen_system_prompt(&storage, &t1.id, ThreadMode::Act, "Sys")?;
+        crate::turn_context::build_frozen_system_prompt(&storage, &t1.id, ThreadMode::Act, "Sys");
     assert_eq!(frozen_before, frozen_after);
     assert_eq!(hash_before, blake3::hash(frozen_after.as_bytes()));
     Ok(())

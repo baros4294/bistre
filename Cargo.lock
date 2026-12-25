@@ -216,6 +216,7 @@ version = "2.8.0"
 dependencies = [
  "argon2",
  "bistre-protocol",
+ "cap-std",
  "chacha20poly1305",
  "getrandom 0.4.3",
  "hex",

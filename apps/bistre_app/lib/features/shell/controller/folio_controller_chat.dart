@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/crash_recorder.dart';
@@ -267,19 +266,8 @@ mixin FolioChatMixin on FolioControllerBase {
     notify(StoreMask.sessionComposer);
   }
 
-  /// `/summarize`: opens a new chat that starts from a summary of this one.
-  Future<void> summarizeIntoNewChat() async {
-    final active = threadStore.activeThread;
-    if (active == null || visibleBranchNodes.isEmpty) return;
-    showToast(L10nKey.toastSummarizing);
-    await guardVoid(() async {
-      final fresh = await gateway.summarizeIntoNewChat(active.id);
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      await activateThread(fresh);
-      showToast(L10nKey.toastResumedFromSummary, tone: ToastTone.ok);
-      notify(StoreMask.threadSwitch);
-    });
-  }
+  /// `/summarize`: no-op stub after Wave 2 compaction removal.
+  Future<void> summarizeIntoNewChat() async {}
 
   /// `/goal`: sets a new goal for the open chat; blank [objective] clears it.
   /// When [maxChecks] is supplied, prefixes `--checks N ` so Rust stores the check cap cleanly.

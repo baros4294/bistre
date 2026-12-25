@@ -41,18 +41,11 @@ fn html_export_emits_default_en_metadata() -> TestResult {
         "Rules".into(),
         None,
     )?;
-    let t = db.append_node(
+    let _t = db.append_node(
         tid.clone(),
         Some(s.id),
         NodeRole::Tool,
         "Output".into(),
-        None,
-    )?;
-    db.append_node(
-        tid.clone(),
-        Some(t.id),
-        NodeRole::CompactionSummary,
-        "Recap".into(),
         None,
     )?;
 
@@ -67,7 +60,6 @@ fn html_export_emits_default_en_metadata() -> TestResult {
     assert!(html.contains("<article class=\"message role-assistant\">\n<header class=\"msg-header\">\n<h2 class=\"role\">Assistant</h2>"));
     assert!(html.contains("<article class=\"message role-system\">\n<header class=\"msg-header\">\n<h2 class=\"role\">System</h2>"));
     assert!(html.contains("<article class=\"message role-tool\">\n<header class=\"msg-header\">\n<h2 class=\"role\">Tool</h2>"));
-    assert!(html.contains("<article class=\"message role-summary\">\n<header class=\"msg-header\">\n<h2 class=\"role\">Summary</h2>"));
     Ok(())
 }
 

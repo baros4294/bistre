@@ -6,7 +6,7 @@ use rusqlite::{StatementStatus, params};
 use tempfile::tempdir;
 
 use crate::search::{
-    SEARCH_ALL_SQL, SEARCH_IN_THREAD_SQL, SEARCH_TRI_ALL_SQL, SEARCH_TRI_IN_THREAD_SQL,
+    SEARCH_ALL_SQL, SEARCH_CJK_ALL_SQL, SEARCH_CJK_IN_THREAD_SQL, SEARCH_IN_THREAD_SQL,
 };
 use crate::*;
 
@@ -82,6 +82,7 @@ fn seed_searchable_corpus(
                     &body,
                     base_ts + i64::try_from(n).unwrap_or(0)
                 ])?;
+                search::sync_node_cjk_insert(&tx, tx.last_insert_rowid(), &body)?;
                 parent = Some(nid);
             }
         }
@@ -152,13 +153,8 @@ fn fts5_word_trigram_plans_push_limit() -> TestResult {
             true,
             "\"alpha_signal_0\"*",
         ),
-        ("tri_all", SEARCH_TRI_ALL_SQL, false, "\"日本語テスト\""),
-        (
-            "tri_thread",
-            SEARCH_TRI_IN_THREAD_SQL,
-            true,
-            "\"日本語テスト\"",
-        ),
+        ("cjk_all", SEARCH_CJK_ALL_SQL, false, "\"日本\""),
+        ("cjk_thread", SEARCH_CJK_IN_THREAD_SQL, true, "\"日本\""),
     ] {
         let plan = if has_tid {
             explain_plan(&conn, sql, params![q, "t-plan-000", 10_i64])?
@@ -314,15 +310,8 @@ fn data_dir_relocation_preserves_kv_paths() -> TestResult {
     let internal_ws_a = dir_a.path().join("workspaces").join("folio");
     let external_ws = external_dir.path().join("bistre_external_repo_marker");
 
-    let saved_id = {
+    {
         let storage = StorageHandle::open(&db_a)?;
-        let proj = storage.save_project(ProjectRecord {
-            id: String::new(),
-            name: "Internal Folio".to_owned(),
-            folder_path: internal_ws_a.to_string_lossy().into_owned(),
-            instructions: String::new(),
-            created_at_ms: 0,
-        })?;
         storage.set_kv_meta(
             "agent.workspace_root".to_owned(),
             internal_ws_a.to_string_lossy().into_owned(),
@@ -333,8 +322,7 @@ fn data_dir_relocation_preserves_kv_paths() -> TestResult {
         ])?;
         storage.set_kv_meta("agent.workspace_folders".to_owned(), folders_json)?;
         storage.shutdown()?;
-        proj.id
-    };
+    }
 
     // Inspect raw SQLite rows to verify `${DATA_DIR}/...` persistence on disk.
     {
@@ -344,13 +332,7 @@ fn data_dir_relocation_preserves_kv_paths() -> TestResult {
             [],
             |r| r.get(0),
         )?;
-        let raw_proj: String = raw_conn.query_row(
-            "SELECT root_path FROM workspaces WHERE id = ?1",
-            [&saved_id],
-            |r| r.get(0),
-        )?;
         assert!(raw_root.starts_with(DATA_DIR_PATH_PREFIX), "{raw_root}");
-        assert!(raw_proj.starts_with(DATA_DIR_PATH_PREFIX), "{raw_proj}");
     }
 
     // Relocate the database into `dir_b` and verify every internal path resolves onto `dir_b`.
@@ -358,10 +340,6 @@ fn data_dir_relocation_preserves_kv_paths() -> TestResult {
     std::fs::copy(&db_a, &db_b)?;
     let relocated = StorageHandle::open(&db_b)?;
     let expected_ws_b = dir_b.path().join("workspaces").join("folio");
-    let proj_b = relocated
-        .get_project(&saved_id)?
-        .ok_or("missing relocated project")?;
-    assert_eq!(PathBuf::from(&proj_b.folder_path), expected_ws_b);
     let root_b = relocated
         .get_kv_meta("agent.workspace_root")?
         .ok_or("missing root")?;
@@ -568,7 +546,7 @@ fn attachment_queries_use_partial_index() -> TestResult {
     let reader = storage.open_reader()?;
     let thread_meta_plan = explain_plan(
         &reader,
-        schema_v20::LIST_THREAD_ATTACHMENT_META_SQL,
+        node_lookup::LIST_THREAD_ATTACHMENT_META_SQL,
         &[&t1.id],
     )?;
     assert!(
@@ -587,7 +565,7 @@ fn attachment_queries_use_partial_index() -> TestResult {
 
     let files_plan = explain_plan(
         &reader,
-        schema_v20::LIST_NODES_WITH_FILES_SQL,
+        node_lookup::LIST_NODES_WITH_FILES_SQL,
         &[&t1.id, &50_i64],
     )?;
     assert!(
@@ -606,7 +584,7 @@ fn attachment_queries_use_partial_index() -> TestResult {
 
     let live_plan = explain_plan(
         &reader,
-        schema_v20::COLLECT_LIVE_NODE_ATTACHMENT_META_SQL,
+        node_lookup::COLLECT_LIVE_NODE_ATTACHMENT_META_SQL,
         &[],
     )?;
     assert!(

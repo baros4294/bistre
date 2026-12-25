@@ -446,7 +446,6 @@ void main() {
           _in(modal, _btn(s.t(L10nKey.settingsDiscardChanges))),
         );
         expect(c.projectEditorOpen, isFalse);
-        expect(c.projects.first.name, 'Novel');
 
         c.openAssistantEditor(c.assistants.first.id);
         await t.pumpAndSettle();

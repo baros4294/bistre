@@ -45,90 +45,15 @@ Finder _headerSem(String label) => find.descendant(
 }
 
 void main() {
-  testWidgets(
-    'context menu Move to project relocates single chat and clears back',
-    (t) async {
-      final (gw, loose, _) = _seedSidebarFixture();
-      await withShell(t, gw: gw, (s) async {
-        final row = _sidebarText(loose.title);
-        expect(row, findsOneWidget);
-
-        await t.tap(row, buttons: kSecondaryButton);
-        await t.pumpAndSettle();
-
-        final moveEntry = find.text(s.t(L10nKey.threadMoveToProject));
-        expect(moveEntry, findsOneWidget);
-        await t.tap(moveEntry);
-        await t.pumpAndSettle();
-
-        expect(find.byType(SidebarProjectPickerDialog), findsOneWidget);
-        await t.tap(
-          find.descendant(
-            of: find.byType(SidebarProjectPickerDialog),
-            matching: find.text('Novel'),
-          ),
-        );
-        await t.pumpAndSettle();
-        expect(
-          s.controller.threads.firstWhere((x) => x.id == loose.id).workspaceId,
-          'p1',
-        );
-
-        await t.tap(_sidebarText(loose.title), buttons: kSecondaryButton);
-        await t.pumpAndSettle();
-        await t.tap(find.text(s.t(L10nKey.threadMoveToProject)));
-        await t.pumpAndSettle();
-        await t.tap(
-          find.descendant(
-            of: find.byType(SidebarProjectPickerDialog),
-            matching: find.text(s.t(L10nKey.chatInspectorNoProject)),
-          ),
-        );
-        await t.pumpAndSettle();
-        expect(
-          s.controller.threads.firstWhere((x) => x.id == loose.id).workspaceId,
-          'ws-default',
-        );
-      });
-    },
-  );
-
-  testWidgets('selection mode supports bulk move, pin/unpin, and select all', (
+  testWidgets('selection mode supports pin/unpin and select all', (
     t,
   ) async {
-    final (gw, t1, t2) = _seedSidebarFixture();
+    final (gw, _, _) = _seedSidebarFixture();
     await withShell(t, gw: gw, (s) async {
       await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarSelectChats)));
       await t.pumpAndSettle();
       expect(find.byType(SidebarBulkActionBar), findsOneWidget);
 
-      await t.tap(_sidebarText(t1.title));
-      await t.tap(_sidebarText(t2.title));
-      await t.pumpAndSettle();
-
-      await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarBulkMove)));
-      await t.pumpAndSettle();
-      await t.tap(
-        find.descendant(
-          of: find.byType(SidebarProjectPickerDialog),
-          matching: find.text('Novel'),
-        ),
-      );
-      await t.pumpAndSettle();
-
-      expect(gw.callsTo('moveThreadsToProjectBatch'), hasLength(1));
-      expect(
-        s.controller.threads.firstWhere((x) => x.id == t1.id).workspaceId,
-        'p1',
-      );
-      expect(
-        s.controller.threads.firstWhere((x) => x.id == t2.id).workspaceId,
-        'p1',
-      );
-      expect(find.byType(SidebarBulkActionBar), findsNothing);
-
-      await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarSelectChats)));
-      await t.pumpAndSettle();
       await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarBulkSelectAll)));
       await t.pumpAndSettle();
       await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarBulkPin)));
@@ -209,17 +134,11 @@ void main() {
           t,
           () => s.controller.moveThreadToProject(loose.id, 'p1'),
         );
-        final after = cache.resolve(
-          ctrl: s.controller,
-          threads: s.controller.threads,
-          collapsedProjects: const <String>{},
-          withProjects: true,
-        );
         expect(
-          after.whereType<ChatListThread>().any(
-            (e) => e.thread.id == loose.id && e.inProject,
-          ),
-          isTrue,
+          s.controller.threads
+              .firstWhere((x) => x.id == loose.id)
+              .workspaceId,
+          'p1',
         );
 
         await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarSelectChats)));

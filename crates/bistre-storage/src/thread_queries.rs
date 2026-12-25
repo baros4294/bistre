@@ -238,13 +238,6 @@ pub(crate) fn list_branch_on(
     walk_branch_until_on(conn, thread_id, leaf_id, None, None, None)
 }
 
-pub(crate) fn clear_frontier_on(conn: &Connection, thread_id: &str) -> BistreResult<()> {
-    crate::boot_snapshot::delete_kv_meta_on(
-        conn,
-        &format!("{}{thread_id}", crate::COMPACTION_FRONTIER_KV_PREFIX),
-    )
-}
-
 fn walk_branch_until_on(
     conn: &Connection,
     tid: &str,
@@ -263,60 +256,14 @@ fn walk_branch_until_on(
     Ok(nodes)
 }
 
-fn node_parent_on(conn: &Connection, tid: &str, node_id: &str) -> BistreResult<Option<String>> {
-    crate::query_opt(
-        conn,
-        "SELECT COALESCE(parent_id, '') FROM nodes WHERE id = ?1 AND thread_id = ?2",
-        params![node_id, tid],
-        |row| row.get(0),
-    )
-}
-
-/// Bounded recursive CTE projection that stops at the latest `CompactionSummary` and its
-/// `first_kept_node_id`, preserving any `pinned_start_node_id` prefix verbatim so the result
-/// is byte-identical to `project_effective_history`.
+/// Walks the active branch from `leaf_id` back to the root (or `pin` when provided).
 pub(crate) fn list_effective_branch_on(
     conn: &Connection,
     tid: &str,
     leaf_id: &str,
     pin: Option<&str>,
 ) -> BistreResult<Vec<NodeRecord>> {
-    let is_sum = |n: &NodeRecord| n.role == NodeRole::CompactionSummary;
-    let role = Some(NodeRole::CompactionSummary.as_str());
-    let mut suffix = walk_branch_until_on(conn, tid, leaf_id, pin, None, role)?;
-    if !suffix.first().is_some_and(is_sum) {
-        return Ok(suffix);
-    }
-    let summary = suffix.remove(0);
-    let (first_kept, cover_first) =
-        bistre_protocol::compaction::summary_meta_bounds(summary.provider_meta_json.as_deref());
-    let (mut kept_before, mut after) = (Vec::new(), suffix);
-    if let Some(kid) = first_kept.as_deref().filter(|&k| k != summary.id) {
-        if let Some(pos) = after.iter().position(|n| n.id == kid) {
-            after = after.split_off(pos);
-        } else if let Some(sp) = summary.parent_id.as_deref()
-            && node_parent_on(conn, tid, kid)?.is_some()
-        {
-            let pre = walk_branch_until_on(conn, tid, sp, Some(kid), pin, None)?;
-            if pre.first().is_some_and(|n| n.id == kid) {
-                kept_before.extend(pre.into_iter().filter(|n| !is_sum(n)));
-            }
-        }
-    }
-    let mut effective = Vec::with_capacity(1 + kept_before.len() + after.len());
-    if let Some(cf) = cover_first.as_deref()
-        && cf != summary.id
-        && pin != Some(cf)
-        && !kept_before.iter().chain(&after).any(|n| n.id == cf)
-        && let Some(cf_parent) = node_parent_on(conn, tid, cf)?.filter(|p| !p.is_empty())
-    {
-        let prefix = walk_branch_until_on(conn, tid, &cf_parent, pin, None, None)?;
-        effective.extend(prefix.into_iter().filter(|n| !is_sum(n)));
-    }
-    effective.push(summary);
-    effective.extend(kept_before);
-    effective.extend(after);
-    Ok(effective)
+    walk_branch_until_on(conn, tid, leaf_id, pin, None, None)
 }
 
 pub(crate) fn list_checkpoints_metadata_on(
@@ -379,7 +326,7 @@ pub(crate) fn collect_non_empty_strings<C: FromIterator<String>>(
 }
 
 fn collect_live_refs_in_snapshot(conn: &Connection) -> BistreResult<LiveStorageRefSnapshot> {
-    let live_att = crate::schema_v20::collect_live_attachment_refs_on(conn)?;
+    let live_att = crate::node_lookup::collect_live_attachment_refs_on(conn)?;
     Ok(LiveStorageRefSnapshot {
         attachment_rel_paths: live_att.attachment_rel_paths,
         node_meta_jsons: live_att.node_meta_jsons,

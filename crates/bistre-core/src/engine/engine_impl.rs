@@ -5,9 +5,9 @@ use crate::{
     AttachmentInput, BistreError, BistreResult, BoxFuture, CORE_VERSION, CheckpointMetadata,
     CronJobRecord, CursorEventRecord, DiagnosticKey, DraftRecord, EngineClient, EngineEvent,
     InProcessEngine, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord, NodeRole,
-    Ordering, Path, PowerGuardStatus, PowerLeasePolicy, ProjectRecord, ProviderDialect,
-    ProviderModelInfo, ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter,
-    SteeringLane, SteeringMessage, StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode,
+    Ordering, Path, PowerGuardStatus, PowerLeasePolicy, ProviderDialect, ProviderModelInfo,
+    ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter, SteeringLane,
+    SteeringMessage, StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode,
     ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode, UnreadDoneEntry,
     UpdateCheckResult, broadcast, credentials, hooks, mcp, ota, ota_install, providers, skills,
 };
@@ -101,6 +101,19 @@ impl InProcessEngine {
             if sets_default { self.activate_provider_if_unset(&updated.id, &updated.default_model, false)?; } Ok(self.hydrate_provider(updated)) };
         self.set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile => { self.require_hydrated_provider(&provider_id)?; let updated = self.store_provider_keys(&provider_id, &api_key, true)?.ok_or_else(|| crate::tool_spill::err_invalid("empty_api_key"))?; self.activate_provider_if_unset(&provider_id, &updated.default_model, true)?; Ok(self.hydrate_provider(updated)) };
         self.check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult => { let settings = self.storage.load_settings()?; let feed_url = feed_url_override.map(|u| u.trim().to_owned()).filter(|u| !u.is_empty()).unwrap_or(settings.ota_feed_url); let ota_http = self.ota_http_client()?; let (summary, verified) = ota::check_for_updates_on_channel(&ota_http, &feed_url, CORE_VERSION, &settings.ota_channel, self.active_runs.load(Ordering::Relaxed), self.ota_release_key.get().map(String::as_str), *self.ota_target.get_or_init(crate::ota_manifest::OtaTarget::current)).await?; *lock_or_recover(&self.verified_update, "verified_update") = Some(verified); Ok(summary) };
+    }
+
+    pub(crate) fn revoke_approvals(&self) {
+        crate::agent_approvals::invalidate_all_approvals(&self.broker, &self.thread_auto_approvals);
+    }
+
+    /// Revokes permits and chat grants when `key` changes workspace or tool policy.
+    pub(crate) fn revoke_approvals_for_key(&self, key: &str) {
+        crate::agent_approvals::invalidate_approvals(
+            &self.broker,
+            &self.thread_auto_approvals,
+            key,
+        );
     }
 
     pub(crate) fn store_provider_keys(

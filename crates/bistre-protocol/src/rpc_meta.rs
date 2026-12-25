@@ -56,7 +56,6 @@ fn is_work_rpc(method: &str) -> bool {
             | "clear_thread_messages"
             | "edit_reply"
             | "ask_side_question"
-            | "summarize_into_new_chat"
             | "regenerate_reply_guided"
             | "continue_turn"
             | "draft_next_message"
@@ -85,7 +84,6 @@ fn is_work_rpc(method: &str) -> bool {
             | "rewind_checkpoint"
             | "preview_rewind"
             | "execute_rewind"
-            | "compact_thread"
             | "discover_mcp_server"
             | "set_mcp_token"
             | "has_mcp_token"
@@ -110,7 +108,6 @@ const IDEMPOTENT_RPCS: &[&str] = &[
     "health",
     "daemon_version_probe",
     "boot_snapshot",
-    "list_projects",
     "list_prompt_templates",
     "list_providers",
     "get_provider_api_keys",

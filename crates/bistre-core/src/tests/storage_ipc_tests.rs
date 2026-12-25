@@ -263,8 +263,14 @@ fn bounded_reads_paginated_gc_and_archive_version_rejection() -> TestResult {
         None
     );
 
-    // keep SQLite `attachments` + `steering_queue` blobs while cleaning > 550 orphans.
-    storage.seed_legacy_attachment_for_test(&thread.id, "h1", "attachments/sql_keep.txt", "")?;
+    // keep node-referenced + `steering_queue` blobs while cleaning > 550 orphans.
+    storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "keep attachment".to_owned(),
+        Some(r#"{"attachments":[{"id":"a1","name":"sql_keep.txt","mime_type":"text/plain","size_bytes":4,"blake3_hex":"h1","blob_rel_path":"attachments/sql_keep.txt","extracted_text":null,"inline_text":false}]}"#.to_owned()),
+    )?;
     root.write("attachments/sql_keep.txt", b"keep")?;
     root.write("attachments/steer_keep.txt", b"keep")?;
     storage.enqueue_steering_message(
@@ -329,23 +335,6 @@ async fn targeted_node_lookups_reject_missing_wrong_thread_and_wrong_role() -> T
         "other".to_owned(),
         None,
     )?;
-    let comp_t2 = storage.append_node(
-        t2.id.clone(),
-        Some(u2.id.clone()),
-        NodeRole::CompactionSummary,
-        "summary".to_owned(),
-        None,
-    )?;
-
-    for err in [
-        crate::compaction::undo_compaction(&storage, &t1.id, "missing"),
-        crate::compaction::undo_compaction(&storage, &t1.id, &u1.id),
-        crate::compaction::undo_compaction(&storage, &t1.id, &comp_t2.id),
-    ] {
-        let e = err.err().ok_or("expected undo_compaction error")?;
-        assert_eq!(e.key, bistre_protocol::DiagnosticKey::StorageNotFound);
-        assert_eq!(e.detail_code.as_deref(), Some("not_a_compaction_node"));
-    }
 
     let regen_err = engine
         .regenerate_reply_guided(t1.id.clone(), u2.id.clone(), String::new(), None, None)
@@ -409,12 +398,6 @@ fn forensic_thread_delete_preserves_shared_attachments_and_purges_unreferenced()
         "unique".to_owned(),
         Some(unique_meta),
     )?;
-    storage.seed_legacy_attachment_for_test(
-        &t1.id,
-        unique_hex,
-        &format!("attachments/{unique_hex}.pdf"),
-        &"huge extracted text ".repeat(4096),
-    )?;
     storage.append_node(
         t2.id,
         None,
@@ -462,11 +445,11 @@ fn mask_deduplicates_ids_and_rejects_wrong_thread_nodes() -> TestResult {
     let t1 = storage.create_thread(None, "Main", ThreadMode::Act, None, None)?;
     let t2 = storage.create_thread(None, "Other", ThreadMode::Act, None, None)?;
     let tool = storage.append_node(t1.id.clone(), None, NodeRole::Tool, "out".to_owned(), None)?;
-    let summary = storage.append_node(
+    let non_tool = storage.append_node(
         t1.id.clone(),
         Some(tool.id.clone()),
-        NodeRole::CompactionSummary,
-        "summary".to_owned(),
+        NodeRole::System,
+        "system note".to_owned(),
         None,
     )?;
     let other_tool = storage.append_node(t2.id, None, NodeRole::Tool, "other".to_owned(), None)?;
@@ -476,7 +459,7 @@ fn mask_deduplicates_ids_and_rejects_wrong_thread_nodes() -> TestResult {
         &t1.id,
         &serde_json::json!({
             "action": "mask",
-            "node_ids": [tool.id, tool.id, other_tool.id, summary.id, ""]
+            "node_ids": [tool.id, tool.id, other_tool.id, non_tool.id, ""]
         }),
     )?;
     assert!(out.ok);
@@ -495,7 +478,7 @@ fn mask_deduplicates_ids_and_rejects_wrong_thread_nodes() -> TestResult {
             && r.get("reason") == Some(&serde_json::json!("not_found"))
     }));
     assert!(rejected.iter().any(|r| {
-        r.get("id") == Some(&serde_json::json!(summary.id))
+        r.get("id") == Some(&serde_json::json!(non_tool.id))
             && r.get("reason") == Some(&serde_json::json!("unsupported_role"))
     }));
     assert!(rejected.iter().any(|r| {

@@ -4,21 +4,16 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
-import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
-import 'package:bistre_app/features/shell/chrome/inline_editor_dialog.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
-import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../projects/project_workspace_cases.dart';
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart';
@@ -33,184 +28,6 @@ Future<void> _pickFilter(WidgetTester t, String label) => pickDropdownOption(
 );
 
 void main() {
-  testWidgets(
-    'Projects group sidebar chats (LTR & RTL) and mount project folders with hooks',
-    (t) async {
-      for (final rtl in const [false, true]) {
-        final (gw, _) = seedProjectGateway();
-        await withShell(t, gw: gw, locale: rtl ? 'ar' : 'en', (s) async {
-          final sb = find.byType(FolioSidebar);
-          final proj = _in(sb, find.text('Novel'));
-          final inside = _in(sb, find.text('Draft chapter'));
-          final loose = _in(sb, find.text('Loose'));
-          expect(proj, findsOneWidget);
-          expect(t.getTopLeft(proj).dy, lessThan(t.getTopLeft(inside).dy));
-          expect(t.getTopLeft(inside).dy, lessThan(t.getTopLeft(loose).dy));
-          final inX = rtl ? t.getTopRight(inside).dx : t.getTopLeft(inside).dx;
-          final loX = rtl ? t.getTopRight(loose).dx : t.getTopLeft(loose).dx;
-          expect(rtl ? inX < loX : inX > loX, isTrue);
-          await tapSettled(t, proj);
-          expect(s.controller.activeProjectWorkspaceId, 'p1');
-          await tapSettled(
-            t,
-            _in(
-              sb,
-              iconButtonByLabel(
-                s.t(L10nKey.sidebarProjectToggleCollapse, {'name': 'Novel'}),
-              ),
-            ),
-          );
-          expect(inside, findsNothing);
-          expect(
-            s.controller.threads.any((x) => x.title == 'Draft chapter'),
-            isTrue,
-          );
-          if (!rtl) {
-            await tapSettled(
-              t,
-              iconButtonByLabel(
-                s.t(L10nKey.sidebarProjectNewChatIn, {'name': 'Novel'}),
-              ),
-            );
-            expect(
-              (
-                s.controller.activeThread?.workspaceId,
-                s.controller.workspaceRootPath,
-              ),
-              ('p1', ''),
-            );
-          }
-        });
-      }
-    },
-  );
-
-  testWidgets(
-    'Projects mount project folders with hooks and @mount updates folder',
-    (t) async {
-      final (hGw, _) = seedProjectGateway(
-        folderPath: '/books/novel',
-        withHook: true,
-      );
-      await withShell(t, gw: hGw, (s) async {
-        final c = s.controller;
-        Finder f(L10nKey k) => find.text(s.t(k));
-        final draft = c.threads.firstWhere((x) => x.title == 'Draft chapter');
-        final loose = c.threads.firstWhere((x) => x.title == 'Loose');
-        await c.selectThread(draft.id);
-        await t.pumpAndSettle();
-        expect(c.workspaceRootPath, '/books/novel');
-        expect(
-          iconButtonByLabel(s.t(L10nKey.settingsAgentAddFolder)),
-          findsNothing,
-        );
-        final gear = iconButtonByLabel(
-          s.t(L10nKey.sidebarProjectSettings, {'name': 'Novel'}),
-        );
-        await tapSettled(t, _in(find.byType(FolioSidebar), gear));
-        expect(c.editingProjectId, 'p1');
-        expect(c.settingsOpen, isFalse);
-        final v = find.byType(InlineProjectEditorModal);
-        expect(v, findsOneWidget);
-        expect(_in(v, find.text(bidiIsolateLtr('lint.sh'))), findsOneWidget);
-        await tapScrolled(
-          t,
-          _in(v, _btn(s.t(L10nKey.settingsAgentHooksAllow))),
-        );
-        final hc = hGw.callsTo('approveWorkspaceHooks').single;
-        expect((hc.arg(0), hc.arg(1)), ('/books/novel', 'd1'));
-        expect(_in(v, f(L10nKey.settingsAgentHooksAllowed)), findsOneWidget);
-
-        c.closeInlineEditor(project: true);
-        await t.pumpAndSettle();
-        final appFolder = c.threadStore.workspaceRootPath;
-        const desktopHostChannel = MethodChannel('bistre/desktop_host');
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(
-              desktopHostChannel,
-              (call) async =>
-                  call.method == 'pickLocalFolder' ? '/books/novel-v2' : null,
-            );
-        addTearDown(
-          () => TestDefaultBinaryMessengerBinding
-              .instance
-              .defaultBinaryMessenger
-              .setMockMethodCallHandler(desktopHostChannel, null),
-        );
-        await t.enterText(find.byType(EditableText).last, '@mount');
-        await t.pumpAndSettle();
-        await t.sendKeyEvent(LogicalKeyboardKey.enter);
-        await t.pumpAndSettle();
-        expect(c.settingsOpen, isFalse);
-        expect(c.workspaceRootPath, '/books/novel-v2');
-        expect(c.threadStore.workspaceRootPath, appFolder);
-        await c.selectThread(loose.id);
-        await t.pumpAndSettle();
-        expect(c.workspaceRootPath, c.threadStore.workspaceRootPath);
-      });
-    },
-  );
-
-  testWidgets('Projects move chat on phone and create/delete across layouts', (
-    t,
-  ) async {
-    final (pGw, _) = seedProjectGateway();
-    await withShell(t, gw: pGw, layout: ShellLayout.phone, (s) async {
-      final c = s.controller;
-      await c.selectThread(c.threads.firstWhere((x) => x.title == 'Loose').id);
-      c.toggleInspector();
-      await t.pumpAndSettle();
-      await tapVisible(
-        t,
-        _in(
-          find.byType(ChatInspectorDrawer),
-          find.text(s.t(L10nKey.chatInspectorNoProject)),
-        ),
-      );
-      await tapSettled(
-        t,
-        _in(
-          find.byKey(const ValueKey<String>('bistre_dropdown_menu')),
-          find.text('Novel'),
-        ),
-      );
-      expect(
-        (
-          pGw.callsTo('moveThreadToProject').single.arg(1),
-          c.activeThread?.workspaceId,
-        ),
-        ('p1', 'p1'),
-      );
-    });
-
-    for (final layout in ShellLayout.values) {
-      final (gw, projects) = seedProjectGateway();
-      await withShell(t, gw: gw, layout: layout, (s) async {
-        final c = s.controller;
-        Finder b(L10nKey k) => _btn(s.t(k));
-        c.openProjectEditor('');
-        await t.pumpAndSettle();
-        final ed = _in(
-          find.byType(InlineProjectEditorModal),
-          find.byType(EditableText),
-        );
-        await t.enterText(ed.first, 'Thesis');
-        await tapSettled(t, b(L10nKey.settingsProjectsCreate));
-        expect(projects.map((p) => p.name), contains('Thesis'));
-        c.openProjectEditor('p1');
-        await t.pumpAndSettle();
-        await tapScrolled(t, b(L10nKey.settingsProjectsDelete));
-        expect(projects.any((p) => p.id == 'p1'), isTrue);
-        await tapSettled(t, b(L10nKey.settingsProjectsDeleteConfirm));
-        expect(projects.any((p) => p.id == 'p1'), isFalse);
-        expect(
-          c.projectOf(c.threads.firstWhere((x) => x.title == 'Draft chapter')),
-          isNull,
-        );
-      });
-    }
-  });
-
   testWidgets('Studio header, Files filter, Sources, and Prompt inspector', (
     t,
   ) async {
@@ -676,42 +493,4 @@ void main() {
       expect(t.widget<QuillInput>(dailyIn).errorText, isNull);
     },
   );
-
-  testWidgets(
-    'Sidebar project buttons open inline modal over chat, save, and link to Settings',
-    (t) async {
-      final (gw, projects) = seedProjectGateway(folderPath: '/books/novel');
-      await withShell(t, gw: gw, (s) async {
-        final c = s.controller;
-        final sb = find.byType(FolioSidebar);
-        final newBtn = iconButtonByLabel(s.t(L10nKey.settingsProjectsNew));
-        await tapSettled(t, _in(sb, newBtn));
-        expect(c.settingsOpen, isFalse);
-        expect(c.projectEditorOpen, isTrue);
-        final modal = find.byType(InlineProjectEditorModal);
-        expect(modal, findsOneWidget);
-
-        await t.enterText(_in(modal, find.byType(EditableText)).first, 'Atlas');
-        final createBtn = _btn(s.t(L10nKey.settingsProjectsCreate));
-        await tapSettled(t, _in(modal, createBtn));
-        expect(c.projectEditorOpen, isFalse);
-        expect(c.settingsOpen, isFalse);
-        expect(projects.map((p) => p.name), contains('Atlas'));
-        expect(c.toastKey, L10nKey.toastSettingsSaved);
-
-        final editLabel = s.t(L10nKey.sidebarProjectSettings, {
-          'name': 'Novel',
-        });
-        await tapSettled(t, _in(sb, iconButtonByLabel(editLabel)));
-        expect(modal, findsOneWidget);
-        expect(_in(modal, find.text('/books/novel')), findsOneWidget);
-        await tapSettled(t, _in(modal, _btn(s.t(L10nKey.shortcutSettings))));
-        expect(c.projectEditorOpen, isFalse);
-        expect(c.settingsOpen, isTrue);
-        expect(c.settingsTab, SettingsTab.projects);
-        expect(find.byType(ProjectsSettingsView), findsOneWidget);
-      });
-    },
-  );
-  registerProjectWorkspaceTests();
 }

@@ -9,11 +9,7 @@ use super::{
     ParsedHistory, answer_dangling_tool_calls_parsed, parse_turn_wire_meta_count,
     reset_parse_turn_wire_meta_count,
 };
-use crate::compaction::{
-    TurnToolCompactionPolicy, compact_tool_outputs_for_turn_parsed,
-    compact_tool_outputs_with_policy, enforce_role_alternation_parsed,
-    evict_superseded_reads_for_summary,
-};
+use crate::compaction::enforce_role_alternation_parsed;
 use crate::providers::StreamRequestOptions;
 use crate::replay_policy::{
     ReplayContext, TurnOriginMeta, answer_dangling_tool_calls, blake3_short_hash,
@@ -113,9 +109,7 @@ fn build_synthetic_branch(node_count: usize) -> Vec<NodeRecord> {
                     Some(meta_val.to_string()),
                 )
             }
-            NodeRole::System | NodeRole::CompactionSummary | NodeRole::Unknown => {
-                (String::new(), None)
-            }
+            NodeRole::System | NodeRole::Unknown => (String::new(), None),
         };
         nodes.push(NodeRecord {
             id: format!("n-{i:04}"),
@@ -212,28 +206,6 @@ fn streaming_meta_parser_handles_valid_malformed_and_legacy_inputs() {
 }
 
 #[test]
-fn compaction_and_read_eviction_parse_each_node_at_most_once() {
-    let branch = build_synthetic_branch(100);
-
-    reset_parse_turn_wire_meta_count();
-    let compacted = compact_tool_outputs_with_policy(&branch, 256, 100, true, false);
-    let compact_parses = parse_turn_wire_meta_count();
-    assert_eq!(compacted.len(), branch.len());
-    assert!(
-        compact_parses <= branch.len(),
-        "expected <= {} parses, got {compact_parses}",
-        branch.len()
-    );
-
-    let refs: Vec<&NodeRecord> = branch.iter().collect();
-    reset_parse_turn_wire_meta_count();
-    let deduped = evict_superseded_reads_for_summary(&refs);
-    let evict_parses = parse_turn_wire_meta_count();
-    assert!(deduped.len() < branch.len());
-    assert_eq!(evict_parses, branch.len());
-}
-
-#[test]
 fn projection_stages_reuse_parsed_history_without_reparsing() {
     let mut branch = build_synthetic_branch(60);
     // Append an assistant turn with a dangling tool call and an empty assistant turn.
@@ -261,19 +233,11 @@ fn projection_stages_reuse_parsed_history_without_reparsing() {
         created_at_ms: 91_000,
     });
 
-    let policy = TurnToolCompactionPolicy {
-        max_tool_chars: 256,
-        ctx_window: Some(1_000),
-        base_tokens: 800,
-        cache_ratio_permille: 100,
-        is_continuing: false,
-        history_open_available: false,
-    };
     let expected_len = branch.len();
     let baseline_dangling = answer_dangling_tool_calls(branch.clone());
 
     reset_parse_turn_wire_meta_count();
-    let final_hist = project_branch_parsed(branch, &policy);
+    let final_hist = project_branch_parsed(branch);
     let call_count = parse_turn_wire_meta_count();
 
     assert_eq!(call_count, expected_len);
@@ -296,13 +260,9 @@ fn bench_replay_ctx() -> ReplayContext {
     )
 }
 
-fn project_branch_parsed(
-    branch: Vec<NodeRecord>,
-    policy: &TurnToolCompactionPolicy,
-) -> Vec<NodeRecord> {
+fn project_branch_parsed(branch: Vec<NodeRecord>) -> Vec<NodeRecord> {
     let parsed = ParsedHistory::from_vec(branch);
-    let compacted = compact_tool_outputs_for_turn_parsed(parsed, policy);
-    let mut answered = answer_dangling_tool_calls_parsed(compacted);
+    let mut answered = answer_dangling_tool_calls_parsed(parsed);
     answered.retain_with_meta(|n, meta| {
         n.role != NodeRole::Assistant || !n.content.trim().is_empty() || !meta.tool_calls.is_empty()
     });
@@ -415,20 +375,12 @@ fn bench_hundred_node_branch_projection_and_wire_serialization() {
     let branch = build_synthetic_branch(100);
     let empty_refs: HashMap<String, String> = HashMap::new();
     let replay_ctx = bench_replay_ctx();
-    let policy = TurnToolCompactionPolicy {
-        max_tool_chars: 256,
-        ctx_window: Some(1_000),
-        base_tokens: 800,
-        cache_ratio_permille: 100,
-        is_continuing: false,
-        history_open_available: false,
-    };
     let iters = 20_usize;
 
     let t_proj = Instant::now();
     let mut projected_len = 0_usize;
     for _ in 0..iters {
-        projected_len = project_branch_parsed(branch.clone(), &policy).len();
+        projected_len = project_branch_parsed(branch.clone()).len();
     }
     let proj_us = t_proj.elapsed().as_micros() / u128::try_from(iters).unwrap_or(1);
 

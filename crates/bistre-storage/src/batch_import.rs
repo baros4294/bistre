@@ -4,7 +4,6 @@ use std::collections::HashMap;
 
 use bistre_protocol::{
     AppSettings, BistreError, BistreResult, CronJobRecord, DiagnosticKey, MemoryEntryRecord,
-    ProjectRecord,
 };
 pub use bistre_protocol::{
     ImportedNodeInput, ImportedThreadInput, SettingsBundleTxInput, toposort_imported_nodes,
@@ -14,7 +13,6 @@ use uuid::Uuid;
 
 use crate::catalog_repo::{normalize_topic, upsert_assistant_on};
 use crate::harness::{MemorySourceThreadConflict, upsert_cron_job_on, upsert_memory_entry_on};
-use crate::project_repo::upsert_workspace_on;
 use crate::thread_repo::exec_cached;
 use crate::{
     DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID, KV_APP_SETTINGS_KEY, StorageHandle, clamp_settings,
@@ -53,7 +51,6 @@ impl StorageHandle {
             for asst in &input.assistants {
                 upsert_assistant_on(tx, asst, now)?;
             }
-            apply_projects(tx, &input.projects, now)?;
             apply_memories(tx, &input.memories, now)?;
             apply_cron_jobs(tx, &input.cron_jobs)?;
             Ok(input.settings.clone())
@@ -118,7 +115,7 @@ fn insert_imported_thread(
                 now
             ],
         )?;
-        crate::schema_v22::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
+        crate::search::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
         if !node.old_id.is_empty() {
             id_map.insert(node.old_id.as_str(), new_id.clone());
         }
@@ -161,28 +158,6 @@ fn id_or_v7(raw: &str) -> String {
         "" => Uuid::now_v7().to_string(),
         trimmed => trimmed.to_owned(),
     }
-}
-
-fn apply_projects(tx: &Transaction<'_>, projects: &[ProjectRecord], now: i64) -> BistreResult<()> {
-    for p in projects
-        .iter()
-        .filter(|p| !p.name.trim().is_empty() && p.id != DEFAULT_WORKSPACE_ID)
-    {
-        let created = if p.created_at_ms > 0 {
-            p.created_at_ms
-        } else {
-            now
-        };
-        upsert_workspace_on(
-            tx,
-            &id_or_v7(&p.id),
-            p.name.trim(),
-            None,
-            &p.instructions,
-            created,
-        )?;
-    }
-    Ok(())
 }
 
 fn apply_memories(

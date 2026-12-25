@@ -1,14 +1,12 @@
-//! SQLite Content-Addressed Node DAG persistence, v24-to-v25 migration round-trip,
+//! SQLite Content-Addressed Node DAG persistence, branch folding,
 //! idempotency, and automated storage schema silo guard tests.
 
 use bistre_protocol::{
-    DagNode, DiagnosticKey, NodeId, NodeKind, NodePayload, NodeRole, PlanScope, ThreadMode,
+    DagNode, DiagnosticKey, NodeId, NodeKind, NodePayload, NodeRole, ThreadMode,
 };
-use rusqlite::Connection;
 use tempfile::tempdir;
 
-use crate::durability::{open_writer_connection, verify_db_integrity};
-use crate::{CURRENT_SCHEMA_VERSION, StorageHandle, query_all};
+use crate::{StorageHandle, query_all};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -20,44 +18,6 @@ fn msg_payload(role: NodeRole, content: &str) -> NodePayload {
         sub_run_id: None,
         legacy_node_id: None,
     }
-}
-
-fn seed_v24_silos(conn: &Connection) -> TestResult {
-    conn.execute_batch(
-        "INSERT OR IGNORE INTO workspaces (id, name, root_path, created_at_ms)
-           VALUES ('ws-mig', 'Legacy Workspace', NULL, 100);
-         INSERT INTO threads (id, workspace_id, title, mode, active_head_node_id, created_at_ms, updated_at_ms)
-           VALUES ('t-mig', 'ws-mig', 'Legacy Thread', 'act', 'm-branch-a', 100, 900);
-         INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
-           VALUES
-             ('m-root', 't-mig', NULL, 'user', 'root prompt', NULL, 100),
-             ('m-branch-a', 't-mig', 'm-root', 'assistant', 'branch a reply', '{\"model\":\"m1\"}', 200),
-             ('m-branch-b', 't-mig', 'm-root', 'assistant', 'branch b reply', NULL, 250);
-         INSERT INTO agent_runs (id, thread_id, root_node_id, status, last_heartbeat_ms, created_at_ms, updated_at_ms)
-           VALUES
-             ('run-1', 't-mig', 'm-root', 'completed', 400, 100, 400),
-             ('sub-1', 't-mig', 'm-root', 'completed', 310, 300, 310);
-         INSERT INTO subagent_transcript_nodes (id, sub_run_id, thread_id, role, content, provider_meta_json, created_at_ms)
-           VALUES
-             ('sub-n1', 'sub-1', 't-mig', 'user', 'subtask prompt', NULL, 300),
-             ('sub-n2', 'sub-1', 't-mig', 'assistant', 'subtask result', NULL, 310);
-         INSERT INTO workspace_checkpoints (id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms)
-           VALUES ('chk-1', 't-mig', 'run-1', 'm-branch-a', 'src/lib.rs', 'aa11', 'bb22', X'deadbeef', 320);
-         INSERT INTO run_steps (id, run_id, step_index, kind, tool_name, risk_tier, idempotency_key, status, input_json, output_json, duration_ms, created_at_ms, completed_at_ms)
-           VALUES
-             ('step-0', 'run-1', 0, 'tool', 'read_file', 0, 'ik-0', 'ok', '{\"p\":\"a\"}', '{\"ok\":true}', 12, 330, 342),
-             ('step-1', 'run-1', 1, 'tool', 'write_file', 2, 'ik-1', 'ok', '{\"p\":\"b\"}', '{\"ok\":true}', 18, 350, 368);
-         INSERT INTO attachments (id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms)
-           VALUES ('att-1', 't-mig', 'm-root', 'file', 'notes.txt', 'text/plain', 11, 'sha256hex', 'rel/notes.txt', 'hello notes', 150);
-         INSERT INTO kv_meta (key, value)
-           VALUES
-             ('thread_goal:t-mig', '{\"goal\":\"Ship DAG\"}'),
-             ('thread_todos:t-mig', '[{\"item\":\"Verify\"}]'),
-             ('thread_spend_limit:t-mig', '500');
-         INSERT INTO drafts (thread_id, text, updated_at_ms)
-           VALUES ('t-mig', 'wip draft text', 850);",
-    )?;
-    Ok(())
 }
 
 #[test]
@@ -212,96 +172,11 @@ fn live_append_node_mirrors_into_dag() -> TestResult {
     let leaf = dag_nodes.last().ok_or("expected mirrored assistant node")?;
     assert_eq!(head_ref.head_node_id, leaf.id);
     assert_eq!(leaf.parents.len(), 1);
-    assert_eq!(leaf.payload.legacy_id(), Some(a.id.as_str()));
+    assert_eq!(leaf.id.as_str(), a.id.as_str());
 
     storage.delete_thread(thread.id.clone())?;
     assert_eq!(storage.list_dag_nodes(&thread.id, None)?.len(), 0);
     assert_eq!(storage.list_dag_refs(&thread.id)?.len(), 0);
-    Ok(())
-}
-
-#[test]
-fn v24_v25_migration_round_trip_idempotent() -> TestResult {
-    let dir = tempdir()?;
-    let db_path = dir.path().join("upgrade_v24.sqlite");
-    {
-        let init = StorageHandle::open(&db_path)?;
-        init.shutdown()?;
-    }
-    {
-        let conn = open_writer_connection(&db_path, false)?;
-        conn.execute_batch(
-            "DROP TABLE dag_refs;
-             DROP TABLE dag_edges;
-             DROP TABLE dag_nodes;",
-        )?;
-        conn.pragma_update(None, "user_version", 24_u32)?;
-        seed_v24_silos(&conn)?;
-    }
-
-    let storage = StorageHandle::open(&db_path)?;
-    assert_eq!(storage.health()?.schema_version, CURRENT_SCHEMA_VERSION);
-    let reader = storage.open_reader()?;
-    verify_db_integrity(&reader, &db_path)?;
-    drop(reader);
-
-    let msgs = storage.list_dag_nodes("t-mig", Some(NodeKind::Message))?;
-    let diffs = storage.list_dag_nodes("t-mig", Some(NodeKind::Diff))?;
-    let tools = storage.list_dag_nodes("t-mig", Some(NodeKind::ToolCall))?;
-    let artifacts = storage.list_dag_nodes("t-mig", Some(NodeKind::Artifact))?;
-    let plans = storage.list_dag_nodes("t-mig", Some(NodeKind::Plan))?;
-    let meta = storage.list_dag_nodes("t-mig", Some(NodeKind::SessionMeta))?;
-
-    assert_eq!(msgs.len(), 5);
-    assert_eq!(diffs.len(), 1);
-    assert_eq!(tools.len(), 2);
-    assert_eq!(artifacts.len(), 1);
-    assert_eq!(plans.len(), 2);
-    assert_eq!(meta.len(), 2);
-
-    let main_ref = storage
-        .get_dag_ref("t-mig", "main")?
-        .ok_or("missing main ref")?;
-    let main_walk = storage.walk_dag_branch("t-mig", &main_ref.head_node_id)?;
-    assert_eq!(main_walk.len(), 2);
-    let sub_ref = storage
-        .get_dag_ref("t-mig", "subagent/sub-1")?
-        .ok_or("missing subagent ref")?;
-    assert_eq!(
-        storage
-            .walk_dag_branch("t-mig", &sub_ref.head_node_id)?
-            .len(),
-        2
-    );
-
-    let diff_node = diffs.first().ok_or("missing diff node")?;
-    assert_eq!(diff_node.parents, vec![main_ref.head_node_id]);
-    assert!(matches!(
-        &diff_node.payload,
-        NodePayload::Diff { file_path, pre_image_hex, .. }
-            if file_path == "src/lib.rs" && pre_image_hex == "deadbeef"
-    ));
-    assert!(plans.iter().any(|p| matches!(
-        &p.payload,
-        NodePayload::Plan {
-            scope: PlanScope::Goal,
-            ..
-        }
-    )));
-
-    let before_ids: Vec<NodeId> = storage
-        .list_dag_nodes("t-mig", None)?
-        .into_iter()
-        .map(|n| n.id)
-        .collect();
-    let rerun = storage.migrate_legacy_silos_to_dag()?;
-    assert_eq!(rerun.total_nodes(), 0);
-    let after_ids: Vec<NodeId> = storage
-        .list_dag_nodes("t-mig", None)?
-        .into_iter()
-        .map(|n| n.id)
-        .collect();
-    assert_eq!(before_ids, after_ids);
     Ok(())
 }
 
@@ -330,7 +205,6 @@ fn storage_schema_silo_guard() -> TestResult {
         "background_tasks",
         "cron_jobs",
         "dag_edges",
-        "dag_nodes",
         "dag_refs",
         "drafts",
         "engine_events_log",
@@ -346,10 +220,10 @@ fn storage_schema_silo_guard() -> TestResult {
         "subagent_mailbox",
         "subagent_transcript_nodes",
         "threads",
+        "todo_items",
         "tool_execution_intents",
         "wallet_ledger",
         "workspace_checkpoints",
-        "workspaces",
     ];
     assert_eq!(
         tables, expected,

@@ -285,9 +285,8 @@ impl InProcessEngine {
 
     async fn start_scheduled_run_inner(&self, job: &CronJobRecord) -> BistreResult<String> {
         let assistant = (!job.assistant_id.trim().is_empty()).then(|| job.assistant_id.clone());
-        let project = self.storage.get_project(&job.workspace_id)?.map(|p| p.id);
         let thread = self
-            .create_thread(project, job.name.clone(), job.mode, None, assistant)
+            .create_thread(None, job.name.clone(), job.mode, None, assistant)
             .await?;
         let sandbox = if job.use_worktree {
             Some(self.prepare_cron_worktree(&job.id, &thread.id).await?)
@@ -352,7 +351,7 @@ impl InProcessEngine {
     /// Creates a fail-closed isolated cron worktree: missing workspace roots or git/copy
     /// failure returns an error instead of falling back to the live user workspace.
     async fn prepare_cron_worktree(&self, job_id: &str, thread_id: &str) -> BistreResult<PathBuf> {
-        let roots = crate::projects::workspace_roots_for(&self.storage, Some(thread_id))?;
+        let roots = crate::agent_context::workspace_roots_for(&self.storage, Some(thread_id));
         let root = roots
             .into_iter()
             .next()

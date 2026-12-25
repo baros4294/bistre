@@ -77,8 +77,8 @@ void registerGlobalSearchAsyncPanelTests() {
 
           await pickGlobalSearchDropdownOption(
             t,
-            'global_search_project_filter',
-            'Alpha',
+            'global_search_role_filter',
+            s.t(L10nKey.shellRoleAssistant),
           );
           expect(find.byType(FolioProgressBar), findsOneWidget);
           expect(find.byType(GlobalSearchHitCard), findsNWidgets(3));

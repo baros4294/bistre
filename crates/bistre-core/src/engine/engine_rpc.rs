@@ -20,8 +20,8 @@ pub(crate) use crate::engine_client::with_engine_rpc_table;
 use crate::tool_spill::{err_internal, err_invalid};
 use crate::{
     AppSettings, AssistantPatch, AttachmentInput, BistreResult, CronJobRecord, EngineClient,
-    NodeRole, ProjectRecord, ProviderDialect, ProviderPatch, SearchNodesFilter, SteeringLane,
-    SystemPowerEvent, ThreadMode, ThreadPatch, mcp,
+    NodeRole, ProviderDialect, ProviderPatch, SearchNodesFilter, SteeringLane, SystemPowerEvent,
+    ThreadMode, ThreadPatch, mcp,
 };
 #[cfg(feature = "desktop-ipc")]
 pub(crate) use bistre_ipc_client::SUBSCRIBE_EVENTS;

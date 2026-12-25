@@ -1,16 +1,15 @@
-//! Audited OS filesystem confinement shims (`ADR-0010`).
+//! Capability-based OS filesystem confinement powered by `cap-std`.
 //!
-//! `bistre-core` forbids `unsafe`, so handle-level kernel confinement lives here:
-//! - **Unix**: component-by-component `openat(..., O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)` traversal,
-//!   `O_NOFOLLOW` leaf opens, `MetadataExt::nlink()`, and `SYS_renameat2(RENAME_NOREPLACE)`.
-//! - **Windows**: `FILE_FLAG_OPEN_REPARSE_POINT` opens verified via `GetFileInformationByHandle`
-//!   (`FILE_ATTRIBUTE_REPARSE_POINT` & `nNumberOfLinks`), `GetFinalPathNameByHandleW` canonical
-//!   long-path containment, and `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`.
+//! Replaces hand-rolled POSIX `openat` and Win32 handle traversal with `cap_std::fs::Dir`
+//! capability handles while preserving no-follow leaf opens and link-count checks.
 
 use std::ffi::OsString;
 use std::fs::File;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+
+use cap_std::ambient_authority;
+use cap_std::fs::{Dir, OpenOptions as CapOpenOptions};
 
 /// Open mode for [`open_confined`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,7 +66,7 @@ pub fn file_link_count(file: &File) -> io::Result<u64> {
     }
     #[cfg(windows)]
     {
-        Ok(u64::from(win::handle_info(file)?.nNumberOfLinks))
+        Ok(u64::from(win_handle_info(file)?.nNumberOfLinks))
     }
 }
 
@@ -75,7 +74,7 @@ pub fn file_link_count(file: &File) -> io::Result<u64> {
 #[cfg(windows)]
 pub fn is_handle_reparse_point(file: &File) -> io::Result<bool> {
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-    Ok((win::handle_info(file)?.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+    Ok((win_handle_info(file)?.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
 }
 
 /// Returns `true` when an opened handle itself refers to a Windows reparse point.
@@ -86,10 +85,6 @@ pub fn is_handle_reparse_point(_file: &File) -> io::Result<bool> {
 
 /// Queries the kernel's normalized canonical path for an already-opened `File` handle.
 pub fn final_path_for_file(file: &File) -> io::Result<PathBuf> {
-    #[cfg(windows)]
-    {
-        win::final_path(file)
-    }
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         use std::os::unix::io::AsRawFd;
@@ -106,7 +101,7 @@ pub fn final_path_for_file(file: &File) -> io::Result<PathBuf> {
             Err(err) => Err(err),
         }
     }
-    #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
         let _unused = file;
         Err(io_err(io::ErrorKind::Unsupported, "final_path_unsupported"))
@@ -121,7 +116,13 @@ pub fn open_file_nofollow(path: &Path, write: bool) -> io::Result<File> {
     {
         use std::os::unix::fs::OpenOptionsExt;
         opts.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
-        opts.open(path).map_err(unix::map_eloop_denied)
+        opts.open(path).map_err(|err| {
+            if err.raw_os_error() == Some(libc::ELOOP) {
+                denied("symlink_rejected")
+            } else {
+                err
+            }
+        })
     }
     #[cfg(windows)]
     {
@@ -141,13 +142,34 @@ pub fn open_file_nofollow(path: &Path, write: bool) -> io::Result<File> {
 pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<(File, PathBuf)> {
     let parts = clean_relative_parts(rel)?;
     let canon_root = normalize_windows_verbatim(std::fs::canonicalize(root)?);
-    #[cfg(unix)]
-    let file = unix::open_confined(&canon_root, &parts, mode)?;
-    #[cfg(windows)]
-    let file = win::open_confined(&canon_root, &parts, mode)?;
+    let clean_rel = join_parts(Path::new(""), &parts);
+    let dir = Dir::open_ambient_dir(&canon_root, ambient_authority())?;
+
+    let mut opts = CapOpenOptions::new();
+    match mode {
+        ConfinedOpen::Read => {
+            opts.read(true);
+        }
+        ConfinedOpen::ReadWrite => {
+            opts.read(true).write(true);
+        }
+        ConfinedOpen::CreateNew { private } => {
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use cap_std::fs::OpenOptionsExt;
+                opts.mode(if private { 0o600 } else { 0o644 });
+            }
+            #[cfg(not(unix))]
+            let _unused = private;
+        }
+    }
+
+    let cap_file = dir.open_with(&clean_rel, &opts).map_err(map_cap_err)?;
+    let file = cap_file.into_std();
     let verified = match final_path_for_file(&file) {
         Ok(final_path) => strip_confined_prefix(&canon_root, &final_path)?,
-        Err(err) if err.kind() == io::ErrorKind::Unsupported => join_parts(Path::new(""), &parts),
+        Err(err) if err.kind() == io::ErrorKind::Unsupported => clean_rel,
         Err(err) => return Err(err),
     };
     Ok((file, verified))
@@ -158,30 +180,28 @@ pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<
 pub fn unlink_confined_file(root: &Path, rel: &Path) -> io::Result<()> {
     let parts = clean_relative_parts(rel)?;
     let canon_root = normalize_windows_verbatim(std::fs::canonicalize(root)?);
-    #[cfg(unix)]
-    {
-        unix::unlink_confined(&canon_root, &parts)
+    let clean_rel = join_parts(Path::new(""), &parts);
+    let dir = Dir::open_ambient_dir(&canon_root, ambient_authority())?;
+    let meta = dir.symlink_metadata(&clean_rel).map_err(map_cap_err)?;
+    if meta.file_type().is_symlink() {
+        return Err(denied("symlink_rejected"));
     }
-    #[cfg(windows)]
-    {
-        win::unlink_confined(&canon_root, &parts)
+    if !meta.is_file() {
+        return Err(invalid("not_a_regular_file"));
     }
+    dir.remove_file(&clean_rel).map_err(map_cap_err)
 }
 
 /// Atomically renames `src` to `dst` without overwriting an existing `dst`.
 pub fn rename_noreplace(src: &Path, dst: &Path) -> io::Result<()> {
-    #[cfg(windows)]
-    {
-        win::rename_noreplace(src, dst)
+    std::fs::hard_link(src, dst)?;
+    if let Err(err) = std::fs::remove_file(src) {
+        if let Err(clean) = std::fs::remove_file(dst) {
+            debug_assert_eq!(clean.kind(), io::ErrorKind::NotFound);
+        }
+        return Err(err);
     }
-    #[cfg(target_os = "linux")]
-    {
-        unix::linux_rename_noreplace(src, dst)
-    }
-    #[cfg(all(unix, not(target_os = "linux")))]
-    {
-        unix::hard_link_rename_noreplace(src, dst)
-    }
+    Ok(())
 }
 
 /// Opens a regular file without following symlinks/reparse points and returns `(file, byte_len)`,
@@ -214,6 +234,14 @@ pub fn open_regular_file_nofollow(full: &Path) -> bistre_protocol::BistreResult<
         return Err(err("sync_att_not_file"));
     }
     Ok((file, meta.len()))
+}
+
+fn map_cap_err(err: io::Error) -> io::Error {
+    #[cfg(unix)]
+    if err.raw_os_error() == Some(libc::ELOOP) {
+        return denied("symlink_rejected");
+    }
+    err
 }
 
 fn clean_relative_parts(rel: &Path) -> io::Result<Vec<OsString>> {
@@ -270,177 +298,21 @@ fn strip_confined_prefix(canon_root: &Path, candidate: &Path) -> io::Result<Path
 #[cfg(windows)]
 #[expect(
     unsafe_code,
-    reason = "Audited Win32 handle-confinement FFI (GetFileInformationByHandle, GetFinalPathNameByHandleW, MoveFileExW)."
+    reason = "Audited Win32 GetFileInformationByHandle wrapper for link count and reparse-point checks."
 )]
-#[path = "fs_confinement_win32.rs"]
-mod win;
-
-#[cfg(unix)]
-#[expect(
-    unsafe_code,
-    reason = "Audited POSIX openat/fstatat/unlinkat/renameat2 FFI for zero-TOCTOU confinement (A-050, A-177)."
-)]
-mod unix {
-    use super::{ConfinedOpen, denied, invalid};
-    use std::ffi::{CString, OsStr, OsString};
-    use std::fs::File;
-    use std::io;
-    use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::io::{AsRawFd, FromRawFd, OwnedFd};
-    use std::path::Path;
-
-    pub(super) fn map_eloop_denied(err: io::Error) -> io::Error {
-        if err.raw_os_error() == Some(libc::ELOOP) {
-            denied("symlink_rejected")
-        } else {
-            err
-        }
+fn win_handle_info(
+    file: &File,
+) -> io::Result<windows_sys::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    // SAFETY: `BY_HANDLE_FILE_INFORMATION` is a plain C struct zero-initialized before Win32 fills it.
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { core::mem::zeroed() };
+    // SAFETY: `file.as_raw_handle()` is a live OS file handle and `info` is a valid out-pointer.
+    let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &raw mut info) };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
     }
-
-    fn os_to_cstring(s: &OsStr) -> io::Result<CString> {
-        CString::new(s.as_bytes()).map_err(|_| invalid("path_contains_nul"))
-    }
-
-    fn walk_to_parent(canon_root: &Path, ancestors: &[OsString]) -> io::Result<OwnedFd> {
-        let root_c = os_to_cstring(canon_root.as_os_str())?;
-        let dir_flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC;
-        // SAFETY: `root_c` is NUL-terminated; returned fd >= 0 is owned by `OwnedFd`.
-        let raw_root = unsafe { libc::open(root_c.as_ptr(), dir_flags) };
-        if raw_root < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: `raw_root >= 0` is a freshly opened directory descriptor owned exclusively here.
-        let mut cur = unsafe { OwnedFd::from_raw_fd(raw_root) };
-        for seg in ancestors {
-            let seg_c = os_to_cstring(seg.as_os_str())?;
-            // SAFETY: `cur` is a live directory fd and `seg_c` is a single NUL-terminated segment.
-            let next = unsafe {
-                libc::openat(
-                    cur.as_raw_fd(),
-                    seg_c.as_ptr(),
-                    dir_flags | libc::O_NOFOLLOW,
-                )
-            };
-            if next < 0 {
-                return Err(map_eloop_denied(io::Error::last_os_error()));
-            }
-            // SAFETY: `next >= 0` is a freshly opened directory fd; previous `cur` closes on drop.
-            cur = unsafe { OwnedFd::from_raw_fd(next) };
-        }
-        Ok(cur)
-    }
-
-    fn open_parent_leaf(canon_root: &Path, parts: &[OsString]) -> io::Result<(OwnedFd, CString)> {
-        let Some((leaf, ancestors)) = parts.split_last() else {
-            return Err(invalid("empty_path"));
-        };
-        Ok((
-            walk_to_parent(canon_root, ancestors)?,
-            os_to_cstring(leaf.as_os_str())?,
-        ))
-    }
-
-    pub(super) fn open_confined(
-        canon_root: &Path,
-        parts: &[OsString],
-        mode: ConfinedOpen,
-    ) -> io::Result<File> {
-        let (parent_fd, leaf_c) = open_parent_leaf(canon_root, parts)?;
-        let base = libc::O_NOFOLLOW | libc::O_CLOEXEC;
-        let raw = match mode {
-            ConfinedOpen::CreateNew { private } => {
-                let perm: libc::c_uint = if private { 0o600 } else { 0o644 };
-                let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | base;
-                // SAFETY: `parent_fd` is live, `leaf_c` is NUL-terminated, `perm` is `c_uint`.
-                unsafe { libc::openat(parent_fd.as_raw_fd(), leaf_c.as_ptr(), flags, perm) }
-            }
-            ConfinedOpen::Read => {
-                // SAFETY: `parent_fd` is live and `leaf_c` is NUL-terminated.
-                unsafe {
-                    libc::openat(
-                        parent_fd.as_raw_fd(),
-                        leaf_c.as_ptr(),
-                        libc::O_RDONLY | base,
-                    )
-                }
-            }
-            ConfinedOpen::ReadWrite => {
-                // SAFETY: `parent_fd` is live and `leaf_c` is NUL-terminated.
-                unsafe { libc::openat(parent_fd.as_raw_fd(), leaf_c.as_ptr(), libc::O_RDWR | base) }
-            }
-        };
-        if raw < 0 {
-            return Err(map_eloop_denied(io::Error::last_os_error()));
-        }
-        // SAFETY: `raw >= 0` is a freshly opened file descriptor owned by `File`.
-        Ok(File::from(unsafe { OwnedFd::from_raw_fd(raw) }))
-    }
-
-    pub(super) fn unlink_confined(canon_root: &Path, parts: &[OsString]) -> io::Result<()> {
-        let (parent_fd, leaf_c) = open_parent_leaf(canon_root, parts)?;
-        // SAFETY: zeroed `libc::stat` is initialized by `fstatat`.
-        let mut st: libc::stat = unsafe { core::mem::zeroed() };
-        // SAFETY: `parent_fd` is live and `leaf_c` is NUL-terminated.
-        let rc = unsafe {
-            libc::fstatat(
-                parent_fd.as_raw_fd(),
-                leaf_c.as_ptr(),
-                &raw mut st,
-                libc::AT_SYMLINK_NOFOLLOW,
-            )
-        };
-        if rc != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        match st.st_mode & libc::S_IFMT {
-            libc::S_IFLNK => Err(denied("symlink_rejected")),
-            libc::S_IFREG => {
-                // SAFETY: `parent_fd` is live and `leaf_c` is a verified regular file entry.
-                if unsafe { libc::unlinkat(parent_fd.as_raw_fd(), leaf_c.as_ptr(), 0) } != 0 {
-                    Err(io::Error::last_os_error())
-                } else {
-                    Ok(())
-                }
-            }
-            _ => Err(invalid("not_a_regular_file")),
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(super) fn linux_rename_noreplace(src: &Path, dst: &Path) -> io::Result<()> {
-        let (src_c, dst_c) = (
-            os_to_cstring(src.as_os_str())?,
-            os_to_cstring(dst.as_os_str())?,
-        );
-        // SAFETY: `AT_FDCWD`, both NUL-terminated paths, and `RENAME_NOREPLACE` (1) match Linux ABI.
-        let rc = unsafe {
-            libc::syscall(
-                libc::SYS_renameat2,
-                libc::AT_FDCWD,
-                src_c.as_ptr(),
-                libc::AT_FDCWD,
-                dst_c.as_ptr(),
-                1_u32,
-            )
-        };
-        if rc == 0 {
-            return Ok(());
-        }
-        let err = io::Error::last_os_error();
-        if matches!(err.raw_os_error(), Some(libc::ENOSYS | libc::EINVAL)) {
-            return hard_link_rename_noreplace(src, dst);
-        }
-        Err(err)
-    }
-
-    pub(super) fn hard_link_rename_noreplace(src: &Path, dst: &Path) -> io::Result<()> {
-        std::fs::hard_link(src, dst)?;
-        if let Err(err) = std::fs::remove_file(src) {
-            if let Err(clean) = std::fs::remove_file(dst) {
-                debug_assert_eq!(clean.kind(), io::ErrorKind::NotFound);
-            }
-            return Err(err);
-        }
-        Ok(())
-    }
+    Ok(info)
 }

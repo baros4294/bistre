@@ -1033,16 +1033,8 @@ void registerQuickAskTests() {
       await tester.pumpAndSettle();
       expect(ctrl.activeThread?.mode, 'plan');
 
-      await tester.tap(
-        find.byKey(const ValueKey('quick_ask_project_proj-core')),
-      );
-      await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-
-      await tester.tap(qaIconBtn(BistreUiIcon.newChat));
-      await tester.pumpAndSettle();
-      expect(gw.callsTo('createThread').last.named['projectId'], 'proj-core');
 
       await tester.tap(find.byKey(const ValueKey('quick_ask_context_pill')));
       await tester.pumpAndSettle();

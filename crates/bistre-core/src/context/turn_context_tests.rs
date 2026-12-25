@@ -94,79 +94,26 @@ fn seed_twenty_tool_calls(
 }
 
 #[test]
-fn tool_history_uncompacted_below_context_threshold() -> TestResult {
+fn tool_history_preserved_in_turn_projection() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("tool_hist.sqlite"))?;
     let (thread_id, leaf) = seed_twenty_tool_calls(&storage)?;
 
-    let under_half = project_turn_history_with_options(
+    let projected = project_turn_history_with_options(
         &storage,
         &thread_id,
         &leaf,
         TurnHistoryOptions {
-            ctx_window: Some(200_000),
-            is_continuing: false,
             history_open_available: Some(false),
             ..TurnHistoryOptions::default()
         },
     )?;
-    let tools_under: Vec<&NodeRecord> = under_half
+    let tools: Vec<&NodeRecord> = projected
         .iter()
         .filter(|n| n.role == NodeRole::Tool)
         .collect();
-    assert_eq!(tools_under.len(), 20);
-    assert!(
-        tools_under
-            .iter()
-            .all(|n| !n.content.contains("[tool output compacted"))
-    );
-    assert!(
-        tools_under
-            .iter()
-            .all(|n| !n.content.contains("history_open"))
-    );
-
-    let mid_continue = project_turn_history_with_options(
-        &storage,
-        &thread_id,
-        &leaf,
-        TurnHistoryOptions {
-            ctx_window: Some(8_000),
-            is_continuing: true,
-            cache_ratio_permille: 500,
-            history_open_available: Some(false),
-            ..TurnHistoryOptions::default()
-        },
-    )?;
-    assert!(
-        mid_continue
-            .iter()
-            .filter(|n| n.role == NodeRole::Tool)
-            .all(|n| !n.content.contains("[tool output compacted"))
-    );
-
-    let above_60 = project_turn_history_with_options(
-        &storage,
-        &thread_id,
-        &leaf,
-        TurnHistoryOptions {
-            ctx_window: Some(8_000),
-            is_continuing: false,
-            cache_ratio_permille: 500,
-            history_open_available: Some(false),
-            ..TurnHistoryOptions::default()
-        },
-    )?;
-    let compacted_tools: Vec<&NodeRecord> = above_60
-        .iter()
-        .filter(|n| n.role == NodeRole::Tool && n.content.contains("[tool output compacted"))
-        .collect();
-    assert_ne!(compacted_tools.len(), 0);
-    assert!(
-        compacted_tools
-            .iter()
-            .all(|n| !n.content.contains("history_open"))
-    );
+    assert_eq!(tools.len(), 20);
+    assert!(tools.iter().all(|n| !n.content.contains("history_open")));
     Ok(())
 }
 

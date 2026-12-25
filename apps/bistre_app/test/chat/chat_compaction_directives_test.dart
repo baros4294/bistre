@@ -2,7 +2,6 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/layout/vertical_fuzzy_picker.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
-import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_asides.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
@@ -161,11 +160,6 @@ void main() {
       }
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
       await pumpFrames(t, 6);
-      final src = s.controller.activeThread!.id;
-      await sendComposerText(t, '/summarize');
-      expect(gw.callsTo('summarizeIntoNewChat').single.arg(0), src);
-      expect(s.controller.activeThread!.id, isNot(src));
-      expect(s.controller.visibleBranchNodes.single.role, 'compaction_summary');
     });
 
     final gw2 = seedTripGateway(
@@ -195,82 +189,6 @@ void main() {
       await tapVisible(t, iconButtonByLabel(s.t(L10nKey.chatTurnDetails)));
       expect(find.text(s.t(L10nKey.chatTurnRawGone)), findsOne);
       expect(find.text(s.t(L10nKey.chatTurnRawRequest)), findsNothing);
-    });
-  });
-
-  testWidgets('compaction summary edit/cancel and /compact instructions', (
-    t,
-  ) async {
-    Finder btn(String l) => find.widgetWithText(EngravedButton, l);
-    Finder field() {
-      final ed = find.byWidgetPredicate(
-        (w) =>
-            w is EditableText &&
-            w.controller.text == 'They chose the strict parser.',
-      );
-      final c = t.widget<EditableText>(ed).controller;
-      return find.byWidgetPredicate(
-        (w) => w is EditableText && w.controller == c,
-      );
-    }
-
-    for (final cfg in const [
-      (ShellLayout.desktop, 1.0, 'en'),
-      (ShellLayout.phone, 2.0, 'en'),
-      (ShellLayout.phone, 1.0, 'ar'),
-      (ShellLayout.desktop, 2.0, 'ar'),
-    ]) {
-      final (gw, cid, sid) = await seedCondensedGateway();
-      await openChatShell(
-        t,
-        gw,
-        layout: cfg.$1,
-        scale: cfg.$2,
-        locale: cfg.$3,
-        threadId: cid,
-        (s) async {
-          expect(find.text('They chose the strict parser.'), findsOne);
-          await tapVisible(t, btn(s.t(L10nKey.chatActionEdit)));
-          final f = field();
-          await t.enterText(f, '   ');
-          await t.pump();
-          final save = btn(s.t(L10nKey.threadSave));
-          expect(t.widget<EngravedButton>(save).onPressed, isNull);
-          await t.enterText(f, 'Strict parser; tests first.');
-          await t.pump();
-          await tapVisible(t, save);
-          final saved = gw.callsTo('rewriteCompactionSummary').single;
-          expect(
-            (saved.args['nodeId'], saved.args['content']),
-            (sid, 'Strict parser; tests first.'),
-          );
-          expect(find.text('Strict parser; tests first.'), findsOne);
-          expect(save, findsNothing);
-          expect(t.takeException(), isNull);
-        },
-      );
-    }
-
-    final (gw, cid, _) = await seedCondensedGateway();
-    await openChatShell(t, gw, layout: ShellLayout.desktop, threadId: cid, (
-      s,
-    ) async {
-      await tapVisible(t, btn(s.t(L10nKey.chatActionEdit)));
-      await t.enterText(field(), 'Thrown away');
-      await tapVisible(t, btn(s.t(L10nKey.threadCancel)));
-      expect(find.text('They chose the strict parser.'), findsOne);
-      expect(gw.callsTo('rewriteCompactionSummary'), isEmpty);
-
-      await sendComposerText(t, '/compact keep the parser decision');
-      expect(
-        gw.callsTo('compactThread').last.args['instructions'],
-        'keep the parser decision',
-      );
-      expect(gw.callsTo('sendAndStreamReply'), isEmpty);
-      expect(
-        t.widget<EditableText>(find.byType(EditableText).last).controller.text,
-        isEmpty,
-      );
     });
   });
 

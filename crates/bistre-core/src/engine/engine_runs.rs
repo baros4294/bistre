@@ -34,6 +34,16 @@ use crate::{
 /// Maximum transport retries per step before abandoning retry backoff.
 pub(super) const MAX_TRANSPORT_RETRIES: u32 = 6;
 
+pub(super) struct TurnStepSnapshot {
+    pub(super) prov_adv: ProviderAdvancedPrefs,
+    pub(super) ctx_window: Option<u64>,
+    pub(super) mode: bistre_protocol::ThreadMode,
+    pub(super) overrides: ProviderRequestOverrides,
+    pub(super) base_catalog: ActiveToolCatalog,
+    pub(super) cached_tools_key: Vec<String>,
+    pub(super) cached_tools_canonical: String,
+}
+
 pub(super) struct PreparedStep {
     pub(super) prov_adv: ProviderAdvancedPrefs,
     pub(super) prov_overrides: ProviderRequestOverrides,
@@ -56,7 +66,6 @@ pub(super) struct PreparedStep {
 
 pub(super) enum StepPrep {
     Ready(Box<PreparedStep>),
-    PreCompacted,
     Cancelled,
     Fatal(BistreError, Option<String>),
 }
@@ -109,8 +118,6 @@ pub(super) struct DurableRun<'a> {
     pub(super) prune_offered: bool,
     pub(super) retry_started: Option<Instant>,
     pub(super) pending_retry_err: Option<BistreError>,
-    pub(super) compaction_count: u8,
-    pub(super) last_compaction_step: Option<u32>,
     pub(super) reactive_wakeups: u32,
     pub(super) accumulated_res: Option<providers::StreamOutcome>,
     pub(super) manual_continue_source_id: Option<String>,
@@ -123,6 +130,7 @@ pub(super) struct DurableRun<'a> {
     pub(super) run_finalized_in_commit: bool,
     pub(super) pending_tool_ctx: Option<(ActiveToolCatalog, u64, Option<u64>)>,
     pub(super) pending_steering: Option<PendingSteering>,
+    pub(super) turn_snapshot: Option<TurnStepSnapshot>,
 }
 
 impl DurableRun<'_> {
@@ -171,7 +179,6 @@ impl DurableRun<'_> {
         self.sync_ui_step(step_index);
         let mut step = match self.prepare_step(state, continuation).await {
             StepPrep::Ready(s) => s,
-            StepPrep::PreCompacted => return RunEvent::ContextCompacted,
             StepPrep::Cancelled => return RunEvent::CancelRequested,
             StepPrep::Fatal(err, detail) => {
                 return RunEvent::StepFailed {
@@ -515,8 +522,6 @@ pub(crate) async fn execute_durable_stream_loop(
         prune_offered: false,
         retry_started: None,
         pending_retry_err: None,
-        compaction_count: 0,
-        last_compaction_step: None,
         reactive_wakeups: 0,
         accumulated_res,
         manual_continue_source_id,
@@ -529,6 +534,7 @@ pub(crate) async fn execute_durable_stream_loop(
         run_finalized_in_commit: false,
         pending_tool_ctx: None,
         pending_steering: None,
+        turn_snapshot: None,
     };
     run.run_or_media(initial_state).await
 }

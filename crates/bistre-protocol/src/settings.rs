@@ -402,13 +402,12 @@ impl HtmlExportLocale {
     /// Returns the localized speaker label for a conversation node role.
     #[must_use]
     pub fn role_label(&self, role: crate::NodeRole) -> &str {
-        let [user, assistant, system, tool, summary] = &self.roles;
+        let [user, assistant, system, tool, _summary] = &self.roles;
         match role {
             crate::NodeRole::User => user,
             crate::NodeRole::Assistant => assistant,
             crate::NodeRole::System | crate::NodeRole::Unknown => system,
             crate::NodeRole::Tool => tool,
-            crate::NodeRole::CompactionSummary => summary,
         }
     }
 
@@ -420,7 +419,6 @@ impl HtmlExportLocale {
             crate::NodeRole::Assistant => "assistant",
             crate::NodeRole::System => "system",
             crate::NodeRole::Tool => "tool",
-            crate::NodeRole::CompactionSummary => "summary",
             crate::NodeRole::Unknown => "unknown",
         }
     }

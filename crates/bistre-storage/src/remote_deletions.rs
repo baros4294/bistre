@@ -1,0 +1,102 @@
+//! Durable ephemeral remote-upload deletion queue (`pending_remote_deletions`).
+//!
+//! Tracks provider-side ephemeral uploaded `file_id`s so interrupted runs, cancelled uploads,
+//! or transient provider errors never strand remote files across restarts.
+
+use bistre_protocol::BistreResult;
+use rusqlite::params;
+use uuid::Uuid;
+
+use crate::StorageHandle;
+
+pub use bistre_protocol::storage_dto::PendingRemoteDeletion;
+
+impl StorageHandle {
+    /// Persists an ephemeral provider `file_id` awaiting remote deletion (idempotent on
+    /// `(provider_id, file_id)`), returning the canonical queue row `id`.
+    pub fn enqueue_pending_remote_deletion(
+        &self,
+        provider_id: String,
+        file_id: String,
+        now_ms: i64,
+    ) -> BistreResult<String> {
+        let candidate_id = Uuid::now_v7().to_string();
+        self.write(move |conn| {
+            crate::thread_repo::exec_cached(
+                conn,
+                "INSERT INTO pending_remote_deletions (id, provider_id, file_id, attempts, next_retry_at_ms, created_at_ms) VALUES (?1, ?2, ?3, 0, ?4, ?4) ON CONFLICT(provider_id, file_id) DO NOTHING",
+                params![candidate_id, provider_id, file_id, now_ms],
+            )?;
+            crate::query_one(
+                conn,
+                "SELECT id FROM pending_remote_deletions WHERE provider_id = ?1 AND file_id = ?2",
+                params![provider_id, file_id],
+                |row| row.get(0),
+            )
+        })
+    }
+
+    /// Lists due `pending_remote_deletions` whose retry deadline has passed and attempt count is
+    /// strictly below `max_attempts`, oldest due first.
+    pub fn list_due_pending_remote_deletions(
+        &self,
+        now_ms: i64,
+        max_attempts: u32,
+        limit: usize,
+    ) -> BistreResult<Vec<PendingRemoteDeletion>> {
+        let max_att = i64::from(max_attempts);
+        let bounded_limit = i64::try_from(limit.clamp(1, 1024)).unwrap_or(64);
+        crate::query_all(
+            &*self.open_reader()?,
+            "SELECT id, provider_id, file_id, attempts, next_retry_at_ms, created_at_ms FROM pending_remote_deletions WHERE next_retry_at_ms <= ?1 AND attempts < ?2 ORDER BY next_retry_at_ms ASC, created_at_ms ASC LIMIT ?3",
+            params![now_ms, max_att, bounded_limit],
+            |row| {
+                Ok(PendingRemoteDeletion {
+                    id: row.get(0)?,
+                    provider_id: row.get(1)?,
+                    file_id: row.get(2)?,
+                    attempts: u32::try_from(row.get::<_, i64>(3)?.max(0)).unwrap_or(u32::MAX),
+                    next_retry_at_ms: row.get(4)?,
+                    created_at_ms: row.get(5)?,
+                })
+            },
+        )
+    }
+
+    /// Increments `attempts` for a pending deletion row and schedules its next retry timestamp.
+    pub fn mark_pending_remote_deletion_attempt(
+        &self,
+        id: String,
+        next_retry_at_ms: i64,
+    ) -> BistreResult<()> {
+        let sql = "UPDATE pending_remote_deletions SET attempts = attempts + 1, next_retry_at_ms = ?2 WHERE id = ?1";
+        self.write_exec(sql, (id, next_retry_at_ms)).map(|_| ())
+    }
+
+    /// Removes a completed or unrecoverable pending deletion row by primary key `id`.
+    pub fn remove_pending_remote_deletion(&self, id: String) -> BistreResult<()> {
+        self.write_exec("DELETE FROM pending_remote_deletions WHERE id = ?1", [id])
+            .map(|_| ())
+    }
+
+    /// Removes a pending deletion row by `(provider_id, file_id)`.
+    pub fn remove_pending_remote_deletion_by_file(
+        &self,
+        provider_id: String,
+        file_id: String,
+    ) -> BistreResult<()> {
+        let sql = "DELETE FROM pending_remote_deletions WHERE provider_id = ?1 AND file_id = ?2";
+        self.write_exec(sql, [provider_id, file_id]).map(|_| ())
+    }
+
+    /// Deletes all pending deletion rows belonging to `provider_id`, returning the removed count.
+    pub fn clear_pending_remote_deletions_for_provider(
+        &self,
+        provider_id: String,
+    ) -> BistreResult<usize> {
+        self.write_exec(
+            "DELETE FROM pending_remote_deletions WHERE provider_id = ?1",
+            [provider_id],
+        )
+    }
+}

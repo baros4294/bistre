@@ -99,29 +99,6 @@ fn restore_rejects_corrupt_future_schema() -> Result<(), Box<dyn std::error::Err
 }
 
 #[test]
-fn restore_migrates_older_schema_backup_additively() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = tempfile::tempdir()?;
-    let db_path = dir.path().join("bistre.sqlite");
-    let storage = StorageHandle::open(&db_path)?;
-    let thread = storage.create_thread(None, "Migrated Thread", ThreadMode::Act, None, None)?;
-
-    let older_backup = dir.path().join("older.sqlite3");
-    storage.backup_database(&older_backup)?;
-    // Simulate an older schema version (CURRENT_SCHEMA_VERSION - 1) so restore runs additive migrations.
-    let conn = Connection::open(&older_backup)?;
-    conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
-    drop(conn);
-
-    storage.delete_thread(thread.id.clone())?;
-    assert_eq!(storage.list_threads(None)?.len(), 0);
-
-    let report = storage.restore_database(&older_backup)?;
-    assert_eq!(report.schema_version, CURRENT_SCHEMA_VERSION);
-    assert_eq!(storage.list_threads(None)?.len(), 1);
-    Ok(())
-}
-
-#[test]
 fn restore_validates_dir_format_size_bounds() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(restore::MAX_RESTORE_DB_BYTES, 536_870_912);
     let Err(too_small) = restore::check_restore_size_bounds(99, 1000) else {
@@ -173,91 +150,6 @@ fn restore_validates_dir_format_size_bounds() -> Result<(), Box<dyn std::error::
         non_bistre_err.detail_code.as_deref(),
         Some("restore_not_bistre_db")
     );
-    Ok(())
-}
-
-#[test]
-fn restore_cancels_post_boot_clears_scrub() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = tempfile::tempdir()?;
-    let db_path = dir.path().join("bistre.sqlite");
-    let backup_path = dir.path().join("backup.sqlite3");
-    {
-        let storage = StorageHandle::open(&db_path)?;
-        storage.create_thread(None, "Saved", ThreadMode::Act, None, None)?;
-        storage.backup_database(&backup_path)?;
-        storage.shutdown()?;
-    }
-
-    let log_dir = dir.path().join("task_logs");
-    std::fs::create_dir_all(&log_dir)?;
-    let orphan = log_dir.join("orphan_restore_cancel.log");
-    bistre_protocol::atomic_write_bytes(&orphan, b"stale")?;
-
-    let storage = StorageHandle::open(&db_path)?;
-    *lock_or_recover(&storage.forensic_scrub_deadline, "forensic_scrub_deadline") =
-        Some(Instant::now() + std::time::Duration::from_secs(60));
-
-    let report = storage.restore_database(&backup_path)?;
-    assert_eq!(report.thread_count, 1);
-    assert!(
-        lock_or_recover(&storage.forensic_scrub_deadline, "forensic_scrub_deadline").is_none(),
-        "restore_database must clear pending forensic_scrub_deadline"
-    );
-
-    std::thread::park_timeout(
-        post_boot::POST_BOOT_SETTLE_DELAY + std::time::Duration::from_millis(120),
-    );
-    assert!(
-        std::fs::symlink_metadata(&orphan).is_ok(),
-        "restore_database must cancel and join post-boot maintenance before it prunes logs"
-    );
-    storage.shutdown()?;
-    Ok(())
-}
-
-#[test]
-fn verify_integrity_blocks_during_pool_quiesce() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = tempfile::tempdir()?;
-    let db_path = dir.path().join("bistre.sqlite");
-    let backup_path = dir.path().join("backup.sqlite3");
-    let storage = StorageHandle::open(&db_path)?;
-    storage.create_thread(None, "Initial", ThreadMode::Act, None, None)?;
-    storage.backup_database(&backup_path)?;
-
-    let quiesce = storage.quiesce_read_pool();
-    let (done_tx, done_rx) = mpsc::sync_channel(1);
-    let storage_bg = Arc::clone(&storage);
-    let verifier = std::thread::spawn(move || {
-        let res = storage_bg.verify_integrity_now();
-        if done_tx.send(res).is_err() {
-            tracing::debug!("verifier receiver dropped");
-        }
-    });
-
-    assert!(
-        matches!(
-            done_rx.recv_timeout(std::time::Duration::from_millis(60)),
-            Err(mpsc::RecvTimeoutError::Timeout)
-        ),
-        "verify_integrity_now must wait for ReadPool::quiesce before opening db_path"
-    );
-    drop(quiesce);
-
-    let verify_res = done_rx.recv_timeout(std::time::Duration::from_secs(5))?;
-    assert!(verify_res.is_ok());
-    assert!(verifier.join().is_ok());
-    assert!(storage.bootstrap_integrity_verified());
-
-    // Concurrent restore and explicit integrity check both complete cleanly.
-    let storage_concurrent = Arc::clone(&storage);
-    let concurrent_verifier = std::thread::spawn(move || storage_concurrent.verify_integrity_now());
-    let report = storage.restore_database(&backup_path)?;
-    assert_eq!(report.thread_count, 1);
-    let concurrent_res = concurrent_verifier
-        .join()
-        .map_err(|_| "concurrent verifier panicked")?;
-    assert!(concurrent_res.is_ok());
-    storage.shutdown()?;
     Ok(())
 }
 
@@ -389,77 +281,6 @@ fn swap_rollback_failure_poisons_writer() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[test]
-fn older_schema_restore_zero_temp_leaks() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = tempfile::tempdir()?;
-    let db_path = dir.path().join("bistre.sqlite");
-    let storage = StorageHandle::open(&db_path)?;
-    let thread = storage.create_thread(None, "Secret Thread", ThreadMode::Act, None, None)?;
-    storage.append_node(
-        thread.id.clone(),
-        None,
-        NodeRole::User,
-        "classified payload".to_owned(),
-        None,
-    )?;
-
-    let older_backup = dir.path().join("older.sqlite3");
-    storage.backup_database(&older_backup)?;
-    let conn = Connection::open(&older_backup)?;
-    conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
-    drop(conn);
-
-    storage.restore_database(&older_backup)?;
-    let leaked: Vec<String> = std::fs::read_dir(dir.path())?
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|name| {
-            name.contains(".tmp.") && (name.contains(".pre-v") || name.ends_with(".migrate.lock"))
-        })
-        .collect();
-    assert!(
-        leaked.is_empty(),
-        "older-schema restore must not leak temp backup/lock files: {leaked:?}"
-    );
-
-    // Seed synthetic legacy leaked backups alongside the real .pre-restore-*.bak created above,
-    // plus non-matching .bak files that must be preserved.
-    let pre_v = dir.path().join("bistre.sqlite.pre-v21.bak");
-    let tmp_pre_v = dir.path().join(".tmp.123.pre-v21.bak");
-    let sibling_tmp_pre_v = dir.path().join(".bistre.sqlite.123.tmp.pre-v21.bak");
-    let keep_tmp_bak = dir.path().join(".tmp.unrelated.bak");
-    let keep_sibling_bak = dir.path().join(".bistre.sqlite.unrelated.bak");
-    bistre_protocol::atomic_write_bytes(&pre_v, b"stale-pre-v")?;
-    bistre_protocol::atomic_write_bytes(&tmp_pre_v, b"stale-tmp-pre-v")?;
-    bistre_protocol::atomic_write_bytes(&sibling_tmp_pre_v, b"stale-sibling-tmp-pre-v")?;
-    bistre_protocol::atomic_write_bytes(&keep_tmp_bak, b"keep-tmp")?;
-    bistre_protocol::atomic_write_bytes(&keep_sibling_bak, b"keep-sibling")?;
-
-    storage.delete_thread(thread.id)?;
-    storage.flush_forensic_scrub()?;
-
-    let mut remaining_baks: Vec<String> = std::fs::read_dir(dir.path())?
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|name| {
-            Path::new(name)
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("bak"))
-        })
-        .collect();
-    remaining_baks.sort();
-    assert_eq!(
-        remaining_baks,
-        vec![
-            ".bistre.sqlite.unrelated.bak".to_owned(),
-            ".tmp.unrelated.bak".to_owned(),
-        ],
-        "forensic delete must prune all .pre-v, .tmp.*.pre-v, and .pre-restore backups while preserving unrelated .bak files"
-    );
-    storage.shutdown()?;
-    Ok(())
-}
-
-#[test]
 fn restore_stale_fts_preserves_secure_delete() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
@@ -487,15 +308,8 @@ fn restore_stale_fts_preserves_secure_delete() -> Result<(), Box<dyn std::error:
         )?;
     }
 
-    storage
-        .fts_repair
-        .set_secure_delete_status(durability::FtsSecureDeleteStatus::from_bits(0));
     storage.restore_database(&stale_backup)?;
 
-    assert!(
-        storage.fts_repair.secure_delete_status().nodes_word,
-        "StorageHandle.fts_repair secure-delete status must be updated after restore"
-    );
     let conn = storage.open_reader()?;
     let sd: i64 = conn.query_row(
         "SELECT v FROM nodes_fts_config WHERE k = 'secure-delete'",
@@ -582,43 +396,6 @@ fn backup_stall_budget_enforces_retry_bounds() -> Result<(), Box<dyn std::error:
         return Err("increased remaining pages must count as a stall".into());
     };
     assert_eq!(gt_err.key, DiagnosticKey::StorageBusy);
-    Ok(())
-}
-
-#[test]
-fn live_migration_prunes_old_backups() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = tempfile::tempdir()?;
-    let db_path = dir.path().join("bistre.sqlite");
-    let storage = StorageHandle::open(&db_path)?;
-    storage.shutdown()?;
-
-    let conn = Connection::open(&db_path)?;
-    conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
-    drop(conn);
-
-    let old_v1 = dir.path().join("bistre.sqlite.pre-v1.bak");
-    let old_v2 = dir.path().join("bistre.sqlite.pre-v2.bak");
-    bistre_protocol::atomic_write_bytes(&old_v1, b"old-v1")?;
-    bistre_protocol::atomic_write_bytes(&old_v2, b"old-v2")?;
-
-    let reopened = StorageHandle::open(&db_path)?;
-    reopened.shutdown()?;
-
-    assert!(
-        std::fs::symlink_metadata(&old_v1).is_err(),
-        "live migration must prune older .pre-v1.bak"
-    );
-    assert!(
-        std::fs::symlink_metadata(&old_v2).is_err(),
-        "live migration must prune older .pre-v2.bak"
-    );
-    let latest = dir
-        .path()
-        .join(format!("bistre.sqlite.pre-v{CURRENT_SCHEMA_VERSION}.bak"));
-    assert!(
-        std::fs::symlink_metadata(&latest).is_ok(),
-        "live migration must retain the latest pre-migration backup"
-    );
     Ok(())
 }
 

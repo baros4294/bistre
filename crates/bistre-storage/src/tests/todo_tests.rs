@@ -1,0 +1,142 @@
+use bistre_protocol::{
+    CreateTodoInput, DiagnosticKey, NodeRole, ThreadMode, TodoProofKind, TodoProofLink, TodoStatus,
+    UpdateTodoPatch,
+};
+use tempfile::tempdir;
+
+use crate::StorageHandle;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+fn todo_crud_and_branch_rewind_resolution() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("todo_crud.sqlite"))?;
+    let thread = storage.create_thread(None, "Todo Ledger Thread", ThreadMode::Act, None, None)?;
+
+    let n1 = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "root prompt".to_owned(),
+        None,
+    )?;
+    let n2 = storage.append_node(
+        thread.id.clone(),
+        Some(n1.id.clone()),
+        NodeRole::Assistant,
+        "branch A".to_owned(),
+        None,
+    )?;
+    let n3 = storage.append_node(
+        thread.id.clone(),
+        Some(n2.id.clone()),
+        NodeRole::User,
+        "branch A step 2".to_owned(),
+        None,
+    )?;
+    let n2_alt = storage.append_node(
+        thread.id.clone(),
+        Some(n1.id),
+        NodeRole::Assistant,
+        "branch B".to_owned(),
+        None,
+    )?;
+
+    let global = storage.create_todo(CreateTodoInput {
+        thread_id: thread.id.clone(),
+        title: "Thread-wide item".into(),
+        details: "Visible on every branch".into(),
+        priority: 1,
+        ..Default::default()
+    })?;
+
+    let anchored_a = storage.create_todo(CreateTodoInput {
+        thread_id: thread.id.clone(),
+        title: "Branch A task".into(),
+        details: "Created at n2, completed at n3".into(),
+        priority: 2,
+        created_at_node_id: Some(n2.id.clone()),
+        proof_links: vec![TodoProofLink {
+            kind: TodoProofKind::Node,
+            target: n2.id.clone(),
+            label: Some("origin".into()),
+        }],
+        ..Default::default()
+    })?;
+
+    let completed_a = storage.update_todo(
+        anchored_a.id.clone(),
+        UpdateTodoPatch {
+            status: Some(TodoStatus::Completed),
+            completed_at_node_id: Some(Some(n3.id.clone())),
+            proof_links: Some(vec![TodoProofLink {
+                kind: TodoProofKind::Command,
+                target: "cargo test -p bistre-storage".into(),
+                label: Some("verified".into()),
+            }]),
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(completed_a.status, TodoStatus::Completed);
+    assert_eq!(
+        completed_a.completed_at_node_id.as_deref(),
+        Some(n3.id.as_str())
+    );
+    assert_eq!(completed_a.proof_links.len(), 1);
+
+    // At n3 (branch A tip): both todos visible, anchored_a is Completed.
+    let at_n3 = storage.list_todos_for_branch(&thread.id, Some(&n3.id))?;
+    assert_eq!(at_n3.len(), 2);
+    assert_eq!(
+        at_n3.first().map(|t| t.id.as_str()),
+        Some(global.id.as_str())
+    );
+    assert_eq!(
+        at_n3.get(1).map(|t| (t.id.as_str(), t.status)),
+        Some((anchored_a.id.as_str(), TodoStatus::Completed))
+    );
+
+    // Rewound to n2: anchored_a is visible, but completion at n3 is reverted to Pending.
+    let at_n2 = storage.list_todos_for_branch(&thread.id, Some(&n2.id))?;
+    assert_eq!(at_n2.len(), 2);
+    assert_eq!(
+        at_n2
+            .get(1)
+            .map(|t| (t.id.as_str(), t.status, t.completed_at_node_id.as_deref())),
+        Some((anchored_a.id.as_str(), TodoStatus::Pending, None))
+    );
+
+    // On sibling branch n2_alt: anchored_a (created at n2) is hidden; only global remains.
+    let at_alt = storage.list_todos_for_branch(&thread.id, Some(&n2_alt.id))?;
+    assert_eq!(at_alt.len(), 1);
+    assert_eq!(
+        at_alt.first().map(|t| t.id.as_str()),
+        Some(global.id.as_str())
+    );
+
+    // Deleting a todo removes it cleanly.
+    assert!(storage.delete_todo(global.id.clone())?);
+    assert!(storage.get_todo(&global.id)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn todo_rejects_cross_thread_anchor() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("todo_anchor.sqlite"))?;
+    let t1 = storage.create_thread(None, "T1", ThreadMode::Act, None, None)?;
+    let t2 = storage.create_thread(None, "T2", ThreadMode::Act, None, None)?;
+    let n1 = storage.append_node(t1.id, None, NodeRole::User, "hello".to_owned(), None)?;
+
+    let Err(err) = storage.create_todo(CreateTodoInput {
+        thread_id: t2.id,
+        title: "Invalid anchor".into(),
+        created_at_node_id: Some(n1.id),
+        ..Default::default()
+    }) else {
+        return Err("cross-thread anchor must fail".into());
+    };
+    assert_eq!(err.key, DiagnosticKey::StorageParentThreadMismatch);
+    Ok(())
+}

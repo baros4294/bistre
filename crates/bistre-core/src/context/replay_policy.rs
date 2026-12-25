@@ -230,8 +230,7 @@ pub fn without_null_fields(value: &Value) -> Value {
 }
 
 fn is_compaction_node(n: &NodeRecord) -> bool {
-    n.role == NodeRole::CompactionSummary
-        || (n.role == NodeRole::User && n.content.starts_with("[Earlier conversation summary]"))
+    n.role == NodeRole::User && n.content.starts_with("[Earlier conversation summary]")
 }
 
 /// When the history was last compacted: the newest summary marker's time, if any.
@@ -443,9 +442,11 @@ mod tests {
             provider_meta_json: None,
             created_at_ms: at,
         };
+        let mut summary_marker = node(NodeRole::User, 20);
+        summary_marker.content = "[Earlier conversation summary]\nsum".to_owned();
         let history = vec![
             node(NodeRole::Assistant, 10),
-            node(NodeRole::CompactionSummary, 20),
+            summary_marker,
             node(NodeRole::Assistant, 30),
         ];
         let at = latest_compaction_ms(&history);
@@ -505,7 +506,15 @@ mod tests {
         );
         assert_eq!(chain_plan(&history, &target, false), None, "storing is off");
         let mut compacted = history.clone();
-        compacted.insert(0, rec("s", NodeRole::CompactionSummary, "sum", None));
+        compacted.insert(
+            0,
+            rec(
+                "s",
+                NodeRole::User,
+                "[Earlier conversation summary]\nsum",
+                None,
+            ),
+        );
         assert_eq!(chain_plan(&compacted, &target, true), None, "compacted");
     }
 

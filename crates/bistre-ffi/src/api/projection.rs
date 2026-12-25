@@ -18,8 +18,6 @@ pub(crate) fn project_ui_response(method: &str, value: &mut Value) {
         | "send_and_stream_reply_with_attachments"
         | "edit_user_node_and_stream"
         | "edit_reply"
-        | "compact_thread"
-        | "rewrite_compaction_summary"
         | "translate_node" => project_node_json(value),
         "list_nodes" | "list_nodes_window" | "list_nodes_window_around" | "list_pinned_nodes" => {
             project_array(value, project_node_json);

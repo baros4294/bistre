@@ -66,11 +66,10 @@ fn read_pool_quiesce_blocks_rewarm_drop() -> TestResult {
 
     let guard = storage.read_pool.quiesce();
     storage.read_pool.drain_idle();
-    storage.read_pool.rewarm();
     assert_eq!(
         storage.read_pool.counts().0,
         0,
-        "rewarm must be a no-op while quiescing > 0"
+        "idle pool must stay empty while quiescing > 0"
     );
     drop(guard);
 
@@ -179,29 +178,11 @@ fn search_nodes_exercises_fts_trigram_errors() -> TestResult {
             .is_some_and(|h| h.snippet.contains("[qz]"))
     );
 
-    // 3-char (== 3) and 4-char (> 3) substrings must use trigram FTS (bracketed snippet), not scan.
-    let tri_hits = storage.search_nodes("def", Some(&thread.id), 10)?;
-    assert_eq!(tri_hits.len(), 1);
-    assert!(
-        tri_hits
-            .first()
-            .is_some_and(|h| h.snippet.contains("[def]"))
-    );
+    // Substrings fall back to bounded LIKE scan (no FTS brackets).
+    let sub_hits = storage.search_nodes("def", Some(&thread.id), 10)?;
+    assert_eq!(sub_hits.len(), 1);
     let quad_hits = storage.search_nodes("cdef", Some(&thread.id), 10)?;
     assert_eq!(quad_hits.len(), 1);
-    assert!(
-        quad_hits
-            .first()
-            .is_some_and(|h| h.snippet.contains("[cdef]"))
-    );
-
-    // Non-corrupt SQLite error on trigram table must propagate instead of falling back to scan.
-    storage.write(|conn| {
-        conn.execute_batch("DROP TABLE nodes_fts_tri;")
-            .map_err(crate::map_sqlite_err)?;
-        Ok(())
-    })?;
-    assert!(storage.search_nodes("def", Some(&thread.id), 10).is_err());
 
     // Non-corrupt SQLite error on word FTS table must propagate instead of falling back to scan.
     storage.write(|conn| {
@@ -217,12 +198,8 @@ fn search_nodes_exercises_fts_trigram_errors() -> TestResult {
 fn scoped_search_enforces_thread_workspace_errors() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("scoped_paths.sqlite"))?;
-    storage.write(|conn| {
-        crate::project_repo::upsert_workspace_on(conn, "ws_a", "WS A", Some("/tmp/ws_a"), "", 1)?;
-        crate::project_repo::upsert_workspace_on(conn, "ws_b", "WS B", Some("/tmp/ws_b"), "", 1)
-    })?;
-    let t_a = storage.create_thread(Some("ws_a".to_owned()), "A", ThreadMode::Act, None, None)?;
-    let t_b = storage.create_thread(Some("ws_b".to_owned()), "B", ThreadMode::Act, None, None)?;
+    let t_a = storage.create_thread(None, "A", ThreadMode::Act, None, None)?;
+    let t_b = storage.create_thread(None, "B", ThreadMode::Act, None, None)?;
     storage.append_node(
         t_a.id.clone(),
         None,
@@ -238,19 +215,19 @@ fn scoped_search_enforces_thread_workspace_errors() -> TestResult {
         None,
     )?;
 
-    // Workspace root filter excludes threads in other workspaces.
-    let ws_hits = storage.search_nodes_scoped(
+    // Single-thread filter excludes other threads.
+    let single_hits = storage.search_nodes_scoped(
         "zephyr",
         &ScopedHistoryQuery {
             thread_id: &t_a.id,
-            workspace_root: Some("/tmp/ws_a"),
-            allow_cross_thread: true,
+            workspace_root: None,
+            allow_cross_thread: false,
         },
         10,
     )?;
-    assert_eq!(ws_hits.len(), 1);
+    assert_eq!(single_hits.len(), 1);
     assert_eq!(
-        ws_hits.first().map(|h| h.thread_id.as_str()),
+        single_hits.first().map(|h| h.thread_id.as_str()),
         Some(t_a.id.as_str())
     );
 
@@ -380,45 +357,6 @@ fn extract_meta_spend_enforces_job_model() {
     let empty_model =
         r#"{"request_id":"req-1","provider_id":"openai","model_id":"","cost_micros":500}"#;
     assert!(extract_committed_meta_spend(empty_model, "openai", "test-chat-model", None).is_some());
-}
-
-#[test]
-fn v19_rebuilds_intents_missing_cascade() -> TestResult {
-    let dir = tempdir()?;
-    let db_path = dir.path().join("v18_no_cascade.sqlite");
-    let storage = StorageHandle::open(&db_path)?;
-    drop(storage);
-
-    let conn = Connection::open(&db_path)?;
-    conn.execute_batch(
-        "PRAGMA foreign_keys = OFF;
-         DROP TABLE tool_execution_intents;
-         CREATE TABLE tool_execution_intents (
-             run_id TEXT NOT NULL REFERENCES agent_runs(id),
-             tool_call_id TEXT NOT NULL,
-             idempotency_key TEXT NOT NULL,
-             replay_safe INTEGER NOT NULL DEFAULT 0,
-             state TEXT NOT NULL,
-             updated_at_ms INTEGER NOT NULL,
-             PRIMARY KEY (run_id, tool_call_id)
-         );
-         PRAGMA user_version = 18;
-         PRAGMA foreign_keys = ON;",
-    )?;
-    drop(conn);
-
-    let reopened = StorageHandle::open(&db_path)?;
-    let reader = reopened.open_reader()?;
-    let ddl: String = reader.query_row(
-        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tool_execution_intents'",
-        [],
-        |r| r.get(0),
-    )?;
-    assert!(
-        ddl.to_ascii_uppercase().contains("ON DELETE CASCADE"),
-        "v19 migration must rebuild tool_execution_intents with ON DELETE CASCADE, got: {ddl}"
-    );
-    Ok(())
 }
 
 #[test]

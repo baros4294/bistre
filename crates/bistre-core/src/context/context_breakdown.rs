@@ -221,15 +221,14 @@ pub(crate) fn build_invariant_breakdown(
         engine_runs::load_turn_context(storage, thread_id, leaf_id, &base_prompt)?;
     let est = |s: &str| compaction::estimate_tokens_for_model(s, m_ref);
     let sys_t = est(&base_prompt);
-    let proj_t = crate::projects::project_instructions(storage, thread_id)?.map_or(0, |b| est(&b));
-    let ws_t = est(&effective).saturating_sub(sys_t).saturating_sub(proj_t);
+    let proj_t = 0_u64;
+    let ws_t = est(&effective).saturating_sub(sys_t);
     let tools = tool_rows(storage, &thread, &history, m_ref)?;
     let att = attachment_totals(&history, data_dir);
     let categories = assemble_base_categories(&history, m_ref, (sys_t, proj_t, ws_t), &tools, att);
-    let res = u64::from(compaction::auto_compact_reserve_percent(
-        settings.auto_compact_at_percent,
-    ));
-    let reserve_tokens = limit_tokens.map_or(0, |l| l.saturating_mul(res) / 100);
+    let pct = u64::from(settings.auto_compact_at_percent.clamp(50, 95));
+    let reserve_tokens =
+        limit_tokens.map_or(0, |lim| lim.saturating_sub(lim.saturating_mul(pct) / 100));
     let cost_ctx = cost::resolve_request_cost_context(
         storage,
         thread_id,

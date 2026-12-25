@@ -8,7 +8,7 @@ use crate::{
     AgentRunRecord, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord, Path, PowerGuardStatus,
     ProviderProfile, RunStepRecord, SteeringLane, SteeringMessage, SystemPowerEvent, ThreadSummary,
-    Uuid, agent, broadcast, compaction, cron, hooks, mcp, skills,
+    Uuid, agent, broadcast, cron, hooks, mcp, skills,
 };
 use bistre_protocol::lock_or_recover;
 
@@ -29,9 +29,6 @@ impl InProcessEngine {
         self.allow_unpriced_once(thread_id: String) -> () => { lock_or_recover(&self.unpriced_allowed, "unpriced_allowed").insert(thread_id); Ok(()) };
         self.save_provider_overrides(provider_id: String, headers_json: String, body_json: String) -> () => self.save_provider_overrides_inner(&provider_id, &headers_json, &body_json);
         self.pending_tool_approvals() -> Vec<EngineEvent> => Ok(crate::agent_approvals::pending_approval_requests(&self.pending_approvals));
-        self.compact_thread(thread_id: String, keep_recent_turns: u32, custom_summary: Option<String>, instructions: Option<String>) -> NodeRecord => self.compact_thread_inner(&thread_id, keep_recent_turns, custom_summary, instructions).await;
-        self.rewrite_compaction_summary(thread_id: String, node_id: String, content: String) -> NodeRecord => self.rewrite_compaction_summary_inner(&thread_id, &node_id, &content);
-        self.undo_compaction(thread_id: String, compaction_node_id: String) -> () => compaction::undo_compaction(&self.storage, &thread_id, &compaction_node_id);
         self.get_context_start_pin(thread_id: String) -> Option<String> => self.storage.get_kv_meta(&format!("thread_context_start:{thread_id}"));
         self.get_kv_meta(key: String) -> Option<String> => self.storage.get_kv_meta(&key);
         self.list_memory_entries(scope: Option<String>) -> Vec<MemoryEntryRecord> => off_worker(&self.storage, move |s| s.list_memory_entries(scope.as_deref())).await;
@@ -162,21 +159,19 @@ impl InProcessEngine {
         }
         let mut runs = std::mem::take(&mut *lock_or_recover(&self.run_tasks, "run_tasks"));
         let grace = stdio_grace.unwrap_or(crate::mcp_stdio::STDIO_SHUTDOWN_GRACE);
-        let (runs_clean, sub_clean, bg_clean, stdio_clean) = tokio::join!(
+        let (_runs_clean, _sub_clean, _bg_clean, _stdio_clean) = tokio::join!(
             agent::bg_task_io::drain_join_set(&mut runs, run_drain_timeout, "runs"),
             self.subagent_registry.drain_all(run_drain_timeout),
             self.bg_tasks.terminate_all_tasks(run_drain_timeout),
             crate::mcp_stdio::close_all_stdio_sessions_within(grace),
         );
-        let (tail_sub_clean, tail_bg_clean) = tokio::join!(
+        let (_tail_sub_clean, _tail_bg_clean) = tokio::join!(
             self.subagent_registry.drain_all(run_drain_timeout),
             self.bg_tasks.terminate_all_tasks(run_drain_timeout),
         );
         crate::mcp_listen::stop_all();
         self.pricing.stop_sync().await;
-        self.storage.shutdown_with_clean(
-            runs_clean && sub_clean && bg_clean && stdio_clean && tail_sub_clean && tail_bg_clean,
-        )?;
+        self.storage.shutdown()?;
         Ok(())
     }
 

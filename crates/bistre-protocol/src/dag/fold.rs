@@ -6,7 +6,8 @@
 
 use std::collections::HashSet;
 
-use serde_json::Value;
+use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 use crate::{BistreResult, NodeRole};
 
@@ -150,6 +151,12 @@ fn dag_node_is_tool_result(node: &DagNode) -> bool {
     )
 }
 
+#[derive(Deserialize)]
+struct ToolCallsProbe {
+    #[serde(default)]
+    tool_calls: Option<Vec<IgnoredAny>>,
+}
+
 fn dag_node_has_tool_calls(node: &DagNode) -> bool {
     let NodePayload::Message {
         role: NodeRole::Assistant,
@@ -159,12 +166,13 @@ fn dag_node_has_tool_calls(node: &DagNode) -> bool {
     else {
         return false;
     };
-    let Ok(val) = serde_json::from_str::<Value>(raw) else {
+    if !raw.contains("\"tool_calls\"") {
+        return false;
+    }
+    let Ok(probe) = serde_json::from_str::<ToolCallsProbe>(raw) else {
         return false;
     };
-    val.get("tool_calls")
-        .and_then(Value::as_array)
-        .is_some_and(|a| !a.is_empty())
+    probe.tool_calls.is_some_and(|a| !a.is_empty())
 }
 
 /// Partitions `nodes` into atomic turn groups `[start, end)` so an assistant turn with
@@ -285,7 +293,16 @@ pub fn plan_branch_fold(
             .max_context_tokens
             .saturating_sub(pinned_tokens.saturating_add(summary_floor_tokens))
     });
-    let groups = partition_dag_turn_groups(foldable);
+    let groups: Vec<(usize, usize)> = if prefix_end == 0 {
+        all_groups
+    } else {
+        all_groups
+            .into_iter()
+            .filter_map(|(s, e)| {
+                (e > prefix_end).then_some((s.saturating_sub(prefix_end), e - prefix_end))
+            })
+            .collect()
+    };
     let split_idx = select_split_index(foldable, &groups, budget, tail_cap, token_fn)?;
     let to_fold = foldable.get(..split_idx)?;
     let kept = foldable.get(split_idx..)?;
@@ -455,6 +472,7 @@ pub fn fold_branch_in_dag(
         bounded_summary,
         req.created_at_ms,
     )?;
+    let projected_tokens = retained_tokens.saturating_add(token_fn(&fold_node));
     dag.insert(fold_node.clone())?;
     let (reanchored_tail, cursor) = reanchor_tail_in_dag(
         dag,
@@ -463,11 +481,10 @@ pub fn fold_branch_in_dag(
         kept_payloads,
         req.ref_name.map(|r| (r, req.created_at_ms)),
     )?;
-    let projected = project_folded_context(dag, &cursor)?;
     Ok(FoldOutcome::Folded {
         fold_node: Box::new(fold_node),
         new_head_id: cursor,
         reanchored_tail,
-        projected_tokens: sum_tokens(&projected, token_fn),
+        projected_tokens,
     })
 }

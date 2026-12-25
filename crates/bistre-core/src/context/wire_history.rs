@@ -148,11 +148,7 @@ pub(crate) fn prepend_omitted_notes(notes: &[String], text: String) -> String {
 }
 
 pub(crate) fn user_text_with_summary_prefix(node: &NodeRecord) -> String {
-    if node.role == NodeRole::CompactionSummary {
-        format!("[Earlier conversation summary]\n{}", node.content)
-    } else {
-        node.content.clone()
-    }
+    node.content.clone()
 }
 
 pub(crate) fn prepare_user_turn_attachments(
@@ -216,7 +212,7 @@ pub(crate) fn build_openai_responses_input_with_opts<S: std::hash::BuildHasher>(
     {
         match node.role {
             NodeRole::System | NodeRole::Unknown => {}
-            NodeRole::User | NodeRole::CompactionSummary => {
+            NodeRole::User => {
                 out.push(user_message_with_parts(
                     node,
                     &prep.retained_images,
@@ -432,7 +428,7 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
             NodeRole::System | NodeRole::Unknown => {
                 i += 1;
             }
-            NodeRole::User | NodeRole::CompactionSummary => {
+            NodeRole::User => {
                 if crate::turn_context::is_ephemeral_trailing_context(node)
                     && let Some(prev) = out.last_mut()
                     && prev.get("role").and_then(Value::as_str) == Some("user")
@@ -572,7 +568,7 @@ pub(crate) fn build_openai_compat_messages_with_opts(
     for (idx, (node, meta)) in history.iter().zip(&prep.metas).enumerate() {
         match node.role {
             NodeRole::System | NodeRole::Unknown => {}
-            NodeRole::User | NodeRole::CompactionSummary => {
+            NodeRole::User => {
                 out.push(user_message_with_parts(
                     node,
                     &prep.retained_images,

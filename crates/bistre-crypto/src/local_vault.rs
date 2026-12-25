@@ -165,9 +165,8 @@ impl LocalSecretVault {
                 }));
             }
         }
-        let mut changed = false;
-        for (name, value) in &mut map {
-            if value.starts_with(sealed::SEALED_PREFIX) {
+        for (name, value) in &map {
+            if name.starts_with(RESERVED_PREFIX) || value.starts_with(sealed::SEALED_PREFIX) {
                 continue;
             }
             if sealed::has_versioned_sealed_prefix(value) {
@@ -175,26 +174,15 @@ impl LocalSecretVault {
                     reason: Some("vault_unsupported_version".to_owned()),
                 }));
             }
-            if name.starts_with(RESERVED_PREFIX) {
-                continue;
-            }
-            let Ok(plain_bytes) = hex::decode(value.as_str()) else {
-                return Ok(Some(VaultProtection::Corrupt {
-                    reason: Some("vault_entry_corrupt".to_owned()),
-                }));
-            };
-            let plain = Zeroizing::new(plain_bytes);
-            *value = sealed::seal(key, name, &plain)?;
-            changed = true;
+            return Ok(Some(VaultProtection::Corrupt {
+                reason: Some("vault_entry_corrupt".to_owned()),
+            }));
         }
         if !map.contains_key(KEY_CHECK_ENTRY) {
             map.insert(
                 KEY_CHECK_ENTRY.to_owned(),
                 sealed::seal(key, KEY_CHECK_ENTRY, KEY_CHECK_PLAIN)?,
             );
-            changed = true;
-        }
-        if changed {
             self.write_map(&map)?;
         }
         Ok(None)
@@ -404,17 +392,18 @@ impl LocalSecretVault {
                     "vault_unsupported_version",
                 ));
             }
-            VaultProtection::Locked { reason } if sealed::has_versioned_sealed_prefix(value) => {
+            VaultProtection::Locked { reason } => {
                 return Err(BistreError::with_detail(
                     DiagnosticKey::CryptoVaultUnavailable,
                     reason.as_deref().unwrap_or("no_vault_key"),
                 ));
             }
-            // Legacy plaintext written by an older version (migrated on the next keyed open).
-            VaultProtection::Unlocked(_) | VaultProtection::Locked { .. } => Zeroizing::new(
-                hex::decode(value)
-                    .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?,
-            ),
+            VaultProtection::Unlocked(_) => {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::CryptoVaultUnavailable,
+                    "vault_entry_corrupt",
+                ));
+            }
             VaultProtection::KeyMismatch { .. } | VaultProtection::Corrupt { .. } => {
                 return Err(BistreError::new(DiagnosticKey::CryptoVaultUnavailable));
             }
@@ -449,35 +438,20 @@ impl LocalSecretVault {
         let guard = self.lock_state();
         match &*guard {
             VaultProtection::KeyMismatch { .. } | VaultProtection::Corrupt { .. } => Ok(false),
-            VaultProtection::Locked { .. } => {
-                let MapRead::Ok(map) = self.read_map_classified() else {
-                    return Ok(false);
-                };
-                Ok(map
-                    .get(key)
-                    .is_some_and(|v| !sealed::has_versioned_sealed_prefix(v)))
-            }
+            VaultProtection::Locked { .. } => Ok(false),
             #[cfg(windows)]
             VaultProtection::Dpapi => {
                 let map = self.read_map()?;
-                Ok(map.get(key).is_some_and(|v| {
-                    is_readable_entry(v, dpapi::DPAPI_PREFIX, dpapi::has_versioned_dpapi_prefix)
-                }))
+                Ok(map
+                    .get(key)
+                    .is_some_and(|v| v.starts_with(dpapi::DPAPI_PREFIX)))
             }
             VaultProtection::Unlocked(_) => {
                 let map = self.read_map()?;
-                Ok(map.get(key).is_some_and(|v| {
-                    is_readable_entry(
-                        v,
-                        sealed::SEALED_PREFIX,
-                        sealed::has_versioned_sealed_prefix,
-                    )
-                }))
+                Ok(map
+                    .get(key)
+                    .is_some_and(|v| v.starts_with(sealed::SEALED_PREFIX)))
             }
         }
     }
-}
-
-fn is_readable_entry(value: &str, current_prefix: &str, has_versioned: fn(&str) -> bool) -> bool {
-    value.starts_with(current_prefix) || !has_versioned(value)
 }

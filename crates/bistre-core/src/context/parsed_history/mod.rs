@@ -128,6 +128,7 @@ pub(crate) struct ParsedHistory<H = Vec<NodeRecord>> {
     metas: Vec<ParsedTurnWireMeta>,
 }
 
+#[cfg(test)]
 impl<'a> ParsedHistory<&'a [NodeRecord]> {
     #[must_use]
     pub(crate) fn from_slice(nodes: &'a [NodeRecord]) -> Self {
@@ -168,6 +169,7 @@ impl ParsedHistory<Vec<NodeRecord>> {
     }
 }
 
+#[cfg(test)]
 impl<H: AsRef<[NodeRecord]>> ParsedHistory<H> {
     #[must_use]
     pub(crate) fn nodes(&self) -> &[NodeRecord] {

@@ -245,17 +245,6 @@ class FrbBistreEngineGateway
     assistantId,
   ]);
   @override
-  Future<List<EngineProject>> listProjects() =>
-      _list('list_projects', EngineProject.fromJson);
-  @override
-  Future<EngineProject> saveProject(EngineProject project) =>
-      _obj('save_project', EngineProject.fromJson, [project.toJson()]);
-  @override
-  Future<void> deleteProject(String id) => _void('delete_project', [id]);
-  @override
-  Future<void> moveThreadToProject(String t, String? p) =>
-      _void('move_thread_to_project', [t, p]);
-  @override
   Future<int> moveThreadsToProjectBatch(List<String> ts, String? p) =>
       _int('move_threads_to_project_batch', [ts, p]);
   @override
@@ -443,9 +432,6 @@ class FrbBistreEngineGateway
     required String threadId,
     required String question,
   }) => _str('ask_side_question', [threadId, question]);
-  @override
-  Future<EngineThread> summarizeIntoNewChat(String id) =>
-      _thread('summarize_into_new_chat', [id]);
   @override
   Future<EngineThreadGoal?> getThreadGoal(String id) =>
       frbRpcOpt('get_thread_goal', EngineThreadGoal.fromJson, [id]);
@@ -685,29 +671,6 @@ class FrbBistreEngineGateway
   @override
   Future<Uint8List?> getCheckpointBlob(String checkpointId) =>
       frb.getCheckpointBlob(checkpointId: checkpointId);
-  @override
-  Future<EngineNode> compactThread({
-    required String threadId,
-    int keepRecentTurns = 4,
-    String? customSummary,
-    String? instructions,
-  }) => _node('compact_thread', [
-    threadId,
-    keepRecentTurns,
-    customSummary,
-    instructions,
-  ]);
-  @override
-  Future<EngineNode> rewriteCompactionSummary({
-    required String threadId,
-    required String nodeId,
-    required String content,
-  }) => _node('rewrite_compaction_summary', [threadId, nodeId, content]);
-  @override
-  Future<void> undoCompaction({
-    required String threadId,
-    required String compactionNodeId,
-  }) => _void('undo_compaction', [threadId, compactionNodeId]);
   @override
   Future<String?> setContextStartPin({
     required String threadId,

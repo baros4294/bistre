@@ -8,7 +8,6 @@ pub mod fold;
 #[cfg(test)]
 mod fold_tests;
 pub mod graph;
-pub mod migrate;
 pub mod replay;
 #[cfg(test)]
 mod tests;
@@ -18,7 +17,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{BistreError, BistreResult, DiagnosticKey, NodeRole, ToolRiskTier};
 
-pub use encoding::{compute_node_id, decode_hex_bytes, encode_canonical_payload, encode_hex_bytes};
+pub use encoding::{
+    compute_node_id, compute_node_id_and_json, decode_hex_bytes, encode_canonical_payload,
+    encode_hex_bytes,
+};
 pub use fold::{
     DEFAULT_FOLD_SUMMARY_CHARS, FoldBranchRequest, FoldBudget, FoldOutcome, FoldPlan,
     build_branch_fold_node, default_dag_node_tokens, deterministic_fold_summary,
@@ -26,8 +28,8 @@ pub use fold::{
 };
 pub use graph::InMemoryDag;
 pub use replay::{
-    LegacyFoldSpanInput, dag_node_to_record, fold_legacy_span_in_dag, project_dag_nodes_to_records,
-    project_dag_ref_records, project_folded_context, unfold_branch,
+    dag_node_to_record, project_dag_nodes_to_records, project_dag_ref_records,
+    project_folded_context, unfold_branch,
 };
 
 /// Content-addressed 64-character lowercase hex BLAKE3 digest identifying a [`DagNode`].
@@ -289,31 +291,4 @@ pub struct DagRef {
     pub ref_name: String,
     pub head_node_id: NodeId,
     pub updated_at_ms: i64,
-}
-
-/// Summary counts produced by the idempotent legacy-to-DAG migration.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DagMigrationReport {
-    pub messages_migrated: u64,
-    pub subagent_messages_migrated: u64,
-    pub plans_migrated: u64,
-    pub diffs_migrated: u64,
-    pub tool_calls_migrated: u64,
-    pub artifacts_migrated: u64,
-    pub session_meta_migrated: u64,
-    pub refs_updated: u64,
-}
-
-impl DagMigrationReport {
-    /// Total number of nodes migrated across all legacy silos.
-    #[must_use]
-    pub const fn total_nodes(&self) -> u64 {
-        self.messages_migrated
-            + self.subagent_messages_migrated
-            + self.plans_migrated
-            + self.diffs_migrated
-            + self.tool_calls_migrated
-            + self.artifacts_migrated
-            + self.session_meta_migrated
-    }
 }

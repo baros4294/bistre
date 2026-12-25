@@ -37,22 +37,57 @@ pub(crate) fn verify_parent_belongs_to_thread(
     Ok(())
 }
 
-pub(crate) fn append_thread_node(tx: &Transaction<'_>, node: &NodeRecord) -> BistreResult<()> {
+pub(crate) fn append_thread_node(tx: &Transaction<'_>, node: &mut NodeRecord) -> BistreResult<()> {
     verify_parent_belongs_to_thread(tx, &node.thread_id, node.parent_id.as_deref())?;
-    exec_cached(
-        tx,
-        "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![
-            &node.id,
-            &node.thread_id,
-            &node.parent_id,
-            node.role.as_str(),
-            &node.content,
-            &node.provider_meta_json,
-            node.created_at_ms
-        ],
-    )?;
-    crate::schema_v22::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
+    let dag_parent =
+        node.parent_id
+            .as_deref()
+            .and_then(|pid| match bistre_protocol::NodeId::parse(pid) {
+                Ok(id) => Some(id),
+                Err(_) => None,
+            });
+    if node.parent_id.is_none() || dag_parent.is_some() {
+        let parents: Vec<bistre_protocol::NodeId> = dag_parent.into_iter().collect();
+        let payload = bistre_protocol::NodePayload::Message {
+            role: node.role,
+            content: node.content.clone(),
+            provider_meta_json: node.provider_meta_json.clone(),
+            sub_run_id: None,
+            legacy_node_id: Some(node.id.clone()),
+        };
+        let dag_node = bistre_protocol::DagNode::new(
+            node.thread_id.clone(),
+            parents,
+            payload,
+            node.created_at_ms,
+        )?;
+        dag_node.id.as_str().clone_into(&mut node.id);
+        crate::dag::insert_dag_node_in_tx(tx, &dag_node)?;
+        crate::dag::upsert_dag_ref_in_tx(
+            tx,
+            &bistre_protocol::DagRef {
+                thread_id: node.thread_id.clone(),
+                ref_name: "main".to_owned(),
+                head_node_id: dag_node.id,
+                updated_at_ms: node.created_at_ms,
+            },
+        )?;
+    } else {
+        exec_cached(
+            tx,
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                &node.id,
+                &node.thread_id,
+                &node.parent_id,
+                node.role.as_str(),
+                &node.content,
+                &node.provider_meta_json,
+                node.created_at_ms
+            ],
+        )?;
+        crate::search::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
+    }
     if exec_cached(
         tx,
         "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
@@ -61,7 +96,6 @@ pub(crate) fn append_thread_node(tx: &Transaction<'_>, node: &NodeRecord) -> Bis
     {
         return Err(BistreError::new(DiagnosticKey::StorageNotFound));
     }
-    crate::dag::mirror_legacy_node_in_tx(tx, node)?;
     Ok(())
 }
 
@@ -185,12 +219,7 @@ fn persist_turn_node(
                     &node.thread_id
                 ],
             )?;
-            crate::schema_v22::sync_node_cjk_update_by_id(
-                tx,
-                &node.thread_id,
-                src_id,
-                &node.content,
-            )?;
+            crate::search::sync_node_cjk_update_by_id(tx, &node.thread_id, src_id, &node.content)?;
             exec_cached(
                 tx,
                 "UPDATE threads SET updated_at_ms = ?1 WHERE id = ?2",
@@ -202,7 +231,7 @@ fn persist_turn_node(
             return Ok(node);
         }
     }
-    append_thread_node(tx, &node)?;
+    append_thread_node(tx, &mut node)?;
     Ok(node)
 }
 

@@ -13,14 +13,11 @@ use rusqlite::Connection;
 use crate::backup::{prune_numbered_backups, remove_sqlite_sidecars, vacuum_into_atomic};
 use crate::boot_snapshot::{health_on, set_kv_meta_on};
 use crate::durability::{
-    FtsSecureDeleteStatus, append_os_suffix, enable_fts5_secure_delete, err_detail, exec_batch,
-    fts_table_exists, harden_sqlite_sidecars, map_sqlite_err, not_found, open_configured_writer,
+    append_os_suffix, enable_fts5_secure_delete, err_detail, exec_batch, fts_table_exists,
+    harden_sqlite_sidecars, map_sqlite_err, not_found, open_configured_writer,
     storage_downgrade_error, verify_db_integrity,
 };
-use crate::schema::{
-    ensure_default_assistant_if_empty, ensure_default_workspace, run_migrations,
-    run_reclaim_storage,
-};
+use crate::schema::{ensure_default_assistant_if_empty, run_migrations, run_reclaim_storage};
 use crate::{
     CURRENT_SCHEMA_VERSION, StorageHealth, harness_recovery, now_unix_ms, query_all, search,
 };
@@ -85,7 +82,6 @@ pub(crate) struct SwappedRestoreState {
     pub(crate) health: StorageHealth,
     pub(crate) seed_cursor: u64,
     pub(crate) fts_stale: bool,
-    pub(crate) fts_secure_delete: FtsSecureDeleteStatus,
 }
 
 /// Copies `src_path` into a private sibling temp file, validates and migrates it in staged mode,
@@ -161,7 +157,6 @@ fn validate_migrate_staged(
     }
     verify_db_integrity(&conn, staged_path)?;
     let _migrated = run_migrations(&mut conn, staged_path, true)?;
-    ensure_default_workspace(&conn)?;
     ensure_default_assistant_if_empty(&conn)?;
     for (key, value) in kv_overrides {
         set_kv_meta_on(&conn, key, value)?;
@@ -231,7 +226,7 @@ pub(crate) fn swap_live_database_with_rename(
     remove_sqlite_sidecars(db_path);
 
     match reopen_restored_writer(db_path) {
-        Ok((fresh, health, seed_cursor, fts_stale, fts_secure_delete)) => {
+        Ok((fresh, health, seed_cursor, fts_stale)) => {
             *writer_conn = Some(fresh);
             harden_sqlite_sidecars(db_path);
             prune_numbered_backups(db_path, ".pre-restore-", KEEP_PRE_RESTORE_BACKUPS);
@@ -240,7 +235,6 @@ pub(crate) fn swap_live_database_with_rename(
                 health,
                 seed_cursor,
                 fts_stale,
-                fts_secure_delete,
             })
         }
         Err(err) => {
@@ -268,23 +262,16 @@ fn finish_swap_failure(
     }
 }
 
-fn reopen_restored_writer(
-    db_path: &Path,
-) -> BistreResult<(Connection, StorageHealth, u64, bool, FtsSecureDeleteStatus)> {
+fn reopen_restored_writer(db_path: &Path) -> BistreResult<(Connection, StorageHealth, u64, bool)> {
     let mut fresh = open_configured_writer(db_path, false)?;
     verify_db_integrity(&fresh, db_path)?;
-    crate::maintenance::post_boot::clear_clean_shutdown_on(&fresh)?;
-    crate::boot_snapshot::delete_kv_meta_on(
-        &fresh,
-        crate::boot_snapshot::KV_BOOTSTRAP_VERSION_KEY,
-    )?;
-    crate::maintenance::post_boot::record_full_integrity_verified_on(&fresh, now_unix_ms())?;
     // Rebuild stale FTS5 indexes BEFORE enabling `secure-delete = 1` so rebuild never resets it.
     let fts_stale = search::rebuild_stale_search_index(&mut fresh);
-    let fts_secure_delete = enable_fts5_secure_delete(&fresh)?;
+    let secure_delete_enabled = enable_fts5_secure_delete(&fresh)?;
+    tracing::debug!(?secure_delete_enabled, "reopened restored storage writer");
     let seed_cursor = harness_recovery::seed_latest_cursor(&fresh)?;
     let health = health_on(&fresh)?;
-    Ok((fresh, health, seed_cursor, fts_stale, fts_secure_delete))
+    Ok((fresh, health, seed_cursor, fts_stale))
 }
 
 fn rollback_from_safety(db_path: &Path, safety_path: &Path) -> BistreResult<Connection> {

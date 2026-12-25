@@ -181,8 +181,6 @@ impl StepTestHarness {
             prune_offered: false,
             retry_started: None,
             pending_retry_err: None,
-            compaction_count: 0,
-            last_compaction_step: None,
             reactive_wakeups: 0,
             accumulated_res: None,
             manual_continue_source_id: None,
@@ -190,6 +188,7 @@ impl StepTestHarness {
             resume_paused: false,
             last_workspace_root: None,
             frozen_prefix: super::prefix::FrozenPrefixState::default(),
+            turn_snapshot: None,
             wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
             last_wal_backpressure_warn: Mutex::new(None),
             run_finalized_in_commit: false,
@@ -328,7 +327,7 @@ async fn multi_step_prepare_step_benchmark_and_counts() -> Result<(), Box<dyn st
     let counts = read_counters();
     assert_ne!(first_prompt, "");
     assert_eq!(counts.append_agent_prompt, 1);
-    assert_eq!(counts.resolve_catalog, 10);
+    assert_eq!(counts.resolve_catalog, 1);
     assert_eq!(counts.full_branch_tokens, 0);
     assert_eq!(counts.schema_tokens, 10);
     Ok(())
@@ -420,38 +419,6 @@ async fn history_open_available_matches_compacted_non_compacted_and_disabled_per
             .iter()
             .all(|n| !n.content.contains("history_open"))
     );
-
-    let summary = harness.storage.append_node(
-        harness.thread_id.clone(),
-        Some(t1),
-        NodeRole::CompactionSummary,
-        "Summary of prior turns".to_owned(),
-        Some(json!({ "compacted_count": 3 }).to_string()),
-    )?;
-    run.current_parent_id = append_masked(Some(summary.id), "tc-2")?;
-    reset_counters();
-    let compacted = prepare_ready(&mut run).await?;
-    assert_eq!(read_counters().resolve_catalog, 1);
-    assert!(
-        compacted
-            .history
-            .iter()
-            .any(|n| n.content.contains("history_open"))
-    );
-
-    harness.storage.set_kv_meta(
-        "agent.tool_permissions".to_owned(),
-        json!({ "history_open": "off" }).to_string(),
-    )?;
-    reset_counters();
-    let disabled = prepare_ready(&mut run).await?;
-    assert_eq!(read_counters().resolve_catalog, 1);
-    assert!(
-        disabled
-            .history
-            .iter()
-            .all(|n| !n.content.contains("history_open"))
-    );
     Ok(())
 }
 
@@ -494,126 +461,5 @@ async fn step_token_estimate_matches_fresh_bpe_across_goal_dynamic_tools_and_con
         step_cont.estimated_input_tokens,
         fresh_total_tokens(&step_cont)
     );
-    Ok(())
-}
-
-#[test]
-fn maybe_precompact_counts_success_resets_ctx() -> Result<(), Box<dyn std::error::Error>> {
-    // 1. Short history where compact_before_send returns None: compaction_count stays 0.
-    let small = StepTestHarness::new(2, 0)?;
-    let mut run_small = small.durable_run();
-    run_small.last_ctx_tokens = 120_000;
-    assert!(!run_small.maybe_precompact(0, Some(128_000), 120_000));
-    assert_eq!(run_small.compaction_count, 0);
-    assert_eq!(run_small.last_compaction_step, None);
-    assert_eq!(run_small.last_ctx_tokens, 120_000);
-
-    // 2. Large history where compact_before_send succeeds: count increments and last_ctx_tokens resets.
-    let large = StepTestHarness::new(40, 0)?;
-    for idx in 0..20 {
-        let content = format!("Turn {idx} payload: {}", "z".repeat(1_200));
-        let u = large.storage.append_node(
-            large.thread_id.clone(),
-            Some(
-                large
-                    .storage
-                    .get_thread(&large.thread_id)?
-                    .and_then(|t| t.active_head_node_id)
-                    .unwrap_or_else(|| large.leaf_id.clone()),
-            ),
-            NodeRole::User,
-            content.clone(),
-            None,
-        )?;
-        large.storage.append_node(
-            large.thread_id.clone(),
-            Some(u.id),
-            NodeRole::Assistant,
-            content,
-            None,
-        )?;
-    }
-    let mut run_large = large.durable_run();
-    run_large.current_parent_id = large
-        .storage
-        .get_thread(&large.thread_id)?
-        .and_then(|t| t.active_head_node_id)
-        .ok_or("missing head")?;
-    run_large.last_ctx_tokens = 120_000;
-    assert!(run_large.maybe_precompact(0, Some(32_000), 30_000));
-    assert_eq!(run_large.compaction_count, 1);
-    assert_eq!(run_large.last_compaction_step, Some(0));
-    assert_eq!(run_large.last_ctx_tokens, 0);
-    Ok(())
-}
-
-#[tokio::test]
-async fn prepare_step_compacts_stale_tool_outputs() -> Result<(), Box<dyn std::error::Error>> {
-    let harness = StepTestHarness::new(2, 0)?;
-    let mut parent = harness.leaf_id.clone();
-    for idx in 0..20_usize {
-        let a = harness.storage.append_node(
-            harness.thread_id.clone(),
-            Some(parent),
-            NodeRole::Assistant,
-            format!("Calling tool {idx}"),
-            Some(
-                json!({ "tool_calls": [{ "id": format!("call-{idx}"), "name": "read", "arguments": r#"{"path":"src/lib.rs"}"# }] })
-                    .to_string(),
-            ),
-        )?;
-        let t = harness.storage.append_node(
-            harness.thread_id.clone(),
-            Some(a.id),
-            NodeRole::Tool,
-            format!("# src/lib.rs (lines 1..80)\n{}", "line content ".repeat(180)),
-            Some(json!({ "tool_result": { "call_id": format!("call-{idx}"), "name": "read", "is_error": false } }).to_string()),
-        )?;
-        parent = t.id;
-    }
-    let tail_asst = harness.storage.append_node(
-        harness.thread_id.clone(),
-        Some(parent),
-        NodeRole::Assistant,
-        "Analyzed reads.".to_owned(),
-        None,
-    )?;
-    let u_next = harness.storage.append_node(
-        harness.thread_id.clone(),
-        Some(tail_asst.id),
-        NodeRole::User,
-        "Continue step 1.".to_owned(),
-        None,
-    )?;
-    harness.storage.set_kv_meta(
-        format!("provider.adv:{}", harness.provider.id),
-        json!({ "modelOverrides": { TEST_CHAT_MODEL: { "contextLimit": 8_000 } } }).to_string(),
-    )?;
-    let mut run = harness.durable_run();
-    run.current_parent_id = u_next.id;
-
-    let step1 = prepare_ready(&mut run).await?;
-    let dedup_step1 = step1
-        .history
-        .iter()
-        .filter(|n| n.role == NodeRole::Tool && n.content.contains("[dedup: read `src/lib.rs`"))
-        .count();
-    assert!(dedup_step1 >= 15);
-
-    let u_step2 = harness.storage.append_node(
-        harness.thread_id.clone(),
-        Some(run.current_parent_id.clone()),
-        NodeRole::User,
-        "Continue step 2.".to_owned(),
-        None,
-    )?;
-    run.current_parent_id = u_step2.id;
-    let step2 = prepare_ready(&mut run).await?;
-    let dedup_step2 = step2
-        .history
-        .iter()
-        .filter(|n| n.role == NodeRole::Tool && n.content.contains("[dedup: read `src/lib.rs`"))
-        .count();
-    assert_eq!(dedup_step2, dedup_step1);
     Ok(())
 }

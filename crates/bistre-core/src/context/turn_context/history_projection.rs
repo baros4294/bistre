@@ -16,7 +16,7 @@ pub(crate) fn history_open_permitted(catalog: &ActiveToolCatalog) -> bool {
         && catalog.permissions.get(crate::history_recall::OPEN) != Some(&ToolPermission::Off)
 }
 
-pub(crate) use bistre_protocol::compaction::TurnHistoryOptions;
+pub(crate) use crate::compaction::TurnHistoryOptions;
 
 /// Resolves the active tool catalog, failing cleanly on storage errors instead of silently
 /// substituting an empty catalog (`flatten_tool_history = true`).
@@ -99,11 +99,8 @@ pub(crate) fn load_turn_context(
     system_prompt: &str,
 ) -> BistreResult<(Vec<NodeRecord>, ThreadMode, String)> {
     let mode = load_thread_mode(storage, thread_id)?;
-    let prompt = build_frozen_system_prompt(storage, thread_id, mode, system_prompt)?;
-    let opts = TurnHistoryOptions {
-        base_tokens: compaction::estimate_tokens_for_text(&prompt),
-        ..TurnHistoryOptions::default()
-    };
+    let prompt = build_frozen_system_prompt(storage, thread_id, mode, system_prompt);
+    let opts = TurnHistoryOptions::default();
     let history = project_turn_history_with_mode(storage, thread_id, parent_id, mode, opts)?;
     Ok((history, mode, prompt))
 }
@@ -126,14 +123,13 @@ pub(crate) fn build_frozen_system_prompt(
     thread_id: &str,
     mode: ThreadMode,
     system_prompt: &str,
-) -> BistreResult<String> {
+) -> String {
     let mut prompt = system_prompt.to_owned();
-    crate::projects::append_project_instructions(storage, thread_id, &mut prompt)?;
     // Reads AGENTS.md and walks SKILL.md files: off the worker a reply may stream on.
     crate::off_worker::in_place(|| {
         crate::agent_context::append_agent_prompt_context(storage, thread_id, mode, &mut prompt);
     });
-    Ok(prompt)
+    prompt
 }
 
 fn fail_closed_filter<T>(res: BistreResult<T>, msg: &str, pred: impl FnOnce(T) -> bool) -> bool {
@@ -215,8 +211,8 @@ pub(crate) fn project_turn_history_with_mode(
     let projected = crate::context_exclusion::apply(raw_effective, &excluded);
     let history_open_available = if let Some(flag) = opts.history_open_available {
         flag
-    } else if let Some(permitted) = opts.history_open_permitted {
-        permitted && compaction::history_opens_with_summary(&projected)
+    } else if opts.history_open_permitted.is_some() {
+        false
     } else {
         let mut catalog = resolve_turn_tool_catalog_strict(storage, thread_id, mode)?;
         crate::history_recall::offer(&mut catalog, &projected);
@@ -229,18 +225,9 @@ pub(crate) fn project_turn_history_with_mode(
         history_limit,
     );
     let parsed = crate::context::parsed_history::ParsedHistory::from_vec(effective);
-    let policy = compaction::TurnToolCompactionPolicy {
-        max_tool_chars: 1_200,
-        ctx_window: opts.ctx_window,
-        base_tokens: opts.base_tokens,
-        cache_ratio_permille: opts.cache_ratio_permille,
-        is_continuing: opts.is_continuing,
-        history_open_available,
-    };
-    let compacted = compaction::compact_tool_outputs_for_turn_parsed(parsed, &policy);
     // An assistant turn with no text and no tool call (a stopped reply that only
     // thought) is never sent back: providers reject an empty assistant message.
-    let mut sendable = crate::context::parsed_history::answer_dangling_tool_calls_parsed(compacted);
+    let mut sendable = crate::context::parsed_history::answer_dangling_tool_calls_parsed(parsed);
     sendable.retain_with_meta(|n, meta| {
         n.role != NodeRole::Assistant || !n.content.trim().is_empty() || !meta.tool_calls.is_empty()
     });
@@ -250,45 +237,14 @@ pub(crate) fn project_turn_history_with_mode(
     ))
 }
 
-/// Projects the active branch via the DAG `BranchFold` pipeline when a folded DAG ref matches
-/// `leaf_id`, falling back transparently to `list_effective_branch` for legacy pre-fold threads.
+/// Projects the active branch starting at `pinned_start` (if set).
 pub(crate) fn project_branch_via_dag_fold(
     storage: &StorageHandle,
     thread_id: &str,
     leaf_id: &str,
     pinned_start: Option<&str>,
 ) -> BistreResult<Vec<NodeRecord>> {
-    let legacy = storage.list_effective_branch(thread_id, leaf_id, pinned_start)?;
-    let Some(summary) = legacy
-        .iter()
-        .find(|n| n.role == NodeRole::CompactionSummary)
-    else {
-        return Ok(legacy);
-    };
-    let fold_id = compaction::parse_meta_json(summary.provider_meta_json.as_deref())
-        .and_then(|v| v.get("dag_fold_node_id")?.as_str().map(str::to_owned));
-    let Some(fold_id) = fold_id else {
-        return Ok(legacy);
-    };
-    if storage.get_dag_ref(thread_id, "folded")?.is_none() || leaf_id != summary.id {
-        return Ok(legacy);
-    }
-    let dag = storage.load_thread_dag(thread_id)?;
-    let Some(mut records) =
-        bistre_protocol::dag::project_dag_ref_records(&dag, thread_id, "folded")?
-    else {
-        return Ok(legacy);
-    };
-    if let Some(rec) = records
-        .iter_mut()
-        .find(|n| n.role == NodeRole::CompactionSummary && n.id == fold_id)
-    {
-        rec.id.clone_from(&summary.id);
-        rec.content.clone_from(&summary.content);
-        rec.provider_meta_json
-            .clone_from(&summary.provider_meta_json);
-    }
-    Ok(records)
+    storage.list_effective_branch(thread_id, leaf_id, pinned_start)
 }
 
 /// Metadata marker identifying an ephemeral trailing turn context message (dynamic tool notices,

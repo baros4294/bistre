@@ -1,5 +1,3 @@
-pub(crate) mod compaction;
-pub(crate) use bistre_protocol::run_machine::compaction_salience;
 pub(crate) mod context_breakdown;
 pub(crate) mod context_exclusion;
 pub(crate) mod context_prune;
@@ -7,6 +5,7 @@ pub(crate) mod continuation;
 pub(crate) mod cost;
 pub(crate) mod grounding;
 pub(crate) mod harness_prompt;
+pub(crate) mod history_helpers;
 pub(crate) mod history_limit;
 pub(crate) mod history_recall;
 pub(crate) mod long_decode;

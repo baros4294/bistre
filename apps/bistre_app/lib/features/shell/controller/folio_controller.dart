@@ -363,35 +363,17 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<void> loadProjects() => nonFatalVoid(
-    'load_projects',
-    () async => catalog.projects = await gateway.listProjects(),
-  );
+  Future<void> loadProjects() async {
+    catalog.projects = const [];
+  }
 
-  Future<EngineProject?> saveProject(EngineProject project) =>
-      guardNullable(() async {
-        final saved = await gateway.saveProject(project);
-        catalog.projects = await gateway.listProjects();
-        if (catalog.editingProjectId == '') catalog.editingProjectId = saved.id;
-        syncChatFolder();
-        if (prefs.settingsOpen) clearSettingsDiagnostic();
-        showToast(L10nKey.toastSettingsSaved);
-        notify(StoreMask.thread | StoreMask.catalog);
-        return saved;
-      });
+  Future<EngineProject?> saveProject(EngineProject project) async => null;
 
-  Future<void> deleteProject(String projectId) => guardVoid(() async {
-    await gateway.deleteProject(projectId);
-    if (catalog.editingProjectId == projectId) catalog.editingProjectId = null;
-    final closedHub = prefs.activeProjectWorkspaceId == projectId;
-    if (closedHub) prefs.activeProjectWorkspaceId = null;
-    await _reloadProjectsAndChats(extraMask: closedHub ? StoreMask.prefs : 0);
-    showToast(L10nKey.toastDeleted);
-  });
+  Future<void> deleteProject(String projectId) async {}
 
   Future<void> moveThreadToProject(String threadId, String? projectId) =>
       guardVoid(() async {
-        await gateway.moveThreadToProject(threadId, projectId);
+        await gateway.moveThreadsToProjectBatch([threadId], projectId);
         await _reloadProjectsAndChats();
       });
 
@@ -404,11 +386,7 @@ class FolioController extends FolioControllerBase
       createNewFolio(projectId: projectId);
 
   Future<void> _reloadProjectsAndChats({int extraMask = 0}) async {
-    final (projects, threads) = await (
-      gateway.listProjects(),
-      gateway.listThreads(),
-    ).wait;
-    catalog.projects = projects;
+    final threads = await gateway.listThreads();
     threadStore
       ..threads = withoutPendingDeletes(threads)
       ..syncActiveThreadFromList();

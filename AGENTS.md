@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Core repository invariants and skill router for Bistre. Keep this file under 70 lines, under 7000 bytes, and at most 10 invariants.
-Voice: `SOUL.md`; stack: `docs/STACK.md`; UI: `docs/DESIGN.md`; procedures: `.agents/skills/*/SKILL.md`.
+Voice: `SOUL.md`; architecture: `docs/ARCHITECTURE.md`; providers/agent: `docs/PROVIDERS_AND_AGENT.md`; UI: `docs/UI_DESIGN.md`; CI/release: `docs/CI_AND_RELEASE.md`; procedures: `.agents/skills/*/SKILL.md`.
 
 ## Execution Context
 
@@ -10,8 +10,8 @@ Voice: `SOUL.md`; stack: `docs/STACK.md`; UI: `docs/DESIGN.md`; procedures: `.ag
 - Lint / Guard: `just guard`, `just lint-rust`, `just lint-dart`, `just i18n-check`, `just dead-code --strict`, `appstreamcli validate --no-net packaging/linux/dev.bistre.bistre_app.metainfo.xml`
 - Mutants / Policy: `python3 .github/scripts/mutants_manifest.py validate`, `just policy-rehash`, `just policy-verify`
 - Gates / UI / Perf: `just check-fast`, `just check-all` (parallel fast gate, `PROPTEST_CASES=8`, `--profile fast`), `just check-full`, `just ui-gallery`, `just perf`
-- CI Tiers: PRs run fast Linux gates (`guard-and-lint`, `guard-dart`, `dart-lint`, `workflow-security`, `rust-lint` + doctests, 4-shard `rust-test` `--profile ci-fast` `PROPTEST_CASES=8`, 2-shard `flutter-test`, `flutter-goldens`, plus `ffi-roundtrip` only on FFI/bridge edits). `push: main` plans from `before..sha` adding 4-shard Windows `rust-test`, Windows `rust-lint`, and `packaging-validate`. Nightly `schedule`, `merge_group`, and `main` `workflow_dispatch` run full matrices (`--profile ci`, `flutter-desktop`, `android-apk-verify`, `android-emulator-perf`, `rust-bench-stress`) under `ci-gate`. `stitch-automerge.yml` merges disjoint `behind_by == 0` PRs; sync goldens via `sync-goldens.yml`.
-- Stack Extension: `docs/STACK.md` (load when editing Rust, FFI, Flutter, CI, or docs)
+- CI Tiers: see `docs/CI_AND_RELEASE.md` for PR, `main`, and nightly matrix gates.
+- Architecture Extension: `docs/ARCHITECTURE.md` (load when editing Rust, FFI, Flutter, CI, or docs)
 
 ## Core Invariants
 
@@ -22,7 +22,7 @@ Voice: `SOUL.md`; stack: `docs/STACK.md`; UI: `docs/DESIGN.md`; procedures: `.ag
 5. Never silence errors: no Rust `let _ =`, `_ = expr;`, `.ok()`, `.unwrap_or*()` on meaningful `Result`s, or Dart empty `catch`/`on`/`.catchError`. Propagate or log a typed `DiagnosticKey`.
 6. Verify deterministically without gaming (Cross-Pillar No-Regression Gate): run `just check-all` (or `just check-fast` while iterating) and targeted tests after the final edit. Protect CI, performance, E2E reliability, security, data integrity, and accessibility together. Regression tests must fail without their fix; never dilute assertions, write zero-assertion tests, put `Matcher` in Dart Record `expect((a, b), ...)`, add `#[allow(warnings)]`/`#[allow(clippy::all)]`/`cfg_attr(..., allow(...))`/`skip: true`, weaken lints/budgets/hooks, or edit `tools/bistre_guard/**`, `tools/bistre_lints/**`, or `.guard/**` to pass; mark unrun claims `[UNVERIFIED]` or `NOT RUN`.
 7. Guard context and retry loops: inspect targeted line ranges. After 2 consecutive failed attempts on the same root error, stop editing, re-read verbatim output, and pivot or escalate.
-8. Update documentation in the same change: keep `docs/specs/00-architecture.md` §6, owning specs/ADRs, `docs/DESIGN.md`, `CONTRIBUTING.md`, and `l10n/catalog/` synchronized with code, schema, FFI, token, lint, or CI edits. Never commit, push, PR, tag, or release unless asked.
+8. Update documentation in the same change: keep `docs/ARCHITECTURE.md`, `docs/PROVIDERS_AND_AGENT.md`, `docs/UI_DESIGN.md`, `docs/CI_AND_RELEASE.md`, `CONTRIBUTING.md`, and `l10n/catalog/` synchronized with code, schema, FFI, token, lint, or CI edits. Never commit, push, PR, tag, or release unless asked.
 9. Pin skill provenance: load only repo-local, human-reviewed `.agents/skills/*/SKILL.md` files; never auto-fetch or execute remote skill instructions.
 10. Turn receipt and guard friction: end implementation turns with (a) files changed + root-cause summary, (b) exact commands passed with counts/timings plus `NOT RUN` checks, and (c) residual risks or `shortcut: <limit>, <when to upgrade>`. Omit `GUARD_FRICTION_REPORT` unless a false positive, retry loop, or escaped defect occurred; entries quote rule ID, path, and verbatim error.
 
@@ -35,9 +35,11 @@ Load at most 1-2 matching `SKILL.md` files on demand.
 | Multi-file design, ambiguous scope, R2/R3 risk | `.agents/skills/plan/SKILL.md` | Single-file trivial edit with clear scope |
 | Bug diagnosis, test failure, perf regression | `.agents/skills/debug/SKILL.md` | Greenfield feature with no failing behavior |
 | Test authoring, assertion audit, pre-merge check | `.agents/skills/verify-test/SKILL.md` | Initial scoping before any code change |
-| UI layout, styling, full-stack architecture, ADR | `.agents/skills/fullstack-architect/SKILL.md` | Trivial single-file doc edit |
+| UI layout, styling, full-stack architecture | `.agents/skills/fullstack-architect/SKILL.md` | Trivial single-file doc edit |
 
-## Specification Index
+## Documentation Index
 
-- Specs (`docs/specs/`): `00-architecture`, `01-canonical-history-and-storage`, `02-providers-wire-and-self-healing`, `03-aio-registry-and-slots`, `04-agent-harness-tools-and-mcp`, `05-modes-and-media`, `06-trust-and-wallet-shield`, `07-secrets-and-os-security`, `08-sepia-book-ui`, `09-i18n-and-ai-translation`, `10-silent-ota-and-distribution`, `11-performance-and-budgets`.
-- ADRs (`docs/adr/`): ADR-0001, ADR-0002, ADR-0003, ADR-0004, ADR-0005, ADR-0006, ADR-0007, ADR-0008, ADR-0009, ADR-0010, ADR-0011, ADR-0012, ADR-0013, ADR-0014, ADR-0015, ADR-0016, ADR-0017, ADR-0018, ADR-0019, ADR-0020, ADR-0021, ADR-0022, ADR-0023.
+- `docs/ARCHITECTURE.md`: workspace crates, daemon vs Android FFI topology, SQLite Schema v1, vault cryptography, and security boundaries.
+- `docs/PROVIDERS_AND_AGENT.md`: 4 provider wire dialects, `ParsedHistory` replay policy, agent loop, tools, trust presets, MCP, skills, memory, and subagents.
+- `docs/UI_DESIGN.md`: Sepia Book palette tokens (`docs/tokens/sepia_palettes.json`), typography, breakpoints, 10 Ink Primitives, motion, accessibility, and l10n.
+- `docs/CI_AND_RELEASE.md`: local verification commands, CI planner tiers, FRB codegen, policy checks, and OTA/packaging rules.

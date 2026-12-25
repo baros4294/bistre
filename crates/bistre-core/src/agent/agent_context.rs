@@ -199,6 +199,40 @@ pub(crate) fn append_agent_prompt_context(
     append_agent_prompt_context_with_home(storage, thread_id, mode, prompt, home.as_deref());
 }
 
+/// The folders a chat's tools work in: an assistant's workspace folder override when set,
+/// else the folders the app has open.
+pub(crate) fn workspace_roots_for_with_override(
+    storage: &StorageHandle,
+    _thread_id: Option<&str>,
+    assistant_workspace_root: Option<&str>,
+) -> Vec<PathBuf> {
+    if let Some(root) = crate::assistant_tools::sanitize_workspace_root(assistant_workspace_root) {
+        return vec![root];
+    }
+    load_workspace_roots(storage)
+}
+
+/// The folders a chat's tools work in: an assistant's workspace folder override when set,
+/// else the folders the app has open.
+pub(crate) fn workspace_roots_for(
+    storage: &StorageHandle,
+    thread_id: Option<&str>,
+) -> Vec<PathBuf> {
+    let assistant_root =
+        match crate::assistant_tools::load_thread_assistant_overrides(storage, thread_id) {
+            Ok(Some(ov)) => ov.workspace_root,
+            Ok(None) => None,
+            Err(err) => {
+                crate::events::warn_err(
+                    &err,
+                    "assistant tool overrides unreadable; skipping workspace folders",
+                );
+                return Vec::new();
+            }
+        };
+    workspace_roots_for_with_override(storage, thread_id, assistant_root.as_deref())
+}
+
 /// Same as [`append_agent_prompt_context`] with an explicit `home_dir` for deterministic testing.
 pub(crate) fn append_agent_prompt_context_with_home(
     storage: &StorageHandle,
@@ -210,11 +244,7 @@ pub(crate) fn append_agent_prompt_context_with_home(
     #[cfg(test)]
     crate::engine::engine_runs_step_tests::note_append_agent_prompt_context();
     let tools_on = effective_trust_preset_for_thread(storage, thread_id) != TrustPreset::Off;
-    let roots = crate::events::ok_or_warn(
-        crate::projects::workspace_roots_for(storage, Some(thread_id)),
-        "chat folders unreadable; no workspace instructions or skills sent",
-    )
-    .unwrap_or_default();
+    let roots = workspace_roots_for(storage, Some(thread_id));
     if tools_on {
         append_harness_prompt(mode, &roots, prompt);
     }
@@ -228,11 +258,7 @@ pub(crate) fn append_agent_prompt_context_with_home(
         append_prompt_section(prompt, &skills_section);
     }
 
-    let project_id = crate::events::ok_or_warn(
-        resolve_thread_project(storage, thread_id),
-        "thread project lookup unavailable for memory prompt context",
-    )
-    .flatten();
+    let project_id = resolve_thread_project(storage, thread_id);
     let access = MemoryAccessScope::new(thread_id, project_id.as_deref());
     if let Some(entries) = crate::events::ok_or_warn(
         storage.list_memory_entries_scoped(None, &access),
@@ -303,14 +329,8 @@ fn format_memory_entries(
     )
 }
 
-pub(crate) fn resolve_thread_project(
-    storage: &StorageHandle,
-    thread_id: &str,
-) -> BistreResult<Option<String>> {
-    let Some(thread) = storage.get_thread(thread_id)? else {
-        return Ok(None);
-    };
-    Ok(storage.get_project(&thread.workspace_id)?.map(|p| p.id))
+pub(crate) fn resolve_thread_project(_storage: &StorageHandle, _thread_id: &str) -> Option<String> {
+    None
 }
 /// Executes `agent_memory` (`list`, `search`, `save`, or `delete`) against SQLite `memory_entries`.
 pub(crate) fn run_agent_memory(
@@ -328,7 +348,7 @@ pub(crate) fn run_agent_memory(
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| matches!(*s, "thread" | "project" | "global"));
-    let project_id = resolve_thread_project(storage, thread_id)?;
+    let project_id = resolve_thread_project(storage, thread_id);
     let access = MemoryAccessScope::new(thread_id, project_id.as_deref());
     match action {
         "list" => Ok(format_memory_entries(

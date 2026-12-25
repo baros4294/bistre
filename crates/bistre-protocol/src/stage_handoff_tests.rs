@@ -88,7 +88,7 @@ fn rewritten_summary_content_takes_precedence_over_stale_meta() {
     });
     let node = mk_node(
         "s1",
-        NodeRole::CompactionSummary,
+        NodeRole::System,
         "Edited summary.\n\n## Solved & Locked\n- Updated locked fact\n\n## Dismissed / Working-as-Intended\n- None",
         Some(stale_meta),
     );

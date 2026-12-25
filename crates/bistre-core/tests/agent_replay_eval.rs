@@ -24,13 +24,12 @@ use bistre_protocol::{
 };
 use bistre_storage::{AgentRunUpdate, ToolIntentState};
 use eval_support::{
-    ContinuationFixture, CrashPowerFixture, EvalResult, McpFailoverFixture,
-    OverflowCompactionFixture, PlanModeFixture, PrefetchFixture, ReleaseGate, ReplayEngineSpec,
-    ReplayEnv, RunFixture, ScriptedTransport, SteerFixture, SubagentDelegationFixture,
-    ToolFailureBreakerFixture, WaitingApprovalFixture, WorktreeConflictFixture,
-    build_replay_engine, build_turns, configure_provider_continuation, has_run_status,
-    init_git_repo, latest_assistant_text, load_fixture, parse_dialect, spawn_mcp_failover_server,
-    wait_for_run_finished, write_sandbox_file, write_workspace_files,
+    ContinuationFixture, CrashPowerFixture, EvalResult, McpFailoverFixture, PlanModeFixture,
+    PrefetchFixture, ReleaseGate, ReplayEngineSpec, ReplayEnv, RunFixture, ScriptedTransport,
+    SteerFixture, SubagentDelegationFixture, ToolFailureBreakerFixture, WaitingApprovalFixture,
+    WorktreeConflictFixture, build_replay_engine, build_turns, configure_provider_continuation,
+    has_run_status, init_git_repo, latest_assistant_text, load_fixture, parse_dialect,
+    spawn_mcp_failover_server, wait_for_run_finished, write_sandbox_file, write_workspace_files,
 };
 
 async fn run_multistep_once(
@@ -484,58 +483,6 @@ async fn eval_plan_mode_pauses() -> EvalResult {
         env.shutdown().await?;
     }
     Ok(())
-}
-
-#[tokio::test]
-async fn eval_mid_turn_overflow_compaction() -> EvalResult {
-    let fx: OverflowCompactionFixture = load_fixture("v1_overflow_compaction.json")?;
-    assert_eq!(fx.schema_version, 1);
-    let env = ReplayEnv::open(
-        ScriptedTransport::primary_only(build_turns(&fx.llm_turns)),
-        &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model)
-            .with_trust(TrustPreset::Off)
-            .without_ws(),
-    )
-    .await?;
-    let mut parent = None;
-    for idx in 0..fx.seed_pairs {
-        let u = env
-            .engine
-            .append_node(
-                env.thread_id.clone(),
-                parent,
-                NodeRole::User,
-                format!("Turn {idx}: {}", "x".repeat(400)),
-                None,
-            )
-            .await?;
-        let a = env
-            .engine
-            .append_node(
-                env.thread_id.clone(),
-                Some(u.id),
-                NodeRole::Assistant,
-                format!("Ack {idx}: {}", "y".repeat(400)),
-                None,
-            )
-            .await?;
-        parent = Some(a.id);
-    }
-    let mut rx = env.engine.subscribe_events();
-    env.engine
-        .send_and_stream_reply(env.thread_id.clone(), parent, fx.user_prompt.clone())
-        .await?;
-    let (cancelled, failed, _) = wait_for_run_finished(&mut rx, &env.thread_id).await?;
-    assert!(!cancelled && !failed);
-    assert_eq!(env.primary_run()?.status.as_str(), fx.expected.final_status);
-    assert_eq!(env.assistant_text()?, fx.expected.final_assistant_text);
-    assert_eq!(
-        env.transport.recorded_requests().await.len(),
-        fx.expected.expected_llm_calls
-    );
-    let nodes = env.engine.storage().list_nodes(&env.thread_id)?;
-    assert!(nodes.iter().any(|n| n.role == NodeRole::CompactionSummary));
-    env.shutdown().await
 }
 
 #[tokio::test]

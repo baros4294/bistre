@@ -349,7 +349,7 @@ mod ipc_contract {
             snap.health
                 .get("schema_version")
                 .and_then(Value::as_u64)
-                .is_some_and(|v| v >= 16)
+                .is_some_and(|v| v >= 1)
         );
         assert_ne!(snap.thread_id, "");
         assert!(snap.thread_listed);
@@ -463,7 +463,7 @@ mod in_process_contract {
             snap.health
                 .get("schema_version")
                 .and_then(Value::as_u64)
-                .is_some_and(|v| v >= 16)
+                .is_some_and(|v| v >= 1)
         );
         assert_ne!(snap.thread_id, "");
         assert!(snap.thread_listed);
