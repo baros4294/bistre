@@ -1,3 +1,5 @@
+import 'package:bistre_app/design/controls/press_feedback.dart';
+import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/streaming_frame_scheduler.dart';
 import 'package:bistre_app/features/chat/markdown/code_chunk_controller.dart';
@@ -5,6 +7,7 @@ import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_stream_cache.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
@@ -123,4 +126,87 @@ void registerStreamingPanelIdlePerfTests() {
     expect(modalHits, greaterThanOrEqualTo(5));
     expect(headerHits, greaterThanOrEqualTo(5));
   });
+
+  testWidgets(
+    'idle HoverHint, PressFeedback, EaseDecoration, and CodeChunkRichText omit eager wrappers',
+    (tester) async {
+      const theme = BistreThemeData.warmSepia;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: BistreTheme(
+            data: theme,
+            child: Overlay(
+              initialEntries: [
+                OverlayEntry(
+                  builder: (_) => SelectableRegion(
+                    selectionControls: emptyTextSelectionControls,
+                    child: const Column(
+                      children: [
+                        HoverHint(
+                          message: 'Copy code',
+                          child: PressFeedback(
+                            child: EaseDecoration(
+                              decoration: BoxDecoration(
+                                color: Color(0xFFFFFFFF),
+                              ),
+                              child: SizedBox(width: 24, height: 24),
+                            ),
+                          ),
+                        ),
+                        CodeChunkRichText(
+                          span: TextSpan(text: 'let x = 1;'),
+                          softWrap: false,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final hintScope = find.byType(HoverHint);
+      expect(
+        find.descendant(of: hintScope, matching: find.byType(OverlayPortal)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: hintScope,
+          matching: find.byType(CompositedTransformTarget),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: hintScope, matching: find.byType(AnimatedBuilder)),
+        findsNothing,
+      );
+      expect(find.text('let x = 1;'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(CodeChunkRichText),
+          matching: find.byType(Text),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(CodeChunkRichText),
+          matching: find.byType(SelectionContainer),
+        ),
+        findsNothing,
+      );
+      final rich = tester.widget<RichText>(
+        find.descendant(
+          of: find.byType(CodeChunkRichText),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(rich.selectionRegistrar, isNotNull);
+      expect(rich.selectionColor, isNotNull);
+    },
+  );
 }
