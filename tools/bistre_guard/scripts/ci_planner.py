@@ -131,7 +131,6 @@ ALL_JOBS: List[str] = [
 PR_EXCLUDED_JOBS: Set[str] = {
     "packaging-validate",
     "rust-windows",
-    "ffi-roundtrip",
     "flutter-desktop-linux",
     "flutter-desktop-windows",
     "android-arm64-16kb",
@@ -437,7 +436,6 @@ def plan_single_pr(
             "impacted_crates": sorted(crates_graph.keys()),
             "dart_guard": True,
             "rust_full_workspace": True,
-            "windows_rust_test": False,
         }
 
     if files and all(is_non_guarded_doc(f) for f in files):
@@ -446,7 +444,6 @@ def plan_single_pr(
             "impacted_crates": [],
             "dart_guard": False,
             "rust_full_workspace": False,
-            "windows_rust_test": False,
         }
 
     rev = build_reverse_crate_graph(crates_graph)
@@ -586,6 +583,8 @@ def plan_single_pr(
     if directly_touched_crates:
         has_guard_lint = True
         has_rust_linux = True
+        if is_main_commit:
+            has_rust_windows = True
 
     selected_jobs_set: Set[str] = set(extra_jobs)
     if has_guard_lint or has_supply_chain or has_github or has_packaging:
@@ -624,7 +623,6 @@ def plan_single_pr(
         "impacted_crates": sorted(impacted_crates),
         "dart_guard": has_dart_guard,
         "rust_full_workspace": has_rust_full_workspace,
-        "windows_rust_test": False,
     }
 
 
@@ -632,7 +630,6 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
     jobs = set(plan["selected_jobs"])
     rust_linux = "rust-linux" in jobs
     rust_windows = "rust-windows" in jobs
-    windows_rust_test = rust_windows and bool(plan.get("windows_rust_test", True))
     desktop_linux = "flutter-desktop-linux" in jobs
     desktop_windows = "flutter-desktop-windows" in jobs
     rust_os = [
@@ -657,12 +654,13 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
             [
                 {
                     "os": "windows-2025",
-                    "shard": 1,
-                    "shards": 1,
-                    "label": "windows-2025",
+                    "shard": shard,
+                    "shards": 4,
+                    "label": f"windows-2025, shard {shard}/4",
                 }
+                for shard in (1, 2, 3, 4)
             ]
-            if windows_rust_test
+            if rust_windows
             else []
         ),
     ]
@@ -754,7 +752,6 @@ def main() -> int:
             "impacted_crates": sorted(rust_crates.keys()),
             "dart_guard": True,
             "rust_full_workspace": True,
-            "windows_rust_test": args.event != "push",
         }
     else:
         files = [

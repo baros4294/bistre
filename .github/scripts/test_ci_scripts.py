@@ -6013,32 +6013,38 @@ class CiTieringAndPlannerTests(unittest.TestCase):
             "flutter-desktop-windows",
             "android-arm64-16kb",
             "packaging-validate",
-            "ffi-roundtrip",
         }
 
-        # On PRs (is_main_commit=False), heavy/non-Linux jobs never trigger even on platform/FFI/manifest edits.
-        for files, flags in (
-            (["apps/bistre_app/android/app/build.gradle.kts"], empty_flags),
-            (["apps/bistre_app/windows/runner/main.cpp"], empty_flags),
-            (["apps/bistre_app/linux/my_application.cc"], empty_flags),
-            (["packaging/linux/build-packages.sh"], empty_flags),
-            (["crates/bistre-ffi/src/lib.rs"], {**empty_flags, "touches_ffi_abi": True}),
-            (["Cargo.toml"], {**empty_flags, "touches_lockfile": True}),
-            (["apps/bistre_app/integration_test/streaming_perf_test.dart"], empty_flags),
-            (["tools/bistre_guard/lib/perf_runner.dart"], empty_flags),
+        # On PRs (is_main_commit=False), heavy/non-Linux jobs never trigger even on platform/manifest edits;
+        # ffi-roundtrip runs on PRs only when FFI/bridge/manifest paths change.
+        for files, flags, expect_ffi in (
+            (["apps/bistre_app/android/app/build.gradle.kts"], empty_flags, False),
+            (["apps/bistre_app/windows/runner/main.cpp"], empty_flags, False),
+            (["apps/bistre_app/linux/my_application.cc"], empty_flags, False),
+            (["packaging/linux/build-packages.sh"], empty_flags, False),
+            (["crates/bistre-ffi/src/lib.rs"], {**empty_flags, "touches_ffi_abi": True}, True),
+            (["apps/bistre_app/lib/bridge/api.dart"], empty_flags, True),
+            (["Cargo.toml"], {**empty_flags, "touches_lockfile": True}, True),
+            (["apps/bistre_app/integration_test/streaming_perf_test.dart"], empty_flags, False),
+            (["tools/bistre_guard/lib/perf_runner.dart"], empty_flags, False),
         ):
             pr_plan = ci_planner.plan_single_pr(files, flags)
             self.assertEqual(set(pr_plan["selected_jobs"]) & pr_excluded, set(), msg=f"files={files}")
             pr_out = ci_planner.format_outputs(pr_plan)
-            for key in ("rust_windows", "desktop_linux", "desktop_windows", "android", "packaging", "ffi_roundtrip"):
+            for key in ("rust_windows", "desktop_linux", "desktop_windows", "android", "packaging"):
                 self.assertEqual(pr_out[key], "false", msg=f"files={files} key={key}")
+            self.assertEqual(
+                pr_out["ffi_roundtrip"],
+                "true" if expect_ffi else "false",
+                msg=f"files={files} key=ffi_roundtrip",
+            )
 
         ffi_pr_plan = ci_planner.plan_single_pr(
             ["crates/bistre-ffi/src/lib.rs"], {**empty_flags, "touches_ffi_abi": True}
         )
         self.assertEqual(
             ffi_pr_plan["selected_jobs"],
-            ["guard-and-lint", "rust-linux", "flutter-test-linux"],
+            ["guard-and-lint", "rust-linux", "ffi-roundtrip", "flutter-test-linux"],
         )
 
         # On main commits (is_main_commit=True), 100% of matching platform/heavy jobs trigger.
@@ -6133,32 +6139,38 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn('cache-workspace-crates: "true"', rust_lint_job)
         self.assertIn("cargo fmt --all -- --check", rust_lint_job)
         self.assertIn("ffi-isolation", rust_lint_job)
+        self.assertIn('cargo test --doc --locked "${doctest_args[@]}"', rust_lint_job)
         self.assertNotIn("valgrind --tool=callgrind", rust_lint_job)
 
-        rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  rust-build-doctest:\n", 1)[0]
+        rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  ffi-roundtrip:\n", 1)[0]
         self.assertIn("if: needs.plan.outputs.rust_test == 'true'", rust_test_job)
         self.assertIn('cache-workspace-crates: "true"', rust_test_job)
         self.assertIn("include: ${{ fromJSON(needs.plan.outputs.rust_test_matrix) }}", rust_test_job)
         self.assertIn("mold-debs-v1-${{ runner.os }}-ubuntu-24.04", rust_test_job)
         self.assertIn("github.event_name == 'schedule'", rust_test_job)
+        self.assertIn('nextest_profile="ci-fast"', rust_test_job)
+        self.assertIn('--profile "$nextest_profile"', rust_test_job)
         self.assertNotIn("setup-flutter", rust_test_job)
         self.assertNotIn("cargo test --doc", rust_test_job)
         self.assertNotIn("ffi_roundtrip_test.dart", rust_test_job)
         self.assertNotIn("valgrind --tool=callgrind", rust_test_job)
         self.assertNotIn("Bounded-Memory Stress", rust_test_job)
 
-        rust_build_doctest_job = ci_yml.split("  rust-build-doctest:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
-        self.assertIn('cache-workspace-crates: "true"', rust_build_doctest_job)
-        self.assertIn('cache-save-if: "false"', rust_build_doctest_job)
-        self.assertIn("mold-debs-v1-${{ runner.os }}-ubuntu-24.04", rust_build_doctest_job)
-        self.assertIn('cargo test --doc --locked "${doctest_args[@]}"', rust_build_doctest_job)
-        self.assertIn(
-            "if: needs.plan.outputs.ffi_roundtrip == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true'",
-            rust_build_doctest_job,
-        )
+        ffi_roundtrip_job = ci_yml.split("  ffi-roundtrip:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
+        self.assertIn("if: needs.plan.outputs.ffi_roundtrip == 'true'", ffi_roundtrip_job)
+        self.assertIn('cache-workspace-crates: "true"', ffi_roundtrip_job)
+        self.assertIn('cache-save-if: "false"', ffi_roundtrip_job)
+        self.assertIn("mold-debs-v1-${{ runner.os }}-ubuntu-24.04", ffi_roundtrip_job)
+        self.assertIn("ffi_roundtrip_test.dart", ffi_roundtrip_job)
+        self.assertNotIn("cargo test --doc", ffi_roundtrip_job)
 
         android_apk_job = ci_yml.split("  android-apk-verify:\n", 1)[1].split("\n  android-emulator-perf:\n", 1)[0]
-        self.assertIn("github.event_name != 'pull_request'", android_apk_job)
+        self.assertIn("github.event_name == 'schedule'", android_apk_job)
+        self.assertIn("github.event_name == 'merge_group'", android_apk_job)
+        self.assertIn(
+            "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
+            android_apk_job,
+        )
         self.assertIn("verify-android-apk.sh", android_apk_job)
         self.assertIn("Run Android Kotlin unit tests", android_apk_job)
         self.assertNotIn("run-android-emulator-perf.sh", android_apk_job)
@@ -6196,7 +6208,7 @@ class CiTieringAndPlannerTests(unittest.TestCase):
             "- workflow-security",
             "- rust-lint",
             "- rust-test",
-            "- rust-build-doctest",
+            "- ffi-roundtrip",
             "- rust-bench-stress",
             "- flutter-test",
             "- flutter-goldens",
@@ -6215,7 +6227,7 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn('optional workflow-security "$PLAN_WORKFLOW_SECURITY" "$RES_WORKFLOW_SECURITY"', gate_job)
         self.assertIn('optional rust-lint "$PLAN_RUST" "$RES_RUST_LINT"', gate_job)
         self.assertIn('optional rust-test "$PLAN_RUST_TEST" "$RES_RUST_TEST"', gate_job)
-        self.assertIn('optional rust-build-doctest "$PLAN_RUST" "$RES_RUST_BUILD_DOCTEST"', gate_job)
+        self.assertIn('optional ffi-roundtrip "$PLAN_FFI_ROUNDTRIP" "$RES_FFI_ROUNDTRIP"', gate_job)
         self.assertIn('optional rust-bench-stress "$PLAN_BENCH_STRESS" "$RES_BENCH_STRESS"', gate_job)
         self.assertIn('optional flutter-test "$PLAN_FLUTTER" "$RES_FLUTTER"', gate_job)
         self.assertIn('optional flutter-goldens "$PLAN_FLUTTER" "$RES_FLUTTER_GOLDENS"', gate_job)
@@ -6458,8 +6470,7 @@ sys.exit(0)
             )
             main_data = json.loads(main_dispatch.stdout)
             self.assertEqual(main_data["plan"]["selected_jobs"], list(ci_planner.ALL_JOBS))
-            self.assertTrue(main_data["plan"]["windows_rust_test"])
-            self.assertEqual(len(json.loads(main_data["outputs"]["rust_test_matrix"])), 5)
+            self.assertEqual(len(json.loads(main_data["outputs"]["rust_test_matrix"])), 8)
             self.assertEqual(main_data["outputs"]["rust_test"], "true")
 
             schedule_main = subprocess.run(
@@ -6478,8 +6489,7 @@ sys.exit(0)
             )
             schedule_data = json.loads(schedule_main.stdout)
             self.assertEqual(schedule_data["plan"]["selected_jobs"], list(ci_planner.ALL_JOBS))
-            self.assertTrue(schedule_data["plan"]["windows_rust_test"])
-            self.assertEqual(len(json.loads(schedule_data["outputs"]["rust_test_matrix"])), 5)
+            self.assertEqual(len(json.loads(schedule_data["outputs"]["rust_test_matrix"])), 8)
 
             main_full = subprocess.run(
                 [
@@ -6502,7 +6512,7 @@ sys.exit(0)
             self.assertEqual(main_full_data["plan"]["selected_jobs"], list(ci_planner.ALL_JOBS))
             self.assertEqual(main_full_data["outputs"]["dart_guard"], "true")
             self.assertEqual(main_full_data["outputs"]["rust_full_workspace"], "true")
-            self.assertEqual(len(json.loads(main_full_data["outputs"]["rust_test_matrix"])), 5)
+            self.assertEqual(len(json.loads(main_full_data["outputs"]["rust_test_matrix"])), 8)
 
             manifest_changed = pathlib.Path(td) / "manifest.txt"
             manifest_changed.write_text("pubspec.yaml\n", encoding="utf-8")
@@ -6524,11 +6534,10 @@ sys.exit(0)
             )
             manifest_data = json.loads(main_manifest.stdout)
             self.assertEqual(manifest_data["plan"]["selected_jobs"], list(ci_planner.ALL_JOBS))
-            self.assertFalse(manifest_data["plan"]["windows_rust_test"])
             self.assertEqual(manifest_data["outputs"]["rust_windows"], "true")
             self.assertEqual(manifest_data["outputs"]["rust_os_matrix"], '["ubuntu-24.04","windows-2025"]')
             self.assertEqual(manifest_data["outputs"]["rust_test"], "true")
-            self.assertEqual(len(json.loads(manifest_data["outputs"]["rust_test_matrix"])), 4)
+            self.assertEqual(len(json.loads(manifest_data["outputs"]["rust_test_matrix"])), 8)
 
             win_script_changed = pathlib.Path(td) / "win_script.txt"
             win_script_changed.write_text(".github/scripts/ensure-windows-unzip.sh\n", encoding="utf-8")
@@ -6552,8 +6561,8 @@ sys.exit(0)
             self.assertEqual(win_script_data["outputs"]["rust_linux"], "false")
             self.assertEqual(win_script_data["outputs"]["rust_windows"], "true")
             self.assertEqual(win_script_data["outputs"]["rust_os_matrix"], '["windows-2025"]')
-            self.assertEqual(win_script_data["outputs"]["rust_test"], "false")
-            self.assertEqual(win_script_data["outputs"]["rust_test_matrix"], "[]")
+            self.assertEqual(win_script_data["outputs"]["rust_test"], "true")
+            self.assertEqual(len(json.loads(win_script_data["outputs"]["rust_test_matrix"])), 4)
 
             rust_changed = pathlib.Path(td) / "rust.txt"
             rust_changed.write_text("crates/bistre-daemon/src/main.rs\n", encoding="utf-8")
@@ -6598,8 +6607,7 @@ sys.exit(0)
     def test_rust_jobs_strip_cr_from_impacted_crates(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         rust_lint_job = ci_yml.split("  rust-lint:\n", 1)[1].split("\n  rust-test:\n", 1)[0]
-        rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  rust-build-doctest:\n", 1)[0]
-        rust_build_doctest_job = ci_yml.split("  rust-build-doctest:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
+        rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  ffi-roundtrip:\n", 1)[0]
 
         expected_loop = (
             "while IFS= read -r crate; do\n"
@@ -6609,7 +6617,6 @@ sys.exit(0)
         )
         self.assertIn(expected_loop, rust_lint_job)
         self.assertIn(expected_loop, rust_test_job)
-        self.assertIn(expected_loop, rust_build_doctest_job)
 
         bash_probe = (
             "set -euo pipefail\n"
@@ -6665,6 +6672,22 @@ sys.exit(0)
         self.assertIn("id: security-tools-cache", workflow_sec_job)
         self.assertIn("ci-security-tools-v1-${{ runner.os }}-actionlint-1.7.12-zizmor-1.33.1", workflow_sec_job)
 
+        self.assertIn('PROPTEST_CASES: "8"', ci_yml)
+        nextest_toml = (REPO_ROOT / ".config" / "nextest.toml").read_text(encoding="utf-8")
+        self.assertIn("[profile.fast]", nextest_toml)
+        self.assertIn("[profile.ci-fast]", nextest_toml)
+        for heavy_bin in (
+            "office_text_alloc",
+            "sandbox_confinement_redteam",
+            "skill_zip_fuzz",
+            "privacy_fail_closed_proptest",
+            "storage_resilience_fuzz",
+            "stress_contention",
+            "perf_benchmarks",
+            "callgrind_harness",
+        ):
+            self.assertIn(heavy_bin, nextest_toml)
+
         rust_lint_job = ci_yml.split("  rust-lint:\n", 1)[1].split("\n  rust-test:\n", 1)[0]
         self.assertNotIn("apt-get install -y --no-install-recommends mold", rust_lint_job)
         self.assertIn("cache-shared-key: rust-lint-v2-${{ matrix.os }}", rust_lint_job)
@@ -6672,8 +6695,9 @@ sys.exit(0)
         self.assertIn("if: steps.guard-bin-cache.outputs.cache-hit != 'true'", rust_lint_job)
         self.assertIn("IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}", rust_lint_job)
         self.assertIn("cargo fmt --all -- --check", rust_lint_job)
+        self.assertIn('cargo test --doc --locked "${doctest_args[@]}"', rust_lint_job)
 
-        rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  rust-build-doctest:\n", 1)[0]
+        rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  ffi-roundtrip:\n", 1)[0]
         self.assertIn("RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}", rust_test_job)
         self.assertIn("IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}", rust_test_job)
         self.assertIn('--partition "count:${SHARD_INDEX}/${SHARD_TOTAL}"', rust_test_job)
@@ -6684,10 +6708,10 @@ sys.exit(0)
             rust_test_job.index('run_nextest "$nextest_label"'),
         )
 
-        rust_build_doctest_job = ci_yml.split("  rust-build-doctest:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
-        self.assertIn('cargo test --doc --locked "${doctest_args[@]}"', rust_build_doctest_job)
-        self.assertIn('run_gate "Build Daemon & FFI"', rust_build_doctest_job)
-        self.assertIn("sudo dpkg -i", rust_build_doctest_job)
+        ffi_roundtrip_job = ci_yml.split("  ffi-roundtrip:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
+        self.assertIn("cargo build --locked -p bistre-daemon -p bistre-ffi", ffi_roundtrip_job)
+        self.assertIn("sudo dpkg -i", ffi_roundtrip_job)
+        self.assertIn("ffi_roundtrip_test.dart", ffi_roundtrip_job)
 
         flutter_job = ci_yml.split("  flutter-test:\n", 1)[1].split("\n  flutter-goldens:\n", 1)[0]
         self.assertIn("id: guard-bin-cache", flutter_job)
@@ -6711,6 +6735,12 @@ sys.exit(0)
         self.assertNotIn("test/shards/", goldens_job)
 
         desktop_job = ci_yml.split("  flutter-desktop:\n", 1)[1].split("\n  android-apk-verify:\n", 1)[0]
+        self.assertIn("github.event_name == 'schedule'", desktop_job)
+        self.assertIn("github.event_name == 'merge_group'", desktop_job)
+        self.assertIn(
+            "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
+            desktop_job,
+        )
         self.assertIn("fetch-depth: 1", desktop_job)
         self.assertNotIn("fetch-depth: 0", desktop_job)
         self.assertIn("id: desktop-rust-bin-cache", desktop_job)
@@ -6803,8 +6833,9 @@ sys.exit(0)
                 }
             )
             self.assertEqual(scoped_main["rust_linux"], "true")
+            self.assertEqual(scoped_main["rust_windows"], "true")
             self.assertEqual(scoped_main["rust_test"], "true")
-            self.assertEqual(len(json.loads(scoped_main["rust_test_matrix"])), 4)
+            self.assertEqual(len(json.loads(scoped_main["rust_test_matrix"])), 8)
             self.assertEqual(scoped_main["dart_guard"], "false")
             self.assertEqual(scoped_main["rust_full_workspace"], "false")
             self.assertEqual(scoped_main["flutter"], "false")
@@ -6834,10 +6865,10 @@ sys.exit(0)
             self.assertEqual(multi_commit_selective["flutter"], "true")
             self.assertEqual(multi_commit_selective["dart_guard"], "true")
             self.assertEqual(multi_commit_selective["android"], "false")
-            self.assertEqual(multi_commit_selective["rust_windows"], "false")
-            self.assertEqual(len(json.loads(multi_commit_selective["rust_test_matrix"])), 4)
+            self.assertEqual(multi_commit_selective["rust_windows"], "true")
+            self.assertEqual(len(json.loads(multi_commit_selective["rust_test_matrix"])), 8)
 
-            # Release commit push on main triggers full push:main checks without Windows nextest.
+            # Release commit push on main triggers full push:main checks including 4-way Windows nextest.
             (repo / "Cargo.toml").write_text('[workspace.package]\nversion = "2.9.1"\n', encoding="utf-8")
             git("add", ".")
             git("commit", "-m", "chore(release): release v2.9.1")
@@ -6857,9 +6888,9 @@ sys.exit(0)
             self.assertEqual(release_push["android"], "true")
             self.assertEqual(release_push["packaging"], "true")
             self.assertEqual(release_push["rust_test"], "true")
-            self.assertEqual(len(json.loads(release_push["rust_test_matrix"])), 4)
+            self.assertEqual(len(json.loads(release_push["rust_test_matrix"])), 8)
 
-            # workflow_dispatch on main and nightly schedule run the unconditional full matrix including Windows nextest.
+            # workflow_dispatch on main and nightly schedule run the unconditional full matrix including 4-way Windows nextest.
             for event_name in ("workflow_dispatch", "schedule"):
                 full_unconditional = run_plan(
                     {
@@ -6873,7 +6904,7 @@ sys.exit(0)
                 self.assertEqual(full_unconditional["dart_guard"], "true")
                 self.assertEqual(full_unconditional["rust_full_workspace"], "true")
                 self.assertEqual(full_unconditional["rust_test"], "true")
-                self.assertEqual(len(json.loads(full_unconditional["rust_test_matrix"])), 5)
+                self.assertEqual(len(json.loads(full_unconditional["rust_test_matrix"])), 8)
 
             # push: main falls back to full push:main matrix when before is zero, missing, or unreachable.
             for label, bad_before in (
@@ -6892,7 +6923,7 @@ sys.exit(0)
                 self.assertEqual(fallback_push["rust_windows"], "true", msg=label)
                 self.assertEqual(fallback_push["android"], "true", msg=label)
                 self.assertEqual(fallback_push["rust_test"], "true", msg=label)
-                self.assertEqual(len(json.loads(fallback_push["rust_test_matrix"])), 4, msg=label)
+                self.assertEqual(len(json.loads(fallback_push["rust_test_matrix"])), 8, msg=label)
 
             pr_fallback = run_plan(
                 {
@@ -7163,8 +7194,9 @@ sys.exit(0)
         self.assertEqual(ffi_main_out["rust_os_matrix"], '["ubuntu-24.04","windows-2025"]')
         self.assertEqual(ffi_main_out["rust_test"], "true")
         ffi_main_matrix = json.loads(ffi_main_out["rust_test_matrix"])
-        self.assertEqual(len(ffi_main_matrix), 4)
-        self.assertTrue(all(entry["os"] == "ubuntu-24.04" for entry in ffi_main_matrix))
+        self.assertEqual(len(ffi_main_matrix), 8)
+        self.assertEqual(sum(1 for entry in ffi_main_matrix if entry["os"] == "ubuntu-24.04"), 4)
+        self.assertEqual(sum(1 for entry in ffi_main_matrix if entry["os"] == "windows-2025"), 4)
 
         nightly_full_out = ci_planner.format_outputs(
             {
@@ -7172,12 +7204,19 @@ sys.exit(0)
                 "impacted_crates": [],
                 "dart_guard": True,
                 "rust_full_workspace": True,
-                "windows_rust_test": True,
             }
         )
         nightly_matrix = json.loads(nightly_full_out["rust_test_matrix"])
-        self.assertEqual(len(nightly_matrix), 5)
-        self.assertEqual(nightly_matrix[4], {"os": "windows-2025", "shard": 1, "shards": 1, "label": "windows-2025"})
+        self.assertEqual(len(nightly_matrix), 8)
+        self.assertEqual(
+            nightly_matrix[4:],
+            [
+                {"os": "windows-2025", "shard": 1, "shards": 4, "label": "windows-2025, shard 1/4"},
+                {"os": "windows-2025", "shard": 2, "shards": 4, "label": "windows-2025, shard 2/4"},
+                {"os": "windows-2025", "shard": 3, "shards": 4, "label": "windows-2025, shard 3/4"},
+                {"os": "windows-2025", "shard": 4, "shards": 4, "label": "windows-2025, shard 4/4"},
+            ],
+        )
 
     def test_ci_and_codeql_plan_steps_scope_non_main_workflow_dispatch_against_origin_main(
         self,

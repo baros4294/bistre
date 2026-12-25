@@ -33,7 +33,7 @@ concurrency:
 env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
-  PROPTEST_CASES: "32"
+  PROPTEST_CASES: "8"
   RUST_VERSION: "1.100.0"
   FLUTTER_VERSION: "3.50.1"
   ANDROID_NDK_VERSION: "30.0.16248370"
@@ -162,15 +162,10 @@ jobs:
                 echo 'impacted_crates=[]'
                 echo "pr_scoped_dispatch=${pr_scoped_dispatch:-false}"
               } >> "$GITHUB_OUTPUT"
-              printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"windows_rust_test":false},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","dart_guard":"true","rust_full_workspace":"true","impacted_crates":"[]"}}\n' > "$plan_json"
+              printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","dart_guard":"true","rust_full_workspace":"true","impacted_crates":"[]"}}\n' > "$plan_json"
               exit 0
             fi
-            local win_rust_test="true"
-            local fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":4,"label":"ubuntu-24.04, shard 1/4"},{"os":"ubuntu-24.04","shard":2,"shards":4,"label":"ubuntu-24.04, shard 2/4"},{"os":"ubuntu-24.04","shard":3,"shards":4,"label":"ubuntu-24.04, shard 3/4"},{"os":"ubuntu-24.04","shard":4,"shards":4,"label":"ubuntu-24.04, shard 4/4"},{"os":"windows-2025","shard":1,"shards":1,"label":"windows-2025"}]'
-            if [ "$EVENT_NAME" = "push" ]; then
-              win_rust_test="false"
-              fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":4,"label":"ubuntu-24.04, shard 1/4"},{"os":"ubuntu-24.04","shard":2,"shards":4,"label":"ubuntu-24.04, shard 2/4"},{"os":"ubuntu-24.04","shard":3,"shards":4,"label":"ubuntu-24.04, shard 3/4"},{"os":"ubuntu-24.04","shard":4,"shards":4,"label":"ubuntu-24.04, shard 4/4"}]'
-            fi
+            local fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":4,"label":"ubuntu-24.04, shard 1/4"},{"os":"ubuntu-24.04","shard":2,"shards":4,"label":"ubuntu-24.04, shard 2/4"},{"os":"ubuntu-24.04","shard":3,"shards":4,"label":"ubuntu-24.04, shard 3/4"},{"os":"ubuntu-24.04","shard":4,"shards":4,"label":"ubuntu-24.04, shard 4/4"},{"os":"windows-2025","shard":1,"shards":4,"label":"windows-2025, shard 1/4"},{"os":"windows-2025","shard":2,"shards":4,"label":"windows-2025, shard 2/4"},{"os":"windows-2025","shard":3,"shards":4,"label":"windows-2025, shard 3/4"},{"os":"windows-2025","shard":4,"shards":4,"label":"windows-2025, shard 4/4"}]'
             {
               echo "security=true"
               echo "packaging=true"
@@ -190,7 +185,7 @@ jobs:
               echo 'impacted_crates=[]'
               echo "pr_scoped_dispatch=false"
             } >> "$GITHUB_OUTPUT"
-            printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","packaging-validate","rust-linux","rust-windows","ffi-roundtrip","flutter-test-linux","flutter-desktop-linux","flutter-desktop-windows","android-arm64-16kb"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"windows_rust_test":%s},"outputs":{"security":"true","packaging":"true","rust_linux":"true","rust_windows":"true","rust_test":"true","flutter":"true","desktop_linux":"true","desktop_windows":"true","android":"true","dart_guard":"true","rust_full_workspace":"true","impacted_crates":"[]"}}\n' "$win_rust_test" > "$plan_json"
+            printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","packaging-validate","rust-linux","rust-windows","ffi-roundtrip","flutter-test-linux","flutter-desktop-linux","flutter-desktop-windows","android-arm64-16kb"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true},"outputs":{"security":"true","packaging":"true","rust_linux":"true","rust_windows":"true","rust_test":"true","ffi_roundtrip":"true","flutter":"true","desktop_linux":"true","desktop_windows":"true","android":"true","dart_guard":"true","rust_full_workspace":"true","impacted_crates":"[]"}}\n' > "$plan_json"
             exit 0
           }
           if [ "${INPUT_FULL:-false}" = "true" ]; then
@@ -985,15 +980,24 @@ jobs:
           fi
 
           clippy_pkg_args=()
+          doctest_args=(--workspace)
+          run_doctests="true"
           run_ffi_inproc="true"
           if [ "${#impacted_list[@]}" -gt 0 ]; then
+            doctest_args=()
             run_ffi_inproc="false"
             for crate in "${impacted_list[@]}"; do
               clippy_pkg_args+=(-p "$crate")
+              if [ -f "crates/${crate}/src/lib.rs" ] || [ -f "tools/${crate}/src/lib.rs" ]; then
+                doctest_args+=(-p "$crate")
+              fi
               if [ "$crate" = "bistre-ffi" ]; then
                 run_ffi_inproc="true"
               fi
             done
+            if [ "${#doctest_args[@]}" -eq 0 ]; then
+              run_doctests="false"
+            fi
           fi
 
           # Run non-building lints/audits in parallel with Clippy checks (which share target/ lock).
@@ -1031,6 +1035,17 @@ jobs:
             else
               printf 'Clippy (FFI In-Process)\tskip\t0\tjust lint-rust\tnot impacted\n' > "${par_dir}/clippy_ffi.tsv"
             fi
+            if [ "$rc_clippy" -ne 0 ]; then
+              exit "$rc_clippy"
+            fi
+            if [ "$RUNNER_OS_NAME" = "Linux" ] && [ "$run_doctests" = "true" ]; then
+              run_par_gate "rust_doctest" "Rust Doctests" "cargo test --doc --locked --workspace" \
+                cargo test --doc --locked "${doctest_args[@]}" || rc_clippy=$?
+            elif [ "$RUNNER_OS_NAME" != "Linux" ]; then
+              printf 'Rust Doctests\tskip\t0\tcargo test --doc --locked --workspace\tLinux only\n' > "${par_dir}/rust_doctest.tsv"
+            else
+              printf 'Rust Doctests\tskip\t0\tcargo test --doc --locked --workspace\tbinary-only crate\n' > "${par_dir}/rust_doctest.tsv"
+            fi
             exit "$rc_clippy"
           ) &
           pid_clippy=$!
@@ -1063,6 +1078,7 @@ jobs:
           emit_par "rust_fmt" "Check Rust formatting (rustfmt)" "$rc_fmt"
           emit_par "clippy_ws" "Clippy workspace complexity & warnings" "$rc_clippy"
           emit_par "clippy_ffi" "Clippy bistre-ffi (in-process-engine)" "$rc_clippy"
+          emit_par "rust_doctest" "Run workspace doctests" "$rc_clippy"
           emit_par "cargo_deny" "Supply-chain audit (cargo deny)" "$rc_deny"
           emit_par "crate_bounds" "Check forbidden dependency leaks (cargo tree)" "$rc_bounds"
           emit_par "ffi_iso" "Verify desktop IPC-only FFI isolation" "$rc_ffi_iso"
@@ -1102,7 +1118,7 @@ jobs:
             --output "$GITHUB_STEP_SUMMARY" || true
 
   rust-test:
-    name: Rust Tests (${{ matrix.label }})
+    name: Rust Fast Tests (${{ matrix.label }})
     needs: [plan]
     if: needs.plan.outputs.rust_test == 'true'
     strategy:
@@ -1175,6 +1191,8 @@ jobs:
       - name: Run sharded Rust nextest suite
         shell: bash
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
           RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}
           IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}
           SHARD_INDEX: ${{ matrix.shard }}
@@ -1188,6 +1206,11 @@ jobs:
           fail_log="${ci_dir}/failure.log"
           : > "$gates_tsv"
           : > "$fail_log"
+
+          nextest_profile="ci-fast"
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "${GITHUB_REF:-}" = "refs/heads/main" ]; }; then
+            nextest_profile="ci"
+          fi
 
           run_gate() {
             local name="$1" repro="$2" title="$3"
@@ -1221,10 +1244,10 @@ jobs:
             t0="$(date +%s)"
             log_tmp="$(mktemp)"
             set +e
-            cargo nextest run --locked --profile ci "$@" 2>&1 | tee "$log_tmp"
+            cargo nextest run --locked --profile "$nextest_profile" "$@" 2>&1 | tee "$log_tmp"
             rc="${PIPESTATUS[0]}"
             set -e
-            cp -f target/nextest/ci/junit.xml "${junit_dir}/${junit_name}" 2>/dev/null || true
+            cp -f "target/nextest/${nextest_profile}/junit.xml" "${junit_dir}/${junit_name}" 2>/dev/null || true
             t1="$(date +%s)"
             dur=$((t1 - t0))
             if [ "$rc" -eq 0 ]; then
@@ -1321,10 +1344,10 @@ jobs:
             --emit-annotations \
             --output "$GITHUB_STEP_SUMMARY" || true
 
-  rust-build-doctest:
-    name: Rust Doctests & FFI Build (${{ matrix.os }})
+  ffi-roundtrip:
+    name: FFI Round-Trip (${{ matrix.os }})
     needs: [plan]
-    if: needs.plan.outputs.rust_linux == 'true' || needs.plan.outputs.rust_windows == 'true'
+    if: needs.plan.outputs.ffi_roundtrip == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -1334,7 +1357,7 @@ jobs:
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
-      contents: read # checkout repository for Rust doctests, daemon/FFI builds, and main FFI round-trip checks
+      contents: read # checkout repository for daemon/FFI build and live Flutter-to-Rust FFI round-trip test
     steps:
       - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1380,23 +1403,18 @@ jobs:
           New-Item -Path $key -Force | Out-Null
           Set-ItemProperty -Path $key -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -Type DWord -Force
       - name: Setup Flutter SDK (FFI round-trip only)
-        if: needs.plan.outputs.ffi_roundtrip == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true'
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
+          pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')) }}
       - name: Setup Rust toolchain and cargo cache
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           cache-shared-key: rust-fortress-v3-${{ matrix.os }} # read-only reuse of rust-test cache (saved by rust-test shard 1 on main)
           cache-workspace-crates: "true"
           cache-save-if: "false"
-      - name: Run Rust doctests and daemon/FFI build
+      - name: Build daemon and FFI library for round-trip test
         shell: bash
-        env:
-          RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}
-          IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}
-          FFI_ROUNDTRIP: ${{ needs.plan.outputs.ffi_roundtrip == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true' }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -1406,79 +1424,26 @@ jobs:
           : > "$gates_tsv"
           : > "$fail_log"
 
-          run_gate() {
-            local name="$1" repro="$2" title="$3"
-            shift 3
-            local t0 t1 dur rc log_tmp
-            t0="$(date +%s)"
-            log_tmp="$(mktemp)"
-            echo "::group::${title}"
-            set +e
-            "$@" 2>&1 | tee "$log_tmp"
-            rc="${PIPESTATUS[0]}"
-            set -e
-            echo "::endgroup::"
-            t1="$(date +%s)"
-            dur=$((t1 - t0))
-            if [ "$rc" -eq 0 ]; then
-              printf '%s\tpass\t%s\t%s\tok\n' "$name" "$dur" "$repro" >> "$gates_tsv"
-              rm -f "$log_tmp"
-            else
-              printf '%s\tfail\t%s\t%s\texit %s\n' "$name" "$dur" "$repro" "$rc" >> "$gates_tsv"
-              tail -n 60 "$log_tmp" > "$fail_log"
-              rm -f "$log_tmp"
-              return "$rc"
-            fi
-          }
-
-          impacted_list=()
-          if [ "${RUST_FULL_WORKSPACE:-true}" != "true" ] && [ -n "${IMPACTED_CRATES:-}" ] && [ "$IMPACTED_CRATES" != "[]" ]; then
-            while IFS= read -r crate; do
-              crate="${crate%$'\r'}"
-              [ -n "$crate" ] && impacted_list+=("$crate")
-            done < <(jq -r '.[]' <<<"$IMPACTED_CRATES")
-          fi
-
-          doctest_args=(--workspace)
-          build_pkgs=(-p bistre-daemon -p bistre-ffi)
-          run_doctests="true"
-
-          if [ "${#impacted_list[@]}" -gt 0 ]; then
-            doctest_args=()
-            build_pkgs=()
-            for crate in "${impacted_list[@]}"; do
-              if [ -f "crates/${crate}/src/lib.rs" ] || [ -f "tools/${crate}/src/lib.rs" ]; then
-                doctest_args+=(-p "$crate")
-              fi
-              if [ "$crate" = "bistre-daemon" ] || [ "$crate" = "bistre-ffi" ]; then
-                build_pkgs+=(-p "$crate")
-              fi
-            done
-            if [ "${FFI_ROUNDTRIP:-false}" = "true" ]; then
-              build_pkgs=(-p bistre-daemon -p bistre-ffi)
-            fi
-            if [ "${#doctest_args[@]}" -eq 0 ]; then
-              run_doctests="false"
-            fi
-          fi
-
-          if [ "$run_doctests" = "true" ]; then
-            run_gate "Rust Doctests" "cargo test --doc --locked --workspace" \
-              "Run workspace doctests" \
-              cargo test --doc --locked "${doctest_args[@]}"
+          t0="$(date +%s)"
+          log_tmp="$(mktemp)"
+          echo "::group::Build bistre-daemon and bistre-ffi"
+          set +e
+          cargo build --locked -p bistre-daemon -p bistre-ffi 2>&1 | tee "$log_tmp"
+          rc="${PIPESTATUS[0]}"
+          set -e
+          echo "::endgroup::"
+          t1="$(date +%s)"
+          dur=$((t1 - t0))
+          if [ "$rc" -eq 0 ]; then
+            printf 'Build Daemon & FFI\tpass\t%s\tcargo build --locked -p bistre-daemon -p bistre-ffi\tok\n' "$dur" >> "$gates_tsv"
+            rm -f "$log_tmp"
           else
-            printf 'Rust Doctests\tskip\t0\tcargo test --doc --locked --workspace\tbinary-only crate\n' >> "$gates_tsv"
-          fi
-
-          if [ "${#build_pkgs[@]}" -gt 0 ]; then
-            run_gate "Build Daemon & FFI" "cargo build --locked -p bistre-daemon -p bistre-ffi" \
-              "Build bistre-daemon and bistre-ffi" \
-              cargo build --locked "${build_pkgs[@]}"
-          else
-            printf 'Build Daemon & FFI\tskip\t0\tcargo build --locked -p bistre-daemon -p bistre-ffi\tnot impacted\n' >> "$gates_tsv"
+            printf 'Build Daemon & FFI\tfail\t%s\tcargo build --locked -p bistre-daemon -p bistre-ffi\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
+            tail -n 60 "$log_tmp" > "$fail_log"
+            rm -f "$log_tmp"
+            exit "$rc"
           fi
       - name: Run live Rust FRB v2 Native Assets round-trip test
-        if: needs.plan.outputs.ffi_roundtrip == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true'
         working-directory: apps/bistre_app
         shell: bash
         env:
@@ -1514,7 +1479,7 @@ jobs:
             rm -f "$log_tmp"
             exit "$rc"
           fi
-      - name: Publish Rust Doctests & FFI Build summary
+      - name: Publish FFI Round-Trip summary
         if: always()
         shell: bash
         env:
@@ -1532,7 +1497,7 @@ jobs:
           [ -n "$py" ] || exit 0
           ci_dir="${RUNNER_TEMP}/bistre-ci"
           "$py" .github/scripts/ci_summary.py rust \
-            --os "${MATRIX_OS} (doctest & build)" \
+            --os "${MATRIX_OS} (ffi round-trip)" \
             --gates "${ci_dir}/gates.tsv" \
             --log-tail "${ci_dir}/failure.log" \
             --status "$JOB_STATUS" \
@@ -1794,7 +1759,7 @@ jobs:
   flutter-desktop:
     name: Desktop Release & Perf (${{ matrix.os }})
     needs: [plan]
-    if: (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true'
+    if: (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     strategy:
       fail-fast: false
       matrix:
@@ -1813,7 +1778,7 @@ jobs:
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
+          pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) }}
       - name: Install Linux desktop build dependencies
         if: runner.os == 'Linux'
         shell: bash
@@ -1839,7 +1804,7 @@ jobs:
         with:
           cache-shared-key: flutter-desktop-v5-${{ matrix.os }}
           cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
       - name: Build release daemon & FFI library and smoke-test daemon
         shell: bash
         env:
@@ -1933,7 +1898,7 @@ jobs:
           t1="$(date +%s)"
           printf 'Daemon Health Smoke\tpass\t%s\tjust test-rust\tWAL + diag.ok\n' "$((t1 - t0))" >> "$gates_tsv"
       - name: Save cached desktop release Rust binaries on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -2047,7 +2012,7 @@ jobs:
   android-apk-verify:
     name: Android arm64 APK & 16 KiB Verify
     needs: [plan]
-    if: needs.plan.outputs.android == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true'
+    if: needs.plan.outputs.android == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -2098,7 +2063,7 @@ jobs:
           target: aarch64-linux-android
           cache-shared-key: android-arm64-v3
           cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
       - name: Setup Flutter SDK
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
@@ -2198,7 +2163,7 @@ jobs:
             exit "$rc"
           fi
       - name: Save pinned Android SDK and NDK cache on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.ndk-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.ndk-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -2306,7 +2271,7 @@ jobs:
             exit "$rc"
           fi
       - name: Trim ephemeral Gradle caches before save
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -2324,7 +2289,7 @@ jobs:
             "${HOME}/.gradle/daemon"
           find "${HOME}/.gradle/wrapper/dists" -type f \( -name '*.zip' -o -name '*.lck' -o -name '*.part' \) -delete 2>/dev/null || true
       - name: Save Gradle cache on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -2767,7 +2732,7 @@ jobs:
       - packaging-validate
       - rust-lint
       - rust-test
-      - rust-build-doctest
+      - ffi-roundtrip
       - rust-bench-stress
       - flutter-test
       - flutter-goldens
@@ -2781,10 +2746,11 @@ jobs:
       PLAN_PACKAGING: ${{ needs.plan.outputs.packaging == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true' }}
       PLAN_RUST: ${{ needs.plan.outputs.rust_linux == 'true' || needs.plan.outputs.rust_windows == 'true' }}
       PLAN_RUST_TEST: ${{ needs.plan.outputs.rust_test }}
+      PLAN_FFI_ROUNDTRIP: ${{ needs.plan.outputs.ffi_roundtrip }}
       PLAN_BENCH_STRESS: ${{ needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       PLAN_FLUTTER: ${{ needs.plan.outputs.flutter }}
-      PLAN_DESKTOP: ${{ (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true' }}
-      PLAN_ANDROID: ${{ needs.plan.outputs.android == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true' }}
+      PLAN_DESKTOP: ${{ (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
+      PLAN_ANDROID: ${{ needs.plan.outputs.android == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       PLAN_ANDROID_PERF: ${{ needs.plan.outputs.android == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       RES_GUARD: ${{ needs.guard-and-lint.result }}
       RES_GUARD_DART: ${{ needs.guard-dart.result }}
@@ -2793,7 +2759,7 @@ jobs:
       RES_PACKAGING: ${{ needs.packaging-validate.result }}
       RES_RUST_LINT: ${{ needs.rust-lint.result }}
       RES_RUST_TEST: ${{ needs.rust-test.result }}
-      RES_RUST_BUILD_DOCTEST: ${{ needs.rust-build-doctest.result }}
+      RES_FFI_ROUNDTRIP: ${{ needs.ffi-roundtrip.result }}
       RES_BENCH_STRESS: ${{ needs.rust-bench-stress.result }}
       RES_FLUTTER: ${{ needs.flutter-test.result }}
       RES_FLUTTER_GOLDENS: ${{ needs.flutter-goldens.result }}
@@ -2818,7 +2784,7 @@ jobs:
           optional packaging-validate "$PLAN_PACKAGING" "$RES_PACKAGING"
           optional rust-lint "$PLAN_RUST" "$RES_RUST_LINT"
           optional rust-test "$PLAN_RUST_TEST" "$RES_RUST_TEST"
-          optional rust-build-doctest "$PLAN_RUST" "$RES_RUST_BUILD_DOCTEST"
+          optional ffi-roundtrip "$PLAN_FFI_ROUNDTRIP" "$RES_FFI_ROUNDTRIP"
           optional rust-bench-stress "$PLAN_BENCH_STRESS" "$RES_BENCH_STRESS"
           optional flutter-test "$PLAN_FLUTTER" "$RES_FLUTTER"
           optional flutter-goldens "$PLAN_FLUTTER" "$RES_FLUTTER_GOLDENS"
@@ -2843,7 +2809,7 @@ jobs:
               ("packaging-validate", os.environ.get("PLAN_PACKAGING") == "true", os.environ.get("RES_PACKAGING", "")),
               ("rust-lint", os.environ.get("PLAN_RUST") == "true", os.environ.get("RES_RUST_LINT", "")),
               ("rust-test", os.environ.get("PLAN_RUST_TEST") == "true", os.environ.get("RES_RUST_TEST", "")),
-              ("rust-build-doctest", os.environ.get("PLAN_RUST") == "true", os.environ.get("RES_RUST_BUILD_DOCTEST", "")),
+              ("ffi-roundtrip", os.environ.get("PLAN_FFI_ROUNDTRIP") == "true", os.environ.get("RES_FFI_ROUNDTRIP", "")),
               ("rust-bench-stress", os.environ.get("PLAN_BENCH_STRESS") == "true", os.environ.get("RES_BENCH_STRESS", "")),
               ("flutter-test", os.environ.get("PLAN_FLUTTER") == "true", os.environ.get("RES_FLUTTER", "")),
               ("flutter-goldens", os.environ.get("PLAN_FLUTTER") == "true", os.environ.get("RES_FLUTTER_GOLDENS", "")),

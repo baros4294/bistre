@@ -48,12 +48,15 @@ const List<String> _nextestVerboseArgs = <String>[
   'counter',
 ];
 
-const List<_CheckTask> _fastParallelTasks = <_CheckTask>[
+const List<_CheckTask> _rustFastTasks = <_CheckTask>[
   _CheckTask('cargo-fmt', 'cargo', <String>[
     'fmt',
     '--all',
     '--check',
   ], repro: 'just fmt'),
+];
+
+const List<_CheckTask> _dartFastTasks = <_CheckTask>[
   _CheckTask('dart-format', 'dart', <String>[
     'format',
     '--output=none',
@@ -76,129 +79,82 @@ const List<_CheckTask> _fastParallelTasks = <_CheckTask>[
   ], repro: 'just lint-dart'),
 ];
 
-/// Runs the full local verification suite (`just check-all`) in two phases:
+const Map<String, String> _fastProptestEnv = <String, String>{
+  'PROPTEST_CASES': '8',
+};
+
+/// Runs the exhaustive local verification suite (`just check-full`), including
+/// doctests and heavy fuzz/proptest/stress/benchmark binaries.
+Future<int> runFullCheckAll(Directory repoRoot) =>
+    runFastCheckAll(repoRoot, full: true);
+
+/// Runs local verification (`just check-all` or scoped `pre-push`) in two phases:
 /// 1. Lock-free formatting, guards, i18n, cargo-deny, Dart/Flutter analysis, and tooling tests.
-/// 2. Heavy Cargo, daemon smoke, and 4-shard Flutter tests under [SingleRunLock].
-Future<int> runFastCheckAll(Directory repoRoot) async {
+/// 2. Concurrent Rust lint + nextest and `flutter test -j 4` under [SingleRunLock].
+///
+/// By default (`full: false`), Rust tests use `--profile fast` with `PROPTEST_CASES=8`
+/// and skip doctests; pass `full: true` (`just check-full`) for an exhaustive run.
+Future<int> runFastCheckAll(
+  Directory repoRoot, {
+  bool full = false,
+  List<String>? rustPackages,
+  bool runRust = true,
+  bool runFlutter = true,
+  bool runTools = true,
+}) async {
   final reporter = TerminalReporter.auto();
   final totalClock = Stopwatch()..start();
+  final label = full ? 'check-full' : 'check-all';
   stdout.writeln(
     reporter.renderBanner(
-      'check-all',
-      subtitle:
-          'Phase 1 static gates + Phase 2 locked Rust & 4-shard Flutter suites',
+      label,
+      subtitle: full
+          ? 'Phase 1 static gates + Phase 2 exhaustive Rust (incl. doctests & fuzz) & Flutter'
+          : 'Phase 1 static gates + Phase 2 parallel Rust fast tests & Flutter (-j 4)',
     ),
   );
 
-  final phase1Ok = await _runPhase1(
-    repoRoot,
-    reporter,
-    extraTasks: const <_CheckTask>[
-      _CheckTask('cargo-deny', 'cargo', <String>[
+  final phase1Tasks = <_CheckTask>[
+    if (runRust) ..._rustFastTasks,
+    if (runFlutter || runTools) ..._dartFastTasks,
+    if (runRust)
+      const _CheckTask('cargo-deny', 'cargo', <String>[
         'deny',
         '--locked',
         'check',
       ], repro: 'just lint-rust'),
-      _CheckTask('test-tools', 'dart', <String>[
+    if (runTools)
+      const _CheckTask('test-tools', 'dart', <String>[
         'test',
         'tools/bistre_lints',
         'tools/bistre_i18n',
         'tools/bistre_guard',
       ], repro: 'just test-tools'),
-    ],
-  );
+  ];
+
+  final phase1Ok = await _runPhase1(repoRoot, reporter, tasks: phase1Tasks);
   if (!phase1Ok) {
     totalClock.stop();
     stderr.writeln(
       reporter.renderVerdict(
         passed: false,
-        title: 'check-all failed in phase 1',
+        title: '$label failed in phase 1',
         elapsedMs: totalClock.elapsedMilliseconds,
       ),
     );
     return 1;
   }
 
-  final lock = SingleRunLock.tryAcquire(repoRoot);
-  if (lock == null) {
-    stderr.writeln(
-      'ERROR: another heavy verification run holds $verificationDir/$lockFileName; wait for it to finish.',
-    );
-    return 75;
-  }
-  try {
-    stdout.writeln(reporter.renderSectionHeader('Phase 2 - Rust & Flutter'));
-    final clippyCode = await runClippyComplexityGate(
+  if (runRust || runFlutter) {
+    final phase2Code = await _runPhase2(
       repoRoot,
-      acquireLock: false,
+      reporter,
+      full: full,
+      rustPackages: rustPackages,
+      runRust: runRust,
+      runFlutter: runFlutter,
     );
-    if (clippyCode != 0) return clippyCode;
-    final ffiClippyCode = await runClippyComplexityGate(
-      repoRoot,
-      packages: const <String>['bistre-ffi'],
-      features: const <String>['in-process-engine'],
-      acquireLock: false,
-    );
-    if (ffiClippyCode != 0) return ffiClippyCode;
-    final isolationCode = await runFfiIsolationGate(repoRoot);
-    if (isolationCode != 0) return isolationCode;
-
-    final nextestCode = await runWrappedStep(
-      repoRoot: repoRoot,
-      title: 'cargo-nextest',
-      executable: 'cargo',
-      args: const <String>['nextest', 'run', '--locked', '--workspace'],
-      reproCommand: 'just test-rust',
-      verboseExtraArgs: _nextestVerboseArgs,
-    );
-    if (nextestCode != 0) return nextestCode;
-
-    final ffiTestCode = await runWrappedStep(
-      repoRoot: repoRoot,
-      title: 'cargo-nextest-ffi',
-      executable: 'cargo',
-      args: const <String>[
-        'nextest',
-        'run',
-        '--locked',
-        '-p',
-        'bistre-ffi',
-        '--features',
-        'in-process-engine',
-      ],
-      reproCommand: 'just test-rust',
-      verboseExtraArgs: _nextestVerboseArgs,
-    );
-    if (ffiTestCode != 0) return ffiTestCode;
-
-    final docCode = await runWrappedStep(
-      repoRoot: repoRoot,
-      title: 'cargo-doctest',
-      executable: 'cargo',
-      args: const <String>['test', '--doc', '--locked', '--workspace'],
-      reproCommand: 'just test-rust',
-    );
-    if (docCode != 0) return docCode;
-
-    final smokeCode = await runSmokeCli(repoRoot);
-    if (smokeCode != 0) return smokeCode;
-
-    final flutterCode = await runFlutterShardedTests(repoRoot);
-    if (flutterCode != 0) return flutterCode;
-
-    final pruned = autoEnforceStorageBudget(repoRoot);
-    if (pruned != null) {
-      stdout.writeln(
-        reporter.renderCheckRow(
-          CheckStatus.warn,
-          'auto-prune',
-          detail:
-              '${pruned.removedEntries} stale entries (${formatBytes(pruned.reclaimedBytes)})',
-        ),
-      );
-    }
-  } finally {
-    lock.release();
+    if (phase2Code != 0) return phase2Code;
   }
 
   final fingerprints = fingerprintWorkspace(repoRoot);
@@ -218,11 +174,168 @@ Future<int> runFastCheckAll(Directory repoRoot) async {
   stdout.writeln(
     reporter.renderVerdict(
       passed: true,
-      title: 'check-all passed',
+      title: '$label passed',
       summary: '${fingerprints.length} verified file fingerprints recorded.',
       elapsedMs: totalClock.elapsedMilliseconds,
     ),
   );
+  return 0;
+}
+
+Future<int> _runPhase2(
+  Directory repoRoot,
+  TerminalReporter reporter, {
+  required bool full,
+  required List<String>? rustPackages,
+  required bool runRust,
+  required bool runFlutter,
+}) async {
+  final lock = SingleRunLock.tryAcquire(repoRoot);
+  if (lock == null) {
+    stderr.writeln(
+      'ERROR: another heavy verification run holds $verificationDir/$lockFileName; wait for it to finish.',
+    );
+    return 75;
+  }
+  try {
+    final concurrent = runRust && runFlutter;
+    stdout.writeln(
+      reporter.renderSectionHeader(
+        concurrent
+            ? 'Phase 2 - Rust & Flutter (parallel)'
+            : 'Phase 2 - ${runRust ? 'Rust' : 'Flutter'}',
+      ),
+    );
+    final futures = <Future<int>>[
+      if (runRust)
+        _runPhase2Rust(
+          repoRoot,
+          full: full,
+          rustPackages: rustPackages,
+          showSpinner: !concurrent,
+        ),
+      if (runFlutter)
+        runFlutterShardedTests(
+          repoRoot,
+          excludeTags: 'ffi',
+          showSpinner: !concurrent,
+        ),
+    ];
+    final codes = await Future.wait<int>(futures);
+    final firstFailure = codes.firstWhere((c) => c != 0, orElse: () => 0);
+    if (firstFailure != 0) return firstFailure;
+
+    final pruned = autoEnforceStorageBudget(repoRoot);
+    if (pruned != null) {
+      stdout.writeln(
+        reporter.renderCheckRow(
+          CheckStatus.warn,
+          'auto-prune',
+          detail:
+              '${pruned.removedEntries} stale entries (${formatBytes(pruned.reclaimedBytes)})',
+        ),
+      );
+    }
+    return 0;
+  } finally {
+    lock.release();
+  }
+}
+
+Future<int> _runPhase2Rust(
+  Directory repoRoot, {
+  required bool full,
+  required List<String>? rustPackages,
+  required bool showSpinner,
+}) async {
+  final scoped = rustPackages != null && rustPackages.isNotEmpty;
+  final checkFfi = !scoped || rustPackages.contains('bistre-ffi');
+  final checkIsolation = checkFfi || rustPackages.contains('bistre-core');
+  final checkSmoke = full || !scoped || rustPackages.contains('bistre-daemon');
+
+  final clippyCode = await runClippyComplexityGate(
+    repoRoot,
+    packages: scoped ? rustPackages : const <String>[],
+    acquireLock: false,
+  );
+  if (clippyCode != 0) return clippyCode;
+
+  if (checkFfi) {
+    final ffiClippyCode = await runClippyComplexityGate(
+      repoRoot,
+      packages: const <String>['bistre-ffi'],
+      features: const <String>['in-process-engine'],
+      acquireLock: false,
+    );
+    if (ffiClippyCode != 0) return ffiClippyCode;
+  }
+  if (checkIsolation) {
+    final isolationCode = await runFfiIsolationGate(repoRoot);
+    if (isolationCode != 0) return isolationCode;
+  }
+
+  final nextestEnv = full ? null : _fastProptestEnv;
+  final nextestArgs = <String>[
+    'nextest',
+    'run',
+    '--locked',
+    if (!full) ...<String>['--profile', 'fast'],
+    if (scoped)
+      for (final pkg in rustPackages) ...<String>['-p', pkg]
+    else
+      '--workspace',
+  ];
+  final nextestCode = await runWrappedStep(
+    repoRoot: repoRoot,
+    title: full ? 'cargo-nextest' : 'cargo-nextest (fast)',
+    executable: 'cargo',
+    args: nextestArgs,
+    environment: nextestEnv,
+    reproCommand: 'just test-rust',
+    verboseExtraArgs: _nextestVerboseArgs,
+    showSpinner: showSpinner,
+  );
+  if (nextestCode != 0) return nextestCode;
+
+  if (checkFfi) {
+    final ffiTestCode = await runWrappedStep(
+      repoRoot: repoRoot,
+      title: 'cargo-nextest-ffi',
+      executable: 'cargo',
+      args: <String>[
+        'nextest',
+        'run',
+        '--locked',
+        if (!full) ...<String>['--profile', 'fast'],
+        '-p',
+        'bistre-ffi',
+        '--features',
+        'in-process-engine',
+      ],
+      environment: nextestEnv,
+      reproCommand: 'just test-rust',
+      verboseExtraArgs: _nextestVerboseArgs,
+      showSpinner: showSpinner,
+    );
+    if (ffiTestCode != 0) return ffiTestCode;
+  }
+
+  if (full) {
+    final docCode = await runWrappedStep(
+      repoRoot: repoRoot,
+      title: 'cargo-doctest',
+      executable: 'cargo',
+      args: const <String>['test', '--doc', '--locked', '--workspace'],
+      reproCommand: 'just test-rust',
+      showSpinner: showSpinner,
+    );
+    if (docCode != 0) return docCode;
+  }
+
+  if (checkSmoke) {
+    final smokeCode = await runSmokeCli(repoRoot);
+    if (smokeCode != 0) return smokeCode;
+  }
   return 0;
 }
 
@@ -237,7 +350,11 @@ Future<int> runFastGate(Directory repoRoot) async {
           'Repository guards, dead-code, formatting & Dart/Flutter analysis',
     ),
   );
-  final ok = await _runPhase1(repoRoot, reporter);
+  final ok = await _runPhase1(
+    repoRoot,
+    reporter,
+    tasks: const <_CheckTask>[..._rustFastTasks, ..._dartFastTasks],
+  );
   sw.stop();
   (ok ? stdout : stderr).writeln(
     reporter.renderVerdict(
@@ -255,9 +372,8 @@ Future<int> runFastGate(Directory repoRoot) async {
 Future<bool> _runPhase1(
   Directory repoRoot,
   TerminalReporter reporter, {
-  List<_CheckTask> extraTasks = const <_CheckTask>[],
+  required List<_CheckTask> tasks,
 }) async {
-  final tasks = <_CheckTask>[..._fastParallelTasks, ...extraTasks];
   final outcomesFuture = Future.wait<_CheckOutcome>(
     tasks.map((t) => _runBuffered(repoRoot, t)),
   );

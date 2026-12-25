@@ -247,4 +247,73 @@ void main() {
       isNull,
     );
   });
+
+  test('collectPushChangedFiles lists changed files and fails closed on invalid ref', () {
+    final repo = _initRepo();
+    final remoteSha = _git(repo, <String>['rev-parse', 'HEAD']);
+    final tipSha = _commitFile(
+      repo,
+      'crates/bistre-daemon/src/main.rs',
+      'fn main() {}\n',
+      'daemon edit',
+    );
+
+    final files = collectPushChangedFiles(repo, <String>[
+      'refs/heads/main $tipSha refs/heads/main $remoteSha',
+    ]);
+    expect(files, equals(<String>['crates/bistre-daemon/src/main.rs']));
+
+    const missingSha = '1111111111111111111111111111111111111111';
+    expect(
+      collectPushChangedFiles(repo, <String>[
+        'refs/heads/main $missingSha refs/heads/main $_zeroSha',
+      ]),
+      isNull,
+    );
+  });
+
+  test('planPrePushScope narrows crates and apps and gates FFI roundtrip', () {
+    final docsScope = planPrePushScope(const <String>['docs/notes.md']);
+    expect(docsScope.runRust, isFalse);
+    expect(docsScope.runFlutter, isFalse);
+    expect(docsScope.runTools, isFalse);
+    expect(docsScope.runFfiRoundtrip, isFalse);
+
+    final dartScope = planPrePushScope(const <String>[
+      'apps/bistre_app/lib/features/chat/chat_view.dart',
+    ]);
+    expect(dartScope.runRust, isFalse);
+    expect(dartScope.runFlutter, isTrue);
+    expect(dartScope.runFfiRoundtrip, isFalse);
+
+    final daemonScope = planPrePushScope(const <String>[
+      'crates/bistre-daemon/src/main.rs',
+    ]);
+    expect(daemonScope.runRust, isTrue);
+    expect(daemonScope.rustPackages, equals(<String>['bistre-daemon']));
+    expect(daemonScope.runFlutter, isFalse);
+    expect(daemonScope.runFfiRoundtrip, isFalse);
+
+    final bridgeScope = planPrePushScope(const <String>[
+      'apps/bistre_app/lib/bridge/api.dart',
+    ]);
+    expect(bridgeScope.runRust, isTrue);
+    expect(bridgeScope.rustPackages, equals(<String>['bistre-ffi']));
+    expect(bridgeScope.runFlutter, isTrue);
+    expect(bridgeScope.runFfiRoundtrip, isTrue);
+
+    final ffiScope = planPrePushScope(const <String>[
+      'crates/bistre-ffi/src/lib.rs',
+    ]);
+    expect(ffiScope.runRust, isTrue);
+    expect(ffiScope.rustPackages, equals(<String>['bistre-ffi']));
+    expect(ffiScope.runFfiRoundtrip, isTrue);
+
+    final fallbackScope = planPrePushScope(null);
+    expect(fallbackScope.runRust, isTrue);
+    expect(fallbackScope.rustPackages, isNull);
+    expect(fallbackScope.runFlutter, isTrue);
+    expect(fallbackScope.runTools, isTrue);
+    expect(fallbackScope.runFfiRoundtrip, isTrue);
+  });
 }

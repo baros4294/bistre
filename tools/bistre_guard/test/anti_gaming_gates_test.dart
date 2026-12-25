@@ -199,7 +199,7 @@ Run `just guard` and `just phantom-recipe`.
         : Directory('.');
     final tmp = Directory.systemTemp.createTempSync('bistre_planner_');
     addTearDown(() => tmp.deleteSync(recursive: true));
-    Map<String, dynamic> plan(String event, List<String> paths) {
+    Map<String, dynamic> plan(String event, List<String> paths, {String? ref}) {
       final changed = File('${tmp.path}/changed.txt')
         ..writeAsStringSync('${paths.join('\n')}\n');
       final res = Process.runSync(
@@ -208,6 +208,7 @@ Run `just guard` and `just phantom-recipe`.
           'tools/bistre_guard/scripts/ci_planner.py',
           '--event',
           event,
+          if (ref != null) ...<String>['--ref', ref],
           '--changed-file',
           changed.path,
         ],
@@ -218,9 +219,9 @@ Run `just guard` and `just phantom-recipe`.
       return decoded['outputs'] as Map<String, dynamic>;
     }
 
-    final winPkg = plan('pull_request', <String>[
+    final winPkg = plan('push', <String>[
       'packaging/windows/bistre.iss',
-    ]);
+    ], ref: 'refs/heads/main');
     expect(winPkg['packaging'], 'true');
     expect(winPkg['desktop_windows'], 'true');
     expect(winPkg['desktop_linux'], 'false');
@@ -233,11 +234,17 @@ Run `just guard` and `just phantom-recipe`.
     expect(coreOnly['rust_linux'], 'true');
     expect(coreOnly['ffi_roundtrip'], 'false');
 
-    final ffiEdit = plan('pull_request', <String>[
+    final ffiEditPr = plan('pull_request', <String>[
       'crates/bistre-ffi/src/lib.rs',
     ]);
-    expect(ffiEdit['ffi_roundtrip'], 'true');
-    expect(ffiEdit['android'], 'true');
+    expect(ffiEditPr['ffi_roundtrip'], 'true');
+    expect(ffiEditPr['android'], 'false');
+
+    final ffiEditMain = plan('push', <String>[
+      'crates/bistre-ffi/src/lib.rs',
+    ], ref: 'refs/heads/main');
+    expect(ffiEditMain['ffi_roundtrip'], 'true');
+    expect(ffiEditMain['android'], 'true');
 
     final dispatch = plan('workflow_dispatch', <String>['README.md']);
     expect(dispatch['rust_linux'], 'true');
@@ -316,10 +323,29 @@ Run `just guard` and `just phantom-recipe`.
         'android-arm64-16kb',
       ];
 
+      const prFastJobs = <String>[
+        'guard-and-lint',
+        'workflow-security',
+        'rust-linux',
+        'ffi-roundtrip',
+        'flutter-test-linux',
+      ];
+
       final ciYml = runCiPlanner(tmp, 'pull_request', <String>[
         '.github/workflows/ci.yml',
       ]);
-      expect((ciYml['plan'] as Map<String, dynamic>)['selected_jobs'], allJobs);
+      expect(
+        (ciYml['plan'] as Map<String, dynamic>)['selected_jobs'],
+        prFastJobs,
+      );
+
+      final ciYmlMain = runCiPlanner(tmp, 'push', <String>[
+        '.github/workflows/ci.yml',
+      ], ref: 'refs/heads/main');
+      expect(
+        (ciYmlMain['plan'] as Map<String, dynamic>)['selected_jobs'],
+        allJobs,
+      );
 
       final nextest = runCiPlanner(tmp, 'pull_request', <String>[
         '.config/nextest.toml',
@@ -327,10 +353,10 @@ Run `just guard` and `just phantom-recipe`.
       final nextestOut = nextest['outputs'] as Map<String, dynamic>;
       expect(
         (nextest['plan'] as Map<String, dynamic>)['selected_jobs'],
-        <String>['guard-and-lint', 'rust-linux', 'rust-windows'],
+        <String>['guard-and-lint', 'rust-linux'],
       );
       expect(nextestOut['rust_linux'], 'true');
-      expect(nextestOut['rust_windows'], 'true');
+      expect(nextestOut['rust_windows'], 'false');
       expect(nextestOut['security'], 'false');
 
       final prTemplate = runCiPlanner(tmp, 'pull_request', <String>[
@@ -372,25 +398,25 @@ Run `just guard` and `just phantom-recipe`.
       'android-arm64-16kb',
     ];
 
-    final androidProvision = runCiPlanner(tmp, 'pull_request', <String>[
+    final androidProvision = runCiPlanner(tmp, 'push', <String>[
       '.github/scripts/provision-android-sdk.sh',
-    ]);
+    ], ref: 'refs/heads/main');
     expect(
       (androidProvision['plan'] as Map<String, dynamic>)['selected_jobs'],
       <String>['guard-and-lint', 'workflow-security', 'android-arm64-16kb'],
     );
 
-    final androidVerify = runCiPlanner(tmp, 'pull_request', <String>[
+    final androidVerify = runCiPlanner(tmp, 'push', <String>[
       '.github/scripts/verify-android-apk.sh',
-    ]);
+    ], ref: 'refs/heads/main');
     expect(
       (androidVerify['plan'] as Map<String, dynamic>)['selected_jobs'],
       <String>['guard-and-lint', 'workflow-security', 'android-arm64-16kb'],
     );
 
-    final winUnzip = runCiPlanner(tmp, 'pull_request', <String>[
+    final winUnzip = runCiPlanner(tmp, 'push', <String>[
       '.github/scripts/ensure-windows-unzip.sh',
-    ]);
+    ], ref: 'refs/heads/main');
     expect(
       (winUnzip['plan'] as Map<String, dynamic>)['selected_jobs'],
       <String>[
@@ -401,9 +427,9 @@ Run `just guard` and `just phantom-recipe`.
       ],
     );
 
-    final installRust = runCiPlanner(tmp, 'pull_request', <String>[
+    final installRust = runCiPlanner(tmp, 'push', <String>[
       '.github/scripts/install-rust.sh',
-    ]);
+    ], ref: 'refs/heads/main');
     expect(
       (installRust['plan'] as Map<String, dynamic>)['selected_jobs'],
       <String>[
@@ -418,14 +444,14 @@ Run `just guard` and `just phantom-recipe`.
       ],
     );
 
-    final retry = runCiPlanner(tmp, 'pull_request', <String>[
+    final retry = runCiPlanner(tmp, 'push', <String>[
       '.github/scripts/with-download-retry.sh',
-    ]);
+    ], ref: 'refs/heads/main');
     expect((retry['plan'] as Map<String, dynamic>)['selected_jobs'], allJobs);
 
-    final summary = runCiPlanner(tmp, 'pull_request', <String>[
+    final summary = runCiPlanner(tmp, 'push', <String>[
       '.github/scripts/ci_summary.py',
-    ]);
+    ], ref: 'refs/heads/main');
     expect((summary['plan'] as Map<String, dynamic>)['selected_jobs'], allJobs);
 
     for (final script in const <String>[
@@ -441,9 +467,9 @@ Run `just guard` and `just phantom-recipe`.
       );
     }
 
-    final unknownScript = runCiPlanner(tmp, 'pull_request', <String>[
+    final unknownScript = runCiPlanner(tmp, 'push', <String>[
       '.github/scripts/new-helper.sh',
-    ]);
+    ], ref: 'refs/heads/main');
     expect(
       (unknownScript['plan'] as Map<String, dynamic>)['selected_jobs'],
       allJobs,
@@ -468,17 +494,17 @@ Run `just guard` and `just phantom-recipe`.
     expect(coreOut['desktop_windows'], 'false');
     expect(coreOut['android'], 'false');
 
-    final androidEdit = runCiPlanner(tmp, 'pull_request', <String>[
+    final androidEdit = runCiPlanner(tmp, 'push', <String>[
       'apps/bistre_app/android/app/build.gradle.kts',
-    ]);
+    ], ref: 'refs/heads/main');
     expect(
       (androidEdit['plan'] as Map<String, dynamic>)['selected_jobs'],
       <String>['guard-and-lint', 'android-arm64-16kb'],
     );
 
-    final windowsEdit = runCiPlanner(tmp, 'pull_request', <String>[
+    final windowsEdit = runCiPlanner(tmp, 'push', <String>[
       'apps/bistre_app/windows/runner/main.cpp',
-    ]);
+    ], ref: 'refs/heads/main');
     expect(
       (windowsEdit['plan'] as Map<String, dynamic>)['selected_jobs'],
       <String>['guard-and-lint', 'flutter-desktop-windows'],
@@ -587,7 +613,7 @@ Run `just guard` and `just phantom-recipe`.
     ], ref: 'refs/heads/main');
     expect(
       (mainDispatch['plan'] as Map<String, dynamic>)['selected_jobs'],
-      <String>['guard-and-lint', 'flutter-test-linux'],
+      allJobs,
     );
 
     final mainFull = runCiPlanner(
@@ -643,7 +669,7 @@ Run `just guard` and `just phantom-recipe`.
       'apps/bistre_app/integration_test/streaming_perf_test.dart',
     ]);
     final perfPrOut = perfPr['outputs'] as Map<String, dynamic>;
-    expect(perfPrOut['desktop_linux'], 'true');
+    expect(perfPrOut['desktop_linux'], 'false');
     expect(perfPrOut['desktop_windows'], 'false');
 
     final perfMain = runCiPlanner(tmp, 'push', <String>[

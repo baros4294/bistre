@@ -23,7 +23,8 @@ Commands:
   (none) [--format jsonl] [--json] [--github-annotations] [--summary-file <p>]
          [--with-fmt] [--verbose] [--sloc <paths...>]
                            Run repository guards (or `--sloc <paths...>` for SLOC vs allowlist cap)
-  check-all [--fast]       Run full verification suite (or --fast static/lint/guard/dead-code gate)
+  check-all [--fast|--full] Run parallel fast verification suite (or --fast / --full exhaustive run)
+  check-full               Alias for `check-all --full` (includes doctests & heavy fuzz/stress/bench)
   check-fast               Alias for `check-all --fast`
   step [flags] -- <cmd>    Run an external tool with quiet-on-green Bistre formatting & Ariadne cards
   run-flutter-tests [fl]   Run 4 parallel Flutter test shards with live progress & <= 10.0s budget
@@ -59,7 +60,11 @@ Future<void> main(List<String> args) async {
     case 'check-all':
       exitCode = args.contains('--fast')
           ? await runFastGate(repoRoot)
+          : args.contains('--full')
+          ? await runFullCheckAll(repoRoot)
           : await runFastCheckAll(repoRoot);
+    case 'check-full':
+      exitCode = await runFullCheckAll(repoRoot);
     case 'check-fast':
       exitCode = await runFastGate(repoRoot);
     case 'step':
