@@ -184,10 +184,18 @@ void registerStreamingPanelIdlePerfTests() {
         find.descendant(of: hintScope, matching: find.byType(AnimatedBuilder)),
         findsNothing,
       );
+      expect(find.text('let x = 1;'), findsOneWidget);
       expect(
         find.descendant(
           of: find.byType(CodeChunkRichText),
           matching: find.byType(Text),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(CodeChunkRichText),
+          matching: find.byType(SelectionContainer),
         ),
         findsNothing,
       );

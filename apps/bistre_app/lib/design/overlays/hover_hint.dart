@@ -33,17 +33,19 @@ class HoverHint extends StatefulWidget {
       0;
 
   static void _leaveAll() {
-    for (final hint in _mountedHints.toList(growable: false)) {
-      hint._leave();
-    }
+    for (final h in _mountedHints.toList(growable: false)) h._leave();
+  }
+
+  static void _resetSuppression({required bool untilMove, bool leave = true}) {
+    _suppressedUntilMove = untilMove;
+    _suppressedAtPosition = null;
+    if (leave) _leaveAll();
   }
 
   /// Suppresses hover hints beneath the newly opened overlay and returns its depth.
   static int beginOverlay() {
     _activeOverlayCount++;
-    _suppressedUntilMove = false;
-    _suppressedAtPosition = null;
-    _leaveAll();
+    _resetSuppression(untilMove: false);
     return _activeOverlayCount;
   }
 
@@ -51,28 +53,23 @@ class HoverHint extends StatefulWidget {
   /// so dismissing a popover never pops a tooltip onto the trigger underneath.
   static void endOverlay() {
     if (_activeOverlayCount > 0) _activeOverlayCount--;
-    _suppressedUntilMove = true;
-    _suppressedAtPosition = null;
-    _leaveAll();
+    _resetSuppression(untilMove: true);
   }
 
   /// Dismisses any currently visible hover hint and returns `true` if one was open.
   static bool dismissActive() {
-    var dismissed = false;
-    for (final hint in _mountedHints.toList(growable: false)) {
-      if (hint._isShowing) {
-        hint._hide();
-        dismissed = true;
-      }
-    }
-    return dismissed;
+    final active = [
+      for (final h in _mountedHints)
+        if (h._isShowing) h,
+    ];
+    for (final h in active) h._hide();
+    return active.isNotEmpty;
   }
 
   /// Resets global overlay suppression state (used between widget tests).
   static void resetOverlaySuppression() {
     _activeOverlayCount = 0;
-    _suppressedUntilMove = false;
-    _suppressedAtPosition = null;
+    _resetSuppression(untilMove: false, leave: false);
   }
 
   @override
@@ -150,17 +147,17 @@ class _HoverHintState extends State<HoverHint> {
   @override
   void didUpdateWidget(HoverHint oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.message.isEmpty && _isShowing) {
+    if (!_isShowing) return;
+    if (widget.message.isEmpty)
       _hide();
-    } else if (_isShowing && widget.message != oldWidget.message) {
+    else if (widget.message != oldWidget.message)
       _entry?.markNeedsBuild();
-    }
   }
 
   @override
   void dispose() {
     HoverHint._mountedHints.remove(this);
-    _cancelTimers();
+    _stop();
     _setGlobalListeners(key: false, pointer: false);
     _removeEntry();
     super.dispose();
@@ -176,16 +173,13 @@ class _HoverHintState extends State<HoverHint> {
 
   void _setGlobalListeners({bool? key, bool? pointer}) {
     if (key != null) {
-      key
-          ? (_escapeGuard ??= EscapeKeyGuard(_onEscape)).setActive(true)
-          : _escapeGuard?.setActive(false);
+      (key ? (_escapeGuard ??= EscapeKeyGuard(_onEscape)) : _escapeGuard)
+          ?.setActive(key);
     }
     if (pointer != null && pointer != _pointerRouteRegistered) {
       _pointerRouteRegistered = pointer;
       final r = GestureBinding.instance.pointerRouter;
-      pointer
-          ? r.addGlobalRoute(_handleGlobalPointer)
-          : r.removeGlobalRoute(_handleGlobalPointer);
+      (pointer ? r.addGlobalRoute : r.removeGlobalRoute)(_handleGlobalPointer);
     }
   }
 
@@ -213,12 +207,11 @@ class _HoverHintState extends State<HoverHint> {
 
   void _handleGlobalPointer(PointerEvent event) {
     if (!_touchOpened || !_isShowing || event is! PointerDownEvent) return;
-    final box = _sizedBox(_surfaceKey?.currentContext);
-    if (box != null &&
-        box.attached &&
-        box.paintBounds.contains(box.globalToLocal(event.position))) {
+    final b = _sizedBox(_surfaceKey?.currentContext);
+    if (b != null &&
+        b.attached &&
+        b.paintBounds.contains(b.globalToLocal(event.position)))
       return;
-    }
     _hide();
   }
 
@@ -226,25 +219,25 @@ class _HoverHintState extends State<HoverHint> {
       mounted &&
       HoverHint._overlayDepthOf(context) < HoverHint._activeOverlayCount;
 
-  void _cancelExit() {
-    _exitTimer?.cancel();
-    _exitTimer = null;
-  }
-
-  void _cancelTimers() {
-    _timer?.cancel();
-    _timer = null;
-    _cancelExit();
+  void _stop({bool show = true, bool exit = true}) {
+    if (show) {
+      _timer?.cancel();
+      _timer = null;
+    }
+    if (exit) {
+      _exitTimer?.cancel();
+      _exitTimer = null;
+    }
   }
 
   void _armShow() {
-    _timer?.cancel();
+    _stop(exit: false);
     _timer = Timer(_delay, () => _show(preferAbove: false));
   }
 
   void _enter(Offset? position) {
     _triggerHovered = true;
-    _cancelExit();
+    _stop(show: false);
     if (_isShowing || _isSuppressedByOverlay) return;
     if (HoverHint._suppressedUntilMove) {
       HoverHint._suppressedAtPosition ??= position;
@@ -264,26 +257,22 @@ class _HoverHintState extends State<HoverHint> {
 
   void _setSurfaceHover(bool inside) {
     _surfaceHovered = inside;
-    inside ? _cancelExit() : _scheduleExitIfUnpinned();
+    inside ? _stop(show: false) : _scheduleExitIfUnpinned();
   }
 
   void _onTriggerExit([PointerExitEvent? _]) {
     _triggerHovered = false;
-    _timer?.cancel();
-    _timer = null;
+    _stop(exit: false);
     _scheduleExitIfUnpinned();
   }
 
   void _scheduleExitIfUnpinned() {
     if (!_isShowing || _touchOpened || _focused) return;
-    _exitTimer?.cancel();
+    _stop(show: false);
     _exitTimer = Timer(_exitGrace, () {
       _exitTimer = null;
       if (mounted &&
-          !_triggerHovered &&
-          !_surfaceHovered &&
-          !_touchOpened &&
-          !_focused)
+          !(_triggerHovered || _surfaceHovered || _touchOpened || _focused))
         _hide();
     });
   }
@@ -297,14 +286,13 @@ class _HoverHintState extends State<HoverHint> {
       }
       if (FocusManager.instance.highlightMode != FocusHighlightMode.traditional)
         return;
-      _cancelExit();
+      _stop(show: false);
       if (!_isShowing && !_isSuppressedByOverlay) _armShow();
       return;
     }
     _suppressFocusFromPointer = false;
-    _timer?.cancel();
-    _timer = null;
-    if (!_triggerHovered && !_surfaceHovered && !_touchOpened) _hide();
+    _stop(exit: false);
+    if (!(_triggerHovered || _surfaceHovered || _touchOpened)) _hide();
   }
 
   void _onPointerDown(PointerDownEvent event) {
@@ -318,7 +306,7 @@ class _HoverHintState extends State<HoverHint> {
       });
 
   void _hide() {
-    _cancelTimers();
+    _stop();
     _touchOpened = _surfaceHovered = false;
     _setGlobalListeners(key: false, pointer: false);
     if (_isShowing) _removeEntry();
@@ -331,7 +319,7 @@ class _HoverHintState extends State<HoverHint> {
 
   void _onTouchLongPress() {
     if (_isSuppressedByOverlay) return;
-    _cancelTimers();
+    _stop();
     _touchOpened = true;
     unawaited(HapticFeedback.selectionClick());
     _show(preferAbove: true);
@@ -341,11 +329,11 @@ class _HoverHintState extends State<HoverHint> {
     _timer = null;
     if (_isSuppressedByOverlay || widget.message.isEmpty || !mounted) return;
     final overlay = Overlay.maybeOf(context),
-        view = MediaQuery.maybeSizeOf(context);
-    final box = _sizedBox(context), overlayBox = _sizedBox(overlay?.context);
-    if (overlay == null || view == null || box == null || overlayBox == null) {
+        view = MediaQuery.maybeSizeOf(context),
+        box = _sizedBox(context),
+        overlayBox = _sizedBox(overlay?.context);
+    if (overlay == null || view == null || box == null || overlayBox == null)
       return;
-    }
     final center = box.localToGlobal(box.size.center(Offset.zero));
     // On touch, place above the control so the finger never obscures the label (unless at top).
     final below = preferAbove ? center.dy < 96 : center.dy < view.height - 64;

@@ -466,25 +466,36 @@ class CodeSvgPreviewSlot extends StatelessWidget {
   }
 }
 
-/// Direct `RichText` code chunk preserving exact selection, scaling, and text semantics.
-class CodeChunkRichText extends StatelessWidget {
+/// Direct `RichText` code chunk preserving `Text` identity, style inheritance, and selection.
+class CodeChunkRichText extends Text {
   const CodeChunkRichText({
     super.key,
     required this.span,
-    required this.softWrap,
-  });
+    required bool super.softWrap,
+  }) : super.rich(span, textDirection: TextDirection.ltr);
 
   final TextSpan span;
-  final bool softWrap;
 
   @override
   Widget build(BuildContext context) {
+    final d = DefaultTextStyle.of(context);
     final reg = SelectionContainer.maybeOf(context);
     return RichText(
-      text: span,
+      text: TextSpan(
+        style: MediaQuery.boldTextOf(context)
+            ? d.style.merge(const TextStyle(fontWeight: FontWeight.bold))
+            : d.style,
+        children: [span],
+      ),
+      textAlign: d.textAlign ?? TextAlign.start,
       textDirection: TextDirection.ltr,
-      softWrap: softWrap,
+      softWrap: softWrap ?? d.softWrap,
+      overflow: d.overflow,
       textScaler: MediaQuery.textScalerOf(context),
+      maxLines: d.maxLines,
+      textWidthBasis: d.textWidthBasis,
+      textHeightBehavior:
+          d.textHeightBehavior ?? DefaultTextHeightBehavior.maybeOf(context),
       selectionRegistrar: reg,
       selectionColor: reg == null
           ? null
