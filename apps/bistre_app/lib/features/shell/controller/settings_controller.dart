@@ -309,11 +309,6 @@ class SettingsController {
         if (_prefs.uiPrefs.runOnStartup) {
           unawaited(BistreDesktopHost.setAutoStart(true));
         }
-        unawaited(
-          BistreDesktopHost.setQuickEntryHotkey(
-            _prefs.uiPrefs.quickEntryShortcut,
-          ),
-        );
         if (decodeKvJsonMap(rawMedia) case final m?) {
           _prefs.mediaOptions = MediaOptions.fromJson(m);
         }

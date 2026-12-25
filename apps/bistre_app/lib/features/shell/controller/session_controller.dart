@@ -470,14 +470,6 @@ class SessionController {
         ),
       );
 
-  void handleOpenThreadFromQuickAsk(String threadId, {String? handoffId}) =>
-      enqueueHostHandoff(
-        HostHandoff.openThread(
-          threadId,
-          id: handoffId ?? _nextLocalHandoffId(),
-        ),
-      );
-
   void handleWorkspaceSyncResult(List<AndroidWorkspaceSyncReport> reports) {
     final issues = reports.where((r) => r.hasIssue).toList(growable: false);
     if (_ses.disposed || issues.isEmpty) return;
@@ -2220,11 +2212,6 @@ extension SessionControllerFacade on FolioController {
       sessionController.handleSharedText(text, handoffId: handoffId);
   void handlePendingPickerResult(AndroidPendingPickerResult result) =>
       sessionController.handlePendingPickerResult(result);
-  void handleOpenThreadFromQuickAsk(String threadId, {String? handoffId}) =>
-      sessionController.handleOpenThreadFromQuickAsk(
-        threadId,
-        handoffId: handoffId,
-      );
   void handleWorkspaceSyncResult(List<AndroidWorkspaceSyncReport> reports) =>
       sessionController.handleWorkspaceSyncResult(reports);
   AndroidTermuxStatus get androidTermuxStatus =>

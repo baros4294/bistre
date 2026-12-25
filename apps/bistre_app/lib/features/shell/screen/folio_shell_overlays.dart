@@ -8,7 +8,6 @@ import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
 import '../../chat/overlays/chat_overlays.dart';
 import '../../chat/overlays/session_tree_overlay.dart';
 import '../../chat/overlays/turn_rewind_overlay.dart';
@@ -214,8 +213,7 @@ List<Widget> _buildNavigationOverlays(
     ),
 ];
 
-/// Shared Turn Details and Attachment Viewer modal overlays hosted by both
-/// `FolioShellScreen` and `QuickAskScreen`.
+/// Turn Details and Attachment Viewer modal overlays hosted by `FolioShellScreen`.
 List<Widget> buildFolioDetailOverlays(
   FolioController ctrl,
   BistreLocalizationController l10n,
@@ -229,21 +227,6 @@ List<Widget> buildFolioDetailOverlays(
   if (ctrl.previewingAttachment case final att?)
     _buildAttachmentViewerModal(ctrl, l10n, att),
 ];
-
-/// Leaf-scoped detail overlay host for surfaces (such as `QuickAskScreen`) that
-/// mount only `TurnDetailsModal` and `AttachmentViewerModal`.
-Widget buildFolioDetailOverlayLayer(FolioController controller) =>
-    ListenableSelector<Object>(
-      listenable: controller,
-      selector: () => (
-        controller.inspectingTurnNode,
-        controller.previewingAttachment,
-        controller.reduceMotionOverride,
-      ),
-      builder: (context, _, _) => _overlayStack(
-        buildFolioDetailOverlays(controller, BistreLocalizations.of(context)),
-      ),
-    );
 
 Widget _buildAttachmentViewerModal(
   FolioController ctrl,
@@ -323,26 +306,16 @@ Widget buildFolioToastOverlay(
   },
 );
 
-/// Attaches desktop host listeners for the main shell, returning a single disposer callback.
+/// Attaches shell listeners for the main shell, returning a single disposer callback.
 VoidCallback attachShellHostListeners(
   FolioController ctrl,
   FocusNode composerFocus,
   bool Function() isMounted,
 ) {
-  Future<void> onQuickEntry() async {
-    ctrl.closeSettings();
-    if (ctrl.visibleBranchNodes.isNotEmpty) await ctrl.createNewFolio();
-    if (isMounted()) composerFocus.requestFocus();
-  }
-
   ctrl.session.onFocusComposerRequested = () {
     if (isMounted()) composerFocus.requestFocus();
   };
-  final detachQuickEntry = BistreDesktopHost.attachQuickEntryListener(
-    onQuickEntry,
-  );
   return () {
     ctrl.session.onFocusComposerRequested = null;
-    detachQuickEntry();
   };
 }
