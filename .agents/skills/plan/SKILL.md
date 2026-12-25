@@ -20,8 +20,8 @@ writes:
    - `R1 (Low)`: isolated local change with no schema, API, security, or data-loss impact.
    - `R2 (Production)`: multi-file change, public interface edit, state migration, or shared utility edit.
    - `R3 (High Assurance)`: auth/permissions, cryptography, Wallet Shield, concurrency, or process/safety paths.
-4. Decompose into the smallest ordered sequence of atomic edits. List exact file paths, symbols to touch, and the verification command for each step.
-5. Identify what to delete or reuse (existing helper, stdlib, installed dependency) before adding new code.
+4. Challenge the design before decomposing: if the existing flow, UI surface, or subsystem is awkward or fragmented, plan a clean replacement from first principles rather than a local patch or compatibility shim, while preserving layer boundaries.
+5. Decompose the chosen design into an ordered sequence of atomic edits. List exact file paths, symbols to touch, what to delete or reuse (existing helper, stdlib, installed dependency), and the verification command for each step.
 6. Summarize scope, file map, abstention/repro status, decisions, rejected alternatives, and risk tier before editing.
 
 ## Guardrails
@@ -33,4 +33,4 @@ writes:
 ## Exit Check
 
 - Every file in the plan has an explicit reason to change and every caller of modified signatures is listed.
-- An executable verification command (`just check-all`) is named before implementation starts.
+- An executable verification command (`just check-all`, plus `just ui-gallery` for UI edits) is named before implementation starts.

@@ -740,4 +740,57 @@ void main() {
       });
     },
   );
+
+  testWidgets('Clean unused button disables while a run or sync is active', (
+    t,
+  ) async {
+    final gw = RecordingStubGateway();
+    gw.on<EngineRestoreDatabaseResult>(
+      'restoreDatabase',
+      (_) => const EngineRestoreDatabaseResult(
+        safetyBackupPath: '/tmp/pre.bak',
+        schemaVersion: 18,
+        threadCount: 1,
+        nodeCount: 2,
+      ),
+    );
+    await withShell(t, gw: gw, (s) async {
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.data,
+        sectionKey: 'storage',
+      );
+      final cleanBtnFinder = find.byKey(const Key('storage.cleanUnused'));
+      await t.ensureVisible(cleanBtnFinder);
+      await t.pumpAndSettle();
+
+      EngravedButton cleanBtn() => t.widget<EngravedButton>(cleanBtnFinder);
+      expect(cleanBtn().onPressed, isNotNull);
+
+      await t.tap(cleanBtnFinder);
+      await t.pumpAndSettle();
+      expect(gw.callsTo('cleanUnusedStorageFiles'), hasLength(1));
+
+      gw.emit(const RunStartedEvent(threadId: 't-active', nodeId: 'n-active'));
+      await t.pump();
+      await t.pump();
+      expect(s.controller.hasAnyActiveRun, isTrue);
+      expect(cleanBtn().onPressed, isNull);
+
+      await t.tap(cleanBtnFinder);
+      await t.pump();
+      expect(gw.callsTo('cleanUnusedStorageFiles'), hasLength(1));
+
+      final sync = SnapshotSyncController(s.controller);
+      addTearDown(sync.dispose);
+      gw.gate('restoreDatabase');
+      final pending = sync.restoreDatabaseFrom('/tmp/backup.sqlite3');
+      await t.pump();
+      expect(sync.busy, isTrue);
+      gw.release('restoreDatabase');
+      await pending;
+      expect(sync.busy, isFalse);
+    });
+  });
 }
