@@ -33,7 +33,7 @@ fn assert_integrity_ok(conn: &Connection) -> TestResult {
 }
 
 #[test]
-fn fresh_db_reaches_v20_with_nodes_attachments_partial_index() -> TestResult {
+fn fresh_db_v20_creates_attachments_index() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("fresh_v20.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -93,7 +93,7 @@ fn seed_v19_attachment_fixture(
 }
 
 #[test]
-fn v19_db_upgrades_to_v20_creating_partial_index_and_preserving_attachment_queries() -> TestResult {
+fn v19_to_v20_creates_partial_index() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("upgrade_v19.sqlite");
     let (thread_id, first_att_id, second_att_id) = seed_v19_attachment_fixture(&db_path)?;
@@ -136,7 +136,7 @@ fn v19_db_upgrades_to_v20_creating_partial_index_and_preserving_attachment_queri
 }
 
 #[test]
-fn v19_to_v20_migration_is_idempotent_when_index_already_exists() -> TestResult {
+fn v19_to_v20_idempotent_index_exists() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("idempotent_v20.sqlite");
     {
@@ -159,7 +159,7 @@ fn v19_to_v20_migration_is_idempotent_when_index_already_exists() -> TestResult 
 }
 
 #[test]
-fn check_schema_version_handles_below_exact_and_above_current_boundaries() -> TestResult {
+fn check_schema_version_handles_boundaries() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("boundary.sqlite");
     {
@@ -198,7 +198,7 @@ fn check_schema_version_handles_below_exact_and_above_current_boundaries() -> Te
 }
 
 #[test]
-fn apply_migration_step_11_adds_workspace_instructions_column() -> TestResult {
+fn migration_step_11_adds_workspace_instructions() -> TestResult {
     use crate::schema::{apply_migration_step, table_has_column};
     let mut conn = Connection::open_in_memory()?;
     conn.execute_batch(

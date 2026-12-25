@@ -13,7 +13,7 @@ use tempfile::tempdir;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn sha256_hex_stream_and_file_agree_across_chunk_boundaries() -> TestResult {
+fn sha256_hex_stream_file_agree_chunks() -> TestResult {
     let dir = tempdir()?;
     let payload: Vec<u8> = (0_usize..140_000)
         .map(|i| u8::try_from(i % 251).unwrap_or(0))
@@ -37,7 +37,7 @@ fn sha256_hex_stream_and_file_agree_across_chunk_boundaries() -> TestResult {
 }
 
 #[test]
-fn verify_minisign_bytes_fails_closed_on_malformed_key_and_signature() {
+fn verify_minisign_rejects_malformed_key_sig() {
     let bad_pk = verify_minisign_bytes("not-base64-pk", b"manifest", "sig");
     assert_eq!(
         bad_pk.err().map(|e| (e.key, e.detail_code)),
@@ -60,7 +60,7 @@ fn verify_minisign_bytes_fails_closed_on_malformed_key_and_signature() {
 }
 
 #[test]
-fn local_secret_vault_persists_reopens_and_rejects_wrong_key() -> TestResult {
+fn local_vault_reopens_rejects_wrong_key() -> TestResult {
     let dir = tempdir()?;
     let key = VaultKey::generate()?;
     let key_bytes = *key.as_bytes();
@@ -107,7 +107,7 @@ fn local_secret_vault_persists_reopens_and_rejects_wrong_key() -> TestResult {
 }
 
 #[test]
-fn snapshot_cipher_roundtrips_and_rejects_tampering_or_wrong_passphrase() -> TestResult {
+fn snapshot_cipher_rejects_tamper_wrong_passphrase() -> TestResult {
     let passphrase = b"correct-horse-battery-staple";
     let plaintext = b"bistre-encrypted-snapshot-payload-v1";
     let envelope = encrypt_snapshot(passphrase, plaintext)?;

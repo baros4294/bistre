@@ -51,7 +51,7 @@ async fn create_test_provider(
 
 #[cfg(not(windows))]
 #[tokio::test]
-async fn locked_startup_reports_unavailable_credentials_until_runtime_unlock() -> TestResult {
+async fn locked_startup_reports_unavailable_creds() -> TestResult {
     let dir = TempDir::new()?;
 
     let provider_id = {
@@ -117,7 +117,7 @@ async fn locked_startup_reports_unavailable_credentials_until_runtime_unlock() -
 }
 
 #[tokio::test]
-async fn key_mismatch_preserves_vault_and_requires_confirmed_reset() -> TestResult {
+async fn key_mismatch_preserves_vault_needs_reset() -> TestResult {
     let dir = TempDir::new()?;
 
     {
@@ -173,7 +173,7 @@ async fn key_mismatch_preserves_vault_and_requires_confirmed_reset() -> TestResu
 }
 
 #[tokio::test]
-async fn corrupt_json_and_future_prefix_open_degraded_without_aborting() -> TestResult {
+async fn corrupt_json_future_prefix_open_degraded() -> TestResult {
     for (label, content) in [
         ("corrupt_json", "{not valid json"),
         (
@@ -204,7 +204,7 @@ async fn corrupt_json_and_future_prefix_open_degraded_without_aborting() -> Test
 }
 
 #[tokio::test]
-async fn pending_data_wipe_clears_vault_before_reopen() -> TestResult {
+async fn pending_wipe_clears_vault_before_reopen() -> TestResult {
     let dir = TempDir::new()?;
     {
         let engine = InProcessEngine::open(dir.path(), Some(key_bytes(0x55)?))?;

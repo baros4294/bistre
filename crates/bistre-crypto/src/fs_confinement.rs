@@ -330,10 +330,7 @@ mod unix {
         Ok(cur)
     }
 
-    fn open_parent_and_leaf(
-        canon_root: &Path,
-        parts: &[OsString],
-    ) -> io::Result<(OwnedFd, CString)> {
+    fn open_parent_leaf(canon_root: &Path, parts: &[OsString]) -> io::Result<(OwnedFd, CString)> {
         let Some((leaf, ancestors)) = parts.split_last() else {
             return Err(invalid("empty_path"));
         };
@@ -348,7 +345,7 @@ mod unix {
         parts: &[OsString],
         mode: ConfinedOpen,
     ) -> io::Result<File> {
-        let (parent_fd, leaf_c) = open_parent_and_leaf(canon_root, parts)?;
+        let (parent_fd, leaf_c) = open_parent_leaf(canon_root, parts)?;
         let base = libc::O_NOFOLLOW | libc::O_CLOEXEC;
         let raw = match mode {
             ConfinedOpen::CreateNew { private } => {
@@ -380,7 +377,7 @@ mod unix {
     }
 
     pub(super) fn unlink_confined(canon_root: &Path, parts: &[OsString]) -> io::Result<()> {
-        let (parent_fd, leaf_c) = open_parent_and_leaf(canon_root, parts)?;
+        let (parent_fd, leaf_c) = open_parent_leaf(canon_root, parts)?;
         // SAFETY: zeroed `libc::stat` is initialized by `fstatat`.
         let mut st: libc::stat = unsafe { core::mem::zeroed() };
         // SAFETY: `parent_fd` is live and `leaf_c` is NUL-terminated.

@@ -91,7 +91,7 @@ fn seed_searchable_corpus(
 }
 
 #[test]
-fn hot_queries_use_indexes_with_zero_full_scans_and_bounded_vm_steps() -> TestResult {
+fn hot_queries_use_indexes_bounded_vm() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("plans.sqlite"))?;
     seed_searchable_corpus(&storage, 12, 40)?;
@@ -138,7 +138,7 @@ fn hot_queries_use_indexes_with_zero_full_scans_and_bounded_vm_steps() -> TestRe
 }
 
 #[test]
-fn fts5_word_and_trigram_plans_push_limit_without_table_scans() -> TestResult {
+fn fts5_word_trigram_plans_push_limit() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("fts_plans.sqlite"))?;
     seed_searchable_corpus(&storage, 10, 30)?;
@@ -184,7 +184,7 @@ fn fts5_word_and_trigram_plans_push_limit_without_table_scans() -> TestResult {
 }
 
 #[test]
-fn fork_and_delete_plans_avoid_full_scans_on_child_tables() -> TestResult {
+fn fork_delete_plans_avoid_child_scans() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("fork_del.sqlite"))?;
     seed_searchable_corpus(&storage, 4, 25)?;
@@ -235,7 +235,7 @@ fn fork_and_delete_plans_avoid_full_scans_on_child_tables() -> TestResult {
 }
 
 #[test]
-fn load_boot_snapshot_returns_consistent_window_metadata_and_earlier_spend() -> TestResult {
+fn load_boot_snapshot_window_meta_spend() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("boot.sqlite"))?;
     let empty_snap = storage.load_boot_snapshot(10)?;
@@ -306,7 +306,7 @@ fn load_boot_snapshot_returns_consistent_window_metadata_and_earlier_spend() -> 
 }
 
 #[test]
-fn data_dir_relocation_preserves_internal_project_and_workspace_kv_paths() -> TestResult {
+fn data_dir_relocation_preserves_kv_paths() -> TestResult {
     let dir_a = tempdir()?;
     let dir_b = tempdir()?;
     let external_dir = tempdir()?;
@@ -377,7 +377,7 @@ fn data_dir_relocation_preserves_internal_project_and_workspace_kv_paths() -> Te
 }
 
 #[test]
-fn get_node_and_get_node_roles_use_unique_id_index_without_thread_scan() -> TestResult {
+fn get_node_roles_use_id_index() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("node_lookup.sqlite"))?;
     seed_searchable_corpus(&storage, 6, 40)?;
@@ -433,7 +433,7 @@ fn get_node_and_get_node_roles_use_unique_id_index_without_thread_scan() -> Test
 }
 
 #[test]
-fn get_node_roles_deduplicates_bounds_and_filters_by_thread() -> TestResult {
+fn get_node_roles_dedups_filters_thread() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("node_roles.sqlite"))?;
     seed_searchable_corpus(&storage, 2, 4)?;
@@ -475,7 +475,7 @@ fn get_node_roles_deduplicates_bounds_and_filters_by_thread() -> TestResult {
 }
 
 #[test]
-fn attachment_and_metadata_projections_skip_non_attachment_rows() -> TestResult {
+fn attachment_meta_projections_skip_others() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("proj.sqlite"))?;
     let t1 = storage.create_thread(None, "T1", ThreadMode::Act, None, None)?;
@@ -552,7 +552,7 @@ fn attachment_and_metadata_projections_skip_non_attachment_rows() -> TestResult 
 }
 
 #[test]
-fn attachment_queries_use_partial_index_without_full_table_scan_or_temp_sort() -> TestResult {
+fn attachment_queries_use_partial_index() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("att_plan.sqlite"))?;
     let t1 = storage.create_thread(None, "T1", ThreadMode::Act, None, None)?;
@@ -623,7 +623,7 @@ fn attachment_queries_use_partial_index_without_full_table_scan_or_temp_sort() -
 }
 
 #[test]
-fn unread_done_summary_uses_kv_meta_range_and_indexed_seeks_with_bounded_vm_steps() -> TestResult {
+fn unread_done_summary_uses_indexed_seeks() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("unread_plan.sqlite"))?;
     seed_searchable_corpus(&storage, 20, 150)?;

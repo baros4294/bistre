@@ -187,12 +187,12 @@ mod unix_bench {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn bench_ipc_mux_pool_1kib_startup_rpc() -> TestResult {
+    async fn bench_ipc_mux_1kib_startup_rpc() -> TestResult {
         run_pool_bench("ipc_mux_1kib", 1024, iters(500, 10)).await
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn bench_ipc_mux_pool_8mib_chunked_rpc() -> TestResult {
+    async fn bench_ipc_mux_8mib_chunked_rpc() -> TestResult {
         run_pool_bench("ipc_mux_8mib", 8 * 1024 * 1024, iters(20, 2)).await
     }
 }

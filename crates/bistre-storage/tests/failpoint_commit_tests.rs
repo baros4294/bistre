@@ -57,7 +57,7 @@ fn seed_run_with_reservation(
 }
 
 #[test]
-fn failpoint_before_atomic_turn_commit_rolls_back_and_recovers_cleanly() -> TestResult {
+fn failpoint_before_turn_commit_rolls_back() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("before_commit.sqlite"))?;
     let (thread_id, user_id, run_id, res_id) = seed_run_with_reservation(&storage)?;
@@ -119,7 +119,7 @@ fn failpoint_before_atomic_turn_commit_rolls_back_and_recovers_cleanly() -> Test
 }
 
 #[test]
-fn failpoint_after_atomic_turn_commit_never_produces_contradictory_failed_run() -> TestResult {
+fn failpoint_after_turn_commit_consistent_run() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("after_commit.sqlite"))?;
     let (thread_id, user_id, run_id, res_id) = seed_run_with_reservation(&storage)?;
@@ -191,7 +191,7 @@ fn failpoint_after_atomic_turn_commit_never_produces_contradictory_failed_run() 
 }
 
 #[test]
-fn manual_continue_atomic_commit_unifies_run_status_and_wallet_settlement() -> TestResult {
+fn manual_continue_commit_unifies_run_wallet() -> TestResult {
     let _fp = FailpointScope::new();
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("manual_continue.sqlite"))?;
@@ -253,7 +253,7 @@ fn manual_continue_atomic_commit_unifies_run_status_and_wallet_settlement() -> T
 }
 
 #[test]
-fn wal_backpressure_restages_and_recovers_100_percent_without_sequence_gaps() -> TestResult {
+fn wal_backpressure_restages_without_gaps() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("wal_backpressure.sqlite"))?;
     let thread = storage.create_thread(None, "WAL Backpressure", ThreadMode::Act, None, None)?;
@@ -315,7 +315,7 @@ fn wal_backpressure_restages_and_recovers_100_percent_without_sequence_gaps() ->
 }
 
 #[test]
-fn failpoint_scope_skip_count_and_drop_cleanup() {
+fn failpoint_scope_skip_count_drop_cleanup() {
     {
         let mut fp = FailpointScope::new();
         fp.arm_once("fp_skip", FailAction::Hit, 1);
@@ -355,7 +355,7 @@ fn legacy_schema_fixture_validates_version_bounds() -> TestResult {
 }
 
 #[test]
-fn wal_checkpointer_total_unsaved_bytes_and_drain_all_flushes_staged_chunks() {
+fn wal_checkpointer_unsaved_bytes_drain_all() {
     let mut ck = StreamingWalCheckpointer::default();
     assert_eq!(ck.total_unsaved_bytes(), 0);
 

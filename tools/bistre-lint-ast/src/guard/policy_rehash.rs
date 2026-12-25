@@ -21,8 +21,8 @@ use crate::guard::gates::rust_perf_gates::check_rust_static_perf_slop_file;
 use crate::guard::gates::test_hygiene::scan_test_hygiene_file;
 use crate::guard::policy_lock::{
     MAX_FILE_SLOC, MAX_FILES_PER_DIR, MIN_SPLINTER_SLOC, POLICY_LOCK_REL_PATH, PolicyLockData,
-    RATCHETED_SUBSYSTEMS, ROOT_MD_ALLOWLIST, compiled_numeric_ratchets, is_policy_covered_file,
-    load_policy_lock,
+    RATCHETED_SUBSYSTEMS, REQUIRED_BANNED_LEGACY_SYMBOLS, ROOT_MD_ALLOWLIST,
+    compiled_numeric_ratchets, is_policy_covered_file, load_policy_lock,
 };
 use crate::guard::ratchets::{compute_file_sloc_fields, is_source_code_dir};
 use crate::guard::sloc::is_test_source_path;
@@ -44,6 +44,7 @@ pub(crate) struct PolicyLockPayload {
     pub(crate) legacy_file_name_allowlist: Vec<String>,
     pub(crate) legacy_ident_naming_allowlist: BTreeMap<String, usize>,
     pub(crate) clippy_complexity_baseline: BTreeMap<String, usize>,
+    pub(crate) banned_legacy_symbols: Vec<String>,
     pub(crate) files: BTreeMap<String, String>,
 }
 
@@ -156,9 +157,8 @@ pub(crate) fn build_policy_lock_payload(
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))
         .collect();
-    let mut root_md_allowlist: Vec<String> =
-        ROOT_MD_ALLOWLIST.iter().map(|s| (*s).to_owned()).collect();
-    root_md_allowlist.sort();
+    let root_md_allowlist = collect_root_md_allowlist();
+    let banned_legacy_symbols = collect_banned_legacy_symbols(existing);
 
     Ok(PolicyLockPayload {
         schema_version: 1,
@@ -174,8 +174,28 @@ pub(crate) fn build_policy_lock_payload(
         legacy_ident_naming_allowlist,
         clippy_complexity_baseline: existing
             .map_or_default(|e| e.clippy_complexity_baseline.clone()),
+        banned_legacy_symbols,
         files: file_hashes,
     })
+}
+
+fn collect_root_md_allowlist() -> Vec<String> {
+    let mut list: Vec<String> = ROOT_MD_ALLOWLIST.iter().map(|s| (*s).to_owned()).collect();
+    list.sort();
+    list
+}
+
+fn collect_banned_legacy_symbols(existing: Option<&PolicyLockData>) -> Vec<String> {
+    let mut set: BTreeSet<String> = REQUIRED_BANNED_LEGACY_SYMBOLS
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+    if let Some(ex) = existing
+        && let Some(ref banned) = ex.banned_legacy_symbols
+    {
+        set.extend(banned.iter().cloned());
+    }
+    set.into_iter().collect()
 }
 
 fn accumulate_file_sloc(

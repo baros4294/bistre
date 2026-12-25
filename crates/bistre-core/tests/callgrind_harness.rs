@@ -99,7 +99,7 @@ fn callgrind_project_node_meta() {
 }
 
 #[test]
-fn callgrind_fork_and_fts5() -> TestResult {
+fn callgrind_fork_fts5() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("cg.sqlite"))?;
     let mut nodes = Vec::with_capacity(40);
@@ -149,7 +149,7 @@ fn callgrind_fork_and_fts5() -> TestResult {
 /// Deterministic multi-hop/tool-turn replay asserting `>= 85%` aggregate prompt-cache prefix read
 /// hit rate across 24 consecutive turns under threshold-gated, 16-step quantized tool compaction.
 #[test]
-fn prompt_cache_prefix_read_hit_rate_exceeds_85_percent_across_multi_hop_turns() {
+fn prompt_cache_prefix_hit_exceeds_85pct() {
     let system_prompt = "You are a disciplined local engineering assistant.\n".repeat(40);
     let sys_tokens = bench_count_tokens(&system_prompt);
     let policy = TurnToolCompactionPolicy {

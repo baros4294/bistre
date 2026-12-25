@@ -100,7 +100,7 @@ fn count_present_objects(conn: &Connection, kind: &str, names: &[&str]) -> rusql
 }
 
 #[test]
-fn fresh_db_reaches_v19_without_story_studio_tables_and_resets_settings() -> TestResult {
+fn fresh_db_v19_drops_studio_resets() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("fresh_v19.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -123,7 +123,7 @@ fn fresh_db_reaches_v19_without_story_studio_tables_and_resets_settings() -> Tes
 }
 
 #[test]
-fn v18_db_with_story_studio_tables_upgrades_to_v19_preserving_threads() -> TestResult {
+fn v18_studio_tables_upgrade_v19_threads() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("upgrade_v18.sqlite");
     let thread_id = {
@@ -195,7 +195,7 @@ fn v18_db_with_story_studio_tables_upgrades_to_v19_preserving_threads() -> TestR
 }
 
 #[test]
-fn v18_to_v19_upgrades_tool_execution_intents_to_on_delete_cascade() -> TestResult {
+fn v18_to_v19_intents_delete_cascade() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("upgrade_intents_v18.sqlite");
     {
@@ -237,7 +237,7 @@ fn v18_to_v19_upgrades_tool_execution_intents_to_on_delete_cascade() -> TestResu
 }
 
 #[test]
-fn v18_to_v19_migration_is_idempotent_when_tables_already_absent() -> TestResult {
+fn v18_to_v19_idempotent_tables_absent() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("idempotent_v19.sqlite");
     {

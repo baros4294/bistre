@@ -61,7 +61,7 @@ pub(crate) fn prepare_fork_plan_on(
         .collect();
 
     let (attachments, att_replacements) =
-        load_and_remap_fork_attachments(conn, thread_id, &node_id_map)?;
+        load_remap_fork_attachments(conn, thread_id, &node_id_map)?;
 
     let mut replacements: Vec<(String, String)> =
         Vec::with_capacity(branch.len() + att_replacements.len() + 1);
@@ -111,7 +111,7 @@ pub(crate) fn prepare_fork_plan_on(
 
 type RemappedAttachments = (Vec<ForkAttachmentRow>, Vec<(String, String)>);
 
-fn load_and_remap_fork_attachments(
+fn load_remap_fork_attachments(
     conn: &Connection,
     source_thread_id: &str,
     node_id_map: &HashMap<&str, &str>,

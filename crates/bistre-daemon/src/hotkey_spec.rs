@@ -139,7 +139,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_combos_and_formats_xdg_trigger() {
+    fn parses_combos_formats_xdg_trigger() {
         let spec = HotkeySpec::parse("Ctrl+Alt+Shift+B");
         assert!(spec.is_some());
         if let Some(s) = spec {

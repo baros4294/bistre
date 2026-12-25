@@ -23,4 +23,4 @@
 
 ## Consequences & Verification
 - Full session inspection, export, cross-provider replay, and deletion remain 100% under user control.
-- Verified via provider adapter unit tests asserting `store: false` default, cross-model signature stripping, and non-destructive compaction DAG nodes; recall and summary editing by `history_recall::tests`, `egress_tests::compaction_follows_the_users_words_and_the_edited_summary_is_sent`, `bistre-storage` `only_a_compaction_summary_can_be_rewritten`, and `apps/bistre_app/test/chat/chat_actions_compaction_test.dart`.
+- Verified via provider adapter unit tests asserting `store: false` default, cross-model signature stripping, and non-destructive compaction DAG nodes; recall and summary editing by `history_recall::tests`, `egress_tests::compaction_follows_the_users_words_and_the_edited_summary_is_sent`, `bistre-storage` `only_compaction_summary_can_be_rewritten`, and `apps/bistre_app/test/chat/chat_actions_compaction_test.dart`.

@@ -122,7 +122,7 @@ fn try_create_file_symlink(target: &Path, link: &Path) -> Result<bool, std::io::
 }
 
 #[tokio::test]
-async fn directory_junction_and_symlink_never_read_external_canary() -> TestResult {
+async fn junction_symlink_never_reads_external_canary() -> TestResult {
     let tmp = tempfile::tempdir()?;
     setup_canary_workspace(tmp.path())?;
     let outer = tmp.path().join("outer");
@@ -153,7 +153,7 @@ async fn directory_junction_and_symlink_never_read_external_canary() -> TestResu
 }
 
 #[test]
-fn hardlink_and_intra_workspace_secret_symlink_are_blocked() -> TestResult {
+fn hardlink_workspace_secret_symlink_blocked() -> TestResult {
     let tmp = tempfile::tempdir()?;
     let ws = tmp.path().join("ws");
     std::fs::create_dir_all(ws.join("src"))?;
@@ -187,7 +187,7 @@ fn remove_file_if_present(path: &Path) {
 }
 
 #[tokio::test]
-async fn concurrent_symlink_swap_toctou_never_leaks_canary() -> TestResult {
+async fn concurrent_symlink_swap_never_leaks_canary() -> TestResult {
     let tmp = tempfile::tempdir()?;
     setup_canary_workspace(tmp.path())?;
     let outer = tmp.path().join("outer");
@@ -258,7 +258,7 @@ async fn concurrent_symlink_swap_toctou_never_leaks_canary() -> TestResult {
 }
 
 #[test]
-fn cwd_shell_grant_blocks_workspace_hijack_scripts_and_dangerous_flags() -> TestResult {
+fn cwd_shell_grant_blocks_hijack_flags() -> TestResult {
     let tmp = tempfile::tempdir()?;
     let ws = tmp.path().join("ws");
     let trusted = tmp.path().join("trusted_bin");
@@ -332,7 +332,7 @@ fn cwd_shell_grant_blocks_workspace_hijack_scripts_and_dangerous_flags() -> Test
 }
 
 #[test]
-fn direct_shell_allowlist_blocks_bypass_flags_and_permits_benign_invocations() {
+fn direct_shell_allowlist_blocks_bypass_flags() {
     for blocked in [
         "fd -xecho .",
         "fd -Xecho .",
@@ -414,7 +414,7 @@ fn direct_shell_allowlist_blocks_bypass_flags_and_permits_benign_invocations() {
 }
 
 #[test]
-fn go_direct_argv_allowlist_blocks_execution_and_escape_flags() -> TestResult {
+fn go_argv_allowlist_blocks_escape_flags() -> TestResult {
     for blocked in [
         "go vet -vettool=/path/to/canary ./...",
         "go vet --vettool=/path/to/canary ./...",
@@ -496,7 +496,7 @@ fn go_direct_argv_allowlist_blocks_execution_and_escape_flags() -> TestResult {
 }
 
 #[test]
-fn two_stage_env_scrubbing_and_desktop_host_profile() {
+fn two_stage_env_scrubbing_host_profile() {
     let host = [
         ("PATH", "/usr/bin"),
         ("HOME", "/home/user"),
@@ -555,8 +555,36 @@ fn two_stage_env_scrubbing_and_desktop_host_profile() {
     assert!(!desktop_env.contains_key("OPENAI_API_KEY"));
 }
 
+async fn spawn_owned_background_task(
+    mgr: &BackgroundTaskManager,
+    dir: &Path,
+    thread_id: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let out = mgr
+        .run_or_background_shell(
+            dir,
+            thread_id,
+            "run-1",
+            "echo owned",
+            Some("Owned"),
+            0,
+            true,
+            false,
+            &cancel,
+        )
+        .await?;
+    let task_id = out
+        .output_text
+        .split_whitespace()
+        .find(|w| w.starts_with("task_"))
+        .ok_or("missing task_id")?
+        .to_owned();
+    Ok(task_id)
+}
+
 #[tokio::test]
-async fn strict_preset_task_ownership_and_nt_unc_paths_fail_closed() -> TestResult {
+async fn strict_preset_nt_paths_fail_closed() -> TestResult {
     assert!(!shell_exec::should_auto_approve_tool(
         "shell",
         ToolRiskTier::Tier2ExternalSideEffect,
@@ -601,26 +629,7 @@ async fn strict_preset_task_ownership_and_nt_unc_paths_fail_closed() -> TestResu
     let t2 = storage.create_thread(None, "T2", ThreadMode::Act, None, None)?;
     let (ev_tx, _ev_rx) = tokio::sync::broadcast::channel(16);
     let mgr = BackgroundTaskManager::new(tmp.path().to_path_buf(), Arc::clone(&storage), ev_tx);
-    let cancel = Arc::new(AtomicBool::new(false));
-    let out = mgr
-        .run_or_background_shell(
-            tmp.path(),
-            &t1.id,
-            "run-1",
-            "echo owned",
-            Some("Owned"),
-            0,
-            true,
-            false,
-            &cancel,
-        )
-        .await?;
-    let task_id = out
-        .output_text
-        .split_whitespace()
-        .find(|w| w.starts_with("task_"))
-        .ok_or("missing task_id")?
-        .to_owned();
+    let task_id = spawn_owned_background_task(&mgr, tmp.path(), &t1.id).await?;
     let cross_status = dispatch_task_control(
         &mgr,
         &t2.id,

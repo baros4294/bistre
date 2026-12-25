@@ -9,19 +9,21 @@
 //! - Stale tool outputs compact in 16-step batches so prompt-cache prefixes remain stable between
 //!   compaction boundaries, and cross-provider reasoning handoffs preserve up to 8,000 chars.
 
-mod frontier;
 mod handoff_ledger;
 mod service;
 mod tool_break_even;
 mod tool_compaction;
 mod turn_groups;
 
+#[cfg(test)]
+#[path = "compaction/dag_fold_tests.rs"]
+mod dag_fold_tests;
+
 use bistre_protocol::compaction as proto_compaction;
 use bistre_protocol::{BistreResult, NodeRecord, NodeRole};
 use bistre_storage::StorageHandle;
 
 use crate::tokenizer::{count_node_tokens, count_tokens};
-pub use frontier::CompactionFrontier;
 pub(crate) use handoff_ledger::{
     StageHandoffLedgers, compact_subagent_history_summary, format_subagent_task_prompt,
     prepare_subagent_handoff,
@@ -34,19 +36,18 @@ pub(crate) use proto_compaction::{
 };
 pub(crate) use proto_compaction::{
     CompactionBudget, DEFAULT_KEEP_RECENT_TOKENS, DEFAULT_MIN_RECENT_TURN_GROUPS,
-    auto_compact_reserve_percent, compute_frontier_policy_hash, condensed_messages,
-    format_cross_provider_reasoning_handoff, from_pin, history_opens_with_summary, parse_meta_json,
-    plan_image_retention, should_auto_compact,
+    auto_compact_reserve_percent, condensed_messages, format_cross_provider_reasoning_handoff,
+    from_pin, history_opens_with_summary, parse_meta_json, plan_image_retention,
+    should_auto_compact,
 };
 pub(crate) use service::{CompactionRequest, CompactionService};
+pub(crate) use tool_compaction::compact_tool_outputs_for_turn_parsed;
 pub use tool_compaction::{
     TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
 };
 #[cfg(test)]
 pub(crate) use tool_compaction::{
-    compact_tool_outputs_for_turn_parsed, compact_tool_outputs_quantized,
-    evict_superseded_reads_for_summary, read_index_full_build_count,
-    reset_read_index_full_build_count,
+    compact_tool_outputs_quantized, evict_superseded_reads_for_summary,
 };
 pub(crate) use turn_groups::enforce_role_alternation_parsed;
 #[cfg(test)]
@@ -92,8 +93,7 @@ fn replayed_meta_tokens(node: &NodeRecord) -> u64 {
     tool_break_even::replayed_meta_tokens_from_parsed(&meta)
 }
 
-/// Reverts a reversible `CompactionSummary` node, restoring 100% of original history cleanly
-/// and invalidating any persisted frontier checkpoint for `thread_id`.
+/// Reverts a reversible `CompactionSummary` node, restoring 100% of original history cleanly.
 pub(crate) fn undo_compaction(
     storage: &StorageHandle,
     thread_id: &str,
@@ -107,7 +107,6 @@ pub(crate) fn undo_compaction(
     }
     storage.delete_node(thread_id.to_owned(), compaction_node_id.to_owned())?;
     storage.delete_dag_ref(thread_id, "folded")?;
-    CompactionFrontier::invalidate_checkpoint(storage, thread_id);
     Ok(())
 }
 

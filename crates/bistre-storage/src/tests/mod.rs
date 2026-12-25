@@ -60,7 +60,7 @@ pub(super) fn seed_attachment_row(
 }
 
 /// Queries `(id, node_id)` pairs from the legacy `attachments` table for fork/cascade tests.
-pub(super) fn list_attachment_ids_and_nodes(
+pub(super) fn list_attachment_nodes(
     storage: &StorageHandle,
     thread_id: &str,
 ) -> BistreResult<Vec<(String, Option<String>)>> {

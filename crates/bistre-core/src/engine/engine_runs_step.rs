@@ -16,7 +16,7 @@ use crate::provider_prefs::{ProviderAdvancedPrefs, load_provider_overrides};
 use crate::replay_policy::{ChainPlan, ReplayContext};
 use crate::turn_context::{
     PromptBudget, TurnHistoryOptions, apply_media_fallbacks, history_open_permitted,
-    load_thread_mode, near_context_limit, project_turn_history_with_frontier, reserve_paid_request,
+    load_thread_mode, near_context_limit, project_turn_history_with_mode, reserve_paid_request,
     resolve_turn_tool_catalog_strict, utc_day_start_unix_ms, utc_now_unix_ms,
 };
 use crate::wallet::{SpendReservation, estimate_preflight_surcharge};
@@ -207,14 +207,7 @@ impl DurableRun<'_> {
             history_open_available: None,
             history_open_permitted: Some(history_open_permitted(&catalog)),
         };
-        let p = project_turn_history_with_frontier(
-            st,
-            tid,
-            &self.current_parent_id,
-            mode,
-            opts,
-            &mut self.compaction_frontier,
-        );
+        let p = project_turn_history_with_mode(st, tid, &self.current_parent_id, mode, opts);
         let mut history = self.map_fatal(p, false)?;
         crate::media_wire::carry_generated_media(&mut history, self.reads);
         apply_media_fallbacks(st, self.services, self.provider, self.reads, &mut history).await;
@@ -360,7 +353,6 @@ impl DurableRun<'_> {
         ) else {
             return false;
         };
-        self.compaction_frontier = None;
         self.current_parent_id = summary.id;
         true
     }

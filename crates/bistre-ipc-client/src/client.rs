@@ -319,7 +319,7 @@ mod pipe_tests {
     use super::*;
 
     #[tokio::test]
-    async fn a_same_user_daemon_pipe_passes_the_identity_check() -> BistreResult<()> {
+    async fn same_user_pipe_passes_identity_check() -> BistreResult<()> {
         use tokio::net::windows::named_pipe::ServerOptions;
         let endpoint = format!(r"\\.\pipe\bistre-test-{}", uuid::Uuid::now_v7().simple());
         let server = ServerOptions::new()

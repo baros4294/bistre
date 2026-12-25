@@ -14,7 +14,7 @@ use tokio::io::AsyncWriteExt as _;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[tokio::test]
-async fn inline_and_chunked_ipc_frames_roundtrip_across_persistent_reader() -> TestResult {
+async fn inline_chunked_frames_roundtrip_persistent() -> TestResult {
     let small = json!({"method": "ping", "seq": 1});
     let large = "a".repeat(MAX_INLINE_IPC_FRAME_BYTES + 32 * 1024);
 
@@ -41,7 +41,7 @@ async fn inline_and_chunked_ipc_frames_roundtrip_across_persistent_reader() -> T
 }
 
 #[tokio::test]
-async fn truncated_frame_and_timeout_fail_closed() -> TestResult {
+async fn truncated_frame_timeout_fail_closed() -> TestResult {
     let mut short_wire = Vec::new();
     short_wire.extend_from_slice(&16_u32.to_be_bytes());
     short_wire.extend_from_slice(b"{\"a\":1}");
@@ -64,7 +64,7 @@ async fn truncated_frame_and_timeout_fail_closed() -> TestResult {
 }
 
 #[tokio::test]
-async fn startup_and_writer_locks_enforce_exclusivity_and_release_on_drop() -> TestResult {
+async fn startup_writer_locks_exclusive_release_drop() -> TestResult {
     let dir = tempdir()?;
     let writer_a = WriterLock::try_acquire(dir.path())?
         .ok_or("initial WriterLock acquisition must succeed")?;

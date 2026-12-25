@@ -16,7 +16,6 @@ use bistre_protocol::{BistreResult, EngineEvent, NodeRecord, NodeRole};
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
-use super::frontier::CompactionFrontier;
 use super::handoff_ledger::{
     StageHandoffLedgers, apply_ledgers_to_summary_body, collect_branch_ledgers,
 };
@@ -131,7 +130,6 @@ impl CompactionService {
             summary_body,
             Some(meta),
         )?;
-        CompactionFrontier::invalidate_checkpoint(storage, req.thread_id);
         if let Some(tx) = req.events_tx {
             let ev = EngineEvent::NodeCommitted {
                 node: summary.clone(),
