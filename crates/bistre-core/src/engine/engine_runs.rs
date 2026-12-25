@@ -6,7 +6,6 @@ use bistre_protocol::{BistreError, BistreResult, NodeRecord, lock_or_recover};
 use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
 
 use crate::agent_tools::ActiveToolCatalog;
-use crate::engine::crash_resume::RunDisposition;
 use crate::engine::run_machine::{
     RunEffect, RunEvent, RunKind, RunMachineConfig, RunMachineState, ToolBatchResult,
     interpreter::{
@@ -28,6 +27,7 @@ use crate::{
     Arc, AtomicBool, DiagnosticKey, EngineEvent, GenerationParams, KeyRing, Ordering,
     ProviderProfile, StorageHandle, Uuid, agent, broadcast, providers, registry,
 };
+use bistre_protocol::run_machine::RunDisposition;
 
 /// Maximum transport retries per step before abandoning retry backoff.
 pub(super) const MAX_TRANSPORT_RETRIES: u32 = 6;
@@ -123,7 +123,6 @@ pub(super) struct DurableRun<'a> {
     pub(super) frozen_prefix: super::prefix::FrozenPrefixState,
     pub(super) wal_ck: Mutex<StreamingWalCheckpointer>,
     pub(super) last_wal_backpressure_warn: Mutex<Option<Instant>>,
-    pub(super) run_finalized_in_commit: bool,
     pub(super) pending_tool_ctx: Option<(ActiveToolCatalog, u64, Option<u64>)>,
     pub(super) pending_steering: Option<PendingSteering>,
     pub(super) turn_snapshot: Option<TurnStepSnapshot>,
@@ -341,7 +340,16 @@ impl DurableRun<'_> {
             let (cancelled, failed_key, cost) = crate::media_gen::run(&turn, route).await;
             let disp = RunDisposition::classify(cancelled, failed_key, None);
             let (st, tx, tid, rid) = (self.storage, self.events_tx, self.thread_id, self.run_id);
-            crate::turn_context::finish_run(st, tx, tid, rid, &disp, 0, cost);
+            crate::turn_context::finish_run(
+                st,
+                tx,
+                tid,
+                rid,
+                disp.run_status(),
+                disp.error_key(),
+                0,
+                cost,
+            );
             return (self.current_stream_node_id, cancelled, disp.is_failed());
         }
         let s = match Box::pin(run_effect_loop(initial_state, &mut self)).await {
@@ -371,7 +379,7 @@ impl RunEffectAdapter for DurableRun<'_> {
     ) -> BistreResult<Option<RunEvent>> {
         match effect {
             RunEffect::TransitionStatus { to, error_key, .. } => {
-                if !state.phase.is_terminal() && !self.run_finalized_in_commit {
+                if !state.phase.is_terminal() {
                     let tx = Some((self.events_tx, Some(self.thread_id)));
                     persist_live_status(self.storage, tx, self.run_id, to, error_key);
                 }
@@ -417,11 +425,12 @@ impl RunEffectAdapter for DurableRun<'_> {
             }
             RunEffect::ResolveSteering => Ok(Some(self.resolve_steering_effect(state).await)),
             RunEffect::FinalizeRun {
+                final_status,
+                error_key,
                 step_index,
                 total_cost,
-                ..
             } => {
-                self.finalize_from_machine(state, step_index, total_cost);
+                self.finalize_from_machine(final_status, error_key, step_index, total_cost);
                 Ok(None)
             }
         }
@@ -515,7 +524,6 @@ pub(crate) async fn execute_durable_stream_loop(
         frozen_prefix: super::prefix::FrozenPrefixState::default(),
         wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
         last_wal_backpressure_warn: Mutex::new(None),
-        run_finalized_in_commit: false,
         pending_tool_ctx: None,
         pending_steering: None,
         turn_snapshot: None,

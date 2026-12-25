@@ -3,10 +3,11 @@
 
 use super::engine_runs::{DurableRun, PendingSteering, PreparedStep};
 use crate::context::turn_context::cache_metrics::total_prompt_tokens_for_dialect;
-use crate::engine::crash_resume::{RunDisposition, classify_incomplete};
+use crate::engine::crash_resume::classify_incomplete;
 use crate::engine::run_machine::{RunEvent, RunMachineState, StreamHopResult};
 use crate::events::{emit_diag_logged, note_write};
 use crate::{DiagnosticKey, MoneyMicros, providers};
+use bistre_protocol::RunStatus;
 use bistre_protocol::run_machine::IncompleteReason;
 
 impl DurableRun<'_> {
@@ -30,20 +31,6 @@ impl DurableRun<'_> {
         };
         let effective_paused = paused_turn && !combined.cancelled;
         let will_gate = state.will_gate_tools(&pending_tool_calls, effective_paused);
-        let run_completion = if will_gate {
-            None
-        } else {
-            self.terminal_completion_for_step(
-                state,
-                step,
-                &pending_tool_calls,
-                effective_paused,
-                abnormal_stop,
-                combined.cancelled,
-                step_incomplete,
-                cost_delta,
-            )
-        };
         let strip = will_gate || combined.cancelled;
         let (committed_id, commit_fail) = self.commit_reply_if_nonempty(
             Some(step),
@@ -52,14 +39,18 @@ impl DurableRun<'_> {
             cost_known,
             &mut combined,
             strip,
-            run_completion,
             pending_wallet,
         );
         self.reset_turn_wal();
         if committed_id.is_none()
             && let Some(fail_key) = commit_fail
         {
-            return RunEvent::steering(false, false, Some(fail_key));
+            return RunEvent::StreamCompleted(StreamHopResult {
+                cancelled: combined.cancelled,
+                cost_delta,
+                commit_failed_key: Some(fail_key),
+                ..StreamHopResult::default()
+            });
         }
         let check_steering = !will_gate
             && !combined.cancelled
@@ -79,6 +70,7 @@ impl DurableRun<'_> {
             incomplete_reason: step_incomplete,
             continuation_plan: None,
             check_steering,
+            commit_failed_key: None,
         })
     }
 
@@ -244,83 +236,20 @@ impl DurableRun<'_> {
         }
     }
 
-    pub(super) fn current_atomic_completion(
-        state: &RunMachineState,
-        cancelled: bool,
-        incomplete_reason: Option<IncompleteReason>,
-        cost_delta: MoneyMicros,
-    ) -> bistre_storage::AtomicRunCompletion {
-        let disp = RunDisposition::classify(
-            state.cancelled || cancelled,
-            state.failed_key.clone(),
-            incomplete_reason.or(state.incomplete_reason),
-        );
-        bistre_storage::AtomicRunCompletion {
-            status: disp.run_status(),
-            step_index: state.step_index,
-            cost_micros: MoneyMicros::from_micros(
-                state
-                    .total_cost
-                    .as_micros()
-                    .saturating_add(cost_delta.as_micros()),
-            ),
-            error_key: disp.error_key(),
-        }
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Computes optional atomic completion for terminal stream commits."
-    )]
-    pub(super) fn terminal_completion_for_step(
-        &self,
-        state: &RunMachineState,
-        _step: &PreparedStep,
-        pending_tool_calls: &[crate::replay_policy::StoredToolCall],
-        effective_paused: bool,
-        abnormal_stop: bool,
-        cancelled: bool,
-        step_incomplete: Option<IncompleteReason>,
-        cost_delta: MoneyMicros,
-    ) -> Option<bistre_storage::AtomicRunCompletion> {
-        if !pending_tool_calls.is_empty() || effective_paused {
-            return None;
-        }
-        let has_steering = self
-            .storage
-            .list_pending_steering(self.thread_id)
-            .is_ok_and(|list| !list.is_empty());
-        if has_steering && !cancelled && !abnormal_stop {
-            return None;
-        }
-        Some(Self::current_atomic_completion(
-            state,
-            cancelled,
-            step_incomplete,
-            cost_delta,
-        ))
-    }
-
     pub(super) fn finalize_from_machine(
         &mut self,
-        state: &RunMachineState,
+        final_status: RunStatus,
+        error_key: Option<String>,
         step_index: u32,
         total_cost: MoneyMicros,
     ) {
-        if self.run_finalized_in_commit {
-            return;
-        }
-        let disp = RunDisposition::classify(
-            state.cancelled,
-            state.failed_key.clone(),
-            state.incomplete_reason,
-        );
         crate::turn_context::finish_run(
             self.storage,
             self.events_tx,
             self.thread_id,
             self.run_id,
-            &disp,
+            final_status,
+            error_key,
             step_index,
             total_cost,
         );
@@ -360,7 +289,6 @@ impl DurableRun<'_> {
         cost_known: bool,
         combined: &mut providers::StreamOutcome,
         strip_unexecuted_tools: bool,
-        run_completion: Option<bistre_storage::AtomicRunCompletion>,
         pending_wallet: Option<crate::run_commit::PendingWalletSettlement>,
     ) -> (Option<String>, Option<String>) {
         let manual_src = self.manual_continue_source_id.take();
@@ -382,7 +310,6 @@ impl DurableRun<'_> {
             crate::run_commit::fallback_origin(self.provider, self.model, sys, tools)
         });
         let store_enabled = combined.store_enabled;
-        let has_completion = run_completion.is_some();
         let mut commit_fail = None;
         let committed = crate::run_commit::commit_assistant_reply(
             &crate::run_commit::AssistantCommitArgs {
@@ -401,15 +328,11 @@ impl DurableRun<'_> {
                 cost_known,
                 manual_continue_source_id: manual_src.as_deref(),
                 strip_unexecuted_tools,
-                run_completion,
             },
             combined,
             pending_wallet,
             &mut commit_fail,
         );
-        if committed.is_some() && has_completion {
-            self.run_finalized_in_commit = true;
-        }
         (committed, commit_fail)
     }
 
