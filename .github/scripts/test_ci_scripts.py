@@ -971,6 +971,70 @@ class ScriptHygieneTests(unittest.TestCase):
                 forbidden = (0x2600 <= cp <= 0x27BF) or (0x1F300 <= cp <= 0x1FAFF)
                 self.assertFalse(forbidden, f"{script_name} contains forbidden rune U+{cp:04X}")
 
+    def test_scripts_forbid_em_dash_escapes(self) -> None:
+        em_dash = chr(0x2014)
+        forbidden_tokens = (
+            "\\u" + "2014",
+            "\\u" + "00002014",
+            "\\n{" + "em dash}",
+        )
+        py_files = sorted(SCRIPTS_DIR.rglob("*.py"))
+        self.assertGreater(len(py_files), 0)
+        for path in py_files:
+            rel = path.relative_to(REPO_ROOT).as_posix()
+            text = path.read_text(encoding="utf-8")
+            self.assertFalse(em_dash in text, f"{rel} contains literal U+2014")
+            lowered = text.lower()
+            for token in forbidden_tokens:
+                self.assertFalse(token in lowered, f"{rel} contains forbidden escape {token}")
+
+    def test_rendered_summaries_omit_em_dash(self) -> None:
+        em_dash = chr(0x2014)
+        self.assertFalse(hasattr(ci_summary, "EM_DASH"))
+        self.assertFalse(hasattr(render_release_notes, "EM_DASH"))
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+            gates_fail = tmp / "gates.tsv"
+            gates_fail.write_text("Gate\tfail\t\tjust guard\t\n", encoding="utf-8", newline="\n")
+            findings = tmp / "findings.jsonl"
+            findings.write_text(
+                json.dumps({"file": "", "line": 0, "rule": "writing", "severity": "error", "message": "bad", "fix_hint": "fix"})
+                + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            cg_file = tmp / "cg.json"
+            cg_file.write_text(json.dumps({"ir": 1000, "status": "ok"}), encoding="utf-8", newline="\n")
+            perf_log = tmp / "perf.log"
+            perf_log.write_text("OK metric: 10 ms\n", encoding="utf-8", newline="\n")
+            modes = (
+                ["guard", "--gates", str(gates_fail), "--findings", str(findings)],
+                ["rust", "--os", "ubuntu-24.04", "--callgrind", str(cg_file)],
+                ["flutter", "--gates", str(gates_fail)],
+                ["desktop", "--os", "ubuntu-24.04", "--perf-log", str(perf_log)],
+                ["android", "--perf-log", str(perf_log)],
+                ["packaging", "--status", "failure"],
+                ["gate", "--job", "rust-test=true:failure"],
+                ["cache", "--plan-json-str", "{}"],
+                ["policy", "--same-repo", "false", "--protected-file", ".github/workflows/ci.yml"],
+                ["fuzz", "--status", "failure"],
+                ["plan", "--event", "pull_request"],
+                ["codeql", "--language", "rust", "--status", "failure"],
+            )
+            for argv in modes:
+                md, _, _ = ci_summary.dispatch(argv)
+                self.assertNotIn(em_dash, md, f"ci_summary {argv[0]} emitted U+2014")
+            self.assertNotIn(em_dash, ci_summary.fmt_duration(None))
+            self.assertNotIn(em_dash, ci_summary.budget_bar(1.0, 0.0))
+            notes = render_release_notes.render_release_notes(
+                dist_dir=tmp,
+                tag="v2.6.0",
+                repo="baros4294/bistre",
+                raw_notes="",
+                pubkey="RWTestKey123",
+            )
+            self.assertNotIn(em_dash, notes, "render_release_notes emitted U+2014")
+
     def test_windows_unzip_shim_matches_flutter_setup_in_rust_jobs(self) -> None:
         ci_yml = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         for marker, next_marker in (

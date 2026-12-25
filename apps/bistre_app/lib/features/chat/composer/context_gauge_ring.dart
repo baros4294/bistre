@@ -157,7 +157,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
           size: Size.square(widget.size),
           painter: ContextGaugePainter(
             fraction: value,
-            track: theme.borderControl,
+            track: theme.contextRingTrack,
             fallbackFill: fallbackFill,
             overLimit: widget.overLimit,
             segments: segments,
@@ -243,8 +243,8 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
   );
 }
 
-/// Paints the segmented context gauge ring using the same canonical category colors as
-/// [ContextBreakdownPanel].
+/// Paints the segmented context gauge ring using a recessed cool-slate track and the
+/// canonical category colors shared with [ContextBreakdownPanel].
 class ContextGaugePainter extends CustomPainter {
   const ContextGaugePainter({
     required this.fraction,
@@ -262,40 +262,39 @@ class ContextGaugePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (!size.isFinite || size.isEmpty) return;
-    final stroke = (size.width * 0.15).clamp(2.0, 2.8);
+    final stroke = (size.width * 0.16).clamp(2.2, 2.8);
     final arcRect = (Offset.zero & size).deflate(stroke / 2);
-    final center = arcRect.center;
     final radius = arcRect.width / 2;
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
-      ..isAntiAlias = true
-      ..color = track;
+      ..isAntiAlias = true;
     // Use drawCircle for full 360-degree rings to avoid Impeller/Skia drawArc seam artifacts.
-    canvas.drawCircle(center, radius, paint);
+    void ring(Color c) =>
+        canvas.drawCircle(arcRect.center, radius, paint..color = c);
+    ring(track);
     if (overLimit) {
-      canvas.drawCircle(center, radius, paint..color = fallbackFill);
+      ring(fallbackFill);
       return;
     }
     if (fraction <= 0) return;
+    final vis = math.max(fraction, 0.04).clamp(0.0, 1.0);
     final active = segments.isEmpty
-        ? <ContextGaugeSegment>[
-            (kind: '', tokens: 1, count: null, color: fallbackFill),
-          ]
+        ? [(kind: '', tokens: 1, count: null, color: fallbackFill)]
         : segments;
-    final totalTokens = active.fold<int>(0, (sum, s) => sum + s.tokens);
-    if (totalTokens <= 0) return;
-    if (active.length == 1 && fraction >= 0.999) {
-      canvas.drawCircle(center, radius, paint..color = active.first.color);
+    final total = active.fold<int>(0, (sum, s) => sum + s.tokens);
+    if (total <= 0) return;
+    if (active.length == 1 && vis >= 0.999) {
+      ring(active.first.color);
       return;
     }
     paint.strokeCap = active.length == 1 ? StrokeCap.round : StrokeCap.butt;
-    var startAngle = -math.pi / 2;
+    var start = -math.pi / 2;
     for (final s in active) {
-      final sweep = math.pi * 2 * fraction * (s.tokens / totalTokens);
+      final sweep = math.pi * 2 * vis * (s.tokens / total);
       if (sweep <= 0) continue;
-      canvas.drawArc(arcRect, startAngle, sweep, false, paint..color = s.color);
-      startAngle += sweep;
+      canvas.drawArc(arcRect, start, sweep, false, paint..color = s.color);
+      start += sweep;
     }
   }
 

@@ -440,7 +440,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
   }
 }
 
-/// Single canonical segment entry shared by [ContextGaugeRing] and [ContextBreakdownPanel].
+/// Canonical segment entry shared by [ContextGaugeRing] and [ContextBreakdownPanel].
 typedef ContextGaugeSegment = ({
   String kind,
   int tokens,
