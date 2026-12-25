@@ -13,53 +13,7 @@ use crate::thread_repo::exec_cached;
 
 const SCHEMA_V18_TOOL_EXECUTION_INTENTS_SQL: &str = "CREATE TABLE IF NOT EXISTS tool_execution_intents (run_id TEXT NOT NULL, tool_call_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, replay_safe INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, updated_at_ms INTEGER NOT NULL, PRIMARY KEY (run_id, tool_call_id)); CREATE INDEX IF NOT EXISTS idx_tool_execution_intents_state ON tool_execution_intents (state, updated_at_ms);";
 
-/// Lifecycle state of one persisted tool-execution intent row (`v18`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ToolIntentState {
-    Pending,
-    Executing,
-    Completed,
-    Failed,
-    Indeterminate,
-}
-
-impl ToolIntentState {
-    /// Canonical lowercase SQLite representation of this intent state.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::Executing => "executing",
-            Self::Completed => "completed",
-            Self::Failed => "failed",
-            Self::Indeterminate => "indeterminate",
-        }
-    }
-
-    /// Parses a persisted SQLite state string into a typed [`ToolIntentState`].
-    #[must_use]
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim() {
-            "pending" => Some(Self::Pending),
-            "executing" => Some(Self::Executing),
-            "completed" => Some(Self::Completed),
-            "failed" => Some(Self::Failed),
-            "indeterminate" => Some(Self::Indeterminate),
-            _ => None,
-        }
-    }
-}
-
-/// Persisted durable tool-execution intent record (`tool_execution_intents`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ToolExecutionIntent {
-    pub run_id: String,
-    pub tool_call_id: String,
-    pub idempotency_key: String,
-    pub replay_safe: bool,
-    pub state: ToolIntentState,
-    pub updated_at_ms: i64,
-}
+pub use bistre_protocol::storage_dto::{ToolExecutionIntent, ToolIntentState};
 
 /// Applies the idempotent `v17 -> v18` migration inside the caller's `BEGIN IMMEDIATE` transaction.
 pub(crate) fn apply_v17_to_v18_tx(tx: &Transaction<'_>) -> BistreResult<()> {

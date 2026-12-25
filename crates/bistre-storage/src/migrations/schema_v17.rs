@@ -12,16 +12,7 @@ use crate::durability::exec_batch;
 
 const SCHEMA_V17_PENDING_REMOTE_DELETIONS_SQL: &str = "CREATE TABLE IF NOT EXISTS pending_remote_deletions (id TEXT PRIMARY KEY NOT NULL, provider_id TEXT NOT NULL, file_id TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_retry_at_ms INTEGER NOT NULL, created_at_ms INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_pending_remote_deletions_due ON pending_remote_deletions (next_retry_at_ms, attempts); CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_remote_deletions_provider_file ON pending_remote_deletions (provider_id, file_id);";
 
-/// Durable row representing a provider-side ephemeral upload awaiting remote `DELETE`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PendingRemoteDeletion {
-    pub id: String,
-    pub provider_id: String,
-    pub file_id: String,
-    pub attempts: u32,
-    pub next_retry_at_ms: i64,
-    pub created_at_ms: i64,
-}
+pub use bistre_protocol::storage_dto::PendingRemoteDeletion;
 
 /// Applies the idempotent `v16 -> v17` migration inside the caller's `BEGIN IMMEDIATE` transaction.
 pub(crate) fn apply_v16_to_v17_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {

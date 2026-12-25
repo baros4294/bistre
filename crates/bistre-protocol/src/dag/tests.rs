@@ -1,0 +1,168 @@
+//! Unit tests for content-addressed Node DAG determinism, integrity, branching, and refs.
+
+use crate::{DiagnosticKey, NodeRole, ToolRiskTier};
+
+use super::{
+    DagNode, InMemoryDag, NodeId, NodeKind, NodePayload, PlanScope, compute_node_id,
+    decode_hex_bytes, encode_hex_bytes,
+};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn msg_payload(role: NodeRole, content: &str) -> NodePayload {
+    NodePayload::Message {
+        role,
+        content: content.to_owned(),
+        provider_meta_json: None,
+        sub_run_id: None,
+        legacy_node_id: None,
+    }
+}
+
+#[test]
+fn content_addressing_deterministic_sensitive() -> TestResult {
+    let p1 = msg_payload(NodeRole::User, "hello world");
+    let p2 = msg_payload(NodeRole::User, "hello world");
+    let p_mut = msg_payload(NodeRole::User, "hello world!");
+
+    let id1 = compute_node_id(NodeKind::Message, &[], &p1)?;
+    let id2 = compute_node_id(NodeKind::Message, &[], &p2)?;
+    let id_mut = compute_node_id(NodeKind::Message, &[], &p_mut)?;
+
+    assert_eq!(id1, id2);
+    assert_ne!(id1, id_mut);
+    assert_eq!(id1.as_str().len(), 64);
+
+    let child_a = compute_node_id(
+        NodeKind::Message,
+        std::slice::from_ref(&id1),
+        &msg_payload(NodeRole::Assistant, "reply"),
+    )?;
+    let child_b = compute_node_id(
+        NodeKind::Message,
+        std::slice::from_ref(&id_mut),
+        &msg_payload(NodeRole::Assistant, "reply"),
+    )?;
+    assert_ne!(child_a, child_b);
+    Ok(())
+}
+
+#[test]
+fn node_id_parser_hex_validation() -> TestResult {
+    let id = compute_node_id(
+        NodeKind::Plan,
+        &[],
+        &NodePayload::Plan {
+            scope: PlanScope::Goal,
+            title: "Ship DAG".to_owned(),
+            status: "active".to_owned(),
+            body_json: "{}".to_owned(),
+        },
+    )?;
+    assert_eq!(NodeId::parse(id.as_str())?, id);
+    assert!(NodeId::parse("too_short").is_err());
+    assert!(NodeId::parse(&id.as_str().to_ascii_uppercase()).is_err());
+
+    let encoded = encode_hex_bytes(&[0x00, 0xab, 0xff]);
+    assert_eq!(encoded, "00abff");
+    assert_eq!(decode_hex_bytes(&encoded)?, vec![0x00, 0xab, 0xff]);
+    assert!(decode_hex_bytes("abc").is_err());
+    Ok(())
+}
+
+#[test]
+fn dag_dedup_branching_lca_refs() -> TestResult {
+    let mut dag = InMemoryDag::new();
+    let root = DagNode::new("t1".to_owned(), vec![], msg_payload(NodeRole::User, "q"), 1)?;
+    assert!(dag.insert(root.clone())?);
+    assert!(!dag.insert(root.clone())?);
+    assert_eq!(dag.len(), 1);
+
+    let a1 = DagNode::new(
+        "t1".to_owned(),
+        vec![root.id.clone()],
+        msg_payload(NodeRole::Assistant, "branch a"),
+        2,
+    )?;
+    let b1 = DagNode::new(
+        "t1".to_owned(),
+        vec![root.id.clone()],
+        msg_payload(NodeRole::Assistant, "branch b"),
+        3,
+    )?;
+    let fold = DagNode::new(
+        "t1".to_owned(),
+        vec![a1.id.clone(), b1.id.clone()],
+        NodePayload::BranchFold {
+            summary: "merged".to_owned(),
+            folded_branch_head: b1.id.clone(),
+            folded_count: 1,
+        },
+        4,
+    )?;
+    assert!(dag.insert(a1.clone())?);
+    assert!(dag.insert(b1.clone())?);
+    assert!(dag.insert(fold.clone())?);
+
+    let head = dag.set_ref("t1".to_owned(), "main", fold.id.clone(), 5)?;
+    assert_eq!(head.head_node_id, fold.id);
+    assert_eq!(
+        dag.get_ref("t1", "main").map(|r| &r.head_node_id),
+        Some(&fold.id)
+    );
+    assert_eq!(dag.common_ancestor(&a1.id, &b1.id), Some(root.id.clone()));
+    assert_eq!(dag.linear_branch(&fold.id)?.len(), 3);
+    assert_eq!(dag.ancestors(&fold.id)?.len(), 4);
+    Ok(())
+}
+
+#[test]
+fn dag_rejects_invalid_graph_writes() -> TestResult {
+    let mut dag = InMemoryDag::new();
+    let root = DagNode::new("t1".to_owned(), vec![], msg_payload(NodeRole::User, "q"), 1)?;
+    dag.insert(root.clone())?;
+
+    let mut tampered = root.clone();
+    tampered.payload = msg_payload(NodeRole::User, "tampered");
+    assert_eq!(
+        tampered.verify_id().err().map(|e| e.key),
+        Some(DiagnosticKey::InvalidInput)
+    );
+
+    let cross_thread = DagNode::new(
+        "t2".to_owned(),
+        vec![root.id.clone()],
+        NodePayload::ToolCall {
+            run_id: "r1".to_owned(),
+            step_index: 0,
+            tool_name: "read_file".to_owned(),
+            risk_tier: ToolRiskTier::Tier0ReadOnly,
+            idempotency_key: "k1".to_owned(),
+            status: "ok".to_owned(),
+            input_json: "{}".to_owned(),
+            output_json: "{}".to_owned(),
+            duration_ms: 5,
+            completed_at_ms: Some(10),
+            legacy_step_id: None,
+        },
+        2,
+    )?;
+    assert_eq!(
+        dag.insert(cross_thread).err().map(|e| e.key),
+        Some(DiagnosticKey::StorageParentThreadMismatch)
+    );
+
+    let missing_parent_id =
+        compute_node_id(NodeKind::Message, &[], &msg_payload(NodeRole::User, "x"))?;
+    let orphan = DagNode::new(
+        "t1".to_owned(),
+        vec![missing_parent_id],
+        msg_payload(NodeRole::Assistant, "orphan"),
+        3,
+    )?;
+    assert_eq!(
+        dag.insert(orphan).err().map(|e| e.key),
+        Some(DiagnosticKey::StorageNotFound)
+    );
+    Ok(())
+}

@@ -6,57 +6,27 @@
 //! - `hydrate_runs_chunks_batch`: hydrates `agent_run_chunks` across a slice of runs in one
 //!   batched query so `list_agent_runs` matches `get_agent_run`.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
 
+pub use bistre_protocol::storage_dto::InterruptedRecoveryBatch;
+pub(crate) use bistre_protocol::storage_dto::{EventReplayRing, apply_agent_run_patch};
 use bistre_protocol::{
     AgentRunRecord, BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent, MoneyMicros,
-    RunStatus, ThreadMode, UnattendedPolicy, lock_or_recover,
+    RunStatus, ThreadMode, UnattendedPolicy,
 };
 use rusqlite::params;
 
-use crate::harness::{ACTIVE_RUN_STATUS_SQL, AGENT_RUN_SELECT, AgentRunUpdate};
+use crate::harness::{ACTIVE_RUN_STATUS_SQL, AGENT_RUN_SELECT};
 use crate::thread_repo::exec_cached;
-use crate::{StorageHandle, ToolExecutionIntent, now_unix_ms};
+use crate::{StorageHandle, now_unix_ms};
 
 /// Reads the highest persisted `engine_events_log.cursor` once during `StorageHandle::open`.
 pub(crate) fn seed_latest_cursor(conn: &rusqlite::Connection) -> BistreResult<u64> {
     let sql = "SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log";
     let raw: i64 = crate::query_one(conn, sql, [], |row| row.get(0))?;
     Ok(u64::try_from(raw).unwrap_or(0))
-}
-
-pub(crate) fn apply_agent_run_patch(
-    existing: AgentRunRecord,
-    patch: AgentRunUpdate,
-    now: i64,
-) -> AgentRunRecord {
-    AgentRunRecord {
-        status: patch.status.unwrap_or(existing.status),
-        step_index: patch.step_index.unwrap_or(existing.step_index),
-        worktree_path: patch.worktree_path.unwrap_or(existing.worktree_path),
-        retry_after_ms: patch.retry_after_ms.unwrap_or(existing.retry_after_ms),
-        last_heartbeat_ms: now,
-        partial_text_buffer: patch
-            .partial_text_buffer
-            .unwrap_or(existing.partial_text_buffer),
-        partial_thinking_buffer: patch
-            .partial_thinking_buffer
-            .unwrap_or(existing.partial_thinking_buffer),
-        cost_micros: patch.cost_micros.unwrap_or(existing.cost_micros),
-        error_key: patch.error_key.unwrap_or(existing.error_key),
-        updated_at_ms: now,
-        spawn_depth: patch.spawn_depth.unwrap_or(existing.spawn_depth),
-        sub_run_id: patch.sub_run_id.unwrap_or(existing.sub_run_id),
-        worktree_owner: patch.worktree_owner.unwrap_or(existing.worktree_owner),
-        held_by: patch.held_by.unwrap_or(existing.held_by),
-        stop_reason: patch.stop_reason.unwrap_or(existing.stop_reason),
-        base_commit_sha: patch.base_commit_sha.unwrap_or(existing.base_commit_sha),
-        conflict_diff: patch.conflict_diff.unwrap_or(existing.conflict_diff),
-        profile_name: patch.profile_name.unwrap_or(existing.profile_name),
-        ..existing
-    }
 }
 
 pub(crate) fn write_agent_run_update(
@@ -97,54 +67,6 @@ pub(crate) fn write_agent_run_update(
     Ok(())
 }
 
-/// Maximum unstripped live events retained in RAM for lossless reconnect replay.
-const LIVE_EVENT_RING_CAP: usize = 2_048;
-
-/// Bounded in-memory ring buffer of full (unstripped) events paired with exact SQLite cursors.
-/// Persisted `engine_events_log` rows stay content-stripped for privacy, while live reconnects
-/// within the ring window replay full frames without blanking goals or approvals.
-#[derive(Debug, Default)]
-pub(crate) struct EventReplayRing {
-    entries: Mutex<VecDeque<CursorEventRecord>>,
-}
-
-impl EventReplayRing {
-    pub(crate) fn push(&self, record: CursorEventRecord) {
-        let mut ring = lock_or_recover(&self.entries, "event_replay_ring");
-        ring.push_back(record);
-        while ring.len() > LIVE_EVENT_RING_CAP {
-            ring.pop_front();
-        }
-    }
-
-    pub(crate) fn purge_thread(&self, thread_id: &str) {
-        lock_or_recover(&self.entries, "event_replay_ring")
-            .retain(|rec| rec.thread_id.as_deref() != Some(thread_id));
-    }
-
-    pub(crate) fn clear(&self) {
-        lock_or_recover(&self.entries, "event_replay_ring").clear();
-    }
-
-    pub(crate) fn read_after(
-        &self,
-        after_cursor: u64,
-        limit: usize,
-    ) -> Option<Vec<CursorEventRecord>> {
-        let ring = lock_or_recover(&self.entries, "event_replay_ring");
-        if after_cursor.saturating_add(1) < ring.front()?.cursor {
-            return None;
-        }
-        Some(
-            ring.iter()
-                .filter(|rec| rec.cursor > after_cursor)
-                .take(limit)
-                .cloned()
-                .collect(),
-        )
-    }
-}
-
 /// Returns `true` strictly for variants whose payload is NOT cleared by `EngineEvent::without_content()`.
 const fn is_unstripped_audit_event(ev: &EngineEvent) -> bool {
     matches!(
@@ -158,24 +80,6 @@ const fn is_unstripped_audit_event(ev: &EngineEvent) -> bool {
             | EngineEvent::LiveVoiceState { .. }
             | EngineEvent::UpdateDownloadProgress { .. }
     )
-}
-
-/// Outcome of one atomic boot-time recovery sweep.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct InterruptedRecoveryBatch {
-    /// Runs that were active at restart, now marked `interrupted` (`daemon_restart`) for
-    /// subagent writers or `failed` otherwise (all with `diag.run.interrupted`).
-    pub recovered_runs: Vec<AgentRunRecord>,
-    /// In-flight non-idempotent tool steps marked `interrupted` (never replayed).
-    pub interrupted_non_idempotent_steps: u32,
-    /// In-flight replay-safe tool steps marked `interrupted` so none remain stuck `running`.
-    pub interrupted_replay_safe_steps: u32,
-    /// Orphaned `"started"` cron jobs transitioned to `"interrupted"`.
-    pub recovered_cron_jobs: u32,
-    /// Non-replay-safe `executing` tool intents transitioned fail-closed to `indeterminate`.
-    pub indeterminate_tool_intents: u32,
-    /// Replay-safe `pending`/`executing` tool intents reset to `pending` for explicit caller replay.
-    pub replayable_tool_intents: Vec<ToolExecutionIntent>,
 }
 
 impl StorageHandle {

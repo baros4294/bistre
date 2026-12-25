@@ -120,6 +120,7 @@ pub(crate) fn apply_migration_step(tx: &Transaction<'_>, from_version: u32) -> B
             "v23_to_v24",
             crate::migrations::subagent_repo::apply_v23_to_v24_tx(tx),
         ),
+        24 => step("v24_to_v25", crate::dag::migrate::apply_v24_to_v25_tx(tx)),
         _ => Ok(()),
     }
 }

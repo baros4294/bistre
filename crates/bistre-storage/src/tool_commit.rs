@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 
 use bistre_protocol::{
     BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent, NodeRecord, NodeRole, RunStepKind,
-    RunStepRecord, ToolRiskTier,
+    RunStepRecord,
 };
 use rusqlite::{Connection, Transaction, params};
 use uuid::Uuid;
@@ -16,57 +16,9 @@ use crate::thread_commit::append_thread_node;
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, ToolExecutionIntent, ToolIntentState};
 
-/// Owned payload for [`StorageHandle::commit_tool_pre_dispatch`].
-#[derive(Debug, Clone)]
-pub struct AtomicToolPreDispatch {
-    pub run_id: String,
-    pub step_index: u32,
-    pub tool_call_id: String,
-    pub tool_name: String,
-    pub risk_tier: ToolRiskTier,
-    pub idempotency_key: String,
-    pub arguments_json: String,
-    pub replay_safe: bool,
-    pub now_ms: i64,
-}
-
-/// How [`StorageHandle::commit_tool_post_dispatch`] settles the `run_steps` row.
-#[derive(Debug, Clone)]
-pub enum ToolStepSettlement {
-    /// Updates an existing `running` row created by [`StorageHandle::commit_tool_pre_dispatch`].
-    UpdateExisting {
-        step_id: String,
-        status: String,
-        output_json: String,
-        duration_ms: i64,
-    },
-    /// Inserts a single failed `run_steps` row when execution stopped before pre-dispatch.
-    InsertFailed {
-        step_index: u32,
-        tool_name: String,
-        risk_tier: ToolRiskTier,
-        idempotency_key: String,
-        input_json: String,
-        output_json: String,
-        duration_ms: i64,
-    },
-    /// Leaves `run_steps` untouched (e.g. replay-safe tool that proceeded fail-open).
-    Skip,
-}
-
-/// Owned payload for [`StorageHandle::commit_tool_post_dispatch`].
-#[derive(Debug, Clone)]
-pub struct AtomicToolPostDispatch {
-    pub run_id: String,
-    pub thread_id: String,
-    pub parent_id: Option<String>,
-    pub tool_call_id: String,
-    pub intent_state: Option<ToolIntentState>,
-    pub step: ToolStepSettlement,
-    pub node_content: String,
-    pub provider_meta_json: Option<String>,
-    pub now_ms: i64,
-}
+pub use bistre_protocol::storage_dto::{
+    AtomicToolPostDispatch, AtomicToolPreDispatch, ToolStepSettlement,
+};
 
 pub(crate) fn insert_run_step_on(
     conn: &Connection,

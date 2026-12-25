@@ -19,31 +19,7 @@ pub(crate) fn apply_v23_to_v24_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     Ok(())
 }
 
-/// Isolated child subagent transcript entry (never mixed into parent `nodes` or default FTS5).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SubagentTranscriptNode {
-    pub id: String,
-    pub sub_run_id: String,
-    pub thread_id: String,
-    pub role: NodeRole,
-    pub content: String,
-    pub provider_meta_json: Option<String>,
-    pub created_at_ms: i64,
-}
-
-/// Durable FIFO steering message queued for a child subagent (`subagent_mailbox`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SubagentMailboxMessage {
-    pub id: String,
-    pub sub_run_id: String,
-    pub seq: i64,
-    pub sender: String,
-    pub delivery_mode: String,
-    pub content: String,
-    pub created_at: i64,
-    pub consumed_at: Option<i64>,
-    pub consumed_by_step: Option<i64>,
-}
+pub use bistre_protocol::storage_dto::{SubagentMailboxMessage, SubagentTranscriptNode};
 
 fn map_transcript_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SubagentTranscriptNode> {
     let role_raw: String = row.get(3)?;

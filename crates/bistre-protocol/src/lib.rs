@@ -23,6 +23,10 @@ pub use atomic_io::{
 };
 pub mod civil_date;
 pub mod compaction;
+pub mod dag;
+pub use dag::{
+    DagMigrationReport, DagNode, DagRef, InMemoryDag, NodeId, NodeKind, NodePayload, PlanScope,
+};
 pub mod dialect;
 pub mod failpoints;
 pub mod mime_sniff;
@@ -65,6 +69,7 @@ pub mod semver;
 mod settings;
 pub mod spend;
 pub mod stage_handoff;
+pub mod storage_dto;
 mod storage_errors;
 pub use storage_errors::{
     STORAGE_DETAIL_CORRUPT, STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED, STORAGE_DETAIL_READONLY,
