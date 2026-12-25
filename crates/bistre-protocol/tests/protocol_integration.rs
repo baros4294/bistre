@@ -3,14 +3,14 @@
 use std::path::Path;
 
 use bistre_protocol::{
-    BackgroundTaskStatus, BistreError, DiagnosticKey, EngineEvent, GoalStatus, MoneyMicros,
-    NodeRole, PromptScope, ProviderDialect, RewindFileAction, RewindMode, RpcMutabilityKind,
-    RunStatus, RunStepKind, ServiceTier, SpendPurpose, SteeringLane, SubagentControlAction,
-    SubagentInspectMode, SyncBackendKind, ThreadMode, ToolApprovalDecision, ToolRiskTier,
-    TrustPreset, UnattendedPolicy, VaultState, atomic_write_bytes, build_search_snippet,
-    classify_rpc_method, is_loopback_url, normalize_path_lexical, project_node_meta_single_pass,
-    relativize_under_data_dir, resolve_base_url, resolve_endpoint, resolve_under_data_dir,
-    run_machine::RunKind,
+    BackgroundTaskStatus, BistreError, ChoicePresentation, DiagnosticKey, EngineEvent, GoalStatus,
+    MoneyMicros, NodeRole, PromptScope, ProviderDialect, RewindFileAction, RewindMode,
+    RpcMutabilityKind, RunStatus, RunStepKind, ServiceTier, SettingId, SettingPlatform,
+    SettingTabId, SpendPurpose, SteeringLane, SubagentControlAction, SubagentInspectMode,
+    SyncBackendKind, ThreadMode, ToolApprovalDecision, ToolRiskTier, TrustPreset, UnattendedPolicy,
+    VaultState, atomic_write_bytes, build_search_snippet, classify_rpc_method, is_loopback_url,
+    normalize_path_lexical, project_node_meta_single_pass, relativize_under_data_dir,
+    resolve_base_url, resolve_endpoint, resolve_under_data_dir, run_machine::RunKind,
 };
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -216,6 +216,7 @@ fn unit_enums_declare_serde_other() -> TestResult {
     let names: Vec<&str> = enums.iter().map(|(name, _)| name.as_str()).collect();
     let expected = vec![
         "BackgroundTaskStatus",
+        "ChoicePresentation",
         "DiagnosticKey",
         "GoalStatus",
         "NodeKind",
@@ -229,6 +230,9 @@ fn unit_enums_declare_serde_other() -> TestResult {
         "RunStatus",
         "RunStepKind",
         "ServiceTier",
+        "SettingId",
+        "SettingPlatform",
+        "SettingTabId",
         "SpendPurpose",
         "SteeringLane",
         "SubagentControlAction",
@@ -319,6 +323,18 @@ fn unknown_variant_enums_decode_fallback() -> TestResult {
     );
     assert!(serde_json::from_str::<ProviderDialect>("123").is_err());
     assert!(serde_json::from_str::<NodeRole>("true").is_err());
+    Ok(())
+}
+
+#[test]
+fn settings_ui_enums_decode_unknown_safely() -> TestResult {
+    assert_eq!(
+        decode_unknown::<ChoicePresentation>()?,
+        ChoicePresentation::Dropdown
+    );
+    assert_eq!(decode_unknown::<SettingPlatform>()?, SettingPlatform::All);
+    assert_eq!(decode_unknown::<SettingId>()?, SettingId::Unknown);
+    assert_eq!(decode_unknown::<SettingTabId>()?, SettingTabId::Unknown);
     Ok(())
 }
 

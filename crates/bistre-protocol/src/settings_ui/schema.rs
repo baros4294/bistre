@@ -73,6 +73,8 @@ pub enum SettingId {
     OtaChannel,
     OtaFeedUrl,
     ResetUserSettings,
+    #[serde(other)]
+    Unknown,
 }
 
 impl SettingId {
@@ -143,29 +145,33 @@ pub enum SettingTabId {
     Trust,
     Agent,
     Data,
+    #[serde(other)]
+    Unknown,
 }
 
 /// Platform visibility filter for a projected setting row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SettingPlatform {
-    #[default]
-    All,
     Desktop,
     DesktopNonWayland,
     Windows,
     Android,
     DesktopOrAndroid,
+    #[default]
+    #[serde(other)]
+    All,
 }
 
 /// Visual layout hint for [`ControlSpec::SegmentedChoice`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChoicePresentation {
-    #[default]
-    Dropdown,
     Segmented,
     OptionList,
+    #[default]
+    #[serde(other)]
+    Dropdown,
 }
 
 /// One selectable option inside a [`ControlSpec::SegmentedChoice`].

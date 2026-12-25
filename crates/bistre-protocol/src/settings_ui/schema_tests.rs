@@ -10,12 +10,12 @@ fn projection_covers_every_setting_id_uniquely() {
     let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
     let mut seen = HashSet::new();
     for section in &proj.sections {
-        assert!(!section.id.is_empty());
-        assert!(!section.title_key.is_empty());
+        assert_ne!(section.id, "");
+        assert_ne!(section.title_key, "");
         for row in &section.rows {
             assert!(seen.insert(row.id), "duplicate setting id: {:?}", row.id);
-            assert!(!row.anchor_key.is_empty());
-            assert!(!row.label_key.is_empty());
+            assert_ne!(row.anchor_key, "");
+            assert_ne!(row.label_key, "");
         }
     }
     assert_eq!(seen.len(), SettingId::ALL.len());
@@ -106,9 +106,8 @@ fn mutation_validation_fails_closed_without_mutating() {
     assert_eq!(u, orig_u);
 }
 
-#[test]
-fn slash_verbs_match_ui_mutations_identically() {
-    let pairs = [
+fn slash_verb_parity_cases() -> [(&'static str, SettingMutation); 9] {
+    [
         (
             "/theme dark",
             SettingMutation {
@@ -172,17 +171,19 @@ fn slash_verbs_match_ui_mutations_identically() {
                 value: SettingValue::Int(75),
             },
         ),
-    ];
+    ]
+}
+
+#[test]
+fn slash_verbs_match_ui_mutations_identically() -> Result<(), Box<dyn std::error::Error>> {
     let (mut s_slash, mut u_slash) = (AppSettings::default(), UiPrefsRecord::default());
     let (mut s_ui, mut u_ui) = (AppSettings::default(), UiPrefsRecord::default());
 
-    for (cmd, ui_mut) in pairs {
-        let parsed = parse_slash_setting(cmd)
-            .expect("known verb")
-            .expect("valid arg");
+    for (cmd, ui_mut) in slash_verb_parity_cases() {
+        let parsed = parse_slash_setting(cmd).ok_or("known verb")??;
         assert_eq!(parsed, ui_mut);
-        apply_setting_mutation_in_memory(&mut s_slash, &mut u_slash, &parsed).expect("slash ok");
-        apply_setting_mutation_in_memory(&mut s_ui, &mut u_ui, &ui_mut).expect("ui ok");
+        apply_setting_mutation_in_memory(&mut s_slash, &mut u_slash, &parsed)?;
+        apply_setting_mutation_in_memory(&mut s_ui, &mut u_ui, &ui_mut)?;
     }
     assert_eq!(s_slash, s_ui);
     assert_eq!(u_slash, u_ui);
@@ -193,4 +194,5 @@ fn slash_verbs_match_ui_mutations_identically() {
     assert_eq!(s_slash.trust_preset, TrustPreset::GuidedCraft);
     assert!(parse_slash_setting("/compact keep auth notes").is_none());
     assert!(parse_slash_setting("/goal ship feature").is_none());
+    Ok(())
 }
