@@ -498,6 +498,10 @@ jobs:
             return "$rc"
           }
 
+          run_shell_lint() {
+            bash -n .github/scripts/*.sh && shellcheck -S warning .github/scripts/*.sh
+          }
+
           pids=()
           ids=()
           titles=()
@@ -513,6 +517,18 @@ jobs:
           pids+=("$!")
           ids+=("zizmor")
           titles+=("Audit workflows with zizmor")
+
+          run_par_gate "ci_script_tests" "CI Script Unit Tests (unittest)" 'python3 -m unittest discover -s .github/scripts -p "test_*.py" -v' \
+            python3 -m unittest discover -s .github/scripts -p "test_*.py" -v &
+          pids+=("$!")
+          ids+=("ci_script_tests")
+          titles+=("Run CI script unit tests (unittest)")
+
+          run_par_gate "shell_lint" "Shell Script Checks (bash -n & shellcheck)" "bash -n .github/scripts/*.sh && shellcheck -S warning .github/scripts/*.sh" \
+            run_shell_lint &
+          pids+=("$!")
+          ids+=("shell_lint")
+          titles+=("Check shell scripts (bash -n and shellcheck)")
 
           first_fail=0
           for i in "${!ids[@]}"; do
