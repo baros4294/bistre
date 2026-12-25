@@ -63,12 +63,10 @@ class UiPrefsStore extends ChangeNotifier {
     return true;
   }
 
-  bool commandPaletteOpen = false, tabSwitcherOpen = false;
+  bool commandPaletteOpen = false;
   bool pinnedPanelOpen = false, sessionTreeOpen = false;
   bool sessionTreePromptsOnly = false, rewindMenuOpen = false;
-  bool splitViewOpen = false;
-  String? rewindCheckpointId, splitSecondaryThreadId;
-  SplitDiffTarget? splitDiffTarget;
+  String? rewindCheckpointId;
 
   String profileAvatarPath = '';
   String? highlightedSettingKey, pendingSettingsSectionKey;
@@ -127,8 +125,7 @@ class UiPrefsStore extends ChangeNotifier {
   String? lastWindowTitleKey;
   int historyMessageLimit = 0;
 
-  bool get studioPaneOpen => workbenchOpen && workbenchTab != WorkbenchTab.chat;
-  bool get inspectorOpen => workbenchOpen && workbenchTab == WorkbenchTab.chat;
+  bool get studioPaneOpen => workbenchOpen;
 
   bool toggleWorkbenchState({WorkbenchTab? tab}) {
     if (tab == null) {

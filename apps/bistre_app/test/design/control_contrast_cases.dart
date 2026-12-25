@@ -6,11 +6,8 @@ import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/overlays/session_tree_overlay.dart';
-import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
-import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
-import 'package:bistre_app/features/sidebar/folio_sidebar_bulk_bar.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -201,10 +198,6 @@ void registerControlContrastCases() {
                     onHoverIndex: (_) {},
                   ),
                 ),
-                KeyedSubtree(
-                  key: const ValueKey<String>('sidebar_checkbox'),
-                  child: buildSidebarSelectionCheckbox(theme, false),
-                ),
               ],
             ),
             theme: theme,
@@ -236,120 +229,10 @@ void registerControlContrastCases() {
             theme.bgElevated,
             'selected trigger row border',
           );
-          final cbBorder =
-              (_boxOf(
-                        tester,
-                        find.descendant(
-                          of: find.byKey(
-                            const ValueKey<String>('sidebar_checkbox'),
-                          ),
-                          matching: find.byType(DecoratedBox),
-                        ),
-                      ).border!
-                      as Border)
-                  .top
-                  .color;
-          _expectTokenContrast(
-            cbBorder,
-            theme.borderControl,
-            theme.bgSurface,
-            'unchecked sidebar checkbox border',
-          );
         }
         expect(find.byType(Opacity), findsNothing);
         expect(find.byType(ColorFiltered), findsNothing);
         expect(find.byType(ShaderMask), findsNothing);
-      },
-    );
-
-    testWidgets(
-      'ChatTabStrip, QuickAskScreen model pill, and SpendBreakdownSection zero-cost bars meet 3:1 across all presets',
-      (tester) async {
-        const breakdown = EngineWalletSpendBreakdown(
-          totalCostMicros: 4500,
-          totalRequests: 1,
-          totalInputTokens: 100,
-          totalOutputTokens: 50,
-          byDay: <EngineDailySpendRow>[
-            EngineDailySpendRow(
-              dayUtc: '2026-01-01',
-              requests: 0,
-              inputTokens: 0,
-              outputTokens: 0,
-              costMicros: 0,
-            ),
-            EngineDailySpendRow(
-              dayUtc: '2026-01-02',
-              requests: 1,
-              inputTokens: 100,
-              outputTokens: 50,
-              costMicros: 4500,
-            ),
-          ],
-        );
-        final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-          ..on<EngineWalletSpendBreakdown>(
-            'getWalletSpendBreakdown',
-            (_) => breakdown,
-          );
-        final t1 = gw.seedThread(title: 'Alpha Tab', updatedAtMs: 2000);
-        final t2 = gw.seedThread(title: 'Beta Tab', updatedAtMs: 1000);
-        final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
-        addTearDown(() async {
-          ctrl.dispose();
-          await gw.shutdown();
-        });
-        await ctrl.bootstrap('memory');
-        await ctrl.selectThread(t2.id);
-        await ctrl.selectThread(t1.id);
-
-        for (final theme in _allResolvedThemes()) {
-          await pumpThemed(
-            tester,
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(width: 600, child: ChatTabStrip(controller: ctrl)),
-                SizedBox(
-                  height: 240,
-                  child: SingleChildScrollView(
-                    child: SpendBreakdownSection(controller: ctrl),
-                  ),
-                ),
-              ],
-            ),
-            theme: theme,
-            size: const Size(1280, 900),
-            settle: true,
-          );
-
-          final tabBox = find.ancestor(
-            of: find.text('Alpha Tab'),
-            matching: _boxMatching((b) => b.color == theme.bgElevated),
-          );
-          _expectTokenContrast(
-            (_boxOf(tester, tabBox).border! as Border).top.color,
-            theme.borderControl,
-            theme.bgCanvas,
-            'selected chat tab border',
-          );
-          final zeroBar = find.descendant(
-            of: find.byKey(const ValueKey<String>('spend_daily_strip')),
-            matching: find.byWidgetPredicate(
-              (w) =>
-                  w is Container &&
-                  w.decoration is BoxDecoration &&
-                  (w.decoration! as BoxDecoration).color == theme.borderControl,
-            ),
-          );
-          expect(zeroBar, findsOneWidget);
-          _expectTokenContrast(
-            theme.borderControl,
-            theme.borderControl,
-            theme.bgSurface,
-            'zero-cost spend bar fill',
-          );
-        }
       },
     );
 

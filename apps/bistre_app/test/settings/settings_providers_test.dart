@@ -6,7 +6,7 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/settings/providers/default_models_settings_view.dart';
-import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
+import 'package:bistre_app/features/settings/providers/provider_model_config_row.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
@@ -433,56 +433,6 @@ void main() {
         ),
         ('flex', true, 64000),
       );
-    },
-  );
-
-  testWidgets(
-    'provider share code warns on API key export and requires two-step key import',
-    (t) async {
-      final gw = wireShareCodeGateway();
-      final (_, l) = await _pumpProviders(t, gw: gw);
-      final toggle = switchByLabel(l.t(L10nKey.providerShareWithKey));
-      await scrollSettingsTo(t, toggle);
-      expect(find.text(l.t(L10nKey.providerShareStripNote)), findsOneWidget);
-      expect(find.text(l.t(L10nKey.providerShareKeyWarning)), findsNothing);
-      await _tap(t, toggle);
-      expect(find.text(l.t(L10nKey.providerShareKeyWarning)), findsOneWidget);
-
-      await _tap(t, find.text(l.t(L10nKey.providerImportShareCode)).first);
-      expect(
-        find.text(l.t(L10nKey.providerImportSecurityNote)),
-        findsOneWidget,
-      );
-      final payload = jsonEncode(<String, Object?>{
-        'name': 'Shared Relay',
-        'dialect': 'custom_openai',
-        'baseUrl': 'https://relay.example/v1',
-        'defaultModel': kTestLocalModel,
-        'apiKey': 'sk-shared-secret-value',
-      });
-      final code = 'ai-provider:v1:${base64Url.encode(utf8.encode(payload))}';
-      final card = find.byType(ProviderShareImportCard);
-      await t.enterText(
-        find.descendant(of: card, matching: find.byType(EditableText)),
-        code,
-      );
-      await t.pumpAndSettle();
-      expect(find.text(l.t(L10nKey.providerImportKeyWarning)), findsOneWidget);
-      await _tap(
-        t,
-        find.descendant(
-          of: card,
-          matching: find.text(l.t(L10nKey.providerImportAction)),
-        ),
-      );
-      expect(gw.callsTo('importProviderShareCode'), isEmpty);
-      final confirmBtn = find.descendant(
-        of: card,
-        matching: find.text(l.t(L10nKey.providerImportConfirmKey)),
-      );
-      expect(confirmBtn, findsOneWidget);
-      await _tap(t, confirmBtn);
-      expect(gw.callsTo('importProviderShareCode'), hasLength(1));
     },
   );
 

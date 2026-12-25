@@ -21,7 +21,6 @@ import '../../../platform/desktop_host.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'prompt_library_ops.dart';
-import 'prompt_template_variables.dart';
 
 /// Composer prompt library button opening an anchored quick-picker popover.
 class ComposerPromptsControl extends StatefulWidget {
@@ -350,12 +349,8 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     bool highlighted,
   ) {
     final theme = BistreTheme.of(context), muted = theme.inkMuted;
-    final vc = extractPromptVariables(p.body).length;
     final sub = p.body.replaceAll(RegExp(r'\s+'), ' ').trim();
     final tc = p.isHidden ? muted : theme.inkPrimary;
-    final badge = vc > 0
-        ? l10n.t(L10nKey.composerPromptsVarsBadge, {'count': vc})
-        : null;
     final bar = BorderSide(color: theme.accentBrass, width: 3);
     return LabelControlLayout(
       key: _rowKeys.putIfAbsent(index, GlobalKey.new),
@@ -365,7 +360,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       label: BistreInteractive(
         onTap: () => _selectPrompt(p),
         selected: highlighted,
-        semanticsLabel: joinSemanticsLabel(p.title, badge, sub),
+        semanticsLabel: joinSemanticsLabel(p.title, sub),
         builder: (_, hovered, _) => ClipRRect(
           borderRadius: BistreRadius.control,
           child: DecoratedBox(
@@ -377,15 +372,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
             ),
             child: BistreSpacing.sym(8, 6).pad(
               bistreColumn([
-                bistreRow(
-                  [
-                    InkText.label(p.title, color: tc, singleLine: true).exp,
-                    if (badge != null)
-                      InkText.caption(badge, color: theme.accentBrass),
-                  ],
-                  spacing: 6,
-                  max: true,
-                ),
+                InkText.label(p.title, color: tc, singleLine: true),
                 if (sub.isNotEmpty)
                   InkText.caption(sub, color: muted, singleLine: true),
               ], start: true),

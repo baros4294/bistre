@@ -49,7 +49,6 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
   static const Map<String, String> _kDropdownKeys = {
     'theme': 'appearance_theme_dropdown',
     'message_nav_visibility': 'prefs_message_nav_dropdown',
-    'layout_mode': 'appearance_layout_dropdown',
     'chat_density': 'appearance_chat_density_dropdown',
     'code_wrap_mode': 'appearance_code_wrap_dropdown',
     'reduce_motion_override': 'appearance_motion_dropdown',
@@ -62,7 +61,6 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
     'sun': BistreUiIcon.sun,
     'moon': BistreUiIcon.moon,
     'document': BistreUiIcon.document,
-    'bubbles': BistreUiIcon.bubbles,
   };
 
   @override

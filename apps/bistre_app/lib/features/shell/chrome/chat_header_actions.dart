@@ -12,7 +12,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../subagents/subagent_overlay_coordinator.dart';
 import '../controller/folio_controller.dart';
-import '../screen/folio_shell_parts.dart';
 import 'thread_export_sheet.dart';
 
 /// Single source of truth for thread export formats, icons, and l10n keys.
@@ -71,14 +70,13 @@ class ChatHeaderActions extends StatelessWidget {
     super.key,
     required this.controller,
     required this.isWide,
-    required this.canDockInspector,
     required this.sidebarOpen,
     required this.stacked,
     required this.onToggleSearch,
   });
 
   final FolioController controller;
-  final bool isWide, canDockInspector, sidebarOpen, stacked;
+  final bool isWide, sidebarOpen, stacked;
   final VoidCallback onToggleSearch;
 
   Widget _btn(
@@ -112,14 +110,6 @@ class ChatHeaderActions extends StatelessWidget {
       controller.searchPanelOpen,
       'search',
     ),
-    if (canDockInspector)
-      (
-        BistreUiIcon.bookOpen,
-        L10nKey.paletteSplitView,
-        controller.toggleSplitView,
-        controller.splitViewOpen,
-        null,
-      ),
   ];
 
   ContextMenuRow _menuRow(
@@ -237,19 +227,8 @@ class ChatHeaderActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context), ctrl = controller;
-    final tabs = ctrl.openTabs.length, bg = ctrl.backgroundStreamingCount;
     final overflowLabel = l10n.t(L10nKey.shellHeaderChatActions);
     final items = <Widget>[
-      if (!isWide && (tabs > 1 || bg > 0)) ...[
-        CompactTabBadge(
-          count: tabs,
-          backgroundStreaming: bg > 0,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          semanticsLabel: l10n.t(L10nKey.shellTabsCount, {'count': tabs}),
-          onPressed: ctrl.openTabSwitcher,
-        ),
-        const SizedBox(width: 4),
-      ],
       if (!isWide || !sidebarOpen)
         _btn(
           l10n,

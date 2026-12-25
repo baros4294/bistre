@@ -193,7 +193,6 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       _providersTab = (_prov, _p, null),
       _perms = (L10nKey.chatFixToolPermissions, _a, 'agent.permissions'),
       _storage = (L10nKey.chatFixStorage, _u, 'updates.db_size'),
-      _sync = (L10nKey.chatFixSyncSettings, _u, 'updates.sync'),
       _kWs = L10nKey.chatFixWorkspaceFolders;
   static const _kSettingsLinks = <String, (L10nKey, SettingsTab, String?)>{
     'diag.crypto.vault_unavailable': (_prov, _p, 'providers.enabled'),
@@ -205,8 +204,6 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     'diag.tool.approval_required': _perms,
     'diag.storage.disk_full': _storage,
     'diag.storage.search_index_corrupt': _storage,
-    'diag.sync.conflict': _sync,
-    'diag.sync.failed': _sync,
     'diag.wallet.check_unavailable': (L10nKey.chatFixSpendingLimit, _t, null),
     'diag.provider.not_configured': _providersTab,
     'diag.provider.pinned_unavailable': _providersTab,

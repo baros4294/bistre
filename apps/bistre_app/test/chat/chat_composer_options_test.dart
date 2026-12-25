@@ -8,7 +8,6 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_folder_button.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
-import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/media_options_control.dart';
 import 'package:bistre_app/features/chat/composer/media_options_popover.dart';
@@ -611,50 +610,6 @@ void main() {
   );
 
   testWidgets(
-    'ChatInspectorDrawer persists Persistent and Start the reply with per thread',
-    (t) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final thA = gw.seedThread(title: 'Chat A', updatedAtMs: 2000);
-      final thB = gw.seedThread(title: 'Chat B', updatedAtMs: 1000);
-      await withShell(t, gw: gw, (s) async {
-        final c = s.controller;
-        await c.selectThread(thA.id);
-        c.toggleInspector();
-        await t.pumpAndSettle();
-
-        expect(find.text(s.t(L10nKey.chatToolsPrefillLabel)), findsOneWidget);
-        expect(find.text(s.t(L10nKey.chatPersistentMode)), findsOneWidget);
-
-        final prefillInput = find.descendant(
-          of: find.bySemanticsLabel(s.t(L10nKey.chatToolsPrefillLabel)),
-          matching: find.byType(EditableText),
-        );
-        await t.enterText(prefillInput, 'Summary:');
-        await t.pumpAndSettle();
-        expect(c.replyPrefill, 'Summary:');
-
-        final persistSwitch = find.byWidgetPredicate(
-          (w) =>
-              w is BistreSwitch &&
-              w.semanticsLabel == s.t(L10nKey.chatPersistentMode),
-        );
-        await tapSettled(t, persistSwitch);
-        expect(c.isPersistentMode, isFalse);
-
-        await c.selectThread(thB.id);
-        await t.pumpAndSettle();
-        expect(c.replyPrefill, isEmpty);
-        expect(c.isPersistentMode, isTrue);
-
-        await c.selectThread(thA.id);
-        await t.pumpAndSettle();
-        expect(c.replyPrefill, 'Summary:');
-        expect(c.isPersistentMode, isFalse);
-      });
-    },
-  );
-
-  testWidgets(
     'ComposerToolbar renders cleanly across 720dp, 960dp, 1280dp, and 200% text scale',
     (t) async {
       for (final (width, scale) in const [
@@ -679,7 +634,7 @@ void main() {
   );
 
   testWidgets(
-    'Phone 360dp composer tray uses compact tools trigger and pins gauge on the right',
+    'Phone 360dp composer tray uses compact tools trigger without overflow',
     (t) async {
       await withShell(t, layout: ShellLayout.phone, (s) async {
         t.view.physicalSize = const Size(360, 780);
@@ -692,18 +647,8 @@ void main() {
           of: tray,
           matching: find.byType(ComposerToolsControl),
         );
-        final gaugeFinder = find.descendant(
-          of: tray,
-          matching: find.byType(ContextGaugeRing),
-        );
         expect(toolsFinder, findsOneWidget);
-        expect(gaugeFinder, findsOneWidget);
         expect(t.widget<ComposerToolsControl>(toolsFinder).compact, isTrue);
-
-        final toolsRect = t.getRect(toolsFinder);
-        final gaugeRect = t.getRect(gaugeFinder);
-        expect(gaugeRect.left, greaterThanOrEqualTo(toolsRect.right));
-        expect((gaugeRect.center.dy - toolsRect.center.dy).abs(), lessThan(24));
         expect(t.takeException(), isNull);
       });
     },
@@ -713,7 +658,7 @@ void main() {
   registerComposerNoticeFixTests();
 
   testWidgets(
-    'inspector and Settings Storage omit duplicated per-chat export buttons',
+    'Settings Storage exposes full archive export and import buttons',
     (t) async {
       final dir = Directory.systemTemp.createTempSync('bistre_export_ins_');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -730,15 +675,6 @@ void main() {
       final th = gw.seedThread(title: 'Export Notes', updatedAtMs: 2000);
       gw.seedNode(threadId: th.id, role: 'user', content: 'Hello');
       await withShell(t, gw: gw, (s) async {
-        s.controller.toggleInspector();
-        await t.pumpAndSettle();
-        await tapVisible(
-          t,
-          find.text(s.t(L10nKey.chatInspectorConversationActions)),
-        );
-        for (final fmt in ChatExportFormat.values) {
-          expect(find.text(s.t(fmt.inspectorKey)), findsNothing);
-        }
         s.controller.openSettings(SettingsTab.data);
         await t.pumpAndSettle();
         await tapVisible(

@@ -2,21 +2,21 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../../bridge/bistre_engine.dart';
-import '../../design/controls/bistre_controls.dart';
-import '../../design/motion/disclosure_reveal.dart';
-import '../../design/overlays/popover_placement.dart';
-import '../../design/primitives/bistre_icons.dart';
-import '../../design/primitives/ink_primitives.dart';
-import '../../design/theme/bistre_theme.dart';
-import '../../l10n/bistre_localizations.dart';
-import '../../l10n/l10n_keys.g.dart';
-import '../settings/agent/schedule_words.dart';
-import '../settings/shell/settings_helpers.dart';
-import '../settings/shell/settings_rows.dart';
-import '../shell/controller/folio_controller.dart';
+import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_controls.dart';
+import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/overlays/popover_placement.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_helpers.dart';
+import '../shell/settings_rows.dart';
+import 'schedule_words.dart';
 
-/// Shared scheduled-task list and creation form used by Project Workspace and Settings.
+/// Shared scheduled-task list and creation form used by Settings > Automations.
 class SharedScheduleList extends StatefulWidget {
   const SharedScheduleList({
     super.key,

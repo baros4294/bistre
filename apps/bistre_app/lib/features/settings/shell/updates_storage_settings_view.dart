@@ -17,13 +17,11 @@ import 'diagnostic_log_card.dart';
 import 'schema_settings_sheet.dart';
 import 'settings_helpers.dart';
 import 'settings_rows.dart';
-import 'snapshot_sync_controller.dart';
-import 'snapshot_sync_section.dart';
 import 'storage_file_manager_row.dart';
 
-enum _DataPage { storage, sync, updates }
+enum _DataPage { storage, updates }
 
-/// Vertical drill-down hub for Data settings: Storage & Backup, Sync, and Updates.
+/// Vertical drill-down hub for Data settings: Storage & Backup and Updates.
 class UpdatesStorageSettingsView extends StatefulWidget {
   const UpdatesStorageSettingsView({
     super.key,
@@ -73,15 +71,11 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
   @override
   _DataPage? resolveHubPage(String? sec, String? anc) {
     if (anc != null && anc.isNotEmpty) {
-      if (anc == 'updates.sync' || anc.startsWith('updates.sync.')) {
-        return _DataPage.sync;
-      }
       if (_kOtaAnc.contains(anc)) return _DataPage.updates;
       if (anc.startsWith('updates.')) return _DataPage.storage;
     }
     return const {
       'storage': _DataPage.storage,
-      'sync': _DataPage.sync,
       'updates': _DataPage.updates,
     }[sec];
   }
@@ -219,13 +213,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
       _DataPage.storage,
     ),
     (
-      'data_hub_sync',
-      BistreUiIcon.refresh,
-      L10nKey.settingsSubtabUpdatesSync,
-      L10nKey.settingsSyncSubtitle,
-      _DataPage.sync,
-    ),
-    (
       'data_hub_updates',
       BistreUiIcon.download,
       L10nKey.settingsSubtabUpdatesUpdates,
@@ -246,7 +233,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
       buildPage: (page) => switch (page) {
         _DataPage.updates => [_buildUpdatesTab(theme, l10n, ctrl)],
         _DataPage.storage => _buildStorageTab(theme, l10n, ctrl),
-        _DataPage.sync => [SnapshotSyncSection(controller: ctrl)],
       },
     );
   }

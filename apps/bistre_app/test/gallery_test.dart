@@ -8,7 +8,6 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
-import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/sent_picture_thumb.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
@@ -199,32 +198,6 @@ Future<void> _shootShellStates(GalleryShooter g, int now) async {
       DiagnosticRaisedEvent(key: 'diag.wallet.ceiling_exceeded'),
     ]),
   );
-  await g.shoot(
-    'shell-sidebar-projects-phone-ar-200',
-    size: GallerySize.phone,
-    textScale: 2.0,
-    locale: 'ar',
-    fixtures: (gw) => gw.seedProject(),
-    prepare: (s) => s.openPhoneDrawer(),
-  );
-  await g.shoot(
-    'shell-tabs-runs-dock-wide',
-    size: GallerySize.wide,
-    theme: 'night',
-    fixtures: seedSubagentRuns,
-    prepare: (s) async {
-      await s.ctrl.selectThread('t-2');
-      await s.ctrl.selectThread('t-rich');
-      await s.ctrl.selectThread('t-1');
-      s.ctrl.toggleStudioPane();
-      await s.tester.pumpAndSettle();
-    },
-  );
-  await g.shoot(
-    'shell-inspector',
-    theme: 'pure_black',
-    prepare: (s) async => s.ctrl.toggleInspector(),
-  );
 }
 
 Future<void> _shootPopovers(GalleryShooter g) async {
@@ -253,15 +226,6 @@ Future<void> _shootPopovers(GalleryShooter g) async {
     textScale: 2.0,
     fixtures: seedExtraGalleryProviders,
     prepare: (s) => s.tap(find.textContaining('OpenAI')),
-  );
-  await g.shoot(
-    'popover-thinking-context-deep-sepia-200',
-    theme: 'deep_sepia',
-    textScale: 2.0,
-    fixtures: seedContextAndSkills,
-    prepare: (s) async => s.ctrl.refreshMemorySkillsAndCron().then(
-      (_) => s.tap(find.byType(ContextGaugeRing)),
-    ),
   );
   await g.shoot(
     'overlay-command-palette-desktop',

@@ -13,7 +13,7 @@ import '../../chat/composer/thinking_control.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
-import 'provider_share_import.dart' show ProviderFieldRow;
+import 'provider_model_config_row.dart' show ProviderFieldRow;
 
 /// Providers → Advanced sub-page:
 /// - API format / custom dialect, endpoint path override, auth header mode

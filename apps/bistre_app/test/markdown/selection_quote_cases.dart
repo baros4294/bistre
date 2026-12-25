@@ -4,7 +4,6 @@ import 'package:bistre_app/features/chat/composer/composer_asides.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -201,17 +200,10 @@ void registerSelectionQuoteCases() {
         );
 
         await withShell(tester, gw: gw, (s) async {
-          s.controller.setSplitSecondaryThread(secondary.id);
-          await pumpFrames(tester);
-
           final feed = tester.widget<FolioMessageFeed>(
             find.byType(FolioMessageFeed),
           );
-          final split = tester.widget<SplitSecondaryPane>(
-            find.byType(SplitSecondaryPane),
-          );
           expect(feed.onQuoteSelection, isNotNull);
-          expect(split.onQuoteSelection, isNotNull);
 
           final composer = tester.widget<FolioComposer>(
             find.byType(FolioComposer),
@@ -222,24 +214,6 @@ void registerSelectionQuoteCases() {
           feed.onQuoteSelection!(primaryPassage);
           await pumpFrames(tester);
           expect(s.controller.quotedExcerpt, primaryPassage);
-          expect(composer.focusNode.hasFocus, isTrue);
-
-          composer.focusNode.unfocus();
-          await pumpFrames(tester);
-
-          final splitText = find.descendant(
-            of: find.byType(SplitSecondaryPane),
-            matching: find.textContaining('Secondary split-pane passage'),
-          );
-          await _selectAndOpenContextMenu(tester, splitText);
-          expect(find.text('Quote'), findsOneWidget);
-          await tester.tap(find.text('Quote'));
-          await pumpFrames(tester);
-
-          expect(
-            s.controller.quotedExcerpt,
-            contains('Secondary split-pane passage'),
-          );
           expect(composer.focusNode.hasFocus, isTrue);
         });
       },

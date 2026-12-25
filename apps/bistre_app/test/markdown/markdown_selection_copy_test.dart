@@ -11,7 +11,6 @@ import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
-import 'package:bistre_app/features/settings/library/assistant_icon_tile.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -628,15 +627,6 @@ void main() {
                   l10n: BistreLocalizations.of(context),
                   onSelectPreset: (_) {},
                 ),
-                AssistantIconPickerRow(
-                  iconSlug: AssistantPresetIcon.values.first.storedSlug,
-                  open: true,
-                  emojiController: emojiController,
-                  emojiFocusNode: emojiFocusNode,
-                  onToggleOpen: () {},
-                  onSelectPreset: (_) {},
-                  onEmojiChanged: (_) {},
-                ),
               ],
             ),
           ),
@@ -666,26 +656,6 @@ void main() {
         findsNWidgets(BistreThemePreset.presets.length),
       );
       expect(checkIconsIn(presets), findsOneWidget);
-
-      final iconRow = find.byType(AssistantIconPickerRow);
-      Finder iconFrame({required bool selected}) => find.descendant(
-        of: iconRow,
-        matching: find.byWidgetPredicate(
-          (w) => w is BistreSelectionFrame && w.selected == selected,
-        ),
-      );
-      final selFrame = iconFrame(selected: true);
-      final unselFrame = iconFrame(selected: false).first;
-      expect(selFrame, findsOneWidget);
-      expect(tester.getSize(selFrame), const Size.square(36));
-      final expander = tester.widget<TapTargetExpander>(
-        find.ancestor(of: selFrame, matching: find.byType(TapTargetExpander)),
-      );
-      expect(expander.minSize, greaterThanOrEqualTo(48));
-      expect(frameBorder(tester, selFrame).top.width, 2.0);
-      expect(checkIconsIn(selFrame), findsOneWidget);
-      expect(frameBorder(tester, unselFrame).top.width, 1.0);
-      expect(checkIconsIn(unselFrame), findsNothing);
     },
   );
 

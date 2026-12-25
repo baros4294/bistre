@@ -60,10 +60,6 @@ const Map<String, L10nKey> _kDescriptions = {
   'providers.thinking_levels': L10nKey.settingsDefaultModelsThinkingLevelsHint,
   'providers.history_limit': L10nKey.settingsHistoryLimitHint,
   'providers.stt': L10nKey.settingsDefaultModelsSttHint,
-  'assistants.greeting': L10nKey.settingsAssistantsGreetingHint,
-  'assistants.custom_tools': L10nKey.settingsAssistantToolsCustomHint,
-  'projects.folder': L10nKey.settingsProjectsFolderHint,
-  'projects.instructions': L10nKey.settingsProjectsInstructionsHint,
   'appearance.profile_name': L10nKey.settingsProfileNameHint,
   'appearance.code_wrap': L10nKey.settingsAppearanceCodeWrapHint,
   'appearance.enter_sends': L10nKey.settingsAppearanceEnterSendsOff,
@@ -84,15 +80,12 @@ const Map<String, L10nKey> _kDescriptions = {
   'updates.reset_settings': L10nKey.settingsStorageResetSettingsHint,
   'updates.erase_all': L10nKey.settingsStorageEraseHint,
   'updates.diagnostic_log': L10nKey.settingsStorageAppLogHint,
-  'updates.sync': L10nKey.settingsSyncSubtitle,
 };
 
 const _gen = SettingsTab.general;
 const _u = SettingsTab.appearance;
 const _p = SettingsTab.providers;
 const _dm = SettingsTab.defaultModels;
-const _a = SettingsTab.assistants;
-const _j = SettingsTab.projects;
 const _t = SettingsTab.trust;
 const _g = SettingsTab.agent;
 const _d = SettingsTab.data;
@@ -154,7 +147,7 @@ class SettingsSearchMatch {
   final int rank;
 }
 
-/// Complete declarative registry of searchable controls across all 9 settings tabs.
+/// Complete declarative registry of searchable controls across all 7 settings tabs.
 final List<SettingsSearchEntry> kSettingsSearchRegistry = List.unmodifiable([
   ..._e(_gen, 'general', 'appearance.', const [
     ('profile_name', L10nKey.settingsProfileName),
@@ -197,7 +190,6 @@ final List<SettingsSearchEntry> kSettingsSearchRegistry = List.unmodifiable([
     ('font_size', L10nKey.settingsAppearanceFontSize),
     ('line_spacing', L10nKey.settingsAppearanceLineSpacing),
     ('reading_width', L10nKey.settingsAppearanceReadingWidthLabel),
-    ('layout', L10nKey.settingsAppearanceLayout),
     ('chat_density', L10nKey.settingsAppearanceChatDensity),
     ('code_wrap', L10nKey.settingsAppearanceCodeWrap),
     ('show_tokens', L10nKey.settingsAppearanceShowTokens),
@@ -223,23 +215,6 @@ final List<SettingsSearchEntry> kSettingsSearchRegistry = List.unmodifiable([
     ('target_lang', L10nKey.settingsDefaultModelsTargetLang),
     ('speech', L10nKey.settingsDefaultModelsSpeechHeading),
     ('stt', L10nKey.settingsDefaultModelsSttHeading),
-  ]),
-  ..._e(_a, 'assistants', 'assistants.', const [
-    ('name', L10nKey.settingsAssistantsNameLabel),
-    ('subtitle', L10nKey.settingsAssistantsSubtitleLabel),
-    ('icon', L10nKey.settingsAssistantsIconLabel),
-    ('instructions', L10nKey.settingsAssistantsInstructionsLabel),
-    ('presets', L10nKey.settingsPresetsLabel),
-    ('greeting', L10nKey.settingsAssistantsGreeting),
-    ('temperature', L10nKey.settingsAssistantsTemperature),
-    ('max_tokens', L10nKey.settingsAssistantsMaxTokens),
-    ('top_p', L10nKey.settingsAssistantsTopP),
-    ('custom_tools', L10nKey.settingsAssistantToolsCustomToggle),
-  ]),
-  ..._e(_j, 'projects', 'projects.', const [
-    ('name', L10nKey.settingsAssistantsNameLabel),
-    ('folder', L10nKey.settingsProjectsFolder),
-    ('instructions', L10nKey.settingsProjectsInstructions),
   ]),
   ..._e(_t, 'budget', 'trust.', const [
     ('unlimited', L10nKey.settingsBudgetUnlimitedToggle),
@@ -301,7 +276,6 @@ final List<SettingsSearchEntry> kSettingsSearchRegistry = List.unmodifiable([
     ('diagnostic_log_clear', L10nKey.settingsStorageAppLogClear),
     ('file_manager', L10nKey.settingsStorageFileManagerTitle),
   ]),
-  ..._e(_d, 'sync', 'updates.', const [('sync', L10nKey.settingsSyncTitle)]),
 ]);
 
 /// Looks up a registered control by its [anchorKey], or null if unregistered.

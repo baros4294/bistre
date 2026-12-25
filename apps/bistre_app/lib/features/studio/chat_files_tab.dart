@@ -152,20 +152,6 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
 
   void _openGroupDiff(BuildContext context, _FileChangesetGroup group) {
     if (group.combinedDiff.isEmpty) return;
-    final ctrl = widget.controller;
-    final wide =
-        MediaQuery.sizeOf(context).width >= BistreBreakpoints.inspectorDock;
-    if (wide) {
-      ctrl.openSplitDiff(
-        SplitDiffTarget(
-          filePath: group.filePath,
-          diffText: group.combinedDiff,
-          callId: group.latest.id,
-          checkpointId: group.latest.id,
-        ),
-      );
-      return;
-    }
     setState(() {
       if (!_expandedDiffIds.remove(group.latest.id)) {
         _expandedDiffIds.add(group.latest.id);
@@ -304,9 +290,8 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
       if (range.isNotEmpty) range,
     ]);
     final hasDiff = group.combinedDiff.isNotEmpty;
-    final selected =
-        ctrl.splitViewOpen && ctrl.splitDiffTarget?.filePath == group.filePath;
     final expanded = hasDiff && _expandedDiffIds.contains(cp.id);
+    final selected = expanded;
 
     Widget btn(
       L10nKey k,

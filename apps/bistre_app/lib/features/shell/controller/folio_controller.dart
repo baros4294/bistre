@@ -91,9 +91,6 @@ class FolioController extends FolioControllerBase {
   // --- Shared getters forwarding to standalone stores ---
 
   String? get pendingCrashReport => session.pendingCrashReport;
-  FolioLayoutMode get layoutMode => prefs.settings.layoutMode == 'bubbles'
-      ? FolioLayoutMode.bubbles
-      : FolioLayoutMode.openFolio;
   List<LocalFontEntry> get systemFonts => prefs.systemFonts;
   bool get safeMode => session.safeMode;
   bool get reduceMotionOverride =>
@@ -125,7 +122,6 @@ class FolioController extends FolioControllerBase {
         0,
         (sum, n) => sum + (n.usageMeta?.costMicros ?? 0),
       );
-  bool get tabSwitcherOpen => prefs.tabSwitcherOpen;
   bool get pinnedPanelOpen => prefs.pinnedPanelOpen;
   String get replyPrefill => threadStore.replyPrefill;
   String get profileAvatarPath => prefs.profileAvatarPath;
@@ -510,14 +506,6 @@ class FolioController extends FolioControllerBase {
   void toggleTheme() =>
       _patchQuiet((s) => s.copyWith(theme: isDark ? 'day' : 'night'));
 
-  void toggleLayoutMode() => _patchQuiet(
-    (s) => s.copyWith(
-      layoutMode: layoutMode == FolioLayoutMode.openFolio
-          ? 'bubbles'
-          : 'open_folio',
-    ),
-  );
-
   void syncLocale(String locale) =>
       _patchQuiet((s) => s.copyWith(locale: locale));
 
@@ -894,6 +882,24 @@ class FolioController extends FolioControllerBase {
     notifyOnComplete: notifyOnComplete,
     generation: generation,
   );
+  List<EngineTodoItemRecord> get activeTodos => threadStore.activeTodos;
+  Future<int> refreshTodos({bool notifyOnComplete = true, int? generation}) =>
+      threadController.refreshTodos(
+        notifyOnComplete: notifyOnComplete,
+        generation: generation,
+      );
+  Future<EngineResolveContextResponse> resolveContextMentions(
+    List<EngineContextMentionRequest> mentions,
+  ) {
+    final threadId = threadStore.activeThread?.id;
+    if (threadId == null || mentions.isEmpty) {
+      return Future<EngineResolveContextResponse>.value(
+        const EngineResolveContextResponse(),
+      );
+    }
+    return gateway.resolveContextMentions(threadId, mentions);
+  }
+
   @override
   Future<void> refreshWorkspaceHooks() =>
       threadController.refreshWorkspaceHooks();

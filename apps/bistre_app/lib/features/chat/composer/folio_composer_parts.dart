@@ -8,16 +8,12 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../settings/agent/mcp_permission_helpers.dart'
-    show setMcpToolEnabledFromContext;
 import '../../shell/controller/folio_controller.dart';
 import 'composer_slash_commands.dart';
 import 'composer_toolbar_layout.dart';
 import 'composer_trigger_menu.dart';
-import 'context_gauge_ring.dart';
 import 'media_options_control.dart';
 import 'prompt_library_ops.dart';
-import 'prompt_template_variables.dart';
 import 'thinking_control.dart';
 
 export 'composer_slash_commands.dart'
@@ -269,7 +265,6 @@ const _continueSpecs = [
   ('/guide', L10nKey.composerSlashGuideDesc, BistreUiIcon.refresh),
 ];
 const _idleSpecs = [
-  ('/summarize', L10nKey.composerSlashSummarizeDesc, BistreUiIcon.newChat),
   ('/fork', L10nKey.chatActionBranchNewChat, BistreUiIcon.branchTree),
 ];
 
@@ -292,7 +287,6 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
   final items = prefix == '/'
       ? <ComposerTriggerItem>[
           for (final (t, d, i) in [
-            ('/compact', L10nKey.composerSlashCompactDesc, BistreUiIcon.think),
             ('/tree', L10nKey.composerSlashTreeDesc, BistreUiIcon.branchTree),
             ('/diff', L10nKey.composerSlashDiffDesc, BistreUiIcon.code),
             ('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
@@ -317,6 +311,41 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
             ),
         ]
       : <ComposerTriggerItem>[
+          const ComposerTriggerItem(
+            token: '@file:',
+            label: '@file',
+            description: 'Resolve workspace file into context',
+            icon: BistreUiIcon.document,
+            badge: 'file',
+          ),
+          const ComposerTriggerItem(
+            token: '@diff ',
+            label: '@diff',
+            description: 'Include current git diff (or @diff:staged)',
+            icon: BistreUiIcon.code,
+            badge: 'diff',
+          ),
+          const ComposerTriggerItem(
+            token: '@memory ',
+            label: '@memory',
+            description: 'Include workspace memory & SOUL.md notes',
+            icon: BistreUiIcon.bookOpen,
+            badge: 'memory',
+          ),
+          const ComposerTriggerItem(
+            token: '@thread:',
+            label: '@thread',
+            description: 'Reference another chat thread summary',
+            icon: BistreUiIcon.chat,
+            badge: 'thread',
+          ),
+          const ComposerTriggerItem(
+            token: '@mcp:',
+            label: '@mcp',
+            description: 'Reference an enabled MCP server toolset',
+            icon: BistreUiIcon.server,
+            badge: 'mcp',
+          ),
           entry(
             '@mount',
             L10nKey.composerMentionMountDesc,
@@ -324,11 +353,30 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
           ),
           for (final (name, isDir) in ctrl.workspaceEntries)
             ComposerTriggerItem(
-              token: '$name ',
-              label: name,
+              token: isDir ? '@file:$name/' : '@file:$name ',
+              label: '@file:$name',
               description: ctrl.workspaceRootPath.trim(),
               icon: isDir ? BistreUiIcon.folder : BistreUiIcon.document,
               descriptionDirection: TextDirection.ltr,
+            ),
+          for (final t
+              in ctrl.threads
+                  .where((t) => t.id != ctrl.activeThread?.id)
+                  .take(5))
+            ComposerTriggerItem(
+              token: '@thread:${t.id} ',
+              label: '@thread:${t.title}',
+              description: t.id,
+              icon: BistreUiIcon.chat,
+              badge: 'thread',
+            ),
+          for (final srv in ctrl.mcpServers.where((s) => s.enabled))
+            ComposerTriggerItem(
+              token: '@mcp:${srv.id} ',
+              label: '@mcp:${srv.name}',
+              description: srv.id,
+              icon: BistreUiIcon.server,
+              badge: 'mcp',
             ),
         ];
   final filtered = q.isEmpty
@@ -384,26 +432,3 @@ List<Widget> buildComposerModelControls(
     ),
   ],
 ];
-
-/// Builds the composer's [ContextGaugeRing] wired to live breakdown updates and MCP toggles.
-Widget buildComposerContextGauge(
-  FolioController ctrl, {
-  required bool compact,
-  required bool overLimit,
-  required String Function() draftText,
-}) => ValueListenableBuilder<EngineContextBreakdown>(
-  valueListenable: ctrl.contextBreakdown,
-  builder: (context, usage, _) => ContextGaugeRing(
-    usage: usage,
-    limitTokens: ctrl.activeContextLimitOrFetch,
-    sessionSpendMicros: ctrl.activeThreadSpendMicros,
-    uploadedFilesCount: ctrl.attachments.length,
-    showLabel: !compact,
-    overLimit: overLimit,
-    loadWithDraft: () => ctrl.contextBreakdownWithDraft(draftText()),
-    onShorten: () => unawaited(ctrl.compactActiveThread()),
-    onOpenPrices: () => ctrl.openSettings(SettingsTab.trust),
-    skillsState: ctrl.skillsState,
-    onToggleMcpTool: (s, t, e) => setMcpToolEnabledFromContext(ctrl, s, t, e),
-  ),
-);

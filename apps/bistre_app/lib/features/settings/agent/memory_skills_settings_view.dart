@@ -12,11 +12,11 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
-import '../../projects/shared_memory_section.dart';
-import '../../projects/shared_schedule_section.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart';
 import 'app_skills_section.dart';
+import 'shared_memory_section.dart';
+import 'shared_schedule_section.dart';
 
 /// Unified Settings view (`SettingsTab.memory`) for:
 /// 1. Cross-Chat Saved Memory (local SQLite `memory_entries`)

@@ -10,7 +10,6 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
-import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/media_options_control.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
@@ -239,13 +238,6 @@ void main() {
                     value: const MediaOptions(),
                     onChanged: (_) {},
                   ),
-                  const ContextGaugeRing(
-                    usage: EngineContextBreakdown(
-                      totalSent: 1000,
-                      limitTokens: 10000,
-                    ),
-                    limitTokens: 10000,
-                  ),
                   ComposerToolsControl(controller: shell.controller),
                   ComposerTrayToggle(
                     open: trayOpen,
@@ -285,15 +277,6 @@ void main() {
           );
           expect(
             _buttonDataOf(tester, mediaChip).flagsCollection.isExpanded,
-            Tristate.isFalse,
-          );
-
-          final gaugeChip = find.descendant(
-            of: find.byType(ContextGaugeRing),
-            matching: find.byType(BistreInteractive),
-          );
-          expect(
-            _buttonDataOf(tester, gaugeChip).flagsCollection.isExpanded,
             Tristate.isFalse,
           );
 

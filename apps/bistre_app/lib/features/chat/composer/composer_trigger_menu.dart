@@ -10,7 +10,7 @@ import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 
-final RegExp _kTrailingMentionRe = RegExp(r'(?:^|\s)(@[a-zA-Z0-9._/-]*)$');
+final RegExp _kTrailingMentionRe = RegExp(r'(?:^|\s)(@[a-zA-Z0-9._/:-]*)$');
 
 /// Extracts the active `/` slash or `@` mention trigger prefix and query from composer [text].
 (String prefix, String query) parseComposerTrigger(String text) {
@@ -24,7 +24,7 @@ final RegExp _kTrailingMentionRe = RegExp(r'(?:^|\s)(@[a-zA-Z0-9._/-]*)$');
 
 /// Replaces the trailing `@mention` token in [text] with [replacement].
 String replaceComposerMentionToken(String text, String replacement) =>
-    text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), replacement);
+    text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/:-]*$'), replacement);
 
 /// One selectable entry in the vertical `@` mention or `/` slash command menu.
 @immutable

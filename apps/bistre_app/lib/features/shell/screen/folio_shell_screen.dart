@@ -15,19 +15,16 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/composer/folio_composer.dart';
 import '../../chat/feed/folio_message_feed.dart';
-import '../../projects/project_workspace_view.dart';
 import '../../settings/shell/settings_workspace.dart';
 import '../../sidebar/folio_sidebar.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../chrome/chat_header_actions.dart';
-import '../chrome/chat_tab_strip.dart';
 import '../chrome/inline_find_bar.dart';
 import '../chrome/model_picker_popover.dart';
 import '../chrome/shortcut_combo.dart';
 import '../controller/folio_controller.dart';
 import 'folio_shell_overlays.dart';
 import 'folio_shell_parts.dart';
-import 'split_secondary_pane.dart';
 
 class _ShellIntent extends Intent {
   const _ShellIntent(this.action);
@@ -92,10 +89,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       ),
       'jump_prompt': () => c.openSessionTree(onlyUserPrompts: true),
       'theme': c.toggleTheme,
-      'layout': c.toggleLayoutMode,
       'escape': _handleEscape,
-      'next_tab': () => unawaited(c.cycleTab(1)),
-      'prev_tab': () => unawaited(c.cycleTab(-1)),
     })[action]?.call();
     return null;
   }
@@ -180,10 +174,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         return true;
       }
       if (ctrl.dismissActiveModal()) return true;
-      if (ctrl.activeProjectWorkspaceId != null) {
-        ctrl.closeProjectWorkspace();
-        return true;
-      }
       for (final (open, dismiss) in [
         (_providerPopoverCtrl.isShowing, _providerPopoverCtrl.hide),
         (ctrl.workbenchOpen, ctrl.closeWorkbench),
@@ -272,10 +262,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     const SingleActivator(LogicalKeyboardKey.escape): const _ShellIntent(
       'escape',
     ),
-    const SingleActivator(LogicalKeyboardKey.tab, control: true):
-        const _ShellIntent('next_tab'),
-    const SingleActivator(LogicalKeyboardKey.tab, control: true, shift: true):
-        const _ShellIntent('prev_tab'),
     for (final spec in ShortcutActionSpec.defaults)
       if (ShortcutCombo.parse(ctrl.shortcutFor(spec.id)) case final act?)
         act: _ShellIntent(spec.id),
@@ -366,76 +352,35 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             FolioComposer(controller: ctrl, focusNode: _composerFocus),
       ),
     );
-    final workspace = ListenableSelector<(bool, bool, bool)>(
+    final workspace = ListenableSelector<(bool, bool)>(
       listenable: ctrl.stores.workspace,
       selector: () {
         final empty = ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming;
         final hide = !ctrl.hasConfiguredProvider && empty;
-        return (
-          empty && !hide && !keyboardOpen && size.height >= 520,
-          canDockInspector && ctrl.splitViewOpen,
-          hide,
-        );
+        return (empty && !hide && !keyboardOpen && size.height >= 520, hide);
       },
       builder: (context, state, _) => buildShellChatColumn(
         centerEmpty: state.$1,
-        splitDocked: state.$2,
-        hideComposer: state.$3,
+        hideComposer: state.$2,
         feed: feedLeaf,
         composer: composerLeaf,
         controller: ctrl,
       ),
     );
 
-    final panes = ListenableSelector<(bool, bool, bool, String?)>(
+    final panes = ListenableSelector<(bool, bool)>(
       listenable: ctrl.stores.panes,
-      selector: () => (
-        ctrl.workbenchOpen,
-        canDockInspector && ctrl.splitViewOpen,
-        ctrl.reduceMotionOverride,
-        ctrl.activeProjectWorkspaceId,
-      ),
+      selector: () => (ctrl.workbenchOpen, ctrl.reduceMotionOverride),
       child: workspace,
       builder: (context, d, ws) {
-        final (workbenchOpen, splitDocked, reduceMotion, projId) = d;
-        if (projId != null && ctrl.activeProjectWorkspace != null) {
-          return ListenableBuilder(
-            listenable: ctrl,
-            builder: (context, _) {
-              final activeProject = ctrl.activeProjectWorkspace;
-              if (activeProject == null) return ws!;
-              return ProjectWorkspaceView(
-                controller: ctrl,
-                project: activeProject,
-              );
-            },
-          );
-        }
-        final chatPanes = bistreRow(
-          [
-            ws!.exp,
-            if (splitDocked) ...[
-              const FolioDivider(vertical: true),
-              SidebarDockSlideFollower(
-                leadingFactor: 0.25,
-                trailingFactor: 0.75,
-                child: SplitSecondaryPane(
-                  controller: ctrl,
-                  onQuoteSelection: _handleQuoteSelection,
-                ),
-              ).exp,
-            ],
-          ],
-          max: true,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-        );
-        if (!canDockInspector) return chatPanes;
+        final (workbenchOpen, reduceMotion) = d;
+        if (!canDockInspector) return ws!;
         return _trailingDock(
           workbenchOpen,
           reduceMotion,
           (_) => RunsDockPanel(controller: ctrl),
           ctrl.closeWorkbench,
-          chatPanes,
+          ws!,
         );
       },
     );
@@ -455,11 +400,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final desktopSidebar = bistreRow([
       ListenableBuilder(
         listenable: ctrl.stores.sidebar,
-        builder: (context, _) => FolioSidebar(
-          controller: ctrl,
-          onSelectThreadComplete: () {},
-          canSplitView: canDockInspector,
-        ),
+        builder: (context, _) =>
+            FolioSidebar(controller: ctrl, onSelectThreadComplete: () {}),
       ),
       const FolioDivider(vertical: true),
     ], crossAxisAlignment: CrossAxisAlignment.stretch);
@@ -605,13 +547,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         onPressed: _toggleSidebarAdaptive,
       ),
     );
-    if (ctrl.activeProjectWorkspace case final project?) {
-      return ProjectWorkspaceHeader(
-        project: project,
-        controller: ctrl,
-        sidebarButton: sidebarBtn,
-      );
-    }
     Widget modelTrigger(bool stack) => anchoredPopoverTrigger(
       targetKey: _providerPillKey,
       controller: _providerPopoverCtrl,
@@ -663,7 +598,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                 final trailing = ChatHeaderActions(
                   controller: ctrl,
                   isWide: isWide,
-                  canDockInspector: canDockInspector,
                   sidebarOpen: sidebarOpen,
                   stacked: stack,
                   onToggleSearch: _toggleSearch,
@@ -675,10 +609,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             );
           },
         ),
-        if (isWide) ...[
-          const SizedBox(height: 4),
-          ChatTabStrip(controller: ctrl),
-        ],
         if (ctrl.searchPanelOpen)
           BistreSpacing.only(t: 8).pad(
             FolioFadeSlide(

@@ -9,7 +9,6 @@ import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.d
 import 'package:bistre_app/features/settings/agent/schedule_words.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
-import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/settings/shell/android_setup_modals.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -235,97 +234,6 @@ void main() {
       });
     },
   );
-
-  testWidgets(
-    'SpendBreakdownSection switches ranges and groupings in Safety & Budget',
-    (tester) async {
-      final seenSince = <DateTime?>[];
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<EngineWalletSpendBreakdown>('getWalletSpendBreakdown', (call) {
-          final since = call.arg(0) as DateTime?;
-          seenSince.add(since);
-          return since == null
-              ? EngineWalletSpendBreakdown.empty
-              : _kSampleBreakdown;
-        });
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('/tmp/bistre_breakdown_test');
-
-      final l10n = await pumpFresh(
-        tester,
-        BudgetSafetySettingsView(controller: ctrl),
-        size: const Size(1280, 960),
-        settle: true,
-      );
-
-      final section = find.byType(SpendBreakdownSection);
-      expect(section, findsOneWidget);
-      expect(find.text('test-reasoning-model'), findsOneWidget);
-      expect(find.text('test-chat-model'), findsOneWidget);
-      expect(_in(section, find.text(r'$1.25')), findsOneWidget);
-      expect(
-        tester.getTopLeft(find.text('test-reasoning-model')).dy,
-        lessThan(tester.getTopLeft(find.text('test-chat-model')).dy),
-      );
-
-      await _tapAndSettle(tester, _k('spend_group_provider'));
-      expect(find.text('OpenAI'), findsOneWidget);
-
-      await _tapAndSettle(tester, _k('spend_group_purpose'));
-      expect(
-        find.text(l10n.t(L10nKey.settingsDefaultModelsUsageChat)),
-        findsOneWidget,
-      );
-      expect(
-        find.text(l10n.t(L10nKey.settingsDefaultModelsUsageTitle)),
-        findsOneWidget,
-      );
-
-      await _tapAndSettle(tester, _k('spend_range_today'));
-      await _tapAndSettle(tester, _k('spend_range_7d'));
-      await _tapAndSettle(tester, _k('spend_range_all'));
-      expect(seenSince.last, isNull);
-      expect(
-        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets('SpendBreakdownSection renders cleanly in RTL Arabic', (
-    tester,
-  ) async {
-    final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-      ..on<EngineWalletSpendBreakdown>(
-        'getWalletSpendBreakdown',
-        (_) => _kSampleBreakdown,
-      );
-    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    addTearDown(() async {
-      ctrl.dispose();
-      await gw.shutdown();
-    });
-    await ctrl.bootstrap('/tmp/bistre_breakdown_rtl');
-
-    final l10n = await pumpFresh(
-      tester,
-      BudgetSafetySettingsView(controller: ctrl),
-      size: const Size(390, 844),
-      locale: 'ar',
-      settle: true,
-    );
-
-    expect(
-      find.text(l10n.t(L10nKey.settingsBudgetBreakdownHeading)),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
-  });
 
   testWidgets(
     'ComposerNotice daily cap block bumps walletDailyCeilingMicros and retries',

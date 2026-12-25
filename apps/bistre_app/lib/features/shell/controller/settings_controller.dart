@@ -53,9 +53,6 @@ class SettingsController {
     quiet: quiet,
   );
 
-  Future<bool> applySlashSetting(String input) =>
-      _runSettingsMutation(() => _gw.applySlashSetting(input));
-
   Future<bool> _runSettingsMutation(
     Future<EngineSettingMutationResult> Function() call, {
     bool quiet = false,
@@ -561,66 +558,16 @@ class SettingsController {
     );
   }
 
-  // --- Tabs, Sidebar, Modals, Workbench, Split View & Navigation ---
+  // --- Sidebar, Modals, Workbench & Navigation ---
 
   Listenable get sidebarList =>
       _folio.stores.sidebarList(_prefs.sidebarTab == SidebarTab.assistant);
-
-  List<EngineThread> get openTabs => <EngineThread>[
-    for (final id in _ts.openTabIds)
-      if (_ts.findThread(id) case final t?) t,
-  ];
-
-  Future<void> closeTab(String threadId) async {
-    final index = _ts.openTabIds.indexOf(threadId);
-    if (index < 0) return;
-    _ts.openTabIds.removeAt(index);
-    if (_ts.activeThread?.id == threadId && _ts.openTabIds.isNotEmpty) {
-      return _folio.selectThread(
-        _ts.openTabIds[index.clamp(0, _ts.openTabIds.length - 1)],
-      );
-    }
-    _folio.notify(StoreMask.thread);
-  }
-
-  List<EngineThread> get emptyOpenTabs => <EngineThread>[
-    for (final tab in openTabs)
-      if (tab.id != _ts.activeThread?.id &&
-          tab.activeHeadNodeId == null &&
-          !_folio.isThreadStreaming(tab.id))
-        tab,
-  ];
-
-  void closeEmptyTabs() {
-    final emptyIds = <String>{for (final t in emptyOpenTabs) t.id};
-    if (emptyIds.isEmpty) return;
-    _ts.openTabIds.removeWhere(emptyIds.contains);
-    _folio.notify(StoreMask.thread);
-  }
-
-  Future<void> cycleTab(int delta) async {
-    final tabs = openTabs;
-    if (tabs.length < 2) return;
-    final here = tabs.indexWhere((t) => t.id == _ts.activeThread?.id);
-    final next = ((here < 0 ? 0 : here) + delta) % tabs.length;
-    await _folio.selectThread(tabs[next < 0 ? next + tabs.length : next].id);
-  }
 
   void _setBoolFlag(bool current, void Function() update) {
     if (!current) return;
     update();
     _folio.notify(StoreMask.prefs);
   }
-
-  void openTabSwitcher() => _setBoolFlag(!_prefs.tabSwitcherOpen, () {
-    _prefs.tabSwitcherOpen = true;
-    _prefs.commandPaletteOpen = false;
-  });
-
-  void closeTabSwitcher() => _setBoolFlag(
-    _prefs.tabSwitcherOpen,
-    () => _prefs.tabSwitcherOpen = false,
-  );
 
   void toggleSidebar() {
     final nextOpen = !_prefs.sidebarOpen;
@@ -767,16 +714,6 @@ class SettingsController {
     _folio.notify(StoreMask.catalog | StoreMask.prefs);
   }
 
-  void openProjectSettings([String? projectId]) {
-    if (projectId != null) _cat.editingProjectId = projectId;
-    openSettings(SettingsTab.projects);
-  }
-
-  void openAssistantSettings([String? assistantId]) {
-    if (assistantId != null) _cat.editingAssistantId = assistantId;
-    openSettings(SettingsTab.assistants);
-  }
-
   void toggleCommandPalette() {
     _prefs.commandPaletteOpen = !_prefs.commandPaletteOpen;
     _folio.notify(StoreMask.prefs);
@@ -842,7 +779,6 @@ class SettingsController {
   bool get workbenchOpen => _prefs.workbenchOpen;
   WorkbenchTab get workbenchTab => _prefs.workbenchTab;
   bool get studioPaneOpen => _prefs.studioPaneOpen;
-  bool get inspectorOpen => _prefs.inspectorOpen;
 
   void _refreshForWorkbenchTab(WorkbenchTab tab) {
     if (tab == WorkbenchTab.work) unawaited(_folio.refreshRunsAndPower());
@@ -878,53 +814,8 @@ class SettingsController {
     _folio.notify(StoreMask.panel);
   }
 
-  void toggleInspector() => toggleWorkbench(tab: WorkbenchTab.chat);
   void openStudioPane() => openWorkbenchTab(WorkbenchTab.work);
   void toggleStudioPane() => toggleWorkbench(tab: WorkbenchTab.work);
-
-  // --- Split View ---
-
-  bool get splitViewOpen => _prefs.splitViewOpen;
-  String? get splitSecondaryThreadId => _prefs.splitSecondaryThreadId;
-  SplitDiffTarget? get splitDiffTarget => _prefs.splitDiffTarget;
-
-  void toggleSplitView({String? secondaryThreadId}) {
-    if (_prefs.splitViewOpen && secondaryThreadId == null) {
-      _prefs.splitViewOpen = false;
-      _prefs.splitSecondaryThreadId = null;
-      _prefs.splitDiffTarget = null;
-    } else {
-      _prefs.splitViewOpen = true;
-      _prefs.splitDiffTarget = null;
-      _prefs.splitSecondaryThreadId =
-          secondaryThreadId ??
-          _ts.threads
-              .where((t) => t.id != _ts.activeThread?.id)
-              .firstOrNull
-              ?.id ??
-          _ts.activeThread?.id;
-    }
-    _folio.notify(StoreMask.prefs);
-  }
-
-  void setSplitSecondaryThread(String threadId) {
-    if (!_ts.threads.any((t) => t.id == threadId)) return;
-    if (_prefs.splitViewOpen &&
-        _prefs.splitDiffTarget == null &&
-        _prefs.splitSecondaryThreadId == threadId) {
-      return;
-    }
-    _prefs.splitViewOpen = true;
-    _prefs.splitDiffTarget = null;
-    _prefs.splitSecondaryThreadId = threadId;
-    _folio.notify(StoreMask.prefs);
-  }
-
-  void openSplitDiff(SplitDiffTarget target) {
-    _prefs.splitViewOpen = true;
-    _prefs.splitDiffTarget = target;
-    _folio.notify(StoreMask.prefs);
-  }
 
   // --- Modal Dismissal, Links, Clipboard & Toasts ---
 
@@ -935,7 +826,6 @@ class SettingsController {
       (_prefs.projectEditorOpen, _folio.dismissProjectEditor),
       (_prefs.assistantEditorOpen, _folio.dismissAssistantEditor),
       (_prefs.pinnedPanelOpen, closePinnedPanel),
-      (_prefs.tabSwitcherOpen, closeTabSwitcher),
       (_prefs.rewindMenuOpen, closeRewindMenu),
       (_prefs.sessionTreeOpen, closeSessionTree),
       (_prefs.globalSearchOpen, closeGlobalSearch),
@@ -1013,8 +903,6 @@ extension SettingsControllerFacade on FolioController {
     EngineSettingMutation mutation, {
     bool quiet = false,
   }) => settingsController.applySettingMutation(mutation, quiet: quiet);
-  Future<bool> applySlashSetting(String input) =>
-      settingsController.applySlashSetting(input);
   Future<bool> exportSettingsToFile(
     String filePath, {
     bool notifySuccess = true,
@@ -1092,14 +980,6 @@ extension SettingsControllerFacade on FolioController {
   void syncPrivacyWindowTitle({required String appTitle}) =>
       settingsController.syncPrivacyWindowTitle(appTitle: appTitle);
   Listenable get sidebarList => settingsController.sidebarList;
-  List<EngineThread> get openTabs => settingsController.openTabs;
-  Future<void> closeTab(String threadId) =>
-      settingsController.closeTab(threadId);
-  List<EngineThread> get emptyOpenTabs => settingsController.emptyOpenTabs;
-  void closeEmptyTabs() => settingsController.closeEmptyTabs();
-  Future<void> cycleTab(int delta) => settingsController.cycleTab(delta);
-  void openTabSwitcher() => settingsController.openTabSwitcher();
-  void closeTabSwitcher() => settingsController.closeTabSwitcher();
   void toggleSidebar() => settingsController.toggleSidebar();
   void setSidebarTab(SidebarTab tab) => settingsController.setSidebarTab(tab);
   void setSidebarFilter(String query) =>
@@ -1132,10 +1012,6 @@ extension SettingsControllerFacade on FolioController {
       settingsController.approveProjectHooks(folder, digest);
   void openProjectEditor(String projectId) =>
       settingsController.openProjectEditor(projectId);
-  void openProjectSettings([String? projectId]) =>
-      settingsController.openProjectSettings(projectId);
-  void openAssistantSettings([String? assistantId]) =>
-      settingsController.openAssistantSettings(assistantId);
   void toggleCommandPalette() => settingsController.toggleCommandPalette();
   void closeCommandPalette() => settingsController.closeCommandPalette();
   void closeRewindMenu() => settingsController.closeRewindMenu();
@@ -1156,7 +1032,6 @@ extension SettingsControllerFacade on FolioController {
   bool get workbenchOpen => settingsController.workbenchOpen;
   WorkbenchTab get workbenchTab => settingsController.workbenchTab;
   bool get studioPaneOpen => settingsController.studioPaneOpen;
-  bool get inspectorOpen => settingsController.inspectorOpen;
   void toggleWorkbench({WorkbenchTab? tab}) =>
       settingsController.toggleWorkbench(tab: tab);
   void openWorkbenchTab(WorkbenchTab tab) =>
@@ -1164,19 +1039,8 @@ extension SettingsControllerFacade on FolioController {
   void setWorkbenchTab(WorkbenchTab tab) =>
       settingsController.setWorkbenchTab(tab);
   void closeWorkbench() => settingsController.closeWorkbench();
-  void toggleInspector() => settingsController.toggleInspector();
   void openStudioPane() => settingsController.openStudioPane();
   void toggleStudioPane() => settingsController.toggleStudioPane();
-  bool get splitViewOpen => settingsController.splitViewOpen;
-  String? get splitSecondaryThreadId =>
-      settingsController.splitSecondaryThreadId;
-  SplitDiffTarget? get splitDiffTarget => settingsController.splitDiffTarget;
-  void toggleSplitView({String? secondaryThreadId}) =>
-      settingsController.toggleSplitView(secondaryThreadId: secondaryThreadId);
-  void setSplitSecondaryThread(String threadId) =>
-      settingsController.setSplitSecondaryThread(threadId);
-  void openSplitDiff(SplitDiffTarget target) =>
-      settingsController.openSplitDiff(target);
   bool dismissActiveModal({bool includeWorkspace = false}) =>
       settingsController.dismissActiveModal(includeWorkspace: includeWorkspace);
   void handleEscape() => settingsController.handleEscape();

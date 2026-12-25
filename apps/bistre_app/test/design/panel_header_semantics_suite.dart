@@ -5,13 +5,10 @@ import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
-import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
-import 'package:bistre_app/features/chat/composer/context_breakdown_skills_section.dart';
 import 'package:bistre_app/features/chat/feed/cost_unavailable_button.dart';
 import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/boot_failed_page.dart';
-import 'package:bistre_app/features/studio/chat_inspector_parts.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer_parts.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -53,42 +50,6 @@ void registerPanelHeaderSemanticsTests() {
         );
         expect(isHeader('Dialog Heading'), isTrue);
         expect(headerAncestors('Dialog Heading'), 1);
-
-        var open = false;
-        await pumpFresh(
-          tester,
-          StatefulBuilder(
-            builder: (ctx, setState) => buildInspectorDisclosure(
-              BistreTheme.of(ctx),
-              label: 'Inspector Group',
-              open: open,
-              reduceMotionOverride: true,
-              onToggle: () => setState(() => open = !open),
-              child: const InkText('Body'),
-            ),
-          ),
-          size: const Size(480, 320),
-        );
-        final btn = find.descendant(
-          of: find.byType(StatefulBuilder),
-          matching: find.byWidgetPredicate(
-            (w) => w is Semantics && (w.properties.button ?? false),
-          ),
-        );
-        final beforeFlags = tester
-            .getSemantics(btn)
-            .getSemanticsData()
-            .flagsCollection;
-        expect(beforeFlags.isButton, isTrue);
-        expect(beforeFlags.isExpanded, Tristate.isFalse);
-        expect(isHeader('Inspector Group'), isTrue);
-        await tester.tap(find.text('Inspector Group'));
-        await tester.pumpAndSettle();
-        final afterFlags = tester
-            .getSemantics(btn)
-            .getSemanticsData()
-            .flagsCollection;
-        expect(afterFlags.isExpanded, Tristate.isTrue);
       } finally {
         handle.dispose();
       }
@@ -180,39 +141,6 @@ void registerPanelHeaderSemanticsTests() {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ContextBreakdownPanel(
-                    breakdown: const EngineContextBreakdown(
-                      totalSent: 1000,
-                      limitTokens: 10000,
-                      categories: [
-                        EngineContextCategory(
-                          kind: 'mcp_tools_not_sent',
-                          tokens: 200,
-                          sent: false,
-                        ),
-                      ],
-                    ),
-                    limitTokens: 10000,
-                    sessionSpendMicros: 0,
-                    uploadedFilesCount: 0,
-                    onClose: () {},
-                  ),
-                  Builder(
-                    builder: (ctx) => buildContextNotSentSkillsSection(ctx, [
-                      const EngineSkillStateEntry(
-                        slug: 'alpha',
-                        name: 'alpha',
-                        description: 'Alpha skill',
-                        source: 'workspace',
-                        enabledGlobal: false,
-                        effectiveEnabled: false,
-                        loaded: false,
-                        notSent: true,
-                        readOnly: false,
-                        disableModelInvocation: false,
-                      ),
-                    ]),
-                  ),
                   Builder(
                     builder: (ctx) => buildSubagentDrawerHeader(
                       BistreTheme.of(ctx),

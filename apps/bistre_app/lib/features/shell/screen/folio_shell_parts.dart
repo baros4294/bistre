@@ -33,75 +33,6 @@ Map<String, Object?> resolveToastArgs(
   };
 }
 
-/// Compact header tab counter badge shown on narrow screens (`TopEditorialBar`,
-/// Compact tab switcher badge shown when `> 1` tab is open or any
-/// background chat is streaming.
-class CompactTabBadge extends StatelessWidget {
-  const CompactTabBadge({
-    super.key,
-    required this.count,
-    required this.backgroundStreaming,
-    required this.reduceMotionOverride,
-    required this.semanticsLabel,
-    required this.onPressed,
-  });
-
-  final int count;
-  final bool backgroundStreaming, reduceMotionOverride;
-  final String semanticsLabel;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final active = backgroundStreaming;
-    final streamingLabel = BistreLocalizations.of(context)
-        .t(L10nKey.shellTabsReplyingBackground);
-    final label = active && !semanticsLabel.contains(streamingLabel)
-        ? '$semanticsLabel · $streamingLabel'
-        : semanticsLabel;
-    return TapTargetExpander(
-      minSize: minTapTarget,
-      child: HoverHint(
-        message: label,
-        child: BistreInteractive(
-          semanticsLabel: label,
-          showDefaultFocusRing: false,
-          onTap: onPressed,
-          builder: (_, hovered, focused) => bistrePanel(
-            active
-                ? theme.accentBrass.withValues(alpha: 0.16)
-                : (hovered ? theme.hoverTint : theme.bgSurface),
-            radius: BistreRadius.chip,
-            border: focused || active
-                ? theme.accentBrass
-                : theme.borderHairline,
-            borderWidth: focused ? 1.8 : 1,
-            padding: BistreSpacing.sym(6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              spacing: 4,
-              children: [
-                if (active)
-                  StreamingPulseDot(
-                    color: theme.accentBrass,
-                    size: 6,
-                    reduceMotionOverride: reduceMotionOverride,
-                  ),
-                InkText.label(
-                  count.toString(),
-                  color: active ? theme.accentBrass : theme.inkPrimary,
-                ),
-              ],
-            ),
-          ).constrain(minWidth: 32, minHeight: 32),
-        ),
-      ),
-    );
-  }
-}
-
 /// A focusable, labelled header control (title rename, model picker): keyboard Enter/Space
 /// activates it, and a 2 px focus ring appears only for keyboard focus.
 class HeaderPressable extends StatelessWidget {
@@ -353,15 +284,14 @@ class HeaderModelSubtitle extends StatelessWidget {
 /// Primary feed + optional composer column inside the shell workspace.
 Widget buildShellChatColumn({
   required bool centerEmpty,
-  required bool splitDocked,
   required bool hideComposer,
   required Widget feed,
   required Widget composer,
   FolioController? controller,
   Widget? helperStrip,
 }) => SidebarDockSlideFollower(
-  leadingFactor: splitDocked ? 0.75 : 0.5,
-  trailingFactor: splitDocked ? 0.25 : 0.5,
+  leadingFactor: 0.5,
+  trailingFactor: 0.5,
   child: LayoutBuilder(
     builder: (context, constraints) => bistreColumn([
       Expanded(flex: centerEmpty ? 2 : 1, child: feed),

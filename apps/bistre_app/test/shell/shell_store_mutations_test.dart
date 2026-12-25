@@ -216,7 +216,6 @@ void main() {
       ctrl.notify(StoreMask.run);
       ctrl.notify(StoreMask.media);
       ctrl.notify(StoreMask.thread);
-      ctrl.toggleInspector();
       await ctrl.refreshBackgroundTasks();
       await ctrl.refreshChatFiles();
 

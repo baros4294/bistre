@@ -7,13 +7,10 @@ import 'package:bistre_app/features/settings/agent/mcp_env_editor.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
-import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
-import 'package:bistre_app/features/settings/shell/snapshot_sync_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -337,28 +334,6 @@ void main() {
         ),
         findsOneWidget,
       );
-
-      final secondThread = gw.seedThread(
-        title: 'Reference chat',
-        updatedAtMs: 500,
-      );
-      await ctrl.bootstrap('/tmp/bistre_a11y_labels');
-      ctrl.toggleSplitView(secondaryThreadId: secondThread.id);
-
-      final splitL10n = await pumpFresh(
-        tester,
-        SplitSecondaryPane(controller: ctrl),
-        size: const Size(520, 640),
-        settle: true,
-      );
-      expect(
-        iconButtonByLabel(splitL10n.t(L10nKey.shellClose)),
-        findsOneWidget,
-      );
-      expect(
-        iconButtonByLabel(splitL10n.t(L10nKey.threadCancel)),
-        findsNothing,
-      );
     },
   );
 
@@ -504,7 +479,7 @@ void main() {
   );
 
   testWidgets(
-    'ProviderShareImportCard and ProviderModelConfigSubpage bind inline errorText, focus first invalid, and fit 320dp 200% RTL',
+    'ProviderModelConfigSubpage binds inline errorText, focuses first invalid, and fits 320dp 200% RTL',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -513,27 +488,6 @@ void main() {
         await gw.shutdown();
       });
       await c.bootstrap('/tmp/bistre_test');
-      final l = await pumpFresh(
-        t,
-        ProviderShareImportCard(controller: c, onImported: (_) {}),
-        size: const Size(720, 480),
-        settle: true,
-      );
-      final importBtn = find.widgetWithText(
-        EngravedButton,
-        l.t(L10nKey.providerImportAction),
-      );
-      final shareInput = find.byType(QuillInput).first;
-      await t.enterText(_in(shareInput, find.byType(EditableText)), 'bad');
-      await tapSettled(t, importBtn);
-      expect(t.widget<QuillInput>(shareInput).errorText, isNotNull);
-      expect(
-        _hasLiveRegion(find.text(t.widget<QuillInput>(shareInput).errorText!)),
-        isTrue,
-      );
-      await t.enterText(_in(shareInput, find.byType(EditableText)), 'next');
-      await t.pump();
-      expect(t.widget<QuillInput>(shareInput).errorText, isNull);
 
       ModelConfigOverride? saved;
       final provider = c.providers.firstWhere((p) => p.id == 'openai');
@@ -649,14 +603,6 @@ void main() {
         expect(c.settingsTab, SettingsTab.general);
         expect(c.pendingSettingsSectionKey, isNull);
         expect(find.byType(ShortcutsSettingsView), findsOneWidget);
-
-        c.openSettingsAt(
-          SettingsTab.data,
-          sectionKey: 'sync',
-          anchorKey: 'updates.sync',
-        );
-        await t.pumpAndSettle();
-        expect(find.byType(SnapshotSyncSection), findsOneWidget);
       });
 
       await withShell(t, layout: ShellLayout.phone, scale: 2.0, (s) async {

@@ -223,6 +223,14 @@ abstract interface class EngineThreadGateway {
   );
   Future<void> approveWorkspaceHooks(String workspaceRoot, String digest);
   Future<List<EngineGroundingSource>> listThreadGrounding(String threadId);
+  Future<EngineResolveContextResponse> resolveContextMentions(
+    String threadId,
+    List<EngineContextMentionRequest> mentions,
+  );
+  Future<List<EngineTodoItemRecord>> listTodosForBranch(
+    String threadId, {
+    String? headNodeId,
+  });
   Future<String> rewindCheckpoint({
     required String workspaceRoot,
     required String checkpointId,

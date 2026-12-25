@@ -297,7 +297,6 @@ void main() {
             child: ChatHeaderActions(
               controller: ctrl,
               isWide: isWide,
-              canDockInspector: isWide,
               sidebarOpen: false,
               stacked: !isWide,
               onToggleSearch: () {},

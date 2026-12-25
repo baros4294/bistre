@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
@@ -10,7 +9,6 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import 'prompt_template_variables.dart';
 
 void _focusNextFrame(State s, FocusNode? n) =>
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -238,112 +236,6 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
               onDismiss: () => setState(() => _saveFailed = false),
             ),
           ),
-      ],
-    );
-  }
-}
-
-/// Pure-Widgets modal dialog collecting values for `{{variable}}` placeholders with live preview.
-class PromptVariableFillDialog extends StatefulWidget {
-  const PromptVariableFillDialog({
-    super.key,
-    required this.template,
-    required this.variables,
-    required this.onInsert,
-    required this.onCancel,
-    this.reduceMotionOverride = false,
-  });
-
-  final EnginePromptTemplate template;
-  final List<PromptVariableSpec> variables;
-  final ValueChanged<String> onInsert;
-  final VoidCallback onCancel;
-  final bool reduceMotionOverride;
-
-  @override
-  State<PromptVariableFillDialog> createState() =>
-      _PromptVariableFillDialogState();
-}
-
-class _PromptVariableFillDialogState extends State<PromptVariableFillDialog> {
-  late final _controllers = [
-    for (final s in widget.variables)
-      TextEditingController(text: s.defaultValue),
-  ];
-  late final _focusNodes = [for (final _ in widget.variables) FocusNode()];
-
-  @override
-  void initState() {
-    super.initState();
-    _focusNextFrame(this, _focusNodes.firstOrNull);
-  }
-
-  @override
-  void dispose() {
-    for (final ChangeNotifier n in [..._controllers, ..._focusNodes])
-      n.dispose();
-    super.dispose();
-  }
-
-  String _resolved() => renderPromptTemplate(widget.template.body, {
-    for (var i = 0; i < widget.variables.length; i++)
-      widget.variables[i].name: _controllers[i].text,
-  });
-
-  void _confirm() => widget.onInsert(_resolved());
-
-  void _handleFieldSubmit(int index) {
-    final keys = HardwareKeyboard.instance;
-    if (index >= widget.variables.length - 1 ||
-        keys.isControlPressed ||
-        keys.isMetaPressed) {
-      return _confirm();
-    }
-    _focusNodes[index + 1].requestFocus();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context),
-        theme = BistreTheme.of(context);
-    final hintKey = widget.variables.length > 1
-        ? L10nKey.composerPromptsFillHintMulti
-        : L10nKey.composerPromptsFillHintSingle;
-    final previewLabel = l10n.t(L10nKey.composerPromptsPreview);
-    return _promptDialogFrame(
-      context,
-      key: const Key('prompt_variable_fill_dialog'),
-      title: l10n.t(L10nKey.composerPromptsFillTitle, {
-        'title': widget.template.title,
-      }),
-      onCancel: widget.onCancel,
-      primaryKey: const Key('prompt_variable_insert_btn'),
-      primaryLabel: l10n.t(L10nKey.composerPromptsInsert),
-      onPrimary: _confirm,
-      reduceMotionOverride: widget.reduceMotionOverride,
-      footerHint: l10n.t(hintKey),
-      fields: [
-        for (final (i, v) in widget.variables.indexed)
-          _labeledField(
-            theme,
-            inputKey: Key('prompt_var_input_${v.name}'),
-            label: v.name,
-            placeholder: v.defaultValue.isNotEmpty ? v.defaultValue : v.name,
-            controller: _controllers[i],
-            focusNode: _focusNodes[i],
-            onChanged: (_) => setState(() {}),
-            onSubmitted: () => _handleFieldSubmit(i),
-          ),
-        FolioSurface(
-          child: bistreColumn([
-            InkText.caption(previewLabel, color: theme.inkMuted),
-            InkText.compact(
-              _resolved(),
-              key: const Key('prompt_variable_preview'),
-              color: theme.inkPrimary,
-            ),
-          ], spacing: BistreSpacing.s4),
-        ),
       ],
     );
   }

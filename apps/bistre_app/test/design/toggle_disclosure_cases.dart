@@ -110,7 +110,6 @@ void registerToggleAndDisclosureSemanticsTests() {
             onOpenAttachment: (_) {},
             assistantName: 'Bistre',
             activeProvider: null,
-            layoutMode: FolioLayoutMode.bubbles,
             showTokenMetrics: false,
             prefs: const UiDisplayPrefs(confirmBeforeRegenerating: true),
             branchInfo: null,

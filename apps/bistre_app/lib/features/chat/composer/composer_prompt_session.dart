@@ -9,7 +9,6 @@ import 'composer_prompts_control.dart';
 import 'composer_slash_commands.dart';
 import 'prompt_dialogs.dart';
 import 'prompt_library_ops.dart';
-import 'prompt_template_variables.dart';
 
 /// Handles `/prompt:<id>` trigger selection via [hostKey], returning true if handled.
 bool tryApplyPromptTriggerToken(
@@ -62,36 +61,19 @@ class ComposerPromptHost extends StatefulWidget {
 
 class ComposerPromptHostState extends State<ComposerPromptHost> {
   final OverlayPortalController _portal = OverlayPortalController();
-  EnginePromptTemplate? _fillPrompt, _editingPrompt;
-  List<PromptVariableSpec> _fillVars = const <PromptVariableSpec>[];
-  bool _replaceSlashTrigger = false, _editorOpen = false;
-  String? _targetThreadId;
-  int _targetDraftEpoch = 0;
+  EnginePromptTemplate? _editingPrompt;
+  bool _editorOpen = false;
   String _editorInitialBody = '';
 
   void selectPrompt(
     EnginePromptTemplate template, {
     bool replaceSlashTrigger = false,
   }) {
-    final vars = extractPromptVariables(template.body);
-    if (vars.isEmpty) {
-      _applyPromptText(template.body, template.id, replaceSlashTrigger);
-      return;
-    }
-    setState(() {
-      _editorOpen = false;
-      _fillPrompt = template;
-      _fillVars = vars;
-      _replaceSlashTrigger = replaceSlashTrigger;
-      _targetThreadId = widget.controller.activeThread?.id;
-      _targetDraftEpoch = widget.controller.draftEpoch;
-    });
-    _portal.show();
+    _applyPromptText(template.body, template.id, replaceSlashTrigger);
   }
 
   void openEditor({EnginePromptTemplate? editing, String initialBody = ''}) {
     setState(() {
-      _fillPrompt = null;
       _editorOpen = true;
       _editingPrompt = editing;
       _editorInitialBody = initialBody;
@@ -102,8 +84,7 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
   void _dismissModal() {
     if (_portal.isShowing) _portal.hide();
     setState(() {
-      _fillPrompt = _editingPrompt = null;
-      _fillVars = const <PromptVariableSpec>[];
+      _editingPrompt = null;
       _editorOpen = false;
       _editorInitialBody = '';
     });
@@ -142,35 +123,18 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
     child: widget.child,
   );
 
-  Widget _buildOverlay(BuildContext context) {
-    final fill = _fillPrompt;
-    if (fill != null) {
-      return PromptVariableFillDialog(
-        template: fill,
-        variables: _fillVars,
-        reduceMotionOverride: widget.controller.reduceMotionOverride,
-        onCancel: _dismissModal,
-        onInsert: (resolved) {
-          final id = fill.id, replace = _replaceSlashTrigger;
-          final tid = _targetThreadId, epoch = _targetDraftEpoch;
-          _dismissModal();
-          _applyPromptText(resolved, id, replace, tid, epoch);
-        },
-      );
-    }
-    return _editorOpen
-        ? PromptEditorDialog(
-            initial: _editingPrompt,
-            initialBody: _editorInitialBody,
-            reduceMotionOverride: widget.controller.reduceMotionOverride,
-            onCancel: _dismissModal,
-            onSave: (draft) async {
-              final saved = await widget.controller.savePromptTemplate(draft);
-              if (saved == null) return false;
-              if (mounted) _dismissModal();
-              return true;
-            },
-          )
-        : const SizedBox.shrink();
-  }
+  Widget _buildOverlay(BuildContext context) => _editorOpen
+      ? PromptEditorDialog(
+          initial: _editingPrompt,
+          initialBody: _editorInitialBody,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+          onCancel: _dismissModal,
+          onSave: (draft) async {
+            final saved = await widget.controller.savePromptTemplate(draft);
+            if (saved == null) return false;
+            if (mounted) _dismissModal();
+            return true;
+          },
+        )
+      : const SizedBox.shrink();
 }

@@ -3,7 +3,6 @@ import 'package:bistre_app/design/controls/bistre_color_picker.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
-import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -140,18 +139,6 @@ void registerSettingsDisplayA11yTests() {
         Finder btn(Finder root, L10nKey k) =>
             _in(root, find.widgetWithText(EngravedButton, s.t(k)));
         await c.addMcpServer(kStdioLocalFilesMcp);
-        await openSettingsTab(t, c, SettingsTab.assistants);
-        final n = c.assistants.length, av = find.byType(AssistantsSettingsView);
-        final del = btn(av, L10nKey.settingsAssistantsDeleteAction);
-        await t.ensureVisible(del);
-        await t.pumpAndSettle();
-        final r1 = await exerciseEscapeAndConfirm(
-          t,
-          del,
-          btn(av, L10nKey.settingsAssistantsDeleteConfirm),
-          () => expect(c.assistants.length, n),
-        );
-        expect((r1, c.assistants.length), ((true, false), n - 1));
         await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
         final ag = find.byType(AgentToolsSettingsView);
         final mcpDel = _in(

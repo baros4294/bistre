@@ -7,12 +7,9 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
-import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/features/shell/chrome/inline_title_editor.dart';
-import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
-import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
@@ -144,53 +141,6 @@ void main() {
     },
   );
 
-  testWidgets(
-    'phone tab badge, desktop tab strip, and TabSwitcherModal at 200%/RTL',
-    (t) async {
-      final modal = find.byType(TabSwitcherModal);
-      await withShell(t, layout: ShellLayout.phone, (s) async {
-        final c = s.controller;
-        expect(c.openTabs.length, 1);
-        expect(modal, findsNothing);
-        await _do(t, () => c.createNewFolio(title: 'Second Tab'));
-        final badge = _sem(s.t(L10nKey.shellTabsCount, {'count': 2}));
-        expect(c.openTabs.length, 2);
-        expect(badge, findsOne);
-        await tapSettled(t, badge);
-        expect(c.tabSwitcherOpen, isTrue);
-        expect(modal, findsOne);
-        expect(_txt('Second Tab'), findsWidgets);
-        await popRoute(t);
-        expect(c.tabSwitcherOpen, isFalse);
-        expect(modal, findsNothing);
-      });
-      await withShell(t, (s) async {
-        final c = s.controller, firstId = c.activeThread!.id;
-        for (final n in const ['Alpha Notes', 'Beta Draft', 'Gamma Plan'])
-          await c.createNewFolio(title: n);
-        await t.pumpAndSettle();
-        expect(c.openTabs.length, 4);
-        await _do(t, () => c.cycleTab(1));
-        expect(c.activeThread!.id, firstId);
-        final label = s.t(L10nKey.shellTabsCount, {'count': 4});
-        expect(_txt(label), findsNothing);
-        await tapSettled(t, _sem(label));
-        expect(modal, findsOne);
-        expect(_txt(s.t(L10nKey.shellTabsFilterPlaceholder)), findsOne);
-        c.closeTabSwitcher();
-      });
-      await withShell(t, layout: ShellLayout.phone, scale: 2.0, (s) async {
-        final c = s.controller;
-        await c.createNewFolio(title: 'Long conversation title for testing');
-        await _do(t, c.openTabSwitcher);
-        expect(modal, findsOne);
-        expect(t.takeException(), isNull);
-        await _do(t, () => s.l10n.setLocale('ar'));
-        expect(t.takeException(), isNull);
-      });
-    },
-  );
-
   testWidgets('bulk close empty tabs, pin/budget controls, and tools popover', (
     t,
   ) async {
@@ -199,11 +149,6 @@ void main() {
       await c.submitPassage('Keep this active thread');
       await t.pump(const Duration(milliseconds: 200));
       await c.createNewFolio();
-      await c.createNewFolio();
-      expect(c.emptyOpenTabs.length, greaterThanOrEqualTo(1));
-      final before = c.openTabs.length;
-      c.closeEmptyTabs();
-      expect(c.openTabs.length, lessThan(before));
       final asst = ensureAssistantNode(s);
       await c.selectThread(c.activeThread!.id);
       await c.togglePinNode(asst.id);
@@ -327,10 +272,9 @@ void main() {
         final first = c.activeThread!.id,
             second = c.threads.firstWhere((x) => x.id != first).id;
         await c.selectThread(second);
-        expect(c.openTabs.map((x) => x.id), [first, second]);
-        await c.closeTab(second);
+        expect(c.activeThread?.id, second);
+        await c.selectThread(first);
         expect(c.activeThread?.id, first);
-        expect(c.openTabs.map((x) => x.id), [first]);
       });
     },
   );
@@ -367,25 +311,6 @@ void main() {
       });
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
-        c.toggleSplitView(secondaryThreadId: b.id);
-        await pumpFrames(t);
-        expect(find.byType(SplitSecondaryPane), findsOneWidget);
-        expect(gw.callsTo('listNodesWindow'), isNotEmpty);
-        expect(gw.callsTo('listNodes'), isEmpty);
-        expect(find.text('Active branch reply'), findsOneWidget);
-        expect(find.text('Old sibling branch'), findsNothing);
-
-        // Live NodeCommittedEvent on Secondary updates SplitSecondaryPane without reopen.
-        final liveB = gw.seedNode(
-          threadId: b.id,
-          parentId: activeB.id,
-          role: 'user',
-          content: 'Live follow-up on B',
-        );
-        gw.emit(NodeCommittedEvent(liveB));
-        await pumpFrames(t);
-        expect(find.text('Live follow-up on B'), findsOneWidget);
-
         // RunsDockPanel refreshes Next Request automatically across thread switches.
         c.toggleStudioPane();
         await pumpFrames(t);
@@ -423,73 +348,6 @@ void main() {
         expect(diffRange, 'L42-L48');
         expect(emptyRange, isEmpty);
       });
-    },
-  );
-
-  testWidgets(
-    'selected _ChatTab switches from borderControl to 2px accentBrass border when focused',
-    (tester) async {
-      const theme = BistreThemeData.warmSepia;
-      FocusManager.instance.highlightStrategy =
-          FocusHighlightStrategy.alwaysTraditional;
-      addTearDown(() {
-        FocusManager.instance.highlightStrategy =
-            FocusHighlightStrategy.automatic;
-      });
-
-      final gw = RecordingStubGateway();
-      final t1 = gw.seedThread(title: 'First Chat', updatedAtMs: 2000);
-      final t2 = gw.seedThread(title: 'Second Chat', updatedAtMs: 1000);
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('memory');
-      await ctrl.selectThread(t2.id);
-      await ctrl.selectThread(t1.id);
-
-      await pumpFresh(
-        tester,
-        SizedBox(width: 600, child: ChatTabStrip(controller: ctrl)),
-        settle: true,
-      );
-
-      final firstTabText = find.text('First Chat');
-      final tabBox = find.ancestor(
-        of: firstTabText,
-        matching: find.byWidgetPredicate(
-          (w) =>
-              w is DecoratedBox &&
-              w.decoration is BoxDecoration &&
-              (w.decoration as BoxDecoration).color == theme.bgElevated,
-        ),
-      );
-      final before =
-          (tester.widget<DecoratedBox>(tabBox).decoration as BoxDecoration)
-                  .border!
-              as Border;
-      expect(before.top.color, theme.borderControl);
-      expect(before.top.width, 1);
-
-      final tabDetector = find.ancestor(
-        of: firstTabText,
-        matching: find.byType(FocusableActionDetector),
-      );
-      final target = find.descendant(
-        of: tabDetector.first,
-        matching: find.byType(GestureDetector),
-      );
-      Focus.of(tester.element(target.first)).requestFocus();
-      await tester.pump();
-      await tester.pump();
-
-      final after =
-          (tester.widget<DecoratedBox>(tabBox).decoration as BoxDecoration)
-                  .border!
-              as Border;
-      expect(after.top.color, theme.accentBrass);
-      expect(after.top.width, 2);
     },
   );
 

@@ -15,7 +15,6 @@ import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/controller/kv_persistence_helper.dart';
-import 'package:bistre_app/features/sidebar/sidebar_batch_actions.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -452,39 +451,6 @@ void main() {
       <String>{seeded[0].id, seeded[1].id, seeded[3].id, seeded[4].id},
     );
   });
-
-  testWidgets(
-    'deleteThreadsBatch skips cancels for 50 idle threads and cancels only 3 active',
-    (t) async {
-      final gw = RecordingStubGateway();
-      final threads = List<EngineThread>.generate(
-        50,
-        (i) => gw.seedThread(title: 'Bulk $i'),
-      );
-      await withShell(t, gw: gw, (s) async {
-        final c = s.controller;
-        final idleBatch = threads.skip(10).map((th) => th.id).toList();
-        await c.deleteThreadsBatch(idleBatch);
-        await t.pump();
-        expect(gw.callsTo('cancelActiveRun'), isEmpty);
-        expect(gw.callsTo('deleteThreadsBatch'), hasLength(1));
-
-        c.session.liveRuns[threads[0].id] = 'n0';
-        c.session.startingRuns.add(threads[1].id);
-        c.session.chatState.backgroundTasks = <EngineBackgroundTask>[
-          _stubBgTask('bg-active', threads[2].id, 'running'),
-        ];
-        final activeBatch = threads.take(10).map((th) => th.id).toList();
-        await c.deleteThreadsBatch(activeBatch);
-        await t.pump();
-        expect(
-          gw.callsTo('cancelActiveRun').map((call) => call.arg(0)).toSet(),
-          <String>{threads[0].id, threads[1].id, threads[2].id},
-        );
-        expect(gw.callsTo('deleteThreadsBatch'), hasLength(2));
-      });
-    },
-  );
 
   testWidgets(
     'SettingsWorkspace searchable sub-items expose selected semantics',

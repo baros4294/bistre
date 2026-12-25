@@ -10,7 +10,6 @@ import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
-import 'package:bistre_app/features/shell/chrome/inline_editor_dialog.dart';
 import 'package:bistre_app/features/shell/chrome/inline_title_editor.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -94,23 +93,20 @@ void main() {
     },
   );
 
-  test('deleteThread on only chat and clearAllThreads keep 1 open tab; failed boot recovers', () async {
+  test('deleteThread on only chat and clearAllThreads keep 1 active thread; failed boot recovers', () async {
     final gw = RecordingStubGateway();
     final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
     await c.bootstrap('/tmp/test');
-    expect((c.threads.length, c.openTabs.length), (1, 1));
+    expect(c.threads.length, 1);
     final onlyId = c.threads.first.id;
     await c.deleteThread(onlyId);
     final t0 = c.threads.first.id;
-    expect(
-      (c.threads.length, c.openTabs.length, c.openTabs.first.id),
-      (1, 1, t0),
-    );
+    expect((c.threads.length, c.activeThread?.id), (1, t0));
     expect(t0, isNot(onlyId));
     await c.createNewFolio();
     expect(c.threads.length, 2);
     await c.clearAllThreads();
-    expect((c.threads.length, c.openTabs.length), (1, 1));
+    expect(c.threads.length, 1);
     c.dispose();
     await gw.shutdown();
 
@@ -694,38 +690,21 @@ void main() {
     },
   );
 
-  testWidgets(
-    'InlineProjectEditorModal, InlineAssistantEditorModal, and FolioToastBanner render above SettingsWorkspace',
-    (t) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      await withShell(t, gw: gw, (s) async {
-        final c = s.controller;
-        c.openSettings();
-        await t.pumpAndSettle();
-        expect(find.byType(SettingsWorkspace), findsOneWidget);
+  testWidgets('FolioToastBanner renders above SettingsWorkspace', (t) async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    await withShell(t, gw: gw, (s) async {
+      final c = s.controller;
+      c.openSettings();
+      await t.pumpAndSettle();
+      expect(find.byType(SettingsWorkspace), findsOneWidget);
 
-        c.openProjectEditor('');
-        await t.pumpAndSettle();
-        expect(find.byType(InlineProjectEditorModal), findsOneWidget);
-        c.dismissProjectEditor();
-        await t.pumpAndSettle();
-        expect(find.byType(InlineProjectEditorModal), findsNothing);
-
-        c.openAssistantEditor();
-        await t.pumpAndSettle();
-        expect(find.byType(InlineAssistantEditorModal), findsOneWidget);
-        c.dismissAssistantEditor();
-        await t.pumpAndSettle();
-        expect(find.byType(InlineAssistantEditorModal), findsNothing);
-
-        c.showToast(L10nKey.toastCopied);
-        await t.pump();
-        await t.pump(const Duration(milliseconds: 250));
-        expect(find.byType(FolioToastBanner), findsOneWidget);
-        expect(find.byType(SettingsWorkspace), findsOneWidget);
-      });
-    },
-  );
+      c.showToast(L10nKey.toastCopied);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 250));
+      expect(find.byType(FolioToastBanner), findsOneWidget);
+      expect(find.byType(SettingsWorkspace), findsOneWidget);
+    });
+  });
 }
 
 class _SteppableStopwatch implements Stopwatch {

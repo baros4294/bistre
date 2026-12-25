@@ -5,7 +5,9 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/formatters.dart';
+import '../../../design/motion/folio_activity_indicators.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -15,7 +17,6 @@ import '../../shell/controller/folio_controller.dart';
 import '../shell/schema_settings_sheet.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
-import 'spend_breakdown_section.dart';
 
 /// Safety Studio:
 /// - Explicit Unlimited spending toggle (`walletDailyCeilingMicros == null`)
@@ -170,7 +171,6 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
             ratio: ratio,
             reduceMotionOverride: ctrl.reduceMotionOverride,
           ),
-          SpendBreakdownSection(controller: ctrl),
           BistreSettingsSection(
             title: l10n.t(L10nKey.settingsTrustCeilingHeading),
             children: [
@@ -234,5 +234,63 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
       ),
     );
     return SettingsScrollAnchorHost(controller: _scrollCtrl, child: body);
+  }
+}
+
+class BudgetTodaySpendCard extends StatelessWidget {
+  const BudgetTodaySpendCard({
+    super.key,
+    required this.spendBadgeLabel,
+    required this.isUnlimited,
+    required this.ratio,
+    required this.reduceMotionOverride,
+  });
+
+  final String spendBadgeLabel;
+  final bool isUnlimited, reduceMotionOverride;
+  final double ratio;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final warn = ratio >= 0.9;
+    return FolioSurface(
+      tone: FolioTone.elevated,
+      padding: const EdgeInsetsDirectional.all(20),
+      borderRadius: BistreRadius.r14,
+      boxShadow: theme.cardShadow,
+      child: bistreColumn([
+        bistreWrap(
+          [
+            bistreRow([
+              const BistreIcon.accent(BistreUiIcon.shield),
+              SettingsPageHeader(
+                title: l10n.t(L10nKey.settingsBudgetTodaySpend),
+                role: InkTextRole.titleMedium,
+              ).flexible,
+            ], spacing: 8),
+            WaxSealBadge(
+              label: spendBadgeLabel,
+              status: isUnlimited || !warn
+                  ? WaxSealStatus.ok
+                  : WaxSealStatus.error,
+              tabularFigures: true,
+            ),
+          ],
+          spacing: 8,
+          runSpacing: 6,
+          alignment: WrapAlignment.spaceBetween,
+          center: true,
+        ),
+        if (!isUnlimited)
+          FolioProgressBar(
+            progress: ratio,
+            height: 6,
+            color: warn ? theme.statusErr : theme.accentBrass,
+            reduceMotionOverride: reduceMotionOverride,
+          ),
+      ], spacing: 12),
+    );
   }
 }

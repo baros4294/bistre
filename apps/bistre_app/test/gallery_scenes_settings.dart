@@ -18,22 +18,6 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
     prepare: (s) => _openTab(s, SettingsTab.providers),
   );
   await g.shoot(
-    'settings-assistants-narrow-640',
-    size: GallerySize.narrow640,
-    prepare: (s) => _openTab(s, SettingsTab.assistants),
-  );
-  await g.shoot(
-    'settings-projects-editor-phone-ar-200',
-    size: GallerySize.phone,
-    textScale: 2.0,
-    locale: 'ar',
-    fixtures: (gw) => gw.seedProject(),
-    prepare: (s) async {
-      s.ctrl.openProjectSettings('p-novel');
-      await s.tester.pumpAndSettle();
-    },
-  );
-  await g.shoot(
     'settings-appearance-desktop-200',
     theme: 'night',
     textScale: 2.0,
@@ -103,11 +87,6 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
     'settings-updates-storage',
     theme: 'day',
     prepare: (s) => _openSubTab(s, SettingsTab.data, 'storage'),
-  );
-  await g.shoot(
-    'settings-updates-sync',
-    theme: 'deep_sepia',
-    prepare: (s) => _openSubTab(s, SettingsTab.data, 'sync'),
   );
 }
 

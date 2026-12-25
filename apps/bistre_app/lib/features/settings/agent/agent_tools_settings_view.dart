@@ -7,6 +7,7 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -383,9 +384,22 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   ),
                   if (ctrl.workspaceFolders.isNotEmpty)
                     EngravedButton(
+                      key: const Key('agent_workspace_folders_clear'),
                       label: tr(L10nKey.settingsProfileAvatarClear),
                       compact: true,
-                      onPressed: () => unawaited(ctrl.clearWorkspaceFolders()),
+                      onPressed: () async {
+                        final ok = await showBistreConfirmDialog(
+                          context,
+                          title: tr(L10nKey.settingsAgentWorkspaceDir),
+                          message:
+                              'Clear all ${ctrl.workspaceFolders.length} workspace folder(s)? File and git tools will lose access until you add a folder again.',
+                          confirmLabel: tr(L10nKey.settingsProfileAvatarClear),
+                          cancelLabel: tr(L10nKey.threadCancel),
+                          reduceMotionOverride: ctrl.reduceMotionOverride,
+                        );
+                        if (!ok) return;
+                        await ctrl.clearWorkspaceFolders();
+                      },
                     ),
                 ],
                 spacing: 8,

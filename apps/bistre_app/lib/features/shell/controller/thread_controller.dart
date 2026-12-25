@@ -10,6 +10,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/file_transfer_host.dart';
 import '../../../platform/pasted_file_staging.dart';
+import '../../chat/composer/composer_context_mentions.dart';
 import '../../chat/feed/plain_preview.dart';
 import '../chrome/shell_search_coordinator.dart';
 import 'folio_controller.dart';
@@ -101,10 +102,24 @@ class ThreadController {
             localPath: a.path,
           ),
     ];
+    final mentions = parseComposerContextMentions(body);
+    var mentionPrefix = '';
+    if (mentions.isNotEmpty) {
+      final resolved = await _folio.runNonFatal(
+        'resolve_context_mentions',
+        () => _gw.resolveContextMentions(active.id, mentions),
+        const EngineResolveContextResponse(),
+      );
+      if (!_folio.sessionController.isStillOn(active.id, generation)) {
+        return false;
+      }
+      final formatted = formatResolvedContextBlocks(resolved.items);
+      if (formatted.isNotEmpty) mentionPrefix = '$formatted\n\n';
+    }
     final refPrefix = inlineRefs.isEmpty ? '' : '${inlineRefs.join('\n')}\n\n';
     final fullPrompt = _ts.quotedExcerpt == null
-        ? '$refPrefix$body'
-        : '$refPrefix${_ts.quotedExcerpt!.split('\n').map((l) => '> $l').join('\n')}\n\n$body';
+        ? '$mentionPrefix$refPrefix$body'
+        : '$mentionPrefix$refPrefix${_ts.quotedExcerpt!.split('\n').map((l) => '> $l').join('\n')}\n\n$body';
 
     _ses.startingRuns.add(active.id);
     _ses.clearDiagnosticFor(active.id);
@@ -558,15 +573,12 @@ class ThreadController {
     final ids = <String>{for (final t in _ts.threads) t.id};
     final activeIds = _folio.activeThreadIdsIn(ids);
     ids.forEach(_folio.cleanupThreadState);
-    _prefs
-      ..splitViewOpen = false
-      ..splitSecondaryThreadId = null
-      ..splitDiffTarget = null;
     _ts
       ..openTabIds.clear()
       ..threads = const <EngineThread>[]
       ..activeThread = null
       ..nodes = const <EngineNode>[]
+      ..activeTodos = const <EngineTodoItemRecord>[]
       ..branchGeneration += 1;
     _ses.activeThreadId = null;
     _folio.liveTurn.clear();
@@ -1000,6 +1012,34 @@ class ThreadController {
         (byNode[s.nodeId] ??= <EngineGroundingSource>[]).add(s);
       }
       _ts.groundingByNode = byNode;
+      if (notifyOnComplete) _folio.notify(StoreMask.thread);
+      return StoreMask.thread;
+    }, 0);
+  }
+
+  List<EngineTodoItemRecord> get activeTodos => _ts.activeTodos;
+
+  Future<int> refreshTodos({
+    bool notifyOnComplete = true,
+    int? generation,
+  }) async {
+    final threadId = _ts.activeThread?.id;
+    if (threadId == null) {
+      if (_ts.activeTodos.isNotEmpty) {
+        _ts.activeTodos = const <EngineTodoItemRecord>[];
+        if (notifyOnComplete) _folio.notify(StoreMask.thread);
+        return StoreMask.thread;
+      }
+      return 0;
+    }
+    final headNodeId = _folio.visibleBranchNodes.lastOrNull?.id;
+    return _folio.runNonFatal('list_todos_for_branch', () async {
+      final items = await _gw.listTodosForBranch(
+        threadId,
+        headNodeId: headNodeId,
+      );
+      if (!_folio.isCurrentThread(threadId, generation)) return 0;
+      _ts.activeTodos = List<EngineTodoItemRecord>.unmodifiable(items);
       if (notifyOnComplete) _folio.notify(StoreMask.thread);
       return StoreMask.thread;
     }, 0);

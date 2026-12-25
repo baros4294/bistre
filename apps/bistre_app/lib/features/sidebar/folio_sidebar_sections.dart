@@ -13,8 +13,64 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/feed/plain_preview.dart';
 import '../shell/controller/folio_controller.dart';
-import 'folio_sidebar_projects.dart';
 import 'folio_sidebar_rows.dart';
+
+/// Shared padding for sidebar scroll lists.
+const EdgeInsetsDirectional kSidebarListPadding =
+    EdgeInsetsDirectional.fromSTEB(8, 2, 8, 12);
+
+/// Date-grouped entry for the sidebar Chats list.
+sealed class SidebarChatEntry {
+  const SidebarChatEntry();
+}
+
+final class ChatListHeader extends SidebarChatEntry {
+  const ChatListHeader(this.labelKey, {required this.isFirst});
+  final L10nKey labelKey;
+  final bool isFirst;
+}
+
+final class ChatListThread extends SidebarChatEntry {
+  const ChatListThread(this.thread);
+  final EngineThread thread;
+}
+
+/// Groups [threads] into Today, Yesterday, Previous 7 days, and Older buckets.
+List<SidebarChatEntry> buildSidebarDateEntries(List<EngineThread> threads) {
+  if (threads.isEmpty) return const <SidebarChatEntry>[];
+  final now = DateTime.now();
+  final todayStart = DateTime(now.year, now.month, now.day);
+  final yesterdayStart = todayStart.subtract(const Duration(days: 1));
+  final weekStart = todayStart.subtract(const Duration(days: 7));
+  final buckets = <L10nKey, List<EngineThread>>{
+    L10nKey.sidebarGroupToday: <EngineThread>[],
+    L10nKey.sidebarGroupYesterday: <EngineThread>[],
+    L10nKey.sidebarGroupWeek: <EngineThread>[],
+    L10nKey.sidebarGroupOlder: <EngineThread>[],
+  };
+  for (final t in threads) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(t.updatedAtMs);
+    final key = !dt.isBefore(todayStart)
+        ? L10nKey.sidebarGroupToday
+        : !dt.isBefore(yesterdayStart)
+        ? L10nKey.sidebarGroupYesterday
+        : !dt.isBefore(weekStart)
+        ? L10nKey.sidebarGroupWeek
+        : L10nKey.sidebarGroupOlder;
+    buckets[key]!.add(t);
+  }
+  final entries = <SidebarChatEntry>[];
+  var first = true;
+  for (final e in buckets.entries) {
+    if (e.value.isEmpty) continue;
+    entries.add(ChatListHeader(e.key, isFirst: first));
+    first = false;
+    for (final t in e.value) {
+      entries.add(ChatListThread(t));
+    }
+  }
+  return entries;
+}
 
 /// Shared muted section header for sidebar groups (date buckets, Projects, Pinned).
 Widget sidebarSectionHeader(BistreThemeData theme, String label) =>
