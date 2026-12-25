@@ -24,7 +24,6 @@ Widget _composerHitTarget(String tip, Widget child) => TapTargetExpander(
 /// Circular icon-only action button (Send, Queue, Stop) following `DESIGN.md` §1.2
 /// ("show, don't tell"): a 36x36 circle inside a full `minTapTarget` hit area with
 /// `HoverHint` (mouse hover on desktop, long-press tooltip on mobile) and keyboard focus ring.
-@visibleForTesting
 class ComposerCircleAction extends StatelessWidget {
   const ComposerCircleAction({
     super.key,

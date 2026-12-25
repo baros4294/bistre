@@ -6,6 +6,7 @@ import '../design/design_invariants_test.dart' as s02;
 import '../design/live_status_announcer_suite.dart' as s14;
 import '../design/primitive_semantics_test.dart' as s10;
 import '../design/sibling_action_row_semantics_test.dart' as s11;
+import '../design/surface_craft_guards_test.dart' as s16;
 import '../markdown/markdown_edge_cases_test.dart' as s01;
 import '../search/inline_find_global_test.dart' as s15;
 import '../search/search_fuzzy_test.dart' as s06;
@@ -32,6 +33,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('design/bidi_primitives_overlays_test.dart', s13.main),
   ShardSuite('design/live_status_announcer_suite.dart', s14.main),
   ShardSuite('search/inline_find_global_test.dart', s15.main),
+  ShardSuite('design/surface_craft_guards_test.dart', s16.main),
 ];
 
 void main() => runShard(shard2Suites);

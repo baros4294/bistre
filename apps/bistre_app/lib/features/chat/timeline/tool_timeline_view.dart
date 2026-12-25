@@ -264,10 +264,56 @@ class ToolDiffViewer extends StatefulWidget {
 class _ToolDiffViewerState extends State<ToolDiffViewer> {
   bool _split = false;
 
+  Widget _buildCardHeader(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    bool split,
+  ) {
+    final counts = memoizedDiffLineCounts(widget.callId, widget.diffText);
+    return DecoratedBox(
+      key: const ValueKey('tool_diff_header'),
+      decoration: BoxDecoration(
+        color: theme.bgSurface,
+        border: Border(bottom: BorderSide(color: theme.borderHairline)),
+      ),
+      child: BistreSpacing.steb(10, 4, 6, 4).pad(
+        bistreRow(
+          [
+            bistreRow([
+              if (counts.added > 0)
+                InkText.caption(
+                  l10n.t(L10nKey.toolDiffAdded, {'count': counts.added}),
+                  color: theme.statusOk,
+                  tabularFigures: true,
+                ),
+              if (counts.removed > 0)
+                InkText.caption(
+                  l10n.t(L10nKey.toolDiffRemoved, {'count': counts.removed}),
+                  color: theme.statusErr,
+                  tabularFigures: true,
+                ),
+            ], spacing: 6).exp,
+            EngravedButton(
+              key: const ValueKey('tool_diff_mode_toggle'),
+              label: split
+                  ? l10n.t(L10nKey.toolDiffUnified)
+                  : l10n.t(L10nKey.toolDiffSplit),
+              compact: true,
+              onPressed: () => setState(() => _split = !split),
+            ),
+          ],
+          spacing: 8,
+          max: true,
+        ),
+      ),
+    );
+  }
+
   Widget _buildDiffViewport({
     required BistreThemeData theme,
     required BistreLocalizationController l10n,
     required bool split,
+    required bool showHeader,
     required double rowExtent,
     required List<SplitDiffRow> splitRows,
     required List<String> unifiedLines,
@@ -319,13 +365,16 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
       widget.maxHeight,
       itemCount * rowExtent + 16.0,
     );
-    return SizedBox(
-      height: viewportHeight,
-      child: bistrePanel(
-        theme.bgCanvas,
-        radius: BistreRadius.control,
-        border: theme.borderHairline,
-        child: inner,
+    return bistrePanel(
+      theme.bgCanvas,
+      radius: BistreRadius.control,
+      border: theme.borderHairline,
+      child: ClipRRect(
+        borderRadius: BistreRadius.control,
+        child: bistreColumn([
+          if (showHeader) _buildCardHeader(theme, l10n, split),
+          SizedBox(height: viewportHeight, child: inner),
+        ]),
       ),
     );
   }
@@ -352,28 +401,16 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
         final unifiedLines = split
             ? const <String>[]
             : memoizedDiffLines(widget.callId, widget.diffText);
-        return bistreColumn([
-          if (canSplit && widget.showModeToggle)
-            BistreSpacing.only(b: 6)
-                .pad(
-                  EngravedButton(
-                    label: split
-                        ? l10n.t(L10nKey.toolDiffUnified)
-                        : l10n.t(L10nKey.toolDiffSplit),
-                    compact: true,
-                    onPressed: () => setState(() => _split = !split),
-                  ),
-                )
-                .align(AlignmentDirectional.centerEnd),
-          _buildDiffViewport(
-            theme: theme,
-            l10n: l10n,
-            split: split,
-            rowExtent: rowExtent,
-            splitRows: splitRows,
-            unifiedLines: unifiedLines,
-          ),
-        ], max: true);
+        final body = _buildDiffViewport(
+          theme: theme,
+          l10n: l10n,
+          split: split,
+          showHeader: canSplit && widget.showModeToggle && !widget.fillHeight,
+          rowExtent: rowExtent,
+          splitRows: splitRows,
+          unifiedLines: unifiedLines,
+        );
+        return widget.fillHeight ? bistreColumn([body], max: true) : body;
       },
     );
   }

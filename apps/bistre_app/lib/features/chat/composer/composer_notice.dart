@@ -166,7 +166,10 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       onDismiss: hasInterrupted
           ? ctrl.dismissInterruptedRun
           : ctrl.clearDiagnostic,
-      onCopyDetails: ctrl.lastDiagnosticKey != null && !isHealNotice
+      onCopyDetails:
+          ctrl.lastDiagnosticKey != null &&
+              !isHealNotice &&
+              diag != 'diag.wallet.ceiling_exceeded'
           ? () => unawaited(_copyFailureDiagnostic(ctrl))
           : null,
       actions: <Widget>[

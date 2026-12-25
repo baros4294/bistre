@@ -1726,6 +1726,13 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "chat.fix.custom_amount": {
+      "message": "مخصص",
+      "context": "Toggle button in spending limit notice that reveals custom amount input",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "chat.fix.mcp_servers": {
       "message": "خوادم MCP",
       "context": "Button on an MCP failure notice that opens Settings > Agent at the MCP servers section",
@@ -5848,7 +5855,7 @@
       "placeholders": {}
     },
     "quick_ask.context_loose": {
-      "message": "مستقلة",
+      "message": "عام",
       "context": "Floating Quick Ask context selector option for chats not grouped in any project",
       "tone": "concise_action",
       "max_chars": 20,
@@ -12114,14 +12121,14 @@
       }
     },
     "subagent.conflict.title": {
-      "message": "معاينة تعارض شجرة العمل",
+      "message": "مراجعة التغييرات المتعارضة",
       "context": "Title of the 3-way diff and worktree conflict preview sheet",
       "tone": "calm_editorial",
       "max_chars": 40,
       "placeholders": {}
     },
     "subagent.conflict.worktree_path": {
-      "message": "مسار شجرة العمل",
+      "message": "المجلد",
       "context": "Label for the isolated worktree path in the conflict preview sheet",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -12273,7 +12280,7 @@
       "placeholders": {}
     },
     "subagent.held_by.orchestrator": {
-      "message": "المنسّق",
+      "message": "المحادثة الرئيسية",
       "context": "Attribution badge showing the main assistant paused or owns the subagent",
       "tone": "concise_action",
       "max_chars": 24,
@@ -12315,7 +12322,7 @@
       "placeholders": {}
     },
     "subagent.review.title": {
-      "message": "مراجعة تغييرات شجرة العمل",
+      "message": "مراجعة تغييرات المساعد",
       "context": "Title of the worktree review sheet when previewing clean pending subagent changes",
       "tone": "calm_editorial",
       "max_chars": 36,

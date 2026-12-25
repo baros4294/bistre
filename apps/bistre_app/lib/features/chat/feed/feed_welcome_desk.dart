@@ -20,20 +20,41 @@ Widget buildFolioWelcomeDesk(
   final isPhone = isPhoneWidth(context);
   final needsSetup = !controller.hasConfiguredProvider;
   return LayoutBuilder(
-    builder: (context, constraints) => SingleChildScrollView(
-      controller: scrollController,
-      padding: BistreSpacing.steb(
-        0,
-        needsSetup
-            ? (isPhone ? BistreSpacing.s16 : BistreSpacing.s32)
-            : (isPhone ? BistreSpacing.s16 : BistreSpacing.s24),
-        0,
-        BistreSpacing.s24,
-      ),
-      child:
-          ReadingColumn(
-                child: bistreColumn([
-                  RubricMark(
+    builder: (context, constraints) {
+      final minHeight = (constraints.maxHeight - BistreSpacing.s32).clamp(
+        0.0,
+        double.infinity,
+      );
+      if (needsSetup) {
+        return SingleChildScrollView(
+          controller: scrollController,
+          padding: BistreSpacing.xy(
+            isPhone ? BistreSpacing.s16 : BistreSpacing.s24,
+            isPhone ? BistreSpacing.s16 : BistreSpacing.s24,
+          ),
+          child:
+              ProviderQuickSetupCard(
+                    key: const ValueKey('first_run_setup_card'),
+                    controller: controller,
+                    onOpenProviders: () =>
+                        controller.openSettings(SettingsTab.providers),
+                  )
+                  .constrain(maxWidth: 620)
+                  .align(AlignmentDirectional.center)
+                  .constrain(minHeight: minHeight),
+        );
+      }
+      return SingleChildScrollView(
+        controller: scrollController,
+        padding: BistreSpacing.steb(
+          0,
+          isPhone ? BistreSpacing.s16 : BistreSpacing.s24,
+          0,
+          BistreSpacing.s24,
+        ),
+        child:
+            ReadingColumn(
+                  child: RubricMark(
                     padding: BistreSpacing.steb(
                       BistreSpacing.s12,
                       BistreSpacing.s4,
@@ -42,25 +63,10 @@ Widget buildFolioWelcomeDesk(
                     ),
                     child: InkText.title(l10n.t(L10nKey.chatEmptyIntro)),
                   ),
-                  if (needsSetup)
-                    ProviderQuickSetupCard(
-                      controller: controller,
-                      onOpenProviders: () =>
-                          controller.openSettings(SettingsTab.providers),
-                    ),
-                ], spacing: BistreSpacing.s24),
-              )
-              .align(
-                needsSetup
-                    ? AlignmentDirectional.topCenter
-                    : AlignmentDirectional.bottomCenter,
-              )
-              .constrain(
-                minHeight: (constraints.maxHeight - BistreSpacing.s32).clamp(
-                  0.0,
-                  double.infinity,
-                ),
-              ),
-    ),
+                )
+                .align(AlignmentDirectional.bottomCenter)
+                .constrain(minHeight: minHeight),
+      );
+    },
   );
 }

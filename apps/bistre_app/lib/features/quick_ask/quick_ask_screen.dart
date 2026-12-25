@@ -12,6 +12,8 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/desktop_host.dart';
 import '../chat/composer/composer_asides.dart' show buildComposerAttachmentChip;
+import '../chat/composer/composer_phone_controls.dart'
+    show ComposerCircleAction;
 import '../chat/feed/folio_message_feed.dart';
 import '../shell/chrome/model_picker_popover.dart';
 import '../shell/controller/folio_controller.dart';
@@ -65,14 +67,28 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   VoidCallback? _detachShown;
   String? _selectedProjectId;
   String? _lastActiveThreadId;
-  bool _pinned = false, _busyAttachment = false;
+  bool _pinned = false, _busyAttachment = false, _focused = false;
+  bool _hasText = false;
 
   @override
   void initState() {
     super.initState();
     _syncActiveThreadProject(widget.controller);
+    _composerFocus.addListener(_onFocusChanged);
+    _textController.addListener(_onTextChanged);
     _detachShown = BistreQuickAskHost.attachQuickAskShownListener(_onShown);
     WidgetsBinding.instance.addPostFrameCallback((_) => _onShown());
+  }
+
+  void _onFocusChanged() {
+    if (_focused != _composerFocus.hasFocus && mounted) {
+      setState(() => _focused = _composerFocus.hasFocus);
+    }
+  }
+
+  void _onTextChanged() {
+    final has = _textController.text.trim().isNotEmpty;
+    if (has != _hasText && mounted) setState(() => _hasText = has);
   }
 
   void _syncActiveThreadProject(FolioController ctrl) {
@@ -85,8 +101,12 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   @override
   void dispose() {
     _detachShown?.call();
-    _textController.dispose();
-    _composerFocus.dispose();
+    _composerFocus
+      ..removeListener(_onFocusChanged)
+      ..dispose();
+    _textController
+      ..removeListener(_onTextChanged)
+      ..dispose();
     super.dispose();
   }
 
@@ -378,84 +398,119 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final attachments = ctrl.attachments, streaming = ctrl.isStreaming;
-    final attachLabel = l10n.t(L10nKey.composerAttachFile);
-    return Container(
-      padding: BistreSpacing.xy(10, 6),
-      decoration: BoxDecoration(
-        color: theme.bgSurface,
-        border: Border(top: BorderSide(color: theme.borderHairline)),
-      ),
-      child: bistreColumn([
-        if (ctrl.pendingSteering.isNotEmpty)
-          buildQuickAskQueuedStrip(theme, l10n, ctrl),
-        if (attachments.isNotEmpty)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: bistreRow([
-              for (final att in attachments)
-                buildComposerAttachmentChip(theme, l10n, ctrl, att),
-            ], spacing: 6),
+    final attachments = ctrl.attachments;
+    final hasContent = _hasText || attachments.isNotEmpty;
+    return BistreSpacing.steb(10, 4, 10, 8).pad(
+      DecoratedBox(
+        key: const ValueKey('quick_ask_composer_sheet'),
+        decoration: BoxDecoration(
+          color: theme.bgElevated,
+          borderRadius: BistreRadius.sheet,
+          border: Border.all(
+            color: _focused ? theme.accentBrass : theme.borderControl,
+            width: _focused ? 1.5 : 1,
           ),
-        QuillInput(
-          controller: _textController,
-          focusNode: _composerFocus,
-          placeholder: l10n.t(L10nKey.quickAskPlaceholder),
-          semanticsLabel: l10n.t(L10nKey.quickAskTitle),
-          maxLines: 4,
-          compact: true,
-          submitOnEnter: ctrl.sendOnEnter,
-          onSubmitted: () => unawaited(_submit()),
+          boxShadow: theme.floatingShadow,
         ),
-        bistreRow(
-          [
-            for (final (icon, key, fn) in [
-              (
-                BistreUiIcon.paperclip,
-                L10nKey.composerAttachFile,
-                () => _pickLocalFile(attachLabel),
+        child: bistreColumn([
+          if (ctrl.pendingSteering.isNotEmpty)
+            BistreSpacing.steb(
+              10,
+              8,
+              10,
+              0,
+            ).pad(buildQuickAskQueuedStrip(theme, l10n, ctrl)),
+          if (attachments.isNotEmpty)
+            BistreSpacing.steb(10, 8, 10, 0).pad(
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: bistreRow([
+                  for (final att in attachments)
+                    buildComposerAttachmentChip(theme, l10n, ctrl, att),
+                ], spacing: 6),
               ),
-              (
-                BistreUiIcon.copy,
-                L10nKey.quickAskAttachClipboard,
-                _attachFromClipboard,
-              ),
-              (
-                BistreUiIcon.eye,
-                L10nKey.quickAskTakeScreenshot,
-                _captureScreenshot,
-              ),
-            ])
-              quickAskIconButton(
-                icon,
-                l10n.t(key),
-                _busyAttachment ? null : () => unawaited(fn()),
-              ),
-            const Spacer(),
-            if (streaming)
-              EngravedButton(
-                key: const ValueKey('quick_ask_stop_button'),
-                label: l10n.t(L10nKey.chatActionStop),
-                icon: BistreUiIcon.stop,
-                destructive: true,
-                compact: true,
-                onPressed: () => unawaited(ctrl.cancelStreaming()),
-              ),
-            quickAskIconButton(
-              BistreUiIcon.send,
-              l10n.t(
-                streaming
-                    ? L10nKey.quickAskQueueMessage
-                    : L10nKey.shellComposerSend,
-              ),
-              () => unawaited(_submit()),
-              color: streaming ? theme.inkSecondary : theme.accentWax,
             ),
-          ],
-          spacing: 6,
-          max: true,
-        ),
-      ], spacing: 8),
+          BistreSpacing.steb(14, 8, 14, 14).pad(
+            QuillInput(
+              controller: _textController,
+              focusNode: _composerFocus,
+              placeholder: l10n.t(L10nKey.quickAskPlaceholder),
+              semanticsLabel: l10n.t(L10nKey.quickAskTitle),
+              maxLines: 4,
+              compact: true,
+              frameless: true,
+              showFocusBorder: false,
+              submitOnEnter: ctrl.sendOnEnter,
+              onSubmitted: () => unawaited(_submit()),
+            ),
+          ),
+          _buildComposerActions(l10n, ctrl, hasContent),
+        ]),
+      ),
+    );
+  }
+
+  Widget _buildComposerActions(
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    bool hasContent,
+  ) {
+    final streaming = ctrl.isStreaming;
+    final attachLabel = l10n.t(L10nKey.composerAttachFile);
+    return BistreSpacing.steb(8, 0, 8, 6).pad(
+      bistreRow(
+        [
+          for (final (icon, key, fn) in [
+            (
+              BistreUiIcon.paperclip,
+              L10nKey.composerAttachFile,
+              () => _pickLocalFile(attachLabel),
+            ),
+            (
+              BistreUiIcon.copy,
+              L10nKey.quickAskAttachClipboard,
+              _attachFromClipboard,
+            ),
+            (
+              BistreUiIcon.eye,
+              L10nKey.quickAskTakeScreenshot,
+              _captureScreenshot,
+            ),
+          ])
+            quickAskIconButton(
+              icon,
+              l10n.t(key),
+              _busyAttachment ? null : () => unawaited(fn()),
+            ),
+          const Spacer(),
+          if (streaming)
+            ComposerCircleAction(
+              key: const ValueKey('quick_ask_stop_button'),
+              icon: BistreUiIcon.stop,
+              semanticsLabel: l10n.t(L10nKey.chatActionStop),
+              danger: true,
+              size: 32,
+              iconSize: 14,
+              onPressed: () => unawaited(ctrl.cancelStreaming()),
+            ),
+          ComposerCircleAction(
+            key: const ValueKey('quick_ask_send_button'),
+            icon: BistreUiIcon.send,
+            semanticsLabel: l10n.t(
+              streaming
+                  ? L10nKey.quickAskQueueMessage
+                  : L10nKey.shellComposerSend,
+            ),
+            primary: !streaming && hasContent,
+            muted: !hasContent,
+            size: 32,
+            iconSize: 15,
+            onPressed: () => unawaited(_submit()),
+          ),
+        ],
+        spacing: 6,
+        max: true,
+      ),
     );
   }
 }
