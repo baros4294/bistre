@@ -1,0 +1,19 @@
+[package]
+name = "bistre-tool"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+proc-macro2 = { version = "1.0", features = ["span-locations"] }
+quote = "1.0"
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+syn = { version = "2.0", features = ["full", "visit", "extra-traits"] }
+zip = { workspace = true, features = ["deflate"] }
+
+[lints]
+workspace = true

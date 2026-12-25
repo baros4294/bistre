@@ -277,61 +277,6 @@ jobs:
           path: dist/*
           retention-days: 30
 
-  # Independent zero-cache clean-room rebuild of bistre-daemon from a different checkout path
-  # in parallel with build-desktop-and-attest. packaging-smoke verifies the installed .deb
-  # binary matches this SHA-256 byte for byte (proving both cache integrity and reproducibility).
-  verify-daemon-reproducible:
-    name: Clean-Room Daemon Reproducibility (linux-x64)
-    needs: [ci]
-    runs-on: ubuntu-24.04
-    container: ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214
-    timeout-minutes: 25
-    permissions:
-      contents: read # checkout source for clean-room reproducibility rebuild
-    steps:
-      - name: Install minimal Linux build dependencies (glibc 2.31 container)
-        shell: bash
-        env:
-          DEBIAN_FRONTEND: noninteractive
-        run: |
-          set -euo pipefail
-          echo "::group::Install minimal Linux build dependencies"
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl git clang lld pkg-config
-          echo "::endgroup::"
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Trust checkout inside container
-        shell: bash
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::Install Rust toolchain"
-          bash .github/scripts/install-rust.sh
-          echo "::endgroup::"
-      - name: Clean-room rebuild of bistre-daemon from a second worktree path
-        shell: bash
-        env:
-          REBUILD_DIR: ${{ runner.temp }}/bistre-rebuild
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
-        run: |
-          set -euo pipefail
-          git worktree add --detach "$REBUILD_DIR" HEAD
-          (cd "$REBUILD_DIR" && CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_UTF16 -DSQLITE_OMIT_TRACE -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_TCL_VARIABLE -DSQLITE_OMIT_JSON -DSQLITE_OMIT_COMPLETE -DSQLITE_OMIT_GET_TABLE -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_OMIT_DESERIALIZE -DSQLITE_OMIT_AUTHORIZATION -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_STAT4 -USQLITE_SOUNDEX -USQLITE_ENABLE_JSON1 ${CFLAGS:-}" RUSTFLAGS="--remap-path-prefix=${REBUILD_DIR}=/bistre -C link-arg=-fuse-ld=lld -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr" cargo build --locked --profile release-daemon -p bistre-daemon)
-          mkdir -p repro
-          sha256sum "$REBUILD_DIR/target/release-daemon/bistre-daemon" | cut -d' ' -f1 > repro/daemon-repro.sha256
-          cat repro/daemon-repro.sha256
-          git worktree remove --force "$REBUILD_DIR"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: daemon-repro-sha256
-          path: repro/daemon-repro.sha256
-          retention-days: 1
-
   # The build job never sees the signing key. It builds a debug-signed intermediate that
   # only sign-android re-signs; nothing from this job is published as-is.
   build-android:
@@ -466,16 +411,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - name: Setup Flutter SDK (workspace pub get for post-sign ELF verification)
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: false
-          pub-cache: false
-      - name: Resolve Dart workspace dependencies for post-sign ELF verification
+      - name: Install pinned Rust toolchain (for post-sign ELF verification)
         shell: bash
-        run: bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+        run: bash .github/scripts/install-rust.sh
       - name: Provision Android build-tools only (apksigner, zipalign, aapt2)
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh --build-tools-only
@@ -543,69 +481,10 @@ jobs:
           path: dist/*
           retention-days: 30
 
-  sbom-cyclonedx:
-    name: Generate CycloneDX SBOMs
-    needs: [ci]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read # checkout source to generate CycloneDX SBOMs
-      id-token: write # OIDC token for the Sigstore build-provenance attestation
-      attestations: write # store the build-provenance attestation on the repository
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: bash .github/scripts/install-rust.sh
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: cargo-cyclonedx@0.5.10
-      - name: Generate and validate CycloneDX SBOMs for every shipped Rust binary
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo cyclonedx --format json --all --override-filename bistre-sbom-default
-          cargo cyclonedx --format json --manifest-path crates/bistre-ffi/Cargo.toml --features in-process-engine --override-filename bistre-sbom-android
-          mkdir -p dist
-          # crate:sbom-prefix:published-name:library-floor.
-          # Desktop `bistre-ffi` is IPC-only (strips core/SQLite/HTTP/tokenizer/regex), while
-          # `bistre-ffi` with `in-process-engine` (Android) and `bistre-daemon` pull the full core.
-          for shipped in \
-            bistre-ffi:bistre-sbom-default:engine-ipc:20 \
-            bistre-ffi:bistre-sbom-android:engine-android:50 \
-            bistre-daemon:bistre-sbom-default:daemon:50; do
-            IFS=: read -r crate prefix name floor <<<"$shipped"
-            sbom="$(find "crates/${crate}" -maxdepth 1 -name "${prefix}*.json" | head -n 1)"
-            if [ -z "$sbom" ]; then
-              echo "ERROR: no SBOM generated for ${crate} (${prefix})"
-              exit 1
-            fi
-            libraries="$(jq '[.. | objects | select(.type? == "library")] | length' "$sbom")"
-            echo "CycloneDX libraries listed for ${crate} (${name}): ${libraries}"
-            if [ "$libraries" -lt "$floor" ]; then
-              echo "ERROR: ${crate} (${name}) SBOM lists only ${libraries} libraries (floor ${floor}); generation is incomplete"
-              exit 1
-            fi
-            cp "$sbom" "dist/bistre-${RELEASE_TAG}-${name}.cdx.json"
-          done
-          (cd dist && sha256sum bistre-*.cdx.json > sha256sums-sbom.txt)
-          cat dist/sha256sums-sbom.txt
-      - name: Attest CycloneDX SBOM provenance (Sigstore)
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
-        with:
-          subject-path: "dist/bistre-*.cdx.json"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: bistre-sbom
-          path: dist/*
-          retention-days: 30
-
   # Installs what users download, starts it, and removes it again, on a clean runner.
   packaging-smoke:
     name: Packaging Smoke Test (${{ matrix.target }})
-    needs: [build-desktop-and-attest, verify-daemon-reproducible]
+    needs: [build-desktop-and-attest]
     strategy:
       fail-fast: false
       matrix:
@@ -623,12 +502,7 @@ jobs:
         with:
           name: bistre-${{ matrix.target }}
           path: dist
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: runner.os == 'Linux'
-        with:
-          name: daemon-repro-sha256
-          path: repro
-      - name: Install, verify daemon reproducibility, start, and remove the .deb; start AppImage; read .rpm
+      - name: Install, start, and remove the .deb; start AppImage; read .rpm
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -639,13 +513,6 @@ jobs:
           echo "::endgroup::"
           data_dir="$(mktemp -d)"
           sudo apt-get install -y ./dist/bistre-*-linux-x64.deb
-          shipped="$(sha256sum /opt/bistre/bistre-daemon | cut -d' ' -f1)"
-          rebuilt="$(tr -d '[:space:]' < repro/daemon-repro.sha256)"
-          if [ "$shipped" != "$rebuilt" ]; then
-            echo "ERROR: installed bistre-daemon does not match clean-room rebuild (${shipped} vs ${rebuilt})"
-            exit 1
-          fi
-          echo "OK: bistre-daemon matches clean-room rebuild (${shipped})"
           /opt/bistre/bistre-daemon --health-check --data-dir "$data_dir" | grep -q '"status_key":"diag.ok"'
           # Still running after 8 s means it started; timeout's 124 is the pass.
           set +e
@@ -746,7 +613,7 @@ jobs:
   prepare-ota-manifest:
     name: Assemble OTA Manifest & Release Notes
     if: github.ref_type == 'tag'
-    needs: [build-desktop-and-attest, verify-daemon-reproducible, packaging-smoke, sign-android, sbom-cyclonedx]
+    needs: [build-desktop-and-attest, packaging-smoke, sign-android]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:

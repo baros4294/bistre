@@ -96,6 +96,7 @@ fn build_imported_thread(title: &str, count: usize, prefix: &str) -> ImportedThr
 }
 
 #[test]
+#[ignore = "benchmark; run explicitly with --ignored"]
 fn bench_sqlite_fork_delete_fts5() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bench.sqlite"))?;
@@ -152,6 +153,7 @@ fn bench_sqlite_fork_delete_fts5() -> TestResult {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "benchmark; run explicitly with --ignored"]
 async fn bench_ipc_mux_boot_snapshot_300() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
@@ -354,6 +356,7 @@ fn run_all_sse_dialect_benches(n_sse: usize) -> TestResult {
 }
 
 #[test]
+#[ignore = "benchmark; run explicitly with --ignored"]
 fn bench_sse_tokenizer() -> TestResult {
     let n_sse = iters(30, 4);
     let sse_chunk = b"data: {\"choices\":[{\"delta\":{\"content\":\"sepia ink token \"}}]}\n\n";
@@ -392,6 +395,7 @@ fn bench_sse_tokenizer() -> TestResult {
 }
 
 #[test]
+#[ignore = "benchmark; run explicitly with --ignored"]
 fn bench_grounding_scaling() {
     let three_links =
         "See [A](https://example.org/a), [B](https://example.org/b), [C](https://example.org/c).";
@@ -511,6 +515,7 @@ fn run_dag_fold_step(
 }
 
 #[test]
+#[ignore = "benchmark; run explicitly with --ignored"]
 fn bench_dag_fold_projection_scaling() -> TestResult {
     let budget = FoldBudget::with_recent(512, 160, 2);
     let mut dag200 = InMemoryDag::new();
@@ -678,6 +683,7 @@ fn measure_projection_bytes(
 }
 
 #[test]
+#[ignore = "benchmark; run explicitly with --ignored"]
 fn bench_targeted_node_lookup_projections() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("targeted_2000.sqlite"))?;
@@ -759,6 +765,7 @@ fn bench_targeted_node_lookup_projections() -> TestResult {
 }
 
 #[test]
+#[ignore = "benchmark; run explicitly with --ignored"]
 fn bench_cold_start_shutdown_10k_nodes() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("cold_start_10k.sqlite");

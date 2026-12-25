@@ -39,7 +39,10 @@ if [ "$so_bytes" -gt "$max_so_bytes" ]; then
   exit 1
 fi
 
-dart run tools/bistre_guard/bin/bistre_guard.dart verify-elf "$apk"
+if [ ! -x "./target/release/bistre-tool" ]; then
+  cargo build --locked --release -p bistre-tool
+fi
+./target/release/bistre-tool verify-elf "$apk"
 
 if ! "$aapt2_bin" dump permissions "$apk" | grep -q REQUEST_INSTALL_PACKAGES; then
   echo "ERROR: direct GitHub APK must declare REQUEST_INSTALL_PACKAGES"
