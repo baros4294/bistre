@@ -191,7 +191,6 @@ impl StepTestHarness {
             turn_snapshot: None,
             wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
             last_wal_backpressure_warn: Mutex::new(None),
-            run_finalized_in_commit: false,
             pending_tool_ctx: None,
             pending_steering: None,
         }

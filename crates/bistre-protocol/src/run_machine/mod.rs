@@ -142,6 +142,10 @@ impl AgentRunMachine {
             state.cancelled = true;
             return Self::enter_finalizing(state);
         }
+        if let Some(fail_key) = hop.commit_failed_key {
+            state.failed_key = Some(fail_key);
+            return Self::enter_finalizing(state);
+        }
         if let Some(plan) = hop.continuation_plan
             && plan.tier != ContinuationTier::Stop
         {
