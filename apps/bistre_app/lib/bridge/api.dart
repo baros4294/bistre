@@ -216,15 +216,21 @@ class BistreNativeBridge {
       _subscribeEvents = lib.lookupFunction<_SubscribeNative, _SubscribeDart>(
         'bistre_subscribe_events',
       ),
-      _linuxHostCall = lib.lookupFunction<_Async2Native, _Async2Dart>(
-        'bistre_linux_host_call',
-      ),
-      _linuxPlayWav = lib.lookupFunction<_Async1Native, _Async1Dart>(
-        'bistre_linux_play_wav_bytes',
-      ),
-      _linuxClipboard = lib.lookupFunction<_Async0Native, _Async0Dart>(
-        'bistre_linux_clipboard_attachments',
-      ) {
+      _linuxHostCall = Platform.isLinux
+          ? lib.lookupFunction<_Async2Native, _Async2Dart>(
+              'bistre_linux_host_call',
+            )
+          : null,
+      _linuxPlayWav = Platform.isLinux
+          ? lib.lookupFunction<_Async1Native, _Async1Dart>(
+              'bistre_linux_play_wav_bytes',
+            )
+          : null,
+      _linuxClipboard = Platform.isLinux
+          ? lib.lookupFunction<_Async0Native, _Async0Dart>(
+              'bistre_linux_clipboard_attachments',
+            )
+          : null {
     _asyncCallable = NativeCallable<_AsyncCbNative>.listener(_onAsyncResult);
   }
 
@@ -250,9 +256,9 @@ class BistreNativeBridge {
   final _Async0Dart _reconnectEvents;
   final _Async0Dart _unsubscribeEvents;
   final _SubscribeDart _subscribeEvents;
-  final _Async2Dart _linuxHostCall;
-  final _Async1Dart _linuxPlayWav;
-  final _Async0Dart _linuxClipboard;
+  final _Async2Dart? _linuxHostCall;
+  final _Async1Dart? _linuxPlayWav;
+  final _Async0Dart? _linuxClipboard;
 
   late final NativeCallable<_AsyncCbNative> _asyncCallable;
   int _nextReqId = 1;
@@ -571,13 +577,13 @@ class BistreNativeBridge {
     required String action,
     required String argsJson,
   }) {
+    final fn = _linuxHostCall;
+    if (fn == null) throw UnsupportedError('bistre_linux_host_call');
     final a = _copyUtf8(action);
     final j = _copyUtf8(argsJson);
     try {
       return _expectString(
-        _invokeAsync(
-          (id, cb) => _linuxHostCall(id, a.$1, a.$2, j.$1, j.$2, cb),
-        ),
+        _invokeAsync((id, cb) => fn(id, a.$1, a.$2, j.$1, j.$2, cb)),
       );
     } finally {
       _release(a);
@@ -586,10 +592,12 @@ class BistreNativeBridge {
   }
 
   Future<bool> linuxPlayWavBytes({required List<int> wavBytes}) async {
+    final fn = _linuxPlayWav;
+    if (fn == null) throw UnsupportedError('bistre_linux_play_wav_bytes');
     final w = _copyBytes(wavBytes);
     final Future<(int, Uint8List)> pending;
     try {
-      pending = _invokeAsync((id, cb) => _linuxPlayWav(id, w.$1, w.$2, cb));
+      pending = _invokeAsync((id, cb) => fn(id, w.$1, w.$2, cb));
     } finally {
       _release(w);
     }
@@ -598,7 +606,11 @@ class BistreNativeBridge {
   }
 
   Future<ClipboardAttachments> linuxClipboardAttachments() async {
-    final bytes = await _expectBytes(_invokeAsync(_linuxClipboard));
+    final fn = _linuxClipboard;
+    if (fn == null) {
+      throw UnsupportedError('bistre_linux_clipboard_attachments');
+    }
+    final bytes = await _expectBytes(_invokeAsync(fn));
     if (bytes.length < 4) {
       return const ClipboardAttachments(files: <String>[]);
     }

@@ -31,7 +31,6 @@ HSPLio/flutter/plugin/mouse/MouseCursorPlugin;->**(**)**
 HSPLio/flutter/plugin/platform/PlatformViewsController;->**(**)**
 HSPLio/flutter/plugin/platform/PlatformViewsController2;->**(**)**
 HSPLio/flutter/plugins/GeneratedPluginRegistrant;->**(**)**
-HSPLio/flutter/plugins/pathprovider/**;->**(**)**
 HSPLio/flutter/view/AccessibilityBridge;->**(**)**
 HSPLio/flutter/view/VsyncWaiter;->**(**)**
 HPLdev/bistre/bistre_app/BistreAgentService;->**(**)**
