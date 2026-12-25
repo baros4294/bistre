@@ -214,3 +214,126 @@ fn frontier_checkpoint_invalidates_on_mutations() -> TestResult {
     assert!(CompactionFrontier::load_checkpoint(&storage, &thread.id).is_none());
     Ok(())
 }
+
+#[test]
+fn compact_persists_dag_fold_unfolds_losslessly() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("dag_fold.sqlite"))?;
+    let thread = storage.create_thread(None, "DagFold", ThreadMode::Act, None, None)?;
+    let mut parent = None;
+    for i in 0..8_usize {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let n = storage.append_node(
+            thread.id.clone(),
+            parent,
+            role,
+            format!("Turn {i}: {}", "detail ".repeat(24)),
+            None,
+        )?;
+        parent = Some(n.id);
+    }
+    let summary = CompactionService::compact(
+        &storage,
+        CompactionRequest {
+            thread_id: &thread.id,
+            leaf_id: parent.as_deref(),
+            budget: CompactionBudget::RecentTurns(2),
+            custom_summary_text: Some("Folded turns 0..5"),
+            extra_ledgers: None,
+            events_tx: None,
+        },
+    )?;
+
+    let fold_nodes =
+        storage.list_dag_nodes(&thread.id, Some(bistre_protocol::NodeKind::BranchFold))?;
+    assert_eq!(fold_nodes.len(), 1);
+    let fold_node = fold_nodes.first().ok_or("missing fold node")?;
+    let meta = crate::compaction::parse_meta_json(summary.provider_meta_json.as_deref())
+        .ok_or("missing summary meta")?;
+    assert_eq!(
+        meta.get("dag_fold_node_id")
+            .and_then(serde_json::Value::as_str),
+        Some(fold_node.id.as_str())
+    );
+    let folded_ref = storage
+        .get_dag_ref(&thread.id, "folded")?
+        .ok_or("missing folded dag ref")?;
+    let dag = storage.load_thread_dag(&thread.id)?;
+    let unfolded = bistre_protocol::dag::unfold_branch(&dag, &folded_ref.head_node_id)?;
+    assert_eq!(unfolded.len(), 8);
+
+    let projected =
+        crate::turn_context::project_turn_history(&storage, &thread.id, &summary.id, true)?;
+    assert!(
+        projected
+            .iter()
+            .any(|n| n.content.contains("Folded turns 0..5"))
+    );
+    assert!(projected.iter().any(|n| n.content.contains("Turn 7:")));
+
+    undo_compaction(&storage, &thread.id, &summary.id)?;
+    assert!(storage.get_dag_ref(&thread.id, "folded")?.is_none());
+    assert_eq!(
+        storage
+            .list_dag_nodes(&thread.id, Some(bistre_protocol::NodeKind::BranchFold))?
+            .len(),
+        1
+    );
+    Ok(())
+}
+
+#[test]
+fn legacy_prefold_thread_assembles_folds_cleanly() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("legacy_fold.sqlite"))?;
+    let thread = storage.create_thread(None, "Legacy", ThreadMode::Act, None, None)?;
+    let mut parent = None;
+    for i in 0..6_usize {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let n = storage.append_node(
+            thread.id.clone(),
+            parent,
+            role,
+            format!("Legacy turn {i}"),
+            None,
+        )?;
+        parent = Some(n.id);
+    }
+    let leaf = parent.ok_or("leaf")?;
+    storage.set_kv_meta(
+        format!("{COMPACTION_FRONTIER_KV_PREFIX}{}", thread.id),
+        "{\"stale\":true}".to_owned(),
+    )?;
+    storage.delete_dag_ref(&thread.id, "folded")?;
+
+    let pre = crate::turn_context::project_turn_history(&storage, &thread.id, &leaf, true)?;
+    assert_eq!(pre.len(), 6);
+
+    let summary = CompactionService::compact(
+        &storage,
+        CompactionRequest {
+            thread_id: &thread.id,
+            leaf_id: Some(&leaf),
+            budget: CompactionBudget::RecentTurns(2),
+            custom_summary_text: Some("Legacy folded cleanly"),
+            extra_ledgers: None,
+            events_tx: None,
+        },
+    )?;
+    assert!(storage.get_dag_ref(&thread.id, "folded")?.is_some());
+    assert!(CompactionFrontier::load_checkpoint(&storage, &thread.id).is_none());
+    let post = crate::turn_context::project_turn_history(&storage, &thread.id, &summary.id, true)?;
+    assert!(
+        post.iter()
+            .any(|n| n.content.contains("Legacy folded cleanly"))
+    );
+    Ok(())
+}

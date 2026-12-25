@@ -357,3 +357,78 @@ fn storage_schema_silo_guard() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn persist_branch_fold_roundtrip_unfolds_losslessly() -> TestResult {
+    use bistre_protocol::dag::{
+        FoldBranchRequest, FoldBudget, FoldOutcome, default_dag_node_tokens,
+        deterministic_fold_summary, fold_branch_in_dag, project_folded_context, unfold_branch,
+    };
+
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("fold_roundtrip.sqlite"))?;
+    let thread = storage.create_thread(None, "Fold", ThreadMode::Act, None, None)?;
+    let mut parent = None;
+    for i in 0..8 {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let n = storage.append_node(
+            thread.id.clone(),
+            parent,
+            role,
+            format!("msg-{i}: {}", "data ".repeat(30)),
+            None,
+        )?;
+        parent = Some(n.id);
+    }
+
+    let mut dag = storage.load_thread_dag(&thread.id)?;
+    let main_head = dag
+        .get_ref(&thread.id, "main")
+        .ok_or("missing main ref")?
+        .head_node_id
+        .clone();
+    let req = FoldBranchRequest {
+        thread_id: &thread.id,
+        head_id: &main_head,
+        budget: FoldBudget::with_recent(220, 100, 2),
+        pinned_start: None,
+        ref_name: Some("folded"),
+        created_at_ms: 500,
+    };
+    let FoldOutcome::Folded {
+        fold_node,
+        reanchored_tail,
+        ..
+    } = fold_branch_in_dag(
+        &mut dag,
+        &req,
+        deterministic_fold_summary,
+        &default_dag_node_tokens,
+    )?
+    else {
+        return Err("expected branch fold".into());
+    };
+    let persisted_head =
+        storage.persist_branch_fold(&fold_node, &reanchored_tail, Some("folded"))?;
+
+    let reloaded = storage.load_thread_dag(&thread.id)?;
+    let folded_ref = reloaded
+        .get_ref(&thread.id, "folded")
+        .ok_or("missing folded ref")?;
+    assert_eq!(folded_ref.head_node_id, persisted_head);
+    let projected = project_folded_context(&reloaded, &persisted_head)?;
+    assert_eq!(
+        projected.first().map(|n| n.kind),
+        Some(NodeKind::BranchFold)
+    );
+    let unfolded = unfold_branch(&reloaded, &persisted_head)?;
+    assert_eq!(unfolded.len(), 8);
+
+    storage.delete_dag_ref(&thread.id, "folded")?;
+    assert!(storage.get_dag_ref(&thread.id, "folded")?.is_none());
+    Ok(())
+}

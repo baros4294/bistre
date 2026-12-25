@@ -106,6 +106,7 @@ pub(crate) fn undo_compaction(
         return Err(crate::tool_spill::err_not_found("not_a_compaction_node"));
     }
     storage.delete_node(thread_id.to_owned(), compaction_node_id.to_owned())?;
+    storage.delete_dag_ref(thread_id, "folded")?;
     CompactionFrontier::invalidate_checkpoint(storage, thread_id);
     Ok(())
 }
