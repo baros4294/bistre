@@ -1,6 +1,6 @@
 //! Deterministic release benchmark suite printing p50/p95 timings across IPC mux RPC,
 //! SQLite fork/delete/FTS5, SSE framing, offline BPE tokenization, markdown grounding,
-//! context compaction scaling, and `boot_snapshot(300)`.
+//! DAG branch-fold projection scaling, and `boot_snapshot(300)`.
 //!
 //! Run in release mode for empirical baselines:
 //! `cargo test --release -p bistre-core --test perf_benchmarks -- --nocapture`
@@ -12,13 +12,17 @@ use std::time::{Duration, Instant};
 use bistre_core::daemon_serve::{AttachedApps, serve_ipc_connection_with_shutdown};
 use bistre_core::ipc_client::daemon_ipc_endpoint;
 use bistre_core::{
-    CompactionFrontier, InProcessEngine, SseFramer, StreamState, VaultKey, bench_count_tokens,
+    InProcessEngine, SseFramer, StreamState, VaultKey, bench_count_tokens,
     extract_markdown_link_sources,
 };
 use bistre_ipc_client::pool::IpcMuxPool;
 use bistre_ipc_client::relaunch::RelaunchCoordinator;
+use bistre_protocol::dag::{
+    default_dag_node_tokens, deterministic_fold_summary, fold_branch_in_dag, project_folded_context,
+};
 use bistre_protocol::{
-    DaemonRpcRequest, IPC_PROTOCOL_VERSION, NodeRecord, NodeRole, ProviderDialect, ThreadMode,
+    DaemonRpcRequest, DagNode, FoldBranchRequest, FoldBudget, FoldOutcome, IPC_PROTOCOL_VERSION,
+    InMemoryDag, NodeId, NodeKind, NodePayload, NodeRecord, NodeRole, ProviderDialect, ThreadMode,
 };
 use bistre_storage::{ImportedNodeInput, ImportedThreadInput, StorageHandle};
 use tokio::sync::watch;
@@ -383,7 +387,7 @@ fn bench_sse_tokenizer() -> TestResult {
 }
 
 #[test]
-fn bench_grounding_compaction_scaling() {
+fn bench_grounding_scaling() {
     let three_links =
         "See [A](https://example.org/a), [B](https://example.org/b), [C](https://example.org/c).";
     let t_3 = Instant::now();
@@ -421,56 +425,158 @@ fn bench_grounding_compaction_scaling() {
         ratio <= 5.0 || max_adv_us < 10_000,
         "adversarial ratio={ratio:.2}x max={max_adv_us}us"
     );
+}
 
-    let build_turns = |tag: &str, start: usize, count: usize| -> Vec<Arc<NodeRecord>> {
-        (start..start + count)
-            .map(|i| {
-                Arc::new(NodeRecord {
-                    id: format!("{tag}-{i:04}"),
-                    thread_id: format!("t-comp-{tag}"),
-                    parent_id: i.checked_sub(1).map(|p| format!("{tag}-{p:04}")),
-                    role: match i % 3 {
-                        0 => NodeRole::User,
-                        1 => NodeRole::Assistant,
-                        _ => NodeRole::Tool,
-                    },
-                    content: format!("Payload {tag} line #{i:04} {}", "data ".repeat(24)),
-                    provider_meta_json: None,
-                    created_at_ms: i64::try_from(i).unwrap_or(0),
-                })
-            })
-            .collect()
-    };
-    let (mut f200, mut f1600) = (CompactionFrontier::new(1), CompactionFrontier::new(1));
-    f200.advance(&build_turns("a0200", 0, 200), 256, 100, true, false);
-    f1600.advance(&build_turns("b1600", 0, 1_600), 256, 100, true, false);
-    let (mut s200_us, mut s1600_us) = (Vec::with_capacity(5), Vec::with_capacity(5));
-    let (mut out200_len, mut out1600_len) = (0_usize, 0_usize);
-    for step in 0..5_usize {
-        let d200 = build_turns("a0200", 200 + step * 64, 64);
-        let d1600 = build_turns("b1600", 1_600 + step * 64, 64);
-        let t200 = Instant::now();
-        out200_len = f200.advance(&d200, 256, 100, true, false).len();
-        s200_us.push(t200.elapsed().as_micros().max(1));
-        let t1600 = Instant::now();
-        out1600_len = f1600.advance(&d1600, 256, 100, true, false).len();
-        s1600_us.push(t1600.elapsed().as_micros().max(1));
+fn append_dag_turns(
+    dag: &mut InMemoryDag,
+    thread_id: &str,
+    tag: &str,
+    mut parent: Option<NodeId>,
+    range: std::ops::Range<usize>,
+) -> Result<NodeId, Box<dyn std::error::Error>> {
+    for i in range {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let payload = NodePayload::Message {
+            role,
+            content: format!("Payload {tag} line #{i:04} {}", "data ".repeat(24)),
+            provider_meta_json: None,
+            sub_run_id: None,
+            legacy_node_id: None,
+        };
+        let parents = parent.into_iter().collect();
+        let node = DagNode::new(
+            thread_id.to_owned(),
+            parents,
+            payload,
+            i64::try_from(i).unwrap_or(0),
+        )?;
+        let id = node.id.clone();
+        dag.insert(node)?;
+        parent = Some(id);
     }
+    parent.ok_or_else(|| "append_dag_turns requires non-empty range".into())
+}
+
+fn run_dag_fold_step(
+    dag: &mut InMemoryDag,
+    thread_id: &str,
+    head_id: &NodeId,
+    budget: FoldBudget,
+    created_at_ms: i64,
+) -> Result<(NodeId, u32, usize, u128), Box<dyn std::error::Error>> {
+    let req = FoldBranchRequest {
+        thread_id,
+        head_id,
+        budget,
+        pinned_start: None,
+        ref_name: Some("folded"),
+        created_at_ms,
+    };
+    let t0 = Instant::now();
+    let outcome = fold_branch_in_dag(
+        dag,
+        &req,
+        deterministic_fold_summary,
+        &default_dag_node_tokens,
+    )?;
+    let FoldOutcome::Folded {
+        fold_node,
+        new_head_id,
+        projected_tokens,
+        ..
+    } = outcome
+    else {
+        return Err("expected folded outcome during scaling step".into());
+    };
+    let projected = project_folded_context(dag, &new_head_id)?;
+    let elapsed_us = t0.elapsed().as_micros().max(1);
+    assert!(projected_tokens <= budget.max_context_tokens);
+    assert_eq!(
+        projected.first().map(|n| n.kind),
+        Some(NodeKind::BranchFold)
+    );
+    let NodePayload::BranchFold { folded_count, .. } = fold_node.payload else {
+        return Err("expected BranchFold payload".into());
+    };
+    Ok((new_head_id, folded_count, projected.len(), elapsed_us))
+}
+
+#[test]
+fn bench_dag_fold_projection_scaling() -> TestResult {
+    let budget = FoldBudget::with_recent(512, 160, 2);
+    let mut dag200 = InMemoryDag::new();
+    let mut dag1600 = InMemoryDag::new();
+    let mut head200 = append_dag_turns(&mut dag200, "t-fold-200", "a0200", None, 0..200)?;
+    let mut head1600 = append_dag_turns(&mut dag1600, "t-fold-1600", "b1600", None, 0..1_600)?;
+
+    (head200, _, _, _) = run_dag_fold_step(&mut dag200, "t-fold-200", &head200, budget, 200)?;
+    (head1600, _, _, _) = run_dag_fold_step(&mut dag1600, "t-fold-1600", &head1600, budget, 1_600)?;
+
+    let (mut s200_us, mut s1600_us) = (Vec::with_capacity(5), Vec::with_capacity(5));
+    let (mut total200, mut total1600) = (0_usize, 0_usize);
+    for step in 0..5_usize {
+        let start200 = 200 + step * 64;
+        let start1600 = 1_600 + step * 64;
+        let next200 = append_dag_turns(
+            &mut dag200,
+            "t-fold-200",
+            "a0200",
+            Some(head200),
+            start200..(start200 + 64),
+        )?;
+        let next1600 = append_dag_turns(
+            &mut dag1600,
+            "t-fold-1600",
+            "b1600",
+            Some(head1600),
+            start1600..(start1600 + 64),
+        )?;
+        let (h200, folded200, proj200_len, us200) = run_dag_fold_step(
+            &mut dag200,
+            "t-fold-200",
+            &next200,
+            budget,
+            i64::try_from(start200 + 64).unwrap_or(0),
+        )?;
+        let (h1600, folded1600, proj1600_len, us1600) = run_dag_fold_step(
+            &mut dag1600,
+            "t-fold-1600",
+            &next1600,
+            budget,
+            i64::try_from(start1600 + 64).unwrap_or(0),
+        )?;
+        head200 = h200;
+        head1600 = h1600;
+        total200 = usize::try_from(folded200)
+            .unwrap_or(0)
+            .saturating_add(proj200_len.saturating_sub(1));
+        total1600 = usize::try_from(folded1600)
+            .unwrap_or(0)
+            .saturating_add(proj1600_len.saturating_sub(1));
+        s200_us.push(us200);
+        s1600_us.push(us1600);
+    }
+
     s200_us.sort_unstable();
     s1600_us.sort_unstable();
     let us200 = s200_us.get(2).copied().unwrap_or(1);
     let us1600 = s1600_us.get(2).copied().unwrap_or(1);
-    let comp_ratio = f64::from(u32::try_from(us1600).unwrap_or(u32::MAX))
+    let fold_ratio = f64::from(u32::try_from(us1600).unwrap_or(u32::MAX))
         / f64::from(u32::try_from(us200).unwrap_or(u32::MAX));
     emit_line(&format!(
-        "[PERF_BENCH] compaction_scaling: 200={us200}us 1600={us1600}us ratio={comp_ratio:.2}x"
+        "[PERF_BENCH] dag_fold_projection_scaling: 200={us200}us 1600={us1600}us ratio={fold_ratio:.2}x"
     ));
-    assert_eq!(out200_len, 200 + 5 * 64);
-    assert_eq!(out1600_len, 1_600 + 5 * 64);
+    assert_eq!(total200, 200 + 5 * 64);
+    assert_eq!(total1600, 1_600 + 5 * 64);
     assert!(
-        comp_ratio <= 1.25 || us1600 <= us200.saturating_add(150),
-        "comp_ratio={comp_ratio:.2}x (200={us200}us, 1600={us1600}us)"
+        fold_ratio <= 1.25 || us1600 <= us200.saturating_add(150),
+        "fold_ratio={fold_ratio:.2}x (200={us200}us, 1600={us1600}us)"
     );
+    Ok(())
 }
 
 fn seed_2000_node_attachment_thread(
