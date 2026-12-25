@@ -5,7 +5,7 @@
     "max_agents_invariants": 10,
     "max_agents_lines": 70,
     "max_cargo_lock_packages": 380,
-    "max_docs_total_bytes": 460000,
+    "max_docs_total_bytes": 440000,
     "max_duplicate_cargo_crates": 18,
     "max_engine_client_methods": 160,
     "max_fake_gateway_bytes": 12000,
@@ -54,7 +54,7 @@
     "apps/bistre_app/lib/design/controls/bistre_color_picker.dart": 513,
     "apps/bistre_app/lib/design/controls/bistre_controls.dart": 475,
     "apps/bistre_app/lib/design/primitives/ink_primitives.dart": 724,
-    "apps/bistre_app/lib/design/theme/bistre_theme.dart": 578,
+    "apps/bistre_app/lib/design/theme/bistre_theme.dart": 571,
     "apps/bistre_app/lib/features/chat/composer/folio_composer.dart": 598,
     "apps/bistre_app/lib/features/chat/composer/media_options_popover.dart": 490,
     "apps/bistre_app/lib/features/chat/feed/folio_message_feed.dart": 796,
@@ -102,7 +102,8 @@
     "crates/bistre-core/src/tools/dispatch.rs": 704,
     "crates/bistre-core/src/tools/web_search.rs": 579,
     "crates/bistre-protocol/src/records.rs": 482,
-    "crates/bistre-storage/src/thread_repo.rs": 521
+    "crates/bistre-storage/src/thread_repo.rs": 521,
+    "tools/bistre-lint-ast/src/guard/gates/doc_indexes.rs": 477
   },
   "pre_2b_ast_allowlist": {
     "crates/bistre-storage/src/wal_maintenance.rs::rust-sqlite-without-rowid": 1

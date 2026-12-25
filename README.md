@@ -28,7 +28,7 @@
 
 ## Download
 
-Direct installers for Windows, Linux, and Android. Once installed, Bistre verifies signed updates in Settings > System. See what changed in [`CHANGELOG.md`](CHANGELOG.md).
+Direct installers for Windows, Linux, and Android. Once installed, Bistre verifies signed updates in Settings > Data. See what changed in [`CHANGELOG.md`](CHANGELOG.md).
 
 | Platform | Direct download | Additional formats | Notes |
 |---|---|---|---|

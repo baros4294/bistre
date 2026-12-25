@@ -20,6 +20,7 @@ lazy_re!(RE_MD_HEADING, r"^#{1,6}\s+(.+?)\s*#*\s*$");
 lazy_re!(RE_MD_LINK_INLINE, r"\[([^\]]*)\]\([^)]*\)");
 lazy_re!(RE_ANCHOR_LINK, r"\[[^\]]*\]\(([^)\s]+)\)");
 lazy_re!(RE_REL_LINK, r"!?\[[^\]]*\]\(([^)]+)\)");
+lazy_re!(RE_DOC_AUDIT_ID, r"\b(?:A-\d{2,3}|R[123]-\d{2}|EVO-\d+)\b");
 
 #[cfg(test)]
 pub(crate) fn check_file_names(files: &[String], findings: &mut Vec<Finding>) {
@@ -34,6 +35,43 @@ pub(crate) fn check_doc_budgets(
 ) {
     check_agents_and_session_budgets(repo_root, findings);
     check_docs_bytes_and_spec_headings(repo_root, files, max_docs_override, findings);
+    check_doc_audit_ids(repo_root, files, findings);
+}
+
+fn check_doc_audit_ids(repo_root: &Path, files: &[String], findings: &mut Vec<Finding>) {
+    let Some(re) = RE_DOC_AUDIT_ID.as_ref() else {
+        return;
+    };
+    for rel in files {
+        if !has_ext_ci(rel, "md") || rel == "CHANGELOG.md" {
+            continue;
+        }
+        let Some(text) = read_string_opt(&repo_root.join(rel)) else {
+            continue;
+        };
+        if rel.starts_with("docs/adr/")
+            && text
+                .lines()
+                .take(10)
+                .any(|l| l.trim_start().starts_with("- Status:") && l.contains("Superseded"))
+        {
+            continue;
+        }
+        for (idx, line) in text.split('\n').enumerate() {
+            if let Some(m) = re.find(line) {
+                findings.push(Finding::error(
+                    rel,
+                    idx + 1,
+                    "doc-hygiene",
+                    format!(
+                        "contains internal tracking/audit ID `{}`; state the invariant directly.",
+                        m.as_str()
+                    ),
+                    "Remove the internal audit ID and state the concrete behavior or invariant.",
+                ));
+            }
+        }
+    }
 }
 
 fn check_agents_and_session_budgets(repo_root: &Path, findings: &mut Vec<Finding>) {
@@ -244,7 +282,7 @@ pub(crate) fn check_markdown_links_and_anchors(
         }
     }
     for rel in files {
-        if rel.starts_with("docs/") && has_ext_ci(rel, "md") {
+        if has_ext_ci(rel, "md") && rel != "CHANGELOG.md" {
             checked.insert(rel.clone());
         }
     }
