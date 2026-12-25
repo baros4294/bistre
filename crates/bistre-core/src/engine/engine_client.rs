@@ -25,8 +25,8 @@ use crate::{
     StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
     ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
     catalog::prompts::EnginePromptClient, catalog::settings_projection::EngineSettingsClient,
-    hooks, mcp, ota_install, skills, sync::engine_ops::EngineSyncClient,
-    tools::engine_ops::EngineRewindClient,
+    engine::render_projection::EngineRenderClient, hooks, mcp, ota_install, skills,
+    sync::engine_ops::EngineSyncClient, tools::engine_ops::EngineRewindClient,
 };
 
 /// Unified engine boundary implemented by:
@@ -218,7 +218,13 @@ macro_rules! engine_client_trait_methods {
     reason = "Explicit provider creation fields map directly across EngineClient implementations."
 )]
 pub trait EngineClient:
-    EngineSyncClient + EnginePromptClient + EngineRewindClient + EngineSettingsClient + Send + Sync
+    EngineSyncClient
+    + EnginePromptClient
+    + EngineRewindClient
+    + EngineSettingsClient
+    + EngineRenderClient
+    + Send
+    + Sync
 {
     with_engine_rpc_table!(engine_client_trait_methods);
 

@@ -272,6 +272,10 @@ impl crate::catalog::settings_projection::EngineSettingsClient for LocalIpcEngin
     crate::catalog::settings_projection::with_settings_rpc_table!(rpc_client_methods);
 }
 
+impl crate::engine::render_projection::EngineRenderClient for LocalIpcEngine {
+    crate::engine::render_projection::with_render_rpc_table!(rpc_client_methods);
+}
+
 impl EngineClient for LocalIpcEngine {
     with_engine_rpc_table!(rpc_client_methods);
 

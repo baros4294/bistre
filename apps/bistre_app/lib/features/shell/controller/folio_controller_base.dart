@@ -99,12 +99,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
       ? isStillOn(threadId, generation)
       : !session.disposed && threadStore.activeThread?.id == threadId;
 
-  void notify([int mask = StoreMask.all]) => stores.dispatch(
-    mask,
-    onAttachments: reconcileStagedAttachments,
-    onContextUsage: syncContextUsage,
-    onAggregate: super.notifyListeners,
-  );
+  void notify([int mask = StoreMask.all]) =>
+      dispatchControllerNotify(this, mask, super.notifyListeners);
 
   void wakeContextUsage() {
     if (!session.contextUsageDeferred) return;

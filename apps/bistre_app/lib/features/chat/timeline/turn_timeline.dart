@@ -1,9 +1,6 @@
-import 'dart:convert';
-
 import '../../../bridge/bistre_engine.dart';
 import '../feed/plain_preview.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
-import 'committed_tool_steps.dart';
 import 'tool_timeline_view.dart';
 
 /// One ordered item inside a unified assistant turn's thinking + tool drawer.
@@ -33,54 +30,38 @@ final class ToolTimelineStep extends TurnTimelineStep {
   final ToolActivityEntry entry;
 }
 
-/// One grouped entry in the chat feed: either a standalone node (user, compaction, ask_user, exit_plan_mode)
-/// or a unified assistant turn that combines preceding tool/thought steps with its reply node.
-sealed class FeedEntry {
-  const FeedEntry();
-}
-
-final class SingleNodeFeedEntry extends FeedEntry {
-  const SingleNodeFeedEntry({required this.node, required this.nodeIndex});
-
-  final EngineNode node;
-  final int nodeIndex;
-}
-
-final class AssistantTurnFeedEntry extends FeedEntry {
-  const AssistantTurnFeedEntry({required this.group});
-
-  final TurnGroup group;
-}
-
-/// Logical assistant turn grouping zero or more intermediate tool/thought steps with the
-/// final visible assistant reply node (and aggregated whole-turn usage).
-class TurnGroup {
-  const TurnGroup({
-    required this.anchorNode,
-    required this.anchorIndex,
-    required this.steps,
-    required this.turnUsage,
-    required this.totalDurationMs,
-    required this.toolCount,
-    required this.hasSignature,
-  });
-
-  /// The final visible assistant reply node (or the first step node if no reply yet).
-  final EngineNode anchorNode;
-  final int anchorIndex;
-
-  /// Interleaved thinking + tool steps across the whole turn, in execution order.
-  final List<TurnTimelineStep> steps;
-
-  /// Aggregated usage across every provider request in this turn.
-  final TurnUsageSummary? turnUsage;
-
-  /// Summed thinking + tool durations across the turn (ms).
-  final int totalDurationMs, toolCount;
-  final bool hasSignature;
-
-  bool get hasSteps => steps.isNotEmpty;
-}
+/// Converts Rust-projected [EngineRenderStep] items into UI drawer steps without parsing.
+List<TurnTimelineStep> renderStepsToTimeline(
+  List<EngineRenderStep> steps,
+  String threadId,
+) => <TurnTimelineStep>[
+  for (final s in steps)
+    if (s.kind == 'thought')
+      ThoughtTimelineStep(
+        id: s.id,
+        index: s.index,
+        text: s.text,
+        durationMs: s.durationMs,
+        hasSignature: s.hasSignature,
+      )
+    else
+      ToolTimelineStep(
+        entry: ToolActivityEntry(
+          id: s.id,
+          toolName: s.toolName,
+          summary: s.summary,
+          status: s.status,
+          argumentsJson: s.argumentsJson,
+          riskTier: s.riskTier,
+          outputText: s.text,
+          diffText: s.diffText,
+          checkpointId: s.checkpointId,
+          durationMs: s.durationMs,
+          threadId: threadId,
+          attachments: s.attachments,
+        ),
+      ),
+];
 
 /// Compact summary extracted for the collapsed live peek container while streaming.
 class LiveAgentPeekInfo {
@@ -123,7 +104,6 @@ String _scanMarkdownTail(
     start = i;
   }
   if (start > floor && start > 0) {
-    // Advance past a cut mid-line when we hit the char floor before maxLines.
     final nl = source.indexOf('\n', start);
     if (nl >= 0 && nl < cursor && cursor - nl > 40) {
       start = nl + 1;
@@ -160,7 +140,6 @@ LiveAgentPeekInfo extractLatestAgentPeek({
   String liveThinking = '',
   LiveTextRope? liveThinkingRope,
 }) {
-  // Prefer any currently awaiting_approval or running tool.
   for (var i = steps.length - 1; i >= 0; i--) {
     final step = steps[i];
     if (step is ToolTimelineStep &&
@@ -182,7 +161,6 @@ LiveAgentPeekInfo extractLatestAgentPeek({
       isToolActive: false,
     );
   }
-  // Fall back to the most recent completed step.
   if (steps.isNotEmpty) {
     switch (steps.last) {
       case ToolTimelineStep(:final entry):
@@ -203,166 +181,5 @@ LiveAgentPeekInfo extractLatestAgentPeek({
     headline: '',
     preview: '',
     isToolActive: false,
-  );
-}
-
-bool _nodeHasSignature(EngineNode node) {
-  final raw = node.providerMetaJson;
-  if (raw == null || raw.isEmpty) return false;
-  if (!raw.contains('signature')) return false;
-  try {
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map<String, Object?>) return false;
-    final sig = decoded['thought_signature'] ?? decoded['reasoning_signature'];
-    if (sig is String && sig.isNotEmpty) return true;
-    final blocks = decoded['reasoning_blocks'];
-    if (blocks is List) {
-      for (final b in blocks) {
-        if (b is Map<String, Object?>) {
-          final bs = b['signature'];
-          if (bs is String && bs.isNotEmpty) return true;
-        }
-      }
-    }
-  } on FormatException {
-    return false;
-  }
-  return false;
-}
-
-/// Builds the unified feed entries plus any trailing committed tool/thought steps that belong
-/// to the currently streaming live turn (so they fold into the live streaming card's drawer
-/// instead of rendering as a detached card above it).
-typedef GroupedVisibleFeed = ({
-  List<FeedEntry> entries,
-  List<TurnTimelineStep> trailingLiveSteps,
-  int trailingDurationMs,
-  bool trailingHasSignature,
-});
-
-GroupedVisibleFeed groupVisibleNodes(
-  List<EngineNode> nodes, {
-  required bool isStreaming,
-  required bool showThinkingCards,
-  required bool showToolCards,
-}) {
-  final entries = <FeedEntry>[];
-  var trailingSteps = <TurnTimelineStep>[];
-  var trailingDurationMs = 0;
-  var trailingHasSignature = false;
-
-  var i = 0;
-  while (i < nodes.length) {
-    final node = nodes[i];
-    if (isStandaloneToolCard(nodes, i) ||
-        node.role == 'user' ||
-        node.role == 'compaction_summary') {
-      entries.add(SingleNodeFeedEntry(node: node, nodeIndex: i));
-      i++;
-      continue;
-    }
-
-    // Collect a contiguous assistant turn: intermediate tool-step nodes followed by an optional
-    // final visible assistant reply node.
-    if (isToolStepNode(node) || node.role == 'assistant') {
-      final start = i;
-      final steps = <TurnTimelineStep>[];
-      final usages = <NodeUsageMeta>[];
-      var thoughtCounter = 0;
-      var totalDurationMs = 0;
-      var toolCount = 0;
-      var hasSig = false;
-
-      void recordAssistant(EngineNode cur) {
-        final u = cur.usageMeta;
-        if (u != null) usages.add(u);
-        final sig = _nodeHasSignature(cur);
-        hasSig |= sig;
-        if (showThinkingCards && u != null && u.hasThinking) {
-          thoughtCounter++;
-          totalDurationMs += u.thinkingDurationMs;
-          steps.add(
-            ThoughtTimelineStep(
-              id: '${cur.id}:thought',
-              index: thoughtCounter,
-              text: u.thinkingText.trim(),
-              durationMs: u.thinkingDurationMs,
-              hasSignature: sig,
-            ),
-          );
-        }
-      }
-
-      // 1. Consume intermediate tool/thought steps (stopping before standalone cards or final reply).
-      while (i < nodes.length &&
-          isToolStepNode(nodes[i]) &&
-          !isStandaloneToolCard(nodes, i)) {
-        i++;
-      }
-      if (i > start) {
-        final toolEntries = committedToolEntries(
-          nodes,
-          start,
-          withThinking: false,
-        );
-        var toolCursor = 0;
-        for (var k = start; k < i; k++) {
-          final cur = nodes[k];
-          if (cur.role == 'assistant') {
-            recordAssistant(cur);
-          } else if (cur.role == 'tool' && toolCursor < toolEntries.length) {
-            final t = toolEntries[toolCursor++];
-            totalDurationMs += t.durationMs;
-            toolCount++;
-            if (showToolCards) steps.add(ToolTimelineStep(entry: t));
-          }
-        }
-      }
-
-      // 2. Check whether a final visible assistant reply immediately follows these steps.
-      EngineNode? finalReply;
-      var finalIndex = -1;
-      if (i < nodes.length &&
-          nodes[i].role == 'assistant' &&
-          !isToolStepNode(nodes[i])) {
-        finalReply = nodes[i];
-        finalIndex = i;
-        recordAssistant(finalReply);
-        i++;
-      }
-
-      if (finalReply != null ||
-          (!(isStreaming && i == nodes.length) && steps.isNotEmpty)) {
-        entries.add(
-          AssistantTurnFeedEntry(
-            group: TurnGroup(
-              anchorNode: finalReply ?? nodes[start],
-              anchorIndex: finalReply != null ? finalIndex : start,
-              steps: steps,
-              turnUsage: TurnUsageSummary.aggregate(usages),
-              totalDurationMs: totalDurationMs,
-              toolCount: toolCount,
-              hasSignature: hasSig,
-            ),
-          ),
-        );
-      } else if (isStreaming && i == nodes.length) {
-        // Steps committed so far during the active streaming run fold into the live card!
-        trailingSteps = steps;
-        trailingDurationMs = totalDurationMs;
-        trailingHasSignature = hasSig;
-      }
-      continue;
-    }
-
-    entries.add(SingleNodeFeedEntry(node: node, nodeIndex: i));
-    i++;
-  }
-
-  return (
-    entries: entries,
-    trailingLiveSteps: trailingSteps,
-    trailingDurationMs: trailingDurationMs,
-    trailingHasSignature: trailingHasSignature,
   );
 }

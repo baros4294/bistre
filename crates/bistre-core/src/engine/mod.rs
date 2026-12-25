@@ -23,6 +23,9 @@ pub(crate) mod engine_runs_step_tests;
 mod engine_runs_stream;
 pub(crate) mod events;
 pub(crate) mod prefix;
+pub(crate) mod render_projection;
+#[cfg(test)]
+mod render_projection_tests;
 pub(crate) mod run_commit;
 pub mod run_machine;
 pub(crate) use bistre_protocol::stream_stitch;

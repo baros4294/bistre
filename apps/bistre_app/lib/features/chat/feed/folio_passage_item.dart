@@ -74,7 +74,7 @@ class PassageItem extends StatefulWidget {
     this.onTranslate,
     this.sources = const [],
     this.onOpenLink,
-    this.turnGroup,
+    this.renderTurn,
     this.onRewindCheckpoint,
     this.isSpeaking = false,
     this.speakingNodeIdListenable,
@@ -110,7 +110,7 @@ class PassageItem extends StatefulWidget {
   final Future<void> Function(String code, String language) onSaveCode;
   final Future<bool> Function(String edited)? onEditResend, onEditReply;
   final List<EngineGroundingSource> sources;
-  final TurnGroup? turnGroup;
+  final EngineRenderTurn? renderTurn;
   final ValueChanged<int>? onBranchDelta;
 
   @override
@@ -205,13 +205,12 @@ class _PassageItemState extends State<PassageItem>
     final readBody = editing
         ? _buildInlineEditor(theme, l10n, isAssistant)
         : bistreColumn([
-            if (isAssistant &&
-                widget.turnGroup != null &&
-                widget.turnGroup!.hasSteps)
+            if (widget.renderTurn case final rt?
+                when isAssistant && rt.hasSteps)
               UnifiedThinkingToolDrawer(
-                steps: widget.turnGroup!.steps,
-                totalDurationMs: widget.turnGroup!.totalDurationMs,
-                hasSignature: widget.turnGroup!.hasSignature,
+                steps: renderStepsToTimeline(rt.steps, widget.node.threadId),
+                totalDurationMs: rt.totalDurationMs,
+                hasSignature: rt.hasSignature,
                 autoCollapse: widget.prefs.autoCollapseThinking,
                 renderMath: widget.prefs.renderMathFormulas,
                 foldCodeBlocks: widget.prefs.autoCollapseCodeBlocks,
@@ -528,7 +527,7 @@ class _PassageItemState extends State<PassageItem>
     return bistreRow([
       UsageDetailsPill(
         usage: usage,
-        turnUsage: widget.turnGroup?.turnUsage,
+        turnUsage: widget.renderTurn?.turnUsage,
         summaryText: summary,
         spokenLabel: spoken,
         reduceMotionOverride: widget.reduceMotionOverride,

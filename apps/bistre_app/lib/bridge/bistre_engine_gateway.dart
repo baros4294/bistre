@@ -4,9 +4,12 @@ import 'engine_catalog_rpc.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
+import 'engine_render_projection.dart';
 import 'engine_spend_records.dart';
 import 'engine_sync_records.dart';
 import 'vault_rpc_mixin.dart';
+
+export 'engine_render_projection.dart';
 
 /// Engine lifecycle, streaming event bus, active runs, steering, background tasks,
 /// power guard, approvals, host actions, and diagnostics (`SessionStore`).
@@ -111,6 +114,9 @@ abstract interface class EngineThreadGateway {
     required String content,
   });
   Future<List<EngineNode>> listNodes(String threadId);
+  Future<EngineRenderProjection> getThreadRenderProjection(
+    EngineRenderProjectionRequest request,
+  );
   Future<List<EngineNode>> listNodesWindow({
     required String threadId,
     String? beforeNodeId,

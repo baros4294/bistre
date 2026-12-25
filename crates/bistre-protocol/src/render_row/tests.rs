@@ -1,0 +1,261 @@
+use std::collections::BTreeMap;
+
+use serde_json::json;
+
+use crate::{DagNode, NodeId, NodePayload, NodeRecord, NodeRole};
+
+use super::{
+    RENDER_PROJECTION_SCHEMA_VERSION, RenderBadgeKind, RenderProjectionInput,
+    RenderProjectionRequest, RenderRowAction, RenderRowKind, RenderStepKind,
+    project_thread_render_rows,
+};
+
+fn make_node(
+    id: &str,
+    parent_id: Option<&str>,
+    role: NodeRole,
+    content: &str,
+    meta: Option<serde_json::Value>,
+) -> NodeRecord {
+    NodeRecord {
+        id: id.to_owned(),
+        thread_id: "t1".to_owned(),
+        parent_id: parent_id.map(str::to_owned),
+        role,
+        content: content.to_owned(),
+        provider_meta_json: meta.map(|v| v.to_string()),
+        created_at_ms: 1_000,
+    }
+}
+
+fn default_request(is_streaming: bool) -> RenderProjectionRequest {
+    RenderProjectionRequest {
+        thread_id: "t1".to_owned(),
+        selected_children: BTreeMap::new(),
+        show_thinking_cards: true,
+        show_tool_cards: true,
+        is_streaming,
+        streaming_text: None,
+        streaming_thinking: None,
+    }
+}
+
+#[test]
+fn empty_thread_projects_zero_rows() {
+    let req = default_request(false);
+    let input = RenderProjectionInput {
+        request: &req,
+        nodes: &[],
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+    };
+    let proj = project_thread_render_rows(&input);
+    assert_eq!(proj.schema_version, RENDER_PROJECTION_SCHEMA_VERSION);
+    assert_eq!(proj.rows, Vec::new());
+    assert_eq!(proj.visible_node_count, 0);
+    assert_eq!(proj.nav_turn_count, 0);
+}
+
+#[test]
+fn normal_turns_project_badges_actions_dividers() {
+    let u = make_node("u1", None, NodeRole::User, "Hello", None);
+    let a = make_node(
+        "a1",
+        Some("u1"),
+        NodeRole::Assistant,
+        "Hi there",
+        Some(json!({
+            "model_id": "test-chat-model",
+            "interrupted": true,
+            "input_tokens": 12,
+            "output_tokens": 24,
+            "estimated_cost_micros": 500
+        })),
+    );
+    let u2 = make_node("u2", Some("a1"), NodeRole::User, "Follow up", None);
+    let req = default_request(false);
+    let excluded = vec!["u2".to_owned()];
+    let pinned = vec!["a1".to_owned()];
+    let input = RenderProjectionInput {
+        request: &req,
+        nodes: &[u, a, u2],
+        branch_folds: &[],
+        excluded_node_ids: &excluded,
+        pinned_context_node_id: Some("a1"),
+        pinned_reply_ids: &pinned,
+    };
+    let proj = project_thread_render_rows(&input);
+    assert_eq!(proj.rows.len(), 3);
+    assert_eq!(
+        proj.rows.first().map(|r| r.kind),
+        Some(RenderRowKind::UserMessage)
+    );
+    if let Some(row) = proj.rows.get(1) {
+        assert_eq!(row.kind, RenderRowKind::AssistantTurn);
+        assert!(row.style.show_bottom_divider);
+        assert!(row.style.is_pinned_context_start);
+        assert!(row.style.is_pinned_reply);
+        assert!(row.style.is_incomplete);
+        assert!(row.actions.contains(&RenderRowAction::Continue));
+        assert!(
+            row.badges
+                .iter()
+                .any(|b| b.kind == RenderBadgeKind::Model && b.label == "test-chat-model")
+        );
+    }
+    assert!(proj.rows.get(2).is_some_and(|r| r.style.is_excluded));
+}
+
+#[test]
+fn tool_turn_groups_thinking_steps() {
+    let u = make_node("u1", None, NodeRole::User, "Read main", None);
+    let step_a = make_node(
+        "a_step",
+        Some("u1"),
+        NodeRole::Assistant,
+        "",
+        Some(json!({
+            "thinking_text": "Need to inspect main.rs",
+            "thinking_duration_ms": 120,
+            "thought_signature": "sig-1",
+            "tool_calls": [{
+                "call_id": "c1",
+                "name": "read",
+                "arguments_json": "{\"path\":\"src/main.rs\"}"
+            }]
+        })),
+    );
+    let tool = make_node(
+        "t1",
+        Some("a_step"),
+        NodeRole::Tool,
+        "fn main() {}",
+        Some(json!({
+            "tool_result": {"call_id": "c1", "name": "read", "is_error": false},
+            "duration_ms": 30
+        })),
+    );
+    let reply = make_node("a_final", Some("t1"), NodeRole::Assistant, "Done.", None);
+    let req = default_request(false);
+    let input = RenderProjectionInput {
+        request: &req,
+        nodes: &[u, step_a, tool, reply],
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+    };
+    let proj = project_thread_render_rows(&input);
+    assert_eq!(proj.rows.len(), 2);
+    assert_eq!(proj.committed_tool_call_ids, vec!["c1".to_owned()]);
+    if let Some(row) = proj.rows.get(1) {
+        assert_eq!(row.covered_node_ids, vec!["a_step", "t1", "a_final"]);
+        if let Some(t) = row.turn.as_ref() {
+            assert_eq!(t.steps.len(), 2);
+            assert_eq!(
+                t.steps.first().map(|s| s.kind),
+                Some(RenderStepKind::Thought)
+            );
+            assert_eq!(
+                t.steps.get(1).map(|s| s.kind),
+                Some(RenderStepKind::ToolCall)
+            );
+            assert_eq!(
+                t.steps.get(1).map(|s| s.summary.as_str()),
+                Some("read src/main.rs")
+            );
+            assert_eq!(t.total_duration_ms, 150);
+            assert!(t.has_signature);
+        }
+    }
+}
+
+#[test]
+fn standalone_plan_approval_card_projects() {
+    let u = make_node("u1", None, NodeRole::User, "Plan it", None);
+    let call = make_node(
+        "a1",
+        Some("u1"),
+        NodeRole::Assistant,
+        "",
+        Some(json!({
+            "tool_calls": [{
+                "call_id": "p1",
+                "name": "exit_plan_mode",
+                "arguments_json": "{\"title\":\"Migration\",\"summary\":\"1. Add table\"}"
+            }]
+        })),
+    );
+    let res = make_node(
+        "t1",
+        Some("a1"),
+        NodeRole::Tool,
+        "Presented.",
+        Some(json!({
+            "tool_result": {"call_id": "p1", "name": "exit_plan_mode", "is_error": false}
+        })),
+    );
+    let req = default_request(false);
+    let input = RenderProjectionInput {
+        request: &req,
+        nodes: &[u, call, res],
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+    };
+    let proj = project_thread_render_rows(&input);
+    assert_eq!(proj.rows.len(), 2);
+    if let Some(row) = proj.rows.get(1) {
+        assert_eq!(row.kind, RenderRowKind::PlanApproval);
+        assert!(row.style.can_act);
+        assert_eq!(row.title.as_deref(), Some("Migration"));
+        assert_eq!(row.body, "1. Add table");
+    }
+}
+
+#[test]
+fn branch_fold_banner_projects_turns() -> crate::BistreResult<()> {
+    let folded_head = NodeId::parse(&"a".repeat(64))?;
+    let fold_dag = DagNode::new(
+        "t1".to_owned(),
+        vec![folded_head.clone()],
+        NodePayload::BranchFold {
+            summary: "Folded 4 earlier turns.".to_owned(),
+            folded_branch_head: folded_head,
+            folded_count: 4,
+        },
+        500,
+    )?;
+    let u = make_node("u1", None, NodeRole::User, "Continue", None);
+    let req = default_request(true);
+    let input = RenderProjectionInput {
+        request: &req,
+        nodes: &[u],
+        branch_folds: &[fold_dag],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+    };
+    let proj = project_thread_render_rows(&input);
+    assert_eq!(proj.rows.len(), 3);
+    assert_eq!(
+        proj.rows.first().map(|r| r.kind),
+        Some(RenderRowKind::BranchFoldBanner)
+    );
+    assert_eq!(
+        proj.rows.first().map(|r| r.body.as_str()),
+        Some("Folded 4 earlier turns.")
+    );
+    assert_eq!(
+        proj.rows.get(1).map(|r| r.kind),
+        Some(RenderRowKind::UserMessage)
+    );
+    assert_eq!(
+        proj.rows.get(2).map(|r| r.kind),
+        Some(RenderRowKind::StreamingTurn)
+    );
+    Ok(())
+}

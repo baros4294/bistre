@@ -7,6 +7,8 @@ import 'session_store.dart';
 import 'thread_store.dart';
 import 'ui_prefs_store.dart';
 
+export 'stores/render_projection_sync.dart';
+
 /// Bitmask flags selecting which domain stores and side-effects a controller mutation notifies.
 abstract final class StoreMask {
   static const int session = 1 << 0, feed = 1 << 1, sidebarRun = 1 << 2;

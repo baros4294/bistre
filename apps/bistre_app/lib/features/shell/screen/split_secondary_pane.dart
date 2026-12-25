@@ -40,7 +40,7 @@ class SplitSecondaryPane extends StatefulWidget {
 class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
   final CodeWrapOverrides _codeWrapOverrides = CodeWrapOverrides();
   String? _loadedThreadId;
-  List<EngineNode> _nodes = const [];
+  EngineRenderProjection _projection = EngineRenderProjection.empty;
   int _loadGen = 0;
   bool _diffSplitMode = true;
 
@@ -96,30 +96,30 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     if (ctrl.splitDiffTarget != null) return;
     final tid = ctrl.splitSecondaryThreadId;
     if (tid == null || !ctrl.threads.any((t) => t.id == tid)) {
-      if (_loadedThreadId != null || _nodes.isNotEmpty) {
+      if (_loadedThreadId != null || _projection.rows.isNotEmpty) {
         _loadGen++;
         _loadedThreadId = null;
-        _nodes = const <EngineNode>[];
+        _projection = EngineRenderProjection.empty;
       }
       return;
     }
     if (tid == ctrl.activeThread?.id) {
-      final live = ctrl.visibleBranchNodes;
-      if (_loadedThreadId != tid || !identical(_nodes, live)) {
+      final live = ctrl.renderProjection;
+      if (_loadedThreadId != tid || !identical(_projection, live)) {
         _loadGen++;
         _loadedThreadId = tid;
-        _nodes = live;
+        _projection = live;
       }
       return;
     }
     if (!forceReload && tid == _loadedThreadId) return;
-    if (tid != _loadedThreadId) _nodes = const <EngineNode>[];
+    if (tid != _loadedThreadId) _projection = EngineRenderProjection.empty;
     _loadedThreadId = tid;
     final gen = ++_loadGen;
     unawaited(
-      ctrl.loadThreadPreviewNodes(tid).then((list) {
+      ctrl.loadThreadRenderProjection(tid).then((proj) {
         if (mounted && gen == _loadGen && _loadedThreadId == tid) {
-          setState(() => _nodes = list);
+          setState(() => _projection = proj);
         }
       }),
     );
@@ -242,31 +242,41 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     );
   }
 
-  Widget _buildSingleNodeCard(
+  Widget _buildPreviewRow(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-    EngineNode node,
+    EngineRenderRow row,
   ) {
-    if (node.role == 'compaction_summary') {
+    final prefs = ctrl.uiPrefs;
+    final turn = row.turn;
+    final isUser = row.kind == 'user_message' || row.role == 'user';
+    final hasProse = row.body.trim().isNotEmpty;
+    if (row.kind == 'assistant_turn' || row.kind == 'tool_activity_group') {
       return const EdgeInsetsDirectional.only(bottom: 10).pad(
         FolioSurface(
           tone: FolioTone.elevated,
           child: bistreColumn(
             [
-              bistreRow(
-                [
-                  BistreUiIcon.document.glyph(13, theme.accentBrass),
-                  InkText.caption(
-                    l10n.t(L10nKey.chatCompactedTitle),
-                    color: theme.accentBrass,
-                  ).exp,
-                ],
-                spacing: 6,
-                max: true,
+              InkText.caption(
+                l10n.t(L10nKey.shellRoleAssistant),
+                color: theme.inkMuted,
               ),
-              if (node.content.trim().isNotEmpty)
-                _buildMarkdown(ctrl, node.content),
+              if (turn != null && turn.hasSteps)
+                UnifiedThinkingToolDrawer(
+                  steps: renderStepsToTimeline(
+                    turn.steps,
+                    _projection.threadId,
+                  ),
+                  totalDurationMs: turn.totalDurationMs,
+                  hasSignature: turn.hasSignature,
+                  renderMath: prefs.renderMathFormulas,
+                  foldCodeBlocks: prefs.autoCollapseCodeBlocks,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  onCopyCode: ctrl.copyCode,
+                  onOpenLink: ctrl.openLink,
+                ),
+              if (hasProse) _buildMarkdown(ctrl, row.body),
             ],
             spacing: 6,
             max: true,
@@ -274,22 +284,24 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
         ),
       );
     }
-    final isUser = node.role == 'user';
-    final body = isUser && !ctrl.uiPrefs.renderUserMarkdown
+    final roleLabel = isUser
+        ? l10n.t(L10nKey.shellRoleUser)
+        : row.kind == 'compaction_summary' || row.kind == 'branch_fold_banner'
+        ? l10n.t(L10nKey.chatCompactedTitle)
+        : l10n.t(L10nKey.shellRoleAssistant);
+    final body = isUser && !prefs.renderUserMarkdown
         ? InkText.compact(
-            node.content,
+            row.body,
             color: theme.inkPrimary,
-            textDirection: contentDirection(node.content),
+            textDirection: contentDirection(row.body),
           )
-        : _buildMarkdown(ctrl, node.content);
+        : _buildMarkdown(ctrl, row.body);
     return const EdgeInsetsDirectional.only(bottom: 10).pad(
       FolioSurface(
         tone: isUser ? FolioTone.canvas : FolioTone.elevated,
         child: bistreColumn([
           InkText.caption(
-            isUser
-                ? l10n.t(L10nKey.shellRoleUser)
-                : l10n.t(L10nKey.shellRoleAssistant),
+            roleLabel,
             color: isUser ? theme.accentBrass : theme.inkMuted,
           ),
           body,
@@ -298,64 +310,12 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     );
   }
 
-  Widget _buildAssistantTurnCard(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-    TurnGroup group,
-  ) {
-    final prefs = ctrl.uiPrefs;
-    final hasProse = group.anchorNode.content.trim().isNotEmpty;
-    return const EdgeInsetsDirectional.only(bottom: 10).pad(
-      FolioSurface(
-        tone: FolioTone.elevated,
-        child: bistreColumn(
-          [
-            InkText.caption(
-              l10n.t(L10nKey.shellRoleAssistant),
-              color: theme.inkMuted,
-            ),
-            if (group.hasSteps)
-              UnifiedThinkingToolDrawer(
-                steps: group.steps,
-                totalDurationMs: group.totalDurationMs,
-                hasSignature: group.hasSignature,
-                renderMath: prefs.renderMathFormulas,
-                foldCodeBlocks: prefs.autoCollapseCodeBlocks,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                onCopyCode: ctrl.copyCode,
-                onOpenLink: ctrl.openLink,
-              ),
-            if (hasProse) _buildMarkdown(ctrl, group.anchorNode.content),
-          ],
-          spacing: 6,
-          max: true,
-        ),
-      ),
-    );
-  }
-
-  List<FeedEntry> _visiblePreviewEntries(FolioController ctrl) {
-    final prefs = ctrl.uiPrefs;
-    final grouped = groupVisibleNodes(
-      _nodes,
-      isStreaming: false,
-      showThinkingCards: prefs.showThinkingCards,
-      showToolCards: prefs.showToolCards,
-    );
-    return [
-      for (final entry in grouped.entries)
-        switch (entry) {
-          SingleNodeFeedEntry(:final node)
-              when node.role == 'tool' && node.content.trim().isEmpty =>
-            null,
-          AssistantTurnFeedEntry(:final group)
-              when !group.hasSteps && group.anchorNode.content.trim().isEmpty =>
-            null,
-          _ => entry,
-        },
-    ].whereType<FeedEntry>().toList(growable: false);
-  }
+  List<EngineRenderRow> _visiblePreviewRows() => <EngineRenderRow>[
+    for (final row in _projection.rows)
+      if (row.kind != 'streaming_turn' &&
+          (row.body.trim().isNotEmpty || (row.turn?.hasSteps ?? false)))
+        row,
+  ];
 
   Widget _buildDiffMode(
     BuildContext context,
@@ -398,14 +358,14 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     }
     final tid = ctrl.splitSecondaryThreadId;
     final thread = ctrl.threads.where((t) => t.id == tid).firstOrNull;
-    final entries = _visiblePreviewEntries(ctrl);
+    final rows = _visiblePreviewRows();
 
     return ColoredBox(
       color: theme.bgCanvas,
       child: bistreColumn([
         _buildHeader(theme, l10n, ctrl, thread),
         const FolioDivider(),
-        (entries.isEmpty
+        (rows.isEmpty
                 ? InkText.compact(
                     l10n.t(L10nKey.chatEmptyIntro),
                     color: theme.inkMuted,
@@ -423,24 +383,13 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
                           fadeColor: theme.bgCanvas,
                           child: ListView.builder(
                             padding: const EdgeInsetsDirectional.all(16),
-                            itemCount: entries.length,
-                            itemBuilder: (context, index) =>
-                                switch (entries[index]) {
-                                  SingleNodeFeedEntry(:final node) =>
-                                    _buildSingleNodeCard(
-                                      theme,
-                                      l10n,
-                                      ctrl,
-                                      node,
-                                    ),
-                                  AssistantTurnFeedEntry(:final group) =>
-                                    _buildAssistantTurnCard(
-                                      theme,
-                                      l10n,
-                                      ctrl,
-                                      group,
-                                    ),
-                                },
+                            itemCount: rows.length,
+                            itemBuilder: (context, index) => _buildPreviewRow(
+                              theme,
+                              l10n,
+                              ctrl,
+                              rows[index],
+                            ),
                           ),
                         ),
                       ),

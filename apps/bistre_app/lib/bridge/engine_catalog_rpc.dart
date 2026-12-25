@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'api.dart' as frb;
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
+import 'engine_render_projection.dart';
 import 'engine_settings_projection.dart';
 
 export 'engine_settings_projection.dart';
@@ -91,4 +92,10 @@ mixin FrbModelCatalogRpcMixin {
       EngineSettingMutationResult.fromJson(
         await _settingsRpc('apply_slash_setting', [input]),
       );
+
+  Future<EngineRenderProjection> getThreadRenderProjection(
+    EngineRenderProjectionRequest request,
+  ) async => EngineRenderProjection.fromJson(
+    await _settingsRpc('get_thread_render_projection', [request.toJson()]),
+  );
 }

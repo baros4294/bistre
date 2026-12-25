@@ -372,6 +372,32 @@ BistreUiIcon attachmentIconFor(String mimeType, String name) {
   return m.startsWith('image/') ? BistreUiIcon.eye : BistreUiIcon.document;
 }
 
+/// Stateless folded-branch summary banner projected from Stage 2 DAG `BranchFold` nodes.
+class BranchFoldBannerCard extends StatelessWidget {
+  const BranchFoldBannerCard({super.key, required this.fold});
+
+  final EngineRenderBranchFold fold;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    return BistreSpacing.symV(10).pad(
+      FolioSurface(
+        padding: BistreSpacing.steb(14, 12, 14, 12),
+        child: bistreColumn([
+          BistrePanelHeader(
+            title: l10n.t(L10nKey.chatCompactedTitle),
+            titleColor: theme.accentBrass,
+            leading: const BistreIcon.accent(BistreUiIcon.document, size: 14),
+          ),
+          InkText.compact(fold.summary, color: theme.inkSecondary),
+        ], spacing: 8),
+      ),
+    );
+  }
+}
+
 /// A work check core sent while the chat's goal was open: a quiet line, not a message.
 class GoalCheckNote extends StatelessWidget {
   const GoalCheckNote({super.key});
