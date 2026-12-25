@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""Deterministic unit tests for .github/scripts/prune_caches.py."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+import prune_caches  # noqa: E402
+
+MIB = 1024**2
+GIB = 1024**3
+
+
+def make_cache(
+    cid: int,
+    key: str,
+    size_bytes: int,
+    *,
+    created_at: str = "2026-12-25T10:00:00Z",
+    last_accessed_at: str | None = None,
+    ref: str = "refs/heads/main",
+) -> dict[str, object]:
+    return {
+        "id": cid,
+        "key": key,
+        "ref": ref,
+        "size_in_bytes": size_bytes,
+        "created_at": created_at,
+        "last_accessed_at": last_accessed_at or created_at,
+    }
+
+
+class TestPruneCaches(unittest.TestCase):
+    def test_parse_paginated_json_variants(self) -> None:
+        raw = "\n".join(
+            [
+                json.dumps([make_cache(1, "k1", 10)]),
+                json.dumps([make_cache(2, "k2", 20)]),
+                json.dumps({"actions_caches": [make_cache(3, "k3", 30)]}),
+            ]
+        )
+        parsed = prune_caches.parse_caches_json(raw)
+        self.assertEqual([c["id"] for c in parsed], [1, 2, 3])
+        self.assertEqual(prune_caches.parse_caches_json(""), [])
+
+    def test_key_prefix_strips_lock_hashes(self) -> None:
+        self.assertEqual(
+            prune_caches.key_prefix("v0-rust-rust-fortress-v4-ubuntu-24.04-deadbeef-12345678"),
+            "v0-rust-rust-fortress-v4-ubuntu-24.04",
+        )
+        self.assertEqual(
+            prune_caches.key_prefix(
+                "bistre-tool-bin-v1-Linux-1.100.0-" + "a" * 64
+            ),
+            "bistre-tool-bin-v1-Linux-1.100.0",
+        )
+        self.assertEqual(
+            prune_caches.key_prefix(
+                "android-sdk-v3-Linux-api36-bt36.1.0-ndk30.0.14904198"
+            ),
+            "android-sdk-v3-Linux-api36-bt36.1.0-ndk30.0.14904198",
+        )
+
+    def test_dedup_keeps_newest_and_deletes_stale_generations(self) -> None:
+        caches = [
+            make_cache(
+                10,
+                "v0-rust-rust-fortress-v4-ubuntu-24.04-11111111-22222222",
+                900 * MIB,
+                created_at="2026-12-23T00:00:00Z",
+            ),
+            make_cache(
+                11,
+                "v0-rust-rust-fortress-v4-ubuntu-24.04-33333333-44444444",
+                920 * MIB,
+                created_at="2026-12-25T00:00:00Z",
+            ),
+            make_cache(
+                12,
+                "v0-rust-rust-lint-v2-ubuntu-24.04-aaaa1111-bbbb2222",
+                250 * MIB,
+                created_at="2026-12-24T00:00:00Z",
+            ),
+            make_cache(
+                13,
+                "v0-rust-rust-lint-v2-ubuntu-24.04-cccc3333-dddd4444",
+                260 * MIB,
+                created_at="2026-12-25T01:00:00Z",
+            ),
+        ]
+        plan = prune_caches.plan_prune(caches)
+        self.assertEqual(plan["delete_ids"], [10, 12])
+        self.assertEqual(plan["deleted_count"], 2)
+        self.assertEqual(plan["total_after"], (920 + 260) * MIB)
+
+    def test_target_trimming_evicts_oldest_non_protected_and_keeps_sdk(self) -> None:
+        caches = [
+            make_cache(
+                1,
+                "flutter-Windows-x64-stable-3.41.4-" + "1" * 40,
+                1779 * MIB,
+                last_accessed_at="2026-12-20T00:00:00Z",
+            ),
+            make_cache(
+                2,
+                "flutter-Linux-x64-stable-3.41.4-" + "2" * 40,
+                1596 * MIB,
+                last_accessed_at="2026-12-20T01:00:00Z",
+            ),
+            make_cache(
+                3,
+                "setup-java-Linux-x64-gradle-v3-" + "3" * 64,
+                1298 * MIB,
+                last_accessed_at="2026-12-20T02:00:00Z",
+            ),
+            make_cache(
+                4,
+                "android-sdk-v3-Linux-api36-bt36.1.0-ndk30.0.14904198",
+                780 * MIB,
+                last_accessed_at="2026-12-20T03:00:00Z",
+            ),
+            make_cache(
+                5,
+                "v0-rust-rust-ffi-v1-ubuntu-24.04-aaaaaaaa-bbbbbbbb",
+                2000 * MIB,
+                last_accessed_at="2026-12-21T00:00:00Z",
+            ),
+            make_cache(
+                6,
+                "v0-rust-rust-fortress-v4-ubuntu-24.04-cccccccc-dddddddd",
+                2000 * MIB,
+                last_accessed_at="2026-12-25T00:00:00Z",
+            ),
+        ]
+        # Total is 9453 MiB (~9.23 GiB) > 9.0 GiB target.
+        # Protected SDK caches (ids 1..4) have older last_accessed_at, but non-protected id 5 must be evicted first.
+        plan = prune_caches.plan_prune(caches)
+        self.assertEqual(plan["delete_ids"], [5])
+        self.assertLessEqual(plan["total_after"], prune_caches.TARGET_BYTES)
+
+    def test_hard_cap_evicts_oldest_protected_sdk_only_as_last_resort(self) -> None:
+        caches = [
+            make_cache(
+                1,
+                "flutter-Windows-x64-stable-3.41.4-" + "1" * 40,
+                3 * GIB,
+                last_accessed_at="2026-12-20T00:00:00Z",
+            ),
+            make_cache(
+                2,
+                "flutter-Linux-x64-stable-3.41.4-" + "2" * 40,
+                3 * GIB,
+                last_accessed_at="2026-12-21T00:00:00Z",
+            ),
+            make_cache(
+                3,
+                "setup-java-Linux-x64-gradle-v3-" + "3" * 64,
+                4 * GIB,
+                last_accessed_at="2026-12-22T00:00:00Z",
+            ),
+            make_cache(
+                4,
+                "v0-rust-rust-lint-v2-ubuntu-24.04-11111111-22222222",
+                200 * MIB,
+                last_accessed_at="2026-12-25T00:00:00Z",
+            ),
+        ]
+        # Even after deleting non-protected id 4, SDK caches total 10.0 GiB > 9.5 GiB hard cap.
+        # Oldest SDK cache (id 1) must be evicted to drop total to 7.0 GiB <= 9.5 GiB.
+        plan = prune_caches.plan_prune(caches)
+        self.assertEqual(plan["delete_ids"], [1, 4])
+        self.assertLessEqual(plan["total_after"], prune_caches.HARD_CAP_BYTES)
+
+    def test_sdk_protected_between_target_and_hard_cap(self) -> None:
+        caches = [
+            make_cache(
+                1,
+                "flutter-Windows-x64-stable-3.41.4-" + "1" * 40,
+                5 * GIB,
+                last_accessed_at="2026-12-20T00:00:00Z",
+            ),
+            make_cache(
+                2,
+                "flutter-Linux-x64-stable-3.41.4-" + "2" * 40,
+                int(4.2 * GIB),
+                last_accessed_at="2026-12-21T00:00:00Z",
+            ),
+        ]
+        # Total is 9.2 GiB (> 9.0 GiB target, <= 9.5 GiB hard cap): SDK caches stay protected.
+        plan = prune_caches.plan_prune(caches)
+        self.assertEqual(plan["delete_ids"], [])
+        self.assertLessEqual(plan["total_after"], prune_caches.HARD_CAP_BYTES)
+
+    def test_cli_entrypoint_outputs_plan_json(self) -> None:
+        payload = json.dumps(
+            [
+                make_cache(
+                    21,
+                    "v0-rust-rust-fortress-v4-ubuntu-24.04-11111111-22222222",
+                    100 * MIB,
+                    created_at="2026-12-24T00:00:00Z",
+                ),
+                make_cache(
+                    22,
+                    "v0-rust-rust-fortress-v4-ubuntu-24.04-33333333-44444444",
+                    100 * MIB,
+                    created_at="2026-12-25T00:00:00Z",
+                ),
+            ]
+        )
+        env = dict(os.environ, CACHES_JSON=payload)
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT_DIR / "prune_caches.py")],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        result = json.loads(proc.stdout)
+        self.assertEqual(result["delete_ids"], [21])
+        self.assertEqual(result["deleted_count"], 1)
+
+        stdin_env = {k: v for k, v in os.environ.items() if k != "CACHES_JSON"}
+        proc_stdin = subprocess.run(
+            [sys.executable, str(SCRIPT_DIR / "prune_caches.py")],
+            input=payload,
+            env=stdin_env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(json.loads(proc_stdin.stdout)["delete_ids"], [21])
+
+
+if __name__ == "__main__":
+    unittest.main()

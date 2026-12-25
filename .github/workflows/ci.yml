@@ -514,6 +514,12 @@ jobs:
           ids+=("zizmor")
           titles+=("Audit workflows with zizmor")
 
+          run_par_gate "prune_tests" "Cache Pruner Unit Tests" "python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'" \
+            python3 -B -m unittest discover -s .github/scripts -p 'test_*.py' &
+          pids+=("$!")
+          ids+=("prune_tests")
+          titles+=("Run cache pruner unit tests")
+
           first_fail=0
           for i in "${!ids[@]}"; do
             id="${ids[$i]}"
@@ -590,7 +596,7 @@ jobs:
         with:
           components: rustfmt,clippy
           cache-shared-key: rust-lint-v2-${{ matrix.os }}
-          cache-workspace-crates: "true"
+          cache-workspace-crates: "false"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
           install-tools: ${{ runner.os == 'Linux' && 'cargo-deny@0.22.0' || '' }}
       - name: Run Rust format, clippy, deny, and boundary checks
@@ -1042,9 +1048,9 @@ jobs:
       - name: Setup Rust toolchain, cargo cache, and cargo-nextest
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          cache-shared-key: rust-ffi-v1-${{ matrix.os }} # caches both daemon+ffi default build and bistre-ffi --features in-process-engine test build on main
+          cache-shared-key: rust-fortress-v4-${{ matrix.os }} # reuse rust-test cache read-only (shared Linux mold linker flags)
           cache-workspace-crates: "true"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
+          cache-save-if: "false"
           install-tools: cargo-nextest@0.9.152
       - name: Build daemon and FFI library for round-trip test
         shell: bash
@@ -1409,13 +1415,9 @@ jobs:
             target/release/libbistre_ffi.so
             target/release/bistre_ffi.dll
           key: bistre-desktop-rust-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock') }}
-      - name: Setup Rust toolchain and desktop release cache
+      - name: Setup Rust toolchain (desktop release fallback)
         if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          cache-shared-key: flutter-desktop-v5-${{ matrix.os }}
-          cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
       - name: Build release daemon & FFI library and smoke-test daemon
         shell: bash
         env:
@@ -2349,6 +2351,40 @@ jobs:
               badge = f"{OK} PASS" if r == "success" else (f"{SKIP} SKIP" if r == "skipped" else f"{BAD} FAIL")
               print(f"| `{n}` | `{'yes' if p else 'no'}` | `{r or 'unknown'}` | {badge} |")
           PY
+
+  prune-caches:
+    name: Cache Hygiene
+    needs: [ci-gate]
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # prune superseded GitHub Actions caches after main CI finishes
+      contents: read # sparse checkout .github/scripts/prune_caches.py
+    steps:
+      - name: Checkout CI scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Prune superseded and excess CI caches
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          caches_json="$(gh api "repos/${REPO}/actions/caches?per_page=100" --paginate --jq '.actions_caches')"
+          plan_json="$(printf '%s' "$caches_json" | python3 .github/scripts/prune_caches.py)"
+          deleted=0
+          while IFS= read -r cid; do
+            [ -n "$cid" ] || continue
+            if gh api -X DELETE "repos/${REPO}/actions/caches/${cid}" >/dev/null 2>&1; then
+              deleted=$((deleted + 1))
+            fi
+          done < <(jq -r '.delete_ids[]' <<<"$plan_json")
+          echo "Pruned ${deleted} cache entries: ${plan_json}"
 
   trigger-release-tag:
     name: Dispatch Release Tag
