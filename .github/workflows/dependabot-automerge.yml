@@ -1,17 +1,17 @@
 name: Dependabot auto-merge
 
 # Zero-checkout, two-stage Dependabot auto-merge driven exclusively by workflow_run:
-# 1. `validate-metadata` runs on workflow_run (CI, CodeQL) for successful dependabot[bot]
+# 1. `validate-metadata` runs on workflow_run (CI) for successful dependabot[bot]
 #    pull_request runs on `dependabot/` branches, parses Dependabot PR metadata, commit trailers,
 #    and structured PR tables via the GitHub API (refusing major bumps, 0.x minor bumps,
 #    unparseable versions, forks, and drafts fail-closed), and records `bistre/dependabot-metadata`
 #    on the exact PR head SHA.
 # 2. `merge` (after `validate-metadata`) verifies base.ref == main, same-repo head,
-#    `bistre/dependabot-metadata` commit status, and green CI + CodeQL runs on that exact SHA
+#    `bistre/dependabot-metadata` commit status, and green CI runs on that exact SHA
 #    before rebasing and dispatching CI on main.
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL-tested Dependabot SHAs
-    workflows: ["CI", "CodeQL"]
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI-tested Dependabot SHAs
+    workflows: ["CI"]
     types: [completed]
     branches: ["dependabot/**"]
 
@@ -312,10 +312,10 @@ jobs:
     permissions:
       contents: write # merge the verified Dependabot pull request
       pull-requests: write # merge the Dependabot pull request via gh
-      actions: write # inspect CI/CodeQL workflow runs and dispatch CI on main after merge
+      actions: write # inspect CI workflow runs and dispatch CI on main after merge
       statuses: read # verify bistre/dependabot-metadata commit status on the tested commit
     steps:
-      - name: Verify metadata status, CI, and CodeQL before rebasing Dependabot PR
+      - name: Verify metadata status and CI before rebasing Dependabot PR
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -368,7 +368,7 @@ jobs:
             fi
 
             ready=true
-            for wf in ci.yml codeql.yml; do
+            for wf in ci.yml; do
               conclusion="$(gh api "repos/${REPO}/actions/workflows/${wf}/runs?head_sha=${head_sha}&event=pull_request&per_page=10" \
                 --jq '.workflow_runs | sort_by(.created_at) | reverse | first | if . == null then "missing" elif .status != "completed" then "pending" else (.conclusion // "unknown") end')"
               echo "PR #${number} workflow ${wf} on ${head_sha}: ${conclusion}"

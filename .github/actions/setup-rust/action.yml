@@ -1,0 +1,66 @@
+name: Setup Rust Toolchain
+description: Install the pinned Rust toolchain with optional cargo cache and prebuilt Rust CLI tools.
+
+inputs:
+  components:
+    description: Optional comma-separated rustup components (for example rustfmt,clippy)
+    required: false
+    default: ""
+  target:
+    description: Optional rustup compilation target (for example aarch64-linux-android)
+    required: false
+    default: ""
+  cache-shared-key:
+    description: Optional Swatinem/rust-cache shared-key (cache disabled when empty)
+    required: false
+    default: ""
+  cache-workspace-crates:
+    description: Whether to cache workspace crates ("true" or "false")
+    required: false
+    default: "false"
+  cache-save-if:
+    description: Whether to save the Rust cargo cache ("true" or "false")
+    required: false
+    default: "false"
+  install-tools:
+    description: Optional comma-separated tool spec for taiki-e/install-action
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install pinned Rust toolchain
+      shell: bash
+      env:
+        RUST_COMPONENTS: ${{ inputs.components }}
+        RUST_TARGET: ${{ inputs.target }}
+      run: |
+        set -euo pipefail
+        args=()
+        if [ -n "${RUST_COMPONENTS:-}" ]; then
+          args+=(--component "$RUST_COMPONENTS")
+        fi
+        if [ -n "${RUST_TARGET:-}" ]; then
+          args+=(--target "$RUST_TARGET")
+        fi
+        echo "::group::Install Rust toolchain"
+        bash .github/scripts/install-rust.sh "${args[@]}"
+        echo "::endgroup::"
+    - name: Restore Rust cargo cache
+      if: inputs.cache-shared-key != ''
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      with:
+        shared-key: ${{ inputs.cache-shared-key }}
+        cache-workspace-crates: ${{ inputs.cache-workspace-crates }}
+        save-if: ${{ inputs.cache-save-if }}
+        cache-bin: false
+    - name: Ensure unzip shim (Windows)
+      if: runner.os == 'Windows' && inputs.install-tools != ''
+      shell: bash
+      run: bash .github/scripts/ensure-windows-unzip.sh
+    - name: Install Rust CLI tools
+      if: inputs.install-tools != ''
+      uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+      with:
+        tool: ${{ inputs.install-tools }}

@@ -108,14 +108,16 @@ def validate_manifest(
                     )
             all_targets.append(entry)
 
-    pr_paths = extract_workflow_pr_paths(workflow_path)
-    required = set(all_targets) | {manifest_rel, workflow_rel}
-    missing = sorted(required - pr_paths)
-    if missing:
-        raise ValueError(
-            "Paths missing from mutants.yml on.pull_request.paths:\n"
-            + "\n".join(missing)
-        )
+    workflow_text = workflow_path.read_text(encoding="utf-8")
+    if re.search(r"^  pull_request:\s*(?:#.*)?$", workflow_text, re.MULTILINE):
+        pr_paths = extract_workflow_pr_paths(workflow_path)
+        required = set(all_targets) | {manifest_rel, workflow_rel}
+        missing = sorted(required - pr_paths)
+        if missing:
+            raise ValueError(
+                "Paths missing from mutants.yml on.pull_request.paths:\n"
+                + "\n".join(missing)
+            )
     return sections
 
 

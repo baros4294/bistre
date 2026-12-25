@@ -237,47 +237,20 @@ jobs:
           persist-credentials: false
       - name: Fetch PR base commit for assertion-delta check
         if: github.event_name == 'pull_request'
-        shell: bash
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          valid_sha='^[0-9a-f]{40}$'
-          if [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
-            auth_b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-            git_fetch() {
-              GIT_CONFIG_COUNT=1 \
-                GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
-                GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}" \
-                git fetch --no-tags "$@"
-            }
-            git_fetch --depth=2 origin "$BASE_SHA" "$HEAD_SHA"
-            depth=20
-            while ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1; do
-              git_fetch --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA" || break
-              if [ "$depth" -ge 320 ]; then
-                git_fetch --unshallow origin || true
-                break
-              fi
-              depth=$((depth * 2))
-            done
-          fi
+        uses: ./.github/actions/fetch-pr-base
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+          token: ${{ github.token }}
       - name: Restore cached bistre-lint-ast binary
         id: ast-bin-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/release/bistre-lint-ast
           key: bistre-lint-ast-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock') }}
-      - name: Install pinned Rust toolchain
+      - name: Setup Rust toolchain (cache miss fallback)
         if: steps.ast-bin-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::Install Rust toolchain"
-          bash .github/scripts/install-rust.sh
-          echo "::endgroup::"
+        uses: ./.github/actions/setup-rust
       - name: Restore cached bistre_guard binary
         id: guard-bin-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -286,22 +259,9 @@ jobs:
           key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
       - name: Setup Flutter SDK (cache miss fallback)
         if: steps.guard-bin-cache.outputs.cache-hit != 'true'
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: ./.github/actions/setup-flutter
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-          pub-cache: true
-      - name: Resolve Dart workspace dependencies (cache miss fallback)
-        if: steps.guard-bin-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::flutter pub get --enforce-lockfile"
-          if ! flutter pub get --enforce-lockfile --offline; then
-            bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-          fi
-          echo "::endgroup::"
       - name: Run native guards, AST checks, assertion-delta, and dead-code
         shell: bash
         env:
@@ -529,21 +489,9 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - name: Setup Flutter SDK
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: ./.github/actions/setup-flutter
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-          pub-cache: true
-      - name: Resolve Dart workspace dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::flutter pub get --enforce-lockfile"
-          if ! flutter pub get --enforce-lockfile --offline; then
-            bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-          fi
-          echo "::endgroup::"
       - name: Restore cached Dart analyzer driver
         id: dart-analyzer-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -765,7 +713,7 @@ jobs:
             python3 .github/scripts/mutants_manifest.py validate &
           pids+=("$!")
           ids+=("mutants_manifest")
-          titles+=("Verify .github/mutants-targets.txt entries exist and match mutants.yml PR paths")
+          titles+=("Verify .github/mutants-targets.txt manifest entries exist")
 
           first_fail=0
           for i in "${!ids[@]}"; do
@@ -834,33 +782,11 @@ jobs:
           persist-credentials: false
       - name: Fetch PR base commit for diff-scoped Clippy
         if: github.event_name == 'pull_request'
-        shell: bash
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          valid_sha='^[0-9a-f]{40}$'
-          if [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
-            auth_b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-            git_fetch() {
-              GIT_CONFIG_COUNT=1 \
-                GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
-                GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}" \
-                git fetch --no-tags "$@"
-            }
-            git_fetch --depth=2 origin "$BASE_SHA" "$HEAD_SHA"
-            depth=20
-            while ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1; do
-              git_fetch --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA" || break
-              if [ "$depth" -ge 320 ]; then
-                git_fetch --unshallow origin || true
-                break
-              fi
-              depth=$((depth * 2))
-            done
-          fi
+        uses: ./.github/actions/fetch-pr-base
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+          token: ${{ github.token }}
       - name: Enable Windows symlink privilege (Developer Mode)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -874,47 +800,20 @@ jobs:
         with:
           path: .dart_tool/bistre_tools
           key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
-      - name: Ensure unzip shim (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: bash .github/scripts/ensure-windows-unzip.sh
       - name: Setup Flutter SDK (cache miss fallback)
         if: steps.guard-bin-cache.outputs.cache-hit != 'true'
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: ./.github/actions/setup-flutter
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
           pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
-      - name: Resolve Dart workspace dependencies (cache miss fallback)
-        if: steps.guard-bin-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::flutter pub get --enforce-lockfile"
-          if ! flutter pub get --enforce-lockfile --offline; then
-            bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-          fi
-          echo "::endgroup::"
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::Install Rust toolchain (rustfmt, clippy)"
-          bash .github/scripts/install-rust.sh --component rustfmt,clippy
-          echo "::endgroup::"
-      - name: Restore Rust lint cargo cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Setup Rust toolchain, lint cache, and cargo-deny
+        uses: ./.github/actions/setup-rust
         with:
-          shared-key: rust-lint-v2-${{ matrix.os }}
-          cache-workspace-crates: true
-          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
-          cache-bin: false
-      - name: Install cargo-deny (Linux)
-        if: runner.os == 'Linux'
-        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: cargo-deny@0.22.0
+          components: rustfmt,clippy
+          cache-shared-key: rust-lint-v2-${{ matrix.os }}
+          cache-workspace-crates: "true"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+          install-tools: ${{ runner.os == 'Linux' && 'cargo-deny@0.22.0' || '' }}
       - name: Run Rust format, clippy, deny, and boundary checks
         shell: bash
         env:
@@ -1179,46 +1078,19 @@ jobs:
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
           New-Item -Path $key -Force | Out-Null
           Set-ItemProperty -Path $key -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -Type DWord -Force
-      - name: Ensure unzip shim (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: bash .github/scripts/ensure-windows-unzip.sh
       - name: Setup Flutter SDK (FFI round-trip only)
         if: needs.plan.outputs.ffi_roundtrip == 'true' && matrix.shard == 1
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: ./.github/actions/setup-flutter
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
           pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
-      - name: Resolve Dart workspace dependencies (FFI round-trip only)
-        if: needs.plan.outputs.ffi_roundtrip == 'true' && matrix.shard == 1
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::flutter pub get --enforce-lockfile"
-          if ! flutter pub get --enforce-lockfile --offline; then
-            bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-          fi
-          echo "::endgroup::"
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::Install Rust toolchain"
-          bash .github/scripts/install-rust.sh
-          echo "::endgroup::"
-      - name: Restore Rust cargo cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Setup Rust toolchain, cargo cache, and cargo-nextest
+        uses: ./.github/actions/setup-rust
         with:
-          shared-key: rust-fortress-v3-${{ matrix.os }} # shared with mutants.yml, nightly-fuzz.yml, and release.yml (keep key version and Linux mold linker flags aligned)
-          cache-workspace-crates: true
-          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && matrix.shard == 1 }}
-          cache-bin: false
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: cargo-nextest@0.9.152
+          cache-shared-key: rust-fortress-v3-${{ matrix.os }} # shared with mutants.yml, nightly-fuzz.yml, and release.yml (keep key version and Linux mold linker flags aligned)
+          cache-workspace-crates: "true"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && matrix.shard == 1 }}
+          install-tools: cargo-nextest@0.9.152
       - name: Run Rust nextest, doctests, and daemon/FFI build
         shell: bash
         env:
@@ -1462,12 +1334,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Flutter SDK
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: ./.github/actions/setup-flutter
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-          pub-cache: true
       - name: Restore cached bistre_guard binary
         id: guard-bin-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1489,12 +1358,6 @@ jobs:
           report_json="${ci_dir}/flutter-report.json"
           : > "$gates_tsv"
           : > "$fail_log"
-
-          echo "::group::Resolve Dart workspace dependencies"
-          if ! flutter pub get --enforce-lockfile --offline; then
-            bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-          fi
-          echo "::endgroup::"
 
           printf '{"skip_native":true}\n' > .dart_tool/bistre_hook_mode.json
           trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
@@ -1618,12 +1481,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Flutter SDK
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: ./.github/actions/setup-flutter
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-          pub-cache: true
       - name: Restore cached Arabic fallback font
         id: arabic-font-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1660,12 +1520,6 @@ jobs:
           fail_log="${ci_dir}/failure.log"
           : > "$gates_tsv"
           : > "$fail_log"
-
-          echo "::group::Resolve Dart workspace dependencies"
-          if ! flutter pub get --enforce-lockfile --offline; then
-            bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-          fi
-          echo "::endgroup::"
 
           printf '{"skip_native":true}\n' > .dart_tool/bistre_hook_mode.json
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
@@ -1732,16 +1586,10 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Ensure unzip shim (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: bash .github/scripts/ensure-windows-unzip.sh
       - name: Setup Flutter SDK
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: ./.github/actions/setup-flutter
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
           pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
       - name: Install Linux desktop build dependencies
         if: runner.os == 'Linux'
@@ -1751,15 +1599,6 @@ jobs:
           echo "::group::Install Linux GTK/Clang/Xvfb/mold packages"
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev xvfb mold
-          echo "::endgroup::"
-      - name: Resolve Dart workspace dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::flutter pub get --enforce-lockfile"
-          if ! flutter pub get --enforce-lockfile --offline; then
-            bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-          fi
           echo "::endgroup::"
       - name: Restore cached desktop release Rust binaries
         id: desktop-rust-bin-cache
@@ -1771,22 +1610,13 @@ jobs:
             target/release/libbistre_ffi.so
             target/release/bistre_ffi.dll
           key: bistre-desktop-rust-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock') }}
-      - name: Install pinned Rust toolchain
+      - name: Setup Rust toolchain and desktop release cache
         if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::Install Rust toolchain"
-          bash .github/scripts/install-rust.sh
-          echo "::endgroup::"
-      - name: Restore Rust desktop release cache
-        if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        uses: ./.github/actions/setup-rust
         with:
-          shared-key: flutter-desktop-v5-${{ matrix.os }}
-          cache-workspace-crates: false
-          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
-          cache-bin: false
+          cache-shared-key: flutter-desktop-v5-${{ matrix.os }}
+          cache-workspace-crates: "false"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
       - name: Build release daemon & FFI library and smoke-test daemon
         shell: bash
         env:
@@ -2007,33 +1837,11 @@ jobs:
           persist-credentials: false
       - name: Fetch PR base commit for diff-scoped Android Clippy
         if: github.event_name == 'pull_request'
-        shell: bash
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          valid_sha='^[0-9a-f]{40}$'
-          if [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
-            auth_b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-            git_fetch() {
-              GIT_CONFIG_COUNT=1 \
-                GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
-                GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}" \
-                git fetch --no-tags "$@"
-            }
-            git_fetch --depth=2 origin "$BASE_SHA" "$HEAD_SHA"
-            depth=20
-            while ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1; do
-              git_fetch --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA" || break
-              if [ "$depth" -ge 320 ]; then
-                git_fetch --unshallow origin || true
-                break
-              fi
-              depth=$((depth * 2))
-            done
-          fi
+        uses: ./.github/actions/fetch-pr-base
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+          token: ${{ github.token }}
       - name: Setup Temurin JDK 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -2060,27 +1868,18 @@ jobs:
           set -euo pipefail
           mkdir -p "${HOME}/.gradle/init.d"
           cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
-      - name: Install pinned Rust toolchain (aarch64-linux-android)
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::Install Rust toolchain (clippy, aarch64-linux-android)"
-          bash .github/scripts/install-rust.sh --component clippy --target aarch64-linux-android
-          echo "::endgroup::"
-      - name: Restore Rust Android cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Setup Rust toolchain and Android arm64 cache
+        uses: ./.github/actions/setup-rust
         with:
-          shared-key: android-arm64-v3
-          cache-workspace-crates: false
-          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
-          cache-bin: false
+          components: clippy
+          target: aarch64-linux-android
+          cache-shared-key: android-arm64-v3
+          cache-workspace-crates: "false"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
       - name: Setup Flutter SDK
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: ./.github/actions/setup-flutter
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-          pub-cache: true
       - name: Prepare writable Android SDK cache directories
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
@@ -2099,15 +1898,6 @@ jobs:
           set -euo pipefail
           echo "::group::Provision Android SDK & NDK"
           bash .github/scripts/provision-android-sdk.sh
-          echo "::endgroup::"
-      - name: Resolve Dart workspace dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::flutter pub get --enforce-lockfile"
-          if ! flutter pub get --enforce-lockfile --offline; then
-            bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-          fi
           echo "::endgroup::"
       - name: Run Clippy for Android code paths
         shell: bash
@@ -2379,27 +2169,17 @@ jobs:
           set -euo pipefail
           mkdir -p "${HOME}/.gradle/init.d"
           cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
-      - name: Install pinned Rust toolchain (x86_64-linux-android)
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::Install Rust toolchain (x86_64-linux-android)"
-          bash .github/scripts/install-rust.sh --target x86_64-linux-android
-          echo "::endgroup::"
-      - name: Restore Rust Android x86_64 cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Setup Rust toolchain and Android x86_64 cache
+        uses: ./.github/actions/setup-rust
         with:
-          shared-key: android-x64-v1
-          cache-workspace-crates: false
-          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
-          cache-bin: false
+          target: x86_64-linux-android
+          cache-shared-key: android-x64-v1
+          cache-workspace-crates: "false"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
       - name: Setup Flutter SDK
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: ./.github/actions/setup-flutter
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-          pub-cache: true
       - name: Prepare writable Android SDK cache directories
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
@@ -2418,15 +2198,6 @@ jobs:
           set -euo pipefail
           echo "::group::Provision Android SDK & NDK"
           bash .github/scripts/provision-android-sdk.sh
-          echo "::endgroup::"
-      - name: Resolve Dart workspace dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::flutter pub get --enforce-lockfile"
-          if ! flutter pub get --enforce-lockfile --offline; then
-            bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-          fi
           echo "::endgroup::"
       - name: Build Android x86_64 emulator release APK
         working-directory: apps/bistre_app
@@ -2617,24 +2388,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mold valgrind
           echo "::endgroup::"
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::Install Rust toolchain"
-          bash .github/scripts/install-rust.sh
-          echo "::endgroup::"
-      - name: Restore Rust cargo cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Setup Rust toolchain, cargo cache, and cargo-nextest
+        uses: ./.github/actions/setup-rust
         with:
-          shared-key: rust-fortress-v3-ubuntu-24.04
-          cache-workspace-crates: false
-          save-if: false
-          cache-bin: false
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: cargo-nextest@0.9.152
+          cache-shared-key: rust-fortress-v3-ubuntu-24.04
+          cache-workspace-crates: "false"
+          cache-save-if: "false"
+          install-tools: cargo-nextest@0.9.152
       - name: Run Linux Callgrind Ir benchmark and bounded-memory cgroup stress check
         shell: bash
         run: |

@@ -1,0 +1,46 @@
+name: Fetch PR Base Commit
+description: Deepen a shallow checkout so git merge-base succeeds between base-sha and head-sha without persisting credentials.
+
+inputs:
+  base-sha:
+    description: 40-character base commit SHA
+    required: true
+  head-sha:
+    description: 40-character head commit SHA
+    required: true
+  token:
+    description: GitHub token used for transient git fetch basic auth
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch base and head commits for diff scoping
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base-sha }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        valid_sha='^[0-9a-f]{40}$'
+        zero_sha='0000000000000000000000000000000000000000'
+        if [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] && [ "$BASE_SHA" != "$zero_sha" ]; then
+          auth_b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\r\n')"
+          git_fetch() {
+            GIT_CONFIG_COUNT=1 \
+              GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}" \
+              git fetch --no-tags "$@"
+          }
+          git_fetch --depth=2 origin "$BASE_SHA" "$HEAD_SHA"
+          depth=20
+          while ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1; do
+            git_fetch --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA" || break
+            if [ "$depth" -ge 320 ]; then
+              git_fetch --unshallow origin || true
+              break
+            fi
+            depth=$((depth * 2))
+          done
+        fi
