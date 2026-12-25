@@ -4,8 +4,12 @@
 //! artifacts, session metadata, and branch folds into one canonical data structure.
 
 pub mod encoding;
+pub mod fold;
+#[cfg(test)]
+mod fold_tests;
 pub mod graph;
 pub mod migrate;
+pub mod replay;
 #[cfg(test)]
 mod tests;
 
@@ -15,7 +19,16 @@ use serde::{Deserialize, Serialize};
 use crate::{BistreError, BistreResult, DiagnosticKey, NodeRole, ToolRiskTier};
 
 pub use encoding::{compute_node_id, decode_hex_bytes, encode_canonical_payload, encode_hex_bytes};
+pub use fold::{
+    DEFAULT_FOLD_SUMMARY_CHARS, FoldBranchRequest, FoldBudget, FoldOutcome, FoldPlan,
+    build_branch_fold_node, default_dag_node_tokens, deterministic_fold_summary,
+    fold_branch_in_dag, partition_dag_turn_groups, plan_branch_fold, truncate_summary_chars,
+};
 pub use graph::InMemoryDag;
+pub use replay::{
+    LegacyFoldSpanInput, dag_node_to_record, fold_legacy_span_in_dag, project_dag_nodes_to_records,
+    project_dag_ref_records, project_folded_context, unfold_branch,
+};
 
 /// Content-addressed 64-character lowercase hex BLAKE3 digest identifying a [`DagNode`].
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

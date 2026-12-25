@@ -62,6 +62,14 @@ impl InMemoryDag {
         self.nodes.get(id)
     }
 
+    /// Resolves a legacy silo ID (such as a `nodes.id` UUID) to its mirrored [`DagNode`].
+    #[must_use]
+    pub fn find_by_legacy_id(&self, thread_id: &str, legacy_id: &str) -> Option<&DagNode> {
+        self.nodes
+            .values()
+            .find(|n| n.thread_id == thread_id && n.payload.legacy_id() == Some(legacy_id))
+    }
+
     /// Total number of unique content-addressed nodes in the DAG.
     #[must_use]
     pub fn len(&self) -> usize {

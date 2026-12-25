@@ -1,0 +1,473 @@
+//! Pure, storage-independent Branch Folding engine over the Content-Addressed Node DAG.
+//!
+//! Replaces multi-tier compaction heuristics with deterministic fold-point selection,
+//! content-addressed `NodePayload::BranchFold` nodes, active context projection, and
+//! lossless branch unfolding.
+
+use std::collections::HashSet;
+
+use serde_json::Value;
+
+use crate::{BistreResult, NodeRole};
+
+use super::replay::project_folded_context;
+use super::{DagNode, InMemoryDag, NodeId, NodeKind, NodePayload};
+
+/// Default character cap for a deterministic branch fold summary.
+pub const DEFAULT_FOLD_SUMMARY_CHARS: usize = 6_000;
+/// Minimum character budget reserved for a fold summary when squeezing into a tight window.
+pub const MIN_FOLD_SUMMARY_CHARS: usize = 64;
+
+/// Deterministic context-budget parameters controlling branch folding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FoldBudget {
+    /// Strict target upper bound in tokens for the projected active context (0 = force fold by tail budget).
+    pub max_context_tokens: u64,
+    /// Verbatim token budget preserved at the recent tail of the branch.
+    pub keep_recent_tokens: u64,
+    /// Minimum number of recent atomic turn groups preserved verbatim at the tail.
+    pub min_recent_groups: usize,
+    /// Maximum characters permitted in the fold summary body.
+    pub max_summary_chars: usize,
+}
+
+impl FoldBudget {
+    /// Builds a deterministic fold budget scaled for a context window of `max_context_tokens`.
+    #[must_use]
+    pub fn for_window(max_context_tokens: u64) -> Self {
+        let keep_recent = (max_context_tokens / 4).max(1);
+        Self {
+            max_context_tokens,
+            keep_recent_tokens: keep_recent,
+            min_recent_groups: 2,
+            max_summary_chars: DEFAULT_FOLD_SUMMARY_CHARS,
+        }
+    }
+
+    /// Builds an explicit fold budget with custom recent-tail retention.
+    #[must_use]
+    pub const fn with_recent(
+        max_context_tokens: u64,
+        keep_recent_tokens: u64,
+        min_recent_groups: usize,
+    ) -> Self {
+        Self {
+            max_context_tokens,
+            keep_recent_tokens,
+            min_recent_groups,
+            max_summary_chars: DEFAULT_FOLD_SUMMARY_CHARS,
+        }
+    }
+}
+
+/// Deterministic fold plan produced by [`plan_branch_fold`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoldPlan {
+    /// Preserved ancestor immediately preceding the folded span (e.g. pinned prefix), if any.
+    pub fold_ancestor: Option<NodeId>,
+    /// Content-addressed head of the folded span.
+    pub folded_branch_head: NodeId,
+    /// Chronological IDs of active nodes collapsed into the fold.
+    pub folded_node_ids: Vec<NodeId>,
+    /// Chronological IDs of recent tail nodes re-anchored after the fold.
+    pub kept_node_ids: Vec<NodeId>,
+    /// Cumulative number of original nodes covered by this fold.
+    pub folded_count: u32,
+}
+
+/// Input parameters for [`fold_branch_in_dag`].
+#[derive(Debug, Clone, Copy)]
+pub struct FoldBranchRequest<'a> {
+    pub thread_id: &'a str,
+    pub head_id: &'a NodeId,
+    pub budget: FoldBudget,
+    pub pinned_start: Option<&'a NodeId>,
+    pub ref_name: Option<&'a str>,
+    pub created_at_ms: i64,
+}
+
+/// Outcome of executing [`fold_branch_in_dag`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FoldOutcome {
+    /// Active context already fits within budget or has no foldable prefix.
+    Unchanged {
+        head_id: NodeId,
+        projected_tokens: u64,
+    },
+    /// A new content-addressed `BranchFold` node was created and recent turns re-anchored.
+    Folded {
+        fold_node: Box<DagNode>,
+        new_head_id: NodeId,
+        reanchored_tail: Vec<DagNode>,
+        projected_tokens: u64,
+    },
+}
+
+/// Deterministic storage-independent token estimator for a [`DagNode`] (`ceil(bytes / 4) + 4`).
+#[must_use]
+pub fn default_dag_node_tokens(node: &DagNode) -> u64 {
+    let bytes: usize = match &node.payload {
+        NodePayload::Message {
+            content,
+            provider_meta_json,
+            ..
+        } => content
+            .len()
+            .saturating_add(provider_meta_json.as_deref().map_or(0, str::len)),
+        NodePayload::BranchFold { summary, .. } => summary.len(),
+        NodePayload::Plan {
+            title, body_json, ..
+        } => title.len().saturating_add(body_json.len()),
+        NodePayload::ToolCall {
+            tool_name,
+            input_json,
+            output_json,
+            ..
+        } => tool_name
+            .len()
+            .saturating_add(input_json.len())
+            .saturating_add(output_json.len()),
+        NodePayload::Artifact {
+            filename,
+            extracted_text,
+            ..
+        } => filename.len().saturating_add(extracted_text.len()),
+        NodePayload::Diff { file_path, .. } => file_path.len(),
+        NodePayload::SessionMeta { key, value } => key.len().saturating_add(value.len()),
+    };
+    u64::try_from(bytes.div_ceil(4))
+        .unwrap_or(u64::MAX)
+        .saturating_add(4)
+}
+
+fn dag_node_is_tool_result(node: &DagNode) -> bool {
+    matches!(
+        &node.payload,
+        NodePayload::Message {
+            role: NodeRole::Tool,
+            ..
+        }
+    )
+}
+
+fn dag_node_has_tool_calls(node: &DagNode) -> bool {
+    let NodePayload::Message {
+        role: NodeRole::Assistant,
+        provider_meta_json: Some(raw),
+        ..
+    } = &node.payload
+    else {
+        return false;
+    };
+    let Ok(val) = serde_json::from_str::<Value>(raw) else {
+        return false;
+    };
+    val.get("tool_calls")
+        .and_then(Value::as_array)
+        .is_some_and(|a| !a.is_empty())
+}
+
+/// Partitions `nodes` into atomic turn groups `[start, end)` so an assistant turn with
+/// tool calls is never separated from its immediately following `NodeRole::Tool` results.
+#[must_use]
+pub fn partition_dag_turn_groups(nodes: &[&DagNode]) -> Vec<(usize, usize)> {
+    let mut groups: Vec<(usize, usize)> = Vec::new();
+    let mut i = 0_usize;
+    while let Some(&node) = nodes.get(i) {
+        if dag_node_is_tool_result(node) {
+            if let Some((_, end)) = groups.last_mut() {
+                *end = i.saturating_add(1);
+            } else {
+                groups.push((i, i.saturating_add(1)));
+            }
+            i += 1;
+            continue;
+        }
+        let start = i;
+        i += 1;
+        if dag_node_has_tool_calls(node) {
+            while nodes.get(i).is_some_and(|n| dag_node_is_tool_result(n)) {
+                i += 1;
+            }
+        }
+        groups.push((start, i));
+    }
+    groups
+}
+
+fn sum_tokens(nodes: &[&DagNode], token_fn: &dyn Fn(&DagNode) -> u64) -> u64 {
+    nodes
+        .iter()
+        .fold(0_u64, |acc, n| acc.saturating_add(token_fn(n)))
+}
+
+fn cumulative_folded_count(nodes: &[&DagNode]) -> u32 {
+    nodes.iter().fold(0_u32, |acc, n| match n.payload {
+        NodePayload::BranchFold { folded_count, .. } => acc.saturating_add(folded_count),
+        _ => acc.saturating_add(1),
+    })
+}
+
+fn select_split_index(
+    foldable: &[&DagNode],
+    groups: &[(usize, usize)],
+    budget: &FoldBudget,
+    tail_token_cap: Option<u64>,
+    token_fn: &dyn Fn(&DagNode) -> u64,
+) -> Option<usize> {
+    if groups.len() <= 1 {
+        return None;
+    }
+    let min_groups = budget.min_recent_groups;
+    let effective_keep = tail_token_cap.map_or(budget.keep_recent_tokens, |cap| {
+        budget.keep_recent_tokens.min(cap)
+    });
+    let (mut kept_tokens, mut kept_groups, mut split_group) = (0_u64, 0_usize, groups.len());
+    for (g_idx, &(start, end)) in groups.iter().enumerate().rev() {
+        let group_tokens = sum_tokens(foldable.get(start..end).unwrap_or_default(), token_fn);
+        let next_tokens = kept_tokens.saturating_add(group_tokens);
+        let exceeds_hard_cap = tail_token_cap.is_some_and(|cap| next_tokens > cap);
+        if kept_groups >= min_groups && next_tokens > effective_keep {
+            break;
+        }
+        if kept_groups > 0 && exceeds_hard_cap {
+            break;
+        }
+        kept_tokens = next_tokens;
+        kept_groups = kept_groups.saturating_add(1);
+        split_group = g_idx;
+    }
+    if split_group == 0 {
+        return None;
+    }
+    groups
+        .get(split_group)
+        .map(|&(start, _)| start)
+        .filter(|&idx| idx > 0 && idx < foldable.len())
+}
+
+/// Deterministically selects a fold point over `active` respecting `budget` and `pinned_start`.
+///
+/// Returns `None` when `active` already fits within `budget.max_context_tokens` or when no
+/// non-trivial prefix can be folded without violating atomic turn-group or idempotency bounds.
+#[must_use]
+pub fn plan_branch_fold(
+    active: &[&DagNode],
+    budget: &FoldBudget,
+    pinned_start: Option<&NodeId>,
+    token_fn: &dyn Fn(&DagNode) -> u64,
+) -> Option<FoldPlan> {
+    let total_tokens = sum_tokens(active, token_fn);
+    if budget.max_context_tokens > 0 && total_tokens <= budget.max_context_tokens {
+        return None;
+    }
+    let all_groups = partition_dag_turn_groups(active);
+    let prefix_end = pinned_start
+        .and_then(|pin| active.iter().position(|n| &n.id == pin))
+        .map_or(0, |pos| {
+            all_groups
+                .iter()
+                .find(|&&(s, e)| pos >= s && pos < e)
+                .map_or(pos.saturating_add(1), |&(_, e)| e)
+        });
+    let fold_ancestor = prefix_end
+        .checked_sub(1)
+        .and_then(|idx| active.get(idx))
+        .map(|n| n.id.clone());
+    let foldable = active.get(prefix_end..).unwrap_or_default();
+    if foldable.len() < 2 {
+        return None;
+    }
+    let pinned_tokens = sum_tokens(active.get(..prefix_end).unwrap_or_default(), token_fn);
+    let summary_floor_tokens = u64::try_from(MIN_FOLD_SUMMARY_CHARS / 4 + 4).unwrap_or(20);
+    let tail_cap = (budget.max_context_tokens > 0).then(|| {
+        budget
+            .max_context_tokens
+            .saturating_sub(pinned_tokens.saturating_add(summary_floor_tokens))
+    });
+    let groups = partition_dag_turn_groups(foldable);
+    let split_idx = select_split_index(foldable, &groups, budget, tail_cap, token_fn)?;
+    let to_fold = foldable.get(..split_idx)?;
+    let kept = foldable.get(split_idx..)?;
+    if to_fold.is_empty()
+        || (to_fold.len() == 1
+            && to_fold
+                .first()
+                .is_some_and(|n| n.kind == NodeKind::BranchFold))
+    {
+        return None;
+    }
+    let folded_branch_head = to_fold.last()?.id.clone();
+    Some(FoldPlan {
+        fold_ancestor,
+        folded_branch_head,
+        folded_node_ids: to_fold.iter().map(|n| n.id.clone()).collect(),
+        kept_node_ids: kept.iter().map(|n| n.id.clone()).collect(),
+        folded_count: cumulative_folded_count(to_fold),
+    })
+}
+
+/// Builds a content-addressed [`DagNode`] with `NodePayload::BranchFold` linking
+/// `fold_ancestor` (when present) and `folded_branch_head`.
+pub fn build_branch_fold_node(
+    thread_id: String,
+    plan: &FoldPlan,
+    summary: String,
+    created_at_ms: i64,
+) -> BistreResult<DagNode> {
+    let mut parents = Vec::with_capacity(2);
+    if let Some(anc) = &plan.fold_ancestor
+        && anc != &plan.folded_branch_head
+    {
+        parents.push(anc.clone());
+    }
+    parents.push(plan.folded_branch_head.clone());
+    let payload = NodePayload::BranchFold {
+        summary,
+        folded_branch_head: plan.folded_branch_head.clone(),
+        folded_count: plan.folded_count,
+    };
+    DagNode::new(thread_id, parents, payload, created_at_ms)
+}
+
+/// Truncates `text` to at most `max_chars` Unicode scalar values without splitting UTF-8 codepoints.
+#[must_use]
+pub fn truncate_summary_chars(text: &str, max_chars: usize) -> String {
+    let trimmed = text.trim();
+    if trimmed.chars().count() <= max_chars {
+        return trimmed.to_owned();
+    }
+    if max_chars <= 3 {
+        return trimmed.chars().take(max_chars).collect();
+    }
+    let mut out: String = trimmed.chars().take(max_chars - 3).collect();
+    out.push_str("...");
+    out
+}
+
+/// Deterministic fallback summary generator over folded DAG nodes, strictly bounded to `max_chars`.
+#[must_use]
+pub fn deterministic_fold_summary(nodes: &[&DagNode], max_chars: usize) -> String {
+    let mut lines = Vec::with_capacity(nodes.len().saturating_add(1));
+    lines.push(format!("[Folded {} nodes]", cumulative_folded_count(nodes)));
+    let per_item = (max_chars / nodes.len().max(1)).clamp(32, 240);
+    for node in nodes {
+        let snippet = match &node.payload {
+            NodePayload::Message { role, content, .. } => {
+                format!(
+                    "{}: {}",
+                    role.as_str(),
+                    truncate_summary_chars(content, per_item)
+                )
+            }
+            NodePayload::BranchFold {
+                summary,
+                folded_count,
+                ..
+            } => format!(
+                "prior_fold({folded_count}): {}",
+                truncate_summary_chars(summary, per_item)
+            ),
+            NodePayload::ToolCall {
+                tool_name, status, ..
+            } => {
+                format!("tool({tool_name}): {status}")
+            }
+            NodePayload::Plan { title, status, .. } => format!("plan({status}): {title}"),
+            NodePayload::Diff { file_path, .. } => format!("diff: {file_path}"),
+            NodePayload::Artifact { filename, .. } => format!("artifact: {filename}"),
+            NodePayload::SessionMeta { key, .. } => format!("meta: {key}"),
+        };
+        lines.push(snippet);
+    }
+    truncate_summary_chars(&lines.join("\n"), max_chars)
+}
+
+fn summary_char_cap(budget: &FoldBudget, pinned_and_kept_tokens: u64) -> usize {
+    if budget.max_context_tokens == 0 {
+        return budget.max_summary_chars.max(MIN_FOLD_SUMMARY_CHARS);
+    }
+    let avail_tokens = budget
+        .max_context_tokens
+        .saturating_sub(pinned_and_kept_tokens)
+        .saturating_sub(4);
+    let token_chars = usize::try_from(avail_tokens.saturating_mul(4)).unwrap_or(usize::MAX);
+    token_chars.min(budget.max_summary_chars).max(16)
+}
+
+pub(super) fn reanchor_tail_in_dag(
+    dag: &mut InMemoryDag,
+    thread_id: &str,
+    fold_node_id: NodeId,
+    kept_payloads: Vec<(NodePayload, i64)>,
+    ref_info: Option<(&str, i64)>,
+) -> BistreResult<(Vec<DagNode>, NodeId)> {
+    let mut cursor = fold_node_id;
+    let mut reanchored = Vec::with_capacity(kept_payloads.len());
+    for (payload, ts) in kept_payloads {
+        let node = DagNode::new(thread_id.to_owned(), vec![cursor], payload, ts)?;
+        cursor = node.id.clone();
+        dag.insert(node.clone())?;
+        reanchored.push(node);
+    }
+    if let Some((ref_name, ts)) = ref_info {
+        dag.set_ref(thread_id.to_owned(), ref_name, cursor.clone(), ts)?;
+    }
+    Ok((reanchored, cursor))
+}
+
+/// Executes a deterministic branch fold inside `dag`, persisting the content-addressed
+/// `BranchFold` node, re-anchoring kept tail nodes on top of it, and updating `req.ref_name`.
+pub fn fold_branch_in_dag(
+    dag: &mut InMemoryDag,
+    req: &FoldBranchRequest<'_>,
+    summarize: impl FnOnce(&[&DagNode], usize) -> String,
+    token_fn: &dyn Fn(&DagNode) -> u64,
+) -> BistreResult<FoldOutcome> {
+    let active = project_folded_context(dag, req.head_id)?;
+    let current_tokens = sum_tokens(&active, token_fn);
+    let Some(plan) = plan_branch_fold(&active, &req.budget, req.pinned_start, token_fn) else {
+        return Ok(FoldOutcome::Unchanged {
+            head_id: req.head_id.clone(),
+            projected_tokens: current_tokens,
+        });
+    };
+    let fold_set: HashSet<&NodeId> = plan.folded_node_ids.iter().collect();
+    let mut to_fold = Vec::with_capacity(plan.folded_node_ids.len());
+    let mut retained_tokens = 0_u64;
+    for node in &active {
+        if fold_set.contains(&node.id) {
+            to_fold.push(*node);
+        } else {
+            retained_tokens = retained_tokens.saturating_add(token_fn(node));
+        }
+    }
+    let char_cap = summary_char_cap(&req.budget, retained_tokens);
+    let bounded_summary = truncate_summary_chars(&summarize(&to_fold, char_cap), char_cap);
+    let kept_payloads: Vec<(NodePayload, i64)> = plan
+        .kept_node_ids
+        .iter()
+        .filter_map(|id| dag.get(id).map(|n| (n.payload.clone(), n.created_at_ms)))
+        .collect();
+    let fold_node = build_branch_fold_node(
+        req.thread_id.to_owned(),
+        &plan,
+        bounded_summary,
+        req.created_at_ms,
+    )?;
+    dag.insert(fold_node.clone())?;
+    let (reanchored_tail, cursor) = reanchor_tail_in_dag(
+        dag,
+        req.thread_id,
+        fold_node.id.clone(),
+        kept_payloads,
+        req.ref_name.map(|r| (r, req.created_at_ms)),
+    )?;
+    let projected = project_folded_context(dag, &cursor)?;
+    Ok(FoldOutcome::Folded {
+        fold_node: Box::new(fold_node),
+        new_head_id: cursor,
+        reanchored_tail,
+        projected_tokens: sum_tokens(&projected, token_fn),
+    })
+}
