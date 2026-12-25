@@ -171,10 +171,19 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
             ratio: ratio,
             reduceMotionOverride: ctrl.reduceMotionOverride,
           ),
-          BistreSettingsSection(
-            title: l10n.t(L10nKey.settingsTrustCeilingHeading),
-            children: [
-              settingsToggleRow(
+          SchemaSettingsSheet(
+            controller: ctrl,
+            sectionIds: const [
+              'trust.budget',
+              'trust.prices',
+              'trust.privacy',
+              'trust.preset',
+            ],
+            excludeRowIds: isUnlimited
+                ? const {'wallet_daily_ceiling_micros'}
+                : const <String>{},
+            customRowBuilders: {
+              'wallet_unlimited': (_) => settingsToggleRow(
                 anchorKey: 'trust.unlimited',
                 label: l10n.t(L10nKey.settingsBudgetUnlimitedToggle),
                 value: isUnlimited,
@@ -195,33 +204,27 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                   }
                 },
               ),
-              if (!isUnlimited)
-                BistreSettingRow(
-                  anchorKey: 'trust.custom_amount',
-                  label: l10n.t(L10nKey.settingsBudgetCustomAmount),
-                  bottom: bistreColumn([
-                    _buildDailyLimitInput(context, l10n),
-                    bistreWrap([
-                      for (final preset in _quickCaps)
-                        InkChip(
-                          label: rtl ? l10n.isolateLtr(preset.$2) : preset.$2,
-                          tooltip: l10n.t(L10nKey.settingsBudgetQuickCapHint, {
-                            'amount': rtl
-                                ? l10n.isolateLtr(preset.$2)
-                                : preset.$2,
-                          }),
-                          selected: capMicros == preset.$1,
-                          onSelected: () => _applyCap(preset.$1),
-                        ),
-                    ], spacing: 6),
-                  ], spacing: 10),
-                ),
-            ],
-          ),
-          SchemaSettingsSheet(
-            controller: ctrl,
-            sectionIds: const ['trust.budget', 'trust.privacy', 'trust.preset'],
-            excludeRowIds: const {'wallet_daily_ceiling_micros'},
+              'wallet_daily_ceiling_micros': (ctx) => BistreSettingRow(
+                anchorKey: 'trust.daily_limit',
+                label: l10n.t(L10nKey.settingsBudgetCustomAmount),
+                bottom: bistreColumn([
+                  _buildDailyLimitInput(ctx, l10n),
+                  bistreWrap([
+                    for (final preset in _quickCaps)
+                      InkChip(
+                        label: rtl ? l10n.isolateLtr(preset.$2) : preset.$2,
+                        tooltip: l10n.t(L10nKey.settingsBudgetQuickCapHint, {
+                          'amount': rtl
+                              ? l10n.isolateLtr(preset.$2)
+                              : preset.$2,
+                        }),
+                        selected: capMicros == preset.$1,
+                        onSelected: () => _applyCap(preset.$1),
+                      ),
+                  ], spacing: 6),
+                ], spacing: 10),
+              ),
+            },
             rowBottomBuilders: {
               'pricing_auto_refresh': (_) => EngravedButton(
                 label: l10n.t(L10nKey.settingsPricesRefreshNow),

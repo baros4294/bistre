@@ -21,7 +21,7 @@ import '../shell/android_setup_modals.dart';
 import '../shell/schema_settings_sheet.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
-import '../shell/settings_search_registry.dart' show SettingsDisclosureIds;
+import '../shell/settings_search.dart' show SettingsDisclosureIds;
 import 'agent_sleep_section.dart';
 import 'android_termux_bridge_card.dart';
 import 'mcp_import_dialog.dart';
@@ -85,6 +85,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     'agent.mcp',
     'agent.keep_awake',
     'agent.windows_battery',
+    'agent.daemon_keep_alive',
     'agent.unattended_policy',
     'agent.computer_use',
     'agent.phone_use',
@@ -374,7 +375,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     return [
       SchemaSettingsSheet(
         controller: ctrl,
-        sectionIds: const ['agent.behavior'],
+        sectionIds: const ['agent.workspace'],
       ),
       BistreSettingsSection(
         anchorKey: 'agent.workspace_dir',
