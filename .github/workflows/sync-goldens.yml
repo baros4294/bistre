@@ -93,11 +93,9 @@ jobs:
           BISTRE_CAPTURE_GALLERY: "1"
         run: |
           set -euo pipefail
-          mkdir -p .dart_tool
           bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-          printf '{"skip_native":true}\n' > .dart_tool/bistre_hook_mode.json
           stage_dir="$(mktemp -d)"
-          trap 'rm -f .dart_tool/bistre_hook_mode.json; rm -rf "$stage_dir"' EXIT
+          trap 'rm -rf "$stage_dir"' EXIT
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
           rm -rf build/ui_gallery
           env BISTRE_GOLDENS=write flutter test -P gallery test/gallery_test.dart
