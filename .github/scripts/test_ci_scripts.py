@@ -1037,18 +1037,20 @@ class ScriptHygieneTests(unittest.TestCase):
 
     def test_windows_unzip_shim_matches_flutter_setup_in_rust_jobs(self) -> None:
         ci_yml = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        setup_flutter = (REPO_ROOT / ".github/actions/setup-flutter/action.yml").read_text(encoding="utf-8")
         for marker, next_marker in (
             ("  rust-lint:\n", "\n  rust-test:\n"),
             ("  rust-test:\n", "\n  flutter-test:\n"),
         ):
             self.assertIn(marker, ci_yml)
             rust_job = ci_yml.split(marker, 1)[1].split(next_marker, 1)[0]
-            shim_idx = rust_job.index("bash .github/scripts/ensure-windows-unzip.sh")
-            flutter_idx = rust_job.index("uses: subosito/flutter-action@")
-            self.assertLess(shim_idx, flutter_idx)
-            shim_block = rust_job[rust_job.rfind("- name: Ensure unzip shim", 0, shim_idx) : shim_idx]
-            self.assertIn("if: runner.os == 'Windows'\n", shim_block)
-            self.assertNotIn("ffi_roundtrip", shim_block)
+            self.assertIn("uses: ./.github/actions/setup-flutter", rust_job)
+        shim_idx = setup_flutter.index("bash .github/scripts/ensure-windows-unzip.sh")
+        flutter_idx = setup_flutter.index("uses: subosito/flutter-action@")
+        self.assertLess(shim_idx, flutter_idx)
+        shim_block = setup_flutter[setup_flutter.rfind("- name: Ensure unzip shim", 0, shim_idx) : shim_idx]
+        self.assertIn("if: runner.os == 'Windows'\n", shim_block)
+        self.assertNotIn("ffi_roundtrip", shim_block)
 
 
 class PolicyGateWorkflowContractTests(unittest.TestCase):
@@ -1065,7 +1067,9 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             self.assertNotIn("Policy Gate (Lane 2)", wf)
             self.assertNotIn("bistre/policy-gate", wf)
 
-        self.assertIn('workflows: ["CI", "CodeQL"]', automerge_wf)
+        self.assertIn('workflows: ["CI"]', automerge_wf)
+        self.assertIn("for wf in ci.yml; do", automerge_wf)
+        self.assertNotIn("codeql.yml", automerge_wf)
         self.assertIn("dependabot-automerge-run-", automerge_wf)
         self.assertIn("github.event.workflow_run.actor.login == 'dependabot[bot]'", automerge_wf)
         self.assertIn("needs: [validate-metadata]", automerge_wf)
@@ -1074,11 +1078,10 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertNotIn("pubspec.lock", automerge_wf)
         self.assertNotIn(".github/workflows/*", automerge_wf)
 
-        self.assertIn('workflows: ["CI", "CodeQL", "Mutation Testing (Diff-Scoped)"]', stitch_wf)
-        self.assertIn("for wf in ci.yml codeql.yml; do", stitch_wf)
-        self.assertIn('if [ "$wf" = "codeql.yml" ] && [ "$is_golden_sync" = "true" ]; then', stitch_wf)
-        self.assertIn('required=(pr_kind != "golden_sync")', stitch_wf)
-        self.assertIn("workflows/mutants.yml/runs", stitch_wf)
+        self.assertIn('workflows: ["CI"]', stitch_wf)
+        self.assertIn('tracked_workflows = {"CI"}', stitch_wf)
+        self.assertNotIn("codeql.yml", stitch_wf)
+        self.assertNotIn("mutants.yml", stitch_wf)
         self.assertIn("GH_TOKEN: ${{ github.token }}", stitch_wf)
         self.assertNotIn("GH_TOKEN=\"$UPDATE_BRANCH_TOKEN\" gh pr merge", stitch_wf)
         self.assertNotIn("statuses: read", stitch_wf)
@@ -1799,119 +1802,15 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         end = wf.index("\n          PY\n", start)
         return "\n".join(ln[10:] if ln.startswith(" " * 10) else ln for ln in wf[start:end].splitlines())
 
-    def test_stitch_automerge_derives_mutants_paths_from_main_workflow(self) -> None:
+    def test_stitch_automerge_gates_only_on_ci_and_stays_zero_checkout(self) -> None:
         wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
         self.assertNotIn("actions/checkout", wf)
         self.assertNotIn('startswith("crates/bistre-storage/")', wf)
-        self.assertIn('Accept: application/vnd.github.raw+json', wf)
-        self.assertIn('repos/${REPO}/contents/.github/workflows/mutants.yml?ref=main', wf)
-
-        parser_src = self._extract_stitch_automerge_python(
-            wf, 'python3 - "$mutants_wf_file" "$mutants_paths_file" <<\'PY\'\n'
-        )
-        matcher_src = self._extract_stitch_automerge_python(
-            wf, 'mutants_required="$(python3 - "$mutants_paths_file" "$files_file" <<\'PY\'\n'
-        )
-
-        manifest_targets = [
-            line.strip()
-            for line in (REPO_ROOT / ".github" / "mutants-targets.txt").read_text(encoding="utf-8").splitlines()
-            if line.strip() and not line.strip().startswith("#")
-        ]
-        self.assertEqual(len(manifest_targets), 28)
-        expected_required = set(manifest_targets) | {
-            ".github/mutants-targets.txt",
-            ".github/workflows/mutants.yml",
-        }
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmp = pathlib.Path(tmpdir)
-            paths_json = tmp / "mutants-paths.json"
-            parse_proc = subprocess.run(
-                [sys.executable, "-c", parser_src, str(REPO_ROOT / ".github" / "workflows" / "mutants.yml"), str(paths_json)],
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-            self.assertIn("Loaded", parse_proc.stdout)
-            parsed_paths = json.loads(paths_json.read_text(encoding="utf-8"))
-            self.assertEqual(set(parsed_paths), expected_required)
-
-            def run_matcher(files: list[dict], patterns_file: pathlib.Path = paths_json) -> str:
-                files_json = tmp / "files.json"
-                files_json.write_text(json.dumps(files), encoding="utf-8", newline="\n")
-                proc = subprocess.run(
-                    [sys.executable, "-c", matcher_src, str(patterns_file), str(files_json)],
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                )
-                return proc.stdout.strip()
-
-            for path in sorted(expected_required):
-                with self.subTest(required_path=path):
-                    self.assertEqual(run_matcher([{"filename": path}]), "true")
-
-            self.assertEqual(
-                run_matcher([{"filename": "crates/bistre-crypto/src/fs_confinement_win32.rs"}]),
-                "true",
-            )
-            self.assertEqual(
-                run_matcher([{"filename": "docs/renamed.rs", "previous_filename": manifest_targets[0]}]),
-                "true",
-            )
-            for non_manifest in (
-                "crates/bistre-storage/src/prompt_repo.rs",
-                "crates/bistre-core/src/platform/desktop_helpers.rs",
-                "crates/bistre-core/src/platform/process_util_tests.rs",
-            ):
-                with self.subTest(non_manifest=non_manifest):
-                    self.assertEqual(run_matcher([{"filename": non_manifest}]), "false")
-
-            glob_paths = tmp / "glob-paths.json"
-            glob_paths.write_text(json.dumps(["crates/bistre-storage/*.rs"]), encoding="utf-8", newline="\n")
-            self.assertEqual(run_matcher([{"filename": "crates/bistre-storage/src/lib.rs"}], glob_paths), "true")
-
-    def test_stitch_automerge_mutants_parser_and_matcher_fail_closed(self) -> None:
-        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
-        parser_src = self._extract_stitch_automerge_python(
-            wf, 'python3 - "$mutants_wf_file" "$mutants_paths_file" <<\'PY\'\n'
-        )
-        matcher_src = self._extract_stitch_automerge_python(
-            wf, 'mutants_required="$(python3 - "$mutants_paths_file" "$files_file" <<\'PY\'\n'
-        )
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmp = pathlib.Path(tmpdir)
-            for label, payload in (
-                ("empty", ""),
-                ("no_paths", "name: Mutants\non:\n  pull_request:\n    branches: ['main']\n"),
-                ("unparseable", "<html>502 Bad Gateway</html>\n"),
-            ):
-                with self.subTest(payload=label):
-                    wf_file = tmp / f"{label}.yml"
-                    out_file = tmp / f"{label}.json"
-                    wf_file.write_text(payload, encoding="utf-8", newline="\n")
-                    proc = subprocess.run(
-                        [sys.executable, "-c", parser_src, str(wf_file), str(out_file)],
-                        capture_output=True,
-                        text=True,
-                        check=False,
-                    )
-                    self.assertNotEqual(proc.returncode, 0)
-                    self.assertFalse(out_file.exists())
-
-            empty_patterns = tmp / "empty-patterns.json"
-            empty_patterns.write_text("[]\n", encoding="utf-8", newline="\n")
-            files_json = tmp / "files.json"
-            files_json.write_text(json.dumps([{"filename": "README.md"}]), encoding="utf-8", newline="\n")
-            match_proc = subprocess.run(
-                [sys.executable, "-c", matcher_src, str(empty_patterns), str(files_json)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertNotEqual(match_proc.returncode, 0)
+        self.assertNotIn("mutants.yml", wf)
+        self.assertNotIn("codeql.yml", wf)
+        self.assertNotIn("mutants_required", wf)
+        self.assertIn('workflows: ["CI"]', wf)
+        self.assertIn("workflows/ci.yml/runs", wf)
 
     def test_automerge_workflows_use_job_level_concurrency_and_strict_actor_branch_filters(self) -> None:
         workflows_dir = REPO_ROOT / ".github" / "workflows"
@@ -1941,14 +1840,14 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             self.assertNotIn("Policy Gate (Lane 2)", wf, f"{name} must not trigger on or branch on Policy Gate (Lane 2)")
             self.assertIn("permissions: {}", wf)
 
-        self.assertIn('workflows: ["CI", "CodeQL", "Mutation Testing (Diff-Scoped)"]', stitch_wf)
+        self.assertIn('workflows: ["CI"]', stitch_wf)
         self.assertIn('branches: ["stitch/**"]', stitch_wf)
         self.assertNotIn("chore/sync-linux-goldens-*", stitch_wf.split("\njobs:\n", 1)[0])
         self.assertIn("github.event.workflow_run.event == 'workflow_dispatch'", stitch_wf)
         self.assertIn("startsWith(github.event.workflow_run.head_branch, 'stitch/')", stitch_wf)
         self.assertIn("github.event.workflow_run.actor.login == 'github-actions[bot]'", stitch_wf)
         self.assertNotIn("startsWith(github.event.workflow_run.head_branch, 'chore/sync-linux-goldens-')", stitch_wf)
-        self.assertIn('workflows: ["CI", "CodeQL"]', dep_wf)
+        self.assertIn('workflows: ["CI"]', dep_wf)
         self.assertIn('branches: ["dependabot/**"]', dep_wf.split("\njobs:\n", 1)[0])
         self.assertNotIn("list_open_stitch_prs", stitch_wf)
 
@@ -2569,7 +2468,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             ],
         )
 
-        # Case 2: Without UPDATE_BRANCH_TOKEN, stale PR refreshes via GITHUB_TOKEN and dispatches ci.yml + codeql.yml.
+        # Case 2: Without UPDATE_BRANCH_TOKEN, stale PR refreshes via GITHUB_TOKEN and dispatches ci.yml only.
         self.assertEqual(proc2.returncode, 0, msg=proc2.stderr)
         self.assertEqual(
             actions2,
@@ -2581,7 +2480,6 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "fields": {"expected_head_sha": "2" * 40},
                 },
                 {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "stitch/pr-102"]},
-                {"op": "workflow_run", "args": ["codeql.yml", "--repo", "baros4294/bistre", "--ref", "stitch/pr-102"]},
             ],
         )
 
@@ -3142,18 +3040,6 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             wf_ops,
             [
                 ["ci.yml", "--repo", "baros4294/bistre", "--ref", "stitch/pr-203"],
-                ["codeql.yml", "--repo", "baros4294/bistre", "--ref", "stitch/pr-203"],
-                [
-                    "mutants.yml",
-                    "--repo",
-                    "baros4294/bistre",
-                    "--ref",
-                    "stitch/pr-203",
-                    "-f",
-                    f"base_sha={'f' * 40}",
-                    "-f",
-                    f"head_sha={'b' * 40}",
-                ],
             ],
         )
 
@@ -3198,7 +3084,6 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "fields": {"expected_head_sha": "5" * 40},
                 },
                 {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "stitch/pr-215"]},
-                {"op": "workflow_run", "args": ["codeql.yml", "--repo", "baros4294/bistre", "--ref", "stitch/pr-215"]},
             ],
         )
 
@@ -3219,11 +3104,17 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     ],
                 )
 
-        # 7. Stitch PR without CodeQL remains strictly blocked on both schedule and workflow_run.
+        # 7. Stitch PR with passing CI merges even without CodeQL (CI-only automerge gating).
         for ev, proc, actions in (("schedule", proc7_sched, actions7_sched), ("workflow_run", proc7_wf, actions7_wf)):
             with self.subTest(stitch_missing_codeql_event=ev):
                 self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-                self.assertEqual(actions, [])
+                self.assertEqual(
+                    actions,
+                    [
+                        {"op": "merge", "pr": 210, "token": "gh-default-token"},
+                        {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]},
+                    ],
+                )
 
         # 8. Stale golden_sync PR refreshed via GITHUB_TOKEN fallback dispatches only ci.yml (no codeql.yml).
         self.assertEqual(proc8.returncode, 0, msg=proc8.stderr)
@@ -3243,11 +3134,17 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             ],
         )
 
-        # 9. Verified golden_sync PR with a failing/pending codeql.yml run on the head SHA is still blocked.
+        # 9. Verified golden_sync PR with passing CI merges regardless of CodeQL (CI-only automerge gating).
         for ev, proc, actions in (("schedule", proc9_sched, actions9_sched), ("workflow_run", proc9_wf, actions9_wf)):
             with self.subTest(golden_sync_failed_codeql_event=ev):
                 self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-                self.assertEqual(actions, [])
+                self.assertEqual(
+                    actions,
+                    [
+                        {"op": "merge", "pr": 212, "token": "gh-default-token"},
+                        {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]},
+                    ],
+                )
 
     def test_stitch_automerge_disjoint_file_batching_and_solo_guardrails(self) -> None:
         if os.name == "nt":
@@ -3493,7 +3390,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         ]
 
         # Directly verify all 7 solo_cases (plus a non-solo control) against the extracted eval classifier block.
-        eval_marker = 'python3 - "$pr_file" "$files_file" "$eval_file" "$eval_kind" "$number" "$head_sha" "$head_ref" "$mutants_required" "$is_golden_sync" <<\'PY\'\n'
+        eval_marker = 'python3 - "$pr_file" "$files_file" "$eval_file" "$eval_kind" "$number" "$head_sha" "$head_ref" "$is_golden_sync" <<\'PY\'\n'
         self.assertIn(eval_marker, script_src)
         eval_py_src = script_src.split(eval_marker, 1)[1].split("\nPY\n", 1)[0]
         eval_code = compile(eval_py_src, "<stitch-automerge-eval>", "exec")
@@ -3522,7 +3419,6 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                         "320",
                         f"{320:040x}",
                         "stitch/pr-320",
-                        "0",
                         "0",
                     ]
                     exec(eval_code, {"__name__": "__main__"})
@@ -4543,12 +4439,15 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
 
     def test_mutants_windows_job_installs_unzip_shim_before_install_action(self) -> None:
         mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
+        setup_rust = (REPO_ROOT / ".github" / "actions" / "setup-rust" / "action.yml").read_text(encoding="utf-8")
         marker = "\n  cargo-mutants-windows:\n"
         self.assertIn(marker, mutants_yml)
         win_job = mutants_yml.split(marker, 1)[1]
         self.assertIn("runs-on: windows-2025", win_job)
-        shim_idx = win_job.index("bash .github/scripts/ensure-windows-unzip.sh")
-        install_idx = win_job.index("uses: taiki-e/install-action@")
+        self.assertIn("uses: ./.github/actions/setup-rust", win_job)
+        self.assertIn("install-tools: cargo-mutants@26.2.0,cargo-nextest@0.9.152", win_job)
+        shim_idx = setup_rust.index("bash .github/scripts/ensure-windows-unzip.sh")
+        install_idx = setup_rust.index("uses: taiki-e/install-action@")
         self.assertLess(shim_idx, install_idx)
 
     def test_mutants_windows_paths_cover_win32_modules_and_reject_dead_path(self) -> None:
@@ -4592,14 +4491,13 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         for win_file in ["crates/bistre-crypto/src/pipe_identity.rs", *win32_files]:
             self.assertNotIn(win_file, linux_targets)
 
-        pr_block = mutants_yml.split("\n  pull_request:\n", 1)[1].split("\n  schedule:\n", 1)[0]
+        self.assertNotIn("\n  pull_request:\n", mutants_yml)
         validate_job = mutants_yml.split("\n  validate-manifest:\n", 1)[1].split(
             "\n  cargo-mutants:\n", 1,
         )[0]
         win_job = mutants_yml.split("\n  cargo-mutants-windows:\n", 1)[1]
 
         for pathspec in win_targets:
-            self.assertIn(f'"{pathspec}"', pr_block)
             self.assertNotIn(pathspec, validate_job)
             self.assertNotIn(pathspec, win_job)
 
@@ -4735,11 +4633,10 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertIn('echo "run_linux=true"', validate_job)
         self.assertIn('echo "run_linux=false"', validate_job)
 
-        self.assertIn("name: cargo-mutants (PR diff shard ${{ matrix.shard }})", pr_job)
-        self.assertIn(
-            "(github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.base_sha != '' && inputs.head_sha != '')) &&",
-            pr_job,
-        )
+        self.assertIn("name: cargo-mutants (diff shard ${{ matrix.shard }})", pr_job)
+        self.assertIn("github.event_name == 'workflow_dispatch' &&", pr_job)
+        self.assertIn("inputs.base_sha != '' &&", pr_job)
+        self.assertIn("inputs.head_sha != '' &&", pr_job)
         self.assertIn("needs.validate-manifest.outputs.run_linux == 'true'", pr_job)
         self.assertIn("fail-fast: false", pr_job)
         self.assertIn("shard: ${{ fromJSON(needs.validate-manifest.outputs.linux_shards) }}", pr_job)
@@ -5081,21 +4978,6 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                             "fields": {"expected_head_sha": old_sha},
                         },
                         {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "stitch/stale-fallback"]},
-                        {"op": "workflow_run", "args": ["codeql.yml", "--repo", "baros4294/bistre", "--ref", "stitch/stale-fallback"]},
-                        {
-                            "op": "workflow_run",
-                            "args": [
-                                "mutants.yml",
-                                "--repo",
-                                "baros4294/bistre",
-                                "--ref",
-                                "stitch/stale-fallback",
-                                "-f",
-                                f"base_sha={main_sha}",
-                                "-f",
-                                f"head_sha={refreshed_sha}",
-                            ],
-                        },
                     ],
                 )
                 actions_log.unlink()
@@ -5241,7 +5123,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertIn("inputs:", dispatch_block)
         self.assertIn("base_sha:", dispatch_block)
         self.assertIn("head_sha:", dispatch_block)
-        self.assertIn("group: mutants-${{ github.event.pull_request.number || github.ref }}", mutants_yml)
+        self.assertIn("group: mutants-${{ github.ref }}", mutants_yml)
 
         # Parse actual job-level `if:` expressions from mutants.yml without PyYAML.
         def extract_job_if(job_name: str) -> str:
@@ -5348,7 +5230,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         sha_a = "a" * 40
         sha_b = "b" * 40
 
-        # Context 1: pull_request
+        # Context 1: pull_request is no longer a trigger; diff and nightly jobs evaluate False.
         pr_ctx = {
             "github": {"event_name": "pull_request"},
             "inputs": {"base_sha": "", "head_sha": ""},
@@ -5356,9 +5238,9 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 "validate-manifest": {"outputs": {"run_linux": "true", "run_windows": "true"}},
             },
         }
-        self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants"], pr_ctx))
+        self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants"], pr_ctx))
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-nightly"], pr_ctx))
-        self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants-windows"], pr_ctx))
+        self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-windows"], pr_ctx))
 
         pr_no_diff_ctx = {
             **pr_ctx,
@@ -6202,13 +6084,13 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn("needs.plan.outputs.security == 'true'", workflow_sec_job)
 
         rust_lint_job = ci_yml.split("  rust-lint:\n", 1)[1].split("\n  rust-test:\n", 1)[0]
-        self.assertIn("cache-workspace-crates: true", rust_lint_job)
+        self.assertIn('cache-workspace-crates: "true"', rust_lint_job)
         self.assertIn("cargo fmt --all -- --check", rust_lint_job)
         self.assertIn("ffi-isolation", rust_lint_job)
         self.assertNotIn("valgrind --tool=callgrind", rust_lint_job)
 
         rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
-        self.assertIn("cache-workspace-crates: true", rust_test_job)
+        self.assertIn('cache-workspace-crates: "true"', rust_test_job)
         self.assertIn("include: ${{ fromJSON(needs.plan.outputs.rust_test_matrix) }}", rust_test_job)
         self.assertIn("mold-debs-v1-${{ runner.os }}-ubuntu-24.04", rust_test_job)
         self.assertIn("if: needs.plan.outputs.ffi_roundtrip == 'true' && matrix.shard == 1", rust_test_job)
@@ -6263,15 +6145,14 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn('optional android-apk-verify "$PLAN_ANDROID" "$RES_ANDROID_APK"', gate_job)
         self.assertIn('optional android-emulator-perf "$PLAN_ANDROID" "$RES_ANDROID_PERF"', gate_job)
 
-        flutter_action_blocks = re.findall(
-            r"uses: subosito/flutter-action@[0-9a-f]{40}.*?(?=\n      - name:|\Z)",
-            ci_yml,
-            flags=re.DOTALL,
+        flutter_action_calls = re.findall(r"uses: \./\.github/actions/setup-flutter", ci_yml)
+        self.assertEqual(len(flutter_action_calls), 9)
+        setup_flutter_action = (REPO_ROOT / ".github" / "actions" / "setup-flutter" / "action.yml").read_text(
+            encoding="utf-8"
         )
-        self.assertEqual(len(flutter_action_blocks), 9)
-        for block in flutter_action_blocks:
-            self.assertIn("cache: true", block)
-            self.assertNotIn("cache: false", block)
+        self.assertIn("uses: subosito/flutter-action@", setup_flutter_action)
+        self.assertIn("cache: true", setup_flutter_action)
+        self.assertNotIn("cache: false", setup_flutter_action)
 
         prune_job = ci_yml.split("  prune-caches:\n", 1)[1].split("\n  trigger-release-tag:\n", 1)[0]
         prune_script = (SCRIPTS_DIR / "prune_caches.py").read_text(encoding="utf-8")
@@ -6629,7 +6510,7 @@ sys.exit(0)
         guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  dart-lint:\n", 1)[0]
         self.assertLess(
             guard_job.index("id: ast-bin-cache"),
-            guard_job.index("name: Install pinned Rust toolchain"),
+            guard_job.index("name: Setup Rust toolchain (cache miss fallback)"),
         )
         self.assertIn(
             "if: steps.ast-bin-cache.outputs.cache-hit != 'true'",
@@ -6657,7 +6538,7 @@ sys.exit(0)
 
         rust_lint_job = ci_yml.split("  rust-lint:\n", 1)[1].split("\n  rust-test:\n", 1)[0]
         self.assertNotIn("apt-get install -y --no-install-recommends mold", rust_lint_job)
-        self.assertIn("shared-key: rust-lint-v2-${{ matrix.os }}", rust_lint_job)
+        self.assertIn("cache-shared-key: rust-lint-v2-${{ matrix.os }}", rust_lint_job)
         self.assertIn("id: guard-bin-cache", rust_lint_job)
         self.assertIn("if: steps.guard-bin-cache.outputs.cache-hit != 'true'", rust_lint_job)
         self.assertIn("IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}", rust_lint_job)
@@ -6706,7 +6587,7 @@ sys.exit(0)
         )
         self.assertLess(
             desktop_job.index("id: desktop-rust-bin-cache"),
-            desktop_job.index("name: Install pinned Rust toolchain"),
+            desktop_job.index("name: Setup Rust toolchain and desktop release cache"),
         )
         self.assertIn("if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'", desktop_job)
         self.assertIn("DESKTOP_RUST_BIN_CACHE_HIT: ${{ steps.desktop-rust-bin-cache.outputs.cache-hit }}", desktop_job)
@@ -6965,15 +6846,20 @@ sys.exit(0)
     def test_ci_workflow_analyzer_cache_gradle_trim_and_prearchived_stress(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
+        setup_flutter_action = (REPO_ROOT / ".github" / "actions" / "setup-flutter" / "action.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("flutter pub get --enforce-lockfile --offline", setup_flutter_action)
+
         dart_lint_job = ci_yml.split("  dart-lint:\n", 1)[1].split("\n  workflow-security:\n", 1)[0]
         self.assertIn("id: dart-analyzer-cache", dart_lint_job)
         self.assertIn("dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-", dart_lint_job)
         self.assertIn('rm -rf "${HOME}/.dartServer/.plugin_manager"', dart_lint_job)
         self.assertIn("Save cached Dart analyzer driver on main", dart_lint_job)
-        self.assertIn("flutter pub get --enforce-lockfile --offline", dart_lint_job)
+        self.assertIn("uses: ./.github/actions/setup-flutter", dart_lint_job)
 
         flutter_job = ci_yml.split("  flutter-test:\n", 1)[1].split("\n  flutter-goldens:\n", 1)[0]
-        self.assertIn("flutter pub get --enforce-lockfile --offline", flutter_job)
+        self.assertIn("uses: ./.github/actions/setup-flutter", flutter_job)
 
         android_apk_job = ci_yml.split("  android-apk-verify:\n", 1)[1].split("\n  android-emulator-perf:\n", 1)[0]
         self.assertIn("setup-java-${{ runner.os }}-x64-gradle-v3-", android_apk_job)
@@ -7052,10 +6938,7 @@ sys.exit(0)
         self.assertIn("GITHUB_REF: ${{ github.ref }}", ci_yml)
         self.assertIn("HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}", ci_yml)
         self.assertIn("GITHUB_REF: ${{ github.ref }}", codeql_yml)
-        self.assertIn(
-            "HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}",
-            codeql_yml,
-        )
+        self.assertIn("HEAD_SHA: ${{ github.sha }}", codeql_yml)
 
         ci_plan_script = self._extract_step_run_script(
             ci_yml, "Plan affected jobs from changed paths"
@@ -7942,7 +7825,11 @@ class TestWorkflowRunBlockSize(unittest.TestCase):
         # when shellcheck is present. Keep 1 KiB of headroom below 64 KiB.
         max_bytes = 64512
         workflows_dir = REPO_ROOT / ".github" / "workflows"
-        for wf_path in sorted(workflows_dir.glob("*.yml")):
+        actions_dir = REPO_ROOT / ".github" / "actions"
+        yaml_paths = sorted(workflows_dir.glob("*.yml"))
+        if actions_dir.exists():
+            yaml_paths.extend(sorted(actions_dir.glob("*/action.yml")))
+        for wf_path in yaml_paths:
             lines = wf_path.read_text(encoding="utf-8").splitlines()
             i = 0
             while i < len(lines):

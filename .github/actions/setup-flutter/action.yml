@@ -1,0 +1,40 @@
+name: Setup Flutter SDK
+description: Install the pinned Flutter SDK with cache, Windows unzip shim, and optional workspace pub get.
+
+inputs:
+  flutter-version:
+    description: Pinned Flutter SDK version
+    required: true
+  pub-cache:
+    description: Enable Flutter pub cache ("true" or "false")
+    required: false
+    default: "true"
+  pub-get:
+    description: Run flutter pub get --enforce-lockfile after SDK setup ("true" or "false")
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure unzip shim (Windows)
+      if: runner.os == 'Windows'
+      shell: bash
+      run: bash .github/scripts/ensure-windows-unzip.sh
+    - name: Setup Flutter SDK
+      uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      with:
+        flutter-version: ${{ inputs.flutter-version }}
+        channel: stable
+        cache: true
+        pub-cache: ${{ inputs.pub-cache == 'true' }}
+    - name: Resolve Dart workspace dependencies
+      if: inputs.pub-get == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "::group::flutter pub get --enforce-lockfile"
+        if ! flutter pub get --enforce-lockfile --offline; then
+          bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+        fi
+        echo "::endgroup::"

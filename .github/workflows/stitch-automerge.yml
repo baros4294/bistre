@@ -1,7 +1,7 @@
 name: Stitch auto-merge
 
-# Zero-checkout Stitch Loop auto-merge driven by workflow_run (CI, CodeQL, Mutation Testing
-# (Diff-Scoped)), periodic schedule fallback, and manual workflow_dispatch:
+# Zero-checkout Stitch Loop auto-merge driven by workflow_run (CI), periodic schedule fallback,
+# and manual workflow_dispatch:
 # Inspects PR metadata, commit authors, labels, and changed files strictly via the GitHub API,
 # refusing forks, drafts, unauthorized PR authors, third-party commits, and do-not-merge/hold/wip
 # labels fail-closed. Accepts same-repo `google-labs-stitch[bot]` PRs, plus `github-actions[bot]`
@@ -9,12 +9,11 @@ name: Stitch auto-merge
 # `apps/bistre_app/test/goldens/linux/*.png`. Version bumps in Cargo.toml or
 # apps/bistre_app/pubspec.yaml are allowed only for metadata-only Stitch release PRs touching the
 # strict release allowlist with matching, strictly increasing SemVer 2.0.0 versions in both
-# manifests and a matching `## v<version>` section in CHANGELOG.md. Requires `ci.yml`, `codeql.yml`
-# (for Stitch PRs; PNG-only golden-sync PRs dispatch only `ci.yml`), and applicable `mutants.yml` to
-# succeed on the exact head SHA (via `pull_request` or `workflow_dispatch`), plus strict base
-# freshness (`mergeable == true`, `mergeable_state == "clean"`, `behind_by == 0` against the
-# initial `main` snapshot), before squash-merging eligible PRs, deleting their branches, and
-# coalescing post-merge CI on `main`. Every surviving `workflow_run` sweep prioritizes
+# manifests and a matching `## v<version>` section in CHANGELOG.md. Requires `ci.yml` to succeed
+# on the exact head SHA (via `pull_request` or `workflow_dispatch`), plus strict base freshness
+# (`mergeable == true`, `mergeable_state == "clean"`, `behind_by == 0` against the initial `main`
+# snapshot), before squash-merging eligible PRs, deleting their branches, and coalescing
+# post-merge CI on `main`. Every surviving `workflow_run` sweep prioritizes
 # `TESTED_SHA` (when conclusion is `success`) and then falls back across open eligible PRs from
 # GraphQL ordered non-BEHIND first without duplicates, evaluating PRs in bounded parallel waves
 # (`EVAL_CONCURRENCY=12`) with concurrent per-PR REST fetches and early stopping once batch targets
@@ -35,8 +34,8 @@ name: Stitch auto-merge
 # the `update-branch` API with `STITCH_AUTOMERGE_TOKEN` (if configured) or `GITHUB_TOKEN` followed
 # by `workflow_dispatch` on each refreshed PR head branch.
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL/mutants-tested Stitch PR SHAs
-    workflows: ["CI", "CodeQL", "Mutation Testing (Diff-Scoped)"]
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI-tested Stitch PR SHAs
+    workflows: ["CI"]
     types: [completed]
     branches: ["stitch/**"]
   schedule:
@@ -95,9 +94,9 @@ jobs:
     permissions:
       contents: write # squash-merge verified Stitch pull requests and delete their head branches
       pull-requests: write # squash-merge verified Stitch pull requests via gh
-      actions: write # verify CI/CodeQL/mutants workflow conclusions and dispatch CI on main after merge
+      actions: write # verify CI workflow conclusion and dispatch CI on main after merge
     steps:
-      - name: Verify Stitch PR guards, CI, CodeQL, and mutants before squash-merging
+      - name: Verify Stitch PR guards and CI before squash-merging
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -229,7 +228,7 @@ jobs:
               stitch_allowed_users.add(owner)
               golden_sync_allowed_users.add(owner)
           ok_conclusions = {"SUCCESS", "SKIPPED", "NEUTRAL"}
-          tracked_workflows = {"CI", "CodeQL", "Mutation Testing (Diff-Scoped)"}
+          tracked_workflows = {"CI"}
 
           def is_stitch_pr_author(author: dict) -> bool:
               login = str((author or {}).get("login") or "")
@@ -379,10 +378,6 @@ jobs:
               if mode == "ready":
                   if not workflow_checks_pass(contexts, "CI", required=True):
                       continue
-                  if not workflow_checks_pass(contexts, "CodeQL", required=(pr_kind != "golden_sync")):
-                      continue
-                  if not workflow_checks_pass(contexts, "Mutation Testing (Diff-Scoped)", required=False):
-                      continue
                   file_paths = [
                       str((fn or {}).get("path") or "").strip().lstrip("/")
                       for fn in (((pr.get("files") or {}).get("nodes")) or [])
@@ -475,26 +470,13 @@ jobs:
                     printf 'Queue serialization: PR #%s (%s) already has active checks on a refreshed head; skipping update-branch %s.\n' "$other_num" "$other_sha" "$skip_label" > "$res_file"
                     exit 0
                   fi
-                  local -a wf_pids=()
-                  local wf
-                  for wf in ci.yml codeql.yml mutants.yml; do
-                    gh api "repos/${REPO}/actions/workflows/${wf}/runs?head_sha=${other_sha}&per_page=10" \
-                      --jq '[.workflow_runs[] | select((.event == "pull_request" or .event == "workflow_dispatch") and (.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending" or .status == "requested"))] | first | .id // empty' \
-                      > "${work_dir}/qcheck-${other_num}-${wf}.txt" &
-                    wf_pids+=($!)
-                  done
-                  local pid
-                  for pid in "${wf_pids[@]}"; do
-                    wait "$pid"
-                  done
-                  for wf in ci.yml codeql.yml mutants.yml; do
-                    local active_run
-                    active_run="$(cat "${work_dir}/qcheck-${other_num}-${wf}.txt")"
-                    if [ -n "$active_run" ]; then
-                      printf 'Queue serialization: PR #%s (%s) already has active %s run %s on a refreshed head; skipping update-branch %s.\n' "$other_num" "$other_sha" "$wf" "$active_run" "$skip_label" > "$res_file"
-                      exit 0
-                    fi
-                  done
+                  local active_run
+                  active_run="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${other_sha}&per_page=10" \
+                    --jq '[.workflow_runs[] | select((.event == "pull_request" or .event == "workflow_dispatch") and (.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending" or .status == "requested"))] | first | .id // empty')"
+                  if [ -n "$active_run" ]; then
+                    printf 'Queue serialization: PR #%s (%s) already has active ci.yml run %s on a refreshed head; skipping update-branch %s.\n' "$other_num" "$other_sha" "$active_run" "$skip_label" > "$res_file"
+                    exit 0
+                  fi
                 ) &
                 wave_pids+=($!)
                 w=$((w + 1))
@@ -545,52 +527,6 @@ jobs:
             echo "No open Stitch PRs to process; skipping."
             exit 0
           fi
-
-          mutants_wf_file="${work_dir}/mutants.yml"
-          mutants_paths_file="${work_dir}/mutants-paths.json"
-          gh api -H "Accept: application/vnd.github.raw+json" \
-            "repos/${REPO}/contents/.github/workflows/mutants.yml?ref=main" \
-            > "$mutants_wf_file"
-          python3 - "$mutants_wf_file" "$mutants_paths_file" <<'PY'
-          import json, pathlib, re, sys
-
-          wf_lines = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
-          pr_paths = []
-          seen = set()
-          in_on = False
-          in_pr = False
-          in_paths = False
-          for line in wf_lines:
-              if not in_on:
-                  if re.match(r"^on:\s*(?:#.*)?$", line):
-                      in_on = True
-                  continue
-              if re.match(r"^[a-zA-Z0-9_-]+:", line):
-                  break
-              if re.match(r"^  pull_request:\s*(?:#.*)?$", line):
-                  in_pr = True
-                  continue
-              if in_pr and re.match(r"^  [a-zA-Z0-9_-]+:", line):
-                  break
-              if in_pr and re.match(r"^    paths:\s*(?:#.*)?$", line):
-                  in_paths = True
-                  continue
-              if in_paths:
-                  m = re.match(r'^      -\s+["\']?([^"\'#]+?)["\']?\s*(?:#.*)?$', line)
-                  if m:
-                      entry = m.group(1).strip()
-                      if entry and entry not in seen:
-                          seen.add(entry)
-                          pr_paths.append(entry)
-                  elif line.strip() and not line.strip().startswith("#"):
-                      break
-
-          if not pr_paths:
-              sys.exit("ERROR: failed to parse on.pull_request.paths from .github/workflows/mutants.yml on main")
-
-          pathlib.Path(sys.argv[2]).write_text(json.dumps(pr_paths), encoding="utf-8")
-          print(f"Loaded {len(pr_paths)} mutants.yml PR trigger path(s) from main.")
-          PY
 
           evaluate_pr() {
             set -euo pipefail
@@ -942,97 +878,35 @@ jobs:
               is_release_pr=true
             fi
 
-            # Wave B: fetch ci.yml, codeql.yml, mutants.yml runs and compare/main...head_sha concurrently.
+            # Wave B: fetch ci.yml runs and compare/main...head_sha concurrently.
             wf_jq='[.workflow_runs[] | select(.event == "pull_request" or .event == "workflow_dispatch")] | sort_by(.created_at) | reverse | first | if . == null then "missing" elif .status != "completed" then "pending" else (.conclusion // "unknown") end'
             gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${head_sha}&per_page=20" --jq "$wf_jq" > "${work_dir}/wf-${number}-ci.yml.txt" &
             pid_ci=$!
-            gh api "repos/${REPO}/actions/workflows/codeql.yml/runs?head_sha=${head_sha}&per_page=20" --jq "$wf_jq" > "${work_dir}/wf-${number}-codeql.yml.txt" &
-            pid_codeql=$!
-            gh api "repos/${REPO}/actions/workflows/mutants.yml/runs?head_sha=${head_sha}&per_page=20" --jq "$wf_jq" > "${work_dir}/wf-${number}-mutants.yml.txt" &
-            pid_mutants=$!
             gh api "repos/${REPO}/compare/main...${head_sha}" --jq '.behind_by // -1' > "${work_dir}/behind-${number}.txt" &
             pid_behind=$!
 
-            mutants_required="$(python3 - "$mutants_paths_file" "$files_file" <<'PY'
-          import fnmatch, json, pathlib, sys
-
-          patterns = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-          files = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
-          if not isinstance(patterns, list) or not patterns:
-              sys.exit("ERROR: empty mutants.yml trigger path list")
-          if not isinstance(files, list):
-              sys.exit("ERROR: malformed PR files JSON")
-
-          matched = False
-          for entry in files:
-              if not isinstance(entry, dict):
-                  continue
-              for key in ("filename", "previous_filename"):
-                  raw_path = entry.get(key)
-                  if not isinstance(raw_path, str) or not raw_path:
-                      continue
-                  norm_path = raw_path.lstrip("/")
-                  for pat in patterns:
-                      if not isinstance(pat, str) or not pat:
-                          continue
-                      if norm_path == pat or fnmatch.fnmatchcase(norm_path, pat):
-                          matched = True
-                          break
-                  if matched:
-                      break
-              if matched:
-                  break
-
-          print("true" if matched else "false")
-          PY
-            )"
-
             wave_b_rc=0
             wait "$pid_ci" || wave_b_rc=$?
-            wait "$pid_codeql" || wave_b_rc=$?
-            wait "$pid_mutants" || wave_b_rc=$?
             wait "$pid_behind" || wave_b_rc=$?
             if [ "$wave_b_rc" -ne 0 ]; then
               exit "$wave_b_rc"
             fi
 
-            ready=true
-            for wf in ci.yml codeql.yml; do
-              wf_required=true
-              if [ "$wf" = "codeql.yml" ] && [ "$is_golden_sync" = "true" ]; then
-                wf_required=false
-              fi
-              conclusion="$(cat "${work_dir}/wf-${number}-${wf}.txt")"
-              if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$wf" = "ci.yml" ] && [ "$conclusion" = "pending" ]; then
-                for ((attempt = 1; attempt <= 12; attempt++)); do
-                  echo "Waiting for dispatched ci.yml run on PR #${number} (${head_sha}) to finish recording completion (${attempt}/12)..."
-                  sleep 2
-                  conclusion="$(gh api "repos/${REPO}/actions/workflows/${wf}/runs?head_sha=${head_sha}&per_page=20" --jq "$wf_jq")"
-                  if [ "$conclusion" != "pending" ]; then
-                    break
-                  fi
-                done
-              fi
-              echo "PR #${number} workflow ${wf} on ${head_sha}: ${conclusion} (required=${wf_required})"
-              if [ "$wf_required" = "true" ] || [ "$conclusion" != "missing" ]; then
-                if [ "$conclusion" != "success" ]; then
-                  echo "Waiting for ${wf} to succeed on PR #${number} (${head_sha}); skipping for now."
-                  ready=false
+            conclusion="$(cat "${work_dir}/wf-${number}-ci.yml.txt")"
+            if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$conclusion" = "pending" ]; then
+              for ((attempt = 1; attempt <= 12; attempt++)); do
+                echo "Waiting for dispatched ci.yml run on PR #${number} (${head_sha}) to finish recording completion (${attempt}/12)..."
+                sleep 2
+                conclusion="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${head_sha}&per_page=20" --jq "$wf_jq")"
+                if [ "$conclusion" != "pending" ]; then
                   break
                 fi
-              fi
-            done
-            if [ "$ready" != "true" ]; then
-              exit 0
+              done
             fi
-
-            mutants_conclusion="$(cat "${work_dir}/wf-${number}-mutants.yml.txt")"
-            echo "PR #${number} workflow mutants.yml on ${head_sha}: ${mutants_conclusion} (required=${mutants_required})"
-            if [ "$mutants_required" = "true" ] || [ "$mutants_conclusion" != "missing" ]; then
-              if [ "$mutants_conclusion" != "success" ]; then
-                echo "Waiting for mutants.yml to succeed on PR #${number} (${head_sha}); skipping for now."
-                exit 0
-              fi
+            echo "PR #${number} workflow ci.yml on ${head_sha}: ${conclusion} (required=true)"
+            if [ "$conclusion" != "success" ]; then
+              echo "Waiting for ci.yml to succeed on PR #${number} (${head_sha}); skipping for now."
+              exit 0
             fi
 
             if [ "$mergeable" = "null" ]; then
@@ -1062,7 +936,7 @@ jobs:
               exit 0
             fi
 
-            IS_RELEASE_PR="$is_release_pr" python3 - "$pr_file" "$files_file" "$eval_file" "$eval_kind" "$number" "$head_sha" "$head_ref" "$mutants_required" "$is_golden_sync" <<'PY'
+            IS_RELEASE_PR="$is_release_pr" python3 - "$pr_file" "$files_file" "$eval_file" "$eval_kind" "$number" "$head_sha" "$head_ref" "$is_golden_sync" <<'PY'
           import json, os, pathlib, sys
 
           pr_path = pathlib.Path(sys.argv[1])
@@ -1072,8 +946,7 @@ jobs:
           pr_number = sys.argv[5]
           head_sha = sys.argv[6]
           head_ref = sys.argv[7]
-          mutants_required = sys.argv[8]
-          is_golden_sync = sys.argv[9]
+          is_golden_sync = sys.argv[8]
 
           try:
               pr = json.loads(pr_path.read_text(encoding="utf-8"))
@@ -1171,7 +1044,6 @@ jobs:
                       "number": pr_number,
                       "head_sha": head_sha,
                       "head_ref": head_ref,
-                      "mutants_required": mutants_required,
                       "is_golden_sync": is_golden_sync,
                       "is_workflow_pr": is_workflow_pr,
                       "solo_reason": solo_reason,
@@ -1251,7 +1123,6 @@ jobs:
               pr_number = str(data["number"])
               head_sha = str(data["head_sha"])
               head_ref = str(data["head_ref"])
-              mutants_required = str(data["mutants_required"])
               is_golden_sync = str(data["is_golden_sync"])
               is_workflow_pr = bool(data.get("is_workflow_pr"))
               solo_reason = str(data["solo_reason"] or "")
@@ -1301,7 +1172,7 @@ jobs:
                   if pr_number in stale_nums:
                       decision = "STALE:already_selected"
                   elif is_workflow_pr and not stale_has_wf:
-                      line = f"{pr_number}\t{head_sha}\t{head_ref}\t{mutants_required}\t{is_golden_sync}\ttrue\twf"
+                      line = f"{pr_number}\t{head_sha}\t{head_ref}\t{is_golden_sync}\ttrue\twf"
                       stale_plan_path.write_text(f"{line}\n", encoding="utf-8")
                       stale_files_path.write_text("", encoding="utf-8")
                       stale_lines = [line]
@@ -1317,7 +1188,7 @@ jobs:
                       if stale_lines:
                           decision = f"STALE:skip:solo:{solo_reason}"
                       else:
-                          line = f"{pr_number}\t{head_sha}\t{head_ref}\t{mutants_required}\t{is_golden_sync}\ttrue\treg"
+                          line = f"{pr_number}\t{head_sha}\t{head_ref}\t{is_golden_sync}\ttrue\treg"
                           with stale_plan_path.open("a", encoding="utf-8") as sf:
                               sf.write(f"{line}\n")
                           stale_lines.append(line)
@@ -1330,7 +1201,7 @@ jobs:
                       if stale_lines and overlap:
                           decision = f"STALE:skip:overlap:{overlap[0]}"
                       else:
-                          line = f"{pr_number}\t{head_sha}\t{head_ref}\t{mutants_required}\t{is_golden_sync}\tfalse\treg"
+                          line = f"{pr_number}\t{head_sha}\t{head_ref}\t{is_golden_sync}\tfalse\treg"
                           with stale_plan_path.open("a", encoding="utf-8") as sf:
                               sf.write(f"{line}\n")
                           stale_lines.append(line)
@@ -1356,10 +1227,7 @@ jobs:
             local stale_number="$1"
             local stale_head_sha="$2"
             local stale_head_ref="$3"
-            local stale_mutants_required="$4"
-            local stale_is_golden_sync="$5"
-            local new_head_sha main_sha wf
-            local -a dispatch_workflows
+            local new_head_sha
             if [ -n "${UPDATE_BRANCH_TOKEN:-}" ]; then
               echo "Refreshing stale candidate PR #${stale_number} (${stale_head_sha}) against main."
               if GH_TOKEN="$UPDATE_BRANCH_TOKEN" gh api -X PUT "repos/${REPO}/pulls/${stale_number}/update-branch" \
@@ -1381,26 +1249,8 @@ jobs:
                   sleep 1
                 done
                 if [[ "$new_head_sha" =~ $valid_sha ]] && [ "$new_head_sha" != "$stale_head_sha" ] && [ -n "$stale_head_ref" ]; then
-                  echo "Updated PR #${stale_number} branch (${stale_head_ref}) to ${new_head_sha}; dispatching workflow_dispatch checks."
-                  dispatch_workflows=(ci.yml)
-                  if [ "$stale_is_golden_sync" != "true" ]; then
-                    dispatch_workflows+=(codeql.yml)
-                  fi
-                  for wf in "${dispatch_workflows[@]}"; do
-                    gh workflow run "$wf" --repo "$REPO" --ref "$stale_head_ref"
-                  done
-                  if [ "$stale_mutants_required" = "true" ]; then
-                    main_sha="${MAIN_HEAD_SHA:-}"
-                    if ! [[ "$main_sha" =~ $valid_sha ]]; then
-                      main_sha="$(gh api "repos/${REPO}/git/ref/heads/main" --jq '.object.sha // ""')"
-                    fi
-                    if [[ "$main_sha" =~ $valid_sha ]]; then
-                      gh workflow run mutants.yml --repo "$REPO" --ref "$stale_head_ref" \
-                        -f base_sha="$main_sha" -f head_sha="$new_head_sha"
-                    else
-                      echo "::warning::Failed to resolve valid main SHA ('${main_sha}') for mutants.yml dispatch on PR #${stale_number}; skipping mutants.yml dispatch." >&2
-                    fi
-                  fi
+                  echo "Updated PR #${stale_number} branch (${stale_head_ref}) to ${new_head_sha}; dispatching ci.yml workflow_dispatch check."
+                  gh workflow run ci.yml --repo "$REPO" --ref "$stale_head_ref"
                 else
                   echo "::warning::Updated PR #${stale_number} branch with GITHUB_TOKEN, but head SHA did not advance from ${stale_head_sha} (got '${new_head_sha}'); skipping workflow_dispatch." >&2
                 fi
@@ -1460,36 +1310,20 @@ jobs:
             fi
             local count="${#stale_lines[@]}"
             if [ "$count" -eq 1 ]; then
-              local sn sha ref mut gold
-              IFS=$'\t' read -r sn sha ref mut gold _ <<<"${stale_lines[0]}"
-              refresh_one_stale_candidate "$sn" "$sha" "$ref" "$mut" "$gold"
+              local sn sha ref
+              IFS=$'\t' read -r sn sha ref _ <<<"${stale_lines[0]}"
+              refresh_one_stale_candidate "$sn" "$sha" "$ref"
               return 0
             fi
             echo "Batch-refreshing ${count} disjoint stale candidate PR(s) in parallel."
-            if [ -z "${UPDATE_BRANCH_TOKEN:-}" ] && ! [[ "${MAIN_HEAD_SHA:-}" =~ $valid_sha ]]; then
-              local needs_mutants=false
-              local line _sn _sha _ref mut _gold
-              for line in "${stale_lines[@]}"; do
-                [ -z "$line" ] && continue
-                IFS=$'\t' read -r _sn _sha _ref mut _gold _ <<<"$line"
-                if [ "$mut" = "true" ]; then
-                  needs_mutants=true
-                  break
-                fi
-              done
-              if [ "$needs_mutants" = "true" ]; then
-                MAIN_HEAD_SHA="$(gh api "repos/${REPO}/git/ref/heads/main" --jq '.object.sha // ""' || true)"
-                export MAIN_HEAD_SHA
-              fi
-            fi
             local -a refresh_pids=()
-            local line sn sha ref mut gold
+            local line sn sha ref
             for line in "${stale_lines[@]}"; do
               [ -z "$line" ] && continue
-              IFS=$'\t' read -r sn sha ref mut gold _ <<<"$line"
+              IFS=$'\t' read -r sn sha ref _ <<<"$line"
               (
                 set -euo pipefail
-                refresh_one_stale_candidate "$sn" "$sha" "$ref" "$mut" "$gold"
+                refresh_one_stale_candidate "$sn" "$sha" "$ref"
               ) > "${work_dir}/refresh-log-${sn}.txt" 2>&1 &
               refresh_pids+=($!)
             done
@@ -1707,7 +1541,7 @@ jobs:
                 fi
               fi
               if [ -s "$stale_plan_file" ]; then
-                MAIN_HEAD_SHA="$main_sha" refresh_stale_candidates "$REFRESH_BUDGET"
+                refresh_stale_candidates "$REFRESH_BUDGET"
               fi
             fi
           elif [ -s "$stale_plan_file" ]; then

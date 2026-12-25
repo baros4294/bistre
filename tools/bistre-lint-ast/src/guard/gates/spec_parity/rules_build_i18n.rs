@@ -164,12 +164,26 @@ fn check_contributing_mutants(docs: &mut DocCache<'_>, findings: &mut Vec<Findin
         return;
     };
     let pr_paths = extract_mutants_pr_paths(&wf_text);
-    if pr_paths.is_empty() {
-        push_parse_error(MUTANTS_WORKFLOW_SRC, "on.pull_request.paths", findings);
-        return;
-    }
     let line = find_line_containing(&contrib, "### Local Mutation Testing").unwrap_or(1);
-    if pr_paths.iter().any(|p| p == MUTANTS_TARGETS_SRC) {
+    if pr_paths.is_empty() {
+        if docs.get_owned(MUTANTS_TARGETS_SRC).is_none() {
+            push_parse_error(MUTANTS_WORKFLOW_SRC, "on.pull_request.paths", findings);
+            return;
+        }
+        if !contrib.contains(MUTANTS_TARGETS_SRC) {
+            push_err(
+                CONTRIBUTING_PATH,
+                line,
+                format!(
+                    "CONTRIBUTING.md omits `{MUTANTS_TARGETS_SRC}` manifest used by `{MUTANTS_WORKFLOW_SRC}`."
+                ),
+                format!(
+                    "Reference `{MUTANTS_TARGETS_SRC}` in the Local Mutation Testing section of CONTRIBUTING.md."
+                ),
+                findings,
+            );
+        }
+    } else if pr_paths.iter().any(|p| p == MUTANTS_TARGETS_SRC) {
         if !contrib.contains(MUTANTS_TARGETS_SRC) {
             push_err(
                 CONTRIBUTING_PATH,

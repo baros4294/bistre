@@ -1,50 +1,17 @@
-name: Mutation Testing (Diff-Scoped)
+name: Mutation Testing (Nightly)
 
 on:
-  pull_request:
-    branches: ["main"]
-    paths:
-      - ".github/mutants-targets.txt"
-      - ".github/workflows/mutants.yml"
-      - "crates/bistre-storage/src/schema.rs"
-      - "crates/bistre-storage/src/lib.rs"
-      - "crates/bistre-storage/src/durability.rs"
-      - "crates/bistre-storage/src/search.rs"
-      - "crates/bistre-storage/src/harness_recovery.rs"
-      - "crates/bistre-storage/src/maintenance/restore.rs"
-      - "crates/bistre-crypto/src/lib.rs"
-      - "crates/bistre-crypto/src/fs_confinement.rs"
-      - "crates/bistre-crypto/src/snapshot_cipher.rs"
-      - "crates/bistre-crypto/src/pipe_identity.rs"
-      - "crates/bistre-crypto/src/*_win32.rs"
-      - "crates/bistre-ipc-client/src/framing.rs"
-      - "crates/bistre-core/src/ota/ota_manifest.rs"
-      - "crates/bistre-core/src/ota/ota_verify.rs"
-      - "crates/bistre-core/src/providers/wire_parse.rs"
-      - "crates/bistre-core/src/providers/sse.rs"
-      - "crates/bistre-core/src/platform/ssrf.rs"
-      - "crates/bistre-core/src/platform/path_policy.rs"
-      - "crates/bistre-core/src/platform/archive_validate.rs"
-      - "crates/bistre-core/src/agent/agent_approvals.rs"
-      - "crates/bistre-core/src/agent/shell_prefix_allowlist.rs"
-      - "crates/bistre-core/src/agent/cron.rs"
-      - "crates/bistre-core/src/agent/cron/schedule.rs"
-      - "crates/bistre-core/src/agent/cron/tz.rs"
-      - "crates/bistre-core/src/media/live_voice_ws.rs"
-      - "crates/bistre-core/src/sync/archive.rs"
-      - "crates/bistre-core/src/mcp/sanitize.rs"
-      - "crates/bistre-core/src/catalog/settings_import_guard.rs"
   schedule:
     - cron: "23 3 * * *"
   workflow_dispatch:
     inputs:
       base_sha:
-        description: "Optional 40-char base commit SHA for diff-scoped PR mutation testing"
+        description: "Optional 40-char base commit SHA for diff-scoped manual mutation testing"
         required: false
         type: string
         default: ""
       head_sha:
-        description: "Optional 40-char head commit SHA for diff-scoped PR mutation testing (must match github.sha)"
+        description: "Optional 40-char head commit SHA for diff-scoped manual mutation testing (must match github.sha)"
         required: false
         type: string
         default: ""
@@ -52,8 +19,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: mutants-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: mutants-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   CARGO_INCREMENTAL: "0"
@@ -79,7 +46,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Verify manifest entries exist and match PR trigger paths
+      - name: Verify manifest entries exist on disk
         shell: bash
         run: |
           set -euo pipefail
@@ -95,64 +62,31 @@ jobs:
         run: |
           echo "ERROR: workflow_dispatch requires both base_sha and head_sha or neither." >&2
           exit 1
-      - name: Fetch PR base commit for manifest diff detection
-        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.base_sha != '' && inputs.head_sha != '')
-        shell: bash
-        env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.base_sha }}
-          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head_sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          valid_sha='^[0-9a-f]{40}$'
-          if [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
-            auth_b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\r\n')"
-            git_fetch() {
-              GIT_CONFIG_COUNT=1 \
-                GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
-                GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}" \
-                git fetch --no-tags "$@"
-            }
-            git_fetch --depth=2 origin "$BASE_SHA" "$HEAD_SHA"
-            depth=20
-            while ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1; do
-              git_fetch --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA" || break
-              if [ "$depth" -ge 320 ]; then
-                git_fetch --unshallow origin || true
-                break
-              fi
-              depth=$((depth * 2))
-            done
-          fi
+      - name: Fetch diff commits for manual manifest diff detection
+        if: github.event_name == 'workflow_dispatch' && inputs.base_sha != '' && inputs.head_sha != ''
+        uses: ./.github/actions/fetch-pr-base # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          base-sha: ${{ inputs.base_sha }}
+          head-sha: ${{ inputs.head_sha }}
+          token: ${{ github.token }}
       - name: Detect Linux and Windows manifest diffs
         id: detect-diff
-        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.base_sha != '' && inputs.head_sha != '')
+        if: github.event_name == 'workflow_dispatch' && inputs.base_sha != '' && inputs.head_sha != ''
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.base_sha }}
-          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head_sha }}
+          BASE_SHA: ${{ inputs.base_sha }}
+          HEAD_SHA: ${{ inputs.head_sha }}
           GITHUB_SHA_ACTUAL: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "ERROR: invalid workflow_dispatch base_sha or head_sha." >&2
-              exit 1
-            fi
-            if [ "$HEAD_SHA" != "$GITHUB_SHA_ACTUAL" ]; then
-              echo "ERROR: workflow_dispatch head_sha (${HEAD_SHA}) does not match github.sha (${GITHUB_SHA_ACTUAL})." >&2
-              exit 1
-            fi
-          elif ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            {
-              echo "run_linux=true"
-              echo "linux_shards=[0,1,2,3]"
-              echo "linux_shard_total=4"
-              echo "run_windows=false"
-            } >> "$GITHUB_OUTPUT"
-            echo "Invalid PR commit SHAs; deferring fail-closed check to cargo-mutants."
-            exit 0
+          if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "ERROR: invalid workflow_dispatch base_sha or head_sha." >&2
+            exit 1
+          fi
+          if [ "$HEAD_SHA" != "$GITHUB_SHA_ACTUAL" ]; then
+            echo "ERROR: workflow_dispatch head_sha (${HEAD_SHA}) does not match github.sha (${GITHUB_SHA_ACTUAL})." >&2
+            exit 1
           fi
           mapfile -t linux_paths < <(python3 .github/scripts/mutants_manifest.py list --platform linux)
           linux_changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- "${linux_paths[@]}")"
@@ -206,10 +140,12 @@ jobs:
           fi
 
   cargo-mutants:
-    name: cargo-mutants (PR diff shard ${{ matrix.shard }})
+    name: cargo-mutants (diff shard ${{ matrix.shard }})
     needs: [validate-manifest]
     if: >-
-      (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.base_sha != '' && inputs.head_sha != '')) &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.base_sha != '' &&
+      inputs.head_sha != '' &&
       needs.validate-manifest.outputs.run_linux == 'true'
     strategy:
       fail-fast: false
@@ -227,34 +163,12 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Fetch PR base commit for diff-scoped mutation testing
-        shell: bash
-        env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.base_sha }}
-          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head_sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          valid_sha='^[0-9a-f]{40}$'
-          if [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
-            auth_b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\r\n')"
-            git_fetch() {
-              GIT_CONFIG_COUNT=1 \
-                GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
-                GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}" \
-                git fetch --no-tags "$@"
-            }
-            git_fetch --depth=2 origin "$BASE_SHA" "$HEAD_SHA"
-            depth=20
-            while ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1; do
-              git_fetch --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA" || break
-              if [ "$depth" -ge 320 ]; then
-                git_fetch --unshallow origin || true
-                break
-              fi
-              depth=$((depth * 2))
-            done
-          fi
+      - name: Fetch diff commits for manual diff-scoped mutation testing
+        uses: ./.github/actions/fetch-pr-base # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          base-sha: ${{ inputs.base_sha }}
+          head-sha: ${{ inputs.head_sha }}
+          token: ${{ github.token }}
       - name: Install mold fast linker (matches rust-fortress cache flags)
         shell: bash
         run: |
@@ -263,24 +177,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mold
           echo "::endgroup::"
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: bash .github/scripts/install-rust.sh
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Setup Rust toolchain, cache, and mutation tools
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          shared-key: rust-fortress-v3-ubuntu-24.04 # consumes ci.yml rust-fortress-v3 key and Linux mold linker flags
-          cache-workspace-crates: false
-          save-if: false
-          cache-bin: false
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: cargo-mutants@26.2.0,cargo-nextest@0.9.152
+          cache-shared-key: rust-fortress-v3-ubuntu-24.04
+          cache-workspace-crates: "false"
+          cache-save-if: "false"
+          install-tools: cargo-mutants@26.2.0,cargo-nextest@0.9.152
       - name: Run diff-scoped cargo-mutants on manifest targets
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.base_sha }}
-          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head_sha }}
+          BASE_SHA: ${{ inputs.base_sha }}
+          HEAD_SHA: ${{ inputs.head_sha }}
           GITHUB_SHA_ACTUAL: ${{ github.sha }}
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_TOTAL: ${{ needs.validate-manifest.outputs.linux_shard_total }}
@@ -291,10 +200,10 @@ jobs:
             exit 1
           fi
           if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "Invalid PR commit SHAs." >&2
+            echo "Invalid commit SHAs." >&2
             exit 1
           fi
-          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$HEAD_SHA" != "$GITHUB_SHA_ACTUAL" ]; then
+          if [ "$HEAD_SHA" != "$GITHUB_SHA_ACTUAL" ]; then
             echo "ERROR: workflow_dispatch head_sha (${HEAD_SHA}) does not match github.sha (${GITHUB_SHA_ACTUAL})." >&2
             exit 1
           fi
@@ -356,18 +265,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mold
           echo "::endgroup::"
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: bash .github/scripts/install-rust.sh
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Setup Rust toolchain, cache, and mutation tools
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          shared-key: rust-fortress-v3-ubuntu-24.04 # consumes ci.yml rust-fortress-v3 key and Linux mold linker flags
-          cache-workspace-crates: false
-          save-if: false
-          cache-bin: false
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: cargo-mutants@26.2.0,cargo-nextest@0.9.152
+          cache-shared-key: rust-fortress-v3-ubuntu-24.04
+          cache-workspace-crates: "false"
+          cache-save-if: "false"
+          install-tools: cargo-mutants@26.2.0,cargo-nextest@0.9.152
       - name: Run sharded cargo-mutants on manifest targets
         shell: bash
         env:
@@ -411,7 +315,7 @@ jobs:
       (
         github.event_name == 'schedule' ||
         (github.event_name == 'workflow_dispatch' && inputs.base_sha == '' && inputs.head_sha == '') ||
-        needs.validate-manifest.outputs.run_windows == 'true'
+        (github.event_name == 'workflow_dispatch' && inputs.base_sha != '' && inputs.head_sha != '' && needs.validate-manifest.outputs.run_windows == 'true')
       )
     runs-on: windows-2025
     timeout-minutes: 45
@@ -423,56 +327,26 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Fetch PR base commit for Windows diff-scoped mutation testing
-        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.base_sha != '' && inputs.head_sha != '')
-        shell: bash
-        env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.base_sha }}
-          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head_sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          valid_sha='^[0-9a-f]{40}$'
-          if [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
-            auth_b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\r\n')"
-            git_fetch() {
-              GIT_CONFIG_COUNT=1 \
-                GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
-                GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}" \
-                git fetch --no-tags "$@"
-            }
-            git_fetch --depth=2 origin "$BASE_SHA" "$HEAD_SHA"
-            depth=20
-            while ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1; do
-              git_fetch --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA" || break
-              if [ "$depth" -ge 320 ]; then
-                git_fetch --unshallow origin || true
-                break
-              fi
-              depth=$((depth * 2))
-            done
-          fi
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: bash .github/scripts/install-rust.sh
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Fetch diff commits for Windows diff-scoped mutation testing
+        if: github.event_name == 'workflow_dispatch' && inputs.base_sha != '' && inputs.head_sha != ''
+        uses: ./.github/actions/fetch-pr-base # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          shared-key: rust-fortress-v3-windows-2025
-          cache-workspace-crates: false
-          save-if: false
-          cache-bin: false
-      - name: Ensure unzip shim (Windows)
-        shell: bash
-        run: bash .github/scripts/ensure-windows-unzip.sh
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+          base-sha: ${{ inputs.base_sha }}
+          head-sha: ${{ inputs.head_sha }}
+          token: ${{ github.token }}
+      - name: Setup Rust toolchain, cache, and mutation tools
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          tool: cargo-mutants@26.2.0,cargo-nextest@0.9.152
+          cache-shared-key: rust-fortress-v3-windows-2025
+          cache-workspace-crates: "false"
+          cache-save-if: "false"
+          install-tools: cargo-mutants@26.2.0,cargo-nextest@0.9.152
       - name: Run cargo-mutants on Windows bistre-crypto modules
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.base_sha }}
-          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head_sha }}
+          BASE_SHA: ${{ inputs.base_sha }}
+          HEAD_SHA: ${{ inputs.head_sha }}
           GITHUB_SHA_ACTUAL: ${{ github.sha }}
         run: |
           set -euo pipefail
@@ -492,12 +366,12 @@ jobs:
             echo "No Windows targets in manifest." >&2
             exit 1
           fi
-          if [ "$EVENT_NAME" = "pull_request" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && { [ -n "$BASE_SHA" ] || [ -n "$HEAD_SHA" ]; }; }; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && { [ -n "$BASE_SHA" ] || [ -n "$HEAD_SHA" ]; }; then
             if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "ERROR: invalid PR diff base_sha or head_sha." >&2
+              echo "ERROR: invalid workflow_dispatch diff base_sha or head_sha." >&2
               exit 1
             fi
-            if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$HEAD_SHA" != "$GITHUB_SHA_ACTUAL" ]; then
+            if [ "$HEAD_SHA" != "$GITHUB_SHA_ACTUAL" ]; then
               echo "ERROR: workflow_dispatch head_sha (${HEAD_SHA}) does not match github.sha (${GITHUB_SHA_ACTUAL})." >&2
               exit 1
             fi

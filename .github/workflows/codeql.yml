@@ -3,8 +3,6 @@ name: CodeQL
 on:
   push:
     branches: ["main"]
-  pull_request:
-    branches: ["main"]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -18,7 +16,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: codeql-${{ github.event.pull_request.number || github.ref }}
+  group: codeql-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 jobs:
@@ -37,18 +35,16 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - name: Fetch diff history for CodeQL planning
-        if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.full != true)
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.full != true)
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           GITHUB_REF: ${{ github.ref }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_SHA: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           valid_sha='^[0-9a-f]{40}$'
-          zero_sha='0000000000000000000000000000000000000000'
           auth_b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\r\n')"
           git_fetch() {
             GIT_CONFIG_COUNT=1 \
@@ -56,20 +52,7 @@ jobs:
               GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}" \
               git fetch --no-tags "$@"
           }
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            if [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] && [ "$BASE_SHA" != "$zero_sha" ]; then
-              git_fetch --depth=2 origin "$BASE_SHA" "$HEAD_SHA"
-              depth=20
-              while ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1; do
-                git_fetch --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA" || break
-                if [ "$depth" -ge 320 ]; then
-                  git_fetch --unshallow origin || true
-                  break
-                fi
-                depth=$((depth * 2))
-              done
-            fi
-          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "${GITHUB_REF:-}" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "${GITHUB_REF:-}" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
             if [[ "$HEAD_SHA" =~ $valid_sha ]]; then
               git_fetch --depth=2 origin refs/heads/main:refs/remotes/origin/main "$HEAD_SHA" || true
               if git rev-parse --verify origin/main >/dev/null 2>&1; then
@@ -95,9 +78,8 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           GITHUB_REF: ${{ github.ref }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_SHA: ${{ github.sha }}
           INPUT_FULL: ${{ inputs.full }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -109,10 +91,9 @@ jobs:
           }
           valid_sha='^[0-9a-f]{40}$'
           zero_sha='0000000000000000000000000000000000000000'
+          BASE_SHA=""
           diff_mode="three_dot"
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            :
-          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             if [ "${INPUT_FULL:-false}" = "true" ]; then all; fi
             if [ -z "${GITHUB_REF:-}" ]; then all; fi
             if [ "$GITHUB_REF" != "refs/heads/main" ]; then

@@ -78,6 +78,11 @@ class CodeqlWorkflowTests(unittest.TestCase):
         self.assertIn("default: false", text)
         self.assertIn("BEFORE_SHA: ${{ github.event.before }}", plan_job)
         self.assertIn("INPUT_FULL: ${{ inputs.full }}", plan_job)
+        on_section = text.split("\npermissions:", 1)[0]
+        self.assertNotIn("pull_request:", on_section)
+        self.assertIn("push:", on_section)
+        self.assertIn("schedule:", on_section)
+        self.assertIn("workflow_dispatch:", on_section)
 
     def test_codeql_main_push_single_commit_scoping(self) -> None:
         if os.name == "nt":
@@ -218,13 +223,22 @@ class CodeqlWorkflowTests(unittest.TestCase):
 class MutantsWorkflowTests(unittest.TestCase):
     def test_mutants_folded_job_and_shallow_checkouts(self) -> None:
         text = MUTANTS_YML.read_text(encoding="utf-8")
+        on_section = text.split("\npermissions:", 1)[0]
+        self.assertNotIn("pull_request:", on_section)
+        self.assertIn("schedule:", on_section)
+        self.assertIn("workflow_dispatch:", on_section)
         self.assertNotIn("\n  detect-windows-diff:\n", text)
         self.assertNotIn("fetch-depth: 0", text)
         self.assertGreaterEqual(text.count("fetch-depth: 1"), 4)
         self.assertIn("needs: [validate-manifest]", text.split("\n  cargo-mutants-windows:\n", 1)[1])
         self.assertIn("needs.validate-manifest.outputs.run_windows == 'true'", text)
-        self.assertIn("git fetch --no-tags", text)
-        self.assertIn("--unshallow", text)
+        self.assertIn("uses: ./.github/actions/fetch-pr-base", text)
+        self.assertIn("uses: ./.github/actions/setup-rust", text)
+        fetch_action = (REPO_ROOT / ".github" / "actions" / "fetch-pr-base" / "action.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("git fetch --no-tags", fetch_action)
+        self.assertIn("--unshallow", fetch_action)
 
     def test_mutants_dynamic_shard_sizing_and_windows_flag(self) -> None:
         if os.name == "nt":
