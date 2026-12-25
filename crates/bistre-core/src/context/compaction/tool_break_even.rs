@@ -1,7 +1,6 @@
 //! Marginal break-even accounting, unread-tail protection, and single-node tool compaction.
 
 use std::borrow::Borrow;
-use std::sync::Arc;
 
 use bistre_protocol::compaction::cache_break_even_allows;
 use bistre_protocol::{NodeRecord, NodeRole};
@@ -47,36 +46,35 @@ pub(super) fn replayed_meta_tokens_from_parsed(meta: &ParsedTurnWireMeta) -> u64
     })
 }
 
-pub(super) fn compact_single_tool_node_arc(
-    node: &Arc<NodeRecord>,
+pub(super) fn compact_single_tool_content(
+    node: &NodeRecord,
     meta: Option<&ParsedTurnWireMeta>,
     idx: usize,
     cap: usize,
     history_open_available: bool,
     reads: &ReadIndex,
-) -> Option<Arc<NodeRecord>> {
-    let new_content = if let Some((path, newer_id)) = reads.superseded(None, node, meta, idx) {
+) -> Option<String> {
+    if let Some((path, newer_id)) = reads.superseded(None, node, meta, idx) {
         if history_open_available {
-            format!(
+            Some(format!(
                 "[dedup: read `{path}` superseded by node {newer_id}; history_open(\"{}\") restores]",
                 node.id
-            )
+            ))
         } else {
-            format!("[dedup: read `{path}` superseded by node {newer_id}]")
+            Some(format!(
+                "[dedup: read `{path}` superseded by node {newer_id}]"
+            ))
         }
     } else if node.content.chars().count() > cap {
-        crate::compaction_salience::compact_tool_salience_with_hint(
+        Some(crate::compaction_salience::compact_tool_salience_with_hint(
             &node.content,
             &node.id,
             cap,
             history_open_available,
-        )
+        ))
     } else {
-        return None;
-    };
-    let mut updated = (**node).clone();
-    updated.content = new_content;
-    Some(Arc::new(updated))
+        None
+    }
 }
 
 /// Evaluates marginal KV-cache break-even by inspecting ONLY the marginal quantum slice

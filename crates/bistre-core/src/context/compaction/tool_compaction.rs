@@ -4,16 +4,17 @@
 use std::borrow::Borrow;
 use std::collections::HashMap;
 
-use bistre_protocol::compaction::read_header_path;
 pub use bistre_protocol::compaction::{
     TOOL_COMPACTION_LOCAL_QUANTUM, TOOL_COMPACTION_STEP_QUANTUM, TOOL_COMPACTION_TRIGGER_PERCENT,
     TurnToolCompactionPolicy,
 };
+use bistre_protocol::compaction::{read_header_path, trailing_unread_tool_count};
 use bistre_protocol::{NodeRecord, NodeRole};
 use serde_json::Value;
 
-use super::frontier::CompactionFrontier;
-use super::tool_break_even::replayed_meta_tokens_from_parsed;
+use super::tool_break_even::{
+    compact_single_tool_content, replayed_meta_tokens_from_parsed, tool_compaction_breaks_even,
+};
 use crate::context::parsed_history::ParsedHistory;
 use crate::replay_policy::{ParsedTurnWireMeta, StoredToolCall, parse_turn_wire_meta};
 use crate::tokenizer::count_node_tokens;
@@ -112,14 +113,129 @@ pub(crate) fn compact_tool_outputs_with_policy_with_metas(
     force_chunk: bool,
     history_open_available: bool,
 ) -> Vec<NodeRecord> {
-    let mut frontier = CompactionFrontier::from_parsed_nodes(history, metas);
-    frontier.advance_compaction(
-        max_tool_chars,
-        cache_ratio_permille,
-        force_chunk,
-        history_open_available,
+    let quantum = if cache_ratio_permille <= 250 {
+        TOOL_COMPACTION_STEP_QUANTUM
+    } else {
+        TOOL_COMPACTION_LOCAL_QUANTUM
+    };
+    let mut tool_positions = Vec::new();
+    let mut last_assistant_idx = None;
+    for (idx, node) in history.iter().enumerate() {
+        match node.role {
+            NodeRole::Tool => tool_positions.push(idx),
+            NodeRole::Assistant => last_assistant_idx = Some(idx),
+            _ => {}
+        }
+    }
+    let last_is_tool = history.last().is_some_and(|n| n.role == NodeRole::Tool);
+    let unread_tail = trailing_unread_tool_count(
+        history.len(),
+        last_is_tool,
+        last_assistant_idx,
+        &tool_positions,
     );
-    frontier.nodes().iter().map(|n| (**n).clone()).collect()
+    let target_count = (tool_positions.len().saturating_sub(unread_tail) / quantum) * quantum;
+    let Some(&candidate_upto) = target_count
+        .checked_sub(1)
+        .and_then(|i| tool_positions.get(i))
+    else {
+        return history.to_vec();
+    };
+    let cap = max_tool_chars.max(128);
+    let reads = ReadIndex::build(
+        history.get(..=candidate_upto).unwrap_or_default(),
+        metas.get(..=candidate_upto).unwrap_or_default(),
+    );
+    let final_upto = if force_chunk {
+        Some(candidate_upto)
+    } else {
+        select_break_even_upto(
+            history,
+            metas,
+            &tool_positions,
+            (target_count, quantum, candidate_upto),
+            (cap, cache_ratio_permille),
+            &reads,
+        )
+    };
+    let Some(upto) = final_upto else {
+        return history.to_vec();
+    };
+    let active_reads = if upto == candidate_upto {
+        reads
+    } else {
+        ReadIndex::build(
+            history.get(..=upto).unwrap_or_default(),
+            metas.get(..=upto).unwrap_or_default(),
+        )
+    };
+    let mut out = history.to_vec();
+    for idx in 0..=upto {
+        if let Some(node) = out.get_mut(idx)
+            && node.role == NodeRole::Tool
+            && let Some(new_content) = compact_single_tool_content(
+                node,
+                metas.get(idx),
+                idx,
+                cap,
+                history_open_available,
+                &active_reads,
+            )
+        {
+            node.content = new_content;
+        }
+    }
+    out
+}
+
+fn select_break_even_upto(
+    history: &[NodeRecord],
+    metas: &[ParsedTurnWireMeta],
+    tool_positions: &[usize],
+    bounds: (usize, usize, usize),
+    policy: (usize, u64),
+    reads: &ReadIndex,
+) -> Option<usize> {
+    let (target_count, quantum, candidate_upto) = bounds;
+    let (cap, cache_ratio_permille) = policy;
+    let prev_count = target_count.saturating_sub(quantum);
+    let marginal_start = prev_count
+        .checked_sub(1)
+        .and_then(|i| tool_positions.get(i))
+        .map_or(0, |&idx| idx.saturating_add(1));
+    let tail_start = candidate_upto.saturating_add(1);
+    let (suffix_chars, suffix_meta_tokens) = history
+        .get(tail_start..)
+        .unwrap_or_default()
+        .iter()
+        .zip(metas.get(tail_start..).unwrap_or_default())
+        .fold((0_usize, 0_u64), |(chars, meta_tok), (n, meta)| {
+            (
+                chars.saturating_add(n.content.len()),
+                meta_tok.saturating_add(replayed_meta_tokens_from_parsed(meta)),
+            )
+        });
+    if tool_compaction_breaks_even(
+        history
+            .get(marginal_start..=candidate_upto)
+            .unwrap_or_default(),
+        metas
+            .get(marginal_start..=candidate_upto)
+            .unwrap_or_default(),
+        marginal_start,
+        suffix_chars,
+        suffix_meta_tokens,
+        cap,
+        cache_ratio_permille,
+        reads,
+        None,
+    ) {
+        return Some(candidate_upto);
+    }
+    prev_count
+        .checked_sub(1)
+        .and_then(|i| tool_positions.get(i))
+        .copied()
 }
 
 fn extract_read_call_path(call: &StoredToolCall) -> Option<String> {
@@ -133,21 +249,6 @@ fn extract_read_call_path(call: &StoredToolCall) -> Option<String> {
     (!path.is_empty() && !path.starts_with("blob:")).then(|| path.to_owned())
 }
 
-#[cfg(test)]
-std::thread_local! {
-    static READ_INDEX_FULL_BUILD_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-pub(crate) fn reset_read_index_full_build_count() {
-    READ_INDEX_FULL_BUILD_CALLS.with(|c| c.set(0));
-}
-
-#[cfg(test)]
-pub(crate) fn read_index_full_build_count() -> usize {
-    READ_INDEX_FULL_BUILD_CALLS.with(std::cell::Cell::get)
-}
-
 #[derive(Debug, Default)]
 pub(super) struct ReadIndex {
     call_paths: HashMap<String, String>,
@@ -156,22 +257,9 @@ pub(super) struct ReadIndex {
 
 impl ReadIndex {
     pub(super) fn build<N: Borrow<NodeRecord>>(nodes: &[N], metas: &[ParsedTurnWireMeta]) -> Self {
-        #[cfg(test)]
-        READ_INDEX_FULL_BUILD_CALLS.with(|c| c.set(c.get().saturating_add(1)));
         let mut idx = Self::default();
         idx.extend_slice(None, nodes, metas, 0);
         idx
-    }
-
-    pub(super) fn build_overlay<N: Borrow<NodeRecord>>(
-        base: &Self,
-        nodes: &[N],
-        metas: &[ParsedTurnWireMeta],
-        start_idx: usize,
-    ) -> Self {
-        let mut overlay = Self::default();
-        overlay.extend_slice(Some(base), nodes, metas, start_idx);
-        overlay
     }
 
     pub(super) fn extend_slice<N: Borrow<NodeRecord>>(

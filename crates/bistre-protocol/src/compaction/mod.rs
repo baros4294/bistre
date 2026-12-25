@@ -1,9 +1,7 @@
-//! Pure protocol-level compaction types, budget/break-even math, policy hashing, and
+//! Pure protocol-level compaction types, budget/break-even math, and
 //! effective-history projection shared between `bistre-storage` and `bistre-core`.
 
 pub mod projection;
-
-use serde::{Deserialize, Serialize};
 
 pub use projection::{
     SummaryMetaInput, build_summary_meta_json, condensed_messages, extract_provenance_refs,
@@ -90,19 +88,6 @@ impl CompactionPolicy {
         };
         base.saturating_add(bonus)
     }
-}
-
-/// Lightweight SQLite-persisted checkpoint for `CompactionFrontier` keyed by
-/// `(thread_id, branch_head_id, policy_hash)`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct PersistedCompactionFrontier {
-    pub thread_id: String,
-    pub branch_head_id: String,
-    pub policy_hash: u64,
-    pub compact_upto_idx: Option<usize>,
-    pub compact_upto_node_id: Option<String>,
-    pub latest_summary_id: Option<String>,
-    pub total_tokens: u64,
 }
 
 /// Scales the verbatim tail token budget proportionally to `ctx_window` (12.5%, clamped to
@@ -273,51 +258,4 @@ pub fn append_provenance_footer(
     body.push_str(&parts.join(" | "));
     body.push(']');
     body
-}
-
-const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME: u64 = 0x0100_0000_01b3;
-
-fn fnv_bytes(h: &mut u64, bytes: &[u8]) {
-    for &b in bytes {
-        *h ^= u64::from(b);
-        *h = h.wrapping_mul(FNV_PRIME);
-    }
-}
-
-fn fnv_str(h: &mut u64, s: &str) {
-    fnv_bytes(h, &(s.len() as u64).to_le_bytes());
-    fnv_bytes(h, s.as_bytes());
-}
-
-/// Computes a deterministic 64-bit policy fingerprint across tool-compaction settings and active
-/// client-side history filters so persisted frontier checkpoints invalidate on any policy change.
-#[must_use]
-pub fn compute_frontier_policy_hash(
-    compaction_cfg: (usize, u64, bool),
-    pinned_start_node_id: Option<&str>,
-    excluded_ids: &[String],
-    masked_tool_ids: &[String],
-    history_limit: Option<usize>,
-) -> u64 {
-    let (max_tool_chars, cache_ratio_permille, history_open_available) = compaction_cfg;
-    let mut h = FNV_OFFSET_BASIS;
-    fnv_bytes(&mut h, &(max_tool_chars as u64).to_le_bytes());
-    fnv_bytes(&mut h, &cache_ratio_permille.to_le_bytes());
-    fnv_bytes(&mut h, &[u8::from(history_open_available)]);
-    fnv_bytes(&mut h, &[u8::from(pinned_start_node_id.is_some())]);
-    if let Some(pin) = pinned_start_node_id {
-        fnv_str(&mut h, pin);
-    }
-    for list in [excluded_ids, masked_tool_ids] {
-        fnv_bytes(&mut h, &(list.len() as u64).to_le_bytes());
-        for id in list {
-            fnv_str(&mut h, id);
-        }
-    }
-    fnv_bytes(&mut h, &[u8::from(history_limit.is_some())]);
-    if let Some(lim) = history_limit {
-        fnv_bytes(&mut h, &(lim as u64).to_le_bytes());
-    }
-    h
 }

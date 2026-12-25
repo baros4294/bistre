@@ -200,6 +200,7 @@ pub(crate) fn project_turn_history_with_options(
     project_turn_history_with_mode(storage, thread_id, leaf_id, mode, opts)
 }
 
+/// Projects branch history via the DAG branch-folding pipeline and stateless tool-output pruning.
 pub(crate) fn project_turn_history_with_mode(
     storage: &StorageHandle,
     thread_id: &str,
@@ -207,49 +208,46 @@ pub(crate) fn project_turn_history_with_mode(
     mode: ThreadMode,
     opts: TurnHistoryOptions,
 ) -> BistreResult<Vec<NodeRecord>> {
-    let mut ephemeral_frontier = None;
-    project_turn_history_with_frontier(
-        storage,
-        thread_id,
-        leaf_id,
-        mode,
-        opts,
-        &mut ephemeral_frontier,
-    )
-}
-
-fn sync_frontier_slot(
-    storage: &StorageHandle,
-    thread_id: &str,
-    effective: Vec<NodeRecord>,
-    policy_hash: u64,
-    history_open_available: bool,
-    frontier_slot: &mut Option<compaction::CompactionFrontier>,
-) -> bool {
-    if let Some(frontier) = frontier_slot.as_mut()
-        && let Some(offset) = frontier.incremental_append_offset(&effective, policy_hash)
-    {
-        let mut dirty = false;
-        for node in effective.into_iter().skip(offset) {
-            frontier.push_node(std::sync::Arc::new(node));
-            dirty = true;
-        }
-        return dirty;
-    }
-    let cp = compaction::CompactionFrontier::load_checkpoint(storage, thread_id);
-    let built = compaction::CompactionFrontier::from_effective_nodes(
-        effective,
-        policy_hash,
-        1_200,
-        history_open_available,
-        cp.as_ref(),
+    let pinned_start = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
+    let raw_effective =
+        project_branch_via_dag_fold(storage, thread_id, leaf_id, pinned_start.as_deref())?;
+    let excluded = crate::context_exclusion::load(storage, thread_id)?;
+    let projected = crate::context_exclusion::apply(raw_effective, &excluded);
+    let history_open_available = if let Some(flag) = opts.history_open_available {
+        flag
+    } else if let Some(permitted) = opts.history_open_permitted {
+        permitted && compaction::history_opens_with_summary(&projected)
+    } else {
+        let mut catalog = resolve_turn_tool_catalog_strict(storage, thread_id, mode)?;
+        crate::history_recall::offer(&mut catalog, &projected);
+        catalog_has_tool(&catalog, crate::history_recall::OPEN)
+    };
+    let masked_tools = crate::context_prune::load_masked_tools(storage, thread_id)?;
+    let history_limit = crate::history_limit::load(storage);
+    let effective = crate::history_limit::apply(
+        crate::context_prune::apply_masked_tools(projected, &masked_tools, history_open_available),
+        history_limit,
     );
-    let dirty = cp.as_ref().is_none_or(|c| {
-        c.policy_hash != built.policy_hash()
-            || c.branch_head_id.as_str() != built.branch_head_id().unwrap_or("")
+    let parsed = crate::context::parsed_history::ParsedHistory::from_vec(effective);
+    let policy = compaction::TurnToolCompactionPolicy {
+        max_tool_chars: 1_200,
+        ctx_window: opts.ctx_window,
+        base_tokens: opts.base_tokens,
+        cache_ratio_permille: opts.cache_ratio_permille,
+        is_continuing: opts.is_continuing,
+        history_open_available,
+    };
+    let compacted = compaction::compact_tool_outputs_for_turn_parsed(parsed, &policy);
+    // An assistant turn with no text and no tool call (a stopped reply that only
+    // thought) is never sent back: providers reject an empty assistant message.
+    let mut sendable = crate::context::parsed_history::answer_dangling_tool_calls_parsed(compacted);
+    sendable.retain_with_meta(|n, meta| {
+        n.role != NodeRole::Assistant || !n.content.trim().is_empty() || !meta.tool_calls.is_empty()
     });
-    *frontier_slot = Some(built);
-    dirty
+    Ok(compaction::enforce_role_alternation_parsed(
+        sendable,
+        opts.keep_assistant_tail,
+    ))
 }
 
 /// Projects the active branch via the DAG `BranchFold` pipeline when a folded DAG ref matches
@@ -291,90 +289,6 @@ pub(crate) fn project_branch_via_dag_fold(
             .clone_from(&summary.provider_meta_json);
     }
     Ok(records)
-}
-
-/// Projects branch history using the DAG branch-folding pipeline and an incremental
-/// [`compaction::CompactionFrontier`] reused across consecutive steps of a run.
-pub(crate) fn project_turn_history_with_frontier(
-    storage: &StorageHandle,
-    thread_id: &str,
-    leaf_id: &str,
-    mode: ThreadMode,
-    opts: TurnHistoryOptions,
-    frontier_slot: &mut Option<compaction::CompactionFrontier>,
-) -> BistreResult<Vec<NodeRecord>> {
-    let pinned_start = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
-    let raw_effective =
-        project_branch_via_dag_fold(storage, thread_id, leaf_id, pinned_start.as_deref())?;
-    let excluded = crate::context_exclusion::load(storage, thread_id)?;
-    let projected = crate::context_exclusion::apply(raw_effective, &excluded);
-    let history_open_available = if let Some(flag) = opts.history_open_available {
-        flag
-    } else if let Some(permitted) = opts.history_open_permitted {
-        permitted && compaction::history_opens_with_summary(&projected)
-    } else {
-        let mut catalog = resolve_turn_tool_catalog_strict(storage, thread_id, mode)?;
-        crate::history_recall::offer(&mut catalog, &projected);
-        catalog_has_tool(&catalog, crate::history_recall::OPEN)
-    };
-    let masked_tools = crate::context_prune::load_masked_tools(storage, thread_id)?;
-    let history_limit = crate::history_limit::load(storage);
-    let effective = crate::history_limit::apply(
-        crate::context_prune::apply_masked_tools(projected, &masked_tools, history_open_available),
-        history_limit,
-    );
-    let policy_hash = compaction::compute_frontier_policy_hash(
-        (1_200, opts.cache_ratio_permille, history_open_available),
-        pinned_start.as_deref(),
-        &excluded,
-        &masked_tools,
-        history_limit,
-    );
-    let checkpoint_dirty = sync_frontier_slot(
-        storage,
-        thread_id,
-        effective,
-        policy_hash,
-        history_open_available,
-        frontier_slot,
-    );
-    let Some(frontier) = frontier_slot.as_mut() else {
-        return Ok(Vec::new());
-    };
-    let prev_upto = frontier.compact_upto_idx();
-    if !opts.is_continuing
-        && let Some(win) = opts.ctx_window.filter(|&w| w > 0)
-        && opts
-            .base_tokens
-            .saturating_add(frontier.total_tokens())
-            .saturating_mul(100)
-            >= win.saturating_mul(60)
-    {
-        frontier.advance_compaction(
-            1_200,
-            opts.cache_ratio_permille,
-            false,
-            history_open_available,
-        );
-    }
-    if (checkpoint_dirty || frontier.compact_upto_idx() != prev_upto)
-        && let Err(err) = frontier.save_checkpoint(storage, thread_id)
-    {
-        crate::events::warn_err(&err, "compaction frontier checkpoint save failed");
-    }
-    let nodes: Vec<NodeRecord> = frontier.nodes().iter().map(|n| (**n).clone()).collect();
-    let compacted =
-        crate::context::parsed_history::ParsedHistory::from_parts(nodes, frontier.metas().to_vec());
-    // An assistant turn with no text and no tool call (a stopped reply that only
-    // thought) is never sent back: providers reject an empty assistant message.
-    let mut sendable = crate::context::parsed_history::answer_dangling_tool_calls_parsed(compacted);
-    sendable.retain_with_meta(|n, meta| {
-        n.role != NodeRole::Assistant || !n.content.trim().is_empty() || !meta.tool_calls.is_empty()
-    });
-    Ok(compaction::enforce_role_alternation_parsed(
-        sendable,
-        opts.keep_assistant_tail,
-    ))
 }
 
 /// Metadata marker identifying an ephemeral trailing turn context message (dynamic tool notices,

@@ -190,7 +190,6 @@ impl StepTestHarness {
             resume_paused: false,
             last_workspace_root: None,
             frozen_prefix: super::prefix::FrozenPrefixState::default(),
-            compaction_frontier: None,
             wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
             last_wal_backpressure_warn: Mutex::new(None),
             run_finalized_in_commit: false,
@@ -549,7 +548,7 @@ fn maybe_precompact_counts_success_resets_ctx() -> Result<(), Box<dyn std::error
 }
 
 #[tokio::test]
-async fn prepare_step_reuses_frontier_cache() -> Result<(), Box<dyn std::error::Error>> {
+async fn prepare_step_compacts_stale_tool_outputs() -> Result<(), Box<dyn std::error::Error>> {
     let harness = StepTestHarness::new(2, 0)?;
     let mut parent = harness.leaf_id.clone();
     for idx in 0..20_usize {
@@ -593,16 +592,13 @@ async fn prepare_step_reuses_frontier_cache() -> Result<(), Box<dyn std::error::
     let mut run = harness.durable_run();
     run.current_parent_id = u_next.id;
 
-    crate::compaction::reset_read_index_full_build_count();
-    let _step1 = prepare_ready(&mut run).await?;
-    let frontier1 = run.compaction_frontier.as_ref().ok_or("frontier1")?;
-    let frozen_upto = frontier1.compact_upto_idx().ok_or("frozen_upto")?;
-    let frozen_arcs: Vec<Arc<bistre_protocol::NodeRecord>> = frontier1
-        .nodes()
-        .get(..=frozen_upto)
-        .ok_or("frozen_arcs")?
-        .to_vec();
-    assert_eq!(crate::compaction::read_index_full_build_count(), 0);
+    let step1 = prepare_ready(&mut run).await?;
+    let dedup_step1 = step1
+        .history
+        .iter()
+        .filter(|n| n.role == NodeRole::Tool && n.content.contains("[dedup: read `src/lib.rs`"))
+        .count();
+    assert!(dedup_step1 >= 15);
 
     let u_step2 = harness.storage.append_node(
         harness.thread_id.clone(),
@@ -612,12 +608,12 @@ async fn prepare_step_reuses_frontier_cache() -> Result<(), Box<dyn std::error::
         None,
     )?;
     run.current_parent_id = u_step2.id;
-    let _step2 = prepare_ready(&mut run).await?;
-    assert_eq!(crate::compaction::read_index_full_build_count(), 0);
-    let frontier2 = run.compaction_frontier.as_ref().ok_or("frontier2")?;
-    for (idx, prev) in frozen_arcs.iter().enumerate() {
-        let cur = frontier2.nodes().get(idx).ok_or("cur node")?;
-        assert!(Arc::ptr_eq(prev, cur));
-    }
+    let step2 = prepare_ready(&mut run).await?;
+    let dedup_step2 = step2
+        .history
+        .iter()
+        .filter(|n| n.role == NodeRole::Tool && n.content.contains("[dedup: read `src/lib.rs`"))
+        .count();
+    assert_eq!(dedup_step2, dedup_step1);
     Ok(())
 }

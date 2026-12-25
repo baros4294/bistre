@@ -71,6 +71,11 @@ pub(crate) const RATCHETED_SUBSYSTEMS: &[&str] = &[
     "apps/bistre_app/lib",
 ];
 
+pub(crate) const REQUIRED_BANNED_LEGACY_SYMBOLS: &[&str] = &[
+    "CompactionFrontier",
+    "bench_grounding_and_compaction_scaling",
+];
+
 /// Parsed `.guard/policy.lock.json` document.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct PolicyLockData {
@@ -94,6 +99,8 @@ pub(crate) struct PolicyLockData {
     pub(crate) legacy_ident_naming_allowlist: BTreeMap<String, usize>,
     #[serde(default)]
     pub(crate) clippy_complexity_baseline: BTreeMap<String, usize>,
+    #[serde(default)]
+    pub(crate) banned_legacy_symbols: Option<BTreeSet<String>>,
     #[serde(default)]
     pub(crate) files: BTreeMap<String, String>,
 }
@@ -266,6 +273,20 @@ fn check_locked_deletions_and_ratchets(
                 ),
                 "Align ratchet constant with `.guard/policy.lock.json` via `just policy-rehash`.",
             ));
+        }
+    }
+
+    if let Some(ref banned) = lock.banned_legacy_symbols {
+        for &sym in REQUIRED_BANNED_LEGACY_SYMBOLS {
+            if !banned.contains(sym) {
+                findings.push(Finding::error(
+                    POLICY_LOCK_REL_PATH,
+                    1,
+                    "policy-lock",
+                    format!("banned_legacy_symbols is missing required legacy symbol `{sym}`."),
+                    "Restore required banned_legacy_symbols entries via `just policy-rehash`.",
+                ));
+            }
         }
     }
 }

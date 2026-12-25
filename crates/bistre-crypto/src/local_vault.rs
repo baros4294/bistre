@@ -263,7 +263,7 @@ impl LocalSecretVault {
 
     /// Archives/quarantines the current vault file on disk (requiring explicit user confirmation
     /// at the caller boundary) and initializes a fresh vault under `key` (or DPAPI on Windows).
-    pub fn archive_and_reset(&self, key: Option<VaultKey>) -> BistreResult<VaultState> {
+    pub fn reset_with_archive(&self, key: Option<VaultKey>) -> BistreResult<VaultState> {
         let mut guard = self.lock_state();
         let suffix = match &*guard {
             VaultProtection::KeyMismatch { .. } => "key-mismatch",
