@@ -5726,16 +5726,16 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             "\n  packaging-validate:\n", 1
         )[0]
         gradle_key = (
-            "key: setup-java-${{ runner.os }}-x64-gradle-v2-"
+            "key: setup-java-${{ runner.os }}-x64-gradle-v3-"
             "${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', "
             "'apps/bistre_app/android/gradle/verification-metadata.xml') }}"
         )
-        gradle_restore_prefix = "setup-java-${{ runner.os }}-x64-gradle-v2-"
+        gradle_restore_prefix = "setup-java-${{ runner.os }}-x64-gradle-v3-"
         self.assertIn(gradle_key, ci_android_apk_job)
         self.assertIn(gradle_key, ci_android_perf_job)
         self.assertIn(gradle_key, android_job)
         self.assertIn(f"restore-keys: |\n            {gradle_restore_prefix}", android_job)
-        self.assertIn("~/.gradle/caches\n            ~/.gradle/wrapper", android_job)
+        self.assertIn("~/.gradle/caches/modules-2\n            ~/.gradle/wrapper/dists", android_job)
         self.assertNotIn("cache-dependency-path:", android_job)
         self.assertNotIn("actions/cache/save@", release_yml)
 
@@ -6122,11 +6122,20 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn("fetch-depth: 1", plan_job)
         self.assertNotIn("fetch-depth: 0", plan_job)
 
-        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  rust-lint:\n", 1)[0]
+        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  dart-lint:\n", 1)[0]
         self.assertIn("fetch-depth: 1", guard_job)
         self.assertNotIn("fetch-depth: 0", guard_job)
         self.assertIn("bistre-lint-ast-bin-v1-", guard_job)
         self.assertIn("hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock')", guard_job)
+        self.assertNotIn("rust-ast-lint-v2", guard_job)
+
+        dart_lint_job = ci_yml.split("  dart-lint:\n", 1)[1].split("\n  workflow-security:\n", 1)[0]
+        self.assertIn("if: needs.plan.outputs.dart_guard == 'true'", dart_lint_job)
+        self.assertIn("dart-analyzer-v1-", dart_lint_job)
+
+        workflow_sec_job = ci_yml.split("  workflow-security:\n", 1)[1].split("\n  rust-lint:\n", 1)[0]
+        self.assertIn("ci-security-tools-v1-", workflow_sec_job)
+        self.assertIn("needs.plan.outputs.security == 'true'", workflow_sec_job)
 
         rust_lint_job = ci_yml.split("  rust-lint:\n", 1)[1].split("\n  rust-test:\n", 1)[0]
         self.assertIn("cache-workspace-crates: true", rust_lint_job)
@@ -6136,7 +6145,9 @@ class CiTieringAndPlannerTests(unittest.TestCase):
 
         rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
         self.assertIn("cache-workspace-crates: true", rust_test_job)
-        self.assertIn("if: needs.plan.outputs.ffi_roundtrip == 'true'", rust_test_job)
+        self.assertIn("include: ${{ fromJSON(needs.plan.outputs.rust_test_matrix) }}", rust_test_job)
+        self.assertIn("mold-debs-v1-${{ runner.os }}-ubuntu-24.04", rust_test_job)
+        self.assertIn("if: needs.plan.outputs.ffi_roundtrip == 'true' && matrix.shard == 1", rust_test_job)
         self.assertNotIn("valgrind --tool=callgrind", rust_test_job)
         self.assertNotIn("Bounded-Memory Stress", rust_test_job)
 
@@ -6162,12 +6173,24 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn("Bounded-Memory Stress", bench_job)
 
         gate_job = ci_yml.split("  ci-gate:\n", 1)[1].split("\n  prune-caches:\n", 1)[0]
-        for needed in ("- rust-lint", "- rust-test", "- rust-bench-stress", "- flutter-test", "- flutter-goldens", "- android-apk-verify", "- android-emulator-perf"):
+        for needed in (
+            "- dart-lint",
+            "- workflow-security",
+            "- rust-lint",
+            "- rust-test",
+            "- rust-bench-stress",
+            "- flutter-test",
+            "- flutter-goldens",
+            "- android-apk-verify",
+            "- android-emulator-perf",
+        ):
             self.assertIn(needed, gate_job)
         self.assertIn(
             "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
             gate_job,
         )
+        self.assertIn('optional dart-lint "$PLAN_DART_LINT" "$RES_DART_LINT"', gate_job)
+        self.assertIn('optional workflow-security "$PLAN_WORKFLOW_SECURITY" "$RES_WORKFLOW_SECURITY"', gate_job)
         self.assertIn('optional rust-lint "$PLAN_RUST" "$RES_RUST_LINT"', gate_job)
         self.assertIn('optional rust-test "$PLAN_RUST" "$RES_RUST_TEST"', gate_job)
         self.assertIn('optional rust-bench-stress "$PLAN_BENCH_STRESS" "$RES_BENCH_STRESS"', gate_job)
@@ -6181,7 +6204,7 @@ class CiTieringAndPlannerTests(unittest.TestCase):
             ci_yml,
             flags=re.DOTALL,
         )
-        self.assertEqual(len(flutter_action_blocks), 8)
+        self.assertEqual(len(flutter_action_blocks), 9)
         for block in flutter_action_blocks:
             self.assertIn("cache: true", block)
             self.assertNotIn("cache: false", block)
@@ -6194,9 +6217,11 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn("bistre-lint-ast-bin-v", prune_script)
         self.assertIn("bistre-guard-bin-v", prune_script)
         self.assertIn("bistre-desktop-rust-bin-v", prune_script)
-        self.assertIn("7.5 * 1024 * 1024 * 1024", prune_job)
-        self.assertIn("7.5 * 1024 * 1024 * 1024", prune_script)
-        self.assertIn("7.50 GiB", prune_job)
+        self.assertIn("9.5 * 1024 * 1024 * 1024", prune_job)
+        self.assertIn("9.5 * 1024 * 1024 * 1024", prune_script)
+        self.assertIn("9.50 GiB", prune_job)
+        self.assertNotIn("7.5 * 1024 * 1024 * 1024", prune_job)
+        self.assertNotIn("7.5 * 1024 * 1024 * 1024", prune_script)
         self.assertNotIn("2.2 * 1024 * 1024 * 1024", prune_job)
         self.assertNotIn("2.2 * 1024 * 1024 * 1024", prune_script)
 
@@ -6537,7 +6562,7 @@ sys.exit(0)
     def test_ci_workflow_duration_optimizations_and_main_diff_planning(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
-        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  rust-lint:\n", 1)[0]
+        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  dart-lint:\n", 1)[0]
         self.assertLess(
             guard_job.index("id: ast-bin-cache"),
             guard_job.index("name: Install pinned Rust toolchain"),
@@ -6550,11 +6575,21 @@ sys.exit(0)
         self.assertNotIn("|| github.event_name != 'pull_request'", guard_job)
         self.assertNotIn("cargo fmt --all -- --check", guard_job)
         self.assertIn("bistre-guard-bin-v1-", guard_job)
-        self.assertIn("needs.plan.outputs.dart_guard == 'true'", guard_job)
-        self.assertIn('run_par_gate "actionlint"', guard_job)
-        self.assertIn('run_par_gate "zizmor"', guard_job)
-        self.assertIn('run_par_gate "ci_scripts"', guard_job)
-        self.assertIn('run_par_gate "mutants_manifest"', guard_job)
+        self.assertIn("if: steps.guard-bin-cache.outputs.cache-hit != 'true'", guard_job)
+        self.assertNotIn("dart analyze", guard_job)
+
+        dart_lint_job = ci_yml.split("  dart-lint:\n", 1)[1].split("\n  workflow-security:\n", 1)[0]
+        self.assertIn("if: needs.plan.outputs.dart_guard == 'true'", dart_lint_job)
+        self.assertIn("dart analyze --fatal-infos --fatal-warnings", dart_lint_job)
+        self.assertIn("dart test tools/bistre_lints tools/bistre_i18n tools/bistre_guard", dart_lint_job)
+
+        workflow_sec_job = ci_yml.split("  workflow-security:\n", 1)[1].split("\n  rust-lint:\n", 1)[0]
+        self.assertIn('run_par_gate "actionlint"', workflow_sec_job)
+        self.assertIn('run_par_gate "zizmor"', workflow_sec_job)
+        self.assertIn('run_par_gate "ci_scripts"', workflow_sec_job)
+        self.assertIn('run_par_gate "mutants_manifest"', workflow_sec_job)
+        self.assertIn("id: security-tools-cache", workflow_sec_job)
+        self.assertIn("ci-security-tools-v1-${{ runner.os }}-actionlint-1.7.12-zizmor-1.33.1", workflow_sec_job)
 
         rust_lint_job = ci_yml.split("  rust-lint:\n", 1)[1].split("\n  rust-test:\n", 1)[0]
         self.assertNotIn("apt-get install -y --no-install-recommends mold", rust_lint_job)
@@ -6567,7 +6602,9 @@ sys.exit(0)
         rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
         self.assertIn("RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}", rust_test_job)
         self.assertIn("IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}", rust_test_job)
+        self.assertIn('--partition "count:${SHARD_INDEX}/${SHARD_TOTAL}"', rust_test_job)
         self.assertIn('cargo test --doc --locked "${doctest_args[@]}"', rust_test_job)
+        self.assertIn("sudo dpkg -i", rust_test_job)
 
         flutter_job = ci_yml.split("  flutter-test:\n", 1)[1].split("\n  flutter-goldens:\n", 1)[0]
         self.assertIn("id: guard-bin-cache", flutter_job)
@@ -6859,18 +6896,20 @@ sys.exit(0)
     def test_ci_workflow_analyzer_cache_gradle_trim_and_prearchived_stress(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
-        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  rust-lint:\n", 1)[0]
-        self.assertIn("id: dart-analyzer-cache", guard_job)
-        self.assertIn("dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-", guard_job)
-        self.assertIn('rm -rf "${HOME}/.dartServer/.plugin_manager"', guard_job)
-        self.assertIn("Save cached Dart analyzer driver on main", guard_job)
-        self.assertIn("flutter pub get --enforce-lockfile --offline", guard_job)
+        dart_lint_job = ci_yml.split("  dart-lint:\n", 1)[1].split("\n  workflow-security:\n", 1)[0]
+        self.assertIn("id: dart-analyzer-cache", dart_lint_job)
+        self.assertIn("dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-", dart_lint_job)
+        self.assertIn('rm -rf "${HOME}/.dartServer/.plugin_manager"', dart_lint_job)
+        self.assertIn("Save cached Dart analyzer driver on main", dart_lint_job)
+        self.assertIn("flutter pub get --enforce-lockfile --offline", dart_lint_job)
 
         flutter_job = ci_yml.split("  flutter-test:\n", 1)[1].split("\n  flutter-goldens:\n", 1)[0]
         self.assertIn("flutter pub get --enforce-lockfile --offline", flutter_job)
 
         android_apk_job = ci_yml.split("  android-apk-verify:\n", 1)[1].split("\n  android-emulator-perf:\n", 1)[0]
-        self.assertIn("setup-java-${{ runner.os }}-x64-gradle-v2-", android_apk_job)
+        self.assertIn("setup-java-${{ runner.os }}-x64-gradle-v3-", android_apk_job)
+        self.assertIn("~/.gradle/caches/modules-2", android_apk_job)
+        self.assertIn("~/.gradle/wrapper/dists", android_apk_job)
         self.assertIn("Trim ephemeral Gradle caches before save", android_apk_job)
         self.assertIn("./gradlew --stop", android_apk_job)
         self.assertLess(
@@ -6879,12 +6918,59 @@ sys.exit(0)
         )
 
         android_perf_job = ci_yml.split("  android-emulator-perf:\n", 1)[1].split("\n  packaging-validate:\n", 1)[0]
-        self.assertIn("setup-java-${{ runner.os }}-x64-gradle-v2-", android_perf_job)
+        self.assertIn("setup-java-${{ runner.os }}-x64-gradle-v3-", android_perf_job)
+        self.assertIn("~/.gradle/caches/modules-2", android_perf_job)
 
         bench_job = ci_yml.split("  rust-bench-stress:\n", 1)[1].split("\n  ci-gate:\n", 1)[0]
         self.assertIn("cargo nextest archive --locked -p bistre-core --test stress_contention --test office_text_alloc", bench_job)
         self.assertIn('--archive-file "$stress_archive" --workspace-remap . --profile ci', bench_job)
         self.assertNotIn("sudo -n env BISTRE_STRESS_RUN=1 systemd-run --scope -p MemoryHigh=256M", bench_job)
+
+    def test_planner_gates_docs_scripts_and_emits_sharded_rust_test_matrix(self) -> None:
+        ci_planner = self._load_planner()
+        empty_flags = {
+            "touches_lockfile": False,
+            "touches_ffi_abi": False,
+            "touches_public_api": False,
+            "touches_platform_cfg": False,
+            "touches_android_cfg": False,
+        }
+
+        docs_plan = ci_planner.plan_single_pr(["CONTRIBUTING.md", "docs/specs/00-architecture.md"], empty_flags)
+        self.assertEqual(docs_plan["selected_jobs"], ["guard-and-lint"])
+        docs_out = ci_planner.format_outputs(docs_plan)
+        self.assertEqual(docs_out["dart_guard"], "false")
+        self.assertEqual(docs_out["security"], "false")
+        self.assertEqual(docs_out["rust_test_matrix"], "[]")
+
+        design_plan = ci_planner.plan_single_pr(["docs/DESIGN.md"], empty_flags)
+        design_out = ci_planner.format_outputs(design_plan)
+        self.assertEqual(design_out["dart_guard"], "true")
+        self.assertEqual(design_out["flutter"], "true")
+
+        script_plan = ci_planner.plan_single_pr(["tools/bistre_guard/scripts/ci_planner.py"], empty_flags)
+        script_out = ci_planner.format_outputs(script_plan)
+        self.assertEqual(script_out["security"], "true")
+        self.assertEqual(script_out["dart_guard"], "false")
+        self.assertEqual(script_out["flutter"], "false")
+
+        rust_plan = ci_planner.plan_single_pr(["crates/bistre-storage/src/lib.rs"], empty_flags)
+        rust_out = ci_planner.format_outputs(rust_plan)
+        linux_matrix = json.loads(rust_out["rust_test_matrix"])
+        self.assertEqual(
+            linux_matrix,
+            [
+                {"os": "ubuntu-24.04", "shard": 1, "shards": 2, "label": "ubuntu-24.04, shard 1/2"},
+                {"os": "ubuntu-24.04", "shard": 2, "shards": 2, "label": "ubuntu-24.04, shard 2/2"},
+            ],
+        )
+
+        ffi_plan = ci_planner.plan_single_pr(
+            ["crates/bistre-ffi/src/lib.rs"], {**empty_flags, "touches_ffi_abi": True}
+        )
+        ffi_matrix = json.loads(ci_planner.format_outputs(ffi_plan)["rust_test_matrix"])
+        self.assertEqual(len(ffi_matrix), 3)
+        self.assertEqual(ffi_matrix[2], {"os": "windows-2025", "shard": 1, "shards": 1, "label": "windows-2025"})
 
     def test_ci_and_codeql_plan_steps_scope_non_main_workflow_dispatch_against_origin_main(
         self,
@@ -7486,8 +7572,16 @@ class PruneCachesTests(unittest.TestCase):
             "dart-analyzer-Linux",
         )
         self.assertEqual(
-            prune_caches.family_for("setup-java-Linux-x64-gradle-v2-abc123"),
+            prune_caches.family_for("setup-java-Linux-x64-gradle-v3-abc123"),
             "setup-java-Linux-x64-gradle",
+        )
+        self.assertEqual(
+            prune_caches.family_for("ci-security-tools-v1-Linux-actionlint-1.7.12-zizmor-1.33.1"),
+            "ci-security-tools-Linux",
+        )
+        self.assertEqual(
+            prune_caches.family_for("mold-debs-v1-Linux-ubuntu-24.04"),
+            "mold-debs-Linux",
         )
         self.assertEqual(
             prune_caches.family_for("noto-arabic-font-v1"),
@@ -7571,10 +7665,18 @@ class PruneCachesTests(unittest.TestCase):
         for c in caches:
             self.assertNotEqual(prune_caches.family_for(c["key"]), "", c["key"])
 
-        plan_main_only = prune_caches.plan_prune(caches, now=now)
+        plan_under_cap = prune_caches.plan_prune(caches, now=now)
+        self.assertEqual(plan_under_cap["delete_ids"], [])
+        self.assertEqual(plan_under_cap["total_after"], 8_897_356_064)
+
+        over_cap_caches = [dict(c) for c in caches]
+        over_cap_caches[0]["size_in_bytes"] += 900_000_000
+        over_cap_caches[1]["size_in_bytes"] += 900_000_000
+        plan_main_only = prune_caches.plan_prune(over_cap_caches, now=now)
         self.assertLessEqual(plan_main_only["total_after"], prune_caches.CAP_BYTES)
-        # Oldest last_accessed_at on main: id 12 (Dec 20, 50 MB), id 8 (Dec 21, 400 MB), id 7 (Dec 22, 450 MB).
-        self.assertEqual(plan_main_only["delete_ids"], [7, 8, 12])
+        # Priority-tiered eviction protects noto-arabic-font-v1 (id 12) and evicts oldest large caches first:
+        # id 8 (Dec 21, 400 MB) and id 7 (Dec 22, 450 MB).
+        self.assertEqual(plan_main_only["delete_ids"], [7, 8])
 
         # Stage 1 evicts refs/pull/ before touching refs/heads/main.
         mixed = [
@@ -7582,7 +7684,7 @@ class PruneCachesTests(unittest.TestCase):
                 "id": 1,
                 "ref": "refs/heads/main",
                 "key": "flutter-linux-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7",
-                "size_in_bytes": 4 * gib,
+                "size_in_bytes": 5 * gib,
                 "created_at": "2026-12-24T00:00:00Z",
                 "last_accessed_at": "2026-12-20T00:00:00Z",
             },
@@ -7590,7 +7692,7 @@ class PruneCachesTests(unittest.TestCase):
                 "id": 2,
                 "ref": "refs/heads/main",
                 "key": "flutter-windows-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7",
-                "size_in_bytes": 3 * gib,
+                "size_in_bytes": 4 * gib,
                 "created_at": "2026-12-24T00:00:00Z",
                 "last_accessed_at": "2026-12-23T00:00:00Z",
             },
@@ -7671,7 +7773,7 @@ class PruneCachesTests(unittest.TestCase):
                 "id": 20,
                 "ref": "refs/heads/main",
                 "key": "flutter-linux-stable-3.50.1-x64-111",
-                "size_in_bytes": 7 * gib,
+                "size_in_bytes": 9 * gib,
                 "created_at": "2026-12-24T09:00:00Z",
                 "last_accessed_at": "2026-12-20T00:00:00Z",
             },
@@ -7686,6 +7788,81 @@ class PruneCachesTests(unittest.TestCase):
         ]
         plan = prune_caches.plan_prune(caches, now=now)
         self.assertEqual(plan["delete_ids"], [10, 30])
+        self.assertLessEqual(plan["total_after"], prune_caches.CAP_BYTES)
+
+    def test_priority_tiered_eviction_and_obsolete_rust_ast_lint_cleanup(self) -> None:
+        now = datetime(2026, 12, 24, 12, 0, 0, tzinfo=timezone.utc)
+        gib = 1024 * 1024 * 1024
+        caches = [
+            {
+                "id": 1,
+                "ref": "refs/heads/main",
+                "key": "bistre-lint-ast-bin-v1-Linux-1.100.0-abc",
+                "size_in_bytes": 2 * 1024 * 1024,
+                "created_at": "2026-12-20T00:00:00Z",
+                "last_accessed_at": "2026-12-20T00:00:00Z",
+            },
+            {
+                "id": 2,
+                "ref": "refs/heads/main",
+                "key": "v0-rust-rust-ast-lint-v2-ubuntu-24.04-11111111-22222222",
+                "size_in_bytes": 104 * 1024 * 1024,
+                "created_at": "2026-12-24T00:00:00Z",
+                "last_accessed_at": "2026-12-24T11:00:00Z",
+            },
+            {
+                "id": 3,
+                "ref": "refs/heads/main",
+                "key": "bistre-guard-bin-v1-Linux-3.50.1-abc",
+                "size_in_bytes": 10 * 1024 * 1024,
+                "created_at": "2026-12-20T00:00:00Z",
+                "last_accessed_at": "2026-12-20T00:01:00Z",
+            },
+            {
+                "id": 4,
+                "ref": "refs/heads/main",
+                "key": "dart-analyzer-v1-Linux-3.50.1-abc",
+                "size_in_bytes": 120 * 1024 * 1024,
+                "created_at": "2026-12-20T00:00:00Z",
+                "last_accessed_at": "2026-12-20T00:02:00Z",
+            },
+            {
+                "id": 5,
+                "ref": "refs/heads/main",
+                "key": "ci-security-tools-v1-Linux-actionlint-1.7.12-zizmor-1.33.1",
+                "size_in_bytes": 10 * 1024 * 1024,
+                "created_at": "2026-12-20T00:00:00Z",
+                "last_accessed_at": "2026-12-20T00:03:00Z",
+            },
+            {
+                "id": 6,
+                "ref": "refs/heads/main",
+                "key": "mold-debs-v1-Linux-ubuntu-24.04",
+                "size_in_bytes": 3 * 1024 * 1024,
+                "created_at": "2026-12-20T00:00:00Z",
+                "last_accessed_at": "2026-12-20T00:04:00Z",
+            },
+            {
+                "id": 7,
+                "ref": "refs/heads/main",
+                "key": "setup-java-Linux-x64-gradle-v3-abc",
+                "size_in_bytes": 5 * gib,
+                "created_at": "2026-12-24T00:00:00Z",
+                "last_accessed_at": "2026-12-24T05:00:00Z",
+            },
+            {
+                "id": 8,
+                "ref": "refs/heads/main",
+                "key": "flutter-windows-stable-3.50.1-x64-abc",
+                "size_in_bytes": 5 * gib,
+                "created_at": "2026-12-24T00:00:00Z",
+                "last_accessed_at": "2026-12-24T06:00:00Z",
+            },
+        ]
+        plan = prune_caches.plan_prune(caches, now=now)
+        # id 2 (v0-rust-rust-ast-lint-v2) purged because bistre-lint-ast-bin is cached;
+        # id 7 (gradle-v3, Tier 1) evicted to fit under 9.5 GiB while ALL small protected tool caches (1, 3, 4, 5, 6) survive.
+        self.assertEqual(plan["delete_ids"], [2, 7])
         self.assertLessEqual(plan["total_after"], prune_caches.CAP_BYTES)
 
 

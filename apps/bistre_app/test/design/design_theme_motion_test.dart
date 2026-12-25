@@ -157,7 +157,7 @@ void main() {
       }
     });
 
-    test('curated 4 presets, legacy preset migration, highContrast, custom overrides, syntax palettes, and equality', () {
+    test('curated 4 presets and legacy preset migration', () {
       const defaults = EngineSettings();
       expect((defaults.accentPreset, defaults.theme), ('brass', 'system'));
       expect(
@@ -205,7 +205,9 @@ void main() {
         (migratedDark.isDark, migratedDark.codeCardSurface.toARGB32()),
         (true, 0xFF201914),
       );
+    });
 
+    test('highContrast, custom overrides, syntax palettes, and equality', () {
       final hc = BistreThemeData.resolve(isDark: true, highContrast: true);
       expect(hc.reducedEffects, isTrue);
       expect(hc.borderHairline.a, greaterThanOrEqualTo(0.65));

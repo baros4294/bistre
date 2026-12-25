@@ -332,30 +332,59 @@ async fn reserve_and_transcribe(
     Ok(text)
 }
 
+fn read_cached_transcript(path: &Path) -> Option<String> {
+    match std::fs::read_to_string(path) {
+        Ok(cached) if !cached.trim().is_empty() => Some(cached),
+        Ok(_) => None,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => {
+            tracing::debug!(%err, "audio transcript cache read skipped");
+            None
+        }
+    }
+}
+
 async fn transcribe_audio_cached(
     data_dir: &Path,
     att: &StoredAttachment,
     runner: SttRunner<'_>,
 ) -> Option<String> {
     let cache_path = cache_dir_for(data_dir, &att.blake3_hex).join("transcript.txt");
-    if !runner.policy.private_requests
-        && let Ok(cached) = std::fs::read_to_string(&cache_path)
-        && !cached.trim().is_empty()
-    {
-        return Some(cached);
+    if !runner.policy.private_requests {
+        let read_path = cache_path.clone();
+        if let Some(cached) = crate::events::ok_or_debug(
+            crate::off_worker::blocking(move || Ok(read_cached_transcript(&read_path))).await,
+            "audio transcript cache lookup skipped",
+        )
+        .flatten()
+        {
+            return Some(cached);
+        }
     }
     let stt = runner.stt?;
-    let bytes = read_attachment_bytes_capped(data_dir, att)?;
+    let (dir, att_owned) = (data_dir.to_path_buf(), att.clone());
+    let bytes = crate::events::ok_or_debug(
+        crate::off_worker::blocking(move || Ok(read_attachment_bytes_capped(&dir, &att_owned)))
+            .await,
+        "audio attachment read skipped",
+    )
+    .flatten()?;
     let Ok(permit) = runner.stt_sem.acquire().await else {
         return None;
     };
     let res = reserve_and_transcribe(runner.storage, runner.client, stt, None, att, &bytes).await;
     drop(permit);
     let trimmed = crate::events::ok_or_warn(res, "audio fallback transcription skipped")?;
-    if !runner.policy.private_requests
-        && let Err(err) = bistre_protocol::atomic_write_bytes(&cache_path, trimmed.as_bytes())
-    {
-        tracing::debug!(%err, "audio transcript cache write skipped");
+    if !runner.policy.private_requests {
+        let payload = trimmed.as_bytes().to_vec();
+        if let Err(err) = crate::off_worker::blocking(move || {
+            bistre_protocol::atomic_write_bytes(&cache_path, &payload)
+                .map_err(|e| crate::tool_spill::err_internal(format!("transcript_cache_write:{e}")))
+        })
+        .await
+        {
+            crate::events::debug_err(&err, "audio transcript cache write skipped");
+        }
     }
     Some(trimmed)
 }

@@ -37,13 +37,8 @@ class BistreHsv {
 
   String toHex() => colorToHex(toColor());
 
-  static String colorToHex(Color c) {
-    final r = (c.r * 255.0).round().clamp(0, 255);
-    final g = (c.g * 255.0).round().clamp(0, 255);
-    final b = (c.b * 255.0).round().clamp(0, 255);
-    String hex2(int n) => n.toRadixString(16).padLeft(2, '0').toUpperCase();
-    return '#${hex2(r)}${hex2(g)}${hex2(b)}';
-  }
+  static String colorToHex(Color c) =>
+      '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
 
   static List<Color> hueSpectrumColors() => const <Color>[
     Color(0xFFFF0000),
@@ -277,127 +272,93 @@ class BistreThemeData {
         ? BistreContrast.isDarkBackground(customCanvas.toARGB32())
         : base.isDark;
 
-    var isCustomAccent = false;
-    Color primaryAccent;
-    Color brassAccent;
-    if (accentPreset == 'preset') {
-      primaryAccent = base.accentWax;
-      brassAccent = base.accentBrass;
-    } else if (accentPreset == 'custom') {
-      final custom = BistreAccentOption.tryParseHex(customAccentHex);
-      if (custom != null) {
-        primaryAccent = custom;
-        brassAccent = custom;
-        isCustomAccent = true;
-      } else {
-        primaryAccent = base.accentWax;
-        brassAccent = base.accentBrass;
-      }
-    } else {
-      final opt = BistreAccentOption.byId(accentPreset);
-      primaryAccent = effectiveDark ? opt.nightPrimary : opt.dayPrimary;
-      brassAccent = effectiveDark ? opt.nightBrass : opt.dayBrass;
-    }
+    final customAccent = accentPreset == 'custom'
+        ? BistreAccentOption.tryParseHex(customAccentHex)
+        : null;
+    var isCustomAccent = customAccent != null;
+    final opt = accentPreset != 'preset' && accentPreset != 'custom'
+        ? BistreAccentOption.byId(accentPreset)
+        : null;
+    var primaryAccent =
+        customAccent ??
+        (opt == null
+            ? base.accentWax
+            : (effectiveDark ? opt.nightPrimary : opt.dayPrimary));
+    var brassAccent =
+        customAccent ??
+        (opt == null
+            ? base.accentBrass
+            : (effectiveDark ? opt.nightBrass : opt.dayBrass));
 
-    final customWaxOverride = optHex(customTheme.accentWax);
-    final customBrassOverride = optHex(customTheme.accentBrass);
-    if (customWaxOverride != null) {
-      primaryAccent = customWaxOverride;
-      if (customBrassOverride == null) {
-        brassAccent = customWaxOverride;
-        isCustomAccent = true;
-      }
+    if (optHex(customTheme.accentWax) case final wax?) {
+      primaryAccent = wax;
+      brassAccent = wax;
+      isCustomAccent = true;
     }
-    if (customBrassOverride != null) {
-      brassAccent = customBrassOverride;
+    if (optHex(customTheme.accentBrass) case final brass?) {
+      brassAccent = brass;
       isCustomAccent = false;
     }
 
-    final rawInkPrimary = optHex(customTheme.inkPrimary) ?? base.inkPrimary;
-    final rawInkSecondary =
-        optHex(customTheme.inkSecondary) ?? base.inkSecondary;
-    final rawInkMuted = optHex(customTheme.inkMuted) ?? base.inkMuted;
-    final rawStatusOk = optHex(customTheme.statusOk) ?? base.statusOk;
-    final rawStatusWarn = optHex(customTheme.statusWarn) ?? base.statusWarn;
-    final rawStatusErr = optHex(customTheme.statusErr) ?? base.statusErr;
-    var borderHairline =
-        optHex(customTheme.borderHairline) ?? base.borderHairline;
+    final ct = customTheme;
+    final fb = effectiveDark ? warmDark : warmSepia;
+    Color raw(String? hex, Color fallback) => optHex(hex) ?? fallback;
+    var borderHairline = raw(ct.borderHairline, base.borderHairline);
     if (highContrast && borderHairline.a < 0.65) {
       borderHairline = borderHairline.withValues(alpha: 0.65);
     }
 
-    final effectiveReducedEffects = reducedEffects || highContrast;
-    final hasCustomSurface =
-        customCanvas != null || customTheme.inkPrimary != null;
-    final ct = customTheme;
-    final fb = effectiveDark ? warmDark : warmSepia;
-    int pick(String? hex, Color raw, Color alt) =>
-        (hex != null || customCanvas == null ? raw : alt).toARGB32();
+    final hasCustomSurface = customCanvas != null || ct.inkPrimary != null;
+    int pick(String? hex, Color baseCol, Color alt) =>
+        (optHex(hex) ?? (customCanvas == null ? baseCol : alt)).toARGB32();
     final rawBorderControl =
         optHex(ct.borderHairline) ??
         (customCanvas == null ? base.borderControl : fb.borderControl);
 
-    late Color inkPrimary, inkSecondary, inkMuted;
-    late Color accentWax, onAccentWax, accentBrass;
-    late Color statusOk, statusWarn, statusErr, hoverTint, borderControl;
-    Color? codeBg;
-
-    if (ct.autoContrast || highContrast) {
-      final solved = BistreContrast.solveThemeTokens(
-        isDark: effectiveDark,
-        highContrast: highContrast,
-        isCustomAccent: isCustomAccent,
-        hasCustomSurface: hasCustomSurface,
-        bgCanvas: bgCanvas.toARGB32(),
-        bgSurface: bgSurface.toARGB32(),
-        bgElevated: bgElevated.toARGB32(),
-        baseHoverTint: base.hoverTint.toARGB32(),
-        inkPrimary: pick(ct.inkPrimary, rawInkPrimary, fb.inkPrimary),
-        inkSecondary: pick(ct.inkSecondary, rawInkSecondary, fb.inkSecondary),
-        inkMuted: pick(ct.inkMuted, rawInkMuted, fb.inkMuted),
-        accentWax: primaryAccent.toARGB32(),
-        accentBrass: brassAccent.toARGB32(),
-        statusOk: pick(ct.statusOk, rawStatusOk, fb.statusOk),
-        statusWarn: pick(ct.statusWarn, rawStatusWarn, fb.statusWarn),
-        statusErr: pick(ct.statusErr, rawStatusErr, fb.statusErr),
-        borderControl: rawBorderControl.toARGB32(),
-      );
-      inkPrimary = Color(solved.inkPrimary);
-      inkSecondary = Color(solved.inkSecondary);
-      inkMuted = Color(solved.inkMuted);
-      accentWax = Color(solved.accentWax);
-      onAccentWax = Color(solved.onAccentWax);
-      accentBrass = Color(solved.accentBrass);
-      statusOk = Color(solved.statusOk);
-      statusWarn = Color(solved.statusWarn);
-      statusErr = Color(solved.statusErr);
-      borderControl = Color(solved.borderControl);
-      hoverTint = Color(solved.hoverTint);
-      codeBg = base.codeBg != null && customCanvas == null
-          ? base.codeBg!
-          : Color(
-              BistreContrast.deriveCodeSurface(
-                bgCanvas.toARGB32(),
-                bgSurface.toARGB32(),
-                isDark: effectiveDark,
-              ),
-            );
-    } else {
-      inkPrimary = rawInkPrimary;
-      inkSecondary = rawInkSecondary;
-      inkMuted = rawInkMuted;
-      accentWax = primaryAccent;
-      onAccentWax = BistreAccentOption.highContrastInkOn(primaryAccent);
-      accentBrass = brassAccent;
-      statusOk = rawStatusOk;
-      statusWarn = rawStatusWarn;
-      statusErr = rawStatusErr;
-      borderControl = rawBorderControl;
-      hoverTint = hasCustomSurface
-          ? rawInkPrimary.withValues(alpha: 0.08)
-          : base.hoverTint;
-      codeBg = base.codeBg != null && customCanvas == null ? base.codeBg : null;
-    }
+    final solved = (ct.autoContrast || highContrast)
+        ? BistreContrast.solveThemeTokens(
+            isDark: effectiveDark,
+            highContrast: highContrast,
+            isCustomAccent: isCustomAccent,
+            hasCustomSurface: hasCustomSurface,
+            bgCanvas: bgCanvas.toARGB32(),
+            bgSurface: bgSurface.toARGB32(),
+            bgElevated: bgElevated.toARGB32(),
+            baseHoverTint: base.hoverTint.toARGB32(),
+            inkPrimary: pick(ct.inkPrimary, base.inkPrimary, fb.inkPrimary),
+            inkSecondary: pick(
+              ct.inkSecondary,
+              base.inkSecondary,
+              fb.inkSecondary,
+            ),
+            inkMuted: pick(ct.inkMuted, base.inkMuted, fb.inkMuted),
+            accentWax: primaryAccent.toARGB32(),
+            accentBrass: brassAccent.toARGB32(),
+            statusOk: pick(ct.statusOk, base.statusOk, fb.statusOk),
+            statusWarn: pick(ct.statusWarn, base.statusWarn, fb.statusWarn),
+            statusErr: pick(ct.statusErr, base.statusErr, fb.statusErr),
+            borderControl: rawBorderControl.toARGB32(),
+          )
+        : null;
+    Color tok(int? solvedArgb, Color fallback) =>
+        solvedArgb == null ? fallback : Color(solvedArgb);
+    final inkPrimary = tok(
+      solved?.inkPrimary,
+      raw(ct.inkPrimary, base.inkPrimary),
+    );
+    final accentWax = tok(solved?.accentWax, primaryAccent);
+    final accentBrass = tok(solved?.accentBrass, brassAccent);
+    final codeBg = base.codeBg != null && customCanvas == null
+        ? base.codeBg
+        : (solved == null
+              ? null
+              : Color(
+                  BistreContrast.deriveCodeSurface(
+                    bgCanvas.toARGB32(),
+                    bgSurface.toARGB32(),
+                    isDark: effectiveDark,
+                  ),
+                ));
 
     final scrim = customCanvas != null
         ? (effectiveDark
@@ -413,22 +374,31 @@ class BistreThemeData {
       bgSurface: bgSurface,
       bgElevated: bgElevated,
       inkPrimary: inkPrimary,
-      inkSecondary: inkSecondary,
-      inkMuted: inkMuted,
+      inkSecondary: tok(
+        solved?.inkSecondary,
+        raw(ct.inkSecondary, base.inkSecondary),
+      ),
+      inkMuted: tok(solved?.inkMuted, raw(ct.inkMuted, base.inkMuted)),
       accentWax: accentWax,
-      onAccentWax: onAccentWax,
+      onAccentWax: solved == null
+          ? BistreAccentOption.highContrastInkOn(primaryAccent)
+          : Color(solved.onAccentWax),
       accentBrass: accentBrass,
-      statusOk: statusOk,
-      statusWarn: statusWarn,
-      statusErr: statusErr,
+      statusOk: tok(solved?.statusOk, raw(ct.statusOk, base.statusOk)),
+      statusWarn: tok(solved?.statusWarn, raw(ct.statusWarn, base.statusWarn)),
+      statusErr: tok(solved?.statusErr, raw(ct.statusErr, base.statusErr)),
       borderHairline: borderHairline,
-      borderControl: borderControl,
+      borderControl: tok(solved?.borderControl, rawBorderControl),
       selectionFill: accentBrass.withValues(alpha: effectiveDark ? 0.28 : 0.22),
-      hoverTint: hoverTint,
+      hoverTint: solved != null
+          ? Color(solved.hoverTint)
+          : (hasCustomSurface
+                ? inkPrimary.withValues(alpha: 0.08)
+                : base.hoverTint),
       scrim: scrim,
       windowBorder: windowBorder,
       typography: typography,
-      reducedEffects: effectiveReducedEffects,
+      reducedEffects: reducedEffects || highContrast,
       syntaxThemeId: syntaxThemeId,
       codeBg: codeBg,
     );
@@ -510,6 +480,10 @@ class BistreThemeData {
     windowBorder: Color(0xFF3D2F24),
     codeBg: Color(0xFF201914),
   );
+
+  /// Canonical distinct color for a context breakdown segment (`messages`, `system_prompt`, ...).
+  Color contextSegmentColor(String kind) =>
+      Color(BistreContrast.contextSegmentArgb(kind, isDark: isDark));
 
   /// Code card body surface: uses OKLab-harmonized [codeBg] when no explicit syntax
   /// palette is selected, and the selected palette surface otherwise.

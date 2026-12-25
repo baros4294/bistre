@@ -116,16 +116,27 @@ async fn run_xdg_open(arg: impl AsRef<std::ffi::OsStr>) -> BistreResult<()> {
     finished_ok(&run_bounded(cmd, HANDOFF_TIMEOUT).await?, "xdg_open_failed")
 }
 
+fn is_existing_dir(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_dir())
+}
+
 /// Opens an existing local folder in the file manager through `xdg-open`.
 pub async fn open_folder(path: &str) -> BistreResult<()> {
-    let dir = Path::new(path);
-    if !dir.is_absolute() || !std::fs::metadata(dir).is_ok_and(|m| m.is_dir()) {
+    let dir = PathBuf::from(path);
+    if !dir.is_absolute() {
         return Err(helper_err(
             DiagnosticKey::InvalidInput,
             "open_folder_not_a_directory",
         ));
     }
-    run_xdg_open(dir).await
+    let check_dir = dir.clone();
+    if !crate::off_worker::blocking(move || Ok(is_existing_dir(&check_dir))).await? {
+        return Err(helper_err(
+            DiagnosticKey::InvalidInput,
+            "open_folder_not_a_directory",
+        ));
+    }
+    run_xdg_open(&dir).await
 }
 
 /// Opens an existing local file in its default app through `xdg-open`; executables, scripts,

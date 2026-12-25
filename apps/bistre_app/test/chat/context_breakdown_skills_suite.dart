@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
@@ -8,6 +10,7 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/feed/streaming_frame_scheduler.dart';
 import 'package:bistre_app/features/chat/markdown/code_chunk_controller.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
@@ -425,6 +428,201 @@ void main() {
         settle: true,
       );
       expect(find.byType(FadeTransition), findsNothing);
+    },
+  );
+
+  test('context segment palette keeps unique high-contrast separated colors in light and dark sepia', () {
+    final kinds = BistreContrast.contextSegmentPalette.keys.toList();
+    final deepSepia = BistreThemePreset.tryById('deep_sepia')!.theme;
+    double rgbDistance(Color a, Color b) {
+      final dr = ((a.toARGB32() >> 16) & 0xFF) - ((b.toARGB32() >> 16) & 0xFF);
+      final dg = ((a.toARGB32() >> 8) & 0xFF) - ((b.toARGB32() >> 8) & 0xFF);
+      final db = (a.toARGB32() & 0xFF) - (b.toARGB32() & 0xFF);
+      return math.sqrt(dr * dr + dg * dg + db * db);
+    }
+
+    for (final theme in <BistreThemeData>[
+      BistreThemeData.warmSepia,
+      BistreThemeData.warmDark,
+    ]) {
+      final colors = <Color>[
+        for (final kind in kinds) theme.contextSegmentColor(kind),
+      ];
+      expect(colors.toSet().length, kinds.length);
+
+      final surfaces = <Color>[
+        theme.bgElevated,
+        theme.bgSurface,
+        theme.bgCanvas,
+        if (!theme.isDark) deepSepia.bgElevated,
+      ];
+      var minContrast = 21.0;
+      for (final color in colors) {
+        for (final bg in surfaces) {
+          minContrast = math.min(
+            minContrast,
+            BistreAccentOption.contrastRatio(color, bg),
+          );
+        }
+      }
+      expect(minContrast, greaterThanOrEqualTo(3.0));
+
+      var minRgbDist = double.infinity;
+      for (var i = 0; i < colors.length; i++) {
+        for (var j = i + 1; j < colors.length; j++) {
+          minRgbDist = math.min(minRgbDist, rgbDistance(colors[i], colors[j]));
+        }
+      }
+      expect(minRgbDist, greaterThanOrEqualTo(40.0));
+    }
+  });
+
+  testWidgets(
+    'ContextGaugeRing segments match ContextBreakdownPanel bar and legend in light and dark',
+    (t) async {
+      const breakdown = EngineContextBreakdown(
+        categories: [
+          EngineContextCategory(kind: 'system_prompt', tokens: 620),
+          EngineContextCategory(kind: 'skills_index', tokens: 340, count: 2),
+          EngineContextCategory(kind: 'loaded_skills', tokens: 580, count: 1),
+          EngineContextCategory(kind: 'saved_memory', tokens: 240, count: 3),
+          EngineContextCategory(kind: 'workspace_rules', tokens: 410),
+          EngineContextCategory(kind: 'messages', tokens: 2100, count: 4),
+          EngineContextCategory(
+            kind: 'deferred_mcp_tools',
+            tokens: 900,
+            count: 5,
+            sent: false,
+          ),
+        ],
+        totalSent: 4290,
+        limitTokens: 128000,
+        reserveTokens: 4000,
+      );
+
+      for (final theme in <BistreThemeData>[
+        BistreThemeData.warmSepia,
+        BistreThemeData.warmDark,
+      ]) {
+        await pumpThemed(
+          t,
+          Align(
+            key: ValueKey<bool>(theme.isDark),
+            alignment: AlignmentDirectional.bottomCenter,
+            child: const ContextGaugeRing(
+              usage: breakdown,
+              limitTokens: 128000,
+            ),
+          ),
+          theme: theme,
+          size: const Size(960, 720),
+        );
+        await pumpFrames(t, 4);
+
+        final ringPaint = t.widget<CustomPaint>(
+          find.descendant(
+            of: find.byType(ContextGaugeRing),
+            matching: find.byWidgetPredicate(
+              (w) => w is CustomPaint && w.painter is ContextGaugePainter,
+            ),
+          ),
+        );
+        final painter = ringPaint.painter! as ContextGaugePainter;
+        final ringColors = <Color>[for (final s in painter.segments) s.color];
+        expect(ringColors.length, 6);
+        expect(ringColors.toSet().length, 6);
+
+        await t.tap(find.byType(ContextGaugeRing));
+        await pumpFrames(t, 6);
+
+        final barColors = t
+            .widgetList<ColoredBox>(
+              find.descendant(
+                of: find.byType(ContextBreakdownPanel),
+                matching: find.byType(ColoredBox),
+              ),
+            )
+            .map((b) => b.color)
+            .toList();
+        expect(barColors.take(6).toList(), ringColors);
+        expect(barColors[6], theme.contextSegmentColor('reserve'));
+
+        final swatchBoxes = find.descendant(
+          of: find.byType(ContextBreakdownPanel),
+          matching: find.byWidgetPredicate(
+            (w) => w is SizedBox && w.width == 8 && w.height == 8,
+          ),
+        );
+        final legendColors = <Color>[
+          for (var i = 0; i < t.widgetList(swatchBoxes).length; i++)
+            (t
+                        .widget<DecoratedBox>(
+                          find
+                              .ancestor(
+                                of: swatchBoxes.at(i),
+                                matching: find.byType(DecoratedBox),
+                              )
+                              .first,
+                        )
+                        .decoration
+                    as BoxDecoration)
+                .color!,
+        ];
+        expect(legendColors.take(6).toList(), ringColors);
+        expect(legendColors[6], theme.contextSegmentColor('reserve'));
+        expect(
+          legendColors.last,
+          theme.contextSegmentColor('deferred_mcp_tools'),
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'ContextGaugeRing overLimit stays statusErr and popover holds on 360dp phone dark 200%',
+    (t) async {
+      const breakdown = EngineContextBreakdown(
+        categories: [
+          EngineContextCategory(kind: 'system_prompt', tokens: 8000),
+          EngineContextCategory(kind: 'built_in_tools', tokens: 12000),
+          EngineContextCategory(kind: 'messages', tokens: 110000, count: 12),
+        ],
+        totalSent: 130000,
+        limitTokens: 128000,
+      );
+      await pumpThemed(
+        t,
+        const Align(
+          alignment: AlignmentDirectional.bottomCenter,
+          child: ContextGaugeRing(
+            usage: breakdown,
+            limitTokens: 128000,
+            showLabel: false,
+            overLimit: true,
+          ),
+        ),
+        theme: BistreThemeData.warmDark,
+        size: const Size(360, 760),
+        textScale: 2.0,
+      );
+      await pumpFrames(t, 4);
+
+      final ringPaint = t.widget<CustomPaint>(
+        find.descendant(
+          of: find.byType(ContextGaugeRing),
+          matching: find.byWidgetPredicate(
+            (w) => w is CustomPaint && w.painter is ContextGaugePainter,
+          ),
+        ),
+      );
+      final painter = ringPaint.painter! as ContextGaugePainter;
+      expect(painter.overLimit, isTrue);
+      expect(painter.fallbackFill, BistreThemeData.warmDark.statusErr);
+
+      await t.tap(find.byType(ContextGaugeRing));
+      await pumpFrames(t, 6);
+      expect(find.byType(ContextBreakdownPanel), findsOneWidget);
+      expect(t.takeException(), isNull);
     },
   );
 }

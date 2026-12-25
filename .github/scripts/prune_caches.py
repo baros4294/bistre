@@ -9,7 +9,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Sequence
 
-CAP_BYTES = int(7.5 * 1024 * 1024 * 1024)
+CAP_BYTES = int(9.5 * 1024 * 1024 * 1024)
 PR_MAX_AGE_DAYS = 3
 
 RUST_CACHE_RE = re.compile(r"^(v\d+-rust-.+?)-[0-9a-f]{8}-[0-9a-f]{8}$")
@@ -24,6 +24,19 @@ BISTRE_LINT_AST_CACHE_RE = re.compile(r"^(bistre-lint-ast-bin-v\d+-[^-]+)-")
 BISTRE_GUARD_CACHE_RE = re.compile(r"^(bistre-guard-bin-v\d+-[^-]+)-")
 BISTRE_DESKTOP_RUST_CACHE_RE = re.compile(r"^(bistre-desktop-rust-bin-v\d+-[^-]+)-")
 DART_ANALYZER_CACHE_RE = re.compile(r"^(dart-analyzer-v\d+-[^-]+)-")
+CI_SECURITY_TOOLS_CACHE_RE = re.compile(r"^(ci-security-tools-v\d+-[^-]+)-")
+MOLD_DEBS_CACHE_RE = re.compile(r"^(mold-debs-v\d+-[^-]+)-")
+
+PROTECTED_SMALL_CACHE_PREFIXES = (
+    "bistre-guard-bin-",
+    "bistre-lint-ast-bin-",
+    "bistre-desktop-rust-bin-",
+    "dart-analyzer-",
+    "flutter-pub-",
+    "noto-arabic-font",
+    "ci-security-tools-",
+    "mold-debs-",
+)
 
 
 def parse_caches_json(raw: str) -> list[dict[str, Any]]:
@@ -56,21 +69,26 @@ def family_for(key: str) -> str:
     m = ANDROID_SDK_CACHE_RE.match(key)
     if m:
         return m.group(1)
-    m = BISTRE_LINT_AST_CACHE_RE.match(key)
-    if m:
-        return re.sub(r"-v\d+", "", m.group(1))
-    m = BISTRE_GUARD_CACHE_RE.match(key)
-    if m:
-        return re.sub(r"-v\d+", "", m.group(1))
-    m = BISTRE_DESKTOP_RUST_CACHE_RE.match(key)
-    if m:
-        return re.sub(r"-v\d+", "", m.group(1))
-    m = DART_ANALYZER_CACHE_RE.match(key)
-    if m:
-        return re.sub(r"-v\d+", "", m.group(1))
+    for regex in (
+        BISTRE_LINT_AST_CACHE_RE,
+        BISTRE_GUARD_CACHE_RE,
+        BISTRE_DESKTOP_RUST_CACHE_RE,
+        DART_ANALYZER_CACHE_RE,
+        CI_SECURITY_TOOLS_CACHE_RE,
+        MOLD_DEBS_CACHE_RE,
+    ):
+        m = regex.match(key)
+        if m:
+            return re.sub(r"-v\d+", "", m.group(1))
     if key.startswith("noto-arabic-font-"):
         return "noto-arabic-font"
     return ""
+
+
+def is_protected_small_cache(key: str) -> bool:
+    """Return True for small tool, binary, and analyzer caches kept until last resort."""
+    fam = family_for(key)
+    return bool(fam) and fam.startswith(PROTECTED_SMALL_CACHE_PREFIXES)
 
 
 def _eviction_sort_key(entry: dict[str, Any]) -> tuple[str, int]:
@@ -100,7 +118,7 @@ def plan_prune(
     cap_bytes: int = CAP_BYTES,
     pr_max_age_days: int = PR_MAX_AGE_DAYS,
 ) -> dict[str, Any]:
-    """Compute cache entries to delete via PR TTL, per-family dedup, and two-stage cap eviction."""
+    """Compute cache entries to delete via PR TTL, per-family dedup, and priority-tiered cap eviction."""
     total_before = sum(int(c.get("size_in_bytes", 0)) for c in caches)
     current_time = now if now is not None else datetime.now(timezone.utc)
     pr_cutoff = current_time - timedelta(days=pr_max_age_days)
@@ -132,6 +150,20 @@ def plan_prune(
         for stale in group[1:]:
             to_delete[stale["id"]] = stale
 
+    # Drop the large Cargo build cache for bistre-lint-ast on main once the prebuilt binary is cached.
+    kept_pre = [c for c in caches if c.get("id") not in to_delete]
+    has_main_ast_bin = any(
+        c.get("ref", "") == "refs/heads/main"
+        and family_for(c.get("key", "")).startswith("bistre-lint-ast-bin-")
+        for c in kept_pre
+    )
+    if has_main_ast_bin:
+        for entry in kept_pre:
+            if entry.get("ref", "") == "refs/heads/main" and family_for(entry.get("key", "")).startswith(
+                "v0-rust-rust-ast-lint"
+            ):
+                to_delete[entry["id"]] = entry
+
     kept = [c for c in caches if c.get("id") not in to_delete]
     total_after = sum(int(c.get("size_in_bytes", 0)) for c in kept)
 
@@ -140,8 +172,20 @@ def plan_prune(
         total_after = _evict_candidates(non_main_kept, to_delete, total_after, cap_bytes)
 
     if total_after > cap_bytes:
-        main_kept = [c for c in kept if c.get("ref", "") == "refs/heads/main"]
-        total_after = _evict_candidates(main_kept, to_delete, total_after, cap_bytes)
+        main_large = [
+            c
+            for c in kept
+            if c.get("ref", "") == "refs/heads/main" and not is_protected_small_cache(c.get("key", ""))
+        ]
+        total_after = _evict_candidates(main_large, to_delete, total_after, cap_bytes)
+
+    if total_after > cap_bytes:
+        main_protected = [
+            c
+            for c in kept
+            if c.get("ref", "") == "refs/heads/main" and is_protected_small_cache(c.get("key", ""))
+        ]
+        total_after = _evict_candidates(main_protected, to_delete, total_after, cap_bytes)
 
     return {
         "delete_ids": sorted(to_delete.keys()),
