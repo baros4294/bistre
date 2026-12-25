@@ -64,7 +64,7 @@ jobs:
           exit 1
       - name: Fetch diff commits for manual manifest diff detection
         if: github.event_name == 'workflow_dispatch' && inputs.base_sha != '' && inputs.head_sha != ''
-        uses: ./.github/actions/fetch-pr-base
+        uses: ./.github/actions/fetch-pr-base # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           base-sha: ${{ inputs.base_sha }}
           head-sha: ${{ inputs.head_sha }}
@@ -164,7 +164,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - name: Fetch diff commits for manual diff-scoped mutation testing
-        uses: ./.github/actions/fetch-pr-base
+        uses: ./.github/actions/fetch-pr-base # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           base-sha: ${{ inputs.base_sha }}
           head-sha: ${{ inputs.head_sha }}
@@ -178,7 +178,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends mold
           echo "::endgroup::"
       - name: Setup Rust toolchain, cache, and mutation tools
-        uses: ./.github/actions/setup-rust
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           cache-shared-key: rust-fortress-v3-ubuntu-24.04
           cache-workspace-crates: "false"
@@ -266,7 +266,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends mold
           echo "::endgroup::"
       - name: Setup Rust toolchain, cache, and mutation tools
-        uses: ./.github/actions/setup-rust
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           cache-shared-key: rust-fortress-v3-ubuntu-24.04
           cache-workspace-crates: "false"
@@ -329,13 +329,13 @@ jobs:
           persist-credentials: false
       - name: Fetch diff commits for Windows diff-scoped mutation testing
         if: github.event_name == 'workflow_dispatch' && inputs.base_sha != '' && inputs.head_sha != ''
-        uses: ./.github/actions/fetch-pr-base
+        uses: ./.github/actions/fetch-pr-base # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           base-sha: ${{ inputs.base_sha }}
           head-sha: ${{ inputs.head_sha }}
           token: ${{ github.token }}
       - name: Setup Rust toolchain, cache, and mutation tools
-        uses: ./.github/actions/setup-rust
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           cache-shared-key: rust-fortress-v3-windows-2025
           cache-workspace-crates: "false"

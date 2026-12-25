@@ -237,7 +237,7 @@ jobs:
           persist-credentials: false
       - name: Fetch PR base commit for assertion-delta check
         if: github.event_name == 'pull_request'
-        uses: ./.github/actions/fetch-pr-base
+        uses: ./.github/actions/fetch-pr-base # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
@@ -250,7 +250,7 @@ jobs:
           key: bistre-lint-ast-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock') }}
       - name: Setup Rust toolchain (cache miss fallback)
         if: steps.ast-bin-cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-rust
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
       - name: Restore cached bistre_guard binary
         id: guard-bin-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -259,7 +259,7 @@ jobs:
           key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
       - name: Setup Flutter SDK (cache miss fallback)
         if: steps.guard-bin-cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-flutter
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
       - name: Run native guards, AST checks, assertion-delta, and dead-code
@@ -489,7 +489,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - name: Setup Flutter SDK
-        uses: ./.github/actions/setup-flutter
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
       - name: Restore cached Dart analyzer driver
@@ -782,7 +782,7 @@ jobs:
           persist-credentials: false
       - name: Fetch PR base commit for diff-scoped Clippy
         if: github.event_name == 'pull_request'
-        uses: ./.github/actions/fetch-pr-base
+        uses: ./.github/actions/fetch-pr-base # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
@@ -802,12 +802,12 @@ jobs:
           key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
       - name: Setup Flutter SDK (cache miss fallback)
         if: steps.guard-bin-cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-flutter
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
       - name: Setup Rust toolchain, lint cache, and cargo-deny
-        uses: ./.github/actions/setup-rust
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           components: rustfmt,clippy
           cache-shared-key: rust-lint-v2-${{ matrix.os }}
@@ -1080,12 +1080,12 @@ jobs:
           Set-ItemProperty -Path $key -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -Type DWord -Force
       - name: Setup Flutter SDK (FFI round-trip only)
         if: needs.plan.outputs.ffi_roundtrip == 'true' && matrix.shard == 1
-        uses: ./.github/actions/setup-flutter
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
       - name: Setup Rust toolchain, cargo cache, and cargo-nextest
-        uses: ./.github/actions/setup-rust
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           cache-shared-key: rust-fortress-v3-${{ matrix.os }} # shared with mutants.yml, nightly-fuzz.yml, and release.yml (keep key version and Linux mold linker flags aligned)
           cache-workspace-crates: "true"
@@ -1334,7 +1334,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Flutter SDK
-        uses: ./.github/actions/setup-flutter
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
       - name: Restore cached bistre_guard binary
@@ -1481,7 +1481,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Flutter SDK
-        uses: ./.github/actions/setup-flutter
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
       - name: Restore cached Arabic fallback font
@@ -1587,7 +1587,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - name: Setup Flutter SDK
-        uses: ./.github/actions/setup-flutter
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
@@ -1612,7 +1612,7 @@ jobs:
           key: bistre-desktop-rust-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock') }}
       - name: Setup Rust toolchain and desktop release cache
         if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-rust
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           cache-shared-key: flutter-desktop-v5-${{ matrix.os }}
           cache-workspace-crates: "false"
@@ -1837,7 +1837,7 @@ jobs:
           persist-credentials: false
       - name: Fetch PR base commit for diff-scoped Android Clippy
         if: github.event_name == 'pull_request'
-        uses: ./.github/actions/fetch-pr-base
+        uses: ./.github/actions/fetch-pr-base # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
@@ -1869,7 +1869,7 @@ jobs:
           mkdir -p "${HOME}/.gradle/init.d"
           cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
       - name: Setup Rust toolchain and Android arm64 cache
-        uses: ./.github/actions/setup-rust
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           components: clippy
           target: aarch64-linux-android
@@ -1877,7 +1877,7 @@ jobs:
           cache-workspace-crates: "false"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
       - name: Setup Flutter SDK
-        uses: ./.github/actions/setup-flutter
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
       - name: Prepare writable Android SDK cache directories
@@ -2170,14 +2170,14 @@ jobs:
           mkdir -p "${HOME}/.gradle/init.d"
           cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
       - name: Setup Rust toolchain and Android x86_64 cache
-        uses: ./.github/actions/setup-rust
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           target: x86_64-linux-android
           cache-shared-key: android-x64-v1
           cache-workspace-crates: "false"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
       - name: Setup Flutter SDK
-        uses: ./.github/actions/setup-flutter
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
       - name: Prepare writable Android SDK cache directories
@@ -2389,7 +2389,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends mold valgrind
           echo "::endgroup::"
       - name: Setup Rust toolchain, cargo cache, and cargo-nextest
-        uses: ./.github/actions/setup-rust
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           cache-shared-key: rust-fortress-v3-ubuntu-24.04
           cache-workspace-crates: "false"
