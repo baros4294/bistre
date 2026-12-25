@@ -9,6 +9,7 @@ import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/ota_fixtures.dart' show openSettingsTab;
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -105,6 +106,13 @@ void main() {
 
       final resetBtn = find.text(l10n.t(L10nKey.settingsProfileAvatarClear));
       await tester.tap(resetBtn);
+      await tester.pump();
+      expect(actions, isEmpty);
+      final confirmBtn = find.text(
+        l10n.t(L10nKey.settingsStorageResetSettingsConfirm),
+      );
+      expect(confirmBtn, findsOneWidget);
+      await tester.tap(confirmBtn);
       await tester.pumpAndSettle(const Duration(milliseconds: 200));
       expect(actions, ['reset_all']);
 
@@ -112,6 +120,174 @@ void main() {
       await tester.pumpAndSettle(const Duration(milliseconds: 200));
       expect(ctrl.settings.layoutMode, 'bubbles');
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SchemaSettingsSheet guards destructive actions even when onAction is null',
+    (tester) async {
+      final gw = RecordingStubGateway();
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_schema_destructive_null');
+      await ctrl.refreshSettingsProjection();
+
+      final l10n = await pumpFresh(
+        tester,
+        SingleChildScrollView(
+          child: SchemaSettingsSheet(
+            controller: ctrl,
+            sectionIds: const ['data.storage'],
+          ),
+        ),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+
+      final before = gw.callsTo('applySettingMutation').length;
+      await tester.tap(
+        find.text(l10n.t(L10nKey.settingsStorageResetSettingsAction)),
+      );
+      await tester.pump();
+      expect(gw.callsTo('applySettingMutation'), hasLength(before));
+
+      await tester.tap(
+        find.text(l10n.t(L10nKey.settingsStorageResetSettingsConfirm)),
+      );
+      await tester.pumpAndSettle(const Duration(milliseconds: 200));
+      expect(gw.callsTo('applySettingMutation'), hasLength(before + 1));
+    },
+  );
+
+  testWidgets(
+    'Theme dropdown selects deep_sepia and pure_black without falling back to System',
+    (tester) async {
+      final gw = RecordingStubGateway();
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_schema_theme_presets');
+
+      for (final (id, key) in const [
+        ('deep_sepia', L10nKey.settingsAppearancePresetDeepSepia),
+        ('pure_black', L10nKey.settingsAppearancePresetPureBlack),
+      ]) {
+        await ctrl.applySettingsPatch((s) => s.copyWith(theme: id));
+        final l10n = await pumpFresh(
+          tester,
+          SingleChildScrollView(
+            child: SchemaSettingsSheet(
+              controller: ctrl,
+              sectionIds: const ['appearance.theme'],
+              excludeRowIds: const {'accent_preset', 'custom_accent_hex'},
+            ),
+          ),
+          size: const Size(1280, 960),
+          settle: true,
+        );
+        final dd = find.byKey(const ValueKey('appearance_theme_dropdown'));
+        expect(
+          find.descendant(of: dd, matching: find.text(l10n.t(key))),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: dd,
+            matching: find.text(l10n.t(L10nKey.shellThemeSystem)),
+          ),
+          findsNothing,
+        );
+      }
+    },
+  );
+
+  test('SettingsController refreshes settingsProjection after patch, import, and reset', () async {
+    final gw = RecordingStubGateway();
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_projection_sync');
+    await ctrl.refreshSettingsProjection();
+
+    String themeVal() => ctrl.settingsProjection
+        .sectionById('appearance.theme')!
+        .rows
+        .firstWhere((r) => r.id == 'theme')
+        .control
+        .textValue;
+
+    await ctrl.applySettingsPatch((s) => s.copyWith(theme: 'deep_sepia'));
+    expect(themeVal(), 'deep_sepia');
+
+    gw.on<EngineSettings>(
+      'importSettingsJson',
+      (_) => gw.settings = gw.settings.copyWith(theme: 'pure_black'),
+    );
+    expect(await ctrl.importSettingsJson('{}'), isTrue);
+    expect(themeVal(), 'pure_black');
+
+    gw.on<EngineSettings>(
+      'resetUserSettings',
+      (_) => gw.settings = const EngineSettings(),
+    );
+    expect(await ctrl.resetUserSettings(), isTrue);
+    expect(themeVal(), 'system');
+  });
+
+  testWidgets(
+    'Every rendered settings tab has unique anchorKeys with no duplicate budget, sleep, or reset rows',
+    (tester) async {
+      await withShell(tester, (s) async {
+        final ctrl = s.controller;
+        void expectUniqueAnchors(String label) {
+          final anchors = tester
+              .widgetList<BistreSettingAnchor>(find.byType(BistreSettingAnchor))
+              .map((a) => a.anchorKey)
+              .toList();
+          final seen = <String>{};
+          final dupes = <String>[
+            for (final a in anchors)
+              if (!seen.add(a)) a,
+          ];
+          expect(dupes, isEmpty, reason: 'Duplicate anchors on $label: $dupes');
+        }
+
+        for (final (tab, sec, label) in const <(SettingsTab, String?, String)>[
+          (SettingsTab.general, null, 'general'),
+          (SettingsTab.general, 'shortcuts', 'general.shortcuts'),
+          (SettingsTab.appearance, null, 'appearance'),
+          (SettingsTab.appearance, 'custom_surfaces', 'appearance.surfaces'),
+          (SettingsTab.providers, null, 'providers'),
+          (SettingsTab.defaultModels, null, 'default_models'),
+          (SettingsTab.trust, null, 'trust'),
+          (SettingsTab.agent, 'workspace', 'agent.workspace'),
+          (SettingsTab.agent, 'mcp', 'agent.mcp'),
+          (SettingsTab.data, 'updates', 'data.updates'),
+          (SettingsTab.data, 'storage', 'data.storage'),
+        ]) {
+          await openSettingsTab(tester, ctrl, tab, sectionKey: sec);
+          expectUniqueAnchors(label);
+          if (label == 'data.updates') {
+            expect(
+              find.text(s.t(L10nKey.settingsStorageResetSettingsAction)),
+              findsNothing,
+            );
+          }
+          if (label == 'agent.workspace') {
+            expect(
+              find.text(s.t(L10nKey.settingsSleepKeepAwake)),
+              findsNothing,
+            );
+          }
+        }
+      });
     },
   );
 
