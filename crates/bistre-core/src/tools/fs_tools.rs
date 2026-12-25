@@ -305,7 +305,7 @@ fn list(root: &Path, dir: &Dir, rel: &str) -> BistreResult<ToolExecutionOutput> 
         None,
         None,
     );
-    out.output_text = text;
+    out.output_text = crate::tools::untrusted::wrap_untrusted(&format!("fs_list:{label}"), &text);
     Ok(out)
 }
 
