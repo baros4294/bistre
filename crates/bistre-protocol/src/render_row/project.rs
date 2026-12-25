@@ -1,0 +1,377 @@
+//! Pure deterministic projection from thread DAG / node records into flat `RenderRow`s.
+
+use std::collections::{BTreeMap, HashSet};
+
+use crate::{DagNode, NodePayload, NodeRecord, NodeRole};
+
+use super::meta::{
+    ParsedNodeMeta, ask_user_of, is_tool_step_node, parse_node_meta, plan_approval_of,
+};
+use super::project_turn::{
+    build_streaming_row, collect_assistant_turn, finalize_dividers, row_badges, row_style,
+    standalone_actions,
+};
+use super::{
+    RENDER_PROJECTION_SCHEMA_VERSION, RenderBadgeKind, RenderBranchFoldPayload, RenderBranchPager,
+    RenderProjection, RenderProjectionInput, RenderRow, RenderRowAction, RenderRowBadge,
+    RenderRowKind, RenderRowRole, RenderRowStyle, RenderTone,
+};
+
+const ROOT_PARENT_KEY: &str = "__root__";
+
+pub(super) struct VisibleBranch<'a> {
+    pub(super) nodes: Vec<&'a NodeRecord>,
+    pub(super) pagers: Vec<Option<RenderBranchPager>>,
+}
+
+pub(super) struct TurnBuildCtx<'a> {
+    pub(super) input: &'a RenderProjectionInput<'a>,
+    pub(super) branch: &'a VisibleBranch<'a>,
+    pub(super) metas: &'a [ParsedNodeMeta],
+    pub(super) excluded: &'a HashSet<&'a str>,
+    pub(super) pinned_replies: &'a HashSet<&'a str>,
+}
+
+/// Projects a thread's active branch, Stage 2 `BranchFold` summaries, and optional streaming
+/// tail into a flat, deterministic [`RenderProjection`] ready for virtualized UI rendering.
+#[must_use]
+pub fn project_thread_render_rows(input: &RenderProjectionInput<'_>) -> RenderProjection {
+    let branch = resolve_visible_branch(input.nodes, &input.request.selected_children);
+    let metas: Vec<ParsedNodeMeta> = branch.nodes.iter().map(|n| parse_node_meta(n)).collect();
+    let excluded: HashSet<&str> = input.excluded_node_ids.iter().map(String::as_str).collect();
+    let pinned_replies: HashSet<&str> = input.pinned_reply_ids.iter().map(String::as_str).collect();
+    let committed_tool_call_ids: Vec<String> = branch
+        .nodes
+        .iter()
+        .zip(metas.iter())
+        .filter(|(n, m)| n.role == NodeRole::Tool && !m.result_call_id.is_empty())
+        .map(|(_, m)| m.result_call_id.clone())
+        .collect();
+
+    let ctx = TurnBuildCtx {
+        input,
+        branch: &branch,
+        metas: &metas,
+        excluded: &excluded,
+        pinned_replies: &pinned_replies,
+    };
+
+    let mut rows = project_branch_fold_banners(input.branch_folds, &branch.nodes);
+    let (mut trailing_steps, mut trailing_duration_ms, mut trailing_has_sig) =
+        (Vec::new(), 0, false);
+
+    let mut i = 0;
+    while i < branch.nodes.len() {
+        let Some(node) = branch.nodes.get(i).copied() else {
+            break;
+        };
+        let Some(meta) = metas.get(i) else {
+            break;
+        };
+        if is_standalone_row(&branch.nodes, &metas, i, node) {
+            rows.push(build_standalone_row(&ctx, i, node, meta));
+            i += 1;
+            continue;
+        }
+        if is_tool_step_node(node, meta) || node.role == NodeRole::Assistant {
+            let turn_out = collect_assistant_turn(&ctx, i);
+            i = turn_out.next_index;
+            if let Some(row) = turn_out.row {
+                rows.push(row);
+            } else {
+                trailing_steps = turn_out.trailing_steps;
+                trailing_duration_ms = turn_out.trailing_duration_ms;
+                trailing_has_sig = turn_out.trailing_has_signature;
+            }
+            continue;
+        }
+        rows.push(build_standalone_row(&ctx, i, node, meta));
+        i += 1;
+    }
+
+    if input.request.is_streaming {
+        rows.push(build_streaming_row(
+            input.request,
+            &trailing_steps,
+            trailing_duration_ms,
+            trailing_has_sig,
+        ));
+    }
+
+    finalize_dividers(&mut rows);
+    let nav_turn_count = u32::try_from(
+        rows.iter()
+            .filter(|r| {
+                !matches!(
+                    r.kind,
+                    RenderRowKind::ToolActivityGroup | RenderRowKind::StreamingTurn
+                )
+            })
+            .count(),
+    )
+    .unwrap_or(u32::MAX);
+
+    RenderProjection {
+        schema_version: RENDER_PROJECTION_SCHEMA_VERSION,
+        thread_id: input.request.thread_id.clone(),
+        rows,
+        visible_node_count: u32::try_from(branch.nodes.len()).unwrap_or(u32::MAX),
+        nav_turn_count,
+        committed_tool_call_ids,
+        trailing_live_steps: trailing_steps,
+        trailing_duration_ms,
+        trailing_has_signature: trailing_has_sig,
+    }
+}
+
+fn resolve_visible_branch<'a>(
+    nodes: &'a [NodeRecord],
+    selected_children: &BTreeMap<String, usize>,
+) -> VisibleBranch<'a> {
+    if nodes.is_empty() {
+        return VisibleBranch {
+            nodes: Vec::new(),
+            pagers: Vec::new(),
+        };
+    }
+    let loaded_ids: HashSet<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+    let mut by_parent: BTreeMap<&str, Vec<&'a NodeRecord>> = BTreeMap::new();
+    for node in nodes {
+        let key = node
+            .parent_id
+            .as_deref()
+            .filter(|pid| loaded_ids.contains(pid))
+            .unwrap_or(ROOT_PARENT_KEY);
+        by_parent.entry(key).or_default().push(node);
+    }
+    let mut result = Vec::new();
+    let mut pagers = Vec::new();
+    let mut visited = HashSet::new();
+    let mut current_parent = ROOT_PARENT_KEY;
+    while let Some(siblings) = by_parent.get(current_parent) {
+        if siblings.is_empty() {
+            break;
+        }
+        let default_idx = siblings.len().saturating_sub(1);
+        let chosen_idx = selected_children
+            .get(current_parent)
+            .copied()
+            .unwrap_or(default_idx)
+            .min(default_idx);
+        let Some(&chosen) = siblings.get(chosen_idx) else {
+            break;
+        };
+        if !visited.insert(chosen.id.as_str()) {
+            break;
+        }
+        let pager = (siblings.len() > 1).then(|| RenderBranchPager {
+            parent_key: current_parent.to_owned(),
+            index: u32::try_from(chosen_idx).unwrap_or(u32::MAX),
+            total: u32::try_from(siblings.len()).unwrap_or(u32::MAX),
+        });
+        result.push(chosen);
+        pagers.push(pager);
+        current_parent = chosen.id.as_str();
+    }
+    VisibleBranch {
+        nodes: result,
+        pagers,
+    }
+}
+
+fn project_branch_fold_banners(
+    branch_folds: &[DagNode],
+    visible_nodes: &[&NodeRecord],
+) -> Vec<RenderRow> {
+    let existing_summaries: HashSet<&str> = visible_nodes
+        .iter()
+        .filter(|n| n.role == NodeRole::CompactionSummary)
+        .map(|n| n.content.trim())
+        .collect();
+    let mut folds: Vec<&DagNode> = branch_folds
+        .iter()
+        .filter(|n| matches!(n.payload, NodePayload::BranchFold { .. }))
+        .collect();
+    folds.sort_by_key(|n| n.created_at_ms);
+    let mut out = Vec::new();
+    for dag_node in folds {
+        let NodePayload::BranchFold {
+            summary,
+            folded_branch_head,
+            folded_count,
+        } = &dag_node.payload
+        else {
+            continue;
+        };
+        if existing_summaries.contains(summary.trim()) {
+            continue;
+        }
+        out.push(RenderRow {
+            key: format!("row:fold:{}", dag_node.id.as_str()),
+            kind: RenderRowKind::BranchFoldBanner,
+            node_id: Some(dag_node.id.as_str().to_owned()),
+            node_index: None,
+            covered_node_ids: vec![dag_node.id.as_str().to_owned()],
+            role: RenderRowRole::BranchFold,
+            created_at_ms: dag_node.created_at_ms,
+            title: None,
+            body: summary.clone(),
+            badges: vec![RenderRowBadge {
+                kind: RenderBadgeKind::BranchFold,
+                label: folded_count.to_string(),
+                tone: RenderTone::Accent,
+            }],
+            actions: vec![RenderRowAction::UnfoldBranch],
+            style: RenderRowStyle::default(),
+            branch_pager: None,
+            turn: None,
+            ask_user: None,
+            plan_approval: None,
+            branch_fold: Some(RenderBranchFoldPayload {
+                folded_branch_head: Some(folded_branch_head.as_str().to_owned()),
+                folded_count: *folded_count,
+                summary: summary.clone(),
+            }),
+        });
+    }
+    out
+}
+
+pub(super) fn is_standalone_tool_card(
+    nodes: &[&NodeRecord],
+    metas: &[ParsedNodeMeta],
+    idx: usize,
+) -> bool {
+    ask_user_of(nodes, metas, idx).is_some() || plan_approval_of(nodes, metas, idx).is_some()
+}
+
+fn is_standalone_row(
+    nodes: &[&NodeRecord],
+    metas: &[ParsedNodeMeta],
+    idx: usize,
+    node: &NodeRecord,
+) -> bool {
+    is_standalone_tool_card(nodes, metas, idx)
+        || matches!(node.role, NodeRole::User | NodeRole::CompactionSummary)
+}
+
+fn build_standalone_row(
+    ctx: &TurnBuildCtx<'_>,
+    idx: usize,
+    node: &NodeRecord,
+    meta: &ParsedNodeMeta,
+) -> RenderRow {
+    let can_act = idx + 1 == ctx.branch.nodes.len() && !ctx.input.request.is_streaming;
+    if let Some(asked) = ask_user_of(&ctx.branch.nodes, ctx.metas, idx) {
+        return RenderRow {
+            key: format!("row:node:{}", node.id),
+            kind: RenderRowKind::AskUserPrompt,
+            node_id: Some(node.id.clone()),
+            node_index: Some(u32::try_from(idx).unwrap_or(u32::MAX)),
+            covered_node_ids: vec![node.id.clone()],
+            role: RenderRowRole::Tool,
+            created_at_ms: node.created_at_ms,
+            title: None,
+            body: asked.question.clone(),
+            badges: Vec::new(),
+            actions: if can_act {
+                vec![RenderRowAction::AnswerQuestion]
+            } else {
+                Vec::new()
+            },
+            style: RenderRowStyle {
+                can_act,
+                ..RenderRowStyle::default()
+            },
+            branch_pager: ctx.branch.pagers.get(idx).cloned().flatten(),
+            turn: None,
+            ask_user: Some(asked),
+            plan_approval: None,
+            branch_fold: None,
+        };
+    }
+    if let Some(plan) = plan_approval_of(&ctx.branch.nodes, ctx.metas, idx) {
+        return RenderRow {
+            key: format!("row:node:{}", node.id),
+            kind: RenderRowKind::PlanApproval,
+            node_id: Some(node.id.clone()),
+            node_index: Some(u32::try_from(idx).unwrap_or(u32::MAX)),
+            covered_node_ids: vec![node.id.clone()],
+            role: RenderRowRole::Tool,
+            created_at_ms: node.created_at_ms,
+            title: plan.title.clone(),
+            body: plan.summary.clone(),
+            badges: vec![RenderRowBadge {
+                kind: RenderBadgeKind::PlanMode,
+                label: "plan".to_owned(),
+                tone: RenderTone::Neutral,
+            }],
+            actions: if can_act {
+                vec![RenderRowAction::ApprovePlan, RenderRowAction::RevisePlan]
+            } else {
+                Vec::new()
+            },
+            style: RenderRowStyle {
+                can_act,
+                ..RenderRowStyle::default()
+            },
+            branch_pager: ctx.branch.pagers.get(idx).cloned().flatten(),
+            turn: None,
+            ask_user: None,
+            plan_approval: Some(plan),
+            branch_fold: None,
+        };
+    }
+    build_basic_node_row(ctx, idx, node, meta, can_act)
+}
+
+fn build_basic_node_row(
+    ctx: &TurnBuildCtx<'_>,
+    idx: usize,
+    node: &NodeRecord,
+    meta: &ParsedNodeMeta,
+    can_act: bool,
+) -> RenderRow {
+    let idle = !ctx.input.request.is_streaming;
+    let (kind, role) = match node.role {
+        NodeRole::CompactionSummary => (RenderRowKind::CompactionSummary, RenderRowRole::System),
+        NodeRole::User if meta.goal_check => (RenderRowKind::GoalCheckNote, RenderRowRole::System),
+        NodeRole::User if meta.bg_task_wakeup => {
+            (RenderRowKind::BackgroundTaskWakeup, RenderRowRole::System)
+        }
+        NodeRole::User => (RenderRowKind::UserMessage, RenderRowRole::User),
+        NodeRole::Assistant => (RenderRowKind::AssistantTurn, RenderRowRole::Assistant),
+        NodeRole::Tool => (RenderRowKind::ToolActivityGroup, RenderRowRole::Tool),
+        NodeRole::System | NodeRole::Unknown => (RenderRowKind::UserMessage, RenderRowRole::System),
+    };
+    let style = row_style(ctx, node, meta, can_act);
+    let badges = row_badges(style, meta);
+    let actions = standalone_actions(
+        kind,
+        idle,
+        ctx.branch
+            .pagers
+            .get(idx)
+            .and_then(Option::as_ref)
+            .is_some(),
+    );
+    RenderRow {
+        key: format!("row:node:{}", node.id),
+        kind,
+        node_id: Some(node.id.clone()),
+        node_index: Some(u32::try_from(idx).unwrap_or(u32::MAX)),
+        covered_node_ids: vec![node.id.clone()],
+        role,
+        created_at_ms: node.created_at_ms,
+        title: None,
+        body: node.content.clone(),
+        badges,
+        actions,
+        style,
+        branch_pager: ctx.branch.pagers.get(idx).cloned().flatten(),
+        turn: None,
+        ask_user: None,
+        plan_approval: None,
+        branch_fold: None,
+    }
+}

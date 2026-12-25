@@ -1,12 +1,12 @@
 import 'dart:convert';
 
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_slash_commands.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
-import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/shell/chrome/shortcut_combo.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -221,23 +221,15 @@ void registerPlanModeTests() {
         },
       );
 
-      // Verify timeline parser & grouping directly.
-      final nodes = [u, a, toolNode];
-      final parsed = planApprovalOf(nodes, 2);
-      expect(parsed?.title, 'Migration plan');
-      expect(parsed?.summary, '1. Read schema\n2. Add column');
-      expect(isStandaloneToolCard(nodes, 2), isTrue);
-      final grouped = groupVisibleNodes(
-        nodes,
-        isStreaming: false,
-        showThinkingCards: true,
-        showToolCards: true,
+      // Verify flat render-row projection directly.
+      final proj = await gw.getThreadRenderProjection(
+        EngineRenderProjectionRequest(threadId: th.id),
       );
-      expect(grouped.entries.last, isA<SingleNodeFeedEntry>());
-      expect(
-        (grouped.entries.last as SingleNodeFeedEntry).node.id,
-        toolNode.id,
-      );
+      final planRow = proj.rows.last;
+      expect(planRow.kind, 'plan_approval');
+      expect(planRow.nodeId, toolNode.id);
+      expect(planRow.planTitle, 'Migration plan');
+      expect(planRow.planSummary, '1. Read schema\n2. Add column');
 
       await withShell(t, gw: gw, (s) async {
         final ctrl = s.controller;

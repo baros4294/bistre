@@ -61,6 +61,7 @@ mod prompts;
 pub use prompts::{PromptLibraryCommand, PromptLibraryResult, PromptScope, PromptTemplateRecord};
 mod queries;
 mod records;
+pub mod render_row;
 mod rewind;
 mod rpc_meta;
 pub mod run_machine;
@@ -92,6 +93,13 @@ pub use records::{
     ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord, StorageFileEntry,
     StorageStats, StoredAttachment, StreamChunk, SystemPowerEvent, ThreadPatch, ThreadSummary,
     ToolRiskTier, UpdateCheckResult, UsageMetrics, WorkspaceCheckpointRecord,
+};
+pub use render_row::{
+    RENDER_PROJECTION_SCHEMA_VERSION, RenderAskUserPayload, RenderBadgeKind,
+    RenderBranchFoldPayload, RenderBranchPager, RenderPlanApprovalPayload, RenderProjection,
+    RenderProjectionInput, RenderProjectionRequest, RenderRow, RenderRowAction, RenderRowBadge,
+    RenderRowKind, RenderRowRole, RenderRowStyle, RenderStepKind, RenderTimelineStep, RenderTone,
+    RenderTurnPayload, RenderTurnUsage, project_thread_render_rows,
 };
 pub use rewind::{
     RewindExecutionResult, RewindFileAction, RewindFilePreview, RewindMode, RewindPreview,

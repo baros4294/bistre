@@ -15,12 +15,14 @@ import '../../settings/agent/mcp_json_import.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
-import 'thread_store.dart';
 import 'ui_display_prefs.dart';
 
 mixin FolioExtrasMixin on FolioControllerBase {
   /// The workspace's `.bistre/hooks.json` and whether it is approved; `null` when none.
   EngineWorkspaceHooksStatus? get workspaceHooks => threadStore.workspaceHooks;
+
+  /// Latest Rust-projected flat transcript rows for the active thread.
+  EngineRenderProjection get renderProjection => threadStore.renderProjection;
 
   /// Core's built-in title prompt, shown while the title prompt setting is empty.
   String get builtInTitlePrompt => gateway.defaultTitlePrompt();
@@ -335,11 +337,18 @@ mixin FolioExtrasMixin on FolioControllerBase {
     0,
   );
 
-  Future<List<EngineNode>> loadThreadPreviewNodes(String threadId) =>
-      runNonFatal('split_preview_nodes', () async {
-        final page = await loadNodes(threadId);
-        return ThreadStore.activeBranchOf(page.nodes, hasEarlier: page.earlier);
-      }, const <EngineNode>[]);
+  Future<EngineRenderProjection> loadThreadRenderProjection(String threadId) =>
+      runNonFatal(
+        'split_preview_projection',
+        () => gateway.getThreadRenderProjection(
+          EngineRenderProjectionRequest(
+            threadId: threadId,
+            showThinkingCards: prefs.uiPrefs.showThinkingCards,
+            showToolCards: prefs.uiPrefs.showToolCards,
+          ),
+        ),
+        EngineRenderProjection.empty,
+      );
 
   void toggleSplitView({String? secondaryThreadId}) {
     if (prefs.splitViewOpen && secondaryThreadId == null) {

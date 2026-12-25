@@ -80,8 +80,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   double? _lastViewport, _lastMaxExtent;
   late int _lastNodeCount, _lastStreamLen;
   String? _lastHeadId, _lastTailId, _lastThreadId;
-  (List<EngineNode>, (bool, bool, bool))? _groupedKey;
-  GroupedVisibleFeed? _cachedGroupedFeed;
 
   void _syncPosition(List<EngineNode> visibleNodes, int streamLen) {
     _lastNodeCount = visibleNodes.length;
@@ -423,64 +421,29 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   final GlobalKey _revealKey = GlobalKey();
   String? _revealNodeId;
 
-  GroupedVisibleFeed _resolveGroupedFeed(FolioController ctrl) {
-    final nodes = ctrl.visibleBranchNodes;
-    final flags = (
-      ctrl.isStreaming,
-      ctrl.uiPrefs.showThinkingCards,
-      ctrl.uiPrefs.showToolCards,
-    );
-    if (_cachedGroupedFeed != null &&
-        _groupedKey != null &&
-        identical(_groupedKey!.$1, nodes) &&
-        _groupedKey!.$2 == flags) {
-      return _cachedGroupedFeed!;
-    }
-    _groupedKey = (nodes, flags);
-    return _cachedGroupedFeed = groupVisibleNodes(
-      nodes,
-      isStreaming: flags.$1,
-      showThinkingCards: flags.$2,
-      showToolCards: flags.$3,
-    );
-  }
-
-  static bool _entryMatchesNodeId(FeedEntry entry, String targetId) =>
-      switch (entry) {
-        SingleNodeFeedEntry(:final node) => node.id == targetId,
-        AssistantTurnFeedEntry(:final group) =>
-          group.anchorNode.id == targetId ||
-              group.steps.any(
-                (s) => switch (s) {
-                  ThoughtTimelineStep(:final id) => id == targetId,
-                  ToolTimelineStep(:final entry) => entry.id == targetId,
-                },
-              ),
-      };
-
   void _onRevealRequested() {
     final nodeId = widget.controller.revealRequest.value;
     if (nodeId == null) return;
-    final entries = _resolveGroupedFeed(widget.controller).entries;
-    final entryIdx = entries.indexWhere((e) => _entryMatchesNodeId(e, nodeId));
-    if (entryIdx < 0) return;
+    final rows = widget.controller.renderProjection.rows;
+    final rowIdx = rows.indexWhere((r) => r.matchesNodeId(nodeId));
+    if (rowIdx < 0) return;
     setState(() => _revealNodeId = nodeId);
     _autoFollow = false;
-    _revealIndex(entryIdx, 6);
+    _revealIndex(rowIdx, 6);
   }
 
-  /// Jumps near the message by its share of `grouped.entries`, then scrolls it into view
-  /// once built (avoids overshooting when tool/thinking nodes fold into one card).
-  void _revealIndex(int entryIndex, int attempts) => _onScrollFrame((pos) {
+  /// Jumps near the message by its share of projected rows, then scrolls it into view
+  /// once built (avoids overshooting when tool/thinking nodes fold into one row).
+  void _revealIndex(int rowIndex, int attempts) => _onScrollFrame((pos) {
     final target = _revealKey.currentContext;
     if (target != null) {
       unawaited(Scrollable.ensureVisible(target, alignment: 0.1));
       return;
     }
-    final total = _resolveGroupedFeed(widget.controller).entries.length;
-    final frac = total <= 1 ? 0.0 : (entryIndex / (total - 1)).clamp(0.0, 1.0);
+    final total = widget.controller.renderProjection.rows.length;
+    final frac = total <= 1 ? 0.0 : (rowIndex / (total - 1)).clamp(0.0, 1.0);
     _jumpProgrammatically(frac * pos.maxScrollExtent);
-    if (attempts > 1) _revealIndex(entryIndex, attempts - 1);
+    if (attempts > 1) _revealIndex(rowIndex, attempts - 1);
   });
 
   void _onNavJump(VoidCallback action) {
@@ -527,6 +490,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         final whileScrolling = ctrl.messageNavVisibility == 'while_scrolling';
         return MessageNavRail(
           nodes: visibleNodes,
+          renderRows: ctrl.renderProjection.rows,
           visible:
               ctrl.messageNavVisibility == 'always' ||
               (whileScrolling && railScrollActive),
@@ -648,9 +612,14 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       );
     }
 
-    final grouped = _resolveGroupedFeed(ctrl),
-        entries = grouped.entries,
-        itemCount = entries.length + (ctrl.isStreaming ? 1 : 0);
+    final proj = ctrl.renderProjection;
+    final rows = proj.rows;
+    final nodesById = <String, EngineNode>{
+      for (final n in visibleNodes) n.id: n,
+    };
+    final hasStreamingRow = rows.any((r) => r.kind == 'streaming_turn');
+    final itemCount =
+        rows.length + (ctrl.isStreaming && !hasStreamingRow ? 1 : 0);
     return CustomScrollView(
       controller: _scrollController,
       // Pre-lay out upcoming Markdown cards offscreen so fast wheel scrolling never stalls.
@@ -664,7 +633,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         SliverList.builder(
           addRepaintBoundaries: false,
           itemCount: itemCount,
-          itemBuilder: (ctx, i) => _buildFeedEntry(ctx, l10n, ctrl, grouped, i),
+          itemBuilder: (ctx, i) =>
+              _buildRenderRow(ctx, l10n, ctrl, proj, nodesById, itemCount, i),
         ),
         // Cleared bottom slot so JumpToLatestPill / FloatingVoicePill never overlap
         // expanded activity timeline text or badges (ADR-0022).
@@ -673,21 +643,23 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     );
   }
 
-  Widget _buildFeedEntry(
+  Widget _buildRenderRow(
     BuildContext context,
     BistreLocalizationController l10n,
     FolioController ctrl,
-    GroupedVisibleFeed grouped,
+    EngineRenderProjection proj,
+    Map<String, EngineNode> nodesById,
+    int itemCount,
     int index,
   ) {
-    final visibleNodes = ctrl.visibleBranchNodes,
-        entries = grouped.entries,
-        itemCount = entries.length + (ctrl.isStreaming ? 1 : 0),
-        activeProv = ctrl.activeProvider,
-        assistantName =
-            ctrl.activeAssistant?.name ?? l10n.t(L10nKey.shellRoleAssistant);
+    final rows = proj.rows;
+    final activeProv = ctrl.activeProvider;
+    final assistantName =
+        ctrl.activeAssistant?.name ?? l10n.t(L10nKey.shellRoleAssistant);
     void rewindCp(String cpId) => ctrl.openRewindMenu(checkpointId: cpId);
-    if (index >= entries.length) {
+    final row = index < rows.length ? rows[index] : null;
+    if (row == null || row.kind == 'streaming_turn') {
+      final tid = ctrl.activeThread?.id ?? proj.threadId;
       // Leaf-isolated live reply: only this subtree rebuilds per 16 ms delta batch.
       return ReadingColumn(
         child: buildStreamingPassageCard(
@@ -696,12 +668,12 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           assistantName: assistantName,
           provider: activeProv,
           modelId: ctrl.activeModelId,
-          committedSteps: grouped.trailingLiveSteps,
-          committedDurationMs: grouped.trailingDurationMs,
-          hasSignature: grouped.trailingHasSignature,
+          committedSteps: renderStepsToTimeline(proj.trailingLiveSteps, tid),
+          committedDurationMs: proj.trailingDurationMs,
+          hasSignature: proj.trailingHasSignature,
           toolActivities: uncommittedToolRows(
             ctrl.toolActivities,
-            visibleNodes,
+            proj.committedToolCallIds,
           ),
           layoutMode: ctrl.layoutMode,
           prefs: ctrl.uiPrefs,
@@ -715,50 +687,44 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       );
     }
 
-    final entry = entries[index];
-    final (turnGroup, node, nodeIndex) = switch (entry) {
-      SingleNodeFeedEntry(:final node, :final nodeIndex) => (
-        null,
-        node,
-        nodeIndex,
-      ),
-      AssistantTurnFeedEntry(:final group) => (
-        group,
-        group.anchorNode,
-        group.anchorIndex,
-      ),
-    };
     final revealKey =
-        (_revealNodeId != null && _entryMatchesNodeId(entry, _revealNodeId!))
+        (_revealNodeId != null && row.matchesNodeId(_revealNodeId!))
         ? _revealKey
         : null;
-    final canAct = nodeIndex + 1 == visibleNodes.length && !ctrl.isStreaming;
     Widget col(Widget child) => ReadingColumn(key: revealKey, child: child);
-    if (askUserQuestionOf(visibleNodes, nodeIndex) case final asked?) {
+
+    if (row.kind == 'branch_fold_banner' && row.branchFold != null) {
+      return col(BranchFoldBannerCard(fold: row.branchFold!));
+    }
+    if (row.kind == 'ask_user_prompt' && row.askQuestion != null) {
       return col(
         AskUserCard(
-          question: asked,
-          onAnswer: canAct ? (o) => unawaited(ctrl.submitPassage(o)) : null,
+          question: (question: row.askQuestion!, options: row.askOptions),
+          onAnswer: row.style.canAct
+              ? (o) => unawaited(ctrl.submitPassage(o))
+              : null,
         ),
       );
     }
-    if (planApprovalOf(visibleNodes, nodeIndex) case final plan?) {
+    if (row.kind == 'plan_approval' && row.planSummary != null) {
       return col(
         PlanApprovalCard(
-          plan: plan,
-          onApprove: canAct
+          plan: (title: row.planTitle, summary: row.planSummary!),
+          onApprove: row.style.canAct
               ? () => unawaited(approvePlanRun(ctrl, l10n))
               : null,
-          onRevise: canAct ? () => widget.onFocusComposer?.call() : null,
+          onRevise: row.style.canAct
+              ? () => widget.onFocusComposer?.call()
+              : null,
         ),
       );
     }
-    if (isToolStepNode(node) && turnGroup != null) {
+    if (row.kind == 'tool_activity_group' && row.turn != null) {
       return col(
         UnifiedThinkingToolDrawer(
-          steps: turnGroup.steps,
-          totalDurationMs: turnGroup.totalDurationMs,
-          hasSignature: turnGroup.hasSignature,
+          steps: renderStepsToTimeline(row.turn!.steps, proj.threadId),
+          totalDurationMs: row.turn!.totalDurationMs,
+          hasSignature: row.turn!.hasSignature,
           renderMath: ctrl.uiPrefs.renderMathFormulas,
           foldCodeBlocks: ctrl.uiPrefs.autoCollapseCodeBlocks,
           reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -771,16 +737,19 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         ),
       );
     }
-    if (node.role == 'compaction_summary')
+    final node = row.nodeId != null ? nodesById[row.nodeId!] : null;
+    if (node == null) return const SizedBox.shrink();
+    if (row.kind == 'compaction_summary') {
       return col(CompactionSummaryCard(node: node, ctrl: ctrl));
-    if (node.role == 'user' && (node.usageMeta?.goalCheck ?? false))
-      return col(const GoalCheckNote());
-    if (node.role == 'user' && (node.usageMeta?.bgTaskWakeup ?? false))
+    }
+    if (row.kind == 'goal_check_note') return col(const GoalCheckNote());
+    if (row.kind == 'background_task_wakeup') {
       return col(BackgroundTaskWakeupNote(node: node));
+    }
     final id = node.id,
         text = node.content,
         idle = !ctrl.isStreaming,
-        isAst = node.role == 'assistant',
+        isAst = row.kind == 'assistant_turn' || node.role == 'assistant',
         astIdle = isAst && idle,
         hasBody = text.trim().isNotEmpty,
         branchInfo = ctrl.branchInfoFor(node),
@@ -791,7 +760,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     VoidCallback? whenIdle(Future<void> Function() fn) => when(idle, fn);
     return col(
       KeyedSubtree(
-        key: ValueKey(id),
+        key: ValueKey(row.key),
         child: bistreColumn([
           if (isPinnedStart)
             buildPinnedContextBanner(
@@ -847,7 +816,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               ),
               sources: isAst ? ctrl.groundingFor(id) : const [],
               onOpenLink: ctrl.openLink,
-              turnGroup: turnGroup,
+              renderTurn: row.turn,
               onRewindCheckpoint: rewindCp,
               speakingNodeIdListenable: ctrl.speakingNodeIdNotifier,
               onSpeak: when(isAst, () => ctrl.speakAssistantMessage(id, text)),

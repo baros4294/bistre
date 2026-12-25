@@ -13,13 +13,13 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../timeline/committed_tool_steps.dart';
 
 /// Floating vertical message navigation rail and filterable `Message Map (N/N)` popover.
 class MessageNavRail extends StatefulWidget {
   const MessageNavRail({
     super.key,
     required this.nodes,
+    this.renderRows,
     required this.visible,
     required this.onJumpTop,
     required this.onJumpPrev,
@@ -33,6 +33,7 @@ class MessageNavRail extends StatefulWidget {
   });
 
   final List<EngineNode> nodes;
+  final List<EngineRenderRow>? renderRows;
   final bool visible, revealOnFocus, reduceMotionOverride;
   final VoidCallback onJumpTop, onJumpPrev, onJumpNext, onJumpLatest;
   final ValueChanged<int> onJumpToIndex;
@@ -68,14 +69,21 @@ class _MessageNavRailState extends State<MessageNavRail> {
     super.dispose();
   }
 
+  bool _isNavigable(EngineNode node) {
+    if (widget.renderRows case final rows? when rows.isNotEmpty) {
+      return rows.any((r) => r.isNavigableTurn && r.nodeId == node.id);
+    }
+    return node.role != 'tool';
+  }
+
   bool _hasAtLeastTwoTurns() =>
-      widget.nodes.where((n) => !isToolStepNode(n)).take(2).length == 2;
+      widget.nodes.where(_isNavigable).take(2).length == 2;
 
   List<(int, int, EngineNode)> _visibleTurns() {
     var n = 0;
     return [
       for (var i = 0; i < widget.nodes.length; i++)
-        if (!isToolStepNode(widget.nodes[i])) (i, ++n, widget.nodes[i]),
+        if (_isNavigable(widget.nodes[i])) (i, ++n, widget.nodes[i]),
     ];
   }
 

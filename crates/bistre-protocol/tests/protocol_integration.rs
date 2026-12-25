@@ -4,7 +4,8 @@ use std::path::Path;
 
 use bistre_protocol::{
     BackgroundTaskStatus, BistreError, ChoicePresentation, DiagnosticKey, EngineEvent, GoalStatus,
-    MoneyMicros, NodeRole, PromptScope, ProviderDialect, RewindFileAction, RewindMode,
+    MoneyMicros, NodeRole, PromptScope, ProviderDialect, RenderBadgeKind, RenderRowAction,
+    RenderRowKind, RenderRowRole, RenderStepKind, RenderTone, RewindFileAction, RewindMode,
     RpcMutabilityKind, RunStatus, RunStepKind, ServiceTier, SettingId, SettingPlatform,
     SettingTabId, SpendPurpose, SteeringLane, SubagentControlAction, SubagentInspectMode,
     SyncBackendKind, ThreadMode, ToolApprovalDecision, ToolRiskTier, TrustPreset, UnattendedPolicy,
@@ -224,6 +225,12 @@ fn unit_enums_declare_serde_other() -> TestResult {
         "PlanScope",
         "PromptScope",
         "ProviderDialect",
+        "RenderBadgeKind",
+        "RenderRowAction",
+        "RenderRowKind",
+        "RenderRowRole",
+        "RenderStepKind",
+        "RenderTone",
         "RewindFileAction",
         "RewindMode",
         "RunKind",
@@ -317,6 +324,18 @@ fn unknown_variant_enums_decode_fallback() -> TestResult {
         decode_unknown::<SubagentControlAction>()?,
         SubagentControlAction::Unknown
     );
+    assert_eq!(
+        decode_unknown::<RenderBadgeKind>()?,
+        RenderBadgeKind::Unknown
+    );
+    assert_eq!(
+        decode_unknown::<RenderRowAction>()?,
+        RenderRowAction::Unknown
+    );
+    assert_eq!(decode_unknown::<RenderRowKind>()?, RenderRowKind::Unknown);
+    assert_eq!(decode_unknown::<RenderRowRole>()?, RenderRowRole::Unknown);
+    assert_eq!(decode_unknown::<RenderStepKind>()?, RenderStepKind::Unknown);
+    assert_eq!(decode_unknown::<RenderTone>()?, RenderTone::Unknown);
     assert_eq!(
         serde_json::from_str::<EngineEvent>(r#"{"kind":"future_event_v99"}"#)?,
         EngineEvent::Unknown

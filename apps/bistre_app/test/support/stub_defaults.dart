@@ -6,6 +6,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import '../fixtures/provider_presets_fixture.dart';
 import 'fake_context.dart';
 import 'recording_stub_gateway.dart';
+import 'render_projection_stub.dart';
 import 'settings_projection_stub.dart';
 import 'stub_query_defaults.dart';
 import 'subagent_stub_defaults.dart';
@@ -97,6 +98,12 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'importSettingsJson' => g(() => gw.settings),
     'saveSettings' => g(() => gw.settings = c.arg(0)! as EngineSettings),
     'getSettingsProjection' => g(() => buildStubSettingsProjection(gw)),
+    'getThreadRenderProjection' => g(
+      () => buildStubRenderProjection(
+        gw,
+        c.arg(0)! as EngineRenderProjectionRequest,
+      ),
+    ),
     'applySettingMutation' => g(
       () => applyStubSettingMutation(gw, c.arg(0)! as EngineSettingMutation),
     ),

@@ -582,4 +582,72 @@ mod in_process_contract {
         );
         Ok(())
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn in_process_ffi_render_projection_contract() -> TestResult {
+        let _lock = CONTRACT_LOCK.lock().await;
+        let dir = tempfile::tempdir()?;
+        init_runtime(dir_string(&dir)?, Some(vec![7_u8; 32])).await?;
+        let created = parse_json(
+            &rpc_call(
+                "create_thread".to_owned(),
+                json!([null, "FFI Render", "act", null, null]).to_string(),
+            )
+            .await?,
+        )?;
+        let tid = created
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or("missing thread id")?
+            .to_owned();
+        let empty = parse_json(
+            &rpc_call(
+                "get_thread_render_projection".to_owned(),
+                json!([{"thread_id": tid}]).to_string(),
+            )
+            .await?,
+        )?;
+        let u1 = parse_json(
+            &rpc_call(
+                "append_node".to_owned(),
+                json!([tid, null, "user", "Hello FFI", null]).to_string(),
+            )
+            .await?,
+        )?;
+        let u1_id = u1
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or("missing user node id")?;
+        rpc_call(
+            "append_node".to_owned(),
+            json!([tid, u1_id, "assistant", "Hi from Rust", null]).to_string(),
+        )
+        .await?;
+        let proj = parse_json(
+            &rpc_call(
+                "get_thread_render_projection".to_owned(),
+                json!([{"thread_id": tid, "is_streaming": true}]).to_string(),
+            )
+            .await?,
+        )?;
+        shutdown_runtime().await?;
+        assert_eq!(
+            empty.get("rows").and_then(Value::as_array).map(Vec::len),
+            Some(0)
+        );
+        assert_eq!(proj.get("schema_version").and_then(Value::as_u64), Some(1));
+        assert_eq!(
+            proj.get("rows").and_then(Value::as_array).map(Vec::len),
+            Some(3)
+        );
+        assert_eq!(
+            proj.get("rows")
+                .and_then(Value::as_array)
+                .and_then(|r| r.get(2))
+                .and_then(|r| r.get("kind"))
+                .and_then(Value::as_str),
+            Some("streaming_turn")
+        );
+        Ok(())
+    }
 }

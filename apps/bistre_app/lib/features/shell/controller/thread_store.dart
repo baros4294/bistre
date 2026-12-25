@@ -71,6 +71,9 @@ class ThreadStore extends ChangeNotifier {
 
   EngineThread? activeThread;
   List<EngineNode> nodes = const <EngineNode>[];
+  EngineRenderProjection renderProjection = EngineRenderProjection.empty;
+  String? renderProjectionKey;
+  int renderProjectionSeq = 0;
   bool hasEarlierNodes = false, loadingEarlierNodes = false;
   int? partialThreadSpendMicros;
 
