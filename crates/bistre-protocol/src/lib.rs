@@ -94,6 +94,7 @@ pub use storage_errors::{
 mod subagent;
 mod sync;
 mod text_utils;
+pub mod token_estimate;
 pub use queries::{
     AttachmentRef, BootSnapshot, CheckpointMetadata, CheckpointStats, LiveAttachmentRefs,
     LiveStorageRefSnapshot, MAX_NODE_ROLE_LOOKUP_IDS, ProjectedNodeMeta, SteeringLane,

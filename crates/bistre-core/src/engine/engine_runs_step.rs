@@ -226,7 +226,7 @@ impl DurableRun<'_> {
         let (st, tid) = (self.storage, self.thread_id);
         let (prompt, base_tokens) =
             self.frozen_prefix
-                .resolve_system_prompt(st, tid, mode, self.system_prompt);
+                .resolve_system_prompt(st, tid, self.model, mode, self.system_prompt);
         let opts = TurnHistoryOptions {
             keep_assistant_tail: core::mem::take(&mut self.resume_paused),
             history_open_available: None,

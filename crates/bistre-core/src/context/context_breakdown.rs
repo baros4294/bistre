@@ -136,12 +136,16 @@ fn load_turn_catalog(
 }
 
 /// Token sum and count for all attachments on `history`.
-fn attachment_totals(history: &[NodeRecord], data_dir: Option<&std::path::Path>) -> (u64, u32) {
+fn attachment_totals(
+    history: &[NodeRecord],
+    data_dir: Option<&std::path::Path>,
+    model_ref: Option<&str>,
+) -> (u64, u32) {
     let mut totals = (0_u64, 0_u32);
     for node in history {
         for att in crate::attachments::parse_node_attachments(node.provider_meta_json.as_deref()) {
             let est = data_dir.map_or(512, |d| {
-                crate::attachments::estimate_attachment_tokens(d, &att)
+                crate::attachments::estimate_attachment_tokens_for_model(d, &att, model_ref)
             });
             totals = (totals.0.saturating_add(est), totals.1.saturating_add(1));
         }
@@ -224,7 +228,7 @@ pub(crate) fn build_invariant_breakdown(
     let proj_t = 0_u64;
     let ws_t = est(&effective).saturating_sub(sys_t);
     let tools = tool_rows(storage, &thread, &history, m_ref)?;
-    let att = attachment_totals(&history, data_dir);
+    let att = attachment_totals(&history, data_dir, m_ref);
     let categories = assemble_base_categories(&history, m_ref, (sys_t, proj_t, ws_t), &tools, att);
     let pct = u64::from(settings.auto_compact_at_percent.clamp(50, 95));
     let reserve_tokens =

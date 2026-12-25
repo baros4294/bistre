@@ -330,7 +330,13 @@ pub(crate) async fn reserve_paid_request(
             .flat_map(|n| {
                 crate::attachments::parse_node_attachments(n.provider_meta_json.as_deref())
             })
-            .map(|att| crate::attachments::estimate_attachment_tokens(&services.data_dir, &att))
+            .map(|att| {
+                crate::attachments::estimate_attachment_tokens_for_model(
+                    &services.data_dir,
+                    &att,
+                    Some(model),
+                )
+            })
             .fold(0_u64, u64::saturating_add)
     });
     let branch_tokens = match prompt {
