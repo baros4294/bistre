@@ -25,14 +25,9 @@ import 'usage_by_purpose_section.dart';
 /// - Translation model (default: Follow global choice) + target language
 /// - Read aloud model, then what paid requests were for over the last 30 days
 class DefaultModelsSettingsView extends StatefulWidget {
-  const DefaultModelsSettingsView({
-    super.key,
-    required this.controller,
-    this.embedded = false,
-  });
+  const DefaultModelsSettingsView({super.key, required this.controller});
 
   final FolioController controller;
-  final bool embedded;
 
   @override
   State<DefaultModelsSettingsView> createState() =>
@@ -60,12 +55,24 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
   void initState() {
     super.initState();
     _syncFromController(force: true);
+    _clearPendingSection();
   }
 
   @override
   void didUpdateWidget(covariant DefaultModelsSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
     _syncFromController();
+    _clearPendingSection();
+  }
+
+  void _clearPendingSection() {
+    if (widget.controller.pendingSettingsSectionKey != 'default_models') return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          widget.controller.pendingSettingsSectionKey == 'default_models') {
+        widget.controller.clearPendingSettingsSectionKey();
+      }
+    });
   }
 
   void _syncFromController({bool force = false}) {
@@ -207,8 +214,8 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
 
     return settingsScrollPage(
       context,
-      embedded: widget.embedded,
       child: bistreColumn([
+        SettingsPageHeader(title: t(L10nKey.settingsTabDefaultModels)),
         // 1. Global Default
         BistreSettingsSection(
           title: t(L10nKey.settingsDefaultModelsGlobalHeading),

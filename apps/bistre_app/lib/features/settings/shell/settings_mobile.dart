@@ -19,6 +19,7 @@ import '../general/general_settings_view.dart';
 import '../library/assistants_settings_view.dart';
 import '../library/projects_settings_view.dart';
 import '../providers/budget_safety_settings_view.dart';
+import '../providers/default_models_settings_view.dart';
 import '../providers/providers_settings_view.dart';
 import 'diagnostic_log_card.dart' show MobileSettingsCard;
 import 'settings_error_banner.dart';
@@ -132,6 +133,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
           ctrl.activeProvider!.name,
         l10n.t(L10nKey.settingsSubProviders, {'count': ctrl.providers.length}),
       ]),
+      SettingsTab.defaultModels => l10n.t(L10nKey.settingsSubDefaultModels),
       SettingsTab.assistants => l10n.t(L10nKey.settingsSubAssistants, {
         'count': ctrl.assistants.length,
       }),
@@ -391,6 +393,9 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
         SettingsTab.providers => ProvidersSettingsView(
           controller: ctrl,
           onRegisterBackHandler: registerSubpageBack,
+        ),
+        SettingsTab.defaultModels => DefaultModelsSettingsView(
+          controller: ctrl,
         ),
         SettingsTab.assistants => AssistantsSettingsView(
           controller: ctrl,

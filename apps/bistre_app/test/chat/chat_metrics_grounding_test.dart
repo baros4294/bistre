@@ -8,6 +8,7 @@ import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/feed/cost_unavailable_button.dart';
 import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
 import 'package:bistre_app/features/settings/providers/usage_by_purpose_section.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
@@ -423,10 +424,13 @@ void main() {
             s.controller.settings.copyWith(locale: locale),
             quiet: true,
           );
-          s.controller.openSettings();
-          await tester.pumpAndSettle();
           if (layout == ShellLayout.phone) {
-            await tester.tap(find.text(s.t(L10nKey.settingsTabProviders)));
+            s.controller.openSettings();
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(s.t(L10nKey.settingsTabDefaultModels)));
+            await tester.pumpAndSettle();
+          } else {
+            s.controller.openSettings(SettingsTab.defaultModels);
             await tester.pumpAndSettle();
           }
           final sec = find.byType(UsageByPurposeSection);

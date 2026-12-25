@@ -41,10 +41,10 @@ Finder _searchInput() => find
 
 void main() {
   test(
-    'kSettingsSearchRegistry covers all 7 Settings tabs and subsections',
+    'kSettingsSearchRegistry covers all 9 Settings tabs and subsections',
     () {
       final l10n = loadShellCatalogs();
-      expect(kSettingsTabs, hasLength(8));
+      expect(kSettingsTabs, hasLength(9));
       final probes = <SettingsTab, List<L10nKey>>{
         SettingsTab.general: [
           L10nKey.settingsTabShortcuts,
@@ -55,6 +55,10 @@ void main() {
           L10nKey.settingsAppearanceTheme,
         ],
         SettingsTab.providers: [
+          L10nKey.providerFieldName,
+          L10nKey.providerFieldBaseUrl,
+        ],
+        SettingsTab.defaultModels: [
           L10nKey.settingsDefaultModelsThinkingLevelsHeading,
           L10nKey.settingsHistoryLimit,
         ],

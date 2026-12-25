@@ -56,7 +56,7 @@ Color _borderOfAncestor(WidgetTester tester, Finder descendant) {
 }
 
 void registerControlContrastCases() {
-  group('non-text contrast across all 9 presets and high-contrast mode', () {
+  group('non-text contrast across all 4 presets and high-contrast mode', () {
     testWidgets(
       'ComposerCircleAction primary focus uses dualFocusRingShadows across presets, RTL, and reducedEffects',
       (tester) async {

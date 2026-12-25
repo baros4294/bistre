@@ -61,6 +61,7 @@ enum SettingsTab {
   general,
   appearance,
   providers,
+  defaultModels,
   assistants,
   projects,
   trust,

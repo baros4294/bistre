@@ -511,11 +511,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             description: health == null
                 ? null
                 : tr(L10nKey.settingsEngineMetrics, {
-                    'version': health.coreVersion,
-                    'schema': health.schemaVersion,
                     'threads': health.threadCount,
                     'nodes': health.nodeCount,
-                    'runs': health.activeRuns,
                   }),
             trailing: stats == null
                 ? null

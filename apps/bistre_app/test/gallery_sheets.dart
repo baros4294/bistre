@@ -23,23 +23,13 @@ import 'package:flutter/widgets.dart';
 import 'support/fake_context.dart' show kTestChatModel, kTestMiniModel;
 import 'support/gallery_gateway.dart';
 
-const List<String> _kNinePresets = <String>[
+const List<String> _kFourPresets = <String>[
   'day',
-  'warm_ivory',
-  'clean_paper',
-  'blue_cream',
   'deep_sepia',
   'night',
-  'dark_slate',
-  'night_blue',
   'pure_black',
 ];
-const List<String> _kHighContrastPresets = <String>[
-  'warm_ivory',
-  'deep_sepia',
-  'pure_black',
-  'dark_slate',
-];
+const List<String> _kHighContrastPresets = _kFourPresets;
 const List<String> _kSyntaxPalettes = <String>[
   'sepia_warm',
   'github_light',
@@ -109,7 +99,7 @@ Widget buildHighContrastGrid() {
 }
 
 Widget _highContrastTile(String presetId, NodeUsageMeta usage) {
-  final isDark = presetId == 'pure_black' || presetId == 'dark_slate';
+  final isDark = presetId == 'night' || presetId == 'pure_black';
   final theme = BistreThemeData.resolve(
     isDark: isDark,
     themeId: presetId,
@@ -194,12 +184,12 @@ Widget _highContrastTile(String presetId, NodeUsageMeta usage) {
   );
 }
 
-Widget buildNinePresetsSyntaxGrid() => _sheetGrid(
-  3,
-  3,
-  5,
+Widget buildFourPresetsSyntaxGrid() => _sheetGrid(
+  2,
+  2,
+  6,
   (i) => _presetSyntaxTile(
-    _kNinePresets[i],
+    _kFourPresets[i],
     _kSyntaxPalettes[i % _kSyntaxPalettes.length],
   ),
 );

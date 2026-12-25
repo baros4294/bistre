@@ -19,7 +19,7 @@ import 'support/gallery_scenes.dart';
 Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
   await g.shoot(
     'surface-document-mode-desktop',
-    theme: 'clean_paper',
+    theme: 'day',
     prepare: (s) async {
       if (s.ctrl.layoutMode != FolioLayoutMode.openFolio) {
         s.ctrl.toggleLayoutMode();
@@ -30,7 +30,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
   await g.shoot(
     'surface-document-mode-phone',
     size: GallerySize.phone,
-    theme: 'warm_ivory',
+    theme: 'deep_sepia',
     prepare: (s) async {
       if (s.ctrl.layoutMode != FolioLayoutMode.openFolio) {
         s.ctrl.toggleLayoutMode();
@@ -41,7 +41,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
   await g.shoot(
     'surface-subagent-live-drawer',
     size: GallerySize.wide,
-    theme: 'night_blue',
+    theme: 'night',
     fixtures: _seedSubagentRunsAndTranscript,
     prepare: (s) async {
       await s.ctrl.refreshAgentRuns();
@@ -70,7 +70,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
   );
   await g.shoot(
     'surface-session-tree-overlay',
-    theme: 'warm_ivory',
+    theme: 'day',
     prepare: (s) async {
       s.ctrl.openSessionTree();
       await s.tester.pumpAndSettle();
@@ -89,7 +89,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
   );
   await g.shoot(
     'surface-tab-switcher-modal',
-    theme: 'dark_slate',
+    theme: 'night',
     prepare: (s) async {
       await s.ctrl.selectThread('t-2');
       await s.ctrl.selectThread('t-rich');
@@ -170,7 +170,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
   await g.shoot(
     'surface-split-secondary-pane',
     size: GallerySize.wide,
-    theme: 'blue_cream',
+    theme: 'deep_sepia',
     prepare: (s) async {
       s.ctrl.toggleSplitView(secondaryThreadId: 't-rich');
       await s.tester.pumpAndSettle();

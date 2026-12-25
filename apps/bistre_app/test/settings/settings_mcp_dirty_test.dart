@@ -115,7 +115,7 @@ void main() {
           expect(f(L10nKey.settingsAgentMcpRegistryAdded), findsOneWidget);
           expect(add, findsOneWidget);
 
-          await openSettingsTab(t, c, SettingsTab.providers, reopen: true);
+          await openSettingsTab(t, c, SettingsTab.defaultModels, reopen: true);
           final row = find.byType(AutoCompactRow);
           await scrollSettingsTo(t, row);
           expect(c.settings.autoCompactAtPercent, 85);

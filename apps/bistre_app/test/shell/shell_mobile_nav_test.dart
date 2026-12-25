@@ -55,12 +55,7 @@ void main() {
           greaterThanOrEqualTo(44),
         );
         final upd = f(L10nKey.settingsTabData);
-        await t.scrollUntilVisible(
-          upd,
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await t.pumpAndSettle();
+        await scrollSettingsTo(t, upd);
         expect(t.getBottomLeft(upd).dy, lessThanOrEqualTo(844.0 - 28.0));
 
         c.showToast(L10nKey.toastExported);

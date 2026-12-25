@@ -186,7 +186,7 @@ void main() {
   );
 
   testWidgets(
-    'shortcut conflict, avatar, 9 presets, phone RTL/200%, and delete-all storage action',
+    'shortcut conflict, avatar, 4 presets, phone RTL/200%, and delete-all storage action',
     (t) async {
       final avatar = createTempAvatarPng();
       await withShell(t, (s) async {
@@ -231,15 +231,16 @@ void main() {
           SettingsTab.appearance,
           sectionKey: 'appearance',
         );
-        final night = f(L10nKey.settingsAppearancePresetNightBlue);
-        await scrollSettingsTo(t, night);
+        final pureBlack = f(L10nKey.settingsAppearancePresetPureBlack);
+        await scrollSettingsTo(t, pureBlack);
         for (final k in kAllAppearancePresetKeys) {
           expect(f(k), findsOneWidget);
         }
-        await tapSettled(t, night);
+        expect(f(L10nKey.settingsAppearanceThemeSection), findsOneWidget);
+        await tapSettled(t, pureBlack);
         expect(
           (c.settings.theme, c.settings.accentPreset, c.isDark),
-          ('night_blue', 'preset', true),
+          ('pure_black', 'preset', true),
         );
         await tapScrolled(
           t,

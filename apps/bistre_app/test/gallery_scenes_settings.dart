@@ -35,7 +35,7 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
   );
   await g.shoot(
     'settings-appearance-desktop-200',
-    theme: 'dark_slate',
+    theme: 'night',
     textScale: 2.0,
     prepare: (s) => _openTab(s, SettingsTab.appearance),
   );
@@ -48,7 +48,7 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
   );
   await g.shoot(
     'settings-appearance-profile',
-    theme: 'clean_paper',
+    theme: 'deep_sepia',
     prepare: (s) => _openTab(s, SettingsTab.general),
   );
   await g.shoot(
@@ -96,17 +96,17 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
   );
   await g.shoot(
     'settings-updates',
-    theme: 'warm_ivory',
+    theme: 'day',
     prepare: (s) => _openSubTab(s, SettingsTab.data, 'updates'),
   );
   await g.shoot(
     'settings-updates-storage',
-    theme: 'warm_ivory',
+    theme: 'day',
     prepare: (s) => _openSubTab(s, SettingsTab.data, 'storage'),
   );
   await g.shoot(
     'settings-updates-sync',
-    theme: 'blue_cream',
+    theme: 'deep_sepia',
     prepare: (s) => _openSubTab(s, SettingsTab.data, 'sync'),
   );
 }
