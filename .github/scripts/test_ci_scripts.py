@@ -6217,9 +6217,11 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn("bistre-lint-ast-bin-v", prune_script)
         self.assertIn("bistre-guard-bin-v", prune_script)
         self.assertIn("bistre-desktop-rust-bin-v", prune_script)
-        self.assertIn("7.5 * 1024 * 1024 * 1024", prune_job)
-        self.assertIn("7.5 * 1024 * 1024 * 1024", prune_script)
-        self.assertIn("7.50 GiB", prune_job)
+        self.assertIn("9.5 * 1024 * 1024 * 1024", prune_job)
+        self.assertIn("9.5 * 1024 * 1024 * 1024", prune_script)
+        self.assertIn("9.50 GiB", prune_job)
+        self.assertNotIn("7.5 * 1024 * 1024 * 1024", prune_job)
+        self.assertNotIn("7.5 * 1024 * 1024 * 1024", prune_script)
         self.assertNotIn("2.2 * 1024 * 1024 * 1024", prune_job)
         self.assertNotIn("2.2 * 1024 * 1024 * 1024", prune_script)
 
@@ -7663,7 +7665,14 @@ class PruneCachesTests(unittest.TestCase):
         for c in caches:
             self.assertNotEqual(prune_caches.family_for(c["key"]), "", c["key"])
 
-        plan_main_only = prune_caches.plan_prune(caches, now=now)
+        plan_under_cap = prune_caches.plan_prune(caches, now=now)
+        self.assertEqual(plan_under_cap["delete_ids"], [])
+        self.assertEqual(plan_under_cap["total_after"], 8_897_356_064)
+
+        over_cap_caches = [dict(c) for c in caches]
+        over_cap_caches[0]["size_in_bytes"] += 900_000_000
+        over_cap_caches[1]["size_in_bytes"] += 900_000_000
+        plan_main_only = prune_caches.plan_prune(over_cap_caches, now=now)
         self.assertLessEqual(plan_main_only["total_after"], prune_caches.CAP_BYTES)
         # Priority-tiered eviction protects noto-arabic-font-v1 (id 12) and evicts oldest large caches first:
         # id 8 (Dec 21, 400 MB) and id 7 (Dec 22, 450 MB).
@@ -7675,7 +7684,7 @@ class PruneCachesTests(unittest.TestCase):
                 "id": 1,
                 "ref": "refs/heads/main",
                 "key": "flutter-linux-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7",
-                "size_in_bytes": 4 * gib,
+                "size_in_bytes": 5 * gib,
                 "created_at": "2026-12-24T00:00:00Z",
                 "last_accessed_at": "2026-12-20T00:00:00Z",
             },
@@ -7683,7 +7692,7 @@ class PruneCachesTests(unittest.TestCase):
                 "id": 2,
                 "ref": "refs/heads/main",
                 "key": "flutter-windows-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7",
-                "size_in_bytes": 3 * gib,
+                "size_in_bytes": 4 * gib,
                 "created_at": "2026-12-24T00:00:00Z",
                 "last_accessed_at": "2026-12-23T00:00:00Z",
             },
@@ -7764,7 +7773,7 @@ class PruneCachesTests(unittest.TestCase):
                 "id": 20,
                 "ref": "refs/heads/main",
                 "key": "flutter-linux-stable-3.50.1-x64-111",
-                "size_in_bytes": 7 * gib,
+                "size_in_bytes": 9 * gib,
                 "created_at": "2026-12-24T09:00:00Z",
                 "last_accessed_at": "2026-12-20T00:00:00Z",
             },
@@ -7837,7 +7846,7 @@ class PruneCachesTests(unittest.TestCase):
                 "id": 7,
                 "ref": "refs/heads/main",
                 "key": "setup-java-Linux-x64-gradle-v3-abc",
-                "size_in_bytes": 4 * gib,
+                "size_in_bytes": 5 * gib,
                 "created_at": "2026-12-24T00:00:00Z",
                 "last_accessed_at": "2026-12-24T05:00:00Z",
             },
@@ -7845,14 +7854,14 @@ class PruneCachesTests(unittest.TestCase):
                 "id": 8,
                 "ref": "refs/heads/main",
                 "key": "flutter-windows-stable-3.50.1-x64-abc",
-                "size_in_bytes": 4 * gib,
+                "size_in_bytes": 5 * gib,
                 "created_at": "2026-12-24T00:00:00Z",
                 "last_accessed_at": "2026-12-24T06:00:00Z",
             },
         ]
         plan = prune_caches.plan_prune(caches, now=now)
         # id 2 (v0-rust-rust-ast-lint-v2) purged because bistre-lint-ast-bin is cached;
-        # id 7 (gradle-v3, Tier 1) evicted to fit under 7.5 GiB while ALL small protected tool caches (1, 3, 4, 5, 6) survive.
+        # id 7 (gradle-v3, Tier 1) evicted to fit under 9.5 GiB while ALL small protected tool caches (1, 3, 4, 5, 6) survive.
         self.assertEqual(plan["delete_ids"], [2, 7])
         self.assertLessEqual(plan["total_after"], prune_caches.CAP_BYTES)
 

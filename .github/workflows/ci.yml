@@ -2882,7 +2882,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
-      - name: Prune superseded and legacy CI caches (target <= 7.5 GiB)
+      - name: Prune superseded and legacy CI caches (target <= 9.5 GiB)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -2912,13 +2912,13 @@ jobs:
           after_b = int(plan.get("total_after", 0) or 0)
           reclaimed_b = max(0, before_b - after_b)
           deleted = int(os.environ.get("DELETED_COUNT", "0") or 0)
-          cap_b = int(7.5 * 1024 * 1024 * 1024)
+          cap_b = int(9.5 * 1024 * 1024 * 1024)
           ratio = after_b / cap_b if cap_b else 0.0
           fill = int(round(max(0.0, min(1.0, ratio)) * 10))
           mark = f" {FAIL}" if ratio > 1.0 else (f" {WARN}" if ratio >= 0.9 else "")
           gib = lambda b: f"{b / 1073741824:.2f} GiB"
           print(f"## Bistre CI {DASH} Cache Hygiene\n")
-          print(f"**Active Cache Budget:** `{FULL * fill}{EMPTY * (10 - fill)}` {ratio * 100:.0f}%{mark} (`{gib(after_b)}` / `7.50 GiB` cap)\n")
+          print(f"**Active Cache Budget:** `{FULL * fill}{EMPTY * (10 - fill)}` {ratio * 100:.0f}%{mark} (`{gib(after_b)}` / `9.50 GiB` cap)\n")
           print("| Metric | Value |")
           print("| :--- | ---: |")
           print(f"| Pruned Entries | `{deleted}` |")

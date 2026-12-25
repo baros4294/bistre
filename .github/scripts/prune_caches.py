@@ -9,7 +9,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Sequence
 
-CAP_BYTES = int(7.5 * 1024 * 1024 * 1024)
+CAP_BYTES = int(9.5 * 1024 * 1024 * 1024)
 PR_MAX_AGE_DAYS = 3
 
 RUST_CACHE_RE = re.compile(r"^(v\d+-rust-.+?)-[0-9a-f]{8}-[0-9a-f]{8}$")
