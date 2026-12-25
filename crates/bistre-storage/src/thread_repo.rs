@@ -1,11 +1,12 @@
 //! Thread and message-tree repository (`impl StorageHandle`): threads, nodes, branches, and compaction summaries.
 
 use super::{
-    BistreError, BistreResult, Connection, DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID,
-    DiagnosticKey, MAX_BRANCH_DEPTH, NodeRecord, NodeRole, StorageHandle, ThreadMode, ThreadPatch,
-    ThreadSummary, Uuid, clean_opt_string, map_sqlite_err, map_thread_row, normalize_topic,
-    now_unix_ms, params, schema,
+    BistreResult, Connection, DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID, DiagnosticKey,
+    MAX_BRANCH_DEPTH, NodeRecord, NodeRole, StorageHandle, ThreadMode, ThreadPatch, ThreadSummary,
+    Uuid, clean_opt_string, map_sqlite_err, map_thread_row, normalize_topic, now_unix_ms, params,
+    schema,
 };
+use crate::durability::{err_detail, exec_batch, not_found, query_exists};
 use crate::forensic_scrub::commit_node_delete_tx;
 
 pub(crate) const THREAD_COLUMNS: &str = "id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms";
@@ -34,7 +35,7 @@ fn apply_thread_patch(
     if let Some(raw) = patch.title {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
-            return Err(BistreError::with_detail(
+            return Err(err_detail(
                 DiagnosticKey::InvalidInput,
                 "empty_thread_title",
             ));
@@ -53,11 +54,11 @@ fn apply_thread_patch(
         aid.clone_into(&mut t.assistant_id);
     }
     if let Some(raw) = patch.workspace_id {
-        let trimmed = raw.trim();
-        (if trimmed.is_empty() {
+        let s = raw.trim();
+        (if s.is_empty() {
             DEFAULT_WORKSPACE_ID
         } else {
-            trimmed
+            s
         })
         .clone_into(&mut t.workspace_id);
     }
@@ -72,18 +73,17 @@ fn apply_thread_patch(
             *dst = clean_opt_string(opt);
         }
     }
-    t.temperature_milli = patch
-        .temperature_milli
-        .unwrap_or(t.temperature_milli)
-        .map(|v| v.clamp(0, 2000));
-    t.max_output_tokens = patch
-        .max_output_tokens
-        .unwrap_or(t.max_output_tokens)
-        .map(|v| v.clamp(1, 1_000_000));
-    t.top_p_milli = patch
-        .top_p_milli
-        .unwrap_or(t.top_p_milli)
-        .map(|v| v.clamp(0, 1000));
+    let refs = (
+        &mut t.temperature_milli,
+        &mut t.max_output_tokens,
+        &mut t.top_p_milli,
+    );
+    let vals = (
+        patch.temperature_milli,
+        patch.max_output_tokens,
+        patch.top_p_milli,
+    );
+    crate::catalog_repo::clamp_sampling(refs, vals);
     t.updated_at_ms = now;
     Ok(t)
 }
@@ -100,7 +100,7 @@ impl StorageHandle {
     ) -> BistreResult<ThreadSummary> {
         let trimmed = title.trim().to_owned();
         if trimmed.is_empty() {
-            return Err(BistreError::with_detail(
+            return Err(err_detail(
                 DiagnosticKey::InvalidInput,
                 "empty_thread_title",
             ));
@@ -162,18 +162,18 @@ impl StorageHandle {
                 [&thread_id],
                 map_thread_row,
             )?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            .ok_or_else(not_found)?;
 
             let workspace_changed = patch.workspace_id.is_some();
             let updated = apply_thread_patch(existing, patch, now)?;
             if workspace_changed
-                && !crate::durability::query_exists(
+                && !query_exists(
                     tx,
                     "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",
                     &updated.workspace_id,
                 )?
             {
-                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+                return Err(not_found());
             }
             exec_cached(
                 tx,
@@ -202,8 +202,7 @@ impl StorageHandle {
                     "search index corrupt: search triggers dropped and index marked stale"
                 );
                 crate::run_tx(conn, |tx| {
-                    tx.execute_batch(schema::DROP_SEARCH_TRIGGERS_SQL)
-                        .map_err(map_sqlite_err)?;
+                    exec_batch(tx, schema::DROP_SEARCH_TRIGGERS_SQL)?;
                     crate::boot_snapshot::set_kv_meta_on(tx, "search.fts_stale", "1")
                 })?;
                 let _armed = fts_repair.mark_stale_and_arm();
@@ -230,7 +229,7 @@ impl StorageHandle {
             let Some(had_nodes) =
                 crate::thread_batch_repo::delete_thread_rows_in_tx(&tx, &thread_id)?
             else {
-                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+                return Err(not_found());
             };
             let committed = commit_node_delete_tx(tx, had_nodes)?;
             event_ring.purge_thread(&thread_id);
@@ -403,9 +402,7 @@ impl StorageHandle {
                 params![&thread_id, &node_id, &content, NodeRole::CompactionSummary.as_str()],
                 map_node_row,
             )?
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "not_a_compaction_node")
-            })?;
+            .ok_or_else(|| err_detail(DiagnosticKey::StorageNotFound, "not_a_compaction_node"))?;
             crate::schema_v22::sync_node_cjk_update_by_id(tx, &thread_id, &node_id, &content)?;
             exec_cached(
                 tx,
@@ -434,7 +431,7 @@ impl StorageHandle {
             let conn = self.open_reader()?;
             let branch = crate::thread_queries::list_branch_on(&conn, thread_id, leaf_id)?;
             if branch.last().map(|n| n.id.as_str()) != Some(leaf_id) {
-                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+                return Err(not_found());
             }
             crate::fork_plan::prepare_fork_plan_on(&conn, thread_id, branch, carried_kv)?
         };
@@ -463,10 +460,7 @@ impl StorageHandle {
     ) -> BistreResult<ThreadSummary> {
         let text = summary.trim().to_owned();
         if text.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_summary",
-            ));
+            return Err(err_detail(DiagnosticKey::InvalidInput, "empty_summary"));
         }
         let (source_id, new_thread_id, node_id, meta) = (
             thread_id.to_owned(),
@@ -494,28 +488,24 @@ impl StorageHandle {
         let now = now_unix_ms();
         self.run_node_delete(move |tx| {
             let parent_id = fetch_node_parent(tx, &thread_id, &node_id)?;
-            tx.execute_batch("CREATE TEMP TABLE IF NOT EXISTS doomed_nodes (id TEXT PRIMARY KEY); DELETE FROM doomed_nodes;")
-                .map_err(map_sqlite_err)?;
+            exec_batch(
+                tx,
+                "CREATE TEMP TABLE IF NOT EXISTS doomed_nodes (id TEXT PRIMARY KEY); DELETE FROM doomed_nodes;",
+            )?;
             exec_cached(
                 tx,
                 "WITH RECURSIVE sub(id, depth) AS ( SELECT id, 0 FROM nodes WHERE id = ?1 AND thread_id = ?2 UNION SELECT n.id, s.depth + 1 FROM nodes n JOIN sub s ON n.parent_id = s.id WHERE n.thread_id = ?2 AND s.depth < ?3 ) INSERT OR IGNORE INTO doomed_nodes (id) SELECT id FROM sub",
                 params![&node_id, &thread_id, MAX_BRANCH_DEPTH],
             )?;
-            let head_gone = crate::durability::query_exists(
+            let head_gone = query_exists(
                 tx,
                 "SELECT EXISTS (SELECT 1 FROM threads t JOIN doomed_nodes d ON d.id = t.active_head_node_id WHERE t.id = ?1)",
                 &thread_id,
             )?;
-            exec_cached(
-                tx,
-                "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IN (SELECT id FROM doomed_nodes)",
-                [&thread_id],
-            )?;
-            exec_cached(
-                tx,
-                "DELETE FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",
-                [&thread_id],
-            )?;
+            let del_att = "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IN (SELECT id FROM doomed_nodes)";
+            let del_nodes = "DELETE FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)";
+            exec_cached(tx, del_att, [&thread_id])?;
+            exec_cached(tx, del_nodes, [&thread_id])?;
             exec_cached(tx, "DELETE FROM doomed_nodes", [])?;
             exec_cached(
                 tx,
@@ -531,19 +521,13 @@ impl StorageHandle {
     pub fn clear_thread_messages(&self, thread_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
         self.run_node_delete(move |tx| {
-            if exec_cached(
-                tx,
-                "UPDATE threads SET active_head_node_id = NULL, updated_at_ms = ?1 WHERE id = ?2",
-                params![now, &thread_id],
-            )? == 0
-            {
-                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+            let upd =
+                "UPDATE threads SET active_head_node_id = NULL, updated_at_ms = ?1 WHERE id = ?2";
+            if exec_cached(tx, upd, params![now, &thread_id])? == 0 {
+                return Err(not_found());
             }
-            exec_cached(
-                tx,
-                "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IS NOT NULL",
-                [&thread_id],
-            )?;
+            let del_att = "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IS NOT NULL";
+            exec_cached(tx, del_att, [&thread_id])?;
             Ok(exec_cached(tx, "DELETE FROM nodes WHERE thread_id = ?1", [&thread_id])? != 0)
         })
     }
@@ -567,13 +551,8 @@ fn fetch_node_parent(
     thread_id: &str,
     node_id: &str,
 ) -> BistreResult<Option<String>> {
-    crate::query_opt(
-        tx,
-        "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
-        params![node_id, thread_id],
-        |row| row.get(0),
-    )?
-    .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))
+    let sql = "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2";
+    crate::query_opt(tx, sql, params![node_id, thread_id], |r| r.get(0))?.ok_or_else(not_found)
 }
 
 pub(crate) fn exec_cached<P: rusqlite::Params>(
@@ -594,15 +573,16 @@ fn copy_thread_row_returning(
     now: i64,
     source_id: &str,
 ) -> BistreResult<ThreadSummary> {
+    let sql = format!(
+        "INSERT INTO threads ({THREAD_COLUMNS}) SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, ?3, ?3 FROM threads WHERE id = ?4 RETURNING {THREAD_COLUMNS}"
+    );
     crate::query_opt(
         tx,
-        &format!(
-            "INSERT INTO threads ({THREAD_COLUMNS}) SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, ?3, ?3 FROM threads WHERE id = ?4 RETURNING {THREAD_COLUMNS}"
-        ),
+        &sql,
         params![new_thread_id, head_id, now, source_id],
         map_thread_row,
     )?
-    .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))
+    .ok_or_else(not_found)
 }
 
 pub(crate) fn map_node_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NodeRecord> {

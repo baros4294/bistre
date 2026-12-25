@@ -4,6 +4,7 @@ use super::thread_repo::exec_cached;
 use super::{
     BistreError, BistreResult, DiagnosticKey, MoneyMicros, StorageHandle, Uuid, now_unix_ms, params,
 };
+use crate::durability::{err_detail, query_exists};
 use crate::thread_commit::AtomicWalletSettlement;
 use bistre_protocol::SpendPurpose;
 
@@ -76,17 +77,18 @@ fn reconcile_committed_reservations_tx(tx: &rusqlite::Transaction<'_>) -> Bistre
         },
     )?;
     let mut reconciled = 0_usize;
+    let upd = "UPDATE wallet_ledger SET job_id = ?2, cost_micros = ?3, input_tokens = ?4, output_tokens = ?5, status = 'reconciled' WHERE id = ?1 AND status = 'reserved'";
     for res in open {
-        if let Some(spend) = find_unsettled_node_spend(tx, &res)? {
+        if let Some(s) = find_unsettled_node_spend(tx, &res)? {
             exec_cached(
                 tx,
-                "UPDATE wallet_ledger SET job_id = ?2, cost_micros = ?3, input_tokens = ?4, output_tokens = ?5, status = 'reconciled' WHERE id = ?1 AND status = 'reserved'",
+                upd,
                 params![
                     res.0,
-                    spend.request_id,
-                    spend.cost_micros,
-                    spend.input_tokens,
-                    spend.output_tokens
+                    s.request_id,
+                    s.cost_micros,
+                    s.input_tokens,
+                    s.output_tokens
                 ],
             )?;
             reconciled = reconciled.saturating_add(1);
@@ -99,26 +101,17 @@ fn find_unsettled_node_spend(
     tx: &rusqlite::Transaction<'_>,
     res: &OpenReservationRow,
 ) -> BistreResult<Option<CommittedMetaSpend>> {
-    let metas: Vec<String> = crate::query_all(
-        tx,
-        "SELECT provider_meta_json FROM nodes WHERE thread_id = ?1 AND role = 'assistant' AND created_at_ms >= ?2 AND created_at_ms <= ?3 AND provider_meta_json IS NOT NULL ORDER BY rowid ASC",
-        params![
-            &res.1,
-            res.5.saturating_sub(5_000),
-            res.5.saturating_add(3_600_000)
-        ],
-        |row| row.get(0),
-    )?;
+    let sql = "SELECT provider_meta_json FROM nodes WHERE thread_id = ?1 AND role = 'assistant' AND created_at_ms >= ?2 AND created_at_ms <= ?3 AND provider_meta_json IS NOT NULL ORDER BY rowid ASC";
+    let (lo, hi) = (res.5.saturating_sub(5_000), res.5.saturating_add(3_600_000));
+    let metas: Vec<String> = crate::query_all(tx, sql, params![&res.1, lo, hi], |r| r.get(0))?;
+    let settled =
+        "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')";
     for meta in metas {
         let Some(spend) = extract_committed_meta_spend(&meta, &res.3, &res.4, res.2.as_deref())
         else {
             continue;
         };
-        if !crate::durability::query_exists(
-            tx,
-            "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')",
-            &spend.request_id,
-        )? {
+        if !query_exists(tx, settled, &spend.request_id)? {
             return Ok(Some(spend));
         }
     }
@@ -184,47 +177,28 @@ impl StorageHandle {
         purpose: SpendPurpose,
     ) -> BistreResult<String> {
         if estimate.as_micros() < 0 {
-            return Err(BistreError::with_detail(
+            return Err(err_detail(
                 DiagnosticKey::WalletCeilingExceeded,
                 "negative_estimate",
             ));
         }
-        let id = Uuid::now_v7().to_string();
-        let now = now_unix_ms();
+        let (id, now) = (Uuid::now_v7().to_string(), now_unix_ms());
         self.write_tx(move |tx| {
-            let spent = query_micros(
-                tx,
-                "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE created_at_ms >= ?1",
-                [since_unix_ms],
-            )?
-            .as_micros();
-            if let Some(c) = ceiling
-                && !fits_under(spent, estimate, c)
-            {
+            let since_sql = "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE created_at_ms >= ?1";
+            let spent = query_micros(tx, since_sql, [since_unix_ms])?.as_micros();
+            if ceiling.is_some_and(|c| !fits_under(spent, estimate, c)) {
                 return Err(BistreError::new(DiagnosticKey::WalletCeilingExceeded));
             }
             if let Some(cap) = chat_cap {
-                let err = || {
-                    BistreError::with_detail(
-                        DiagnosticKey::WalletCeilingExceeded,
-                        "thread_spend_limit",
-                    )
-                };
+                let err = || err_detail(DiagnosticKey::WalletCeilingExceeded, "thread_spend_limit");
                 let tid = thread_id.as_deref().ok_or_else(err)?;
-                let chat_spent = query_micros(
-                    tx,
-                    "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE thread_id = ?1",
-                    [tid],
-                )?;
-                if !fits_under(chat_spent.as_micros(), estimate, cap) {
+                let chat_sql = "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE thread_id = ?1";
+                if !fits_under(query_micros(tx, chat_sql, [tid])?.as_micros(), estimate, cap) {
                     return Err(err());
                 }
             }
-            exec_cached(
-                tx,
-                "INSERT INTO wallet_ledger (id, thread_id, job_id, provider_id, model_id, cost_micros, input_tokens, output_tokens, status, created_at_ms, purpose) VALUES (?1, ?2, NULL, ?3, ?4, ?5, 0, 0, 'reserved', ?6, ?7)",
-                params![id, thread_id, provider_id, model_id, estimate.as_micros(), now, purpose.as_str()],
-            )?;
+            let ins = "INSERT INTO wallet_ledger (id, thread_id, job_id, provider_id, model_id, cost_micros, input_tokens, output_tokens, status, created_at_ms, purpose) VALUES (?1, ?2, NULL, ?3, ?4, ?5, 0, 0, 'reserved', ?6, ?7)";
+            exec_cached(tx, ins, params![id, thread_id, provider_id, model_id, estimate.as_micros(), now, purpose.as_str()])?;
             Ok(id)
         })
     }
@@ -339,28 +313,19 @@ pub(crate) fn apply_wallet_settlement_on_conn(
             status,
         } => {
             let clean_req = request_id.as_deref().map(str::trim).filter(|r| !r.is_empty());
+            let dup = "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')";
             if let Some(req_id) = clean_req
-                && crate::durability::query_exists(
-                    conn,
-                    "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')",
-                    req_id,
-                )?
+                && query_exists(conn, dup, req_id)?
             {
-                exec_cached(
-                    conn,
-                    "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'",
-                    [reservation_id],
-                )?;
+                let del = "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'";
+                exec_cached(conn, del, [reservation_id])?;
                 return Ok(());
             }
-            let changed = exec_cached(
-                conn,
-                "UPDATE wallet_ledger SET job_id = COALESCE(?2, job_id), cost_micros = ?3, input_tokens = ?4, output_tokens = ?5, status = ?6 WHERE id = ?1 AND status = 'reserved'",
-                params![reservation_id, clean_req, cost.as_micros(), cap_i64(*input_tokens), cap_i64(*output_tokens), status],
-            )?;
-            (changed == 1).then_some(()).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "wallet_reservation")
-            })
+            let upd = "UPDATE wallet_ledger SET job_id = COALESCE(?2, job_id), cost_micros = ?3, input_tokens = ?4, output_tokens = ?5, status = ?6 WHERE id = ?1 AND status = 'reserved'";
+            let changed = exec_cached(conn, upd, params![reservation_id, clean_req, cost.as_micros(), cap_i64(*input_tokens), cap_i64(*output_tokens), status])?;
+            (changed == 1)
+                .then_some(())
+                .ok_or_else(|| err_detail(DiagnosticKey::StorageNotFound, "wallet_reservation"))
         }
     }
 }

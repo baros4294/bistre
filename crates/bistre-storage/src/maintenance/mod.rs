@@ -1,6 +1,7 @@
 //! Online backups, live database restore, export, and forensic WAL/FTS5 maintenance.
 
 pub(crate) mod backup;
+pub(crate) mod clean_boot;
 pub(crate) mod forensic_scrub;
 pub(crate) mod fts_repair;
 pub(crate) mod post_boot;

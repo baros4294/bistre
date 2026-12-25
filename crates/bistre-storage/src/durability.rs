@@ -59,8 +59,10 @@ pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> B
         ConnectionRole::ReadOnly => "PRAGMA query_only = ON;",
     };
     let cache = sqlite_cache_size(role, cfg!(target_os = "android"));
-    conn.execute_batch(&format!("{COMMON} {mode} PRAGMA cache_size = {cache};"))
-        .map_err(map_sqlite_err)
+    exec_batch(
+        conn,
+        &format!("{COMMON} {mode} PRAGMA cache_size = {cache};"),
+    )
 }
 
 /// Opens a writer connection without `SQLITE_OPEN_URI`, configures RW PRAGMAs, and sets statement cache.
@@ -71,9 +73,8 @@ pub(crate) fn open_configured_writer(
     if create_if_missing
         && let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty())
     {
-        ensure_private_dir(parent).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "create_storage_dir")
-        })?;
+        ensure_private_dir(parent)
+            .map_err(|_| err_detail(DiagnosticKey::InternalError, "create_storage_dir"))?;
     }
     let conn = open_writer_connection(db_path, create_if_missing)?;
     configure_sqlite_connection(&conn, ConnectionRole::ReadWrite)?;
@@ -107,6 +108,21 @@ pub(crate) fn immediate_tx(conn: &mut Connection) -> BistreResult<rusqlite::Tran
         .map_err(map_sqlite_err)
 }
 
+/// Runs a multi-statement SQL batch, mapping SQLite errors to `BistreError`.
+pub(crate) fn exec_batch(conn: &Connection, sql: &str) -> BistreResult<()> {
+    conn.execute_batch(sql).map_err(map_sqlite_err)
+}
+
+/// Builds a typed `BistreError` with a detail code.
+pub(crate) fn err_detail(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(key, detail)
+}
+
+/// Builds a canonical `DiagnosticKey::StorageNotFound` error.
+pub(crate) fn not_found() -> BistreError {
+    BistreError::new(DiagnosticKey::StorageNotFound)
+}
+
 /// Runs a cached single-parameter `SELECT EXISTS(...)` query.
 pub(crate) fn query_exists(conn: &Connection, sql: &str, arg: &str) -> BistreResult<bool> {
     conn.prepare_cached(sql)
@@ -122,33 +138,32 @@ pub(crate) fn query_exists(conn: &Connection, sql: &str, arg: &str) -> BistreRes
     reason = "Passed directly as Result::map_err callback."
 )]
 pub fn map_sqlite_err(err: SqlErr) -> BistreError {
-    let detail = |k, d: &str| BistreError::with_detail(k, d);
-    let corrupt = || detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_CORRUPT);
+    let corrupt = || err_detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_CORRUPT);
     match err {
         SqlErr::SqliteFailure(e, _) => {
             let code = || format!("sqlite_{}", e.extended_code);
             match e.code {
-                ErrorCode::DiskFull => detail(DiagnosticKey::StorageDiskFull, "sqlite_full"),
+                ErrorCode::DiskFull => err_detail(DiagnosticKey::StorageDiskFull, "sqlite_full"),
                 ErrorCode::ReadOnly => {
-                    detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_READONLY)
+                    err_detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_READONLY)
                 }
                 // SQLITE_CORRUPT_VTAB (267): FTS5 virtual table corruption, distinct from canonical DB.
                 ErrorCode::DatabaseCorrupt if e.extended_code == 267 => {
                     BistreError::new(DiagnosticKey::StorageSearchIndexCorrupt)
                 }
                 ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => corrupt(),
-                ErrorCode::SystemIoFailure => detail(DiagnosticKey::StorageIoError, &code()),
+                ErrorCode::SystemIoFailure => err_detail(DiagnosticKey::StorageIoError, code()),
                 ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked => {
                     BistreError::new(DiagnosticKey::StorageBusy)
                 }
-                _ => detail(DiagnosticKey::InternalError, &code()),
+                _ => err_detail(DiagnosticKey::InternalError, code()),
             }
         }
         SqlErr::FromSqlConversionFailure(..)
         | SqlErr::InvalidColumnType(..)
         | SqlErr::IntegralValueOutOfRange(..)
         | SqlErr::Utf8Error(..) => corrupt(),
-        _ => detail(DiagnosticKey::InternalError, "sqlite_error"),
+        _ => err_detail(DiagnosticKey::InternalError, "sqlite_error"),
     }
 }
 

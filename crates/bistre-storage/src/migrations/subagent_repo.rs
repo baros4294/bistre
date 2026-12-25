@@ -1,10 +1,11 @@
 //! Repository helpers for v19 subagent child transcripts (`subagent_transcript_nodes`) and
 //! durable FIFO steering mailboxes (`subagent_mailbox`).
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRole};
+use bistre_protocol::{BistreResult, DiagnosticKey, NodeRole};
 use rusqlite::{Transaction, params};
 use uuid::Uuid;
 
+use crate::durability::err_detail;
 use crate::schema::add_column_if_missing;
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, now_unix_ms, query_all, query_one, query_opt};
@@ -119,41 +120,31 @@ impl StorageHandle {
         delivery_mode: &str,
         content: String,
     ) -> BistreResult<SubagentMailboxMessage> {
-        let invalid = if !matches!(sender, "user" | "parent") {
-            Some("invalid_mailbox_sender")
-        } else if !matches!(delivery_mode, "next_step" | "interrupt" | "continue") {
-            Some("invalid_mailbox_delivery_mode")
-        } else {
-            None
-        };
-        if let Some(detail) = invalid {
-            return Err(BistreError::with_detail(
+        if !matches!(sender, "user" | "parent") {
+            return Err(err_detail(
                 DiagnosticKey::InvalidInput,
-                detail,
+                "invalid_mailbox_sender",
             ));
         }
-        let sender_owned = sender.to_owned();
-        let mode_owned = delivery_mode.to_owned();
-        let id = Uuid::now_v7().to_string();
-        let created_at = now_unix_ms();
+        if !matches!(delivery_mode, "next_step" | "interrupt" | "continue") {
+            return Err(err_detail(
+                DiagnosticKey::InvalidInput,
+                "invalid_mailbox_delivery_mode",
+            ));
+        }
+        let (sender, delivery_mode) = (sender.to_owned(), delivery_mode.to_owned());
+        let (id, created_at) = (Uuid::now_v7().to_string(), now_unix_ms());
         self.write_tx(move |tx| {
-            let next_seq: i64 = query_one(
-                tx,
-                "SELECT COALESCE(MAX(seq), 0) + 1 FROM subagent_mailbox WHERE sub_run_id = ?1",
-                [&sub_run_id],
-                |r| r.get(0),
-            )?;
-            exec_cached(
-                tx,
-                "INSERT INTO subagent_mailbox (id, sub_run_id, seq, sender, delivery_mode, content, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![id, sub_run_id, next_seq, sender_owned, mode_owned, content, created_at],
-            )?;
+            let q = "SELECT COALESCE(MAX(seq), 0) + 1 FROM subagent_mailbox WHERE sub_run_id = ?1";
+            let seq: i64 = query_one(tx, q, [&sub_run_id], |r| r.get(0))?;
+            let ins = "INSERT INTO subagent_mailbox (id, sub_run_id, seq, sender, delivery_mode, content, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
+            exec_cached(tx, ins, params![id, sub_run_id, seq, sender, delivery_mode, content, created_at])?;
             Ok(SubagentMailboxMessage {
                 id,
                 sub_run_id,
-                seq: next_seq,
-                sender: sender_owned,
-                delivery_mode: mode_owned,
+                seq,
+                sender,
+                delivery_mode,
                 content,
                 created_at,
                 consumed_at: None,
@@ -170,22 +161,13 @@ impl StorageHandle {
     ) -> BistreResult<Option<SubagentMailboxMessage>> {
         let now = now_unix_ms();
         self.write_tx(move |tx| {
-            let Some(mut msg) = query_opt(
-                tx,
-                "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step FROM subagent_mailbox WHERE sub_run_id = ?1 AND consumed_at IS NULL ORDER BY seq ASC LIMIT 1",
-                [&sub_run_id],
-                map_mailbox_row,
-            )?
-            else {
+            let q = "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step FROM subagent_mailbox WHERE sub_run_id = ?1 AND consumed_at IS NULL ORDER BY seq ASC LIMIT 1";
+            let Some(mut msg) = query_opt(tx, q, [&sub_run_id], map_mailbox_row)? else {
                 return Ok(None);
             };
-            exec_cached(
-                tx,
-                "UPDATE subagent_mailbox SET consumed_at = ?2, consumed_by_step = ?3 WHERE id = ?1",
-                params![msg.id, now, step_index],
-            )?;
-            msg.consumed_at = Some(now);
-            msg.consumed_by_step = Some(step_index);
+            let upd = "UPDATE subagent_mailbox SET consumed_at = ?2, consumed_by_step = ?3 WHERE id = ?1";
+            exec_cached(tx, upd, params![msg.id, now, step_index])?;
+            (msg.consumed_at, msg.consumed_by_step) = (Some(now), Some(step_index));
             Ok(Some(msg))
         })
     }
@@ -198,9 +180,8 @@ impl StorageHandle {
         provider_meta_json: Option<String>,
     ) -> BistreResult<()> {
         let sql = "UPDATE subagent_transcript_nodes SET provider_meta_json = ?2 WHERE rowid = (SELECT rowid FROM subagent_transcript_nodes WHERE sub_run_id = ?1 ORDER BY rowid DESC LIMIT 1)";
-        self.write(move |conn| {
-            exec_cached(conn, sql, params![sub_run_id, provider_meta_json]).map(|_| ())
-        })
+        self.write_exec(sql, (sub_run_id, provider_meta_json))
+            .map(|_| ())
     }
 
     /// Lists all `worktree_path` values belonging to active, stopped, or conflict-preserved runs

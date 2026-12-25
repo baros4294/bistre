@@ -38,13 +38,13 @@ globset = "0.4"
 ignore = "0.4"
 imara-diff = "0.2"
 aho-corasick = "1.1"
-regex = { version = "1.11", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
+regex = { version = "1.11", default-features = false, features = ["std", "perf-cache", "perf-dfa", "perf-literal", "unicode-case", "unicode-perl"] }
 tiktoken = { version = "5.1.1", default-features = false, features = ["vocab-o200k_base"] }
 base64 = "0.23"
 zip = { version = "9.8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 uuid = { version = "1.18", features = ["v7", "serde"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std"] }
 zeroize = { version = "1.8", features = ["derive"] }
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc"] }

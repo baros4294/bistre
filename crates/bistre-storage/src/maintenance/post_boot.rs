@@ -15,7 +15,7 @@ use rusqlite::Connection;
 
 use crate::boot_snapshot::{StartupMeta, delete_kv_meta_on, set_kv_meta_on};
 use crate::durability::{
-    STORAGE_DETAIL_CORRUPT, StorageErrorKind, append_os_suffix, harden_sqlite_sidecars,
+    STORAGE_DETAIL_CORRUPT, StorageErrorKind, append_os_suffix, err_detail, harden_sqlite_sidecars,
     map_sqlite_err, verify_db_integrity,
 };
 use crate::harness_recovery::EventReplayRing;
@@ -156,29 +156,25 @@ pub(crate) fn record_full_integrity_verified_on(
 pub(crate) fn verify_db_quick_check(conn: &Connection) -> BistreResult<()> {
     let status: String = crate::query_one(conn, "PRAGMA quick_check(1)", [], |r| r.get(0))?;
     if !status.eq_ignore_ascii_case("ok") {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageIoError,
-            format!("{STORAGE_DETAIL_CORRUPT}_quick_check"),
-        ));
+        let d = format!("{STORAGE_DETAIL_CORRUPT}_quick_check");
+        return Err(err_detail(DiagnosticKey::StorageIoError, d));
     }
     Ok(())
 }
 
 fn verify_clean_file_size(conn: &Connection, db_path: &Path) -> BistreResult<()> {
-    let pragma_u64 = |name| -> BistreResult<u64> {
+    let p = |name| -> BistreResult<u64> {
         conn.pragma_query_value(None, name, |r| r.get::<_, i64>(0))
             .map(|v| u64::try_from(v).unwrap_or(0))
             .map_err(map_sqlite_err)
     };
-    let expected = pragma_u64("page_count")?.saturating_mul(pragma_u64("page_size")?);
+    let expected = p("page_count")?.saturating_mul(p("page_size")?);
     let actual = std::fs::metadata(db_path)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageIoError, "stat_db_file"))?
+        .map_err(|_| err_detail(DiagnosticKey::StorageIoError, "stat_db_file"))?
         .len();
     if expected == 0 || actual < expected {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageIoError,
-            format!("{STORAGE_DETAIL_CORRUPT}_truncated"),
-        ));
+        let d = format!("{STORAGE_DETAIL_CORRUPT}_truncated");
+        return Err(err_detail(DiagnosticKey::StorageIoError, d));
     }
     Ok(())
 }
