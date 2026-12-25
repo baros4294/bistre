@@ -233,6 +233,12 @@ pub(crate) fn build_openai_responses_input_with_opts<S: std::hash::BuildHasher>(
         .skip(prep.chain_skip)
     {
         match node.role {
+            NodeRole::System if crate::replay_policy::is_branch_fold_record(node) => {
+                out.push(json!({
+                    "role": "user",
+                    "content": [{ "type": "input_text", "text": node.content }],
+                }));
+            }
             NodeRole::System | NodeRole::Unknown => {}
             NodeRole::User => {
                 out.push(user_message_with_parts(
@@ -447,6 +453,13 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
     let mut i = 0_usize;
     while let Some(node) = history.get(i) {
         match node.role {
+            NodeRole::System if crate::replay_policy::is_branch_fold_record(node) => {
+                out.push(json!({
+                    "role": "user",
+                    "content": [{ "type": "text", "text": node.content }],
+                }));
+                i += 1;
+            }
             NodeRole::System | NodeRole::Unknown => {
                 i += 1;
             }
@@ -589,6 +602,9 @@ pub(crate) fn build_openai_compat_messages_with_opts(
 
     for (idx, (node, meta)) in history.iter().zip(&prep.metas).enumerate() {
         match node.role {
+            NodeRole::System if crate::replay_policy::is_branch_fold_record(node) => {
+                out.push(json!({ "role": "user", "content": node.content }));
+            }
             NodeRole::System | NodeRole::Unknown => {}
             NodeRole::User => {
                 out.push(user_message_with_parts(

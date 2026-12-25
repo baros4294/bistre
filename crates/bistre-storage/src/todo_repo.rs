@@ -55,13 +55,14 @@ fn verify_anchor_in_thread(
     let Some(nid) = node_id else {
         return Ok(());
     };
-    let owner: Option<String> = query_opt(
+    let exists = query_opt(
         conn,
-        "SELECT thread_id FROM nodes WHERE id = ?1",
-        [nid],
-        |r| r.get(0),
-    )?;
-    if owner.as_deref() != Some(thread_id) {
+        "SELECT 1 FROM nodes WHERE thread_id = ?1 AND id = ?2",
+        params![thread_id, nid],
+        |_| Ok(()),
+    )?
+    .is_some();
+    if !exists {
         return Err(BistreError::new(DiagnosticKey::StorageParentThreadMismatch));
     }
     Ok(())
@@ -136,13 +137,23 @@ impl StorageHandle {
         query_opt(&*self.open_reader()?, &sql, [id], map_todo_row)
     }
 
-    /// Updates a todo item atomically, validating any new `completed_at_node_id` anchor.
-    pub fn update_todo(&self, id: String, patch: UpdateTodoPatch) -> BistreResult<TodoItemRecord> {
+    fn update_todo_inner(
+        &self,
+        thread_id: Option<&str>,
+        id: String,
+        patch: UpdateTodoPatch,
+    ) -> BistreResult<TodoItemRecord> {
         let now = now_unix_ms();
+        let thread_id = thread_id.map(str::to_owned);
         self.write_tx(move |tx| {
-            let sql = format!("{TODO_SELECT} WHERE id = ?1");
-            let mut item = query_opt(tx, &sql, [&id], map_todo_row)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let mut item = if let Some(tid) = thread_id.as_deref() {
+                let sql = format!("{TODO_SELECT} WHERE id = ?1 AND thread_id = ?2");
+                query_opt(tx, &sql, params![&id, tid], map_todo_row)?
+            } else {
+                let sql = format!("{TODO_SELECT} WHERE id = ?1");
+                query_opt(tx, &sql, [&id], map_todo_row)?
+            }
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             if let Some(title) = patch.title {
                 let trimmed = title.trim().to_owned();
                 if trimmed.is_empty() {
@@ -176,7 +187,7 @@ impl StorageHandle {
             let proof_json = encode_proof_links(&item.proof_links)?;
             exec_cached(
                 tx,
-                "UPDATE todo_items SET title = ?2, details = ?3, status = ?4, priority = ?5, position = ?6, completed_at_node_id = ?7, proof_links_json = ?8, updated_at_ms = ?9 WHERE id = ?1",
+                "UPDATE todo_items SET title = ?2, details = ?3, status = ?4, priority = ?5, position = ?6, completed_at_node_id = ?7, proof_links_json = ?8, updated_at_ms = ?9 WHERE id = ?1 AND thread_id = ?10",
                 params![
                     &item.id,
                     &item.title,
@@ -186,17 +197,42 @@ impl StorageHandle {
                     item.position,
                     &item.completed_at_node_id,
                     &proof_json,
-                    item.updated_at_ms
+                    item.updated_at_ms,
+                    &item.thread_id
                 ],
             )?;
             Ok(item)
         })
     }
 
+    /// Updates a todo item atomically, validating any new `completed_at_node_id` anchor.
+    pub fn update_todo(&self, id: String, patch: UpdateTodoPatch) -> BistreResult<TodoItemRecord> {
+        self.update_todo_inner(None, id, patch)
+    }
+
+    /// Updates a todo item only when owned by `thread_id`, failing closed with `StorageNotFound`.
+    pub fn update_todo_for_thread(
+        &self,
+        thread_id: &str,
+        id: String,
+        patch: UpdateTodoPatch,
+    ) -> BistreResult<TodoItemRecord> {
+        self.update_todo_inner(Some(thread_id), id, patch)
+    }
+
     /// Deletes a todo item by primary key `id`, returning `true` if a row was removed.
     pub fn delete_todo(&self, id: String) -> BistreResult<bool> {
         self.write_exec("DELETE FROM todo_items WHERE id = ?1", [id])
             .map(|n| n > 0)
+    }
+
+    /// Deletes a todo item only when owned by `thread_id`, returning `true` if a row was removed.
+    pub fn delete_todo_for_thread(&self, thread_id: &str, id: String) -> BistreResult<bool> {
+        self.write_exec(
+            "DELETE FROM todo_items WHERE id = ?1 AND thread_id = ?2",
+            [id, thread_id.to_owned()],
+        )
+        .map(|n| n > 0)
     }
 
     /// Lists all raw persisted todo items for `thread_id`, ordered by `(position, created_at_ms)`.

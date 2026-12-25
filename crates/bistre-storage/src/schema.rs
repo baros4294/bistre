@@ -164,15 +164,17 @@ CREATE INDEX IF NOT EXISTS idx_threads_ws_pinned_updated ON threads (workspace_i
 
 CREATE TABLE IF NOT EXISTS nodes (
     rowid INTEGER PRIMARY KEY,
-    id TEXT UNIQUE NOT NULL,
+    id TEXT NOT NULL,
     thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
-    parent_id TEXT REFERENCES nodes(id),
+    parent_id TEXT,
     kind TEXT NOT NULL DEFAULT 'message',
     role TEXT NOT NULL DEFAULT '',
     content TEXT NOT NULL DEFAULT '',
     provider_meta_json TEXT,
     payload_json TEXT,
-    created_at_ms INTEGER NOT NULL
+    created_at_ms INTEGER NOT NULL,
+    UNIQUE (thread_id, id),
+    FOREIGN KEY (thread_id, parent_id) REFERENCES nodes(thread_id, id)
 );
 CREATE INDEX IF NOT EXISTS idx_nodes_thread_parent ON nodes (thread_id, parent_id);
 CREATE INDEX IF NOT EXISTS idx_nodes_thread_rowid ON nodes (thread_id, rowid);
@@ -185,11 +187,13 @@ CREATE INDEX IF NOT EXISTS idx_nodes_attachments_thread_rowid
     WHERE instr(provider_meta_json, '"attachments"') > 0;
 
 CREATE TABLE IF NOT EXISTS dag_edges (
-    thread_id TEXT NOT NULL,
-    child_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
-    parent_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    child_id TEXT NOT NULL,
+    parent_id TEXT NOT NULL,
     ord INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (thread_id, child_id, ord),
+    FOREIGN KEY (thread_id, child_id) REFERENCES nodes(thread_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (thread_id, parent_id) REFERENCES nodes(thread_id, id),
     CHECK (child_id != parent_id)
 );
 CREATE INDEX IF NOT EXISTS idx_dag_edges_parent ON dag_edges (thread_id, parent_id);
@@ -197,9 +201,10 @@ CREATE INDEX IF NOT EXISTS idx_dag_edges_parent ON dag_edges (thread_id, parent_
 CREATE TABLE IF NOT EXISTS dag_refs (
     thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
     ref_name TEXT NOT NULL,
-    head_node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    head_node_id TEXT NOT NULL,
     updated_at_ms INTEGER NOT NULL,
-    PRIMARY KEY (thread_id, ref_name)
+    PRIMARY KEY (thread_id, ref_name),
+    FOREIGN KEY (thread_id, head_node_id) REFERENCES nodes(thread_id, id)
 );
 
 CREATE TABLE IF NOT EXISTS todo_items (
@@ -210,8 +215,8 @@ CREATE TABLE IF NOT EXISTS todo_items (
     status TEXT NOT NULL DEFAULT 'pending',
     priority INTEGER NOT NULL DEFAULT 0,
     position INTEGER NOT NULL DEFAULT 0,
-    created_at_node_id TEXT REFERENCES nodes(id) ON DELETE SET NULL,
-    completed_at_node_id TEXT REFERENCES nodes(id) ON DELETE SET NULL,
+    created_at_node_id TEXT,
+    completed_at_node_id TEXT,
     proof_links_json TEXT NOT NULL DEFAULT '[]',
     created_at_ms INTEGER NOT NULL,
     updated_at_ms INTEGER NOT NULL

@@ -3,12 +3,16 @@ import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/chat/feed/streaming_frame_scheduler.dart';
 import 'package:bistre_app/features/chat/markdown/code_chunk_controller.dart';
 import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
+import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
+import 'package:bistre_app/features/chat/markdown/streaming_markdown_tracker.dart';
 import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -516,6 +520,249 @@ void main() {
       expect(lightAfterClear, lightFirst);
       clearSyntaxHighlightCaches();
     });
+
+    testWidgets(
+      'streaming 87 KB prose and fence uses rope O(delta), zero flattens, zero resets, and bypasses AST cache',
+      (tester) async {
+        MarkdownFolioView.debugClearParseCache();
+        MarkdownFolioView.parseBlocks('Prior completed message');
+        final initialCache = MarkdownFolioView.debugParseCacheEntries;
+        expect(initialCache, 1);
+
+        const intro = '# Streaming Benchmark\n\nFirst completed paragraph.\n\n';
+        final codeLine =
+            '    let value_${'x' * 24} = compute_checkpoint(frames, budget);\n';
+        final buf = StringBuffer(intro)..write('```rust\nfn probe() {\n');
+        while (buf.length < 87 * 1024) {
+          buf.write(codeLine);
+        }
+        buf.write('}\n```\n\nClosing summary.\n');
+        final fullText = buf.toString();
+
+        final acc = ChunkedTextAccumulator();
+        LiveTextRope.debugTotalFlattenCount = 0;
+        StreamingMarkdownTracker.debugResetCounters();
+
+        Widget buildStreamView(
+          LiveTextRope? rope, {
+          required bool isStreaming,
+          String markdown = '',
+          int version = 0,
+        }) => BistreLocalizations(
+          controller: l10n,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: BistreTheme(
+              data: BistreThemeData.warmSepia,
+              child: CodeWrapScope(
+                wrapByDefault: false,
+                overrides: overrides,
+                child: SingleChildScrollView(
+                  child: MarkdownFolioView(
+                    markdown: markdown,
+                    streamRope: rope,
+                    streamId: 'stream-87k',
+                    streamVersion: version,
+                    isStreaming: isStreaming,
+                    onCopyCode: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        var version = 0;
+        var sawOpenRopeFence = false;
+        for (var i = 0; i < fullText.length; i += 480) {
+          final end = i + 480 > fullText.length ? fullText.length : i + 480;
+          acc.append(fullText.substring(i, end));
+          final rope = acc.snapshot();
+          version++;
+          await tester.pumpWidget(
+            buildStreamView(rope, isStreaming: true, version: version),
+          );
+          if (!sawOpenRopeFence && rope.length > intro.length + 1200) {
+            final card = tester.widget<FencedCodeCard>(
+              find.byType(FencedCodeCard),
+            );
+            expect(card.sourceRope, isNotNull);
+            expect(card.codeStart, greaterThan(0));
+            expect(card.codeEnd, rope.length);
+            expect(card.isOpen, isTrue);
+            sawOpenRopeFence = true;
+          }
+        }
+
+        expect(sawOpenRopeFence, isTrue);
+        expect(LiveTextRope.debugTotalFlattenCount, 0);
+        expect(StreamingMarkdownTracker.debugFullRopeSliceCount, 0);
+        expect(
+          StreamingMarkdownTracker.debugMaxTailSliceLength,
+          lessThan(2048),
+        );
+        expect(MarkdownFolioView.debugParseCacheEntries, initialCache);
+
+        final bodyScope = tester.widget<CodeBodyScope>(
+          find.byType(CodeBodyScope),
+        );
+        expect(bodyScope.resetVersion, 0);
+        expect(
+          find.text('Closing summary.', findRichText: true),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'stream completion reconciles parity with cold parse and caches only final AST',
+      (tester) async {
+        await tester.runAsync(MathFontGate.ensureLoaded);
+        await tester.pump();
+        MarkdownFolioView.debugClearParseCache();
+        const fullMd = '''
+# Title
+
+Intro with **bold**, `code`, and [ref][r1].
+
+- [x] Done item
+  - Nested item
+- [ ] Open item
+
+| Col A | Col B |
+| - | -: |
+| one | two |
+
+> [!TIP]
+> Helpful note.
+
+<details>
+<summary>More info</summary>
+
+Hidden paragraph.
+
+</details>
+
+\$\$
+x^2 + y^2 = z^2
+\$\$
+
+```mermaid
+graph TD
+  A --> B
+```
+
+````md
+```rs
+fn nested() {}
+```
+````
+
+```rust
+fn main() {
+    println!("hi");
+}
+```
+
+[r1]: https://example.invalid/spec
+''';
+
+        final acc = ChunkedTextAccumulator();
+        Widget wrapView({
+          required String markdown,
+          LiveTextRope? rope,
+          required bool isStreaming,
+          int version = 0,
+        }) => BistreLocalizations(
+          controller: l10n,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: BistreTheme(
+              data: BistreThemeData.warmSepia,
+              child: CodeWrapScope(
+                wrapByDefault: false,
+                overrides: overrides,
+                child: SingleChildScrollView(
+                  child: MarkdownFolioView(
+                    markdown: markdown,
+                    streamRope: rope,
+                    streamId: 'parity-stream',
+                    streamVersion: version,
+                    isStreaming: isStreaming,
+                    onCopyCode: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        var ver = 0;
+        for (var i = 0; i < fullMd.length; i += 24) {
+          final end = i + 24 > fullMd.length ? fullMd.length : i + 24;
+          acc.append(fullMd.substring(i, end));
+          await tester.pumpWidget(
+            wrapView(
+              markdown: '',
+              rope: acc.snapshot(),
+              isStreaming: true,
+              version: ++ver,
+            ),
+          );
+        }
+        expect(MarkdownFolioView.debugParseCacheEntries, 0);
+
+        await tester.pumpWidget(
+          wrapView(markdown: fullMd, isStreaming: false, version: ++ver),
+        );
+        await tester.pumpAndSettle();
+        expect(MarkdownFolioView.debugParseCacheEntries, 1);
+
+        List<String> collectTexts() => tester
+            .widgetList<RichText>(find.byType(RichText))
+            .map((r) => r.text.toPlainText())
+            .toList();
+
+        final reconciledTexts = collectTexts();
+        final reconciledCards = tester
+            .widgetList<FencedCodeCard>(find.byType(FencedCodeCard))
+            .length;
+        final reconciledTables = tester
+            .widgetList<Table>(find.byType(Table))
+            .length;
+        final reconciledMath = tester
+            .widgetList<MathFolioView>(find.byType(MathFolioView))
+            .length;
+        final reconciledMermaid = tester
+            .widgetList<MermaidCanvasView>(find.byType(MermaidCanvasView))
+            .length;
+
+        MarkdownFolioView.debugClearParseCache();
+        await tester.pumpWidget(host(fullMd));
+        await tester.pumpAndSettle();
+
+        expect(reconciledTexts, collectTexts());
+        expect(
+          reconciledCards,
+          tester.widgetList<FencedCodeCard>(find.byType(FencedCodeCard)).length,
+        );
+        expect(
+          reconciledTables,
+          tester.widgetList<Table>(find.byType(Table)).length,
+        );
+        expect(
+          reconciledMath,
+          tester.widgetList<MathFolioView>(find.byType(MathFolioView)).length,
+        );
+        expect(
+          reconciledMermaid,
+          tester
+              .widgetList<MermaidCanvasView>(find.byType(MermaidCanvasView))
+              .length,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   testWidgets(

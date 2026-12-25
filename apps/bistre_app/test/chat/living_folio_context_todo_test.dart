@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
+import 'package:bistre_app/features/chat/composer/composer_asides.dart';
 import 'package:bistre_app/features/chat/composer/composer_context_mentions.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
@@ -17,6 +19,7 @@ import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -125,6 +128,7 @@ void registerLivingFolioContextTodoTests() {
     await ctrl.bootstrap('memory');
     await ctrl.addWorkspaceFolder(rootA.path);
     await ctrl.addWorkspaceFolder(rootB.path);
+    await ctrl.setActiveWorkspaceFolder(rootA.path);
     await ctrl.loadWorkspaceEntries();
 
     final rootBName = rootB.path.split(Platform.pathSeparator).last;
@@ -265,8 +269,9 @@ void registerLivingFolioContextTodoTests() {
       final triggers = items.map((e) => e.token.trim()).toSet();
       expect(
         triggers,
-        containsAll(<String>['/tree', '/diff', '/clear', '/goal', '/draft']),
+        containsAll(<String>['/tree', '/diff', '/clear', '/draft']),
       );
+      expect(triggers, isNot(contains('/goal')));
       expect(triggers, isNot(contains('/compact')));
       expect(triggers, isNot(contains('/summarize')));
       expect(triggers, isNot(contains('/settings')));
@@ -449,6 +454,325 @@ void registerLivingFolioContextTodoTests() {
       );
       await tester.pumpAndSettle();
       expect(ctrl.workspaceFolders, isEmpty);
+    },
+  );
+
+  test(
+    'mid-run mutating todo and todo_write completions refresh activeTodos live',
+    () async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final th = gw.seedThread(title: 'Live todos');
+      final u1 = gw.seedNode(threadId: th.id, role: 'user', content: 'Plan');
+      final a1 = gw.seedNode(
+        threadId: th.id,
+        parentId: u1.id,
+        role: 'assistant',
+        content: 'Working',
+      );
+      var currentTodos = const <EngineTodoItemRecord>[];
+      gw.on<List<EngineTodoItemRecord>>(
+        'listTodosForBranch',
+        (_) => currentTodos,
+      );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('memory');
+      final beforeCalls = gw.callsTo('listTodosForBranch').length;
+
+      // Running or read-only todo calls must not trigger a refresh.
+      gw.emit(
+        ToolExecutionUpdatedEvent(
+          threadId: th.id,
+          runId: 'run-1',
+          callId: 'c-1',
+          toolName: 'todo',
+          argumentsJson: '{"action":"create","title":"Draft"}',
+          riskTier: 'tier1_reversible_edit',
+          status: 'running',
+          summary: 'Running todo',
+          outputText: '',
+        ),
+      );
+      gw.emit(
+        ToolExecutionUpdatedEvent(
+          threadId: th.id,
+          runId: 'run-1',
+          callId: 'c-2',
+          toolName: 'todo',
+          argumentsJson: '{"action":"list"}',
+          riskTier: 'tier0_read_only',
+          status: 'completed',
+          summary: '0 todos',
+          outputText: '',
+        ),
+      );
+      await pumpEventQueue();
+      expect(gw.callsTo('listTodosForBranch').length, beforeCalls);
+
+      // Completed mutating `todo` refreshes mid-run without RunFinishedEvent.
+      currentTodos = <EngineTodoItemRecord>[
+        EngineTodoItemRecord(
+          id: 't1',
+          threadId: th.id,
+          title: 'Create schema',
+          status: 'in_progress',
+        ),
+      ];
+      gw.emit(
+        ToolExecutionUpdatedEvent(
+          threadId: th.id,
+          runId: 'run-1',
+          callId: 'c-1',
+          toolName: 'todo',
+          argumentsJson: '{"action":"create","title":"Create schema"}',
+          riskTier: 'tier1_reversible_edit',
+          status: 'completed',
+          summary: 'Created todo t1',
+          outputText: '',
+        ),
+      );
+      await pumpEventQueue();
+      expect(ctrl.activeTodos.map((t) => t.title).toList(), <String>[
+        'Create schema',
+      ]);
+
+      // Completed `todo_write` also refreshes live even when NodeCommittedEvent follows.
+      currentTodos = <EngineTodoItemRecord>[
+        EngineTodoItemRecord(
+          id: 't1',
+          threadId: th.id,
+          title: 'Create schema',
+          status: 'completed',
+        ),
+      ];
+      gw.emit(
+        ToolExecutionUpdatedEvent(
+          threadId: th.id,
+          runId: 'run-1',
+          callId: 'c-3',
+          toolName: 'todo_write',
+          argumentsJson: '{}',
+          riskTier: 'tier1_reversible_edit',
+          status: 'completed',
+          summary: 'Updated checklist',
+          outputText: '',
+        ),
+      );
+      gw.emit(
+        NodeCommittedEvent(
+          EngineNode(
+            id: 'tool-node-1',
+            threadId: th.id,
+            parentId: a1.id,
+            role: 'tool',
+            content: 'ok',
+            createdAtMs: 100,
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      expect(ctrl.activeTodos.single.status, 'completed');
+    },
+  );
+
+  test(
+    'branch switches, focus jumps, rewinds, deletes, and clears refresh todos',
+    () async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final th = gw.seedThread(title: 'Branches');
+      final u1 = gw.seedNode(threadId: th.id, role: 'user', content: 'Root');
+      final a1 = gw.seedNode(
+        threadId: th.id,
+        parentId: u1.id,
+        role: 'assistant',
+        content: 'Branch A',
+      );
+      final a2 = gw.seedNode(
+        threadId: th.id,
+        parentId: u1.id,
+        role: 'assistant',
+        content: 'Branch B',
+      );
+      final byHead = <String?, List<EngineTodoItemRecord>>{
+        a1.id: <EngineTodoItemRecord>[
+          EngineTodoItemRecord(id: 'ta', threadId: th.id, title: 'Task A'),
+        ],
+        a2.id: <EngineTodoItemRecord>[
+          EngineTodoItemRecord(id: 'tb', threadId: th.id, title: 'Task B'),
+        ],
+        u1.id: <EngineTodoItemRecord>[
+          EngineTodoItemRecord(id: 'tu', threadId: th.id, title: 'Root Task'),
+        ],
+        null: const <EngineTodoItemRecord>[],
+      };
+      gw.on<List<EngineTodoItemRecord>>(
+        'listTodosForBranch',
+        (c) =>
+            byHead[c.args['headNodeId'] as String?] ??
+            const <EngineTodoItemRecord>[],
+      );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('memory');
+      await pumpEventQueue();
+      expect(ctrl.activeTodos.single.title, 'Task B');
+
+      ctrl.selectSiblingBranch(u1.id, -1);
+      await pumpEventQueue();
+      expect(ctrl.activeTodos.single.title, 'Task A');
+
+      ctrl.selectSiblingNodeById(u1.id, a2.id);
+      await pumpEventQueue();
+      expect(ctrl.activeTodos.single.title, 'Task B');
+
+      ctrl.focusBranchNode(a1.id);
+      await pumpEventQueue();
+      expect(ctrl.activeTodos.single.title, 'Task A');
+
+      gw.nodes
+        ..clear()
+        ..add(u1);
+      await ctrl.applyRewindResult(
+        const EngineRewindResult(conversationRewound: true),
+      );
+      expect(ctrl.activeTodos.single.title, 'Root Task');
+
+      gw.nodes
+        ..clear()
+        ..addAll(<EngineNode>[u1, a1]);
+      await ctrl.deleteMessageNode(a1.id);
+      expect(ctrl.activeTodos.single.title, 'Root Task');
+
+      await ctrl.clearActiveMessages();
+      expect(ctrl.activeTodos, isEmpty);
+    },
+  );
+
+  test(
+    'stale in-flight refreshTodos response never overwrites newer branch state',
+    () async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final th = gw.seedThread(title: 'Race');
+      final u1 = gw.seedNode(threadId: th.id, role: 'user', content: 'Root');
+      final a1 = gw.seedNode(
+        threadId: th.id,
+        parentId: u1.id,
+        role: 'assistant',
+        content: 'Branch A',
+      );
+      final a2 = gw.seedNode(
+        threadId: th.id,
+        parentId: u1.id,
+        role: 'assistant',
+        content: 'Branch B',
+      );
+      final slowA = Completer<List<EngineTodoItemRecord>>();
+      var interceptSlowA = false;
+      gw.on<List<EngineTodoItemRecord>>('listTodosForBranch', (c) {
+        final head = c.args['headNodeId'] as String?;
+        if (head == a1.id && interceptSlowA) return slowA.future;
+        return <EngineTodoItemRecord>[
+          EngineTodoItemRecord(
+            id: 't-$head',
+            threadId: th.id,
+            title: head == a1.id ? 'Slow A' : 'Fresh B',
+          ),
+        ];
+      });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('memory');
+      await pumpEventQueue();
+      expect(ctrl.activeTodos.single.title, 'Fresh B');
+
+      interceptSlowA = true;
+      ctrl.selectSiblingBranch(u1.id, -1);
+      ctrl.selectSiblingNodeById(u1.id, a2.id);
+      await pumpEventQueue();
+      expect(ctrl.activeTodos.single.title, 'Fresh B');
+
+      slowA.complete(<EngineTodoItemRecord>[
+        EngineTodoItemRecord(id: 'ta-late', threadId: th.id, title: 'Slow A'),
+      ]);
+      await pumpEventQueue();
+      expect(ctrl.activeTodos.single.title, 'Fresh B');
+    },
+  );
+
+  testWidgets(
+    'composer updates SharedTodoLedgerBar live, omits /goal strip, and keeps /btw',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final th = gw.seedThread(title: 'Composer chrome');
+      gw.seedNode(threadId: th.id, role: 'user', content: 'Hello');
+      var todos = const <EngineTodoItemRecord>[];
+      gw
+        ..on<List<EngineTodoItemRecord>>('listTodosForBranch', (_) => todos)
+        ..on<String>('askSideQuestion', (_) => 'Side answer body.');
+
+      await openChatShell(tester, gw, (s) async {
+        // Hidden when activeTodos is empty.
+        expect(find.byType(SharedTodoLedgerBar), findsNothing);
+
+        // Even if a GoalUpdatedEvent arrives, ComposerAsides must not render a goal strip.
+        gw.emit(
+          GoalUpdatedEvent(
+            threadId: th.id,
+            objective: 'Legacy goal',
+            status: 'active',
+            completed: false,
+            checkCount: 0,
+            maxChecks: 3,
+            verification: '',
+            summary: '',
+          ),
+        );
+        await pumpFrames(tester, 4);
+        expect(find.byType(ComposerAsides), findsNothing);
+        expect(find.textContaining('Legacy goal'), findsNothing);
+
+        // Mid-run mutating todo tool mounts SharedTodoLedgerBar live.
+        todos = <EngineTodoItemRecord>[
+          EngineTodoItemRecord(
+            id: 't-live',
+            threadId: th.id,
+            title: 'Stream task live',
+            status: 'in_progress',
+          ),
+        ];
+        gw.emit(
+          ToolExecutionUpdatedEvent(
+            threadId: th.id,
+            runId: 'run-live',
+            callId: 'call-live',
+            toolName: 'todo',
+            argumentsJson: '{"action":"create","title":"Stream task live"}',
+            riskTier: 'tier1_reversible_edit',
+            status: 'completed',
+            summary: 'Created todo t-live',
+            outputText: '',
+          ),
+        );
+        await pumpFrames(tester, 4);
+        expect(find.byType(SharedTodoLedgerBar), findsOneWidget);
+        expect(find.text('Stream task live'), findsOneWidget);
+        expect(find.byType(ComposerAsides), findsNothing);
+
+        // /btw side answers still render cleanly in ComposerAsides.
+        await sendComposerText(tester, '/btw quick check?');
+        expect(find.byType(ComposerAsides), findsOneWidget);
+        expect(find.text(s.t(L10nKey.composerSideTitle)), findsOneWidget);
+        expect(find.byType(SharedTodoLedgerBar), findsOneWidget);
+      });
     },
   );
 }

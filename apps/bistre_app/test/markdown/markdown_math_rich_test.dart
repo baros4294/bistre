@@ -385,6 +385,43 @@ flowchart LR
       );
       expect(plainPreview('a' * 200).length, 109);
     });
+
+    test(
+      'plainPreview caches by (source, maxChars) with bounded LRU eviction',
+      () {
+        resetPlainPreviewCacheForTest();
+        addTearDown(resetPlainPreviewCacheForTest);
+
+        expect(plainPreview('## Hello **world**'), 'Hello world');
+        expect(plainPreview('## Hello **world**'), 'Hello world');
+        expect(debugPlainPreviewComputeCount, 1);
+        expect(debugPlainPreviewCacheLength, 1);
+
+        expect(plainPreview('## Hello **world**', maxChars: 5), 'Hello…');
+        expect(debugPlainPreviewComputeCount, 2);
+        expect(debugPlainPreviewCacheLength, 2);
+
+        resetPlainPreviewCacheForTest();
+        for (var i = 0; i < kPlainPreviewCacheCapacity; i++) {
+          expect(plainPreview('entry $i'), 'entry $i');
+        }
+        expect(debugPlainPreviewCacheLength, kPlainPreviewCacheCapacity);
+
+        // Promote entry 0 to MRU so entry 1 becomes the LRU victim.
+        final beforePromote = debugPlainPreviewComputeCount;
+        expect(plainPreview('entry 0'), 'entry 0');
+        expect(debugPlainPreviewComputeCount, beforePromote);
+
+        expect(plainPreview('entry overflow'), 'entry overflow');
+        expect(debugPlainPreviewCacheLength, kPlainPreviewCacheCapacity);
+
+        final afterOverflow = debugPlainPreviewComputeCount;
+        expect(plainPreview('entry 0'), 'entry 0');
+        expect(debugPlainPreviewComputeCount, afterOverflow);
+        expect(plainPreview('entry 1'), 'entry 1');
+        expect(debugPlainPreviewComputeCount, afterOverflow + 1);
+      },
+    );
   });
 
   group('Math AST / matrix caps and Mermaid canvas bounds', () {

@@ -160,7 +160,7 @@ impl RunDisposition {
     pub const fn run_status(&self) -> RunStatus {
         match self {
             Self::Completed => RunStatus::Completed,
-            Self::Incomplete(_) => RunStatus::Incomplete,
+            Self::Incomplete(_) => RunStatus::Interrupted,
             Self::Cancelled => RunStatus::Cancelled,
             Self::Failed(_) => RunStatus::Failed,
         }

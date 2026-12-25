@@ -91,7 +91,6 @@ pub enum RenderRowAction {
     PinContext,
     PinReply,
     ToggleExclude,
-    UndoCompaction,
     UnfoldBranch,
     ApprovePlan,
     RevisePlan,

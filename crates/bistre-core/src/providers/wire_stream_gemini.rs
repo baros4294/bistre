@@ -166,13 +166,6 @@ impl StreamState {
     }
 
     pub(crate) fn capture_gemini(&mut self, val: &Value) {
-        if let Some(status) = val
-            .pointer("/interaction/status")
-            .or_else(|| val.get("status"))
-            .and_then(Value::as_str)
-        {
-            self.out.background_in_progress = matches!(status, "in_progress" | "queued");
-        }
         if let Some(id) = val
             .pointer("/interaction/id")
             .or_else(|| val.get("interaction_id"))

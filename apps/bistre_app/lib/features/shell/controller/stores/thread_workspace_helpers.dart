@@ -200,7 +200,7 @@ Future<void> reloadShellPrefixAllowlist(FolioControllerBase ctrl) =>
       final raw = await ctrl.gateway.getKvMeta(_kShellAllowlistKey);
       if (ctrl.session.disposed) return;
       ctrl.threadStore.shellPrefixAllowlist = parseShellPrefixAllowlist(raw);
-      ctrl.notify(StoreMask.thread);
+      ctrl.notify(StoreMask.thread | StoreMask.catalog);
     });
 
 /// Removes one saved shell command prefix (or clears all when [ws] is null).
@@ -226,7 +226,7 @@ Future<void> persistShellPrefixAllowlistUpdate(
     () => ts.shellPrefixAllowlist,
     (v) => ts.shellPrefixAllowlist = v,
     () => persistControllerKv(ctrl, _kShellAllowlistKey, jsonEncode(next)),
-    notifyMask: StoreMask.thread,
+    notifyMask: StoreMask.thread | StoreMask.catalog,
   );
 }
 
@@ -249,33 +249,32 @@ Future<void> persistWebSearchEndpoint(
 
 const Duration _kApprovalTimeout = Duration(seconds: 15);
 
-/// Refreshes `catalog.skillsState` for the active thread on `ContextStateInvalidatedEvent`.
+/// Refreshes `catalog.skillsState` and `catalog.discoveredSkills` for the active thread.
 void runRefreshSkillsState(FolioControllerBase ctrl) {
+  final tid = ctrl.threadStore.activeThread?.id;
   unawaited(
-    ctrl.gateway
-        .listSkillsState(threadId: ctrl.threadStore.activeThread?.id)
-        .then((list) {
-          if (ctrl.session.disposed) return;
-          ctrl.catalog.skillsState = list;
-          ctrl.notify(StoreMask.catalog);
-        }, onError: (Object e) => ctrl.noteNonFatal('skills_state', e)),
+    (
+      ctrl.gateway.listSkillsState(threadId: tid),
+      ctrl.gateway.discoverSkills(threadId: tid),
+    ).wait.then((res) {
+      if (ctrl.session.disposed) return;
+      ctrl.catalog
+        ..skillsState = res.$1
+        ..discoveredSkills = res.$2;
+      ctrl.notify(StoreMask.catalog);
+    }, onError: (Object e) => ctrl.noteNonFatal('skills_state', e)),
   );
 }
 
-/// Refreshes memory entries, cron jobs, skill states, and workspace skills.
-Future<void> refreshAgentWorkspace(
-  FolioControllerBase ctrl, {
-  String? workspaceRootPath,
-}) async {
+/// Refreshes memory entries, cron jobs, skill states, and unified skills for the active thread.
+Future<void> refreshAgentWorkspace(FolioControllerBase ctrl) async {
   try {
-    final root = workspaceRootPath ?? ctrl.threadStore.workspaceRootPath;
+    final tid = ctrl.threadStore.activeThread?.id;
     final (memories, jobs, skillsState, skills) = await (
       ctrl.gateway.listMemoryEntries(),
       ctrl.gateway.listCronJobs(),
-      ctrl.gateway.listSkillsState(threadId: ctrl.threadStore.activeThread?.id),
-      root.isNotEmpty
-          ? ctrl.gateway.discoverWorkspaceSkills(root)
-          : Future<List<EngineSkillIndex>>.value(const <EngineSkillIndex>[]),
+      ctrl.gateway.listSkillsState(threadId: tid),
+      ctrl.gateway.discoverSkills(threadId: tid),
     ).wait;
     if (ctrl.session.disposed) return;
     ctrl.catalog.memoryEntries = memories;

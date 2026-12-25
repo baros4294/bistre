@@ -47,7 +47,7 @@ pub(crate) fn node_roles_lookup_sql(id_count: usize) -> String {
         .map(|i| format!("?{i}"))
         .collect::<Vec<_>>()
         .join(", ");
-    format!("SELECT id, role FROM nodes WHERE id IN ({placeholders}) AND +thread_id = ?1")
+    format!("SELECT id, role FROM nodes WHERE thread_id = ?1 AND id IN ({placeholders})")
 }
 
 pub(crate) fn with_deferred_snapshot<T>(

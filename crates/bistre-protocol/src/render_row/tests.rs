@@ -319,3 +319,13 @@ fn user_rows_project_structured_and_legacy_context_chips_with_clean_prose() {
         Some("@diff")
     );
 }
+
+#[test]
+fn compaction_summary_standalone_actions_are_empty() {
+    let idle_actions =
+        super::project_turn::standalone_actions(RenderRowKind::CompactionSummary, true, false);
+    let busy_actions =
+        super::project_turn::standalone_actions(RenderRowKind::CompactionSummary, false, true);
+    assert_eq!(idle_actions, Vec::new());
+    assert_eq!(busy_actions, Vec::new());
+}
