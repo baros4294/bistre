@@ -58,7 +58,7 @@ void main() {
       }
     });
 
-    test('all 9 presets and custom hex accents pass WCAG 2.2 focus halo, switch thumb, menu border, and pressed fill contrast', () {
+    test('all 4 presets and custom hex accents pass WCAG 2.2 focus halo, switch thumb, menu border, and pressed fill contrast', () {
       var minHalo = 21.0;
       var minOffThumb = 21.0;
       var minMenu = 21.0;
@@ -157,9 +157,33 @@ void main() {
       }
     });
 
-    test('default Warm Sepia, dark_slate, highContrast, custom overrides, syntax palettes, and equality', () {
+    test('curated 4 presets and legacy preset migration', () {
       const defaults = EngineSettings();
       expect((defaults.accentPreset, defaults.theme), ('brass', 'system'));
+      expect(
+        BistreThemePreset.presets.map((p) => p.id).toList(),
+        const <String>['day', 'deep_sepia', 'night', 'pure_black'],
+      );
+      for (final (legacy, expected, dark) in const [
+        ('blue_cream', 'day', false),
+        ('warm_ivory', 'day', false),
+        ('clean_paper', 'day', false),
+        ('night_blue', 'night', true),
+        ('dark_slate', 'night', true),
+        ('unknown_theme', 'day', false),
+      ]) {
+        expect(BistreThemePreset.migratePresetId(legacy), expected);
+        expect(BistreThemePreset.isDarkFor(legacy, systemIsDark: !dark), dark);
+        expect(
+          EngineSettings.fromJson(<String, Object?>{'theme': legacy}).theme,
+          expected,
+        );
+      }
+      expect(
+        EngineSettings.fromJson(const <String, Object?>{'theme': 'system'})
+            .theme,
+        'system',
+      );
       final light = BistreThemeData.resolve(isDark: false);
       final dark = BistreThemeData.resolve(isDark: true);
       expect(light.accentWax, isNot(const Color(0xFFA83625)));
@@ -173,15 +197,17 @@ void main() {
         greaterThanOrEqualTo(4.5),
       );
 
-      final slate = BistreThemeData.resolve(
-        isDark: true,
+      final migratedDark = BistreThemeData.resolve(
+        isDark: false,
         themeId: 'dark_slate',
       );
       expect(
-        (slate.effectiveSyntaxThemeId, slate.codeCardSurface.toARGB32()),
-        ('slate_dark', 0xFF151619),
+        (migratedDark.isDark, migratedDark.codeCardSurface.toARGB32()),
+        (true, 0xFF201914),
       );
+    });
 
+    test('highContrast, custom overrides, syntax palettes, and equality', () {
       final hc = BistreThemeData.resolve(isDark: true, highContrast: true);
       expect(hc.reducedEffects, isTrue);
       expect(hc.borderHairline.a, greaterThanOrEqualTo(0.65));

@@ -13,7 +13,6 @@ import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
-import 'default_models_settings_view.dart';
 import 'provider_api_keys_section.dart';
 import 'provider_model_config_row.dart';
 import 'provider_share_import.dart';
@@ -73,7 +72,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
 
   final ScrollController _masterScrollCtrl = ScrollController();
   final ScrollController _detailScrollCtrl = ScrollController();
-  final GlobalKey _defaultModelsKey = GlobalKey();
 
   final SettingsTextFields _fields = SettingsTextFields(
     _ProviderField.values.length,
@@ -131,10 +129,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   }
 
   void _maybeScrollToPendingSection({bool fromBuildPhase = false}) {
-    final sectionKey = widget.controller.pendingSettingsSectionKey;
-    final isProvider = sectionKey == 'provider';
-    if (!isProvider && sectionKey != 'default_models') return;
-    final wantDetail = isProvider && widget.controller.providers.isNotEmpty;
+    if (widget.controller.pendingSettingsSectionKey != 'provider') return;
+    final wantDetail = widget.controller.providers.isNotEmpty;
     if (_creating ||
         _subpage != 'main' ||
         (!_lastWide && _mobileShowingDetail != wantDetail)) {
@@ -149,20 +145,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       } else if (mounted) {
         setState(apply);
       }
-    }
-    if (!isProvider &&
-        widget.controller.prefs.pendingSettingsAnchorKey == null) {
-      scrollToPendingSettingsSection(
-        contextOf: () => context,
-        isMounted: () => mounted,
-        pendingKey: () => widget.controller.pendingSettingsSectionKey,
-        expectedKey: 'default_models',
-        targetKey: _defaultModelsKey,
-        scrollController: () =>
-            _lastWide ? _detailScrollCtrl : _masterScrollCtrl,
-        reduceMotionOverride: widget.controller.reduceMotionOverride,
-        clearPending: widget.controller.clearPendingSettingsSectionKey,
-      );
     }
   }
 
@@ -455,7 +437,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       return _buildDetailPanel(theme, l10n, ctrl, selected);
     }
 
-    final showDefaults = !_creating && _subpage == 'main';
     final showDetailOnly =
         ctrl.providers.isEmpty ||
         _creating ||
@@ -506,29 +487,10 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
             });
           },
         ),
-        if (!wide) ...[
-          const SizedBox(height: BistreSpacing.s24),
-          _buildEmbeddedDefaults(ctrl),
-        ],
       ],
-      detailChildrenBuilder: (context, wide) => <Widget>[
-        buildRightPane(),
-        if (wide && showDefaults) ...[
-          const SizedBox(height: BistreSpacing.s24),
-          const FolioDivider(),
-          const SizedBox(height: BistreSpacing.s24),
-          _buildEmbeddedDefaults(ctrl),
-        ],
-      ],
+      detailChildrenBuilder: (context, wide) => <Widget>[buildRightPane()],
     );
   }
-
-  Widget _buildEmbeddedDefaults(FolioController ctrl) =>
-      DefaultModelsSettingsView(
-        key: _defaultModelsKey,
-        controller: ctrl,
-        embedded: true,
-      );
 
   Widget _buildDetailPanel(
     BistreThemeData theme,

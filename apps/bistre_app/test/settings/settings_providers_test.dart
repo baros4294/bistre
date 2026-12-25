@@ -5,6 +5,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/settings/providers/default_models_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
@@ -681,6 +682,52 @@ void main() {
       );
       expect(t.takeException(), isNull);
       expect(find.text(l.t(L10nKey.settingsModelInvalidLimit)), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Multi-key provider hides redundant Remove key, Providers omits Default models, and Storage omits internal jargon',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<String>>(
+          'getProviderApiKeys',
+          (c) => (c.arg(0) as String?) == 'openai'
+              ? const <String>['sk-primary-1234', 'sk-backup-5678']
+              : const <String>[],
+        );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        c.openSettings(SettingsTab.providers);
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
+        expect(find.byType(DefaultModelsSettingsView), findsNothing);
+        expect(find.text(s.t(L10nKey.providerActionClearKey)), findsNothing);
+        expect(
+          find.bySemanticsLabel(
+            s.t(L10nKey.providerKeyRemove, {
+              'label': s.t(L10nKey.providerKeyPrimaryBadge),
+            }),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.bySemanticsLabel(
+            s.t(L10nKey.providerKeyRemove, {'label': '#2'}),
+          ),
+          findsOneWidget,
+        );
+
+        c.openSettings(SettingsTab.defaultModels);
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
+        expect(find.byType(DefaultModelsSettingsView), findsOneWidget);
+
+        c.openSettingsAt(SettingsTab.data, sectionKey: 'storage');
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
+        expect(find.text('Local storage'), findsOneWidget);
+        expect(find.text('Local Storage'), findsNothing);
+        expect(find.textContaining('Core v'), findsNothing);
+        expect(find.textContaining('Storage format v'), findsNothing);
+        expect(find.textContaining('Active:'), findsNothing);
+      });
     },
   );
 }

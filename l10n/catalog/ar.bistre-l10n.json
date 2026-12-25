@@ -7413,37 +7413,9 @@
         }
       }
     },
-    "settings.appearance.preset_blue_cream": {
-      "message": "كريمي أزرق",
-      "context": "Theme preset card label for cool blue ink on warm cream light palette",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.appearance.preset_clean_paper": {
-      "message": "ورق ناصع",
-      "context": "Theme preset card label for crisp neutral light palette",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.appearance.preset_dark_slate": {
-      "message": "رمادي داكن",
-      "context": "Theme preset card label for modern dark slate palette",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "settings.appearance.preset_deep_sepia": {
       "message": "بني عميق",
       "context": "Theme preset card label for deeper warm sand sepia palette",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.appearance.preset_night_blue": {
-      "message": "أزرق ليلي",
-      "context": "Theme preset card label for deep navy dark palette",
       "tone": "calm_editorial",
       "max_chars": 24,
       "placeholders": {}
@@ -7458,13 +7430,6 @@
     "settings.appearance.preset_warm_dark": {
       "message": "داكن دافئ",
       "context": "Theme preset card label for default warm dark palette",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.appearance.preset_warm_ivory": {
-      "message": "عاجي دافئ",
-      "context": "Theme preset card label for bright warm ivory light palette",
       "tone": "calm_editorial",
       "max_chars": 24,
       "placeholders": {}
@@ -7559,7 +7524,7 @@
       "placeholders": {}
     },
     "settings.appearance.theme": {
-      "message": "المظهر",
+      "message": "وضع الألوان",
       "context": "Setting row label for Light/Dark theme",
       "tone": "calm_editorial",
       "max_chars": 28,
@@ -8507,19 +8472,11 @@
       "placeholders": {}
     },
     "settings.engine.metrics": {
-      "message": "النواة v{version} · تنسيق التخزين v{schema} · {threads, plural, zero{0 محادثات} one{محادثة واحدة} two{محادثتان} few{{threads} محادثات} many{{threads} محادثة} other{{threads} محادثة}} · {nodes, plural, zero{0 رسائل} one{رسالة واحدة} two{رسالتان} few{{nodes} رسائل} many{{nodes} رسالة} other{{nodes} رسالة}} · النشطة: {runs}",
+      "message": "{threads, plural, zero{0 محادثات} one{محادثة واحدة} two{محادثتان} few{{threads} محادثات} many{{threads} محادثة} other{{threads} محادثة}} · {nodes, plural, zero{0 رسائل} one{رسالة واحدة} two{رسالتان} few{{nodes} رسائل} many{{nodes} رسالة} other{{nodes} رسالة}}",
       "context": "Live local engine metrics",
       "tone": "diagnostic",
       "max_chars": 200,
       "placeholders": {
-        "version": {
-          "type": "string",
-          "example": "0.1.0"
-        },
-        "schema": {
-          "type": "int",
-          "example": "3"
-        },
         "threads": {
           "type": "int",
           "example": "3"
@@ -8527,10 +8484,6 @@
         "nodes": {
           "type": "int",
           "example": "12"
-        },
-        "runs": {
-          "type": "int",
-          "example": "0"
         }
       }
     },
@@ -10239,6 +10192,13 @@
           "example": "2"
         }
       }
+    },
+    "settings.sub.default_models": {
+      "message": "النماذج الافتراضية للمحادثات والعناوين والملخصات والصوت",
+      "context": "Phone settings: one-line summary under the Default models page in the page list",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
     },
     "settings.sub.general": {
       "message": "الملف الشخصي واللغة والاختصارات والإشعارات",
@@ -13144,6 +13104,20 @@
         }
       }
     },
+    "tool.diff_modified": {
+      "message": "معدّل",
+      "context": "Column header for updated code in side-by-side split diff view",
+      "tone": "concise_action",
+      "max_chars": 18,
+      "placeholders": {}
+    },
+    "tool.diff_original": {
+      "message": "الأصلي",
+      "context": "Column header for previous code in side-by-side split diff view",
+      "tone": "concise_action",
+      "max_chars": 18,
+      "placeholders": {}
+    },
     "tool.diff_removed": {
       "message": "-{count}",
       "context": "Compact removed line count badge on an edit tool card",
@@ -13160,20 +13134,6 @@
       "context": "Button that shows a code diff as two side-by-side columns (old | new)",
       "tone": "concise_action",
       "max_chars": 16,
-      "placeholders": {}
-    },
-    "tool.diff_modified": {
-      "message": "معدّل",
-      "context": "Column header for updated code in side-by-side split diff view",
-      "tone": "concise_action",
-      "max_chars": 18,
-      "placeholders": {}
-    },
-    "tool.diff_original": {
-      "message": "الأصلي",
-      "context": "Column header for previous code in side-by-side split diff view",
-      "tone": "concise_action",
-      "max_chars": 18,
       "placeholders": {}
     },
     "tool.diff_unified": {

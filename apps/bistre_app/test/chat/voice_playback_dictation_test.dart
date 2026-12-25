@@ -585,7 +585,7 @@ void main() {
         if (Platform.isWindows || Platform.isAndroid)
           expect(spoken, ['Bold and code reply']);
         expect(ctrl.toast.value?.key, L10nKey.toastReadAloudUnavailable);
-        ctrl.openSettings();
+        ctrl.openSettings(SettingsTab.defaultModels);
         await tester.pumpAndSettle(const Duration(milliseconds: 250));
         final sys = shell.t(L10nKey.settingsDefaultModelsSystemVoice);
         final drop = find.byKey(

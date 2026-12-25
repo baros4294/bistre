@@ -175,7 +175,7 @@ void main() {
               shell.controller.openSettings();
               await tester.pumpAndSettle();
               await tester.tap(
-                find.text(shell.t(L10nKey.settingsTabProviders)).first,
+                find.text(shell.t(L10nKey.settingsTabDefaultModels)).first,
               );
               await tester.pumpAndSettle();
               final dd = find.byKey(

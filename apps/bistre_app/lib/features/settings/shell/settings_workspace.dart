@@ -20,7 +20,7 @@ import 'settings_mobile.dart';
 import 'settings_rows.dart' show buildSettingsSearchField;
 import 'settings_search_registry.dart';
 
-/// Settings pages in list order (wide nav and phone list): 8 focused pages.
+/// Settings pages in list order (wide nav and phone list): 9 focused pages.
 const List<(SettingsTab, L10nKey, BistreUiIcon)> kSettingsTabs =
     <(SettingsTab, L10nKey, BistreUiIcon)>[
       (SettingsTab.general, L10nKey.settingsTabGeneral, BistreUiIcon.sliders),
@@ -30,6 +30,11 @@ const List<(SettingsTab, L10nKey, BistreUiIcon)> kSettingsTabs =
         BistreUiIcon.palette,
       ),
       (SettingsTab.providers, L10nKey.settingsTabProviders, BistreUiIcon.key),
+      (
+        SettingsTab.defaultModels,
+        L10nKey.settingsTabDefaultModels,
+        BistreUiIcon.think,
+      ),
       (
         SettingsTab.assistants,
         L10nKey.settingsTabAssistants,

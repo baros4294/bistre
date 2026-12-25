@@ -18,17 +18,12 @@ import 'settings_fixtures.dart';
 import 'shell_harness.dart';
 import 'studio_fixtures.dart';
 
-/// All 9 appearance preset keys verified in Appearance settings.
+/// All 4 curated Sepia Book preset keys verified in Appearance settings.
 const kAllAppearancePresetKeys = <L10nKey>[
   L10nKey.settingsAppearancePresetWarmSepia,
-  L10nKey.settingsAppearancePresetBlueCream,
-  L10nKey.settingsAppearancePresetNightBlue,
-  L10nKey.settingsAppearancePresetWarmIvory,
   L10nKey.settingsAppearancePresetDeepSepia,
   L10nKey.settingsAppearancePresetWarmDark,
   L10nKey.settingsAppearancePresetPureBlack,
-  L10nKey.settingsAppearancePresetCleanPaper,
-  L10nKey.settingsAppearancePresetDarkSlate,
 ];
 
 /// Sample local stdio MCP server used by Agent tools settings tests.

@@ -90,6 +90,7 @@ const Map<String, L10nKey> _kDescriptions = {
 const _gen = SettingsTab.general;
 const _u = SettingsTab.appearance;
 const _p = SettingsTab.providers;
+const _dm = SettingsTab.defaultModels;
 const _a = SettingsTab.assistants;
 const _j = SettingsTab.projects;
 const _t = SettingsTab.trust;
@@ -153,7 +154,7 @@ class SettingsSearchMatch {
   final int rank;
 }
 
-/// Complete declarative registry of searchable controls across all 8 settings tabs.
+/// Complete declarative registry of searchable controls across all 9 settings tabs.
 final List<SettingsSearchEntry> kSettingsSearchRegistry = List.unmodifiable([
   ..._e(_gen, 'general', 'appearance.', const [
     ('profile_name', L10nKey.settingsProfileName),
@@ -212,7 +213,7 @@ final List<SettingsSearchEntry> kSettingsSearchRegistry = List.unmodifiable([
     ('base_url', L10nKey.providerFieldBaseUrl),
     ('model', L10nKey.providerFieldModel),
   ]),
-  ..._e(_p, 'default_models', 'providers.', const [
+  ..._e(_dm, 'default_models', 'providers.', const [
     ('default_provider', L10nKey.settingsAssistantsDefaultProvider),
     ('default_model', L10nKey.settingsAssistantsDefaultModel),
     ('thinking_levels', L10nKey.settingsDefaultModelsThinkingLevelsHeading),

@@ -137,7 +137,7 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
       compact: true,
       onPressed: () => unawaited(_saveOrAddKey()),
     ),
-    if (provider.hasApiKey)
+    if (provider.hasApiKey && storedKeys.isEmpty)
       EngravedButton(
         label: l10n.t(L10nKey.providerActionClearKey),
         compact: true,

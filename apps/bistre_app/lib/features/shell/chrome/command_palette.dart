@@ -113,10 +113,7 @@ class _CommandPaletteState extends State<CommandPalette>
       act(
         BistreUiIcon.think,
         L10nKey.settingsTabDefaultModels,
-        () => ctrl.openSettingsAt(
-          SettingsTab.providers,
-          sectionKey: 'default_models',
-        ),
+        () => ctrl.openSettings(SettingsTab.defaultModels),
       ),
       act(BistreUiIcon.server, L10nKey.studioTitle, ctrl.toggleStudioPane),
       act(BistreUiIcon.sidebar, L10nKey.paletteSplitView, ctrl.toggleSplitView),

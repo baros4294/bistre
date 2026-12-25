@@ -49,13 +49,7 @@ void main() {
     ]) {
       expect(g, want);
     }
-    final m = l.t(L10nKey.settingsEngineMetrics, {
-      'version': '2.5.0',
-      'schema': 15,
-      'threads': 1,
-      'nodes': 1,
-      'runs': 0,
-    });
+    final m = l.t(L10nKey.settingsEngineMetrics, {'threads': 1, 'nodes': 1});
     expect(
       m,
       allOf(
@@ -63,8 +57,11 @@ void main() {
         isNot(contains('1 chats')),
         contains('1 message'),
         isNot(contains('1 messages')),
+        isNot(contains('Core v')),
+        isNot(contains('Storage format v')),
       ),
     );
+    expect(l.t(L10nKey.settingsStorageSectionTitle), 'Local storage');
   });
 
   testWidgets('Agent tools, MCP switch, and web search on desktop', (t) async {

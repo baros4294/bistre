@@ -188,7 +188,6 @@ class BistreThemeData {
     this.typography = BistreTypographyConfig.defaults,
     this.reducedEffects = false,
     this.syntaxThemeId = '',
-    this.defaultSyntaxThemeId = '',
     this.codeBg,
   }) : _borderControl = borderControl;
 
@@ -235,15 +234,11 @@ class BistreThemeData {
   /// Active code block syntax theme id (`sepia_warm`, `github_light`, `espresso_amber`, `slate_dark`).
   final String syntaxThemeId;
 
-  /// Preset-aligned default syntax theme id used when [syntaxThemeId] is empty.
-  final String defaultSyntaxThemeId;
-
   /// Perceptually harmonized code-card background derived in OKLab from [bgCanvas].
   final Color? codeBg;
 
   /// Effective syntax theme id for token highlighting.
-  String get effectiveSyntaxThemeId =>
-      syntaxThemeId.isNotEmpty ? syntaxThemeId : defaultSyntaxThemeId;
+  String get effectiveSyntaxThemeId => syntaxThemeId;
 
   /// Resolves a complete theme combining the chosen color preset (or Light/Dark default),
   /// user accent preset or custom hex, and user typography preferences.
@@ -258,8 +253,8 @@ class BistreThemeData {
     BistreCustomThemeOverrides customTheme = BistreCustomThemeOverrides.empty,
     bool highContrast = false,
   }) {
-    final preset = BistreThemePreset.tryById(themeId);
-    final base = preset?.theme ?? (isDark ? warmDark : warmSepia);
+    final preset = BistreThemePreset.resolvePreset(themeId, isDark: isDark);
+    final base = preset.theme;
 
     Color? optHex(String? hex) =>
         hex == null ? null : BistreAccentOption.tryParseHex(hex);
@@ -308,13 +303,6 @@ class BistreThemeData {
       borderHairline = borderHairline.withValues(alpha: 0.65);
     }
 
-    final defaultSyntaxId = customCanvas != null && effectiveDark != base.isDark
-        ? ''
-        : switch (preset?.id) {
-            'dark_slate' || 'night_blue' => 'slate_dark',
-            'clean_paper' || 'blue_cream' => 'github_light',
-            _ => '',
-          };
     final hasCustomSurface = customCanvas != null || ct.inkPrimary != null;
     int pick(String? hex, Color baseCol, Color alt) =>
         (optHex(hex) ?? (customCanvas == null ? baseCol : alt)).toARGB32();
@@ -407,7 +395,6 @@ class BistreThemeData {
       typography: typography,
       reducedEffects: reducedEffects || highContrast,
       syntaxThemeId: syntaxThemeId,
-      defaultSyntaxThemeId: defaultSyntaxId,
       codeBg: codeBg,
     );
   }
@@ -528,7 +515,6 @@ class BistreThemeData {
     typography,
     reducedEffects,
     syntaxThemeId,
-    defaultSyntaxThemeId,
     codeBg,
   ];
 
@@ -557,21 +543,6 @@ class BistreThemePreset {
       List<BistreThemePreset>.unmodifiable(<BistreThemePreset>[
         const BistreThemePreset(id: 'day', theme: BistreThemeData.warmSepia),
         _p(
-          'blue_cream',
-          false,
-          'FFEFEEE3,FFE6E5D8,FFF8F7EF,FF1D2230,FF4A4F5C,FF595D66,FF2A4A9E,FFFFFDF8,FF234C96,FF1F543B,FF73540A,FFA2211A,2E4A4F5C,FF6E7178,382A4A9E,141D2230,521D2230,FFD4D3C2,FFE4E3D9',
-        ),
-        _p(
-          'night_blue',
-          true,
-          'FF12151C,FF0E1117,FF191D26,FFE6E4D8,FFA9ACB3,FF959AA6,FF8FA6E8,FF12151C,FFD4B25A,FF74C29A,FFD4B25A,FFF0857A,38A9ACB3,FF6B717D,428FA6E8,14E6E4D8,8F090B10,FF2C3240,FF151820',
-        ),
-        _p(
-          'warm_ivory',
-          false,
-          'FFF8F7F4,FFEFECE6,FFFFFFFF,FF1E1B18,FF5A524C,FF675F58,FF7A5216,FFFFFDF8,FF7E5316,FF275A3C,FF7E4B0C,FFA02626,2E5A524C,FF807972,389E6B24,121E1B18,521E1B18,FFE2DDD5,FFEDECEA',
-        ),
-        _p(
           'deep_sepia',
           false,
           'FFEADBC0,FFDECBA8,FFF3E7D0,FF1F160F,FF4B3828,FF564332,FF7C2D1A,FFFFFDF8,FF64400C,FF1F4B31,FF6B3D08,FF8A1E12,33523F2E,FF715D47,3D9E6B24,141F160F,521F160F,FFC4AE88,FFDFD1B7',
@@ -582,28 +553,37 @@ class BistreThemePreset {
           true,
           'FF0A0908,FF12100E,FF181512,FFE5DDD0,FFB3A48E,FF9B8D79,FFD48448,FF0A0908,FFCFA054,FF74B88E,FFE0A450,FFEE7463,2EE5DDD0,FF7A7062,47C97A3E,14E5DDD0,A6000000,FF2E2822,FF11100F',
         ),
-        _p(
-          'clean_paper',
-          false,
-          'FFF7F7F5,FFEFEFED,FFFFFFFF,FF18181B,FF52525B,FF61616A,FF4F46E5,FFFFFFFF,FF086960,FF1B6140,FF824A0B,FFB42318,2618181B,FF7D7D85,334F46E5,1018181B,5218181B,FFE4E4E0,FFECECEA',
-        ),
-        _p(
-          'dark_slate',
-          true,
-          'FF0E0F12,FF131519,FF17191E,FFECECEE,FFA0A6B2,FF8F96A3,FF8B97F2,FF0E0F12,FF38BDF8,FF6EE7B7,FFFBBF24,FFF87171,2EECECEE,FF707784,425E6AD2,14ECECEE,99060709,FF2A2E37,FF151619',
-        ),
       ]);
+
+  /// Maps any stored or legacy preset ID to one of the 4 curated Sepia Book presets.
+  static String migratePresetId(String id) => switch (id) {
+    'day' || 'deep_sepia' || 'night' || 'pure_black' => id,
+    'night_blue' || 'dark_slate' => 'night',
+    'blue_cream' || 'warm_ivory' || 'clean_paper' => 'day',
+    _ => 'day',
+  };
+
+  /// Normalizes a persisted `AppSettings.theme` value, keeping `'system'` intact.
+  static String normalizeSettingTheme(String id) =>
+      id == 'system' ? 'system' : migratePresetId(id);
 
   static BistreThemePreset? tryById(String id) =>
       presets.where((p) => p.id == id).firstOrNull;
 
+  static BistreThemePreset resolvePreset(
+    String themeId, {
+    required bool isDark,
+  }) => tryById(activePresetId(themeId, isDark: isDark))!;
+
   static bool isDarkFor(String themeId, {required bool systemIsDark}) =>
-      themeId == 'system'
+      themeId.isEmpty || themeId == 'system'
       ? systemIsDark
-      : (tryById(themeId)?.theme.isDark ?? systemIsDark);
+      : tryById(migratePresetId(themeId))!.theme.isDark;
 
   static String activePresetId(String themeId, {required bool isDark}) =>
-      tryById(themeId)?.id ?? (isDark ? 'night' : 'day');
+      themeId.isEmpty || themeId == 'system'
+      ? (isDark ? 'night' : 'day')
+      : migratePresetId(themeId);
 }
 
 /// Distinct WCAG-checked syntax highlighting token palettes (`sepia_warm`, `github_light`,
