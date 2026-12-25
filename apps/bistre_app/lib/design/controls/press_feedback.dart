@@ -30,41 +30,52 @@ class PressFeedback extends StatefulWidget {
   State<PressFeedback> createState() => _PressFeedbackState();
 }
 
+final Matrix4 _kIdentityMatrix = Matrix4.identity();
+
 class _PressFeedbackState extends State<PressFeedback>
     with TickerProviderStateMixin {
-  late final AnimationController _scale = AnimationController.unbounded(
-    vsync: this,
-    value: 1,
-  );
-  late final AnimationController _lift = AnimationController.unbounded(
-    vsync: this,
-  );
-  late final Listenable _motion = Listenable.merge(<Listenable>[_scale, _lift]);
+  AnimationController? _scale, _lift;
   bool _hovered = false, _pressed = false;
+
+  void _tick() {
+    if (mounted) setState(() {});
+  }
+
+  void _spring(AnimationController c, SpringDescription d, double target) =>
+      c.animateWith(
+        SpringSimulation(
+          d,
+          c.value,
+          target,
+          c.velocity,
+          tolerance: BistreMotion.springTolerance,
+        ),
+      );
+
+  void _reset() {
+    _scale?.value = 1;
+    _lift?.value = 0;
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (BistreMotion.shouldReduceMotion(context)) {
-      _scale.value = 1;
-      _lift.value = 0;
-    }
+    if (_scale != null && BistreMotion.shouldReduceMotion(context)) _reset();
   }
 
   @override
   void didUpdateWidget(PressFeedback oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.enabled && !widget.enabled) {
-      _hovered = false;
-      _pressed = false;
-      _sync();
+      _hovered = _pressed = false;
+      if (_scale != null) _sync();
     }
   }
 
   @override
   void dispose() {
-    _scale.dispose();
-    _lift.dispose();
+    _scale?.dispose();
+    _lift?.dispose();
     super.dispose();
   }
 
@@ -74,74 +85,53 @@ class _PressFeedbackState extends State<PressFeedback>
         ? 1.0
         : _pressed
         ? widget.pressScale
-        : _hovered
-        ? widget.hoverScale
-        : 1.0;
+        : (_hovered ? widget.hoverScale : 1.0);
     final lift = enabled && _hovered && !_pressed ? -0.75 : 0.0;
     if (BistreMotion.shouldReduceMotion(context)) {
-      _scale.value = 1;
-      _lift.value = 0;
+      _reset();
       return;
     }
-    _scale.animateWith(
-      SpringSimulation(
-        BistreMotion.pressScaleSpring,
-        _scale.value,
-        scale,
-        _scale.velocity,
-        tolerance: BistreMotion.springTolerance,
-      ),
-    );
-    _lift.animateWith(
-      SpringSimulation(
-        BistreMotion.hoverLiftSpring,
-        _lift.value,
-        lift,
-        _lift.velocity,
-        tolerance: BistreMotion.springTolerance,
-      ),
-    );
+    if (_scale == null && scale == 1.0 && lift == 0.0) return;
+    _scale ??= AnimationController.unbounded(vsync: this, value: 1)
+      ..addListener(_tick);
+    _lift ??= AnimationController.unbounded(vsync: this)..addListener(_tick);
+    _spring(_scale!, BistreMotion.pressScaleSpring, scale);
+    _spring(_lift!, BistreMotion.hoverLiftSpring, lift);
   }
 
-  void _setHovered(bool v) {
-    if (_hovered == v) return;
-    _hovered = v;
-    _sync();
-  }
-
-  void _setPressed(bool v) {
-    if (_pressed == v) return;
-    _pressed = v;
+  void _set(bool hover, bool v) {
+    if (hover ? _hovered == v : _pressed == v) return;
+    hover ? _hovered = v : _pressed = v;
     _sync();
   }
 
   @override
-  Widget build(BuildContext context) => MouseRegion(
-    opaque: false,
-    onEnter: (_) => _setHovered(true),
-    onExit: (_) => _setHovered(false),
-    child: Listener(
-      onPointerDown: (_) => _setPressed(true),
-      onPointerUp: (_) => _setPressed(false),
-      onPointerCancel: (_) => _setPressed(false),
-      child: AnimatedBuilder(
-        animation: _motion,
-        builder: (context, child) => Transform(
+  Widget build(BuildContext context) {
+    final s = _scale?.value ?? 1.0, y = _lift?.value ?? 0.0;
+    return MouseRegion(
+      opaque: false,
+      onEnter: (_) => _set(true, true),
+      onExit: (_) => _set(true, false),
+      child: Listener(
+        onPointerDown: (_) => _set(false, true),
+        onPointerUp: (_) => _set(false, false),
+        onPointerCancel: (_) => _set(false, false),
+        child: Transform(
           alignment: Alignment.center,
-          transform: Matrix4.translationValues(0, _lift.value, 0)
-            ..scaleByDouble(_scale.value, _scale.value, 1, 1),
-          child: child,
+          transform: s == 1.0 && y == 0.0
+              ? _kIdentityMatrix
+              : (Matrix4.translationValues(0, y, 0)..scaleByDouble(s, s, 1, 1)),
+          child: widget.child,
         ),
-        child: widget.child,
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// A [DecoratedBox] whose colour and border cross-fade over `BistreMotion.travelling` when the
 /// decoration changes (DESIGN §6: selection, toggle, chip, and hover colours never snap).
-/// Instant under Reduce motion.
-class EaseDecoration extends StatelessWidget {
+/// Instant under Reduce motion; allocates zero animation controllers while idle.
+class EaseDecoration extends StatefulWidget {
   const EaseDecoration({
     super.key,
     required this.decoration,
@@ -152,45 +142,51 @@ class EaseDecoration extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => _EaseDecoration(
-    decoration: decoration,
-    duration: BistreMotion.shouldReduceMotion(context)
-        ? Duration.zero
-        : BistreMotion.travelling,
-    child: child,
-  );
+  State<EaseDecoration> createState() => _EaseDecorationState();
 }
 
-class _EaseDecoration extends ImplicitlyAnimatedWidget {
-  const _EaseDecoration({
-    required this.decoration,
-    required this.child,
-    required super.duration,
-  }) : super(curve: Curves.easeOut);
+class _EaseDecorationState extends State<EaseDecoration>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _controller;
+  DecorationTween? _tween;
 
-  final Decoration decoration;
-  final Widget child;
+  void _tick() {
+    if (mounted) setState(() {});
+  }
 
-  @override
-  AnimatedWidgetBaseState<_EaseDecoration> createState() =>
-      _EaseDecorationState();
-}
-
-class _EaseDecorationState extends AnimatedWidgetBaseState<_EaseDecoration> {
-  DecorationTween? _decoration;
+  Decoration _current(Decoration fallback) =>
+      _controller == null || _tween == null
+      ? fallback
+      : _tween!.transform(Curves.easeOut.transform(_controller!.value));
 
   @override
-  void forEachTween(TweenVisitor<dynamic> visitor) {
-    _decoration = visitor(
-      _decoration,
-      widget.decoration,
-      (dynamic value) => DecorationTween(begin: value as Decoration),
-    ) as DecorationTween?;
+  void didUpdateWidget(EaseDecoration oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.decoration == widget.decoration) return;
+    if (BistreMotion.shouldReduceMotion(context)) {
+      _controller?.stop();
+      _tween = null;
+      return;
+    }
+    _tween = DecorationTween(
+      begin: _current(oldWidget.decoration),
+      end: widget.decoration,
+    );
+    (_controller ??= AnimationController(
+      vsync: this,
+      duration: BistreMotion.travelling,
+    )..addListener(_tick)).forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: _decoration?.evaluate(animation) ?? widget.decoration,
+    decoration: _current(widget.decoration),
     child: widget.child,
   );
 }

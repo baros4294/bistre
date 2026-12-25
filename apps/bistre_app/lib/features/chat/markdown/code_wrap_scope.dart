@@ -19,9 +19,7 @@ final RegExp _kLtrTokenRe = RegExp(
   r'^(?:https?://|mailto:|file://|/\S+$|[A-Za-z]:[\\/])',
 );
 
-const String _kBidiLri = '\u2066';
-const String _kBidiFsi = '\u2068';
-const String _kBidiPdi = '\u2069';
+const String _kBidiLri = '\u2066', _kBidiFsi = '\u2068', _kBidiPdi = '\u2069';
 
 /// Wraps inline Markdown link spans in LRI (bare URLs/paths) or FSI (arbitrary labels) under RTL.
 InlineSpan isolateMarkdownLink(
@@ -389,8 +387,7 @@ class _RenderCodeChunkStack extends BistreMultiChildRenderBox {
   void _invalidatePrefix() {
     _cachedPrefixCount = 0;
     _lastPrefixChild = null;
-    _cachedPrefixHeight = 0;
-    _cachedPrefixMaxWidth = 0;
+    _cachedPrefixHeight = _cachedPrefixMaxWidth = 0;
   }
 
   @override
@@ -469,18 +466,41 @@ class CodeSvgPreviewSlot extends StatelessWidget {
   }
 }
 
-/// Direct `Text.rich` code chunk preserving exact selection and text semantics.
-class CodeChunkRichText extends StatelessWidget {
+/// Direct `RichText` code chunk preserving `Text` identity, style inheritance, and selection.
+class CodeChunkRichText extends Text {
   const CodeChunkRichText({
     super.key,
     required this.span,
-    required this.softWrap,
-  });
+    required bool super.softWrap,
+  }) : super.rich(span, textDirection: TextDirection.ltr);
 
   final TextSpan span;
-  final bool softWrap;
 
   @override
-  Widget build(BuildContext context) =>
-      Text.rich(span, textDirection: TextDirection.ltr, softWrap: softWrap);
+  Widget build(BuildContext context) {
+    final d = DefaultTextStyle.of(context);
+    final reg = SelectionContainer.maybeOf(context);
+    return RichText(
+      text: TextSpan(
+        style: MediaQuery.boldTextOf(context)
+            ? d.style.merge(const TextStyle(fontWeight: FontWeight.bold))
+            : d.style,
+        children: [span],
+      ),
+      textAlign: d.textAlign ?? TextAlign.start,
+      textDirection: TextDirection.ltr,
+      softWrap: softWrap ?? d.softWrap,
+      overflow: d.overflow,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: d.maxLines,
+      textWidthBasis: d.textWidthBasis,
+      textHeightBehavior:
+          d.textHeightBehavior ?? DefaultTextHeightBehavior.maybeOf(context),
+      selectionRegistrar: reg,
+      selectionColor: reg == null
+          ? null
+          : DefaultSelectionStyle.of(context).selectionColor ??
+                DefaultSelectionStyle.defaultColor,
+    );
+  }
 }
