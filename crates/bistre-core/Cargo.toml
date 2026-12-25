@@ -17,7 +17,7 @@ path = "src/bin/ota_manifest.rs"
 default = ["desktop-ipc"]
 desktop-ipc = ["dep:bistre-ipc-client"]
 failpoints = ["bistre-storage/failpoints"]
-heavy-tests = []
+heavy-tests = ["bistre-storage/heavy-tests"]
 
 [[test]]
 name = "office_text_alloc"

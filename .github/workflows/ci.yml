@@ -965,6 +965,14 @@ jobs:
 
           run_nextest "$nextest_label" "just test-rust" "junit-workspace.xml" "${partition_args[@]}" "${heavy_feature_args[@]}" "${nextest_args[@]}"
 
+          # Compile-check heavy-tests targets on PR/fast Linux runs so feature-gated tests never rot silently.
+          if [ "$nextest_profile" != "ci" ] && [ "$RUNNER_OS_NAME" = "Linux" ] && [ "${SHARD_INDEX:-1}" -eq 1 ]; then
+            run_gate "Compile Heavy Tests" \
+              "cargo test --locked --no-run -p bistre-core -p bistre-storage --features bistre-core/heavy-tests,bistre-storage/heavy-tests" \
+              "Compile-check heavy-tests integration targets" \
+              cargo test --locked --no-run -p bistre-core -p bistre-storage --features bistre-core/heavy-tests,bistre-storage/heavy-tests
+          fi
+
           # Run doctests on main/nightly/merge_group/main-dispatch only, on the final Linux shard
           # where .rlib artifacts are already compiled (never inside rust-lint's .rmeta-only cache).
           is_main_or_nightly="false"

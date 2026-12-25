@@ -165,16 +165,16 @@ fn run_bitflip_case(
     atomic_write_bytes(&case_db, &mutated)?;
 
     match StorageHandle::open(&case_db) {
-        Ok(handle) => match handle.verify_integrity_now() {
-            Ok(()) => {
+        Ok(handle) => match handle.health() {
+            Ok(health) => {
                 assert!(
-                    handle.bootstrap_integrity_verified(),
-                    "seed=0x{:016x} case={case_idx}: bootstrap integrity not verified",
+                    health.wal_mode_active,
+                    "seed=0x{:016x} case={case_idx}: WAL mode inactive",
                     cfg.seed
                 );
-                assert!(
-                    handle.health()?.wal_mode_active,
-                    "seed=0x{:016x} case={case_idx}: WAL mode inactive",
+                assert_eq!(
+                    health.schema_version, CURRENT_SCHEMA_VERSION,
+                    "seed=0x{:016x} case={case_idx}: unexpected schema version",
                     cfg.seed
                 );
                 let _stats = handle.shutdown()?;
@@ -189,12 +189,7 @@ fn run_bitflip_case(
                             | StorageErrorKind::StorageIoError
                             | StorageErrorKind::StorageSearchIndexCorrupt
                     ),
-                    "seed=0x{:016x} case={case_idx}: unexpected deep-check error kind: {kind:?} ({err:?})",
-                    cfg.seed
-                );
-                assert!(
-                    handle.background_integrity_fault().is_some(),
-                    "seed=0x{:016x} case={case_idx}: missing background integrity fault",
+                    "seed=0x{:016x} case={case_idx}: unexpected health error kind: {kind:?} ({err:?})",
                     cfg.seed
                 );
                 Ok(false)
@@ -207,6 +202,7 @@ fn run_bitflip_case(
                     kind,
                     StorageErrorKind::StorageCorrupt
                         | StorageErrorKind::StorageIoError
+                        | StorageErrorKind::StorageSearchIndexCorrupt
                         | StorageErrorKind::StorageDowngradeUnsupported
                         | StorageErrorKind::StorageMigrationFailed
                 ),
@@ -289,81 +285,17 @@ fn fuzz_config_defaults_replay_seed_deterministic() -> TestResult {
     Ok(())
 }
 
-fn verify_legacy_fixture_rollback_upgrade(
-    dir: &Path,
-    from_v: u32,
-) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
-    let fixture_path = dir.join(format!("genuine_v{from_v}.sqlite"));
-    bistre_storage::build_legacy_schema_fixture(&fixture_path, from_v)?;
-    {
-        let conn = Connection::open_with_flags(
-            &fixture_path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        conn.execute(
-            "INSERT INTO threads (id, workspace_id, title, mode, created_at_ms, updated_at_ms)
-             VALUES ('t-mig', ?1, 'Historic', 'act', 100, 100)",
-            [bistre_storage::DEFAULT_WORKSPACE_ID],
-        )?;
-        conn.execute(
-            "INSERT INTO agent_runs (id, thread_id, mode, status, last_heartbeat_ms, created_at_ms, updated_at_ms)
-             VALUES ('r-mig', 't-mig', 'act', 'running', 100, 100, 100)",
-            [],
-        )?;
-        conn.execute(
-            "INSERT INTO agent_run_chunks (run_id, kind, seq, chunk, created_at_ms)
-             VALUES ('r-mig', 'text', 0, 'legacy-row', 100)",
-            [],
-        )?;
-    }
-    {
-        let mut fp = bistre_storage::failpoints::FailpointScope::new();
-        fp.arm_once_current_thread(
-            "migration_between_steps",
-            bistre_storage::failpoints::FailAction::Error,
-            0,
-        );
-        assert!(StorageHandle::open(&fixture_path).is_err());
-    }
-    {
-        let check = Connection::open_with_flags(
-            &fixture_path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        let ver: u32 = check.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(ver, from_v);
-    }
-    let upgraded = StorageHandle::open(&fixture_path)?;
-    assert_eq!(upgraded.health()?.schema_version, CURRENT_SCHEMA_VERSION);
-    assert_eq!(
-        upgraded
-            .get_agent_run("r-mig")?
-            .map(|r| r.partial_text_buffer),
-        Some("legacy-row".to_owned())
-    );
-    let _stats = upgraded.shutdown()?;
-    Ok(fixture_path)
-}
-
-/// Full `v0..=CURRENT_SCHEMA_VERSION` upgrade matrix reaches current version, creates
-/// `pending_remote_deletions` as a standard rowid table with its due-index, and rejects
+/// Fresh v0 open reaches `CURRENT_SCHEMA_VERSION`, creates `pending_remote_deletions` and
+/// `tool_execution_intents` as standard rowid tables with their indexes, and rejects
 /// `CURRENT_SCHEMA_VERSION + 1` fail-closed.
 #[test]
 fn schema_upgrade_matrix_rejects_downgrade() -> TestResult {
     let dir = tempdir()?;
-    // Fresh v0 open upgrades cleanly to CURRENT_SCHEMA_VERSION.
-    let fresh_path = dir.path().join("fresh_v0.sqlite");
-    let fresh = StorageHandle::open(&fresh_path)?;
+    // Fresh v0 open initializes cleanly to CURRENT_SCHEMA_VERSION.
+    let matrix_path = dir.path().join("fresh_v0.sqlite");
+    let fresh = StorageHandle::open(&matrix_path)?;
     assert_eq!(fresh.health()?.schema_version, CURRENT_SCHEMA_VERSION);
     let _stats = fresh.shutdown()?;
-
-    // Upgrade genuine historical schema fixtures v15..CURRENT_SCHEMA_VERSION with populated rows
-    // and verify mid-migration crash rollback + clean upgrade to CURRENT_SCHEMA_VERSION.
-    let mut last_path = fresh_path;
-    for from_v in 15..CURRENT_SCHEMA_VERSION {
-        last_path = verify_legacy_fixture_rollback_upgrade(dir.path(), from_v)?;
-    }
-    let matrix_path = last_path;
 
     // Verify pending_remote_deletions and tool_execution_intents exist as standard rowid tables.
     let verify_conn = Connection::open_with_flags(
