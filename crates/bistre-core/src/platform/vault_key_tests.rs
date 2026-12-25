@@ -277,3 +277,65 @@ fn parse_secret_payload_validates_plain_blob() -> Result<(), Box<dyn std::error:
     );
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn create_item_uses_ay_dbus_signature() -> Result<(), Box<dyn std::error::Error>> {
+    use std::collections::HashMap;
+    use zbus::zvariant::Type;
+
+    assert_eq!(<OutgoingSecret<'_> as Type>::SIGNATURE, "(oayays)");
+    assert_eq!(
+        <CreateItemRequest<'_> as Type>::SIGNATURE,
+        "(a{sv}(oayays)b)"
+    );
+
+    let session = OwnedObjectPath::try_from("/org/freedesktop/secrets/session/s1")?;
+    let attrs = HashMap::from([
+        ("application", "bistre"),
+        ("purpose", "vault-key"),
+        ("data_dir", "/tmp/bistre-test"),
+    ]);
+    let key = VaultKey::generate()?;
+    let request = create_item_request(&session, &attrs, &key);
+    assert_eq!(request.1.0, &session);
+    assert_eq!(request.1.1, [0_u8; 0]);
+    assert_eq!(request.1.2, key.as_bytes().as_slice());
+    assert_eq!(request.1.3, SECRET_CONTENT_TYPE);
+    assert!(request.2);
+
+    let msg =
+        zbus::Message::method_call("/org/freedesktop/secrets/collection/login", "CreateItem")?
+            .interface("org.freedesktop.Secret.Collection")?
+            .build(&request)?;
+    assert_eq!(msg.header().signature(), "a{sv}(oayays)b");
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn alias_path_rejects_root_collection() -> Result<(), Box<dyn std::error::Error>> {
+    let root = OwnedObjectPath::try_from("/")?;
+    assert!(parse_alias_collection(root).is_none());
+
+    let login = OwnedObjectPath::try_from("/org/freedesktop/secrets/collection/login")?;
+    assert_eq!(parse_alias_collection(login.clone()), Some(login));
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn prompt_result_extracts_collection_path() -> Result<(), Box<dyn std::error::Error>> {
+    use zbus::zvariant::{OwnedValue, Value};
+
+    let login = OwnedObjectPath::try_from("/org/freedesktop/secrets/collection/login")?;
+    let valid = OwnedValue::try_from(Value::from(login.clone()))?;
+    assert_eq!(parse_prompt_object_path(valid)?, login);
+
+    let root = OwnedValue::try_from(Value::from(OwnedObjectPath::try_from("/")?))?;
+    assert!(parse_prompt_object_path(root).is_err());
+
+    let wrong_type = OwnedValue::from(true);
+    assert!(parse_prompt_object_path(wrong_type).is_err());
+    Ok(())
+}
