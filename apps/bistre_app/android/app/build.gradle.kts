@@ -140,9 +140,12 @@ android {
             excludes += listOf(
                 "META-INF/androidx/**",
                 "META-INF/*.version",
+                "META-INF/*.kotlin_module",
+                "META-INF/com.android.tools/**",
                 "META-INF/LICENSE*",
                 "META-INF/NOTICE*",
                 "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json",
             )
         }
     }

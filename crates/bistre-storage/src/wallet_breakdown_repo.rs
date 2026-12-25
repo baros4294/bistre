@@ -3,12 +3,13 @@
 use std::fmt::Write as _;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DailySpendRow, DiagnosticKey, MoneyMicros, PurposeUsage,
-    SpendBreakdownRow, SpendPurpose, WalletSpendBreakdown,
+    BistreResult, DailySpendRow, DiagnosticKey, MoneyMicros, PurposeUsage, SpendBreakdownRow,
+    SpendPurpose, WalletSpendBreakdown,
 };
 use serde::Serialize;
 
 use super::{StorageHandle, query_all};
+use crate::durability::err_detail;
 
 const WALLET_BREAKDOWN_COLS: &str = "COUNT(*), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_micros), 0)";
 const WALLET_SETTLED_FILTER: &str =
@@ -77,7 +78,7 @@ impl StorageHandle {
             "csv" => false,
             "json" => true,
             _ => {
-                return Err(BistreError::with_detail(
+                return Err(err_detail(
                     DiagnosticKey::InvalidInput,
                     "wallet_ledger_export_format",
                 ));
@@ -87,9 +88,8 @@ impl StorageHandle {
         if !is_json {
             return format_ledger_csv(&rows);
         }
-        serde_json::to_string_pretty(&rows).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ExportFailed, "wallet_ledger_json")
-        })
+        serde_json::to_string_pretty(&rows)
+            .map_err(|_| err_detail(DiagnosticKey::ExportFailed, "wallet_ledger_json"))
     }
 }
 
@@ -164,7 +164,7 @@ fn format_ledger_csv(rows: &[ExportedLedgerRow]) -> BistreResult<String> {
             "{id},{},{day},{tid},{prov},{model},{purpose},{status},{},{},{}",
             r.created_at_ms, r.input_tokens, r.output_tokens, r.cost_micros
         )
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::ExportFailed, "wallet_ledger_csv"))?;
+        .map_err(|_| err_detail(DiagnosticKey::ExportFailed, "wallet_ledger_csv"))?;
     }
     Ok(out)
 }
@@ -189,7 +189,7 @@ fn wallet_usage_by_purpose_on(
         .into_iter()
         .map(|row| {
             let purpose = SpendPurpose::parse(&row.key).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageMigrationFailed, "wallet_purpose")
+                err_detail(DiagnosticKey::StorageMigrationFailed, "wallet_purpose")
             })?;
             Ok(PurposeUsage {
                 purpose,

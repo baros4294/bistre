@@ -11,13 +11,14 @@
 use std::collections::{HashMap, HashSet};
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, MoneyMicros, NodeRecord, NodeRole, ThreadSummary,
+    BistreResult, DiagnosticKey, MoneyMicros, NodeRecord, NodeRole, ThreadSummary,
 };
 pub use bistre_protocol::{
     CheckpointMetadata, LiveStorageRefSnapshot, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
 use rusqlite::{Connection, params};
 
+use crate::durability::{err_detail, not_found};
 use crate::thread_repo::{THREAD_SELECT, map_node_row};
 use crate::{MAX_BRANCH_DEPTH, StorageHandle, map_thread_row};
 
@@ -141,19 +142,21 @@ impl StorageHandle {
         after: u32,
     ) -> BistreResult<Vec<NodeRecord>> {
         let conn = self.open_reader()?;
-        let anchor_rowid: i64 = crate::query_opt(
-            &conn,
-            "SELECT rowid FROM nodes WHERE thread_id = ?1 AND id = ?2",
-            params![thread_id, anchor_node_id],
-            |row| row.get(0),
-        )?
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let before_cap = i64::from(before.min(MAX_WINDOW_SIDE));
-        let after_cap = i64::from(after.min(MAX_WINDOW_SIDE));
+        let rowid_sql = "SELECT rowid FROM nodes WHERE thread_id = ?1 AND id = ?2";
+        let anchor_rowid: i64 =
+            crate::query_opt(&conn, rowid_sql, params![thread_id, anchor_node_id], |r| {
+                r.get(0)
+            })?
+            .ok_or_else(not_found)?;
+        let (b, a) = (
+            i64::from(before.min(MAX_WINDOW_SIDE)),
+            i64::from(after.min(MAX_WINDOW_SIDE)),
+        );
+        let sql = "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM ( SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM ( SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3 ) UNION ALL SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid = ?2 UNION ALL SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM ( SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid > ?2 ORDER BY rowid ASC LIMIT ?4 ) ) ORDER BY rowid ASC";
         crate::query_all(
             &conn,
-            "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM ( SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM ( SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3 ) UNION ALL SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid = ?2 UNION ALL SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM ( SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid > ?2 ORDER BY rowid ASC LIMIT ?4 ) ) ORDER BY rowid ASC",
-            params![thread_id, anchor_rowid, before_cap, after_cap],
+            sql,
+            params![thread_id, anchor_rowid, b, a],
             map_node_row,
         )
     }
@@ -190,14 +193,10 @@ pub(crate) fn list_threads_on(
     conn: &Connection,
     workspace_id: Option<&str>,
 ) -> BistreResult<Vec<ThreadSummary>> {
-    crate::query_all(
-        conn,
-        &format!(
-            "{THREAD_SELECT} WHERE (?1 IS NULL OR workspace_id = ?1) ORDER BY is_pinned DESC, updated_at_ms DESC"
-        ),
-        [workspace_id],
-        map_thread_row,
-    )
+    let sql = format!(
+        "{THREAD_SELECT} WHERE (?1 IS NULL OR workspace_id = ?1) ORDER BY is_pinned DESC, updated_at_ms DESC"
+    );
+    crate::query_all(conn, &sql, [workspace_id], map_thread_row)
 }
 
 pub(crate) fn list_nodes_window_on(
@@ -209,18 +208,17 @@ pub(crate) fn list_nodes_window_on(
     let cap = limit.clamp(1, 500);
     let probe = i64::try_from(cap.saturating_add(1)).unwrap_or(501);
     let before_rowid: i64 = match before_node_id {
-        Some(id) => crate::query_opt(
-            conn,
-            "SELECT rowid FROM nodes WHERE id = ?1 AND thread_id = ?2",
-            params![id, thread_id],
-            |row| row.get(0),
-        )?
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "window_anchor"))?,
+        Some(id) => {
+            let q = "SELECT rowid FROM nodes WHERE id = ?1 AND thread_id = ?2";
+            crate::query_opt(conn, q, params![id, thread_id], |r| r.get(0))?
+                .ok_or_else(|| err_detail(DiagnosticKey::StorageNotFound, "window_anchor"))?
+        }
         None => i64::MAX,
     };
+    let sql = "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3";
     let mut nodes = crate::query_all(
         conn,
-        "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3",
+        sql,
         params![thread_id, before_rowid, probe],
         map_node_row,
     )?;

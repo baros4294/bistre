@@ -48,8 +48,7 @@ pub(crate) use durability::immediate_tx;
 #[cfg(test)]
 use durability::open_writer_connection;
 use durability::{
-    StorageErrorKind, append_os_suffix, classify_storage_error, harden_sqlite_sidecars,
-    map_sqlite_err, open_configured_writer, reopen_writer,
+    StorageErrorKind, append_os_suffix, classify_storage_error, map_sqlite_err, reopen_writer,
 };
 #[cfg(test)]
 use maintenance::restore;
@@ -61,7 +60,6 @@ use migrations::{
 use read_pool::{PooledReader, ReadPool};
 #[cfg(test)]
 use schema::ensure_default_workspace;
-use schema::run_migrations;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -125,6 +123,11 @@ pub use bistre_protocol::{CheckpointStats, StorageHealth};
 
 pub(crate) type WriteTask = Box<dyn FnOnce(&mut Option<Connection>) + Send + 'static>;
 
+pub(crate) type ShutdownReply = (
+    BistreResult<CheckpointStats>,
+    Option<maintenance::clean_boot::CleanShutdownSnapshot>,
+);
+
 pub(crate) enum WriterMessage {
     Execute(WriteTask),
     Wake,
@@ -132,7 +135,7 @@ pub(crate) enum WriterMessage {
         reply: mpsc::SyncSender<BistreResult<()>>,
     },
     Shutdown {
-        reply: mpsc::SyncSender<BistreResult<CheckpointStats>>,
+        reply: mpsc::SyncSender<ShutdownReply>,
         mark_clean: bool,
     },
 }
@@ -187,44 +190,17 @@ impl StorageHandle {
 
     fn open_with_sync(db_path: &Path, fast_test_sync: bool) -> BistreResult<Arc<Self>> {
         let db_path = db_path.to_path_buf();
-        let wal_clean_before_open = post_boot::is_wal_absent_or_empty(&db_path);
-        let mut writer_conn = open_configured_writer(&db_path, true)?;
-        if fast_test_sync {
-            writer_conn
-                .execute_batch("PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY;")
-                .map_err(map_sqlite_err)?;
-        }
-        let migrated = run_migrations(&mut writer_conn, &db_path, false)?;
-        let startup_meta = boot_snapshot::load_startup_meta(&writer_conn)?;
-        let startup = post_boot::evaluate_startup_integrity(
-            &writer_conn,
-            &db_path,
-            migrated,
-            wal_clean_before_open,
-            &startup_meta,
-        )?;
-        let (fts_repair, ran_bootstrap) =
-            boot_snapshot::resolve_startup_bootstrap(&mut writer_conn, migrated, &startup_meta)?;
-        // Start armed so the first forensic delete prunes any `.pre-v*.bak` on disk, then clears
-        // the flag so steady-state deletes skip `read_dir` walks.
         let has_pre_migration_backups = Arc::new(AtomicBool::new(true));
-        if startup_meta.forensic_scrub_pending {
-            forensic_scrub::run_pending_forensic_scrub_with_quiesce(
-                &writer_conn,
+        let (writer_slot, startup, fts_repair, seed_cursor, ran_bootstrap) =
+            boot_snapshot::open_or_verify_writer(
                 &db_path,
-                fts_repair.secure_delete_status(),
-                Some(&fts_repair),
-                None,
-                Some(&has_pre_migration_backups),
+                fast_test_sync,
+                &has_pre_migration_backups,
             )?;
-        }
-        if ran_bootstrap {
-            harden_sqlite_sidecars(&db_path);
-        }
         let read_pool = ReadPool::new(db_path.clone());
         let forensic_scrub_deadline = Arc::new(Mutex::new(None));
         let (writer_tx, handle) = forensic_scrub::spawn_writer_thread(
-            writer_conn,
+            writer_slot,
             db_path.clone(),
             read_pool.clone(),
             Arc::clone(&forensic_scrub_deadline),
@@ -234,7 +210,7 @@ impl StorageHandle {
                 clean_shutdown_active: startup.clean_shutdown_active,
             },
         )?;
-        let latest_cursor = Arc::new(AtomicU64::new(startup_meta.latest_cursor));
+        let latest_cursor = Arc::new(AtomicU64::new(seed_cursor));
         let event_ring = Arc::new(harness_recovery::EventReplayRing::default());
         let post_boot = post_boot::PostBootState::spawn(
             post_boot::PostBootContext {
@@ -298,6 +274,14 @@ impl StorageHandle {
         f: impl FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<T> + Send + 'static,
     ) -> BistreResult<T> {
         self.write(move |conn| run_tx(conn, f))
+    }
+
+    pub(crate) fn write_exec<P: rusqlite::Params + Send + 'static>(
+        &self,
+        sql: &'static str,
+        p: P,
+    ) -> BistreResult<usize> {
+        self.write(move |conn| thread_repo::exec_cached(conn, sql, p))
     }
 
     /// Executes a synchronous write closure on the single-writer actor thread.
@@ -477,25 +461,26 @@ impl StorageHandle {
     /// to `clean`, then truncates the WAL file.
     pub fn shutdown_with_clean(&self, clean: bool) -> BistreResult<CheckpointStats> {
         self.post_boot.shutdown_worker();
-        if let Err(err) = self.flush_forensic_scrub() {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "forensic scrub flush before shutdown failed"
-            );
-        }
         let _quiesce = self.read_pool.quiesce();
         self.read_pool.drain_idle();
-        let stats = self
-            .send_shutdown(clean)
-            .recv()
-            .unwrap_or_else(|_| Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized)));
+        let (stats, clean_meta) = self.send_shutdown(clean).recv().unwrap_or_else(|_| {
+            (
+                Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized)),
+                None,
+            )
+        });
         if let Some(handle) = lock_or_recover(&self.writer_thread, "writer_thread").take() {
             join_writer(handle);
+        }
+        if !clean || stats.is_err() {
+            maintenance::clean_boot::remove_clean_boot_stamp(&self.db_path);
+        } else if let Some(meta) = clean_meta {
+            maintenance::clean_boot::write_clean_boot_stamp(&self.db_path, &meta);
         }
         stats
     }
 
-    fn send_shutdown(&self, mark_clean: bool) -> mpsc::Receiver<BistreResult<CheckpointStats>> {
+    fn send_shutdown(&self, mark_clean: bool) -> mpsc::Receiver<ShutdownReply> {
         let (reply, reply_rx) = mpsc::sync_channel(1);
         let msg = WriterMessage::Shutdown { reply, mark_clean };
         if self.writer_tx.send(msg).is_err() {
@@ -513,6 +498,7 @@ impl Drop for StorageHandle {
         if let Some(handle) = lock_or_recover(&self.writer_thread, "writer_thread").take() {
             let _reply_rx = self.send_shutdown(false);
             join_writer(handle);
+            maintenance::clean_boot::remove_clean_boot_stamp(&self.db_path);
         }
     }
 }
