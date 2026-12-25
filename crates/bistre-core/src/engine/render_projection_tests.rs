@@ -18,6 +18,64 @@ fn req(thread_id: &str, is_streaming: bool) -> RenderProjectionRequest {
     }
 }
 
+async fn seed_tool_turn(
+    engine: &crate::InProcessEngine,
+    thread_id: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let u1 = engine
+        .append_node(
+            thread_id.to_owned(),
+            None,
+            NodeRole::User,
+            "Inspect".to_owned(),
+            None,
+        )
+        .await?;
+    let call_meta = json!({
+        "thinking_text": "Checking file",
+        "thinking_duration_ms": 40,
+        "tool_calls": [{
+            "call_id": "c-1",
+            "name": "read",
+            "arguments_json": "{\"path\":\"README.md\"}"
+        }]
+    })
+    .to_string();
+    let a_call = engine
+        .append_node(
+            thread_id.to_owned(),
+            Some(u1.id.clone()),
+            NodeRole::Assistant,
+            String::new(),
+            Some(call_meta),
+        )
+        .await?;
+    let res_meta = json!({
+        "tool_result": {"call_id": "c-1", "name": "read", "is_error": false},
+        "duration_ms": 15
+    })
+    .to_string();
+    let tool_res = engine
+        .append_node(
+            thread_id.to_owned(),
+            Some(a_call.id.clone()),
+            NodeRole::Tool,
+            "# Bistre".to_owned(),
+            Some(res_meta),
+        )
+        .await?;
+    engine
+        .append_node(
+            thread_id.to_owned(),
+            Some(tool_res.id.clone()),
+            NodeRole::Assistant,
+            "Read complete.".to_owned(),
+            None,
+        )
+        .await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn render_projection_groups_tool_turn() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
@@ -31,59 +89,7 @@ async fn render_projection_groups_tool_turn() -> Result<(), Box<dyn std::error::
         .await?;
     assert_eq!(empty.rows, Vec::new());
 
-    let u1 = engine
-        .append_node(
-            th.id.clone(),
-            None,
-            NodeRole::User,
-            "Inspect".to_owned(),
-            None,
-        )
-        .await?;
-    let a_call = engine
-        .append_node(
-            th.id.clone(),
-            Some(u1.id.clone()),
-            NodeRole::Assistant,
-            String::new(),
-            Some(
-                json!({
-                    "thinking_text": "Checking file",
-                    "thinking_duration_ms": 40,
-                    "tool_calls": [{
-                        "call_id": "c-1",
-                        "name": "read",
-                        "arguments_json": "{\"path\":\"README.md\"}"
-                    }]
-                })
-                .to_string(),
-            ),
-        )
-        .await?;
-    let tool_res = engine
-        .append_node(
-            th.id.clone(),
-            Some(a_call.id.clone()),
-            NodeRole::Tool,
-            "# Bistre".to_owned(),
-            Some(
-                json!({
-                    "tool_result": {"call_id": "c-1", "name": "read", "is_error": false},
-                    "duration_ms": 15
-                })
-                .to_string(),
-            ),
-        )
-        .await?;
-    engine
-        .append_node(
-            th.id.clone(),
-            Some(tool_res.id.clone()),
-            NodeRole::Assistant,
-            "Read complete.".to_owned(),
-            None,
-        )
-        .await?;
+    seed_tool_turn(&engine, &th.id).await?;
 
     let proj = engine
         .get_thread_render_projection(req(&th.id, false))
