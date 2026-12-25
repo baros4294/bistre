@@ -215,6 +215,13 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'saveDraft' => g<void>(() => gw.drafts[s(0)] = s(1)),
     'loadDraft' => g<String?>(() => gw.drafts[s(0)]),
     'searchNodes' => g(() => stubSearchNodes(gw, c)),
+    'contextBreakdown' => g(
+      () => estimateFakeBreakdown(
+        gw.nodesOf(s(0)),
+        s(1),
+        c.named['draft'] as String? ?? '',
+      ),
+    ),
     'getThreadSpendMicros' => g(
       () => gw
           .nodesOf(s(0))

@@ -783,7 +783,7 @@ class CatalogController {
     final prev = _cat.assistantTools[cleanId];
     _setAssistantToolsEntry(cleanId, config);
     _folio.notify(StoreMask.catalog);
-    await persistControllerKv(
+    final ok = await persistControllerKv(
       _folio,
       '${AssistantToolConfig.kvPrefix}$cleanId',
       config.isEmpty ? '' : config.toJsonString(),
@@ -795,6 +795,7 @@ class CatalogController {
         }
       },
     );
+    if (ok && !_ses.disposed) _folio.invalidateContextUsage();
   }
 
   Future<void> setEffectiveTrustPreset(String preset) {
@@ -1209,6 +1210,7 @@ class CatalogController {
     );
     _cat.memoryEntries = await _gw.listMemoryEntries();
     if (toast != null) _folio.showToast(toast);
+    _folio.invalidateContextUsage();
     _folio.notify(StoreMask.catalog);
   });
 
@@ -1255,6 +1257,7 @@ class CatalogController {
     await _gw.deleteMemoryEntry(id);
     _cat.memoryEntries = await _gw.listMemoryEntries();
     _folio.showToast(L10nKey.toastDeleted);
+    _folio.invalidateContextUsage();
     _folio.notify(StoreMask.catalog);
   });
 
@@ -1263,6 +1266,7 @@ class CatalogController {
         await _gw.upsertCronJob(job);
         _cat.cronJobs = await _gw.listCronJobs();
         if (toast != null) _folio.showToast(toast);
+        _folio.invalidateContextUsage();
         _folio.notify(StoreMask.catalog);
       });
 
@@ -1307,6 +1311,7 @@ class CatalogController {
     await _gw.deleteCronJob(jobId);
     _cat.cronJobs = await _gw.listCronJobs();
     _folio.showToast(L10nKey.toastDeleted);
+    _folio.invalidateContextUsage();
     _folio.notify(StoreMask.catalog);
   });
 

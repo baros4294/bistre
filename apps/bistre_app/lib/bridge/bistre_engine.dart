@@ -521,6 +521,16 @@ class FrbBistreEngineGateway
       ((await frbRpcJson('model_context_tokens', [providerId, model])) as num?)
           ?.toInt();
   @override
+  Future<EngineContextBreakdown> contextBreakdown(
+    String threadId,
+    String leafNodeId, {
+    String draft = '',
+  }) => _obj('context_breakdown', EngineContextBreakdown.fromJson, [
+    threadId,
+    leafNodeId,
+    draft,
+  ]);
+  @override
   Future<void> allowUnpricedOnce(String threadId) =>
       _void('allow_unpriced_once', [threadId]);
   @override

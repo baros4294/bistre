@@ -287,7 +287,6 @@ Widget buildFolioToastOverlay(
   selector: () => (
     controller.toast.value,
     !controller.settingsOpen &&
-        !controller.projectEditorOpen &&
         !controller.assistantEditorOpen &&
         !hasFolioModalOverlayOpen(controller),
   ),

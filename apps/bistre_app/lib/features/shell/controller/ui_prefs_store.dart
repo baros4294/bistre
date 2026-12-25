@@ -46,20 +46,17 @@ class UiPrefsStore extends ChangeNotifier {
   bool searchPanelOpen = false, globalSearchOpen = false, settingsOpen = false;
   bool settingsOpenedExplicitly = false;
   SettingsTab settingsTab = SettingsTab.providers;
-  String? activeProjectWorkspaceId;
-  bool projectEditorOpen = false, assistantEditorOpen = false;
-  bool Function()? projectEditorCloseGuard, assistantEditorCloseGuard;
+  bool assistantEditorOpen = false;
+  bool Function()? assistantEditorCloseGuard;
 
-  void openInlineEditor({required bool project}) {
-    projectEditorOpen = project;
-    assistantEditorOpen = !project;
+  void openAssistantEditor() {
+    assistantEditorOpen = true;
   }
 
-  bool dismissInlineEditor({required bool project, bool respectGuard = false}) {
-    if (!(project ? projectEditorOpen : assistantEditorOpen)) return false;
-    final guard = project ? projectEditorCloseGuard : assistantEditorCloseGuard;
-    if (respectGuard && guard?.call() == true) return false;
-    project ? projectEditorOpen = false : assistantEditorOpen = false;
+  bool dismissAssistantEditor({bool respectGuard = false}) {
+    if (!assistantEditorOpen) return false;
+    if (respectGuard && assistantEditorCloseGuard?.call() == true) return false;
+    assistantEditorOpen = false;
     return true;
   }
 
@@ -97,7 +94,7 @@ class UiPrefsStore extends ChangeNotifier {
         !clearTarget && providerId != null && providerId.isNotEmpty
         ? providerId
         : null;
-    commandPaletteOpen = projectEditorOpen = assistantEditorOpen = false;
+    commandPaletteOpen = assistantEditorOpen = false;
     settingsOpenedExplicitly = tab != null;
     settingsTab = tab ?? SettingsTab.providers;
     settingsOpen = true;

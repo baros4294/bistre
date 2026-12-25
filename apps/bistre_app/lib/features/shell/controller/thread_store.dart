@@ -236,6 +236,11 @@ class ThreadStore extends ChangeNotifier {
   ({String threadId, String text})? pendingDraft;
   final ValueNotifier<bool> draftSavedState = ValueNotifier<bool>(false);
 
+  final ValueNotifier<EngineContextBreakdown> contextBreakdown =
+      ValueNotifier<EngineContextBreakdown>(EngineContextBreakdown.empty);
+  String? contextUsageKey;
+  int contextUsageSeq = 0;
+
   final ValueNotifier<String?> revealRequest = ValueNotifier<String?>(null);
   final SearchNotifier search = SearchNotifier();
   int searchSeq = 0;
@@ -419,6 +424,7 @@ class ThreadStore extends ChangeNotifier {
     threadLiveRevision.dispose();
     revealRequest.dispose();
     search.dispose();
+    contextBreakdown.dispose();
     draftSavedState.dispose();
     super.dispose();
   }

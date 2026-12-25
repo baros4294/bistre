@@ -154,6 +154,37 @@ const EngineUpdateCheck kDefaultUpdateCheck = EngineUpdateCheck(
   checkedAtMs: 1700000000000,
 );
 
+/// Test fake of core's context breakdown: ~4 chars/token over leaf ancestry.
+EngineContextBreakdown estimateFakeBreakdown(
+  List<EngineNode> nodes,
+  String leafNodeId,
+  String draft,
+) {
+  final byId = <String, EngineNode>{for (final n in nodes) n.id: n};
+  var chars = 0;
+  var turns = 0;
+  for (
+    var n = byId[leafNodeId], hops = 0;
+    n != null && hops <= nodes.length;
+    n = n.parentId == null ? null : byId[n.parentId!], hops++
+  ) {
+    chars += n.content.length;
+    turns++;
+  }
+  final hist = (chars + 3) ~/ 4;
+  final draftToks = (draft.trim().length + 3) ~/ 4;
+  return EngineContextBreakdown(
+    categories: [
+      EngineContextCategory(kind: 'messages', tokens: hist, count: turns),
+      if (draftToks > 0)
+        EngineContextCategory(kind: 'draft', tokens: draftToks),
+    ],
+    totalSent: hist + draftToks,
+    limitTokens: 128000,
+    reserveTokens: 19200,
+  );
+}
+
 List<EngineNode> windowNodes(List<EngineNode> t, String? before, int limit) {
   var end = t.length;
   if (before != null) {

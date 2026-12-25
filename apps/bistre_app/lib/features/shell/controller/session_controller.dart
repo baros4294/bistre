@@ -204,6 +204,7 @@ class SessionController {
         _ts.threads = <EngineThread>[created, ..._ts.threads];
       }
       _ses.postBootDeferred = deferPostBoot;
+      _ses.contextUsageDeferred = deferPostBoot;
       sw.reset();
       final firstThread = _ts.threads.first;
       await activateThread(
@@ -252,6 +253,7 @@ class SessionController {
       if (_ses.disposed) return;
       _ses.postBootDeferred = false;
       _drainHostHandoffs(includeWorkspaceFolders: false);
+      _folio.syncContextUsage();
       if (defer) flushDeferredThreadExtras(threadId, generation);
       unawaited(_probeLowMemoryHost());
       if (restoreMainWindowBounds && (Platform.isWindows || Platform.isLinux)) {
@@ -429,7 +431,9 @@ class SessionController {
       case AndroidHostContract.pickerKindFile:
         attachLocalFile(result.path);
       case AndroidHostContract.pickerKindFolder:
-        unawaited(_folio.threadController.setWorkspaceRootPath(result.path));
+        unawaited(
+          _folio.threadController.addAndActivateWorkspaceFolder(result.path),
+        );
       default:
         _folio.notify(StoreMask.session);
     }
@@ -828,6 +832,7 @@ class SessionController {
         }
       case ContextStateInvalidatedEvent():
         if (event.threadId == null || event.threadId == _ts.activeThread?.id) {
+          _folio.invalidateContextUsage();
           if (event.domain == 'skills') runRefreshSkillsState(_folio);
           _folio.notify(StoreMask.threadCtx);
         }
@@ -912,6 +917,7 @@ class SessionController {
     EngineBootSnapshot? snapshot,
   }) async {
     if (snapshot == null) {
+      if (!deferExtras) _ses.contextUsageDeferred = false;
       await _folio.threadController.flushPendingDraft();
     }
     final generation = ++_ts.threadGeneration;
@@ -958,6 +964,7 @@ class SessionController {
       ..goal = null
       ..sideQuestion = ''
       ..sideAnswer = null;
+    _folio.syncContextUsage();
     if (!deferExtras) flushDeferredThreadExtras(thread.id, generation);
   }
 

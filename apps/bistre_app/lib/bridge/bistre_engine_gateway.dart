@@ -210,6 +210,11 @@ abstract interface class EngineThreadGateway {
     int? createdAfterMs,
     int? createdBeforeMs,
   });
+  Future<EngineContextBreakdown> contextBreakdown(
+    String threadId,
+    String leafNodeId, {
+    String draft = '',
+  });
   Future<void> allowUnpricedOnce(String threadId);
   Future<EngineWorkspaceHooksStatus?> workspaceHooksStatus(
     String workspaceRoot,

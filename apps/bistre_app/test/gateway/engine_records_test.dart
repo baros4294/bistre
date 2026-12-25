@@ -77,7 +77,37 @@ void main() {
     },
   );
 
-  test('engine_context_records decoders parse request inspector and tasks', () {
+  test('engine_context_records decoders parse context breakdown, request inspector, and tasks', () {
+    final breakdown = EngineContextBreakdown.fromJson({
+      'categories': [
+        {'kind': 'messages', 'tokens': 120, 'count': 4, 'sent': true},
+        {'kind': 'excluded', 'tokens': 50, 'sent': false},
+      ],
+      'limit_tokens': 4096,
+      'reserve_tokens': 512,
+      'mcp_truncated': true,
+      'estimated_request_cost_micros': 1500,
+      'prompt_cache_hit_pct': 60,
+      'mcp': [
+        {
+          'server_id': 'srv1',
+          'label': 'FS',
+          'tools': [
+            {'name': 'read', 'tokens': 40, 'deferred': false},
+          ],
+        },
+      ],
+    });
+    expect(
+      (
+        breakdown.totalSent,
+        breakdown.tokensOf('messages'),
+        breakdown.countOf('messages'),
+      ),
+      (120, 120, 4),
+    );
+    expect((breakdown.mcp.first.tokens, breakdown.mcpTruncated), (40, true));
+
     final inspected = EngineInspectedRequest.fromJson({
       'method': 'POST',
       'url': 'https://api.example.com/v1',

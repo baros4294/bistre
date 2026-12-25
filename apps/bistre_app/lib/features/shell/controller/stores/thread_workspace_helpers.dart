@@ -86,7 +86,18 @@ Future<void> persistToolPermission(
     next,
     () => ctrl.threadStore.toolPermissions,
     (v) => ctrl.threadStore.toolPermissions = v,
-    () => persistControllerKv(ctrl, 'agent.tool_permissions', jsonEncode(next)),
+    () async {
+      final ok = await persistControllerKv(
+        ctrl,
+        'agent.tool_permissions',
+        jsonEncode(next),
+      );
+      if (ok) {
+        ctrl.threadStore.contextUsageKey = null;
+        ctrl.syncContextUsage();
+      }
+      return ok;
+    },
     notifyMask: StoreMask.thread,
   );
 }
@@ -252,6 +263,7 @@ Future<void> runSetSkillEnabled(
   ctrl.catalog.skillsState = await ctrl.gateway.listSkillsState(
     threadId: threadId ?? ctrl.threadStore.activeThread?.id,
   );
+  ctrl.invalidateContextUsage();
   ctrl.notify(StoreMask.catalog | StoreMask.threadCtx);
 });
 

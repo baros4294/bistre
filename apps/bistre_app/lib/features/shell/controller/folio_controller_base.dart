@@ -68,6 +68,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
 
   DateTime now() => clock();
   bool get disposed => session.disposed;
+  ValueNotifier<EngineContextBreakdown> get contextBreakdown =>
+      threadStore.contextBreakdown;
   ValueNotifier<AppAppearance> get appearance => prefs.appearanceNotifier;
   ValueNotifier<String?> get revealRequest => threadStore.revealRequest;
   LiveTurnNotifier get liveTurn => session.liveTurn;
@@ -99,6 +101,49 @@ abstract class FolioControllerBase extends ChangeNotifier {
 
   void notify([int mask = StoreMask.all]) =>
       dispatchControllerNotify(this, mask, super.notifyListeners);
+
+  void wakeContextUsage() {
+    if (!session.contextUsageDeferred) return;
+    session.contextUsageDeferred = false;
+    syncContextUsage();
+  }
+
+  void invalidateContextUsage() {
+    threadStore.contextUsageKey = null;
+    syncContextUsage();
+  }
+
+  void syncContextUsage() {
+    if (session.bootState != BootState.ready ||
+        session.postBootDeferred ||
+        session.contextUsageDeferred)
+      return;
+    final thread = threadStore.activeThread?.id;
+    final leaf = visibleBranchNodes.lastOrNull?.id;
+    final key = '$thread|$leaf|${threadStore.pinnedContextNodeId}';
+    if (key == threadStore.contextUsageKey) return;
+    threadStore.contextUsageKey = key;
+    final seq = ++threadStore.contextUsageSeq;
+    if (thread == null || leaf == null) {
+      threadStore.contextBreakdown.value = EngineContextBreakdown.empty;
+      return;
+    }
+    bool stale() => seq != threadStore.contextUsageSeq || session.disposed;
+    unawaited(
+      gateway
+          .contextBreakdown(thread, leaf)
+          .then(
+            (usage) {
+              if (!stale()) threadStore.contextBreakdown.value = usage;
+            },
+            onError: (Object e) {
+              if (stale()) return;
+              threadStore.contextUsageKey = null;
+              noteNonFatal('context_usage', e);
+            },
+          ),
+    );
+  }
 
   AppAppearance currentAppearance() => AppAppearance(
     isDark: isDark,
@@ -281,7 +326,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> reloadActiveNodes(String threadId);
   Future<int> refreshThreadSummary({bool notifyOnComplete = true});
   Future<int> refreshTreeOutline({bool notifyOnComplete = true});
-  Future<void> loadProjects();
   void syncChatFolder();
   void setLowMemoryMode(bool enabled);
   Future<void> activateThread(
@@ -429,15 +473,13 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void onToolActivityEvent(BistreEvent event);
   Future<void> handleHostActionRequested(HostActionRequestedEvent event);
 
-  void closeInlineEditor({required bool project, bool respectGuard = false}) {
-    if (prefs.dismissInlineEditor(project: project, respectGuard: respectGuard))
+  void closeInlineEditor({bool respectGuard = false}) {
+    if (prefs.dismissAssistantEditor(respectGuard: respectGuard)) {
       notify(StoreMask.prefs);
+    }
   }
 
-  void dismissProjectEditor() =>
-      closeInlineEditor(project: true, respectGuard: true);
-  void dismissAssistantEditor() =>
-      closeInlineEditor(project: false, respectGuard: true);
+  void dismissAssistantEditor() => closeInlineEditor(respectGuard: true);
 
   @override
   void dispose() {

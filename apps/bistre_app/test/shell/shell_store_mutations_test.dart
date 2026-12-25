@@ -196,32 +196,43 @@ void main() {
     },
   );
 
-  test('non-preference notifications skip currentAppearance', () async {
-    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-    final ctrl = _CountingFolioController(gateway: gw);
-    addTearDown(() async {
-      ctrl.dispose();
-      await gw.shutdown();
-    });
+  test(
+    'non-preference notifications skip currentAppearance and syncContextUsage',
+    () async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = _CountingFolioController(gateway: gw);
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
 
-    await ctrl.bootstrap('memory');
-    final initialAppearance = ctrl.appearance.value;
-    ctrl.appearanceBuildCount = 0;
+      await ctrl.bootstrap('memory');
+      final initialAppearance = ctrl.appearance.value;
+      ctrl
+        ..appearanceBuildCount = 0
+        ..contextUsageSyncCount = 0;
 
-    ctrl.notify(StoreMask.catalog);
-    ctrl.notify(StoreMask.run);
-    ctrl.notify(StoreMask.media);
-    ctrl.notify(StoreMask.thread);
-    await ctrl.refreshBackgroundTasks();
-    await ctrl.refreshChatFiles();
+      ctrl.notify(StoreMask.catalog);
+      ctrl.notify(StoreMask.run);
+      ctrl.notify(StoreMask.media);
+      ctrl.notify(StoreMask.thread);
+      await ctrl.refreshBackgroundTasks();
+      await ctrl.refreshChatFiles();
 
-    expect(ctrl.appearanceBuildCount, 0);
-    expect(identical(ctrl.appearance.value, initialAppearance), isTrue);
+      expect(ctrl.appearanceBuildCount, 0);
+      expect(ctrl.contextUsageSyncCount, 0);
+      expect(identical(ctrl.appearance.value, initialAppearance), isTrue);
 
-    ctrl.toggleTheme();
-    expect(ctrl.appearanceBuildCount, 1);
-    expect(ctrl.appearance.value, isNot(equals(initialAppearance)));
-  });
+      ctrl.toggleTheme();
+      expect(ctrl.appearanceBuildCount, 1);
+      expect(ctrl.contextUsageSyncCount, 0);
+      expect(ctrl.appearance.value, isNot(equals(initialAppearance)));
+
+      ctrl.notify(StoreMask.thread | StoreMask.contextUsage);
+      expect(ctrl.appearanceBuildCount, 1);
+      expect(ctrl.contextUsageSyncCount, 1);
+    },
+  );
 
   test('loadAgentWorkspaceConfig and loadThreadKvExtras batch KV reads concurrently', () async {
     final gw = RecordingStubGateway(seedConnectedOpenAi: true);
@@ -612,11 +623,18 @@ class _CountingFolioController extends FolioController {
     : super(defaultThreadTitle: 'New chat');
 
   int appearanceBuildCount = 0;
+  int contextUsageSyncCount = 0;
 
   @override
   AppAppearance currentAppearance() {
     appearanceBuildCount++;
     return super.currentAppearance();
+  }
+
+  @override
+  void syncContextUsage() {
+    contextUsageSyncCount++;
+    super.syncContextUsage();
   }
 }
 

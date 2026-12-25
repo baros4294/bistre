@@ -125,6 +125,19 @@ void main() {
       isTrue,
     );
 
+    final usage = await gateway.contextBreakdown(
+      thread.id,
+      nodesAfterStream.last.id,
+      draft: 'a draft of about forty characters long..',
+    );
+    expect(usage.tokensOf('messages'), greaterThan(0));
+    expect(usage.tokensOf('draft'), 10);
+    expect(
+      usage.totalSent,
+      usage.categories
+          .where((c) => c.sent)
+          .fold<int>(0, (sum, c) => sum + c.tokens),
+    );
     final summary = await gateway.listThreadSummary(thread.id);
     expect((summary.totalNodes, summary.userTurns), (2, 1));
     final outline = await gateway.listTreeOutline(thread.id);
