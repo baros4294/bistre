@@ -2,6 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'linux_smaps.dart';
+
+export 'linux_smaps.dart'
+    show LinuxSmapsRollup, parseLinuxSmapsRollup, printRssByMapping;
+
 /// Strict build-mode provenance attached to every `just perf` metric.
 enum PerfBuildMode {
   releaseAot('[--release AOT]'),
@@ -396,62 +401,5 @@ void printReleaseAttribution(
   }
   stdout.writeln(
     'data dir: ${dataDir.listSync().map((e) => '${e.uri.pathSegments.where((s) => s.isNotEmpty).last}=${e.statSync().size}').join(', ')}',
-  );
-}
-
-/// Prints the ten largest resident mappings of [pid] (`/proc/<pid>/smaps`, Rss summed per
-/// pathname; anonymous memory as `[anon]`) so an RSS budget failure names its owner.
-void printRssByMapping(int pid) {
-  final List<String> lines;
-  try {
-    lines = File('/proc/$pid/smaps').readAsLinesSync();
-  } on FileSystemException catch (e) {
-    stderr.writeln('note: smaps unavailable for $pid: ${e.message}');
-    return;
-  }
-  final header = RegExp(r'^[0-9a-f]+-[0-9a-f]+ \S+ \S+ \S+ \S+\s*(.*)$');
-  final kb = <String, int>{};
-  var current = '[anon]';
-  for (final line in lines) {
-    final h = header.firstMatch(line);
-    if (h != null) {
-      final name = h.group(1)!.trim();
-      current = name.isEmpty ? '[anon]' : name;
-      continue;
-    }
-    if (line.startsWith('Rss:')) {
-      final v = int.tryParse(line.split(RegExp(r'\s+'))[1]);
-      if (v != null) kb[current] = (kb[current] ?? 0) + v;
-    }
-  }
-  final top = kb.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-  stdout.writeln('RSS by mapping (top 10 of ${kb.length}):');
-  for (final e in top.take(10)) {
-    stdout.writeln(
-      '  ${(e.value / 1024).toStringAsFixed(1).padLeft(7)} MB  ${e.key}',
-    );
-  }
-  final byName = <String, int>{};
-  try {
-    for (final t in Directory('/proc/$pid/task').listSync()) {
-      final comm = File('${t.path}/comm').readAsStringSync().trim();
-      final key = comm.replaceAll(RegExp(r'[0-9]+$'), '#');
-      byName[key] = (byName[key] ?? 0) + 1;
-    }
-    final status = File('/proc/$pid/status')
-        .readAsLinesSync()
-        .where(
-          (l) =>
-              RegExp(r'^(VmRSS|RssAnon|RssFile|RssShmem|Threads):').hasMatch(l),
-        )
-        .map((l) => l.replaceAll(RegExp(r'\s+'), ' '));
-    stdout.writeln('status: ${status.join('; ')}');
-  } on FileSystemException catch (e) {
-    stderr.writeln('note: task list unavailable for $pid: ${e.message}');
-  }
-  final threads = byName.entries.toList()
-    ..sort((a, b) => b.value.compareTo(a.value));
-  stdout.writeln(
-    'threads: ${threads.map((e) => '${e.key}x${e.value}').join(', ')}',
   );
 }

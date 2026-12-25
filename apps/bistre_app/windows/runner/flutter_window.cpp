@@ -1,6 +1,7 @@
 #include "flutter_window.h"
 
 #include <commctrl.h>
+#include <malloc.h>
 #include <shellapi.h>
 #include <windows.h>
 
@@ -34,6 +35,8 @@ constexpr UINT kTrayMenuQuickAsk = 3;
 
 constexpr UINT kTrayIconId = 1001;
 constexpr UINT_PTR kChildPasteSubclassId = 4201;
+constexpr UINT_PTR kPostBootTrimTimerId = 4202;
+constexpr UINT kPostBootTrimDelayMs = 3000;
 constexpr DWORD kMaxExtendedPathChars = 32768;
 
 std::wstring GetCurrentExecutablePath() {
@@ -246,6 +249,11 @@ bool FlutterWindow::OnCreate() {
       // DWM + ANGLE D3D11 never stalls on a hidden first-frame swapchain.
       flutter_controller_->ForceRedraw();
     }
+    if (HWND hwnd = GetHandle(); hwnd != nullptr && !post_boot_trim_armed_) {
+      if (SetTimer(hwnd, kPostBootTrimTimerId, kPostBootTrimDelayMs, nullptr) != 0) {
+        post_boot_trim_armed_ = true;
+      }
+    }
   });
   flutter_controller_->ForceRedraw();
   return true;
@@ -253,6 +261,12 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   shutting_down_ = true;
+  if (post_boot_trim_armed_) {
+    if (HWND hwnd = GetHandle(); hwnd != nullptr) {
+      KillTimer(hwnd, kPostBootTrimTimerId);
+    }
+    post_boot_trim_armed_ = false;
+  }
   if (HWND hwnd = GetHandle(); hwnd != nullptr) {
     RemovePropW(hwnd, GetSingleInstanceWindowProp().c_str());
   }
@@ -868,6 +882,17 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_TIMER:
+      if (wparam == kPostBootTrimTimerId) {
+        KillTimer(hwnd, kPostBootTrimTimerId);
+        post_boot_trim_armed_ = false;
+        _heapmin();
+        HeapCompact(GetProcessHeap(), 0);
+        SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1),
+                                 static_cast<SIZE_T>(-1));
+        return 0;
+      }
+      break;
     case WM_FONTCHANGE:
       if (flutter_controller_ && flutter_controller_->engine()) {
         flutter_controller_->engine()->ReloadSystemFonts();
