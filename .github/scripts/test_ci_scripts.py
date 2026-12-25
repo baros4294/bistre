@@ -6669,6 +6669,11 @@ sys.exit(0)
         self.assertIn('--partition "count:${SHARD_INDEX}/${SHARD_TOTAL}"', rust_test_job)
         self.assertIn('cargo test --doc --locked "${doctest_args[@]}"', rust_test_job)
         self.assertIn("sudo dpkg -i", rust_test_job)
+        self.assertIn('need_daemon_before_nextest="true"', rust_test_job)
+        self.assertLess(
+            rust_test_job.index('run_gate "Build Daemon for FFI IPC Tests"'),
+            rust_test_job.index('run_nextest "$nextest_label"'),
+        )
 
         flutter_job = ci_yml.split("  flutter-test:\n", 1)[1].split("\n  flutter-goldens:\n", 1)[0]
         self.assertIn("id: guard-bin-cache", flutter_job)

@@ -1299,24 +1299,30 @@ jobs:
           build_pkgs=(-p bistre-daemon -p bistre-ffi)
           run_ffi_inproc="true"
           run_doctests="true"
+          need_daemon_before_nextest="false"
 
           if [ "${#impacted_list[@]}" -gt 0 ]; then
             nextest_args=()
             doctest_args=()
             build_pkgs=()
             run_ffi_inproc="false"
+            has_daemon="false"
             for crate in "${impacted_list[@]}"; do
               nextest_args+=(-p "$crate")
               if [ -f "crates/${crate}/src/lib.rs" ] || [ -f "tools/${crate}/src/lib.rs" ]; then
                 doctest_args+=(-p "$crate")
               fi
-              if [ "$crate" = "bistre-daemon" ] || [ "$crate" = "bistre-ffi" ]; then
+              if [ "$crate" = "bistre-daemon" ]; then
+                has_daemon="true"
                 build_pkgs+=(-p "$crate")
-              fi
-              if [ "$crate" = "bistre-ffi" ]; then
+              elif [ "$crate" = "bistre-ffi" ]; then
+                build_pkgs+=(-p "$crate")
                 run_ffi_inproc="true"
               fi
             done
+            if [ "$run_ffi_inproc" = "true" ] && [ "$has_daemon" != "true" ]; then
+              need_daemon_before_nextest="true"
+            fi
             if [ "${FFI_ROUNDTRIP:-false}" = "true" ]; then
               build_pkgs=(-p bistre-daemon -p bistre-ffi)
             fi
@@ -1330,6 +1336,12 @@ jobs:
           if [ "${SHARD_TOTAL:-1}" -gt 1 ]; then
             partition_args=(--partition "count:${SHARD_INDEX}/${SHARD_TOTAL}")
             nextest_label="Workspace Nextest (shard ${SHARD_INDEX}/${SHARD_TOTAL})"
+          fi
+
+          if [ "$need_daemon_before_nextest" = "true" ]; then
+            run_gate "Build Daemon for FFI IPC Tests" "cargo build --locked -p bistre-daemon" \
+              "Build bistre-daemon for bistre-ffi IPC contract tests" \
+              cargo build --locked -p bistre-daemon
           fi
 
           # Group default-feature commands (nextest, doctests, daemon/FFI build) on shard 1

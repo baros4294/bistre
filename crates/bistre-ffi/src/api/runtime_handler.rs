@@ -29,17 +29,23 @@ const fn runtime_thread_limits(is_android: bool, in_process_engine: bool) -> (us
 }
 
 /// Idle keep-alive before Tokio reclaims unused blocking-pool threads.
+/// Android and IPC-only desktop builds use 2 s so boot/hydration blocking threads
+/// exit before idle memory settles.
 const fn runtime_blocking_keep_alive(is_android: bool, in_process_engine: bool) -> Duration {
-    if !is_android && !in_process_engine {
+    if is_android || !in_process_engine {
         Duration::from_secs(2)
     } else {
         Duration::from_secs(10)
     }
 }
 
-/// Optional worker stack cap for IPC-only desktop builds (framing + JSON only, no in-process SQLite).
+/// Optional worker/blocking thread stack cap tuned per target:
+/// - Android: 1 MiB (matching Bionic default instead of Rust's 2 MiB default).
+/// - IPC-only desktop: 512 KiB (framing + JSON only, no in-process SQLite).
 const fn runtime_thread_stack_size(is_android: bool, in_process_engine: bool) -> Option<usize> {
-    if !is_android && !in_process_engine {
+    if is_android {
+        Some(1024 * 1024)
+    } else if !in_process_engine {
         Some(512 * 1024)
     } else {
         None
@@ -59,7 +65,7 @@ const BLOCKING_KEEP_ALIVE: Duration = runtime_blocking_keep_alive(
     cfg!(target_os = "android"),
     cfg!(feature = "in-process-engine"),
 );
-/// Optional worker stack size cap for IPC-only desktop builds.
+/// Optional worker/blocking stack size cap for Android and IPC-only desktop builds.
 const THREAD_STACK_SIZE: Option<usize> = runtime_thread_stack_size(
     cfg!(target_os = "android"),
     cfg!(feature = "in-process-engine"),
@@ -134,13 +140,16 @@ mod tests {
         );
         assert_eq!(
             runtime_blocking_keep_alive(true, true),
-            Duration::from_secs(10)
+            Duration::from_secs(2)
         );
         assert_eq!(runtime_thread_stack_size(false, false), Some(512 * 1024));
         assert_eq!(runtime_thread_stack_size(false, true), None);
-        assert_eq!(runtime_thread_stack_size(true, true), None);
+        assert_eq!(runtime_thread_stack_size(true, true), Some(1024 * 1024));
+        crate::purge_android_allocator_caches();
         if cfg!(target_os = "android") {
             assert_eq!((TOKIO_WORKERS, MAX_BLOCKING_THREADS), (2, 4));
+            assert_eq!(BLOCKING_KEEP_ALIVE, Duration::from_secs(2));
+            assert_eq!(THREAD_STACK_SIZE, Some(1024 * 1024));
         } else if cfg!(feature = "in-process-engine") {
             assert_eq!((TOKIO_WORKERS, MAX_BLOCKING_THREADS), (4, 16));
         } else {

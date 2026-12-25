@@ -178,9 +178,13 @@ class MainActivityTest {
     @Test
     fun onCreateDefersTlsVerifierVaultKeyAndCachePruningUntilFlutterUiDisplayed() {
         val tlsInitCalls = AtomicInteger(0)
+        val profileInstallCalls = AtomicInteger(0)
         MainActivity.tlsVerifierInitHook = {
             tlsInitCalls.incrementAndGet()
             true
+        }
+        MainActivity.profileInstallHook = {
+            profileInstallCalls.incrementAndGet()
         }
         VaultKeyStore.backendOverride = InMemoryAesKeyBackend()
         val wrappedFile = File(app.noBackupFilesDir, VaultKeyStore.WRAPPED_FILE)
@@ -198,6 +202,7 @@ class MainActivityTest {
         activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
 
         assertEquals("TLS verifier must not init in onCreate", 0, tlsInitCalls.get())
+        assertEquals("Baseline profile write must not run in onCreate", 0, profileInstallCalls.get())
         assertFalse("Vault key must not be obtained in onCreate", wrappedFile.exists())
         assertTrue("Stale cache must not be pruned in onCreate", staleFile.exists())
         assertFalse("Audio player must stay lazy during onCreate", activity.isAudioPlayerInitializedForTest)
@@ -207,6 +212,7 @@ class MainActivityTest {
         activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
 
         assertEquals("TLS verifier must init once after onFlutterUiDisplayed", 1, tlsInitCalls.get())
+        assertEquals("Baseline profile write must run once after onFlutterUiDisplayed", 1, profileInstallCalls.get())
         assertTrue("Vault key must be prewarmed after onFlutterUiDisplayed", wrappedFile.exists())
         assertFalse("Stale cache must be pruned after onFlutterUiDisplayed", staleFile.exists())
 
@@ -377,13 +383,15 @@ class MainActivityTest {
         )
         assertEquals(FlutterActivity::class.java, MainActivity::class.java.superclass)
 
-        val providerInfo = app.packageManager.getProviderInfo(
-            ComponentName(app, "androidx.startup.InitializationProvider"),
-            PackageManager.GET_META_DATA,
-        )
+        val hasInitProvider = runCatching {
+            app.packageManager.getProviderInfo(
+                ComponentName(app, "androidx.startup.InitializationProvider"),
+                PackageManager.GET_META_DATA,
+            )
+        }.isSuccess
         assertFalse(
-            "ProcessLifecycleInitializer must be removed from androidx.startup.InitializationProvider",
-            providerInfo.metaData?.containsKey("androidx.lifecycle.ProcessLifecycleInitializer") == true,
+            "androidx.startup.InitializationProvider must be removed from merged manifest",
+            hasInitProvider,
         )
 
         val (activity, messenger) = createActivityWithChannels()

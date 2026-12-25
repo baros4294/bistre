@@ -3,9 +3,11 @@ import 'dart:io';
 import '../perf_runner.dart' show PerfMetric, median;
 import 'perf_process_metrics.dart' show PerfBuildMode;
 
-/// Spec 11 Android cold-start budgets (`budget`, `hard fail`).
+/// Spec 11 Android cold-start and 10 s idle PSS budgets (`budget`, `hard fail`).
 const int androidColdStartBudgetMs = 650;
 const int androidColdStartHardFailMs = 900;
+const int androidTotalPssBudgetMb = 65;
+const int androidTotalPssHardFailMb = 85;
 
 /// Android application id launched by `--android`.
 const String androidApplicationId = 'dev.bistre.app';
@@ -53,7 +55,8 @@ List<PerfMetric> buildAndroidPerfMetrics({
     'android_total_pss_after_10s',
     (totalPssKb / 1024).round(),
     'MB',
-    budget: 110,
+    budget: androidTotalPssBudgetMb,
+    hardFail: hardFail ? androidTotalPssHardFailMb : null,
     mode: PerfBuildMode.releaseAot,
   ),
 ];

@@ -192,4 +192,21 @@ class LifecycleCoordinatorTest {
             }
         }
     }
+
+    @Test
+    fun defaultIoPoolAllowsCoreThreadTimeoutWithinIdleWindow() {
+        val coordinator = AndroidLifecycleCoordinator(Handler(Looper.getMainLooper()))
+        try {
+            val pool = coordinator.defaultIoPoolForTest
+            assertTrue("Idle bistre-android-io thread must time out to save PSS", pool.allowsCoreThreadTimeOut())
+            assertEquals(1, pool.corePoolSize)
+            assertEquals(1, pool.maximumPoolSize)
+            assertTrue(
+                "Keep-alive must be <= 3s so idle thread exits before 10s PSS capture",
+                pool.getKeepAliveTime(TimeUnit.SECONDS) <= 3L,
+            )
+        } finally {
+            coordinator.destroy()
+        }
+    }
 }
