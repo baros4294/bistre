@@ -437,6 +437,7 @@ def plan_single_pr(
             "impacted_crates": sorted(crates_graph.keys()),
             "dart_guard": True,
             "rust_full_workspace": True,
+            "windows_rust_test": False,
         }
 
     if files and all(is_non_guarded_doc(f) for f in files):
@@ -445,6 +446,7 @@ def plan_single_pr(
             "impacted_crates": [],
             "dart_guard": False,
             "rust_full_workspace": False,
+            "windows_rust_test": False,
         }
 
     rev = build_reverse_crate_graph(crates_graph)
@@ -622,6 +624,7 @@ def plan_single_pr(
         "impacted_crates": sorted(impacted_crates),
         "dart_guard": has_dart_guard,
         "rust_full_workspace": has_rust_full_workspace,
+        "windows_rust_test": False,
     }
 
 
@@ -629,6 +632,7 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
     jobs = set(plan["selected_jobs"])
     rust_linux = "rust-linux" in jobs
     rust_windows = "rust-windows" in jobs
+    windows_rust_test = rust_windows and bool(plan.get("windows_rust_test", True))
     desktop_linux = "flutter-desktop-linux" in jobs
     desktop_windows = "flutter-desktop-windows" in jobs
     rust_os = [
@@ -658,7 +662,7 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
                     "label": "windows-2025",
                 }
             ]
-            if rust_windows
+            if windows_rust_test
             else []
         ),
     ]
@@ -674,6 +678,7 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
         "packaging": str("packaging-validate" in jobs).lower(),
         "rust_linux": str(rust_linux).lower(),
         "rust_windows": str(rust_windows).lower(),
+        "rust_test": str(bool(rust_test_matrix)).lower(),
         "rust_os_matrix": json.dumps(rust_os, separators=(",", ":")),
         "rust_test_matrix": json.dumps(rust_test_matrix, separators=(",", ":")),
         "ffi_roundtrip": str("ffi-roundtrip" in jobs).lower(),
@@ -714,7 +719,7 @@ def should_plan_selectively(
     if event == "workflow_dispatch":
         if base_ref or pr_number:
             return is_pr_scoped_dispatch(event, base_ref, pr_number)
-        return bool(normalized_ref)
+        return bool(normalized_ref) and normalized_ref != "refs/heads/main"
     return False
 
 
@@ -749,6 +754,7 @@ def main() -> int:
             "impacted_crates": sorted(rust_crates.keys()),
             "dart_guard": True,
             "rust_full_workspace": True,
+            "windows_rust_test": args.event != "push",
         }
     else:
         files = [
@@ -758,7 +764,7 @@ def main() -> int:
         ]
         is_pr_dispatch = is_pr_scoped_dispatch(args.event, args.base_ref, args.pr_number)
         is_main_commit = (
-            args.event in ("push", "workflow_dispatch")
+            args.event == "push"
             and args.ref.strip() == "refs/heads/main"
             and not is_pr_dispatch
         )

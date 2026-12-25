@@ -52,6 +52,7 @@ jobs:
       packaging: ${{ steps.plan.outputs.packaging }}
       rust_linux: ${{ steps.plan.outputs.rust_linux }}
       rust_windows: ${{ steps.plan.outputs.rust_windows }}
+      rust_test: ${{ steps.plan.outputs.rust_test }}
       rust_os_matrix: ${{ steps.plan.outputs.rust_os_matrix }}
       rust_test_matrix: ${{ steps.plan.outputs.rust_test_matrix }}
       ffi_roundtrip: ${{ steps.plan.outputs.ffi_roundtrip }}
@@ -70,17 +71,19 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Fetch PR base commit for diff planning
-        if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.full)))
+      - name: Fetch base commit for diff planning
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           valid_sha='^[0-9a-f]{40}$'
+          zero_sha='0000000000000000000000000000000000000000'
           auth_b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git_fetch() {
             GIT_CONFIG_COUNT=1 \
@@ -89,7 +92,7 @@ jobs:
               git fetch --no-tags "$@"
           }
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            if [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            if [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] && [ "$BASE_SHA" != "$zero_sha" ]; then
               git_fetch --depth=2 origin "$BASE_SHA" "$HEAD_SHA"
               depth=20
               while ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1; do
@@ -101,8 +104,19 @@ jobs:
                 depth=$((depth * 2))
               done
             fi
-          elif [[ "$HEAD_SHA" =~ $valid_sha ]]; then
-            git_fetch --depth=2 origin "$HEAD_SHA" || true
+          elif [ "$EVENT_NAME" = "push" ]; then
+            if [[ "$BEFORE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] && [ "$BEFORE_SHA" != "$zero_sha" ]; then
+              git_fetch --depth=2 origin "$BEFORE_SHA" "$HEAD_SHA" || true
+              depth=20
+              while ! git merge-base --is-ancestor "$BEFORE_SHA" "$HEAD_SHA" >/dev/null 2>&1; do
+                git_fetch --deepen="$depth" origin "$HEAD_SHA" || break
+                if [ "$depth" -ge 320 ]; then
+                  git_fetch --unshallow origin || true
+                  break
+                fi
+                depth=$((depth * 2))
+              done
+            fi
           fi
       - name: Plan affected jobs from changed paths
         id: plan
@@ -134,6 +148,7 @@ jobs:
                 echo "packaging=false"
                 echo "rust_linux=true"
                 echo "rust_windows=false"
+                echo "rust_test=true"
                 echo 'rust_os_matrix=["ubuntu-24.04"]'
                 echo 'rust_test_matrix=[{"os":"ubuntu-24.04","shard":1,"shards":4,"label":"ubuntu-24.04, shard 1/4"},{"os":"ubuntu-24.04","shard":2,"shards":4,"label":"ubuntu-24.04, shard 2/4"},{"os":"ubuntu-24.04","shard":3,"shards":4,"label":"ubuntu-24.04, shard 3/4"},{"os":"ubuntu-24.04","shard":4,"shards":4,"label":"ubuntu-24.04, shard 4/4"}]'
                 echo "ffi_roundtrip=false"
@@ -147,16 +162,23 @@ jobs:
                 echo 'impacted_crates=[]'
                 echo "pr_scoped_dispatch=${pr_scoped_dispatch:-false}"
               } >> "$GITHUB_OUTPUT"
-              printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","dart_guard":"true","rust_full_workspace":"true","impacted_crates":"[]"}}\n' > "$plan_json"
+              printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"windows_rust_test":false},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","dart_guard":"true","rust_full_workspace":"true","impacted_crates":"[]"}}\n' > "$plan_json"
               exit 0
+            fi
+            local win_rust_test="true"
+            local fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":4,"label":"ubuntu-24.04, shard 1/4"},{"os":"ubuntu-24.04","shard":2,"shards":4,"label":"ubuntu-24.04, shard 2/4"},{"os":"ubuntu-24.04","shard":3,"shards":4,"label":"ubuntu-24.04, shard 3/4"},{"os":"ubuntu-24.04","shard":4,"shards":4,"label":"ubuntu-24.04, shard 4/4"},{"os":"windows-2025","shard":1,"shards":1,"label":"windows-2025"}]'
+            if [ "$EVENT_NAME" = "push" ]; then
+              win_rust_test="false"
+              fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":4,"label":"ubuntu-24.04, shard 1/4"},{"os":"ubuntu-24.04","shard":2,"shards":4,"label":"ubuntu-24.04, shard 2/4"},{"os":"ubuntu-24.04","shard":3,"shards":4,"label":"ubuntu-24.04, shard 3/4"},{"os":"ubuntu-24.04","shard":4,"shards":4,"label":"ubuntu-24.04, shard 4/4"}]'
             fi
             {
               echo "security=true"
               echo "packaging=true"
               echo "rust_linux=true"
               echo "rust_windows=true"
+              echo "rust_test=true"
               echo 'rust_os_matrix=["ubuntu-24.04","windows-2025"]'
-              echo 'rust_test_matrix=[{"os":"ubuntu-24.04","shard":1,"shards":4,"label":"ubuntu-24.04, shard 1/4"},{"os":"ubuntu-24.04","shard":2,"shards":4,"label":"ubuntu-24.04, shard 2/4"},{"os":"ubuntu-24.04","shard":3,"shards":4,"label":"ubuntu-24.04, shard 3/4"},{"os":"ubuntu-24.04","shard":4,"shards":4,"label":"ubuntu-24.04, shard 4/4"},{"os":"windows-2025","shard":1,"shards":1,"label":"windows-2025"}]'
+              echo "rust_test_matrix=${fallback_rust_test_matrix}"
               echo "ffi_roundtrip=true"
               echo "flutter=true"
               echo "desktop_linux=true"
@@ -168,7 +190,7 @@ jobs:
               echo 'impacted_crates=[]'
               echo "pr_scoped_dispatch=false"
             } >> "$GITHUB_OUTPUT"
-            printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","packaging-validate","rust-linux","rust-windows","ffi-roundtrip","flutter-test-linux","flutter-desktop-linux","flutter-desktop-windows","android-arm64-16kb"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true},"outputs":{"security":"true","packaging":"true","rust_linux":"true","rust_windows":"true","flutter":"true","desktop_linux":"true","desktop_windows":"true","android":"true","dart_guard":"true","rust_full_workspace":"true","impacted_crates":"[]"}}\n' > "$plan_json"
+            printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","packaging-validate","rust-linux","rust-windows","ffi-roundtrip","flutter-test-linux","flutter-desktop-linux","flutter-desktop-windows","android-arm64-16kb"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"windows_rust_test":%s},"outputs":{"security":"true","packaging":"true","rust_linux":"true","rust_windows":"true","rust_test":"true","flutter":"true","desktop_linux":"true","desktop_windows":"true","android":"true","dart_guard":"true","rust_full_workspace":"true","impacted_crates":"[]"}}\n' "$win_rust_test" > "$plan_json"
             exit 0
           }
           if [ "${INPUT_FULL:-false}" = "true" ]; then
@@ -182,17 +204,17 @@ jobs:
           fi
           pr_scoped_dispatch=false
           is_non_main_dispatch=false
-          is_main_commit_plan=false
+          is_main_push_plan=false
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "${GITHUB_REF:-}" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
             is_non_main_dispatch=true
             BASE_SHA="$(git rev-parse --verify origin/main 2>/dev/null || true)"
             if [ "${INPUT_BASE_REF:-}" = "main" ] && [[ "${INPUT_PR_NUMBER:-}" =~ ^[0-9]+$ ]]; then
               pr_scoped_dispatch=true
             fi
-          elif [ "${GITHUB_REF:-}" = "refs/heads/main" ] && { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; }; then
-            is_main_commit_plan=true
+          elif [ "${GITHUB_REF:-}" = "refs/heads/main" ] && [ "$EVENT_NAME" = "push" ]; then
+            is_main_push_plan=true
           fi
-          if [ "$EVENT_NAME" != "pull_request" ] && [ "$is_non_main_dispatch" != "true" ] && [ "$is_main_commit_plan" != "true" ]; then
+          if [ "$EVENT_NAME" != "pull_request" ] && [ "$is_non_main_dispatch" != "true" ] && [ "$is_main_push_plan" != "true" ]; then
             echo "pr_scoped_dispatch=false" >> "$GITHUB_OUTPUT"
             python3 tools/bistre_guard/scripts/ci_planner.py \
               --event "$EVENT_NAME" \
@@ -202,18 +224,19 @@ jobs:
           fi
           valid_sha='^[0-9a-f]{40}$'
           zero_sha='0000000000000000000000000000000000000000'
-          if [ "$is_main_commit_plan" = "true" ]; then
-            parent_sha="$(git rev-parse --verify HEAD~1 2>/dev/null || true)"
-            if ! [[ "$parent_sha" =~ $valid_sha ]] || ! [[ "$HEAD_SHA" =~ $valid_sha ]]; then all; fi
-            if [ "$EVENT_NAME" = "push" ] && [[ "${BEFORE_SHA:-}" =~ $valid_sha ]] && [ "$BEFORE_SHA" != "$zero_sha" ] && [ "$BEFORE_SHA" != "$parent_sha" ]; then
+          if [ "$is_main_push_plan" = "true" ]; then
+            if ! [[ "${BEFORE_SHA:-}" =~ $valid_sha ]] || [ "$BEFORE_SHA" = "$zero_sha" ] || ! [[ "$HEAD_SHA" =~ $valid_sha ]]; then
               all
             fi
-            BASE_SHA="$parent_sha"
+            if ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null || ! git merge-base --is-ancestor "$BEFORE_SHA" "$HEAD_SHA" >/dev/null 2>&1; then
+              all
+            fi
+            BASE_SHA="$BEFORE_SHA"
           fi
           if ! [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] || [ "$BASE_SHA" = "$zero_sha" ]; then all; fi
           changed="$(mktemp)"
           trap 'rm -f "$changed"' EXIT
-          if [ "$is_main_commit_plan" = "true" ]; then
+          if [ "$is_main_push_plan" = "true" ]; then
             if ! git diff --name-only -z "${BASE_SHA}..${HEAD_SHA}" | tr '\0' '\n' > "$changed"; then
               all
             fi
@@ -1081,7 +1104,7 @@ jobs:
   rust-test:
     name: Rust Tests (${{ matrix.label }})
     needs: [plan]
-    if: needs.plan.outputs.rust_linux == 'true' || needs.plan.outputs.rust_windows == 'true'
+    if: needs.plan.outputs.rust_test == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -1147,7 +1170,7 @@ jobs:
         with:
           cache-shared-key: rust-fortress-v3-${{ matrix.os }} # shared with mutants.yml, nightly-fuzz.yml, and release.yml (keep key version and Linux mold linker flags aligned)
           cache-workspace-crates: "true"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && matrix.shard == 1 }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && matrix.shard == 1 }}
           install-tools: cargo-nextest@0.9.152
       - name: Run sharded Rust nextest suite
         shell: bash
@@ -2332,7 +2355,7 @@ jobs:
   android-emulator-perf:
     name: Android x86_64 Emulator Perf
     needs: [plan]
-    if: needs.plan.outputs.android == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true'
+    if: needs.plan.outputs.android == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -2375,7 +2398,7 @@ jobs:
           target: x86_64-linux-android
           cache-shared-key: android-x64-v1
           cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
       - name: Setup Flutter SDK
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
@@ -2568,7 +2591,7 @@ jobs:
   rust-bench-stress:
     name: Rust Callgrind & Stress (Linux)
     needs: [plan]
-    if: needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'push' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || github.event_name == 'schedule')
+    if: needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -2757,10 +2780,12 @@ jobs:
       PLAN_WORKFLOW_SECURITY: ${{ needs.plan.outputs.security == 'true' || github.ref == 'refs/heads/main' || github.event_name == 'merge_group' }}
       PLAN_PACKAGING: ${{ needs.plan.outputs.packaging == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true' }}
       PLAN_RUST: ${{ needs.plan.outputs.rust_linux == 'true' || needs.plan.outputs.rust_windows == 'true' }}
-      PLAN_BENCH_STRESS: ${{ needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'push' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') }}
+      PLAN_RUST_TEST: ${{ needs.plan.outputs.rust_test }}
+      PLAN_BENCH_STRESS: ${{ needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       PLAN_FLUTTER: ${{ needs.plan.outputs.flutter }}
       PLAN_DESKTOP: ${{ (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true' }}
       PLAN_ANDROID: ${{ needs.plan.outputs.android == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true' }}
+      PLAN_ANDROID_PERF: ${{ needs.plan.outputs.android == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       RES_GUARD: ${{ needs.guard-and-lint.result }}
       RES_GUARD_DART: ${{ needs.guard-dart.result }}
       RES_DART_LINT: ${{ needs.dart-lint.result }}
@@ -2792,14 +2817,14 @@ jobs:
           optional workflow-security "$PLAN_WORKFLOW_SECURITY" "$RES_WORKFLOW_SECURITY"
           optional packaging-validate "$PLAN_PACKAGING" "$RES_PACKAGING"
           optional rust-lint "$PLAN_RUST" "$RES_RUST_LINT"
-          optional rust-test "$PLAN_RUST" "$RES_RUST_TEST"
+          optional rust-test "$PLAN_RUST_TEST" "$RES_RUST_TEST"
           optional rust-build-doctest "$PLAN_RUST" "$RES_RUST_BUILD_DOCTEST"
           optional rust-bench-stress "$PLAN_BENCH_STRESS" "$RES_BENCH_STRESS"
           optional flutter-test "$PLAN_FLUTTER" "$RES_FLUTTER"
           optional flutter-goldens "$PLAN_FLUTTER" "$RES_FLUTTER_GOLDENS"
           optional flutter-desktop "$PLAN_DESKTOP" "$RES_DESKTOP"
           optional android-apk-verify "$PLAN_ANDROID" "$RES_ANDROID_APK"
-          optional android-emulator-perf "$PLAN_ANDROID" "$RES_ANDROID_PERF"
+          optional android-emulator-perf "$PLAN_ANDROID_PERF" "$RES_ANDROID_PERF"
           echo "OK: all Bistre CI gates passed."
       - name: Publish CI Gate Rollup summary
         if: always()
@@ -2817,14 +2842,14 @@ jobs:
               ("workflow-security", os.environ.get("PLAN_WORKFLOW_SECURITY") == "true", os.environ.get("RES_WORKFLOW_SECURITY", "")),
               ("packaging-validate", os.environ.get("PLAN_PACKAGING") == "true", os.environ.get("RES_PACKAGING", "")),
               ("rust-lint", os.environ.get("PLAN_RUST") == "true", os.environ.get("RES_RUST_LINT", "")),
-              ("rust-test", os.environ.get("PLAN_RUST") == "true", os.environ.get("RES_RUST_TEST", "")),
+              ("rust-test", os.environ.get("PLAN_RUST_TEST") == "true", os.environ.get("RES_RUST_TEST", "")),
               ("rust-build-doctest", os.environ.get("PLAN_RUST") == "true", os.environ.get("RES_RUST_BUILD_DOCTEST", "")),
               ("rust-bench-stress", os.environ.get("PLAN_BENCH_STRESS") == "true", os.environ.get("RES_BENCH_STRESS", "")),
               ("flutter-test", os.environ.get("PLAN_FLUTTER") == "true", os.environ.get("RES_FLUTTER", "")),
               ("flutter-goldens", os.environ.get("PLAN_FLUTTER") == "true", os.environ.get("RES_FLUTTER_GOLDENS", "")),
               ("flutter-desktop", os.environ.get("PLAN_DESKTOP") == "true", os.environ.get("RES_DESKTOP", "")),
               ("android-apk-verify", os.environ.get("PLAN_ANDROID") == "true", os.environ.get("RES_ANDROID_APK", "")),
-              ("android-emulator-perf", os.environ.get("PLAN_ANDROID") == "true", os.environ.get("RES_ANDROID_PERF", "")),
+              ("android-emulator-perf", os.environ.get("PLAN_ANDROID_PERF") == "true", os.environ.get("RES_ANDROID_PERF", "")),
           ]
           planned = sum(1 for _, p, _ in rows if p)
           passed = sum(1 for _, p, r in rows if p and r == "success")
