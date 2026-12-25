@@ -153,7 +153,6 @@ class FolioController extends FolioControllerBase {
   bool get settingsOpen => prefs.settingsOpen;
   bool get settingsOpenedExplicitly => prefs.settingsOpenedExplicitly;
   SettingsTab get settingsTab => prefs.settingsTab;
-  bool get projectEditorOpen => prefs.projectEditorOpen;
   bool get assistantEditorOpen => prefs.assistantEditorOpen;
   String? get editingAssistantId => catalog.editingAssistantId;
   bool get commandPaletteOpen => prefs.commandPaletteOpen;
@@ -342,35 +341,15 @@ class FolioController extends FolioControllerBase {
   }
 
   List<EngineProject> get projects => catalog.projects;
-  String? get editingProjectId => catalog.editingProjectId;
-
-  EngineProject? projectOf(EngineThread? thread) => thread == null
-      ? null
-      : catalog.projects.where((p) => p.id == thread.workspaceId).firstOrNull;
 
   @override
-  String get workspaceRootPath {
-    final folder = projectOf(threadStore.activeThread)?.folderPath.trim() ?? '';
-    return folder.isNotEmpty ? folder : threadStore.workspaceRootPath;
-  }
-
-  @override
-  Future<void> loadProjects() async {}
-
-  Future<EngineProject?> saveProject(EngineProject project) async => null;
-
-  Future<void> deleteProject(String projectId) async {}
+  String get workspaceRootPath => threadStore.workspaceRootPath;
 
   Future<void> moveThreadToProject(String threadId, String? projectId) =>
       guardVoid(() async {
         await gateway.moveThreadsToProjectBatch([threadId], projectId);
         await _reloadProjectsAndChats();
       });
-
-  EngineProject? get folderProject => switch (projectOf(activeThread)) {
-    final p? when p.folderPath.trim().isNotEmpty => p,
-    _ => null,
-  };
 
   Future<void> createChatInProject(String projectId) =>
       createNewFolio(projectId: projectId);

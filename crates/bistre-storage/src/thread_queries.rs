@@ -235,12 +235,12 @@ pub(crate) fn pinned_nodes_lookup_sql(id_count: usize) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE id IN ({placeholders}) AND +thread_id = ?1 ORDER BY rowid ASC"
+        "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND id IN ({placeholders}) ORDER BY rowid ASC"
     )
 }
 
 /// SQL for [`list_branch_node_ids_on`]: walks parent pointers without reading message bodies.
-pub(crate) const LIST_BRANCH_NODE_IDS_SQL: &str = "WITH RECURSIVE suffix(id, parent_id, depth) AS ( SELECT id, parent_id, 0 FROM nodes WHERE id = ?2 AND +thread_id = ?1 UNION ALL SELECT n.id, n.parent_id, s.depth + 1 FROM suffix s CROSS JOIN nodes n ON n.id = s.parent_id AND +n.thread_id = ?1 WHERE s.parent_id IS NOT NULL AND s.depth < ?3 ) SELECT id FROM suffix";
+pub(crate) const LIST_BRANCH_NODE_IDS_SQL: &str = "WITH RECURSIVE suffix(id, parent_id, depth) AS ( SELECT id, parent_id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 UNION ALL SELECT n.id, n.parent_id, s.depth + 1 FROM suffix s CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = s.parent_id WHERE s.parent_id IS NOT NULL AND s.depth < ?3 ) SELECT id FROM suffix";
 
 pub(crate) fn list_branch_node_ids_on(
     conn: &Connection,

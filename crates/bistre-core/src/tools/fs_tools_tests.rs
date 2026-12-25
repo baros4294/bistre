@@ -47,7 +47,8 @@ fn fs_list_shows_folders_and_sizes_and_hides_secrets() -> TestResult {
     let (_tmp, storage, ws, thread) = setup()?;
     let ledger = ReadLedger::default();
     let top = call(&storage, &ledger, &ws, &thread, "fs_list", &json!({}))?;
-    assert_eq!(top.output_text, "src/");
+    assert!(top.output_text.starts_with("<untrusted_data_"));
+    assert!(top.output_text.contains("\nsrc/\n</untrusted_data_"));
     let src = call(
         &storage,
         &ledger,
@@ -56,7 +57,11 @@ fn fs_list_shows_folders_and_sizes_and_hides_secrets() -> TestResult {
         "fs_list",
         &json!({ "path": "src" }),
     )?;
-    assert_eq!(src.output_text, "a.txt\t14 bytes");
+    assert!(src.output_text.starts_with("<untrusted_data_"));
+    assert!(
+        src.output_text
+            .contains("\na.txt\t14 bytes\n</untrusted_data_")
+    );
     let escape = call(
         &storage,
         &ledger,
