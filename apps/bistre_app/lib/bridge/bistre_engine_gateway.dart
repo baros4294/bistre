@@ -387,8 +387,8 @@ abstract interface class EngineCatalogGateway
     required String nodeId,
   });
   Future<void> removeAppSkill(String skillPath);
-  Future<List<EngineSkillIndex>> discoverWorkspaceSkills(String workspaceRoot);
-  Future<String> loadSkillBody(String workspaceRoot, String skillPath);
+  Future<List<EngineSkillIndex>> discoverSkills({String? threadId});
+  Future<String> loadSkillBody(String skillPath, {String? threadId});
   Future<void> setMcpToken({required String serverId, required String token});
   Future<bool> hasMcpToken(String serverId);
   Future<EngineMcpDiscoveryReport> discoverMcpServer(

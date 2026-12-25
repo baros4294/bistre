@@ -686,9 +686,7 @@ class SettingsController {
       ..projectEditorOpen = false
       ..assistantEditorOpen = false;
     _folio.notify(StoreMask.prefs);
-    unawaited(
-      refreshAgentWorkspace(_folio, workspaceRootPath: target.folderPath),
-    );
+    unawaited(refreshAgentWorkspace(_folio));
   }
 
   void closeProjectWorkspace() {

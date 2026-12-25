@@ -84,7 +84,7 @@ fn is_work_rpc(method: &str) -> bool {
             | "discover_mcp_server"
             | "set_mcp_token"
             | "has_mcp_token"
-            | "discover_workspace_skills"
+            | "discover_skills"
             | "start_scheduled_run"
             | "inspect_next_request"
             | "transcribe_dictation_audio"
@@ -154,7 +154,7 @@ const IDEMPOTENT_RPCS: &[&str] = &[
     "has_mcp_token",
     "get_kv_meta",
     "list_memory_entries",
-    "discover_workspace_skills",
+    "discover_skills",
     "load_skill_body",
     "list_thread_grounding",
     "workspace_hooks_status",

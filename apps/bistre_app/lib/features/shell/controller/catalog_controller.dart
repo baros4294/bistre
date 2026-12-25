@@ -1103,6 +1103,9 @@ class CatalogController {
   }) => _folio.guardBool(() async {
     await action();
     _cat.library.appSkills = await _gw.listAppSkills();
+    _cat.discoveredSkills = await _gw.discoverSkills(
+      threadId: _ts.activeThread?.id,
+    );
     _folio.showToast(toast, tone: tone);
     _folio.notify(StoreMask.catalog);
   });
@@ -1286,8 +1289,16 @@ class CatalogController {
   List<EngineSkillStateEntry> get skillsState => _cat.skillsState;
   List<EngineCronJob> get cronJobs => _cat.cronJobs;
 
-  Future<void> refreshMemorySkillsAndCron({String? workspaceRootPath}) =>
-      refreshAgentWorkspace(_folio, workspaceRootPath: workspaceRootPath);
+  Future<void> refreshMemorySkillsAndCron() => refreshAgentWorkspace(_folio);
+
+  Future<void> refreshDiscoveredSkills() =>
+      _folio.nonFatalVoid('skills_discover', () async {
+        final tid = _ts.activeThread?.id;
+        final skills = await _gw.discoverSkills(threadId: tid);
+        if (_ses.disposed || _ts.activeThread?.id != tid) return;
+        _cat.discoveredSkills = skills;
+        _folio.notify(StoreMask.catalog);
+      });
 
   Future<void> setSkillEnabled({
     required String slug,
@@ -1300,13 +1311,17 @@ class CatalogController {
     threadId: threadId,
   );
 
-  Future<String> loadSkillBody(String p) => p.isEmpty
-      ? Future<String>.value('')
-      : _folio.runNonFatal(
-          'skill_body',
-          () => _gw.loadSkillBody(_ts.workspaceRootPath, p),
-          '',
-        );
+  Future<String> loadSkillBody(String skillPath, {String? threadId}) async {
+    final clean = skillPath.trim();
+    if (clean.isEmpty) return '';
+    final tid = threadId ?? _ts.activeThread?.id;
+    try {
+      return await _gw.loadSkillBody(clean, threadId: tid);
+    } catch (e) {
+      _folio.fail(e, threadId: _prefs.settingsOpen ? null : tid);
+      return '';
+    }
+  }
 
   Future<void> _upsertMem(
     String scope,
@@ -1822,10 +1837,10 @@ extension CatalogControllerFacade on FolioController {
       catalogController.discoveredSkills;
   List<EngineSkillStateEntry> get skillsState => catalogController.skillsState;
   List<EngineCronJob> get cronJobs => catalogController.cronJobs;
-  Future<void> refreshMemorySkillsAndCron({String? workspaceRootPath}) =>
-      catalogController.refreshMemorySkillsAndCron(
-        workspaceRootPath: workspaceRootPath,
-      );
+  Future<void> refreshMemorySkillsAndCron() =>
+      catalogController.refreshMemorySkillsAndCron();
+  Future<void> refreshDiscoveredSkills() =>
+      catalogController.refreshDiscoveredSkills();
   Future<void> setSkillEnabled({
     required String slug,
     required bool enabled,
@@ -1835,7 +1850,8 @@ extension CatalogControllerFacade on FolioController {
     enabled: enabled,
     threadId: threadId,
   );
-  Future<String> loadSkillBody(String p) => catalogController.loadSkillBody(p);
+  Future<String> loadSkillBody(String skillPath, {String? threadId}) =>
+      catalogController.loadSkillBody(skillPath, threadId: threadId);
   Future<void> addMemoryEntry({
     required String content,
     String scope = 'global',

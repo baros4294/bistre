@@ -110,7 +110,7 @@ class _FolioComposerState extends State<FolioComposer> {
     if (nextTrigger == '@' && _triggerPrefix != '@') {
       unawaited(widget.controller.loadWorkspaceEntries());
     } else if (nextTrigger == '/' && _triggerPrefix != '/') {
-      unawaited(widget.controller.ensureLibraryLoaded());
+      unawaited(widget.controller.refreshDiscoveredSkills());
     }
     if (nextTrigger == _triggerPrefix && nextQuery == _triggerQuery) return;
     setState(() {

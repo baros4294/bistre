@@ -48,11 +48,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
   @override
   void initState() {
     super.initState();
-    unawaited(
-      widget.controller.refreshMemorySkillsAndCron(
-        workspaceRootPath: widget.controller.workspaceRootPath,
-      ),
-    );
+    unawaited(widget.controller.refreshMemorySkillsAndCron());
   }
 
   Future<void> _toggleSkill(EngineSkillIndex skill) async {
@@ -135,9 +131,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         );
                         if (picked != null && picked.isNotEmpty) {
                           await ctrl.setWorkspaceRootPath(picked);
-                          await ctrl.refreshMemorySkillsAndCron(
-                            workspaceRootPath: picked,
-                          );
+                          await ctrl.refreshMemorySkillsAndCron();
                         }
                       },
                     ),

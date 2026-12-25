@@ -36,7 +36,7 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listExcludedNodes': _empty<String>,
   'listChatFiles': _empty<EngineChatFile>,
   'listAppSkills': _empty<EngineSkillIndex>,
-  'discoverWorkspaceSkills': _empty<EngineSkillIndex>,
+  'discoverSkills': _empty<EngineSkillIndex>,
   'listSkillsState': _empty<EngineSkillStateEntry>,
   'listStorageFiles': _empty<EngineStorageFileEntry>,
   'listMemoryEntries': _empty<EngineMemoryEntry>,

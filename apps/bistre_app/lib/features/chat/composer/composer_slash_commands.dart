@@ -104,10 +104,27 @@ Future<bool> runComposerArgumentCommand({
         .where((s) => s.name == trimmed.substring(1))
         .firstOrNull;
     if (skill != null) {
-      clearSentText(text);
       final tid = ctrl.activeThread?.id, epoch = ctrl.draftEpoch;
-      final body = await ctrl.loadSkillBody(skill.path);
-      if (body.trim().isNotEmpty) insert(tid, epoch, '$body\n');
+      final initialText = textController.text;
+      final body = await ctrl.loadSkillBody(skill.path, threadId: tid);
+      if (body.trim().isEmpty) {
+        if (ctrl.activeThread?.id == tid && ctrl.lastDiagnosticKey == null) {
+          ctrl.fail('diag.storage.not_found', threadId: tid);
+        }
+        return true;
+      }
+      if (canApplyAsyncComposerInsert(
+            ctrl,
+            textController,
+            isMounted,
+            tid,
+            epoch,
+            requireEmpty: false,
+          ) &&
+          textController.text == initialText) {
+        clearSentText(text);
+        textController.setTextCollapsed('$body\n');
+      }
       return true;
     }
   }
