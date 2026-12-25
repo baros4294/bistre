@@ -26,7 +26,7 @@ void main() {
       (health.coreVersion, health.walModeActive, health.statusKey),
       (pubspecVersion, true, 'diag.ok'),
     );
-    expect(health.schemaVersion, greaterThanOrEqualTo(6));
+    expect(health.schemaVersion, 1);
 
     final initialAssistants = await gateway.listAssistants();
     expect(initialAssistants.map((a) => a.name), <String>['Default']);
@@ -209,7 +209,7 @@ void main() {
     expect(backupFile.lengthSync(), greaterThan(4096));
 
     final stats = await gateway.getStorageStats();
-    expect(stats.schemaVersion, greaterThanOrEqualTo(7));
+    expect(stats.schemaVersion, 1);
     expect(stats.dbSizeBytes, greaterThan(0));
 
     expect(await gateway.listAgentRuns(threadId: thread.id), isNotEmpty);
@@ -228,7 +228,7 @@ void main() {
     await gateway.shutdown();
 
     final reopenedHealth = await gateway.init(tmpDir.path);
-    expect(reopenedHealth.schemaVersion, greaterThanOrEqualTo(6));
+    expect(reopenedHealth.schemaVersion, 1);
     expect((reopenedHealth.threadCount, reopenedHealth.nodeCount), (1, 2));
     expect(
       (await gateway.listProviders()).any((p) => p.id == 'anthropic'),
