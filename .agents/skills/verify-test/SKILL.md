@@ -13,15 +13,15 @@ writes:
 
 ## Procedure
 
-1. Review `git diff` against task scope: check every modified symbol's callers, edge cases, error paths, reversibility, and compatibility.
-2. Audit test strength against self-verification gaming:
-   - Assert observable outputs, state transitions, and boundary/failure cases (empty, bounds, invalid input, permission/concurrency checks), never just "runs without throwing".
-   - Prove every new or modified test catches faults by confirming it fails without the fix, on a negative case, or under a targeted mutation.
+1. Audit `git diff` against task scope: verify every edit addresses a real, evidence-backed flaw or requirement, check all modified callers, error paths, and reversibility, and flag unnecessary churn or weak logic plainly without softening.
+2. Lock invariants permanently and reject weak tests:
+   - Assert observable outputs, state transitions, and boundary/failure cases (empty, bounds, invalid input, permission/concurrency checks), never "runs without throwing".
+   - Prove every new or modified test locks its invariant by confirming it fails without the fix, on a negative case, or under targeted mutation so the same defect is never solved twice.
 3. Run deterministic gates in order via `just check-fast` / `just check-all`:
    - Static checks (format, `bistre_guard`, `bistre_i18n`, `dead-code --strict`, `cargo clippy -D warnings`, `flutter analyze` + `bistre_lints`, `cargo-deny`).
    - Targeted unit and integration tests for modified modules.
    - Full regression suite (`just check-all`) plus `just ui-gallery` and PNG review when UI files changed.
-4. For `R2`/`R3` changes, audit the final `git diff` against `AGENTS.md`.
+4. For `R2`/`R3` changes, audit the final `git diff` against `AGENTS.md`. Stop once verification passes without extra polish.
 5. Report exact commands run, pass/fail outcomes, test-strength proof, and any `NOT RUN` gaps.
 
 ## Guardrails

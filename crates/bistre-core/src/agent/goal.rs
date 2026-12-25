@@ -46,7 +46,7 @@ const fn default_max_checks() -> u32 {
 }
 
 /// The user turn a work check sends for an explicit open goal.
-pub(crate) const GOAL_CHECK_PROMPT: &str = "The goal is still open. Compare the work so far with the goal. If any part is unfinished or unchecked, continue it now. If every part is done and checked, call `goal_complete`.";
+pub(crate) const GOAL_CHECK_PROMPT: &str = "The goal is still open. Compare the work against the goal using concrete evidence. Continue any unfinished or unchecked part; once every part is verified, stop polishing and call `goal_complete`.";
 
 fn load_settings_or_warn(
     storage: &StorageHandle,
@@ -346,7 +346,7 @@ pub fn active_goal_reminder(
     }
     let goal = open_goal(storage, thread_id, mode)?;
     Some(format!(
-        "[Goal for this chat]\n{}\nWork toward this goal across your steps. Call `goal_complete` once every part is done and checked; never call it while a part is unfinished or unchecked.",
+        "[Goal for this chat]\n{}\nWork toward this goal across steps using verified evidence. Call `goal_complete` once every part is done and checked; stop without extra polish, and never call it while any part is unfinished or unchecked.",
         goal.objective
     ))
 }

@@ -59,6 +59,14 @@ deny = [
   { crate = "iced", reason = "GUI toolkits are forbidden in Rust crates." },
   { crate = "gtk", reason = "GUI toolkits are forbidden in Rust crates." },
   { crate = "gtk4", reason = "GUI toolkits are forbidden in Rust crates." },
+  # Binary-size lock-in (Spec 11): forbid subtracted HTTP/2, duplicate deflate, dense-DFA filter, and unused FRB crates.
+  { crate = "h2", reason = "Use HTTP/1.1 keep-alive via reqwest without http2/h2 to keep daemon and Android FFI binaries small." },
+  { crate = "zlib-rs", reason = "Reuse flate2 miniz_oxide instead of compiling a second deflate engine (zlib-rs)." },
+  { crate = "matchers", reason = "Avoid tracing-subscriber env-filter/matchers which pulls regex-automata dense DFA into bistre-daemon." },
+  { crate = "threadpool", reason = "Keep flutter_rust_bridge thread-pool disabled; all FFI bindings use wrap_sync or wrap_async." },
+  { crate = "android_logger", reason = "Keep flutter_rust_bridge user-utils disabled on Android." },
+  { crate = "oslog", reason = "Keep flutter_rust_bridge user-utils disabled." },
+  { crate = "console_error_panic_hook", reason = "WASM panic hook is unused in native desktop/Android builds." },
 ]
 
 [sources]

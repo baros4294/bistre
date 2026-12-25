@@ -48,13 +48,12 @@ target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "ole32.lib" "shell32.l
 if(MSVC)
   # Restrict static OS DLL lookup strictly to the application directory and System32:
   # 0x0A00 = LOAD_LIBRARY_SEARCH_APPLICATION_DIR (0x200) | LOAD_LIBRARY_SEARCH_SYSTEM32 (0x800).
-  # Delay-load Media Foundation, OLE Automation, and WIC so they stay unmapped while idle.
+  # Delay-load Media Foundation and OLE Automation so they stay unmapped while idle.
   target_link_libraries(${BINARY_NAME} PRIVATE "delayimp.lib")
   target_link_options(${BINARY_NAME} PRIVATE
     "/DEPENDENTLOADFLAG:0x0A00"
     "/DELAYLOAD:mfplat.dll"
     "/DELAYLOAD:oleaut32.dll"
-    "/DELAYLOAD:windowscodecs.dll"
   )
 endif()
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")

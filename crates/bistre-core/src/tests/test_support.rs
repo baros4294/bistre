@@ -446,8 +446,8 @@ pub(crate) fn user_turn(text: &str) -> Vec<NodeRecord> {
     }]
 }
 
-/// Where a built-in model prompt breaks the prompt rules (`AGENTS.md` section 5): a word in
-/// capitals for emphasis, or a vague trigger the model cannot check.
+/// Where a built-in model prompt breaks the prompt rules (`docs/STACK.md` section 5): an em dash,
+/// a word in capitals for emphasis, or a vague trigger the model cannot check.
 pub(crate) fn prompt_rule_breaks(prompt: &str) -> Vec<String> {
     const VAGUE: [&str; 6] = [
         "naturally",
@@ -457,11 +457,16 @@ pub(crate) fn prompt_rule_breaks(prompt: &str) -> Vec<String> {
         "as needed",
         "appropriate",
     ];
-    let mut breaks: Vec<String> = prompt
-        .split(|c: char| !c.is_ascii_alphabetic())
-        .filter(|w| w.len() >= 3 && w.chars().all(|c| c.is_ascii_uppercase()))
-        .map(|w| format!("capitals: {w}"))
-        .collect();
+    let mut breaks: Vec<String> = Vec::new();
+    if prompt.contains('\u{2014}') {
+        breaks.push("em-dash: U+2014".to_owned());
+    }
+    breaks.extend(
+        prompt
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .filter(|w| w.len() >= 3 && w.chars().all(|c| c.is_ascii_uppercase()))
+            .map(|w| format!("capitals: {w}")),
+    );
     let lower = prompt.to_lowercase();
     breaks.extend(
         VAGUE

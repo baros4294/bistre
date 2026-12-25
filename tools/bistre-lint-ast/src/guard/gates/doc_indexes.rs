@@ -14,9 +14,6 @@ lazy_re!(
     r"`((?:docs|crates|apps|tools|l10n|scripts|\.github|\.agents)/[A-Za-z0-9_./\-]+)`"
 );
 lazy_re!(RE_BARE_SOURCE_FILE, r"`([A-Za-z0-9_.\-]+\.(?:dart|rs))`");
-
-/// Docs temporarily deferred from bare-filename enforcement while PR #189 owns them.
-const BARE_FILENAME_DEFERRED_DOCS: &[&str] = &["docs/specs/08-sepia-book-ui.md"];
 lazy_re!(RE_SKILL_FM, r"(?s)^---\n(.*?)\n---");
 lazy_re!(RE_LINT_RULE_NAME, r"'(bistre_[a-z0-9_]+)'");
 lazy_re!(
@@ -26,6 +23,10 @@ lazy_re!(
 lazy_re!(
     RE_JUST_CMD_REF,
     r#"(?:^|[\s`'"(\t])just\s+([a-z][a-z0-9_-]*)\b"#
+);
+lazy_re!(
+    RE_BACKTICK_JUST_REF,
+    r"`just\s+([a-z][a-z0-9_-]*)(?:\s[^`]*)?`"
 );
 
 pub(crate) fn check_doc_paths_and_indexes(
@@ -67,11 +68,11 @@ pub(crate) fn check_doc_paths_and_indexes(
         ));
     }
     let skill_docs = check_skills_frontmatter(repo_root, findings);
-    check_backtick_paths(repo_root, &skill_docs, findings);
+    check_backtick_paths(repo_root, files, &skill_docs, findings);
     check_bare_source_filenames(repo_root, files, findings);
     check_readme_boilerplate(repo_root, findings);
     check_bistre_lints_registration(repo_root, findings);
-    check_just_recipe_parity(repo_root, findings);
+    check_just_recipe_parity(repo_root, files, findings);
 }
 
 fn check_specs_indexed(repo_root: &Path, agents_text: &str, findings: &mut Vec<Finding>) {
@@ -196,45 +197,71 @@ fn check_skills_frontmatter(repo_root: &Path, findings: &mut Vec<Finding>) -> Ve
     skill_docs
 }
 
-fn check_backtick_paths(repo_root: &Path, skill_docs: &[String], findings: &mut Vec<Finding>) {
+fn check_backtick_paths(
+    repo_root: &Path,
+    files: &[String],
+    skill_docs: &[String],
+    findings: &mut Vec<Finding>,
+) {
     let Some(re) = RE_PATH_SPAN.as_ref() else {
         return;
     };
-    let mut checked: Vec<String> = vec![
-        "AGENTS.md".to_owned(),
-        "README.md".to_owned(),
-        "CONTRIBUTING.md".to_owned(),
-        "docs/STACK.md".to_owned(),
-        "docs/DESIGN.md".to_owned(),
-    ];
+    let mut checked: BTreeSet<String> = [
+        "AGENTS.md",
+        "README.md",
+        "CONTRIBUTING.md",
+        "docs/STACK.md",
+        "docs/DESIGN.md",
+    ]
+    .into_iter()
+    .map(ToOwned::to_owned)
+    .collect();
     checked.extend(skill_docs.iter().cloned());
+    for rel in files {
+        if has_ext_ci(rel, "md") && rel != "CHANGELOG.md" {
+            checked.insert(rel.clone());
+        }
+    }
     for rel in &checked {
         let Some(text) = read_string_opt(&repo_root.join(rel)) else {
             continue;
         };
-        let mut in_fence = false;
-        for (idx, line) in text.split('\n').enumerate() {
-            if line.trim_start().starts_with("```") {
-                in_fence = !in_fence;
+        if rel.starts_with("docs/adr/") && is_superseded_adr(&text) {
+            continue;
+        }
+        check_backtick_paths_in_doc(repo_root, rel, &text, re, findings);
+    }
+}
+
+fn check_backtick_paths_in_doc(
+    repo_root: &Path,
+    rel: &str,
+    text: &str,
+    re: &regex::Regex,
+    findings: &mut Vec<Finding>,
+) {
+    let mut in_fence = false;
+    for (idx, line) in text.split('\n').enumerate() {
+        if line.trim_start().starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        for caps in re.captures_iter(line) {
+            let raw = caps.get(1).map_or("", |m| m.as_str());
+            if is_symbolic_or_build_path(raw) || matches!(raw, "tools/list" | "tools/call") {
                 continue;
             }
-            if in_fence {
-                continue;
-            }
-            for caps in re.captures_iter(line) {
-                let raw = caps.get(1).map_or("", |m| m.as_str());
-                if is_symbolic_or_build_path(raw) {
-                    continue;
-                }
-                if !path_exists(&repo_root.join(raw.trim_end_matches('/'))) {
-                    findings.push(Finding::error(
-                        rel,
-                        idx + 1,
-                        "doc-path",
-                        format!("references nonexistent repo path `{raw}`"),
-                        "Update or remove the stale backticked repository path.",
-                    ));
-                }
+            if !path_exists(&repo_root.join(raw.trim_end_matches('/'))) {
+                findings.push(Finding::error(
+                    rel,
+                    idx + 1,
+                    "doc-path",
+                    format!("references nonexistent repo path `{raw}`"),
+                    "Update or remove the stale backticked repository path.",
+                ));
             }
         }
     }
@@ -312,7 +339,11 @@ fn check_bistre_lints_registration(repo_root: &Path, findings: &mut Vec<Finding>
     }
 }
 
-pub(crate) fn check_just_recipe_parity(repo_root: &Path, findings: &mut Vec<Finding>) {
+pub(crate) fn check_just_recipe_parity(
+    repo_root: &Path,
+    files: &[String],
+    findings: &mut Vec<Finding>,
+) {
     const TARGETS: &[&str] = &[
         "AGENTS.md",
         ".github/workflows/ci.yml",
@@ -321,10 +352,8 @@ pub(crate) fn check_just_recipe_parity(repo_root: &Path, findings: &mut Vec<Find
     let Some(just_text) = read_string_opt(&repo_root.join("justfile")) else {
         return;
     };
-    let Some(hdr_re) = RE_JUST_RECIPE_HDR.as_ref() else {
-        return;
-    };
-    let Some(cmd_re) = RE_JUST_CMD_REF.as_ref() else {
+    let (Some(hdr_re), Some(cmd_re)) = (RE_JUST_RECIPE_HDR.as_ref(), RE_JUST_CMD_REF.as_ref())
+    else {
         return;
     };
     let valid_recipes: BTreeSet<&str> = hdr_re
@@ -338,24 +367,55 @@ pub(crate) fn check_just_recipe_parity(repo_root: &Path, findings: &mut Vec<Find
         let Some(text) = read_string_opt(&repo_root.join(rel)) else {
             continue;
         };
-        for (idx, line) in text.lines().enumerate() {
-            let trimmed = line.trim_start();
-            if trimmed.starts_with('#') && rel != "AGENTS.md" {
+        scan_just_refs(
+            rel,
+            &text,
+            cmd_re,
+            &valid_recipes,
+            rel != "AGENTS.md",
+            findings,
+        );
+    }
+    if let Some(bt_re) = RE_BACKTICK_JUST_REF.as_ref() {
+        for rel in files {
+            if !has_ext_ci(rel, "md") || rel == "CHANGELOG.md" || rel == "AGENTS.md" {
                 continue;
             }
-            for caps in cmd_re.captures_iter(line) {
-                let Some(recipe) = caps.get(1).map(|m| m.as_str()) else {
-                    continue;
-                };
-                if !valid_recipes.contains(recipe) {
-                    findings.push(Finding::error(
-                        rel,
-                        idx + 1,
-                        "just-parity",
-                        format!("references nonexistent justfile recipe `just {recipe}`."),
-                        "Fix the recipe name or define the recipe in `justfile`.",
-                    ));
-                }
+            let Some(text) = read_string_opt(&repo_root.join(rel)) else {
+                continue;
+            };
+            if rel.starts_with("docs/adr/") && is_superseded_adr(&text) {
+                continue;
+            }
+            scan_just_refs(rel, &text, bt_re, &valid_recipes, false, findings);
+        }
+    }
+}
+
+fn scan_just_refs(
+    rel: &str,
+    text: &str,
+    re: &regex::Regex,
+    valid_recipes: &BTreeSet<&str>,
+    skip_hash_comments: bool,
+    findings: &mut Vec<Finding>,
+) {
+    for (idx, line) in text.lines().enumerate() {
+        if skip_hash_comments && line.trim_start().starts_with('#') {
+            continue;
+        }
+        for caps in re.captures_iter(line) {
+            let Some(recipe) = caps.get(1).map(|m| m.as_str()) else {
+                continue;
+            };
+            if !valid_recipes.contains(recipe) {
+                findings.push(Finding::error(
+                    rel,
+                    idx + 1,
+                    "just-parity",
+                    format!("references nonexistent justfile recipe `just {recipe}`."),
+                    "Fix the recipe name or define the recipe in `justfile`.",
+                ));
             }
         }
     }
@@ -369,6 +429,7 @@ fn is_symbolic_or_build_path(path: &str) -> bool {
         || path.contains('{')
         || path.contains('}')
         || path.contains("/build/")
+        || path.contains(".dart_tool")
         || path.starts_with("target/")
 }
 
@@ -386,7 +447,6 @@ fn check_bare_source_filenames(repo_root: &Path, files: &[String], findings: &mu
     for rel in files {
         if !(rel.starts_with("docs/specs/") || rel.starts_with("docs/adr/"))
             || !has_ext_ci(rel, "md")
-            || BARE_FILENAME_DEFERRED_DOCS.contains(&rel.as_str())
         {
             continue;
         }

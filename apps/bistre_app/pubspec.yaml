@@ -30,7 +30,7 @@ flutter:
   uses-material-design: false
   assets:
     - assets/l10n/
-    - assets/icons/
+    - assets/icons/bistre_icon.vec
     - assets/icons/ui/
     - assets/icons/assistants/
     - assets/icons/labs/

@@ -71,26 +71,14 @@ const THREAD_STACK_SIZE: Option<usize> = runtime_thread_stack_size(
     cfg!(feature = "in-process-engine"),
 );
 
-/// Zero-thread fallback pool for FRB `wrap_normal` calls.
+/// Zero-thread marker pool for FRB when the `thread-pool` feature is disabled.
 ///
-/// Spawns zero OS threads at startup; if a future `wrap_normal` binding is added, each job runs
-/// on an on-demand OS thread.
+/// Every generated binding in `frb_generated.rs` uses `wrap_sync` or `wrap_async`, so no
+/// `threadpool` crate or background worker pool is compiled or spawned.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct OnDemandThreadPool;
 
-impl BaseThreadPool for OnDemandThreadPool {
-    fn execute<F>(&self, job: F)
-    where
-        F: FnOnce() + Send + 'static,
-    {
-        if let Err(err) = std::thread::Builder::new()
-            .name("bistre-frb-normal".to_owned())
-            .spawn(job)
-        {
-            tracing::error!(error = %err, "failed to spawn on-demand FRB worker thread");
-        }
-    }
-}
+impl BaseThreadPool for OnDemandThreadPool {}
 
 fn build_async_runtime() -> SimpleAsyncRuntime {
     let mut builder = tokio::runtime::Builder::new_multi_thread();
@@ -120,13 +108,13 @@ pub static FLUTTER_RUST_BRIDGE_HANDLER: LazyLock<DefaultHandler<OnDemandThreadPo
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc;
     use std::time::Duration;
 
     use super::*;
 
     #[test]
     fn runtime_thread_limits_match_target_matrix() {
+        assert_eq!(size_of::<OnDemandThreadPool>(), 0);
         assert_eq!(runtime_thread_limits(false, false), (1, 2));
         assert_eq!(runtime_thread_limits(false, true), (4, 16));
         assert_eq!(runtime_thread_limits(true, true), (2, 4));
@@ -157,21 +145,6 @@ mod tests {
             assert_eq!(BLOCKING_KEEP_ALIVE, Duration::from_secs(2));
             assert_eq!(THREAD_STACK_SIZE, Some(512 * 1024));
         }
-    }
-
-    #[test]
-    fn on_demand_pool_runs_job() -> Result<(), Box<dyn std::error::Error>> {
-        let caller = std::thread::current().id();
-        let (tx, rx) = mpsc::channel();
-        OnDemandThreadPool.execute(move || {
-            let worker = std::thread::current().id();
-            if let Err(err) = tx.send(worker) {
-                tracing::error!(error = %err, "failed to deliver test result");
-            }
-        });
-        let worker = rx.recv_timeout(Duration::from_secs(2))?;
-        assert_ne!(worker, caller);
-        Ok(())
     }
 
     #[cfg(target_os = "linux")]

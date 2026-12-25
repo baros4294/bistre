@@ -219,10 +219,12 @@ void main() {
     expect(hostDrop, contains('DragAcceptFiles'));
     expect(hostDrop, isNot(contains('OleInitialize')));
 
-    // Media Foundation, OLE Automation, and WIC are delay-loaded under MSVC.
+    // Media Foundation and OLE Automation are delay-loaded under MSVC; WIC has
+    // no direct DLL imports (loaded via COM CoCreateInstance), so omitting
+    // /DELAYLOAD:windowscodecs.dll avoids MSVC linker warning LNK4199.
     expect(winCmake, contains('/DELAYLOAD:mfplat.dll'));
     expect(winCmake, contains('/DELAYLOAD:oleaut32.dll'));
-    expect(winCmake, contains('/DELAYLOAD:windowscodecs.dll'));
+    expect(winCmake, isNot(contains('/DELAYLOAD:windowscodecs.dll')));
 
     // Windows runner runs a one-shot post-boot heap compaction and working-set trim.
     expect(flutterWindow, contains('kPostBootTrimTimerId'));
