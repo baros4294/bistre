@@ -17,10 +17,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class AndroidLifecycleCoordinator(
     private val mainHandler: Handler = Handler(Looper.getMainLooper()),
-    private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "bistre-android-io").apply { isDaemon = true }
-    },
+    private val injectedExecutor: ExecutorService? = null,
 ) {
+    private val lazyExecutor = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        Executors.newSingleThreadExecutor { r ->
+            Thread(r, "bistre-android-io").apply { isDaemon = true }
+        }
+    }
+    private val ioExecutor: ExecutorService
+        get() = injectedExecutor ?: lazyExecutor.value
     private val destroyed = AtomicBoolean(false)
     private val channelLock = Any()
     private val registeredChannels = LinkedHashMap<String, MethodChannel>()
@@ -185,6 +190,10 @@ internal class AndroidLifecycleCoordinator(
         for (channel in channelsToDetach) {
             runCatching { channel.setMethodCallHandler(null) }
         }
-        ioExecutor.shutdownNow()
+        if (injectedExecutor != null) {
+            injectedExecutor.shutdownNow()
+        } else if (lazyExecutor.isInitialized()) {
+            lazyExecutor.value.shutdownNow()
+        }
     }
 }

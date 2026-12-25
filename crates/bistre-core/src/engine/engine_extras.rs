@@ -1,7 +1,10 @@
 //! Extended `InProcessEngine` use cases (multi-key reveal, catalog lookup, multimodal attachments,
 //! immediate steering, storage file manager, export/import, and live voice/TTS).
 
-use std::{path::Path, sync::Arc};
+use std::{
+    path::Path,
+    sync::{Arc, atomic::Ordering},
+};
 
 use bistre_protocol::{
     AppSettings, AttachmentInput, BistreError, BistreResult, DiagnosticKey, EngineEvent,
@@ -116,7 +119,16 @@ impl InProcessEngine {
         self.reset_user_settings() -> AppSettings => { let (storage, data_dir) = (Arc::clone(&self.storage), self.data_dir.clone()); let reset = blocking(move || storage_files::reset_user_settings(&storage, &data_dir)).await?; self.revoke_approvals(); Ok(reset) };
         self.list_storage_files() -> Vec<StorageFileEntry> => { let data_dir = self.data_dir.clone(); blocking(move || Ok(storage_files::list_storage_files(&data_dir))).await };
         self.delete_storage_file(rel_path: String) -> bool => { let data_dir = self.data_dir.clone(); blocking(move || storage_files::delete_storage_file(&data_dir, &rel_path)).await };
-        self.clean_unused_storage_files() -> u64 => { let (data_dir, storage) = (self.data_dir.clone(), Arc::clone(&self.storage)); blocking(move || storage_files::clean_unused_storage_files(&data_dir, &storage)).await };
+        self.clean_unused_storage_files() -> u64 => {
+            if self.active_runs.load(Ordering::SeqCst) > 0 {
+                return Err(crate::tool_spill::err_running("storage_gc_active_runs"));
+            }
+            let Ok(_maint) = self.maintenance_lock.try_lock() else {
+                return Err(crate::tool_spill::err_running("storage_gc_maintenance_busy"));
+            };
+            let (data_dir, storage) = (self.data_dir.clone(), Arc::clone(&self.storage));
+            blocking(move || storage_files::clean_unused_storage_files(&data_dir, &storage)).await
+        };
     }
 
     pub(crate) fn require_hydrated_provider(
