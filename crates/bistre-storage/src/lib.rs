@@ -11,6 +11,7 @@ mod batch_import;
 mod bg_tasks;
 mod boot_snapshot;
 mod catalog_repo;
+mod dag;
 pub mod durability;
 pub use bistre_protocol::failpoints;
 pub use bistre_protocol::{fail_point_bail, fail_point_hit};
@@ -104,8 +105,12 @@ pub use thread_queries::{
 pub const COMPACTION_FRONTIER_KV_PREFIX: &str = "thread_compaction_frontier:";
 pub use tool_commit::{AtomicToolPostDispatch, AtomicToolPreDispatch, ToolStepSettlement};
 
+pub use bistre_protocol::{
+    DagMigrationReport, DagNode, DagRef, NodeId, NodeKind, NodePayload, PlanScope,
+};
+
 /// Current canonical SQLite schema version (`PRAGMA user_version`).
-pub const CURRENT_SCHEMA_VERSION: u32 = 24;
+pub const CURRENT_SCHEMA_VERSION: u32 = 25;
 
 /// Default assistant identifier seeded strictly when a fresh install has zero assistants.
 pub const DEFAULT_ASSISTANT_ID: &str = "default_assistant";

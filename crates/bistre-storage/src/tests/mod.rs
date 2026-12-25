@@ -1,5 +1,6 @@
 mod batch_import_tests;
 mod core_tests;
+mod dag_tests;
 mod durability_tests;
 mod export_tests;
 mod fts_repair_tests;

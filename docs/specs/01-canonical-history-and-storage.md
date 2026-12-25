@@ -112,5 +112,10 @@ Bistre owns the master conversation graph locally in `<data_dir>/bistre.sqlite`.
 ## 17. Schema v23 Dual-Lane Steering (`schema_v23.rs`)
 - Idempotent `v22 -> v23` Expand (N-1 readable, `<db>.pre-v23.bak`): adds `steering_queue.lane TEXT NOT NULL DEFAULT 'follow_up'` + `idx_steering_queue_thread_status_lane(thread_id, status, lane, created_at_ms ASC)`. Adds `has_pending_steering_in_lane`, `drain_pending_steering_in_lane`, `promote_steering_lane`, `take_pending_steering_message` (`schema_v23_tests`).
 
-## 18. Schema v24 Subagent Worktree Metadata (`subagent_repo.rs`, `CURRENT_SCHEMA_VERSION = 24`)
+## 18. Schema v24 Subagent Worktree Metadata (`subagent_repo.rs`)
 - Idempotent `v23 -> v24` Expand (`apply_v23_to_v24_tx`, N-1 readable, `<db>.pre-v24.bak`): adds nullable `base_commit_sha`, `conflict_diff`, and `profile_name` TEXT columns to `agent_runs` via `add_column_if_missing`.
+
+## 19. Schema v25 Content-Addressed Node DAG (`dag/mod.rs`, `dag/migrate.rs`, `CURRENT_SCHEMA_VERSION = 25`)
+- Unified Primitive: `bistre-protocol::dag` defines the storage-independent `NodeId` (domain-separated canonical BLAKE3 hex), `NodeKind`, `NodePayload` (`Message`, `Plan`, `Diff`, `ToolCall`, `Artifact`, `SessionMeta`, `BranchFold`), `DagNode`, `DagRef`, and `InMemoryDag`.
+- Idempotent `v24 -> v25` Expand migration (`BEGIN IMMEDIATE` + `verify_db_integrity`, `<db>.pre-v25.bak`): creates `dag_nodes(thread_id, id, kind, payload_json, legacy_id, created_at_ms, PRIMARY KEY (thread_id, id))`, `dag_edges(thread_id, child_id, parent_id, ord, CHECK (child_id != parent_id), composite FKs)`, and `dag_refs(thread_id, ref_name, head_node_id, updated_at_ms, composite FK)`.
+- Lossless Consolidation & Compatibility: migrates pre-DAG silos (`nodes`, `subagent_transcript_nodes`, `workspace_checkpoints`, `run_steps`, `attachments`, per-thread `kv_meta` goals/todos/settings, and `drafts`) into the Node DAG while preserving legacy tables for 100% FFI/daemon/Flutter compatibility; live `append_node` mirrors new messages into `dag_nodes`/`dag_refs` inside the same transaction. Locked by `dag_tests::storage_schema_silo_guard`.

@@ -5,8 +5,7 @@
 //! `BEGIN IMMEDIATE` transaction so a crash can never duplicate committed text with stale WAL chunks.
 
 use bistre_protocol::{
-    AgentRunRecord, BistreError, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, NodeRecord,
-    NodeRole, RunStatus, SpendPurpose,
+    AgentRunRecord, BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRecord, NodeRole,
 };
 use rusqlite::{Transaction, params};
 use uuid::Uuid;
@@ -62,6 +61,7 @@ pub(crate) fn append_thread_node(tx: &Transaction<'_>, node: &NodeRecord) -> Bis
     {
         return Err(BistreError::new(DiagnosticKey::StorageNotFound));
     }
+    crate::dag::mirror_legacy_node_in_tx(tx, node)?;
     Ok(())
 }
 
@@ -91,68 +91,10 @@ fn load_manual_continue_source(
     Ok((source_row.0, source_row.2, has_children))
 }
 
-/// Terminal `agent_runs` state update executed inside the atomic turn-commit transaction.
-#[derive(Debug, Clone)]
-pub struct AtomicRunCompletion {
-    pub status: RunStatus,
-    pub step_index: u32,
-    pub cost_micros: MoneyMicros,
-    pub error_key: Option<String>,
-}
-
-/// Wallet spend settlement executed inside the atomic turn-commit transaction.
-#[derive(Debug, Clone)]
-pub enum AtomicWalletSettlement {
-    /// Settles an existing `reserved` row with exact usage and request-id deduplication.
-    SettleReservation {
-        reservation_id: String,
-        request_id: Option<String>,
-        cost: MoneyMicros,
-        input_tokens: u64,
-        output_tokens: u64,
-        status: String,
-    },
-    /// Records a direct ledger entry when no reservation was held (e.g., loopback/free models).
-    RecordEntry {
-        thread_id: Option<String>,
-        provider_id: String,
-        model_id: String,
-        cost: MoneyMicros,
-        input_tokens: u64,
-        output_tokens: u64,
-        status: String,
-        purpose: SpendPurpose,
-    },
-}
-
-/// Optional run-completion, wallet-settlement, and event-log work folded into the turn commit TX.
-#[derive(Debug, Clone, Default)]
-pub struct AtomicTurnFinalization {
-    pub run_completion: Option<AtomicRunCompletion>,
-    pub wallet_settlement: Option<AtomicWalletSettlement>,
-    pub log_events: bool,
-}
-
-/// Result of a unified atomic assistant turn commit.
-#[derive(Debug, Clone)]
-pub struct AtomicCommitResult {
-    pub node: NodeRecord,
-    pub run: Option<AgentRunRecord>,
-}
-
-/// Owned payload for [`StorageHandle::commit_assistant_turn_atomic`].
-/// When `source_node_id` is `Some`, executes manual-continue in-place update or sibling branch.
-#[derive(Debug, Clone)]
-pub struct AtomicAssistantCommit {
-    pub run_id: String,
-    pub thread_id: String,
-    pub parent_id: Option<String>,
-    pub source_node_id: Option<String>,
-    pub content: String,
-    pub provider_meta_json: Option<String>,
-    pub created_at_ms: i64,
-    pub finalization: AtomicTurnFinalization,
-}
+pub use bistre_protocol::storage_dto::{
+    AtomicAssistantCommit, AtomicCommitResult, AtomicRunCompletion, AtomicTurnFinalization,
+    AtomicWalletSettlement,
+};
 
 type FinalizeOutcome = (Option<AgentRunRecord>, Vec<(u64, EngineEvent)>);
 

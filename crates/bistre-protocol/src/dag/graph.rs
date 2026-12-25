@@ -1,0 +1,200 @@
+//! Pure in-memory Node DAG graph traversal, cycle validation, branching, and head refs.
+
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+
+use crate::{BistreError, BistreResult, DiagnosticKey};
+
+use super::{DagNode, DagRef, NodeId};
+
+/// Upper bound on ancestor walks to prevent unbounded traversal.
+pub const MAX_DAG_TRAVERSAL_NODES: usize = 100_000;
+
+/// Storage-independent content-addressed Node DAG with branch/head references.
+#[derive(Debug, Default, Clone)]
+pub struct InMemoryDag {
+    nodes: HashMap<NodeId, DagNode>,
+    refs: BTreeMap<(String, String), DagRef>,
+}
+
+impl InMemoryDag {
+    /// Creates an empty in-memory DAG.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Inserts `node` after verifying its content-addressed [`NodeId`], parent existence,
+    /// thread ownership, and acyclicity. Re-inserting an identical [`NodeId`] is an idempotent
+    /// deduplicated no-op returning `Ok(false)`.
+    pub fn insert(&mut self, node: DagNode) -> BistreResult<bool> {
+        node.verify_id()?;
+        if self.nodes.contains_key(&node.id) {
+            return Ok(false);
+        }
+        let mut seen_parents = HashSet::with_capacity(node.parents.len());
+        for parent_id in &node.parents {
+            if parent_id == &node.id {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "dag_self_parent",
+                ));
+            }
+            if !seen_parents.insert(parent_id) {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "dag_duplicate_parent",
+                ));
+            }
+            let parent = self.nodes.get(parent_id).ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::StorageNotFound, "dag_parent_missing")
+            })?;
+            if parent.thread_id != node.thread_id {
+                return Err(BistreError::new(DiagnosticKey::StorageParentThreadMismatch));
+            }
+        }
+        self.nodes.insert(node.id.clone(), node);
+        Ok(true)
+    }
+
+    /// Returns a node by its content-addressed [`NodeId`].
+    #[must_use]
+    pub fn get(&self, id: &NodeId) -> Option<&DagNode> {
+        self.nodes.get(id)
+    }
+
+    /// Total number of unique content-addressed nodes in the DAG.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// Returns `true` when no nodes are stored.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+
+    /// Updates or creates a lightweight named head reference for `thread_id`.
+    pub fn set_ref(
+        &mut self,
+        thread_id: String,
+        ref_name: &str,
+        head_node_id: NodeId,
+        updated_at_ms: i64,
+    ) -> BistreResult<DagRef> {
+        let trimmed = ref_name.trim();
+        if trimmed.is_empty() {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "empty_dag_ref_name",
+            ));
+        }
+        let head = self.nodes.get(&head_node_id).ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::StorageNotFound, "dag_ref_target_missing")
+        })?;
+        if head.thread_id != thread_id {
+            return Err(BistreError::new(DiagnosticKey::StorageParentThreadMismatch));
+        }
+        let dag_ref = DagRef {
+            thread_id: thread_id.clone(),
+            ref_name: trimmed.to_owned(),
+            head_node_id,
+            updated_at_ms,
+        };
+        self.refs
+            .insert((thread_id, trimmed.to_owned()), dag_ref.clone());
+        Ok(dag_ref)
+    }
+
+    /// Looks up a named head reference for `thread_id`.
+    #[must_use]
+    pub fn get_ref(&self, thread_id: &str, ref_name: &str) -> Option<&DagRef> {
+        self.refs.get(&(thread_id.to_owned(), ref_name.to_owned()))
+    }
+
+    /// Lists all named head references belonging to `thread_id`.
+    #[must_use]
+    pub fn list_refs(&self, thread_id: &str) -> Vec<&DagRef> {
+        self.refs
+            .iter()
+            .filter(|((tid, _), _)| tid == thread_id)
+            .map(|(_, r)| r)
+            .collect()
+    }
+
+    /// Walks the primary-parent chain (`parents[0]`) from `head` back to root, returning
+    /// nodes in chronological (root-to-head) order.
+    pub fn linear_branch(&self, head: &NodeId) -> BistreResult<Vec<&DagNode>> {
+        let mut out = Vec::new();
+        let mut visited = HashSet::new();
+        let mut cursor = Some(head);
+        while let Some(id) = cursor {
+            if out.len() >= MAX_DAG_TRAVERSAL_NODES {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "dag_traversal_limit",
+                ));
+            }
+            if !visited.insert(id) {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "dag_cycle_detected",
+                ));
+            }
+            let node = self
+                .nodes
+                .get(id)
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            out.push(node);
+            cursor = node.parents.first();
+        }
+        out.reverse();
+        Ok(out)
+    }
+
+    /// Collects all reachable ancestors of `head` (including `head`) in breadth-first order.
+    pub fn ancestors(&self, head: &NodeId) -> BistreResult<Vec<&DagNode>> {
+        let start = self
+            .nodes
+            .get(head)
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        let mut out = Vec::new();
+        let mut visited = HashSet::new();
+        let mut queue = VecDeque::new();
+        visited.insert(&start.id);
+        queue.push_back(start);
+        while let Some(node) = queue.pop_front() {
+            if out.len() >= MAX_DAG_TRAVERSAL_NODES {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "dag_traversal_limit",
+                ));
+            }
+            out.push(node);
+            for pid in &node.parents {
+                if let Some(parent) = self.nodes.get(pid)
+                    && visited.insert(&parent.id)
+                {
+                    queue.push_back(parent);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Finds the nearest common ancestor of two nodes (useful for branch folding and diffing).
+    #[must_use]
+    pub fn common_ancestor(&self, a: &NodeId, b: &NodeId) -> Option<NodeId> {
+        let Ok(a_anc) = self.ancestors(a) else {
+            return None;
+        };
+        let a_set: HashSet<&NodeId> = a_anc.into_iter().map(|n| &n.id).collect();
+        let Ok(b_anc) = self.ancestors(b) else {
+            return None;
+        };
+        b_anc
+            .into_iter()
+            .find(|n| a_set.contains(&n.id))
+            .map(|n| n.id.clone())
+    }
+}
