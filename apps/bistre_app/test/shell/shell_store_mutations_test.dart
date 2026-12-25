@@ -6,6 +6,8 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
+import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
@@ -614,6 +616,152 @@ void main() {
       (null, false),
     );
   });
+
+  test('recordToolActivityFor caps payloads safely and endLiveRun evicts LRU threads', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final t0 = gw.seedThread(title: 'Active', updatedAtMs: 100);
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/test');
+
+    final argsWithEmoji =
+        '${'a' * (kMaxToolActivityArgsChars - 1)}\u{1F600}tail';
+    final diffWithEmoji =
+        '${'+' * (kMaxToolActivityDiffChars - 1)}\u{1F600}tail';
+    ctrl.recordToolActivityFor(
+      ToolActivityEntry(
+        id: 'c0',
+        toolName: 'edit_file',
+        summary: 'edit',
+        status: 'completed',
+        argumentsJson: argsWithEmoji,
+        outputText: 'x' * (kMaxToolActivityOutputChars + 50),
+        diffText: diffWithEmoji,
+        threadId: t0.id,
+        runId: 'r0',
+      ),
+    );
+    final capped = ctrl.session.toolActivitiesByThread[t0.id]!.single;
+    expect(capped.argumentsJson.length, kMaxToolActivityArgsChars + 1);
+    expect(capped.argumentsJson.endsWith('\u{1F600}'), isTrue);
+    expect(capped.diffText!.length, kMaxToolActivityDiffChars + 1);
+    expect(capped.diffText!.endsWith('\u{1F600}'), isTrue);
+    expect(capped.outputText.length, kMaxToolActivityOutputChars);
+
+    ctrl.session.liveRuns['t-live'] = 'n-live';
+    ctrl.recordToolActivityFor(
+      const ToolActivityEntry(
+        id: 'c-live',
+        toolName: 'shell',
+        summary: 'live',
+        status: 'running',
+        threadId: 't-live',
+        runId: 'r-live',
+      ),
+    );
+    ctrl.recordToolActivityFor(
+      const ToolActivityEntry(
+        id: 'c-wait',
+        toolName: 'shell',
+        summary: 'wait',
+        status: 'awaiting_approval',
+        threadId: 't-wait',
+        runId: 'r-wait',
+      ),
+    );
+
+    const totalDone = kMaxRetainedToolActivityThreads + 2;
+    for (var i = 0; i < totalDone; i++) {
+      final tid = 't-done-$i';
+      ctrl.session.liveRuns[tid] = 'n-$i';
+      ctrl.recordToolActivityFor(
+        ToolActivityEntry(
+          id: 'c-$i',
+          toolName: 'shell',
+          summary: 'done $i',
+          status: 'completed',
+          threadId: tid,
+          runId: 'r-$i',
+        ),
+      );
+      ctrl.session.endLiveRun(tid);
+    }
+
+    final cache = ctrl.session.toolActivitiesByThread;
+    expect(cache.containsKey(t0.id), isTrue);
+    expect(cache.containsKey('t-live'), isTrue);
+    expect(cache.containsKey('t-wait'), isTrue);
+    expect(cache.containsKey('t-done-0'), isFalse);
+    expect(cache.containsKey('t-done-1'), isFalse);
+    for (var i = 2; i < totalDone; i++) {
+      expect(cache.containsKey('t-done-$i'), isTrue);
+    }
+  });
+
+  testWidgets(
+    'background run events do not rebuild SettingsWorkspace while settings updates do',
+    (tester) async {
+      final (gw, _, second) = seedThreadPair(
+        'First',
+        'Second',
+        firstMsg: 'hello',
+      );
+      await withShell(tester, gw: gw, (shell) async {
+        final ctrl = shell.controller;
+        ctrl.openSettings();
+        await tester.pumpAndSettle();
+
+        final counter = _RegionRebuildCounter()..attach();
+        gw
+          ..emit(RunStartedEvent(threadId: second.id, nodeId: 'bg-1'))
+          ..emit(
+            ToolExecutionUpdatedEvent(
+              threadId: second.id,
+              runId: 'r-bg',
+              callId: 'c-bg',
+              toolName: 'shell',
+              summary: 'echo ok',
+              status: 'completed',
+              argumentsJson: '{}',
+              riskTier: 'tier0_read_only',
+              outputText: 'ok',
+              durationMs: 5,
+            ),
+          )
+          ..emit(
+            NodeCommittedEvent(
+              EngineNode(
+                id: 'bg-node-1',
+                threadId: second.id,
+                role: 'assistant',
+                content: 'Background reply',
+                createdAtMs: 1000,
+              ),
+            ),
+          );
+        ctrl.notify(StoreMask.run);
+        await tester.pump();
+        expect(counter.settings, 0);
+
+        ctrl.session.setSettingsDiagnostic('diag.storage.io_error');
+        await tester.pump();
+        expect(counter.settings, greaterThan(0));
+
+        counter.reset();
+        ctrl.clearSettingsDiagnostic();
+        await tester.pump();
+        expect(counter.settings, greaterThan(0));
+
+        counter.reset();
+        ctrl.catalog.notify();
+        await tester.pump();
+        expect(counter.settings, greaterThan(0));
+      });
+    },
+  );
   registerOnboardingVerifyAndPickerTests();
   registerShellNoticeActionTests();
 }
@@ -643,12 +791,14 @@ class _RegionRebuildCounter {
   int composer = 0;
   int sidebar = 0;
   int header = 0;
+  int settings = 0;
 
   void reset() {
     feed = 0;
     composer = 0;
     sidebar = 0;
     header = 0;
+    settings = 0;
   }
 
   void attach() {
@@ -660,6 +810,7 @@ class _RegionRebuildCounter {
       if (w is FolioComposer) composer++;
       if (w is FolioSidebar) sidebar++;
       if (w is HeaderTitleRow) header++;
+      if (w is SettingsWorkspace) settings++;
     };
     addTearDown(() => debugOnRebuildDirtyWidget = prev);
   }

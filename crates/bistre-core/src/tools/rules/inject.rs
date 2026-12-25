@@ -24,21 +24,28 @@ const MAX_EXTRACTED_PATHS: usize = 64;
 const MAX_INJECTED_RULES_PER_THREAD: usize = 256;
 
 /// Assembles the static instructions block (user-global first, then workspace roots) wrapped in
-/// `<untrusted_workspace_file>` tags and bounded to `MAX_STATIC_INSTRUCTIONS_BYTES`.
+/// randomized-nonce `<untrusted_data_*>` tags with raw content budgeted to
+/// `MAX_STATIC_INSTRUCTIONS_BYTES` before wrapping.
 pub(crate) fn build_static_instructions_block(
     storage: &StorageHandle,
     roots: &[PathBuf],
     home_dir: Option<&Path>,
 ) -> String {
     let mut instr = String::new();
+    let mut remaining = MAX_STATIC_INSTRUCTIONS_BYTES;
     for (label, text) in discover_user_global_instructions(
         storage.db_path().parent(),
         home_dir,
         external_user_dirs_enabled(storage),
     ) {
-        append_wrapped(&mut instr, &label, &text);
+        if !append_wrapped_budgeted(&mut instr, &label, &text, &mut remaining) {
+            break;
+        }
     }
     for root in roots {
+        if remaining == 0 {
+            break;
+        }
         for (path, text) in skills::discover_workspace_instructions(root) {
             let label = path.strip_prefix(root).map_or_else(
                 |_| {
@@ -49,30 +56,41 @@ pub(crate) fn build_static_instructions_block(
                 },
                 |r| r.to_string_lossy().replace('\\', "/"),
             );
-            append_wrapped(&mut instr, &label, &text);
+            if !append_wrapped_budgeted(&mut instr, &label, &text, &mut remaining) {
+                break;
+            }
         }
     }
-    truncate_utf8(instr, MAX_STATIC_INSTRUCTIONS_BYTES)
+    instr
 }
 
-fn append_wrapped(dst: &mut String, label: &str, text: &str) {
+fn append_wrapped_budgeted(
+    dst: &mut String,
+    label: &str,
+    text: &str,
+    remaining_budget: &mut usize,
+) -> bool {
+    if *remaining_budget == 0 {
+        return false;
+    }
+    let body = format!("[Workspace instructions from {label}]\n{text}");
+    let consumed = body.len().min(*remaining_budget);
+    let wrapped = crate::tools::untrusted::wrap_untrusted_bounded(
+        &format!("workspace_file:{label}"),
+        &body,
+        *remaining_budget,
+    );
+    *remaining_budget = remaining_budget.saturating_sub(consumed);
     if !dst.is_empty() {
         dst.push_str("\n\n");
     }
-    dst.push_str(&skills::format_untrusted_instruction(label, text));
-}
-
-fn truncate_utf8(mut text: String, max_bytes: usize) -> String {
-    if text.len() > max_bytes {
-        text.truncate(text.floor_char_boundary(max_bytes));
-        text.push_str("\n[...truncated...]");
-    }
-    text
+    dst.push_str(&wrapped);
+    *remaining_budget > 0
 }
 
 /// Discovers unseen nested ancestor and path-scoped `.claude/rules/*.md` files touched by a
 /// workspace file tool (`read`, `edit`, `write`, `grep`, `glob`) and appends them once per thread
-/// to `out.output_text` inside `<untrusted_workspace_file>` tags.
+/// to `out.output_text` inside randomized-nonce `<untrusted_data_*>` tags.
 pub(crate) fn append_lazy_rules_for_tool(
     storage: &StorageHandle,
     roots: &[PathBuf],
@@ -100,17 +118,19 @@ pub(crate) fn append_lazy_rules_for_tool(
         .into_iter()
         .collect();
     let mut block = String::new();
+    let mut remaining = MAX_NESTED_RULES_BYTES;
     for ((rel, text), key) in discovered.into_iter().zip(keys) {
-        if claimed.contains(&key) {
-            append_wrapped(&mut block, &rel, &text);
+        if claimed.contains(&key)
+            && !append_wrapped_budgeted(&mut block, &rel, &text, &mut remaining)
+        {
+            break;
         }
     }
     if !block.is_empty() {
         if !out.output_text.is_empty() {
             out.output_text.push_str("\n\n");
         }
-        out.output_text
-            .push_str(&truncate_utf8(block, MAX_NESTED_RULES_BYTES));
+        out.output_text.push_str(&block);
     }
 }
 
@@ -164,6 +184,12 @@ fn collect_output_paths(output_text: &str, is_grep: bool, out: &mut Vec<String>)
     for line in output_text.lines() {
         if out.len() >= MAX_EXTRACTED_PATHS {
             break;
+        }
+        let trimmed_line = line.trim();
+        if trimmed_line.starts_with("<untrusted_data_")
+            || trimmed_line.starts_with("</untrusted_data_")
+        {
+            continue;
         }
         let raw = if is_grep {
             let Some((path_part, rest)) = line.split_once(':') else {

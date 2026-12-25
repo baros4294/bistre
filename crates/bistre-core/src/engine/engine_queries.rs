@@ -105,10 +105,13 @@ pub(crate) fn init_http_lock(
     http_clients::SwappableHttpPool::with_optional_client(preseeded, providers::build_http_client)
 }
 
+/// Idle delay before running the deferred read-only integrity check after a clean boot.
+const DEFERRED_INTEGRITY_IDLE_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// Runs interrupted-run recovery during engine open, logging any non-fatal failure,
-/// and forwards deferred storage integrity faults onto the engine event bus.
+/// and schedules deferred background storage verification on clean-booted databases.
 pub(crate) fn recover_interrupted_on_boot(
-    storage: &StorageHandle,
+    storage: &Arc<StorageHandle>,
     events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
 ) {
     match crate::durability::recover_interrupted_runs(storage, events_tx) {
@@ -124,6 +127,42 @@ pub(crate) fn recover_interrupted_on_boot(
             crate::events::warn_err(&err, "boot recovery of interrupted agent runs failed");
         }
     }
+    if storage.boot_integrity_skipped() {
+        spawn_deferred_integrity_check(Arc::downgrade(storage), events_tx.clone());
+    }
+}
+
+fn spawn_deferred_integrity_check(
+    weak_storage: std::sync::Weak<StorageHandle>,
+    events_tx: tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
+) {
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    handle.spawn(async move {
+        tokio::time::sleep(DEFERRED_INTEGRITY_IDLE_DELAY).await;
+        let Some(storage) = weak_storage.upgrade() else {
+            return;
+        };
+        if storage.is_shutting_down() {
+            return;
+        }
+        match tokio::task::spawn_blocking(move || storage.verify_integrity_background()).await {
+            Ok(Ok(bistre_storage::BackgroundIntegrityOutcome::Verified)) => {
+                tracing::debug!("deferred background storage integrity check passed");
+            }
+            Ok(Ok(bistre_storage::BackgroundIntegrityOutcome::Cancelled)) => {
+                tracing::debug!("deferred background storage integrity check yielded for quiesce");
+            }
+            Ok(Err(err)) => {
+                crate::events::warn_err(&err, "deferred background storage integrity check failed");
+                crate::events::emit_diag(&events_tx, err.key, err.detail_code);
+            }
+            Err(join_err) => {
+                tracing::warn!(error = %join_err, "deferred storage integrity task panicked");
+            }
+        }
+    });
 }
 
 /// Resolved execution parameters shared by send, regenerate, and continue turn entrypoints.

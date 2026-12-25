@@ -66,7 +66,6 @@ pub(crate) fn finish_stream(dialect: ProviderDialect, state: &mut StreamState) -
     state.finalize(dialect);
     if !state.out.cancelled
         && !state.terminal.is_seen()
-        && !state.out.background_in_progress
         && state.out.full_text.is_empty()
         && state.out.thinking_text.is_empty()
         && state.out.tool_calls.is_empty()

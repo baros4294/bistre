@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 
 use bistre_protocol::{
-    AppSettings, BistreError, BistreResult, CronJobRecord, DiagnosticKey, MemoryEntryRecord,
+    AppSettings, BistreError, BistreResult, CronJobRecord, DagNode, DagRef, DiagnosticKey,
+    MemoryEntryRecord, NodeId, NodePayload,
 };
 pub use bistre_protocol::{
     ImportedNodeInput, ImportedThreadInput, SettingsBundleTxInput, toposort_imported_nodes,
@@ -90,36 +91,32 @@ fn insert_imported_thread(
     )?;
 
     let ordered_indices = toposort_imported_nodes(&bundle.nodes)?;
-    let mut id_map: HashMap<&str, String> = HashMap::with_capacity(bundle.nodes.len());
-    let mut last_inserted_id: Option<String> = None;
+    let mut id_map: HashMap<&str, NodeId> = HashMap::with_capacity(bundle.nodes.len());
+    let mut last_inserted_id: Option<NodeId> = None;
     for idx in ordered_indices {
         let Some(node) = bundle.nodes.get(idx) else {
             continue;
         };
-        let new_id = Uuid::now_v7().to_string();
-        let mapped_parent = node
+        let mapped_parent: Vec<NodeId> = node
             .parent_old_id
             .as_deref()
             .and_then(|old| id_map.get(old))
-            .cloned();
-        exec_cached(
-            tx,
-            "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                &new_id,
-                &thread_id,
-                mapped_parent,
-                node.role.as_str(),
-                &node.content,
-                node.provider_meta_json.as_deref(),
-                now
-            ],
-        )?;
-        crate::search::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
+            .cloned()
+            .into_iter()
+            .collect();
+        let payload = NodePayload::Message {
+            role: node.role,
+            content: node.content.clone(),
+            provider_meta_json: node.provider_meta_json.clone(),
+            sub_run_id: None,
+            legacy_node_id: Some(Uuid::now_v7().to_string()),
+        };
+        let dag_node = DagNode::new(thread_id.clone(), mapped_parent, payload, now)?;
+        crate::dag::insert_dag_node_in_tx(tx, &dag_node)?;
         if !node.old_id.is_empty() {
-            id_map.insert(node.old_id.as_str(), new_id.clone());
+            id_map.insert(node.old_id.as_str(), dag_node.id.clone());
         }
-        last_inserted_id = Some(new_id);
+        last_inserted_id = Some(dag_node.id);
     }
     let head_id = bundle
         .active_head_old_id
@@ -127,10 +124,19 @@ fn insert_imported_thread(
         .and_then(|old| id_map.get(old).cloned())
         .or(last_inserted_id);
     if let Some(head) = head_id {
+        crate::dag::upsert_dag_ref_in_tx(
+            tx,
+            &DagRef {
+                thread_id: thread_id.clone(),
+                ref_name: "main".to_owned(),
+                head_node_id: head.clone(),
+                updated_at_ms: now,
+            },
+        )?;
         exec_cached(
             tx,
             "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
-            params![head, now, &thread_id],
+            params![head.as_str(), now, &thread_id],
         )?;
     }
     Ok(())

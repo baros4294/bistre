@@ -76,6 +76,11 @@ async fn shutdown_inner_persists_promoted_bg_task_and_marks_storage_clean() -> T
     drop(engine);
 
     let reopened = StorageHandle::open(&db_path)?;
+    assert!(reopened.boot_integrity_skipped());
+    assert_eq!(
+        reopened.get_kv_meta(bistre_storage::KV_CLEAN_SHUTDOWN_KEY)?,
+        None
+    );
     let tasks = reopened.list_background_tasks(Some(&thread.id), 10)?;
     let [task] = tasks.as_slice() else {
         return Err(format!("expected 1 persisted bg task, got {}", tasks.len()).into());
@@ -103,7 +108,47 @@ async fn shutdown_inner_with_hung_run_aborts_and_marks_storage_unclean() -> Test
     drop(engine);
 
     let reopened = StorageHandle::open(&db_path)?;
+    assert!(!reopened.boot_integrity_skipped());
     reopened.shutdown()?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn deferred_integrity_emits_corrupt_diagnostic() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("bistre.sqlite");
+    {
+        let seed = open_test_engine(dir.path())?;
+        seed.shutdown().await?;
+    }
+    bistre_storage::durability::inject_orphan_node_for_test(&db_path)?;
+
+    let engine = open_test_engine(dir.path())?;
+    assert!(engine.storage().boot_integrity_skipped());
+    let mut events = engine.subscribe_events();
+
+    let fault = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            match events.recv().await {
+                Ok(bistre_protocol::EngineEvent::DiagnosticRaised { key, detail_code }) => {
+                    return Ok::<_, Box<dyn std::error::Error>>((key, detail_code));
+                }
+                Ok(_) => {}
+                Err(err) => return Err(err.into()),
+            }
+        }
+    })
+    .await??;
+
+    let err = bistre_protocol::BistreError {
+        key: fault.0,
+        detail_code: fault.1,
+    };
+    assert_eq!(
+        bistre_storage::durability::classify_storage_error(&err),
+        bistre_storage::durability::StorageErrorKind::StorageCorrupt
+    );
+    engine.shutdown().await?;
     Ok(())
 }
 

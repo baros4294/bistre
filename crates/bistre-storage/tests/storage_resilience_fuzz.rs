@@ -654,10 +654,10 @@ fn atomic_commit_manual_continue_clears_wal() -> TestResult {
         seq: 1,
         payload: "more".to_owned(),
     }])?;
-    let in_place = storage
+    let continued = storage
         .commit_assistant_turn_atomic(bistre_storage::AtomicAssistantCommit {
             run_id: run_id.clone(),
-            thread_id,
+            thread_id: thread_id.clone(),
             parent_id: Some(user_id),
             source_node_id: Some(committed.id.clone()),
             content: "partial answer more".to_owned(),
@@ -666,8 +666,20 @@ fn atomic_commit_manual_continue_clears_wal() -> TestResult {
             finalization: bistre_storage::AtomicTurnFinalization::default(),
         })?
         .node;
-    assert_eq!(in_place.id, committed.id);
-    assert_eq!(in_place.content, "partial answer more");
+    assert_ne!(continued.id, committed.id);
+    assert_eq!(continued.content, "partial answer more");
+    assert_eq!(
+        storage
+            .get_thread(&thread_id)?
+            .and_then(|t| t.active_head_node_id),
+        Some(continued.id.clone())
+    );
+    let dag = storage.load_thread_dag(&thread_id)?;
+    assert_eq!(
+        dag.get_ref(&thread_id, "main")
+            .map(|r| r.head_node_id.as_str()),
+        Some(continued.id.as_str())
+    );
     assert_eq!(
         storage
             .get_agent_run(&run_id)?

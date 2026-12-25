@@ -265,6 +265,7 @@ fn finish_swap_failure(
 fn reopen_restored_writer(db_path: &Path) -> BistreResult<(Connection, StorageHealth, u64, bool)> {
     let mut fresh = open_configured_writer(db_path, false)?;
     verify_db_integrity(&fresh, db_path)?;
+    crate::boot_snapshot::delete_kv_meta_on(&fresh, crate::KV_CLEAN_SHUTDOWN_KEY)?;
     // Rebuild stale FTS5 indexes BEFORE enabling `secure-delete = 1` so rebuild never resets it.
     let fts_stale = search::rebuild_stale_search_index(&mut fresh);
     let secure_delete_enabled = enable_fts5_secure_delete(&fresh)?;

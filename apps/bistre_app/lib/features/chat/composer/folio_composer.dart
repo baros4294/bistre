@@ -113,7 +113,7 @@ class _FolioComposerState extends State<FolioComposer> {
     if (nextTrigger == '@' && _triggerPrefix != '@') {
       unawaited(widget.controller.loadWorkspaceEntries());
     } else if (nextTrigger == '/' && _triggerPrefix != '/') {
-      unawaited(widget.controller.ensureLibraryLoaded());
+      unawaited(widget.controller.refreshDiscoveredSkills());
     }
     if (nextTrigger == _triggerPrefix && nextQuery == _triggerQuery) return;
     setState(() {
@@ -130,7 +130,7 @@ class _FolioComposerState extends State<FolioComposer> {
       _textController.setTextCollapsed(
         replaceComposerMentionToken(_textController.text, ''),
       );
-      unawaited(chooseChatFolder(ctrl, token, add: false));
+      unawaited(chooseChatFolder(ctrl, token));
       return;
     }
     if (tryApplyPromptTriggerToken(ctrl, token, _promptHostKey)) return;

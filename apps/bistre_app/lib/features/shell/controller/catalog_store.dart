@@ -78,7 +78,6 @@ class CatalogStore extends ChangeNotifier {
   final Map<String, AssistantToolConfig> assistantTools = {};
 
   List<EngineProject> projects = const [];
-  String? editingProjectId;
 
   int? contextLimit;
   String contextLimitModel = '';
@@ -119,12 +118,12 @@ class CatalogStore extends ChangeNotifier {
   bool isSkillEnabled(String nameOrSlug) =>
       skillStateFor(nameOrSlug)?.effectiveEnabled ?? true;
 
-  /// All enabled skills invokable via `/<skill>`, with workspace skills
-  /// taking precedence over installed app skills when names collide.
+  /// All enabled skills invokable via `/<skill>`, in engine precedence order
+  /// (workspace roots, then user-global roots, then `data_dir/skills`).
   List<EngineSkillIndex> get enabledInvokableSkills {
     final seen = <String>{};
     return [
-      for (final s in [...discoveredSkills, ...library.appSkills])
+      for (final s in discoveredSkills)
         if (isSkillEnabled(s.name) && seen.add(s.name.toLowerCase())) s,
     ];
   }

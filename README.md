@@ -32,7 +32,7 @@ Direct installers for Windows, Linux, and Android. Once installed, Bistre verifi
 
 | Platform | Direct download | Additional formats | Notes |
 |---|---|---|---|
-| Windows (`x64`) | [Installer (`-setup.exe`)](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-windows-x64-setup.exe) | [Portable `.zip`](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-windows-x64.zip), [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.8.0/sha256sums-windows-x64.txt) | Per-user install, native Win11 DWM frame, global quick-entry shortcut. Builds are unsigned, so SmartScreen may prompt on first run |
+| Windows (`x64`) | [Installer (`-setup.exe`)](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-windows-x64-setup.exe) | [Portable `.zip`](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-windows-x64.zip), [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.8.0/sha256sums-windows-x64.txt) | Per-user install, native Win11 DWM frame. Builds are unsigned, so SmartScreen may prompt on first run |
 | Android (`arm64-v8a`) | [APK (`.apk`)](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-android-arm64.apk) | [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.8.0/sha256sums-android-arm64.txt) | Edge-to-edge layout, 16 KB page alignment, Keystore-backed vault, foreground service for live runs |
 | Linux (`x64`) | [AppImage (`.AppImage`)](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.AppImage) | [`.deb`](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.deb), [`.rpm`](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.rpm), [`.tar.gz`](https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.tar.gz), [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.8.0/sha256sums-linux-x64.txt) | Native Wayland/X11 build with an active-scoped background daemon |
 
@@ -40,14 +40,18 @@ Direct installers for Windows, Linux, and Android. Once installed, Bistre verifi
 
 ## Screenshots
 
-| Dark theme (Warm Dark) | Tables, LaTeX math, Mermaid |
+| High Contrast Dark | Tables, LaTeX math, Mermaid |
 |---|---|
-| ![Bistre Warm Dark theme](apps/bistre_app/test/goldens/linux/hc-chat-night-desktop.png) | ![Tables, LaTeX math, and Mermaid diagram](apps/bistre_app/test/goldens/linux/shell-chat-rich-table-math-mermaid.png) |
+| ![Bistre High Contrast Dark theme](apps/bistre_app/test/goldens/linux/hc-chat-night-desktop.png) | ![Tables, LaTeX math, and Mermaid diagram](apps/bistre_app/test/goldens/linux/shell-chat-rich-table-math-mermaid.png) |
+
+| Shared Todo Ledger | Context mentions (`@file`, `@diff`) |
+|---|---|
+| ![Living Folio Shared Todo Ledger](apps/bistre_app/test/goldens/linux/surface-shared-todo-ledger.png) | ![Composer @ context mentions menu](apps/bistre_app/test/goldens/linux/surface-composer-trigger-mention.png) |
 
 <p align="center">
-  <img src="apps/bistre_app/test/goldens/linux/matrix-chat-day-phone-100-vi.png" alt="Mobile chat in Warm Sepia" width="240" />
-  <img src="apps/bistre_app/test/goldens/linux/matrix-chat-night-phone-200-ar.png" alt="Mobile chat in Warm Dark RTL" width="240" />
-  <img src="apps/bistre_app/test/goldens/linux/settings-appearance-phone-200.png" alt="Mobile Settings Appearance" width="240" />
+  <img src="apps/bistre_app/test/goldens/linux/matrix-chat-day-phone-100-vi.png" alt="Mobile chat in Warm Sepia (Vietnamese)" width="240" />
+  <img src="apps/bistre_app/test/goldens/linux/matrix-chat-night-phone-200-ar.png" alt="Mobile chat in Warm Dark RTL (200% scale)" width="240" />
+  <img src="apps/bistre_app/test/goldens/linux/settings-appearance-phone-200.png" alt="Mobile Settings Appearance (200% scale)" width="240" />
 </p>
 
 ## Capabilities
@@ -57,16 +61,16 @@ Bistre gives desktop and mobile users one fast, private AI workspace with zero c
 ### Local Privacy / Budget
 - Local SQLite WAL storage: Conversations, FTS5 search indexes, attachments, and settings stay on your device. Requests default to stateless mode (`store: false`) with zero telemetry.
 - Wallet Shield: Exact integer spending limits (`MoneyMicros`) reserve budget before every paid request and stop runs cleanly when a daily or per-chat cap is reached.
-- OS-backed key vault: API keys are encrypted with platform keystores and never stored in plain text. Provider settings can be shared as a compact code without exposing your key.
+- OS-backed key vault: API keys are encrypted with platform keystores and never stored in plain text.
 
 ### Multi-Provider Workspace
-- Multi-provider engine: Connect OpenAI, Google Gemini, Anthropic, OpenRouter, local servers, or any Custom OpenAI-compatible endpoint with automatic multi-key rotation and self-healing retries.
-- Projects and autonomous runs: Group chats into projects with dedicated folders, instructions, and reviewable hooks. Run multiple chats concurrently with per-tool approval rules (`Ask`, `Allow`, `Off`), reactive background tasks, `/goal` verification, scheduled runs, and MCP server tools.
-- Workspace and media tools: Attach, paste, or drop files and pictures, read workspace images in agent turns, review workspace diffs with 1-tap rewind, generate images and speech, dictate via OS speech or audio-provider fallback, and use opt-in desktop computer use or Android phone use that confirms before every action.
+- Multi-provider engine: Connect OpenAI, Google Gemini, Anthropic, OpenRouter, local servers, or any Custom OpenAI-compatible endpoint over a direct `dart:ffi` bridge with automatic multi-key rotation and self-healing retries.
+- Context mentions, slash commands, and Shared Todo Ledger: Pull files, diffs, memory, threads, and MCP toolsets directly into turns with real `@` context mentions, run workflow actions with `/` slash commands, and track multi-step agent progress in the inline Shared Todo Ledger.
+- Tools, MCP, and workspace safety: Connect MCP server tools with per-tool approval rules (`Ask`, `Allow`, `Off`), attach or inspect workspace files and images, and review workspace diffs with 1-tap rewind.
 
-### Reading Experience
-- Calm pure-Widgets UI: Built on `package:flutter/widgets.dart` with zero Material/Cupertino kits or webviews. Ships with 4 curated light and dark presets, Bubbles and Document layouts, GFM tables, offline LaTeX math, Mermaid diagrams, inline SVG preview, 200% text scaling, and full RTL support (`en`, `vi`, `ar`).
-- Borderless activity timeline and Studio workbench: Inspect agent work through a calm collapsible timeline (grouped reads, diffs, `Search web` URL dropdowns, inline tool images, collapsible thoughts) and a single-column collapsible Studio panel for goals, subagents, background tasks, files, and web sources.
+### Living Folio Reading Experience
+- Calm pure-Widgets UX: Living Folio single-pane layout built on `package:flutter/widgets.dart` with zero Material/Cupertino kits or webviews. Ships with 4 curated light and dark presets (`Warm Sepia`, `Deep Sepia`, `Warm Dark`, `Pure Black`).
+- Rich technical rendering and accessibility: GFM tables, offline LaTeX math, Mermaid diagrams, inline SVG preview, 200% text scaling, and full RTL support (`en`, `vi`, `ar`).
 
 ## Architecture
 
