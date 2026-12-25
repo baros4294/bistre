@@ -36,8 +36,8 @@ RecordingStubGateway _wiredWorkspaceGateway(Map<String, String> labels) {
       approved: false,
     );
   });
-  gw.on<List<EngineSkillIndex>>('discoverWorkspaceSkills', (call) {
-    final root = (call.arg(0) as String?)?.trim() ?? '';
+  gw.on<List<EngineSkillIndex>>('discoverSkills', (call) {
+    final root = (gw.kvMeta['agent.workspace_root'] ?? '').trim();
     final tag = labels[root];
     if (tag == null) return const <EngineSkillIndex>[];
     return <EngineSkillIndex>[
