@@ -1,7 +1,7 @@
 name: Automerge
 
 on:
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI-tested allowlisted PR SHAs
     workflows: ["CI"]
     types: [completed]
   workflow_dispatch:
