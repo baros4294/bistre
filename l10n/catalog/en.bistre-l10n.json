@@ -5135,7 +5135,7 @@
       "placeholders": {}
     },
     "plan.approval.approve": {
-      "message": "Approve & run",
+      "message": "Approve",
       "context": "Primary button on plan approval card: switches to Act mode and begins execution",
       "tone": "concise_action",
       "max_chars": 24,
