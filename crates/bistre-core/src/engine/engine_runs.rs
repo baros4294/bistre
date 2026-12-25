@@ -239,6 +239,7 @@ impl DurableRun<'_> {
             keys: self.keys,
             model: self.model,
             cancel_flag: self.cancel_flag,
+            run_policy: &self.run_policy,
         };
         let batch = crate::agent_tools::execute_tool_batch(
             self.storage,

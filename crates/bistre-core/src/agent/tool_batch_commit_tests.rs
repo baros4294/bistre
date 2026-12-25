@@ -110,6 +110,7 @@ impl BatchFixture {
                 keys: &keys,
                 model: "test-chat-model",
                 cancel_flag: &cancel_flag,
+                run_policy: policy,
             },
             policy,
             None,
