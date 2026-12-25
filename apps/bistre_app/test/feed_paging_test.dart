@@ -328,7 +328,7 @@ void main() {
         ),
       );
       gw.on<List<EngineSkillIndex>>(
-        'discoverWorkspaceSkills',
+        'discoverSkills',
         (_) => tracker.run(
           () => const <EngineSkillIndex>[
             EngineSkillIndex(
@@ -362,8 +362,8 @@ void main() {
         await t.pump();
         tracker.releaseAll();
         await emptyFuture;
-        expect(gw.callsTo('discoverWorkspaceSkills'), hasLength(1));
-        expect(c.discoveredSkills, isEmpty);
+        expect(gw.callsTo('discoverSkills'), hasLength(2));
+        expect(c.discoveredSkills.single.name, 'lint');
       });
     },
   );

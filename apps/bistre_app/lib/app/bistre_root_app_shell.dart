@@ -10,7 +10,7 @@ import '../l10n/bistre_localizations.dart';
 import '../platform/desktop_host.dart';
 import 'app_appearance.dart';
 
-/// Shared pure-`WidgetsApp` root shell used by both `BistreApp` and `BistreQuickAskApp`
+/// Pure-`WidgetsApp` root shell used by `BistreApp`
 /// (ADR-0001: zero Material or Cupertino UI library dependencies).
 ///
 /// Owns system brightness and OS High Contrast observation, `(AppAppearance, highContrast)`

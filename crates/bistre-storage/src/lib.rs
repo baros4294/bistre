@@ -30,6 +30,9 @@ mod scoped_search;
 pub mod search;
 mod steering_repo;
 mod subagent_repo;
+#[cfg(feature = "test-support")]
+#[path = "tests/test_support_helpers.rs"]
+mod test_support_helpers;
 #[cfg(test)]
 mod tests;
 mod thread_batch_repo;
@@ -73,9 +76,9 @@ use uuid::Uuid;
 
 pub use batch_import::{ImportedNodeInput, ImportedThreadInput, SettingsBundleTxInput};
 pub use durability::{
-    ConnectionRole, FULL_INTEGRITY_CHECK_MAX_BYTES, STORAGE_DETAIL_CORRUPT,
-    STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED, STORAGE_DETAIL_READONLY, configure_sqlite_connection,
-    sanitize_portable_meta,
+    BackgroundIntegrityOutcome, ConnectionRole, FULL_INTEGRITY_CHECK_MAX_BYTES,
+    STORAGE_DETAIL_CORRUPT, STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED, STORAGE_DETAIL_READONLY,
+    configure_sqlite_connection, sanitize_portable_meta,
 };
 pub use harness::{AgentRunUpdate, AttachmentRef, CreateAgentRunParams};
 pub use harness_recovery::InterruptedRecoveryBatch;
@@ -113,6 +116,9 @@ pub const DEFAULT_WORKSPACE_ID: &str = "00000000-0000-7000-8000-000000000001";
 const KV_APP_SETTINGS_KEY: &str = "app_settings_v1";
 const KV_PROVIDERS_SEEDED_KEY: &str = "providers_seeded_v1";
 const KV_OPENROUTER_SEEDED_KEY: &str = "providers_seeded_openrouter";
+/// `kv_meta` key recording that the previous shutdown drained cleanly and truncated the WAL.
+pub const KV_CLEAN_SHUTDOWN_KEY: &str = "storage.clean_shutdown";
+pub(crate) const CLEAN_SHUTDOWN_MARKER_VALUE: &str = "1";
 
 pub use bistre_protocol::{CheckpointStats, StorageHealth};
 
@@ -121,6 +127,7 @@ pub(crate) type WriteTask = Box<dyn FnOnce(&mut Option<Connection>) + Send + 'st
 pub(crate) enum WriterMessage {
     Execute(WriteTask),
     Shutdown {
+        mark_clean: bool,
         reply: mpsc::SyncSender<BistreResult<CheckpointStats>>,
     },
 }
@@ -129,6 +136,26 @@ pub(crate) enum WriterMessage {
 pub const MAX_BRANCH_DEPTH: i64 = 100_000;
 
 const WRITER_QUEUE_CAPACITY: usize = 256;
+
+fn shutdown_writer_conn(
+    conn: &Connection,
+    read_pool: &ReadPool,
+    mark_clean: bool,
+) -> BistreResult<CheckpointStats> {
+    let first = durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(read_pool))?;
+    if !mark_clean {
+        return Ok(first);
+    }
+    boot_snapshot::set_kv_meta_on(conn, KV_CLEAN_SHUTDOWN_KEY, CLEAN_SHUTDOWN_MARKER_VALUE)?;
+    let final_stats = durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(read_pool))?;
+    Ok(CheckpointStats {
+        busy: final_stats.busy,
+        log_frames: first.log_frames.saturating_add(final_stats.log_frames),
+        checkpointed_frames: first
+            .checkpointed_frames
+            .saturating_add(final_stats.checkpointed_frames),
+    })
+}
 
 fn spawn_writer_thread(
     conn: Connection,
@@ -142,13 +169,9 @@ fn spawn_writer_thread(
             while let Ok(msg) = rx.recv() {
                 match msg {
                     WriterMessage::Execute(task) => task(&mut slot),
-                    WriterMessage::Shutdown { reply } => {
+                    WriterMessage::Shutdown { mark_clean, reply } => {
                         let stats = match slot.as_ref() {
-                            Some(c) => durability::checkpoint_truncate_checked_with_pool(
-                                c,
-                                8,
-                                Some(&read_pool),
-                            ),
+                            Some(c) => shutdown_writer_conn(c, &read_pool, mark_clean),
                             None => Err(writer_poisoned_error()),
                         };
                         drop(slot.take());
@@ -185,6 +208,11 @@ pub struct StorageHandle {
     draft_commits: Arc<AtomicU64>,
     /// Set to `true` when live restore fails both swap and rollback, leaving the writer slot `None`.
     writer_poisoned: Arc<AtomicBool>,
+    /// Set to `true` when cold-boot synchronous `verify_db_integrity` was skipped via a valid
+    /// `storage.clean_shutdown` marker.
+    boot_integrity_skipped: bool,
+    /// Set to `true` once shutdown or drop begins so deferred background readers exit early.
+    shutting_down: Arc<AtomicBool>,
 }
 
 impl StorageHandle {
@@ -202,23 +230,49 @@ impl StorageHandle {
 
     fn open_with_sync(db_path: &Path, fast_test_sync: bool) -> BistreResult<Arc<Self>> {
         let db_path = db_path.to_path_buf();
-        let (conn, fts_stale, seed_cursor) =
-            boot_snapshot::open_and_init_writer(&db_path, fast_test_sync)?;
+        let opened = boot_snapshot::open_and_init_writer(&db_path, fast_test_sync)?;
         let read_pool = ReadPool::new(db_path.clone());
-        let (writer_tx, handle) = spawn_writer_thread(conn, read_pool.clone())?;
+        let (writer_tx, handle) = spawn_writer_thread(opened.conn, read_pool.clone())?;
         Ok(Arc::new(Self {
             db_path,
             writer_tx,
             writer_thread: Mutex::new(Some(handle)),
             read_pool,
-            latest_cursor: Arc::new(AtomicU64::new(seed_cursor)),
+            latest_cursor: Arc::new(AtomicU64::new(opened.latest_cursor)),
             storage_epoch: Arc::new(AtomicU64::new(0)),
             event_ring: Arc::new(harness_recovery::EventReplayRing::default()),
-            fts_stale: Arc::new(AtomicBool::new(fts_stale)),
+            fts_stale: Arc::new(AtomicBool::new(opened.fts_stale)),
             write_commits: Arc::new(AtomicU64::new(0)),
             draft_commits: Arc::new(AtomicU64::new(0)),
             writer_poisoned: Arc::new(AtomicBool::new(false)),
+            boot_integrity_skipped: opened.boot_integrity_skipped,
+            shutting_down: Arc::new(AtomicBool::new(false)),
         }))
+    }
+
+    /// Returns `true` when cold-boot skipped synchronous `verify_db_integrity` because a valid
+    /// `storage.clean_shutdown` marker was present and consumed on open.
+    #[must_use]
+    pub fn boot_integrity_skipped(&self) -> bool {
+        self.boot_integrity_skipped
+    }
+
+    /// Returns `true` once [`Self::shutdown`] or [`Drop`] has started.
+    #[must_use]
+    pub fn is_shutting_down(&self) -> bool {
+        self.shutting_down.load(Ordering::Acquire)
+    }
+
+    /// Runs full integrity verification on an interruptible pooled read-only connection,
+    /// yielding cleanly as [`BackgroundIntegrityOutcome::Cancelled`] if quiesce or shutdown runs.
+    pub fn verify_integrity_background(&self) -> BistreResult<BackgroundIntegrityOutcome> {
+        if self.is_shutting_down() {
+            return Ok(BackgroundIntegrityOutcome::Cancelled);
+        }
+        let Some(reader) = self.read_pool.try_checkout_interruptible()? else {
+            return Ok(BackgroundIntegrityOutcome::Cancelled);
+        };
+        durability::verify_db_integrity_interruptible(&reader, &self.db_path)
     }
 
     /// Total synchronous write transactions executed on the single-writer thread since `open`.
@@ -428,12 +482,20 @@ impl StorageHandle {
         self.write(move |conn| boot_snapshot::delete_kv_meta_on(conn, &key))
     }
 
-    /// Drains pooled readers and the single-writer actor, then truncates the WAL file.
+    /// Drains pooled readers and the single-writer actor, truncates the WAL file, and records
+    /// `storage.clean_shutdown` on success.
     pub fn shutdown(&self) -> BistreResult<CheckpointStats> {
+        self.shutdown_with_clean_marker(true)
+    }
+
+    /// Drains pooled readers and the single-writer actor, truncates the WAL file, and records
+    /// `storage.clean_shutdown` only when `mark_clean` is `true` and the WAL checkpoint succeeds.
+    pub fn shutdown_with_clean_marker(&self, mark_clean: bool) -> BistreResult<CheckpointStats> {
+        self.shutting_down.store(true, Ordering::Release);
         let _quiesce = self.read_pool.quiesce();
         self.read_pool.drain_idle();
         let stats = self
-            .send_shutdown()
+            .send_shutdown(mark_clean)
             .recv()
             .unwrap_or_else(|_| Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized)));
         if let Some(handle) = lock_or_recover(&self.writer_thread, "writer_thread").take() {
@@ -442,11 +504,11 @@ impl StorageHandle {
         stats
     }
 
-    fn send_shutdown(&self) -> mpsc::Receiver<BistreResult<CheckpointStats>> {
+    fn send_shutdown(&self, mark_clean: bool) -> mpsc::Receiver<BistreResult<CheckpointStats>> {
         let (reply, reply_rx) = mpsc::sync_channel(1);
         if self
             .writer_tx
-            .send(WriterMessage::Shutdown { reply })
+            .send(WriterMessage::Shutdown { mark_clean, reply })
             .is_err()
         {
             tracing::debug!("storage writer already stopped");
@@ -457,10 +519,11 @@ impl StorageHandle {
 
 impl Drop for StorageHandle {
     fn drop(&mut self) {
+        self.shutting_down.store(true, Ordering::Release);
         self.event_ring.clear();
         self.read_pool.drain_idle();
         if let Some(handle) = lock_or_recover(&self.writer_thread, "writer_thread").take() {
-            let _reply_rx = self.send_shutdown();
+            let _reply_rx = self.send_shutdown(false);
             join_writer(handle);
         }
     }

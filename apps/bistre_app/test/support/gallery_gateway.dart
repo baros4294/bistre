@@ -133,7 +133,7 @@ class GalleryGateway extends RecordingStubGateway {
     on<List<EngineAgentRun>>('listAgentRuns', (_) => _kRuns);
     on<EnginePowerGuardStatus>('powerGuardStatus', (_) => _kPowerGuard);
     on<List<EngineMemoryEntry>>('listMemoryEntries', (_) => _kMemories);
-    on<List<EngineSkillIndex>>('discoverWorkspaceSkills', (_) => _kSkills);
+    on<List<EngineSkillIndex>>('discoverSkills', (_) => _kSkills);
     on<List<EngineCronJob>>('listCronJobs', (_) => _kCron);
     on<List<EnginePurposeUsage>>(
       'getWalletUsageByPurpose',

@@ -4,20 +4,14 @@
 
 use bistre_core::InProcessEngine;
 
-/// `kv_meta` key storing Flutter UI display preferences (`systemTrayEnabled`, `quickEntryShortcut`).
+/// `kv_meta` key storing Flutter UI display preferences (`systemTrayEnabled`).
 pub(crate) const UI_PREFS_KV_KEY: &str = "settings.ui_prefs";
-/// `kv_meta` key storing localized tray menu labels (`{"quickAsk":"...","open":"...","quit":"..."}`).
+/// `kv_meta` key storing localized tray menu labels (`{"open":"...","quit":"..."}`).
 pub(crate) const TRAY_LABELS_KV_KEY: &str = "settings.tray_labels";
-/// `kv_meta` key storing the live Linux global hotkey registration status for Settings > Shortcuts.
-#[cfg(target_os = "linux")]
-pub(crate) const HOTKEY_STATUS_KV_KEY: &str = "runtime.quick_entry_hotkey_status";
-/// Default quick-entry shortcut combo (matches Dart `kDefaultQuickEntryShortcut`).
-pub(crate) const DEFAULT_QUICK_ENTRY_SHORTCUT: &str = "Ctrl+Alt+Shift+B";
 
 /// Localized labels for the desktop system tray menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TrayLabels {
-    pub(crate) quick_ask: String,
     pub(crate) open: String,
     pub(crate) quit: String,
 }
@@ -25,7 +19,6 @@ pub(crate) struct TrayLabels {
 impl Default for TrayLabels {
     fn default() -> Self {
         Self {
-            quick_ask: "Quick Ask".to_owned(),
             open: "Open".to_owned(),
             quit: "Quit".to_owned(),
         }
@@ -76,36 +69,16 @@ pub(crate) fn parse_tray_enabled(raw: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Reads the configured global quick-entry shortcut from `settings.ui_prefs`.
-/// Falls back to `DEFAULT_QUICK_ENTRY_SHORTCUT` when unset; empty string disables it.
-pub(crate) fn quick_entry_shortcut_in_storage(engine: &InProcessEngine) -> String {
-    read_kv_meta(engine, UI_PREFS_KV_KEY, "reading shortcut failed").map_or_else(
-        || DEFAULT_QUICK_ENTRY_SHORTCUT.to_owned(),
-        |r| parse_quick_entry_shortcut(&r),
-    )
-}
-
-/// Parses `quickEntryShortcut` from a `settings.ui_prefs` JSON blob.
-pub(crate) fn parse_quick_entry_shortcut(raw: &str) -> String {
-    parse_json_value(raw, "parsing shortcut JSON failed")
-        .and_then(|v| Some(v.get("quickEntryShortcut")?.as_str()?.trim().to_owned()))
-        .unwrap_or_else(|| DEFAULT_QUICK_ENTRY_SHORTCUT.to_owned())
-}
-
 /// Reads localized tray labels from `settings.tray_labels`, falling back to defaults.
 pub(crate) fn tray_labels_in_storage(engine: &InProcessEngine) -> TrayLabels {
     read_kv_meta(engine, TRAY_LABELS_KV_KEY, "reading tray labels failed")
         .map_or_else(TrayLabels::default, |raw| parse_tray_labels(&raw))
 }
 
-/// Parses localized `quickAsk`/`open`/`quit` labels from JSON, keeping defaults for missing/blank entries.
+/// Parses localized `open`/`quit` labels from JSON, keeping defaults for missing/blank entries.
 pub(crate) fn parse_tray_labels(raw: &str) -> TrayLabels {
     let mut out = TrayLabels::default();
     if let Some(v) = parse_json_value(raw, "parsing tray labels JSON failed") {
-        assign_non_empty(
-            &mut out.quick_ask,
-            v.get("quickAsk").or_else(|| v.get("quick_ask")),
-        );
         assign_non_empty(&mut out.open, v.get("open"));
         assign_non_empty(&mut out.quit, v.get("quit"));
     }
@@ -162,27 +135,23 @@ mod tests {
 
     #[test]
     fn parses_tray_labels_escapes_mnemonics() {
-        let labels =
-            parse_tray_labels(r#"{"quickAsk":"Quick_Ask","open":"Open Bistre","quit":"Quit_Now"}"#);
-        assert_eq!(labels.quick_ask, "Quick_Ask");
-        assert_eq!(labels.open, "Open Bistre");
+        let labels = parse_tray_labels(r#"{"open":"Open_Bistre","quit":"Quit_Now"}"#);
+        assert_eq!(labels.open, "Open_Bistre");
         assert_eq!(labels.quit, "Quit_Now");
+        assert_eq!(escape_dbusmenu_label(&labels.open), "Open__Bistre");
         assert_eq!(escape_dbusmenu_label(&labels.quit), "Quit__Now");
-        assert_eq!(escape_dbusmenu_label(&labels.quick_ask), "Quick__Ask");
 
         let defaults = parse_tray_labels(r#"{"open":"   "}"#);
         assert_eq!(defaults, TrayLabels::default());
+
+        // Legacy payloads with unknown keys are tolerated cleanly on upgrade.
+        let legacy = parse_tray_labels(r#"{"unknown":"Ignored","open":"Show","quit":"Exit"}"#);
         assert_eq!(
-            parse_quick_entry_shortcut(r#"{"quickEntryShortcut":"Ctrl+Alt+Q"}"#),
-            "Ctrl+Alt+Q"
-        );
-        assert_eq!(
-            parse_quick_entry_shortcut(r#"{"quickEntryShortcut":""}"#),
-            ""
-        );
-        assert_eq!(
-            parse_quick_entry_shortcut("{}"),
-            DEFAULT_QUICK_ENTRY_SHORTCUT
+            legacy,
+            TrayLabels {
+                open: "Show".to_owned(),
+                quit: "Exit".to_owned(),
+            }
         );
     }
 
@@ -204,21 +173,19 @@ mod tests {
         engine
             .set_kv_meta(
                 UI_PREFS_KV_KEY.to_owned(),
-                r#"{"systemTrayEnabled":true,"quickEntryShortcut":"Ctrl+Alt+K"}"#.to_owned(),
+                r#"{"systemTrayEnabled":true,"legacyUnknownKey":"kept"}"#.to_owned(),
             )
             .await?;
         engine
             .set_kv_meta(
                 TRAY_LABELS_KV_KEY.to_owned(),
-                r#"{"quickAsk":"Question rapide","open":"Ouvrir","quit":"Quitter"}"#.to_owned(),
+                r#"{"open":"Ouvrir","quit":"Quitter"}"#.to_owned(),
             )
             .await?;
         assert!(tray_enabled_in_storage(&engine));
-        assert_eq!(quick_entry_shortcut_in_storage(&engine), "Ctrl+Alt+K");
         assert_eq!(
             tray_labels_in_storage(&engine),
             TrayLabels {
-                quick_ask: "Question rapide".to_owned(),
                 open: "Ouvrir".to_owned(),
                 quit: "Quitter".to_owned(),
             }

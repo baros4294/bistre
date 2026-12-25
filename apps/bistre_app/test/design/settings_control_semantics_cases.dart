@@ -65,10 +65,7 @@ void registerSettingsControlSemanticsTests() {
           disableModelInvocation: false,
         );
         final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-          ..on<List<EngineSkillIndex>>(
-            'discoverWorkspaceSkills',
-            (_) => [skill],
-          )
+          ..on<List<EngineSkillIndex>>('discoverSkills', (_) => [skill])
           ..on<String>('loadSkillBody', (_) => '# Review checklist')
           ..on<List<EngineSkillStateEntry>>(
             'listSkillsState',
@@ -82,7 +79,7 @@ void registerSettingsControlSemanticsTests() {
         addTearDown(ctrl.dispose);
         await ctrl.bootstrap('memory');
         await ctrl.setWorkspaceRootPath('/ws');
-        await ctrl.refreshMemorySkillsAndCron(workspaceRootPath: '/ws');
+        await ctrl.refreshMemorySkillsAndCron();
 
         await pumpFresh(
           tester,

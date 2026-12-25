@@ -336,6 +336,8 @@ class ThreadController {
         _cat.storageStats = await _gw.getStorageStats();
       }
       if (_ses.disposed) return;
+      await refreshTodos(notifyOnComplete: false, generation: gen);
+      if (_ses.disposed) return;
       _folio.showToast(toast);
       _folio.notify(
         StoreMask.thread | (refreshStorage ? StoreMask.catalog : 0),
@@ -1003,12 +1005,19 @@ class ThreadController {
 
   List<EngineTodoItemRecord> get activeTodos => _ts.activeTodos;
 
+  int _todoRefreshSeq = 0;
+  bool _todoRefreshInFlight = false;
+
+  bool get hasInFlightTodoRefresh => _todoRefreshInFlight;
+
   Future<int> refreshTodos({
     bool notifyOnComplete = true,
     int? generation,
   }) async {
     final threadId = _ts.activeThread?.id;
+    final seq = ++_todoRefreshSeq;
     if (threadId == null) {
+      _todoRefreshInFlight = false;
       if (_ts.activeTodos.isNotEmpty) {
         _ts.activeTodos = const <EngineTodoItemRecord>[];
         if (notifyOnComplete) _folio.notify(StoreMask.thread);
@@ -1016,17 +1025,27 @@ class ThreadController {
       }
       return 0;
     }
+    final threadGen = generation ?? _ts.threadGeneration;
+    final branchGen = _ts.branchGeneration;
     final headNodeId = _folio.visibleBranchNodes.lastOrNull?.id;
-    return _folio.runNonFatal('list_todos_for_branch', () async {
-      final items = await _gw.listTodosForBranch(
-        threadId,
-        headNodeId: headNodeId,
-      );
-      if (!_folio.isCurrentThread(threadId, generation)) return 0;
-      _ts.activeTodos = List<EngineTodoItemRecord>.unmodifiable(items);
-      if (notifyOnComplete) _folio.notify(StoreMask.thread);
-      return StoreMask.thread;
-    }, 0);
+    _todoRefreshInFlight = true;
+    try {
+      return await _folio.runNonFatal('list_todos_for_branch', () async {
+        final items = await _gw.listTodosForBranch(
+          threadId,
+          headNodeId: headNodeId,
+        );
+        if (seq != _todoRefreshSeq ||
+            !_folio.isSameBranchState(threadId, threadGen, branchGen)) {
+          return 0;
+        }
+        _ts.activeTodos = List<EngineTodoItemRecord>.unmodifiable(items);
+        if (notifyOnComplete) _folio.notify(StoreMask.thread);
+        return StoreMask.thread;
+      }, 0);
+    } finally {
+      if (seq == _todoRefreshSeq) _todoRefreshInFlight = false;
+    }
   }
 
   Future<void> refreshWorkspaceHooks() async {
@@ -1034,13 +1053,13 @@ class ThreadController {
     if (root.isEmpty) {
       if (_ts.workspaceHooks == null) return;
       _ts.workspaceHooks = null;
-      _folio.notify(StoreMask.thread);
+      _folio.notify(StoreMask.thread | StoreMask.catalog);
       return;
     }
     _ts.workspaceHooks = await _folio.guardNullable(
       () => _gw.workspaceHooksStatus(root),
     );
-    _folio.notify(StoreMask.thread);
+    _folio.notify(StoreMask.thread | StoreMask.catalog);
   }
 
   Future<void> approveWorkspaceHooks() async {
@@ -1068,11 +1087,11 @@ class ThreadController {
       persistControllerKv(_folio, 'agent.workspace_root', cleanRoot),
     ).wait;
     if (_ses.disposed || (!persistedFolders && !persistedRoot)) return;
-    _folio.notify(StoreMask.thread);
+    _folio.notify(StoreMask.thread | StoreMask.catalog);
     await (
       refreshGitBranch(),
       refreshWorkspaceHooks(),
-      refreshAgentWorkspace(_folio, workspaceRootPath: cleanRoot),
+      refreshAgentWorkspace(_folio),
     ).wait;
   }
 
@@ -1256,6 +1275,7 @@ class ThreadController {
       cursor = cursor.parentId != null ? byId[cursor.parentId!] : null;
     }
     _folio.notify(StoreMask.threadCtx);
+    unawaited(refreshTodos());
   }
 
   Future<String?> loadCheckpointDiff(String checkpointId) {
@@ -1291,6 +1311,8 @@ class ThreadController {
       _ts.branchSelectionVersion++;
       _ts.branchGeneration++;
     }
+    await refreshTodos(notifyOnComplete: false);
+    if (_ses.disposed) return;
     _prefs.rewindMenuOpen = false;
     _prefs.rewindCheckpointId = null;
     _folio.showToast(L10nKey.rewindToastDone);

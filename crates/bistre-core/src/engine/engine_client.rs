@@ -168,8 +168,8 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent fn list_memory_entries(scope: Option<String>) -> Vec<MemoryEntryRecord>;
             Reply Mutating fn upsert_memory_entry(id: Option<String>, scope: String, scope_id: String, key: String, content: String, pinned: bool) -> MemoryEntryRecord;
             Reply Mutating fn delete_memory_entry(entry_id: String) -> ();
-            Work Idempotent fn discover_workspace_skills(workspace_root: String) -> Vec<skills::SkillIndexEntry>;
-            Reply Idempotent fn load_skill_body(workspace_root: String, skill_path: String) -> String;
+            Work Idempotent fn discover_skills(thread_id: Option<String>) -> Vec<skills::SkillIndexEntry>;
+            Reply Idempotent fn load_skill_body(thread_id: Option<String>, skill_path: String) -> String;
             Reply Idempotent fn list_thread_grounding(thread_id: String) -> Vec<NodeGrounding>;
             Reply Idempotent fn workspace_hooks_status(workspace_root: String) -> Option<hooks::WorkspaceHooksStatus>;
             Reply Mutating fn approve_workspace_hooks(workspace_root: String, digest: String) -> ();
