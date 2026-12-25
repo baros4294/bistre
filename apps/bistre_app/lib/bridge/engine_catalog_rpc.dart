@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'api.dart' as frb;
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
+import 'engine_settings_projection.dart';
+
+export 'engine_settings_projection.dart';
 
 /// Narrow model-catalog gateway implemented by [EngineCatalogGateway].
 abstract interface class EngineModelCatalogGateway {
@@ -61,4 +64,31 @@ mixin FrbModelCatalogRpcMixin {
             as List<Object?>)
       EngineProviderModel.fromJson(item! as Map<String, Object?>),
   ];
+
+  Future<Map<String, Object?>> _settingsRpc(
+    String method, [
+    List<Object?> params = const [],
+  ]) async {
+    final raw = await frb.rpcCall(
+      method: method,
+      paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
+    );
+    return (jsonDecode(raw)! as Map).cast<String, Object?>();
+  }
+
+  Future<EngineSettingsProjection> getSettingsProjection() async =>
+      EngineSettingsProjection.fromJson(
+        await _settingsRpc('get_settings_projection'),
+      );
+
+  Future<EngineSettingMutationResult> applySettingMutation(
+    EngineSettingMutation mutation,
+  ) async => EngineSettingMutationResult.fromJson(
+    await _settingsRpc('apply_setting_mutation', [mutation.toJson()]),
+  );
+
+  Future<EngineSettingMutationResult> applySlashSetting(String input) async =>
+      EngineSettingMutationResult.fromJson(
+        await _settingsRpc('apply_slash_setting', [input]),
+      );
 }

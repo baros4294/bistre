@@ -10,11 +10,11 @@ import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/settings/agent/mcp_import_dialog.dart';
 import 'package:bistre_app/features/settings/agent/mcp_json_import.dart';
 import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
-import 'package:bistre_app/features/settings/providers/auto_compact_row.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
+import 'package:bistre_app/features/settings/shell/schema_settings_sheet.dart';
 import 'package:bistre_app/features/settings/shell/settings_error_banner.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
@@ -116,7 +116,9 @@ void main() {
           expect(add, findsOneWidget);
 
           await openSettingsTab(t, c, SettingsTab.defaultModels, reopen: true);
-          final row = find.byType(AutoCompactRow);
+          final row = find.byKey(
+            const ValueKey<String>('setting_row_auto_compact_at_percent'),
+          );
           await scrollSettingsTo(t, row);
           expect(c.settings.autoCompactAtPercent, 85);
           final box = _in(row, find.byType(EditableText));

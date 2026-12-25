@@ -67,6 +67,7 @@ pub use run_machine::{replay_types, stream_stitch};
 mod search_filter;
 pub mod semver;
 mod settings;
+pub mod settings_ui;
 pub mod spend;
 pub mod stage_handoff;
 pub mod storage_dto;
@@ -99,6 +100,13 @@ pub use rpc_meta::{RpcMutabilityKind, RpcWaitKind, classify_rpc_method};
 pub use search_filter::{SearchHit, SearchNodesFilter};
 pub use settings::{
     AppSettings, DEFAULT_OTA_MANIFEST_URL, HtmlExportLocale, ServiceTier, UnattendedPolicy,
+};
+pub use settings_ui::{
+    ChoicePresentation, ControlChoice, ControlSpec, KV_UI_PREFS_KEY,
+    SETTINGS_PROJECTION_SCHEMA_VERSION, SettingId, SettingMutation, SettingMutationResult,
+    SettingPlatform, SettingRow, SettingSection, SettingTabId, SettingValue, SettingsProjection,
+    UiPrefsRecord, apply_setting_mutation_in_memory, normalize_theme_id, parse_slash_setting,
+    parse_usd_micros, project_settings,
 };
 pub use spend::{
     DailySpendRow, PurposeUsage, SpendBreakdownRow, SpendPurpose, WalletSpendBreakdown,

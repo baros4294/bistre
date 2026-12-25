@@ -268,6 +268,10 @@ impl crate::tools::engine_ops::EngineRewindClient for LocalIpcEngine {
     crate::tools::engine_ops::with_rewind_rpc_table!(rpc_client_methods);
 }
 
+impl crate::catalog::settings_projection::EngineSettingsClient for LocalIpcEngine {
+    crate::catalog::settings_projection::with_settings_rpc_table!(rpc_client_methods);
+}
+
 impl EngineClient for LocalIpcEngine {
     with_engine_rpc_table!(rpc_client_methods);
 

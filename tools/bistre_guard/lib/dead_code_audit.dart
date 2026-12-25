@@ -427,10 +427,15 @@ void _scanUnusedL10nKeys(
 
   final dartProd = StringBuffer();
   for (final rel in files) {
-    if (!rel.startsWith('apps/bistre_app/lib/') || !rel.endsWith('.dart')) {
-      continue;
-    }
-    if (isExactGeneratedFile(rel)) continue;
+    final isDartProd =
+        rel.startsWith('apps/bistre_app/lib/') &&
+        rel.endsWith('.dart') &&
+        !isExactGeneratedFile(rel);
+    final isRustSettingsSchema =
+        rel.startsWith('crates/bistre-protocol/src/settings_ui/') &&
+        rel.endsWith('.rs') &&
+        !rel.endsWith('_tests.rs');
+    if (!isDartProd && !isRustSettingsSchema) continue;
     dartProd.writeln(File('${repoRoot.path}/$rel').readAsStringSync());
   }
   final corpus = dartProd.toString();

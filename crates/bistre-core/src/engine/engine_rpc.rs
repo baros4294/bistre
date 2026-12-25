@@ -128,7 +128,9 @@ macro_rules! companion_rpc_dispatch {
 }
 macro_rules! sync_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_sync_rpc, dispatch_prompt_rpc; $($t)*); }; }
 macro_rules! prompt_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_prompt_rpc, dispatch_rewind_rpc; $($t)*); }; }
-macro_rules! rewind_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_rewind_rpc, |_, _, _| async { Err(err_invalid("unknown_rpc_method")) }; $($t)*); }; }
+macro_rules! rewind_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_rewind_rpc, dispatch_settings_rpc; $($t)*); }; }
+macro_rules! settings_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_settings_rpc, |_, _, _| async { Err(err_invalid("unknown_rpc_method")) }; $($t)*); }; }
 crate::sync::engine_ops::with_sync_rpc_table!(sync_rpc_dispatch);
 crate::catalog::prompts::with_prompt_rpc_table!(prompt_rpc_dispatch);
 crate::tools::engine_ops::with_rewind_rpc_table!(rewind_rpc_dispatch);
+crate::catalog::settings_projection::with_settings_rpc_table!(settings_rpc_dispatch);

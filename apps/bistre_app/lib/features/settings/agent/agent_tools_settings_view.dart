@@ -16,6 +16,7 @@ import '../../../platform/desktop_host.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/android_setup_modals.dart';
+import '../shell/schema_settings_sheet.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import '../shell/settings_search_registry.dart' show SettingsDisclosureIds;
@@ -331,18 +332,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   List<Widget> _buildWorkspaceTab() {
     final tr = _l.t, ctrl = widget.controller;
     return [
-      BistreSettingsSection(
-        title: tr(L10nKey.chatPersistentMode),
-        children: [
-          settingsToggleRow(
-            anchorKey: 'agent.persistent_mode',
-            label: tr(L10nKey.settingsAgentPersistentMode),
-            description: tr(L10nKey.settingsAgentPersistentModeHint),
-            value: ctrl.settings.persistentMode,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-            onChanged: (v) => unawaited(ctrl.setDefaultPersistentMode(v)),
-          ),
-        ],
+      SchemaSettingsSheet(
+        controller: ctrl,
+        sectionIds: const ['agent.behavior'],
       ),
       BistreSettingsSection(
         anchorKey: 'agent.workspace_dir',
