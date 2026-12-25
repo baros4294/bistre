@@ -20,47 +20,43 @@ Widget buildFolioWelcomeDesk(
   final isPhone = isPhoneWidth(context);
   final needsSetup = !controller.hasConfiguredProvider;
   return LayoutBuilder(
-    builder: (context, constraints) => SingleChildScrollView(
-      controller: scrollController,
-      padding: BistreSpacing.steb(
-        0,
-        needsSetup
-            ? (isPhone ? BistreSpacing.s16 : BistreSpacing.s32)
-            : (isPhone ? BistreSpacing.s16 : BistreSpacing.s24),
-        0,
-        BistreSpacing.s24,
-      ),
-      child:
-          ReadingColumn(
-                child: bistreColumn([
-                  RubricMark(
-                    padding: BistreSpacing.steb(
-                      BistreSpacing.s12,
-                      BistreSpacing.s4,
-                      BistreSpacing.s8,
-                      BistreSpacing.s4,
-                    ),
-                    child: InkText.title(l10n.t(L10nKey.chatEmptyIntro)),
-                  ),
-                  if (needsSetup)
-                    ProviderQuickSetupCard(
-                      controller: controller,
-                      onOpenProviders: () =>
-                          controller.openSettings(SettingsTab.providers),
-                    ),
-                ], spacing: BistreSpacing.s24),
-              )
-              .align(
-                needsSetup
-                    ? AlignmentDirectional.topCenter
-                    : AlignmentDirectional.bottomCenter,
-              )
-              .constrain(
-                minHeight: (constraints.maxHeight - BistreSpacing.s32).clamp(
-                  0.0,
-                  double.infinity,
+    builder: (context, constraints) {
+      final minHeight = (constraints.maxHeight - BistreSpacing.s32).clamp(
+        0.0,
+        double.infinity,
+      );
+      final pad = isPhone ? BistreSpacing.s16 : BistreSpacing.s24;
+      final content = needsSetup
+          ? ProviderQuickSetupCard(
+              key: const ValueKey('first_run_setup_card'),
+              controller: controller,
+              onOpenProviders: () =>
+                  controller.openSettings(SettingsTab.providers),
+            ).constrain(maxWidth: 620)
+          : ReadingColumn(
+              child: RubricMark(
+                padding: BistreSpacing.steb(
+                  BistreSpacing.s12,
+                  BistreSpacing.s4,
+                  BistreSpacing.s8,
+                  BistreSpacing.s4,
                 ),
+                child: InkText.title(l10n.t(L10nKey.chatEmptyIntro)),
               ),
-    ),
+            );
+      return SingleChildScrollView(
+        controller: scrollController,
+        padding: needsSetup
+            ? BistreSpacing.xy(pad, pad)
+            : BistreSpacing.steb(0, pad, 0, BistreSpacing.s24),
+        child: content
+            .align(
+              needsSetup
+                  ? AlignmentDirectional.center
+                  : AlignmentDirectional.bottomCenter,
+            )
+            .constrain(minHeight: minHeight),
+      );
+    },
   );
 }

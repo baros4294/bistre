@@ -213,7 +213,7 @@ void registerApprovalControlsTests() {
   });
 
   testWidgets(
-    'Approval shortcut chips excluded and pending row is liveRegion',
+    'Approval shortcuts live in tooltips and pending row is liveRegion',
     (t) async {
       final handle = t.ensureSemantics();
       try {
@@ -221,8 +221,8 @@ void registerApprovalControlsTests() {
           await emitShell(s, prefix: 'cargo test');
           final onceBtn = buttonByLabel(s.t(L10nKey.toolApproveOnce));
           final chatBtn = buttonByLabel(s.t(L10nKey.toolApproveChat));
-          expect(find.text('Ctrl+Enter'), findsOneWidget);
-          expect(find.text('Ctrl+Shift+Enter'), findsOneWidget);
+          expect(find.text('Ctrl+Enter'), findsNothing);
+          expect(find.text('Ctrl+Shift+Enter'), findsNothing);
           final onceLabel = buttonSemanticsOf(t, onceBtn).label;
           final chatLabel = buttonSemanticsOf(t, chatBtn).label;
           expect(onceLabel, contains(s.t(L10nKey.toolApproveOnce)));

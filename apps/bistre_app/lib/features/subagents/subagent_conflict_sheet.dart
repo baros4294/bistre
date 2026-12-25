@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/controls/bistre_status_mark.dart';
 import '../../design/controls/bistre_two_press_confirm.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
@@ -190,17 +191,33 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
   ) {
     final wt = widget.details.worktreePath?.trim() ?? '';
     final status = localizeSubagentCheckStatus(l, widget.details.testStatus);
-    InkText meta(L10nKey k, String p, Object v) =>
-        InkText.caption(l.t(k, {p: v}), color: t.inkSecondary);
     return bistreColumn(
       [
         bistreWrap(
           [
-            meta(L10nKey.subagentConflictTestStatus, 'status', status),
-            meta(L10nKey.subagentConflictFilesChanged, 'count', files.length),
+            BistreStatusMark(
+              shape: BistreStatusShape.dot,
+              color: widget.details.isReviewPending
+                  ? t.accentBrass
+                  : t.statusWarn,
+              size: 7,
+            ),
+            InkText.caption(
+              l.t(L10nKey.subagentConflictTestStatus, {'status': status}),
+              color: t.inkSecondary,
+              fontWeight: FontWeight.w500,
+            ),
+            InkText.caption('·', color: t.inkMuted),
+            InkText.caption(
+              l.t(L10nKey.subagentConflictFilesChanged, {
+                'count': files.length,
+              }),
+              color: t.inkMuted,
+            ),
           ],
-          spacing: 12,
+          spacing: 6,
           runSpacing: 4,
+          center: true,
         ),
         if (wt.isNotEmpty)
           InkText.caption(
@@ -213,8 +230,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
               for (final f in files)
                 subagentSurfaceBox(
                   t,
-                  radius: BistreRadius.tiny,
-                  padding: BistreSpacing.xy(6, 2),
+                  radius: BistreRadius.chip,
+                  padding: BistreSpacing.xy(8, 3),
                   child: InkText.caption(
                     bidiIsolateLtr(f),
                     color: t.inkPrimary,
@@ -225,7 +242,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
             runSpacing: 4,
           ),
       ],
-      spacing: 6,
+      spacing: 8,
       start: true,
     );
   }

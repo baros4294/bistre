@@ -399,6 +399,7 @@ void main() {
         find.text(l10n.t(L10nKey.chatNoticeChatLimitExceeded)),
         findsOneWidget,
       );
+      await _tapAndSettle(tester, _k('wallet_bump_custom_toggle'));
       await tester.enterText(_k('wallet_bump_custom_input'), '4.50');
       await _tapAndSettle(tester, _k('wallet_bump_apply'));
 
@@ -434,6 +435,7 @@ void main() {
       await tester.pumpAndSettle();
       gw.calls.clear();
 
+      await _tapAndSettle(tester, _k('wallet_bump_custom_toggle'));
       for (final bad in const <String>['abc', '0', '-5.00']) {
         await tester.enterText(_k('wallet_bump_custom_input'), bad);
         await _tapAndSettle(tester, _k('wallet_bump_apply'));

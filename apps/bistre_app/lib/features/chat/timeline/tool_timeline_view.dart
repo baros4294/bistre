@@ -174,9 +174,15 @@ final _diffLinesMemo = _TimelineMemoLru<List<String>>();
 final _splitDiffMemo = _TimelineMemoLru<List<SplitDiffRow>>();
 final _diffCountsMemo = _TimelineMemoLru<({int added, int removed})>();
 final _outputMemo = _TimelineMemoLru<Object?>();
+final _allMemos = <_TimelineMemoLru<dynamic>>[
+  _argsMemo,
+  _diffLinesMemo,
+  _splitDiffMemo,
+  _diffCountsMemo,
+  _outputMemo,
+];
 
-int _debugDiffParseCount = 0;
-int _debugArgsDecodeCount = 0;
+int _debugDiffParseCount = 0, _debugArgsDecodeCount = 0;
 
 @visibleForTesting
 int get debugDiffParseCount => _debugDiffParseCount;
@@ -186,21 +192,14 @@ int get debugArgsDecodeCount => _debugArgsDecodeCount;
 
 @visibleForTesting
 int get debugTimelineMemoEntries =>
-    _argsMemo.length +
-    _diffLinesMemo.length +
-    _splitDiffMemo.length +
-    _diffCountsMemo.length +
-    _outputMemo.length;
+    _allMemos.fold(0, (sum, m) => sum + m.length);
 
 /// Clears bounded timeline JSON/diff memoization caches (called on OS memory pressure).
 void clearTimelineMemoCaches() {
-  _argsMemo.clear();
-  _diffLinesMemo.clear();
-  _splitDiffMemo.clear();
-  _diffCountsMemo.clear();
-  _outputMemo.clear();
-  _debugDiffParseCount = 0;
-  _debugArgsDecodeCount = 0;
+  for (final m in _allMemos) {
+    m.clear();
+  }
+  _debugDiffParseCount = _debugArgsDecodeCount = 0;
 }
 
 /// Memoized JSON decode of tool call `argumentsJson` keyed by `(callId, payloadHash)`.
@@ -264,14 +263,62 @@ class ToolDiffViewer extends StatefulWidget {
 class _ToolDiffViewerState extends State<ToolDiffViewer> {
   bool _split = false;
 
-  Widget _buildDiffViewport({
-    required BistreThemeData theme,
-    required BistreLocalizationController l10n,
-    required bool split,
-    required double rowExtent,
-    required List<SplitDiffRow> splitRows,
-    required List<String> unifiedLines,
-  }) {
+  Widget _buildCardHeader(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    bool split,
+  ) {
+    final c = memoizedDiffLineCounts(widget.callId, widget.diffText);
+    return DecoratedBox(
+      key: const ValueKey('tool_diff_header'),
+      decoration: BoxDecoration(
+        color: theme.bgSurface,
+        border: Border(bottom: BorderSide(color: theme.borderHairline)),
+      ),
+      child: BistreSpacing.steb(10, 4, 6, 4).pad(
+        bistreRow(
+          [
+            bistreRow([
+              for (final (n, k, col) in [
+                (c.added, L10nKey.toolDiffAdded, theme.statusOk),
+                (c.removed, L10nKey.toolDiffRemoved, theme.statusErr),
+              ])
+                if (n > 0)
+                  InkText.caption(
+                    l10n.t(k, {'count': n}),
+                    color: col,
+                    tabularFigures: true,
+                  ),
+            ], spacing: 6).exp,
+            EngravedButton(
+              key: const ValueKey('tool_diff_mode_toggle'),
+              label: l10n.t(
+                split ? L10nKey.toolDiffUnified : L10nKey.toolDiffSplit,
+              ),
+              compact: true,
+              onPressed: () => setState(() => _split = !split),
+            ),
+          ],
+          spacing: 8,
+          max: true,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDiffViewport(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    bool split,
+    bool showHeader,
+    double rowExtent,
+  ) {
+    final splitRows = split
+        ? memoizedSplitDiffRows(widget.callId, widget.diffText)
+        : const <SplitDiffRow>[];
+    final unifiedLines = split
+        ? const <String>[]
+        : memoizedDiffLines(widget.callId, widget.diffText);
     final itemCount = split ? splitRows.length : unifiedLines.length;
     final listBody = !split && widget.horizontalScroll
         ? SingleChildScrollView(
@@ -294,13 +341,11 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
             addRepaintBoundaries: false,
             itemCount: itemCount,
             itemBuilder: (_, index) {
-              if (split) {
-                final row = splitRows[index];
-                return row.header
-                    ? _diffLine(row.left ?? '', theme)
-                    : _splitDiffRowView(row, theme);
-              }
-              return _diffLine(unifiedLines[index], theme);
+              if (!split) return _diffLine(unifiedLines[index], theme);
+              final row = splitRows[index];
+              return row.header
+                  ? _diffLine(row.left ?? '', theme)
+                  : _splitDiffRowView(row, theme);
             },
           );
     final inner = Directionality(
@@ -319,13 +364,16 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
       widget.maxHeight,
       itemCount * rowExtent + 16.0,
     );
-    return SizedBox(
-      height: viewportHeight,
-      child: bistrePanel(
-        theme.bgCanvas,
-        radius: BistreRadius.control,
-        border: theme.borderHairline,
-        child: inner,
+    return bistrePanel(
+      theme.bgCanvas,
+      radius: BistreRadius.control,
+      border: theme.borderHairline,
+      child: ClipRRect(
+        borderRadius: BistreRadius.control,
+        child: bistreColumn([
+          if (showHeader) _buildCardHeader(theme, l10n, split),
+          SizedBox(height: viewportHeight, child: inner),
+        ]),
       ),
     );
   }
@@ -346,34 +394,14 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
       builder: (context, constraints) {
         final canSplit = constraints.maxWidth / scale >= kSplitDiffMinWidth;
         final split = canSplit && (widget.splitMode ?? _split);
-        final splitRows = split
-            ? memoizedSplitDiffRows(widget.callId, widget.diffText)
-            : const <SplitDiffRow>[];
-        final unifiedLines = split
-            ? const <String>[]
-            : memoizedDiffLines(widget.callId, widget.diffText);
-        return bistreColumn([
-          if (canSplit && widget.showModeToggle)
-            BistreSpacing.only(b: 6)
-                .pad(
-                  EngravedButton(
-                    label: split
-                        ? l10n.t(L10nKey.toolDiffUnified)
-                        : l10n.t(L10nKey.toolDiffSplit),
-                    compact: true,
-                    onPressed: () => setState(() => _split = !split),
-                  ),
-                )
-                .align(AlignmentDirectional.centerEnd),
-          _buildDiffViewport(
-            theme: theme,
-            l10n: l10n,
-            split: split,
-            rowExtent: rowExtent,
-            splitRows: splitRows,
-            unifiedLines: unifiedLines,
-          ),
-        ], max: true);
+        final body = _buildDiffViewport(
+          theme,
+          l10n,
+          split,
+          canSplit && widget.showModeToggle && !widget.fillHeight,
+          rowExtent,
+        );
+        return widget.fillHeight ? bistreColumn([body], max: true) : body;
       },
     );
   }
@@ -382,29 +410,26 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
 Widget _splitDiffColumnHeader(
   BistreThemeData theme,
   BistreLocalizationController l10n,
-) => DecoratedBox(
-  decoration: BoxDecoration(
-    color: theme.bgElevated,
-    border: Border(bottom: BorderSide(color: theme.borderHairline)),
-  ),
-  child: IntrinsicHeight(
-    child: bistreRow(
-      [
-        BistreSpacing.xy(
-          10,
-          6,
-        ).pad(InkText.caption(l10n.t(L10nKey.toolDiffOriginal))).exp,
-        SizedBox(width: 1, child: ColoredBox(color: theme.borderHairline)),
-        BistreSpacing.xy(
-          10,
-          6,
-        ).pad(InkText.caption(l10n.t(L10nKey.toolDiffModified))).exp,
-      ],
-      max: true,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+) {
+  final pad = BistreSpacing.xy(10, 6);
+  return DecoratedBox(
+    decoration: BoxDecoration(
+      color: theme.bgElevated,
+      border: Border(bottom: BorderSide(color: theme.borderHairline)),
     ),
-  ),
-);
+    child: IntrinsicHeight(
+      child: bistreRow(
+        [
+          pad.pad(InkText.caption(l10n.t(L10nKey.toolDiffOriginal))).exp,
+          SizedBox(width: 1, child: ColoredBox(color: theme.borderHairline)),
+          pad.pad(InkText.caption(l10n.t(L10nKey.toolDiffModified))).exp,
+        ],
+        max: true,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+      ),
+    ),
+  );
+}
 
 Widget _splitDiffRowView(SplitDiffRow row, BistreThemeData theme) {
   Widget cell(String? line) =>

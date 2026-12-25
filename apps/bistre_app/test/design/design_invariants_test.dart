@@ -25,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import 'control_contrast_cases.dart';
+import 'surface_craft_guards_cases.dart';
 import 'typography_tabular_scaling_cases.dart';
 
 void main() {
@@ -680,5 +681,6 @@ void main() {
   });
 
   registerControlContrastCases();
+  registerSurfaceCraftGuards();
   registerTypographyTabularScalingTests();
 }

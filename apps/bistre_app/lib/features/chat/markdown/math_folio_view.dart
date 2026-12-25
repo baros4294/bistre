@@ -15,7 +15,7 @@ import 'math_spoken_semantics.dart';
 /// Zero WebView, zero third-party packages, zero Material/Cupertino dependencies.
 /// Supports display `$$...$$` and inline `$...$`: fractions (`\frac`), superscripts (`^`),
 /// subscripts (`_`), square roots (`\sqrt`), Greek symbols, operators, and matrices.
-class MathFolioView extends StatefulWidget {
+class MathFolioView extends StatelessWidget {
   const MathFolioView({
     super.key,
     required this.latex,
@@ -50,73 +50,59 @@ class MathFolioView extends StatefulWidget {
       countMathMatrixCells(_parseMathNodes(latex.trim()));
 
   @override
-  State<MathFolioView> createState() => _MathFolioViewState();
-}
-
-class _MathFolioViewState extends State<MathFolioView> {
-  @override
-  void initState() {
-    super.initState();
-    unawaited(MathFontGate.ensureLoaded());
-    MathFontGate.ready.addListener(_onFontReady);
-  }
-
-  @override
-  void dispose() {
-    MathFontGate.ready.removeListener(_onFontReady);
-    super.dispose();
-  }
-
-  void _onFontReady() {
-    if (mounted) setState(() {});
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final baseSize = theme.typography.baseFontSizePx;
-    final mathStyle = TextStyle(
-      fontFamily: MathFontGate.family,
-      fontSize: widget.displayMode ? baseSize * 1.18 : baseSize * 1.02,
-      height: 1.35,
-      color: theme.inkPrimary,
-    );
+    unawaited(MathFontGate.ensureLoaded());
+    return ListenableBuilder(
+      listenable: MathFontGate.ready,
+      builder: (context, _) {
+        final theme = BistreTheme.of(context);
+        final l10n = BistreLocalizations.of(context);
+        final baseSize = theme.typography.baseFontSizePx;
+        final mathStyle = TextStyle(
+          fontFamily: MathFontGate.family,
+          fontSize: displayMode ? baseSize * 1.18 : baseSize * 1.02,
+          height: 1.35,
+          color: theme.inkPrimary,
+        );
 
-    final nodes = _parseMathNodes(widget.latex.trim());
-    final rendered = Semantics(
-      container: true,
-      label: serializeMathAstToSpoken(nodes, l10n),
-      excludeSemantics: true,
-      child: Directionality(
-        textDirection: TextDirection.ltr,
-        child: _buildMathExpr(nodes, mathStyle, theme.inkSecondary),
-      ),
-    );
+        final nodes = _parseMathNodes(latex.trim());
+        final rendered = Semantics(
+          container: true,
+          label: serializeMathAstToSpoken(nodes, l10n),
+          excludeSemantics: true,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: _buildMathExpr(nodes, mathStyle, theme.inkSecondary),
+          ),
+        );
 
-    if (!widget.displayMode) return rendered;
+        if (!displayMode) return rendered;
 
-    return bistrePanel(
-      theme.isDark ? theme.bgCanvas : theme.bgSurface.withValues(alpha: 0.55),
-      radius: BistreRadius.card,
-      border: theme.borderHairline,
-      child: BistreSpacing.steb(14, 12, 10, 12).pad(
-        bistreRow(
-          [
-            FocusableHorizontalScroller(
-              child: BistreSpacing.symV(4).pad(rendered),
-            ).exp,
-            BistreCopyIconButton(
-              color: theme.inkMuted,
-              copiedColor: theme.statusOk,
-              semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
-              onCopy: () => widget.onCopyLatex(widget.latex),
+        return bistrePanel(
+          theme.isDark
+              ? theme.bgCanvas
+              : theme.bgSurface.withValues(alpha: 0.55),
+          radius: BistreRadius.card,
+          border: theme.borderHairline,
+          child: BistreSpacing.steb(14, 12, 10, 12).pad(
+            bistreRow(
+              [
+                FocusableHorizontalScroller(
+                  child: BistreSpacing.symV(4).pad(rendered),
+                ).exp,
+                BistreCopyIconButton(
+                  color: theme.inkMuted,
+                  copiedColor: theme.statusOk,
+                  semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
+                  onCopy: () => onCopyLatex(latex),
+                ),
+              ],
+              spacing: 8,
+              max: true,
             ),
-          ],
-          spacing: 8,
-          max: true,
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
