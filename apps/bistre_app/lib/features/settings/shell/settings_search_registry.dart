@@ -63,7 +63,6 @@ const Map<String, L10nKey> _kDescriptions = {
   'appearance.profile_name': L10nKey.settingsProfileNameHint,
   'appearance.code_wrap': L10nKey.settingsAppearanceCodeWrapHint,
   'appearance.enter_sends': L10nKey.settingsAppearanceEnterSendsOff,
-  'appearance.shortcuts.quick_entry': L10nKey.shortcutsQuickEntryHint,
   'trust.prices_auto_refresh': L10nKey.settingsPricesAutoRefreshHint,
   'trust.stateless': L10nKey.settingsTrustStatelessHint,
   'trust.mask_titles': L10nKey.settingsTrustMaskTitlesHint,
@@ -99,7 +98,6 @@ const Map<String, SettingsSearchPlatform> _kPlatforms = {
   'appearance.desktop.notify_sound': _desk,
   'appearance.desktop.run_startup': _desk,
   'appearance.desktop.system_tray': _desk,
-  'appearance.shortcuts.quick_entry': _win,
   'agent.windows_battery': _win,
   'agent.computer_use': _dnw,
   'agent.phone_use': _and,
@@ -157,7 +155,6 @@ final List<SettingsSearchEntry> kSettingsSearchRegistry = List.unmodifiable([
   ]),
   ..._e(_gen, 'shortcuts', 'appearance.', const [
     ('shortcuts', L10nKey.settingsTabShortcuts),
-    ('shortcuts.quick_entry', L10nKey.shortcutsQuickEntry),
   ]),
   ..._e(_gen, 'general', 'appearance.prefs.', const [
     ('message_nav', L10nKey.settingsPrefsMessageNav),

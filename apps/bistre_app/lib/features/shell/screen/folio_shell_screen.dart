@@ -468,7 +468,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               ),
               if (s.$1)
                 ListenableBuilder(
-                  listenable: ctrl,
+                  listenable: ctrl.stores.settings,
                   builder: (context, _) => SettingsWorkspace(
                     controller: ctrl,
                     onRegisterBackHandler: (h) => _settingsBackHandler = h,

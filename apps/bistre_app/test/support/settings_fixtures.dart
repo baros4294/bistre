@@ -5,7 +5,6 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -181,36 +180,6 @@ Future<ShellHarness> pumpRichPrefsChat(
   return shell;
 }
 
-List<String> mockQuickEntryHost(WidgetTester tester, {bool registers = true}) {
-  final combos = <String>[];
-  mockHostChannel(tester, (call) {
-    if (call.method != 'setQuickEntryHotkey') return null;
-    combos.add((call.arguments as Map<Object?, Object?>)['combo']! as String);
-    return registers;
-  });
-  return combos;
-}
-
-Future<void> recordQuickEntry(
-  WidgetTester tester,
-  ShellHarness shell,
-  List<LogicalKeyboardKey> mods,
-  LogicalKeyboardKey key,
-) async {
-  final row = find.text(shell.t(L10nKey.shortcutsQuickEntry));
-  await scrollSettingsTo(tester, row);
-  await tester.tap(row);
-  await tester.pumpAndSettle(const Duration(milliseconds: 250));
-  for (final m in mods) {
-    await tester.sendKeyDownEvent(m);
-  }
-  await tester.sendKeyEvent(key);
-  for (final m in mods.reversed) {
-    await tester.sendKeyUpEvent(m);
-  }
-  await tester.pumpAndSettle(const Duration(milliseconds: 250));
-}
-
 EngineMcpRegistryEntry makeMcpEntry(String name) => EngineMcpRegistryEntry(
   name: 'io.github.acme/$name',
   description: 'The $name server.',
@@ -372,18 +341,6 @@ Future<void> sendKeyChord(
   for (final m in mods.reversed) {
     await t.sendKeyUpEvent(m);
   }
-  await t.pumpAndSettle(const Duration(milliseconds: 250));
-}
-
-/// Triggers the Windows desktop host `onQuickEntry` callback and settles.
-Future<void> triggerQuickEntryHost(WidgetTester t) async {
-  await t.binding.defaultBinaryMessenger.handlePlatformMessage(
-    kDesktopHostChannel.name,
-    const StandardMethodCodec().encodeMethodCall(
-      const MethodCall('onQuickEntry'),
-    ),
-    (_) {},
-  );
   await t.pumpAndSettle(const Duration(milliseconds: 250));
 }
 

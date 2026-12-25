@@ -19,7 +19,7 @@ bool flushImeComposition(TextEditingController controller) {
 }
 
 final RegExp _kArgCommandRe = RegExp(
-  r'^\s*/(goal|btw|guide|draft)(?:\s+(\S[\s\S]*?))?\s*$',
+  r'^\s*/(btw|guide|draft)(?:\s+(\S[\s\S]*?))?\s*$',
 );
 
 /// Verifies an async composer insertion (`/skill`, `/draft`, clipboard paste) still targets
@@ -70,7 +70,7 @@ FutureOr<void> Function()? _bareCommandAction(
 }
 
 /// Runs bare slash commands, enabled `/<skill>` tokens, and argument commands
-/// (`/goal [goal]`, `/btw <question>`, `/guide <direction>`, `/draft [note]`).
+/// (`/btw <question>`, `/guide <direction>`, `/draft [note]`).
 /// Returns whether [text] was handled locally.
 Future<bool> runComposerArgumentCommand({
   required String text,
@@ -114,11 +114,9 @@ Future<bool> runComposerArgumentCommand({
   final match = _kArgCommandRe.firstMatch(text);
   if (match == null) return false;
   final name = match.group(1)!, rest = match.group(2)?.trim() ?? '';
-  if (name != 'goal' && name != 'draft' && rest.isEmpty) return false;
+  if (name != 'draft' && rest.isEmpty) return false;
   clearSentText(text);
   switch (name) {
-    case 'goal':
-      await ctrl.setThreadGoal(rest);
     case 'guide':
       await ctrl.guideLastReply(rest);
     case 'draft':
