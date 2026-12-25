@@ -290,7 +290,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn seal_round_trips_and_binds_the_entry_name() -> Result<(), Box<dyn std::error::Error>> {
+    fn seal_round_trips_binds_entry_name() -> Result<(), Box<dyn std::error::Error>> {
         let key = VaultKey::generate()?;
         let sealed = seal(&key, "provider:openai", b"sk-secret")?;
         assert!(sealed.starts_with(SEALED_PREFIX));
@@ -305,8 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn passphrase_keys_are_stable_per_salt_and_differ_by_passphrase()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn passphrase_keys_stable_per_salt() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let a = passphrase_vault_key(dir.path(), b"correct horse");
         let b = passphrase_vault_key(dir.path(), b"correct horse");
@@ -322,8 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn failed_vault_rename_cleans_up_temp_file_and_acl_helper_succeeds()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn failed_vault_rename_cleans_temp_file() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let blocking_dir = dir.path().join("blocked_vault.json");
         std::fs::create_dir_all(&blocking_dir)?;
@@ -348,8 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn keyless_vault_reads_legacy_entries_but_never_writes_plaintext()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn keyless_vault_reads_legacy_no_plaintext() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let legacy = format!("{{\"provider:openai\": \"{}\"}}", hex::encode(b"sk-legacy"));
         assert!(
@@ -378,8 +375,7 @@ mod tests {
     }
 
     #[test]
-    fn pinned_v1_argon2_matches_default_and_salt_file_supports_versioned_and_legacy()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn pinned_v1_argon2_salt_file_compat() -> Result<(), Box<dyn std::error::Error>> {
         let mut salt = [0_u8; SALT_LEN];
         getrandom::fill(&mut salt).map_err(|e| e.to_string())?;
         let pinned = Argon2Params::v1().derive_key(b"passphrase", &salt)?;
@@ -440,8 +436,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_salt_refuses_to_mint_when_vault_already_exists()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn missing_salt_refuses_mint_existing_vault() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         bistre_protocol::atomic_io::atomic_write_bytes(
             &dir.path().join(crate::LOCAL_VAULT_FILE),

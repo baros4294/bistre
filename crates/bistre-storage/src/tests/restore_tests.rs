@@ -3,8 +3,7 @@
 use super::super::*;
 
 #[test]
-fn restore_database_replaces_live_data_and_writes_safety_snapshot()
--> Result<(), Box<dyn std::error::Error>> {
+fn restore_db_replaces_data_writes_snapshot() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -55,8 +54,7 @@ fn restore_database_replaces_live_data_and_writes_safety_snapshot()
 }
 
 #[test]
-fn restore_rejects_corrupt_non_sqlite_and_future_schema_without_altering_live_db()
--> Result<(), Box<dyn std::error::Error>> {
+fn restore_rejects_corrupt_future_schema() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -124,8 +122,7 @@ fn restore_migrates_older_schema_backup_additively() -> Result<(), Box<dyn std::
 }
 
 #[test]
-fn restore_validates_missing_directory_non_bistre_and_size_bounds()
--> Result<(), Box<dyn std::error::Error>> {
+fn restore_validates_dir_format_size_bounds() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(restore::MAX_RESTORE_DB_BYTES, 536_870_912);
     let Err(too_small) = restore::check_restore_size_bounds(99, 1000) else {
         return Err("99-byte file must fail".into());
@@ -180,8 +177,7 @@ fn restore_validates_missing_directory_non_bistre_and_size_bounds()
 }
 
 #[test]
-fn restore_cancels_post_boot_and_clears_forensic_scrub_deadline()
--> Result<(), Box<dyn std::error::Error>> {
+fn restore_cancels_post_boot_clears_scrub() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let backup_path = dir.path().join("backup.sqlite3");
@@ -220,8 +216,7 @@ fn restore_cancels_post_boot_and_clears_forensic_scrub_deadline()
 }
 
 #[test]
-fn verify_integrity_now_blocks_while_read_pool_is_quiesced()
--> Result<(), Box<dyn std::error::Error>> {
+fn verify_integrity_blocks_during_pool_quiesce() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let backup_path = dir.path().join("backup.sqlite3");
@@ -267,8 +262,7 @@ fn verify_integrity_now_blocks_while_read_pool_is_quiesced()
 }
 
 #[test]
-fn swap_rename_failure_rolls_back_and_keeps_writer_operational()
--> Result<(), Box<dyn std::error::Error>> {
+fn swap_rename_failure_rolls_back_writer() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let backup_path = dir.path().join("backup.sqlite3");
@@ -319,8 +313,7 @@ fn swap_rename_failure_rolls_back_and_keeps_writer_operational()
 }
 
 #[test]
-fn swap_and_rollback_failure_poisons_writer_and_fails_closed()
--> Result<(), Box<dyn std::error::Error>> {
+fn swap_rollback_failure_poisons_writer() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("poison_shutdown.sqlite");
     let backup_path = dir.path().join("backup.sqlite3");
@@ -396,8 +389,7 @@ fn swap_and_rollback_failure_poisons_writer_and_fails_closed()
 }
 
 #[test]
-fn older_schema_restore_leaves_zero_temp_leaks_and_forensic_delete_prunes_all_backups()
--> Result<(), Box<dyn std::error::Error>> {
+fn older_schema_restore_zero_temp_leaks() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let storage = StorageHandle::open(&db_path)?;

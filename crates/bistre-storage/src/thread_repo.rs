@@ -205,7 +205,7 @@ impl StorageHandle {
                     exec_batch(tx, schema::DROP_SEARCH_TRIGGERS_SQL)?;
                     crate::boot_snapshot::set_kv_meta_on(tx, "search.fts_stale", "1")
                 })?;
-                let _armed = fts_repair.mark_stale_and_arm();
+                let _armed = fts_repair.arm_stale_repair();
                 op(conn)
             }
             other => other,

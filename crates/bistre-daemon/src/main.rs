@@ -321,7 +321,7 @@ async fn run_main() -> Result<ExitCode, ExitCode> {
     if cli.seed_synthetic > 0 {
         let (eng, count) = (Arc::clone(&engine), cli.seed_synthetic);
         let seeded = spawn_blocking(move || seed_synthetic_chats(&eng, count)).await;
-        shutdown_and_unlock(&engine, lock).await;
+        shutdown_unlock(&engine, lock).await;
         if matches!(seeded, Ok(Ok(()))) {
             return Ok(ExitCode::SUCCESS);
         }
@@ -336,7 +336,7 @@ async fn run_main() -> Result<ExitCode, ExitCode> {
                 ExitCode::FAILURE
             }
         };
-        shutdown_and_unlock(&engine, lock).await;
+        shutdown_unlock(&engine, lock).await;
         return Ok(outcome);
     }
     Ok(run_resident(cli, lock, engine).await)
@@ -417,7 +417,7 @@ async fn run_resident(cli: DaemonCli, lock: WriterLock, engine: Arc<InProcessEng
     let shutdown_tx = Arc::new(shutdown_tx);
     let endpoint = daemon_ipc_endpoint(&cli.data_dir);
     let Ok(tasks) = spawn_resident_tasks(&cli, &engine, &endpoint, &shutdown_tx).await else {
-        shutdown_and_unlock(&engine, lock).await;
+        shutdown_unlock(&engine, lock).await;
         return ExitCode::FAILURE;
     };
     #[cfg(windows)]
@@ -496,11 +496,11 @@ async fn drain_daemon(
     tasks.power_task.abort();
     #[cfg(unix)]
     ipc_server::remove_stale_socket(Path::new(&tasks.endpoint));
-    shutdown_and_unlock(engine, lock).await;
+    shutdown_unlock(engine, lock).await;
     exit_code
 }
 
-async fn shutdown_and_unlock(engine: &InProcessEngine, _lock: WriterLock) {
+async fn shutdown_unlock(engine: &InProcessEngine, _lock: WriterLock) {
     if let Err(err) = engine.shutdown().await {
         tracing::warn!(key = err.key.as_key(), "engine shutdown checkpoint failed");
     }

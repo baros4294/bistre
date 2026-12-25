@@ -125,7 +125,7 @@ async fn attach_duplex_client(
 }
 
 #[tokio::test]
-async fn bistre_tray_metadata_menu_and_actions_dispatch_when_attached() -> TestResult {
+async fn bistre_tray_metadata_menu_actions_dispatch() -> TestResult {
     let dir = tempfile::tempdir()?;
     let (runtime, mut shutdown_rx, _tray_rx) = test_runtime(dir.path())?;
     let mut rx = runtime.engine.subscribe_events();

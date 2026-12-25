@@ -7,7 +7,7 @@ use bistre_protocol::ToolRiskTier;
 use serde_json::json;
 
 #[test]
-fn scoped_shell_confines_paths_and_symlinks() {
+fn scoped_shell_confines_paths_symlinks() {
     for exe in ["rg", "fd"] {
         for tail in [
             "p /etc/hosts",
@@ -63,7 +63,7 @@ fn scoped_shell_confines_paths_and_symlinks() {
 }
 
 #[test]
-fn shell_risk_tier_blocks_secret_paths_and_permits_benign_commands() {
+fn shell_risk_tier_blocks_secret_paths() {
     let risk = |cmd: &str| classify_tool_risk("shell", &json!({ "command": cmd }));
     for path in ".env /home/user/.env.local ~/.aws/credentials ~/.ssh/config .npmrc .netrc \
         config/credentials.json certs/server.pem private.key"
@@ -122,7 +122,7 @@ const SCOPED_TOOL_PREFIXES: &[&str] = &[
 ];
 
 #[test]
-fn all_19_scoped_tools_block_escape_flags_and_attached_values() {
+fn scoped_tools_block_escape_flags_values() {
     let unsafe_tails = [
         "-o ../out",
         "-o../out",
@@ -192,7 +192,7 @@ fn all_19_scoped_tools_block_escape_flags_and_attached_values() {
 }
 
 #[test]
-fn unified_confinement_preserves_benign_tool_selectors() {
+fn confinement_preserves_benign_tool_selectors() {
     for benign in [
         "cargo test a::b",
         "cargo test my_mod::tests::case_1",

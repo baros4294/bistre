@@ -67,7 +67,7 @@ fn read_fts_secure_delete(
 }
 
 #[test]
-fn post_boot_detects_missing_trigger_and_row_count_drift_and_repairs_automatically() -> TestResult {
+fn post_boot_repairs_missing_trigger_drift() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("post_boot_fts_drift.sqlite");
     let thread_id = {
@@ -116,7 +116,7 @@ fn post_boot_detects_missing_trigger_and_row_count_drift_and_repairs_automatical
 }
 
 #[test]
-fn rebuild_recovers_dropped_nodes_fts_and_corrupt_shadow_table_via_drop_and_create() -> TestResult {
+fn rebuild_recovers_dropped_corrupt_nodes_fts() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("drop_create_fallback.sqlite");
     {
@@ -170,7 +170,7 @@ fn rebuild_recovers_dropped_nodes_fts_and_corrupt_shadow_table_via_drop_and_crea
 }
 
 #[test]
-fn read_side_corrupt_vtab_degrades_to_scan_then_heals_online_without_restart() -> TestResult {
+fn corrupt_vtab_degrades_heals_online() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("online_heal.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -209,7 +209,7 @@ fn read_side_corrupt_vtab_degrades_to_scan_then_heals_online_without_restart() -
 }
 
 #[test]
-fn settings_import_and_reset_succeed_with_corrupt_memory_fts_and_schedule_repair() -> TestResult {
+fn settings_import_reset_schedules_fts_repair() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("settings_corrupt_fts.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -274,7 +274,7 @@ fn settings_import_and_reset_succeed_with_corrupt_memory_fts_and_schedule_repair
 }
 
 #[test]
-fn forensic_scrub_preserves_pending_when_stale_and_scrubs_memory_fts() -> TestResult {
+fn forensic_scrub_preserves_pending_when_stale() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("forensic_fts_hardening.sqlite");
     {
@@ -348,7 +348,7 @@ fn forensic_scrub_preserves_pending_when_stale_and_scrubs_memory_fts() -> TestRe
 }
 
 #[test]
-fn forensic_scrub_marks_fts_stale_on_corrupt_error() -> TestResult {
+fn forensic_scrub_marks_fts_stale_corrupt() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("forensic_corrupt_scrub.sqlite");
     {
@@ -400,7 +400,7 @@ fn forensic_scrub_marks_fts_stale_on_corrupt_error() -> TestResult {
 }
 
 #[test]
-fn restore_rebuilds_stale_fts_before_enabling_secure_delete() -> TestResult {
+fn restore_rebuilds_stale_fts_secure_delete() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("live.sqlite");
     let backup_path = dir.path().join("stale_backup.sqlite3");
@@ -460,7 +460,7 @@ fn restore_rebuilds_stale_fts_before_enabling_secure_delete() -> TestResult {
 }
 
 #[test]
-fn manifest_and_repair_backoff_invariants_are_bounded() -> TestResult {
+fn manifest_repair_backoff_invariants_bounded() -> TestResult {
     assert_eq!(FTS5_MANIFEST.len(), 4);
     assert_eq!(compute_repair_backoff(0), None);
     assert_eq!(compute_repair_backoff(1), Some(FTS_REPAIR_INITIAL_BACKOFF));
@@ -477,7 +477,7 @@ fn manifest_and_repair_backoff_invariants_are_bounded() -> TestResult {
 }
 
 #[test]
-fn secure_delete_status_and_repair_context_timers_are_exact() -> TestResult {
+fn secure_delete_status_repair_timers_exact() -> TestResult {
     let cases = [
         (false, false, false, 0_u8),
         (true, false, false, 1_u8),
@@ -538,7 +538,7 @@ fn secure_delete_status_and_repair_context_timers_are_exact() -> TestResult {
 }
 
 #[test]
-fn forensic_scrub_skips_missing_vtab_and_preserves_non_corrupt_errors() -> TestResult {
+fn forensic_scrub_skips_missing_vtab() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("scrub_edges.sqlite");
     {
@@ -589,7 +589,7 @@ fn forensic_scrub_skips_missing_vtab_and_preserves_non_corrupt_errors() -> TestR
 }
 
 #[test]
-fn verify_fts5_integrity_commands_detects_corrupt_data_and_skips_readonly() -> TestResult {
+fn verify_fts5_integrity_detects_corrupt_data() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("integrity_cmd.sqlite");
     {
@@ -620,7 +620,7 @@ fn verify_fts5_integrity_commands_detects_corrupt_data_and_skips_readonly() -> T
 }
 
 #[test]
-fn post_boot_cleans_orphan_logs_on_fresh_db_and_skips_fts_check_when_already_stale() -> TestResult {
+fn post_boot_cleans_logs_skips_fts() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("fresh_logs.sqlite");
     let logs_dir = dir.path().join("task_logs");
@@ -643,7 +643,7 @@ fn post_boot_cleans_orphan_logs_on_fresh_db_and_skips_fts_check_when_already_sta
 }
 
 #[test]
-fn enable_fts5_secure_delete_clears_per_table_flags_on_write_failure() -> TestResult {
+fn enable_fts5_secure_delete_clears_flags() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("secure_delete_readonly.sqlite");
     {
@@ -696,7 +696,7 @@ fn enable_fts5_secure_delete_clears_per_table_flags_on_write_failure() -> TestRe
 }
 
 #[test]
-fn verify_fts5_read_only_enforces_cjk_row_count_upper_bound() -> TestResult {
+fn verify_fts5_readonly_enforces_cjk_bound() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("cjk_row_count_bound.sqlite");
     {

@@ -187,7 +187,7 @@ fn serve_mock_daemon(
 }
 
 #[tokio::test]
-async fn relaunch_coordinator_reset_budget_clears_open_circuit() -> TestResult {
+async fn relaunch_reset_budget_clears_open_circuit() -> TestResult {
     let dir = tempdir()?;
     let endpoint = format!("{}/missing.sock", dir.path().display());
     let coordinator = RelaunchCoordinator::default();
@@ -235,8 +235,7 @@ async fn relaunch_coordinator_reset_budget_clears_open_circuit() -> TestResult {
 }
 
 #[tokio::test]
-async fn supervisor_emits_disconnected_then_restores_with_cursor_replay_in_slow_backoff()
--> TestResult {
+async fn supervisor_restores_cursor_replay_slow_backoff() -> TestResult {
     let dir = tempdir()?;
     let endpoint = unique_endpoint(dir.path(), "slow-probe");
     let cursors = Arc::new(parking_lot::Mutex::new(Vec::new()));
@@ -291,8 +290,7 @@ async fn supervisor_emits_disconnected_then_restores_with_cursor_replay_in_slow_
 }
 
 #[tokio::test]
-async fn supervisor_manual_wake_interrupts_slow_backoff_and_respects_prompt_shutdown() -> TestResult
-{
+async fn supervisor_manual_wake_interrupts_slow_backoff() -> TestResult {
     let dir = tempdir()?;
     let endpoint = unique_endpoint(dir.path(), "manual-wake");
     let cursors = Arc::new(parking_lot::Mutex::new(Vec::new()));
@@ -350,7 +348,7 @@ async fn supervisor_manual_wake_interrupts_slow_backoff_and_respects_prompt_shut
 }
 
 #[cfg(unix)]
-async fn serve_unknown_and_sequenced_frames(listener: tokio::net::UnixListener) {
+async fn serve_unknown_sequenced_frames(listener: tokio::net::UnixListener) {
     let Ok((mut stream, _)) = listener.accept().await else {
         return;
     };
@@ -403,11 +401,11 @@ async fn serve_unknown_and_sequenced_frames(listener: tokio::net::UnixListener) 
 
 #[cfg(unix)]
 #[tokio::test]
-async fn forward_frames_survives_unknown_event_and_preserves_envelope_metadata() -> TestResult {
+async fn forward_frames_survives_unknown_event() -> TestResult {
     let dir = tempdir()?;
     let endpoint = unique_endpoint(dir.path(), "unknown-event-envelope");
     let listener = tokio::net::UnixListener::bind(&endpoint)?;
-    let server = tokio::spawn(serve_unknown_and_sequenced_frames(listener));
+    let server = tokio::spawn(serve_unknown_sequenced_frames(listener));
 
     let first = subscribe_events(&endpoint, None).await?;
     let (tx, mut rx) = broadcast::channel(16);

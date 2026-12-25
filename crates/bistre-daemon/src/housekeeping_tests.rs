@@ -13,7 +13,7 @@ fn housekeeping_waits_within_its_bounds() {
 }
 
 #[test]
-fn keep_alive_off_lets_a_closed_window_end_live_work() -> Result<(), Box<dyn std::error::Error>> {
+fn keep_alive_off_ends_work_closed() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
     let storage = engine.storage();
@@ -44,7 +44,7 @@ fn keep_alive_off_lets_a_closed_window_end_live_work() -> Result<(), Box<dyn std
 }
 
 #[test]
-fn only_run_state_events_wake_the_housekeeping() {
+fn only_run_state_events_wake_housekeeping() {
     assert!(!wakes_housekeeping(&EngineEvent::DeltaBatch {
         thread_id: "t".to_owned(),
         chunks: Vec::new(),
@@ -58,8 +58,7 @@ fn only_run_state_events_wake_the_housekeeping() {
 }
 
 #[tokio::test]
-async fn power_reconcile_does_not_loop_back_into_coordinator()
--> Result<(), Box<dyn std::error::Error>> {
+async fn power_reconcile_avoids_coordinator_loop() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
     let mut rx = engine.power_coordinator().subscribe();
@@ -89,7 +88,7 @@ async fn flush_housekeeping_event_bus(
     Err("housekeeping loop did not drain event bus".into())
 }
 
-fn seed_due_job_and_excess_worktrees(
+fn seed_due_job_excess_worktrees(
     engine: &InProcessEngine,
     data_dir: &Path,
 ) -> Result<(String, PathBuf), Box<dyn std::error::Error>> {
@@ -131,8 +130,7 @@ fn seed_due_job_and_excess_worktrees(
 }
 
 #[tokio::test]
-async fn lifecycle_wakes_skip_cron_polling_and_worktree_pruning()
--> Result<(), Box<dyn std::error::Error>> {
+async fn lifecycle_wakes_skip_cron_worktree_prune() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
     let apps = Arc::new(AttachedApps::default());
@@ -159,7 +157,7 @@ async fn lifecycle_wakes_skip_cron_polling_and_worktree_pruning()
     // Seed a due cron job and excess completed worktrees directly in storage without
     // notifying the cron scheduler, so only a cron poll would claim or prune them.
     let storage = engine.storage();
-    let (job_id, oldest_wt) = seed_due_job_and_excess_worktrees(&engine, dir.path())?;
+    let (job_id, oldest_wt) = seed_due_job_excess_worktrees(&engine, dir.path())?;
 
     // Trigger Wake::Lifecycle via both apps.changed() and EngineEvent::RunFinished.
     apps.touch_activity();
@@ -208,8 +206,7 @@ async fn lifecycle_wakes_skip_cron_polling_and_worktree_pruning()
 }
 
 #[tokio::test]
-async fn tray_active_change_wakes_housekeeping_for_idle_reevaluation()
--> Result<(), Box<dyn std::error::Error>> {
+async fn tray_active_change_wakes_housekeeping() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
     let (shutdown_tx, _shutdown_rx) = watch::channel(false);

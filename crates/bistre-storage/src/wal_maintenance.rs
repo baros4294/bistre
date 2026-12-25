@@ -52,7 +52,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wal_checkpointer_normalizes_split_crlf_and_piggybacks_group_commits() {
+    fn wal_checkpointer_normalizes_crlf_commits() {
         let mut ck = StreamingWalCheckpointer::default();
         let (n1, b1) = ck.on_chunk("r1", ChunkKind::Text, "hello\r", 0.0);
         assert_eq!(n1.as_ref(), "hello");

@@ -9,7 +9,7 @@ use tempfile::tempdir;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn dag_branching_draft_persistence_fts5_index_plan_and_checkpoint() -> TestResult {
+fn dag_branching_draft_fts5_plan_checkpoint() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
 
@@ -118,7 +118,7 @@ fn dag_branching_draft_persistence_fts5_index_plan_and_checkpoint() -> TestResul
     clippy::cognitive_complexity,
     reason = "End-to-end v1 upgrade test verifies migration, pinning, assistants, settings, and cascade in one DB."
 )]
-fn v1_expand_migration_pinning_assistants_settings_and_delete_cascade() -> TestResult {
+fn v1_expand_migration_assistants_delete_cascade() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("legacy_v1.sqlite");
 
@@ -247,7 +247,7 @@ fn v1_expand_migration_pinning_assistants_settings_and_delete_cascade() -> TestR
 }
 
 #[test]
-fn node_delete_export_and_daily_wallet_spend_work_atomically() -> TestResult {
+fn node_delete_export_wallet_spend_atomic() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("ops.sqlite"))?;
 
@@ -301,7 +301,7 @@ fn node_delete_export_and_daily_wallet_spend_work_atomically() -> TestResult {
 }
 
 #[test]
-fn default_assistant_and_crud_invariants() -> TestResult {
+fn default_assistant_crud_invariants() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("asst.sqlite"))?;
 
@@ -341,7 +341,7 @@ fn default_assistant_and_crud_invariants() -> TestResult {
 }
 
 #[test]
-fn schema_v6_durable_runs_and_steering_queue() -> TestResult {
+fn schema_v6_durable_runs_steering_queue() -> TestResult {
     use bistre_protocol::{RunStatus, RunStepKind, ToolRiskTier, UnattendedPolicy};
 
     let dir = tempdir()?;
@@ -398,7 +398,7 @@ fn schema_v6_durable_runs_and_steering_queue() -> TestResult {
 }
 
 #[test]
-fn schema_v6_checkpoints_memory_cron_and_event_cursor_replay() -> TestResult {
+fn schema_v6_checkpoints_memory_cron_replay() -> TestResult {
     use bistre_protocol::{CronJobRecord, EngineEvent, UnattendedPolicy};
 
     let dir = tempdir()?;
@@ -474,7 +474,7 @@ fn schema_v6_checkpoints_memory_cron_and_event_cursor_replay() -> TestResult {
 }
 
 #[test]
-fn schema_v9_perf_indexes_eliminate_temp_sorts_and_ledger_scans() -> TestResult {
+fn schema_v9_indexes_eliminate_temp_sorts() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("v9_plan.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -530,7 +530,7 @@ fn schema_v9_perf_indexes_eliminate_temp_sorts_and_ledger_scans() -> TestResult 
 /// A reservation is refused when it would carry today's spend past the ceiling, not only
 /// when the ceiling is already reached.
 #[test]
-fn a_reservation_that_would_exceed_the_ceiling_is_refused() -> TestResult {
+fn reservation_exceeding_ceiling_is_refused() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("wallet.db"))?;
     let ceiling = Some(MoneyMicros::from_micros(1_000_000));
@@ -605,7 +605,7 @@ fn a_reservation_that_would_exceed_the_ceiling_is_refused() -> TestResult {
 /// The per-chat cap is checked on the writer against the wallet ledger (settled and
 /// reserved spend of that chat), together with the new estimate.
 #[test]
-fn a_chat_cap_counts_the_chats_ledger_spend_and_the_estimate() -> TestResult {
+fn chat_cap_counts_ledger_spend_estimate() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("wallet.db"))?;
     let thread = storage.create_thread(None, "capped", ThreadMode::Act, None, None)?;
@@ -660,7 +660,7 @@ fn a_chat_cap_counts_the_chats_ledger_spend_and_the_estimate() -> TestResult {
 /// A node's parent must belong to the same thread; a parent from another chat would graft
 /// one conversation onto another and corrupt its history graph.
 #[test]
-fn settled_spend_is_summed_per_purpose_and_reservations_are_left_out() -> TestResult {
+fn settled_spend_summed_excluding_reservations() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("wallet.db"))?;
     let book = |purpose: SpendPurpose, micros: i64, input: u64, output: u64| {
@@ -761,7 +761,7 @@ fn settled_spend_is_summed_per_purpose_and_reservations_are_left_out() -> TestRe
 /// Regression test: a database already at v11/v12 whose `wallet_ledger` lacked `purpose`
 /// (upgraded past v5 before `purpose` was added there) migrates to v13 and reserves spend cleanly.
 #[test]
-fn v11_db_missing_wallet_purpose_migrates_to_v13_and_reserves_spend() -> TestResult {
+fn v11_missing_wallet_purpose_migrates_v13() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("legacy_no_purpose.sqlite");
     // Open once to build a full schema, then rebuild wallet_ledger without `purpose` and stamp v12.
@@ -818,7 +818,7 @@ fn v11_db_missing_wallet_purpose_migrates_to_v13_and_reserves_spend() -> TestRes
 }
 
 #[test]
-fn assistant_emoji_icon_preserves_utf8_and_rejects_control_or_oversize() -> TestResult {
+fn assistant_emoji_icon_utf8_rejects_invalid() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("emoji.db"))?;
     let a = storage.create_assistant("Owl", "Helper", "Be brief.", ThreadMode::Act, "OW")?;

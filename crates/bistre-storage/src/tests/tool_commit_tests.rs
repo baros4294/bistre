@@ -16,7 +16,7 @@ use crate::{
 
 type TestRes<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-fn setup_thread_and_run(storage: &StorageHandle) -> TestRes<(String, String, String)> {
+fn setup_thread_run(storage: &StorageHandle) -> TestRes<(String, String, String)> {
     let thread = storage.create_thread(None, "tool-commit-test", ThreadMode::Act, None, None)?;
     let root = storage.append_node(
         thread.id.clone(),
@@ -38,10 +38,10 @@ fn setup_thread_and_run(storage: &StorageHandle) -> TestRes<(String, String, Str
 }
 
 #[test]
-fn atomic_pre_and_post_dispatch_updates_tables_fts5_and_ring() -> TestRes {
+fn atomic_dispatch_updates_tables_fts5_ring() -> TestRes {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("atomic_tool.sqlite"))?;
-    let (thread_id, parent_id, run_id) = setup_thread_and_run(&storage)?;
+    let (thread_id, parent_id, run_id) = setup_thread_run(&storage)?;
 
     let before_pre = storage.write_commit_count();
     let step = storage.commit_tool_pre_dispatch(AtomicToolPreDispatch {
@@ -139,10 +139,10 @@ fn assert_post_dispatch_state(
 }
 
 #[test]
-fn crash_between_pre_and_post_dispatch_recovers_cleanly_on_boot() -> TestRes {
+fn crash_during_dispatch_recovers_on_boot() -> TestRes {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("crash_mid_tool.sqlite"))?;
-    let (_thread_id, _parent_id, run_id) = setup_thread_and_run(&storage)?;
+    let (_thread_id, _parent_id, run_id) = setup_thread_run(&storage)?;
 
     storage.commit_tool_pre_dispatch(AtomicToolPreDispatch {
         run_id: run_id.clone(),
@@ -211,7 +211,7 @@ fn crash_between_pre_and_post_dispatch_recovers_cleanly_on_boot() -> TestRes {
 }
 
 fn run_legacy_five_tool_batch(db: &StorageHandle) -> TestRes<(u64, Duration)> {
-    let (thread_id, mut parent_id, run_id) = setup_thread_and_run(db)?;
+    let (thread_id, mut parent_id, run_id) = setup_thread_run(db)?;
     let before = db.write_commit_count();
     let started = Instant::now();
     for idx in 1..=5_u32 {
@@ -269,7 +269,7 @@ fn run_legacy_five_tool_batch(db: &StorageHandle) -> TestRes<(u64, Duration)> {
 }
 
 fn run_coalesced_five_tool_batch(db: &StorageHandle) -> TestRes<(u64, Duration)> {
-    let (thread_id, mut parent_id, run_id) = setup_thread_and_run(db)?;
+    let (thread_id, mut parent_id, run_id) = setup_thread_run(db)?;
     let before = db.write_commit_count();
     let started = Instant::now();
     for idx in 1..=5_u32 {
@@ -307,7 +307,7 @@ fn run_coalesced_five_tool_batch(db: &StorageHandle) -> TestRes<(u64, Duration)>
 }
 
 #[test]
-fn five_tool_batch_full_sync_commit_count_and_latency_comparison() -> TestRes {
+fn five_tool_batch_sync_commit_latency() -> TestRes {
     let dir = tempdir()?;
     let legacy_db = StorageHandle::open(dir.path().join("legacy_full_sync.sqlite"))?;
     let coalesced_db = StorageHandle::open(dir.path().join("coalesced_full_sync.sqlite"))?;
@@ -327,7 +327,7 @@ fn five_tool_batch_full_sync_commit_count_and_latency_comparison() -> TestRes {
 }
 
 #[test]
-fn append_event_log_prunes_only_above_retention_on_cadence() -> TestRes {
+fn append_event_prunes_above_retention() -> TestRes {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("event_prune.sqlite"))?;
     let seed = |conn: &rusqlite::Connection, cursor: i64| -> rusqlite::Result<()> {
@@ -384,7 +384,7 @@ fn append_event_log_prunes_only_above_retention_on_cadence() -> TestRes {
 }
 
 #[test]
-fn settle_wallet_reservation_deduplicates_non_empty_request_id() -> TestRes {
+fn settle_wallet_dedups_request_id() -> TestRes {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("wallet_dedup.sqlite"))?;
     let r1 = storage.reserve_wallet_spend_with_chat_cap(
@@ -433,7 +433,7 @@ fn settle_wallet_reservation_deduplicates_non_empty_request_id() -> TestRes {
 }
 
 #[test]
-fn import_settings_bundle_rejects_assistant_with_empty_id_or_name() -> TestRes {
+fn import_bundle_rejects_empty_assistant_fields() -> TestRes {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("import_assistant.sqlite"))?;
     let make_assistant = |id: &str, name: &str| AssistantRecord {
@@ -549,7 +549,7 @@ fn recover_interrupted_runs_prunes_above_cap() -> TestRes {
     };
 
     // At cursor == MAX_RETAINED_EVENT_LOG_ROWS (4096), recovery must NOT prune cursor 0.
-    setup_thread_and_run(&storage)?;
+    setup_thread_run(&storage)?;
     storage.write(move |conn| {
         seed(conn, 0).map_err(crate::durability::map_sqlite_err)?;
         seed(conn, MAX_RETAINED_EVENT_LOG_ROWS - 1).map_err(crate::durability::map_sqlite_err)?;
@@ -564,7 +564,7 @@ fn recover_interrupted_runs_prunes_above_cap() -> TestRes {
     assert!(exists(&storage, 0)?);
 
     // At cursor == MAX_RETAINED_EVENT_LOG_ROWS + 128 (4224, on 128 cadence), recovery prunes <= 128 only.
-    setup_thread_and_run(&storage)?;
+    setup_thread_run(&storage)?;
     storage.write(move |conn| {
         seed(conn, 128).map_err(crate::durability::map_sqlite_err)?;
         seed(conn, 129).map_err(crate::durability::map_sqlite_err)?;

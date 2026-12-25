@@ -116,7 +116,7 @@ impl FtsRepairContext {
     }
 
     /// Marks `fts_stale = true` in memory and arms the coalesced repair deadline.
-    pub(crate) fn mark_stale_and_arm(&self) -> bool {
+    pub(crate) fn arm_stale_repair(&self) -> bool {
         self.fts_stale.store(true, Ordering::Release);
         self.arm_repair(FTS_REPAIR_COALESCE_DELAY)
     }

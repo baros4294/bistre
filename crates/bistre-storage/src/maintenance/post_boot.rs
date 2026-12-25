@@ -258,10 +258,10 @@ impl PostBootState {
     }
 
     pub(crate) fn shutdown_worker(&self) {
-        self.transition_and_join(PostBootSignal::Cancelled);
+        self.transition_join(PostBootSignal::Cancelled);
     }
 
-    fn transition_and_join(&self, next: PostBootSignal) {
+    fn transition_join(&self, next: PostBootSignal) {
         {
             let mut state = lock_or_recover(&self.signal.0, "post_boot_signal");
             if *state != PostBootSignal::Cancelled {
@@ -454,6 +454,6 @@ impl StorageHandle {
     }
 
     pub fn flush_post_boot_maintenance(&self) {
-        self.post_boot.transition_and_join(PostBootSignal::RunNow);
+        self.post_boot.transition_join(PostBootSignal::RunNow);
     }
 }

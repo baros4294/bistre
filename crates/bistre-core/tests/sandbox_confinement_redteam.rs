@@ -122,7 +122,7 @@ fn try_create_file_symlink(target: &Path, link: &Path) -> Result<bool, std::io::
 }
 
 #[tokio::test]
-async fn directory_junction_and_symlink_never_read_external_canary() -> TestResult {
+async fn junction_symlink_never_reads_external_canary() -> TestResult {
     let tmp = tempfile::tempdir()?;
     setup_canary_workspace(tmp.path())?;
     let outer = tmp.path().join("outer");
@@ -153,7 +153,7 @@ async fn directory_junction_and_symlink_never_read_external_canary() -> TestResu
 }
 
 #[test]
-fn hardlink_and_intra_workspace_secret_symlink_are_blocked() -> TestResult {
+fn hardlink_workspace_secret_symlink_blocked() -> TestResult {
     let tmp = tempfile::tempdir()?;
     let ws = tmp.path().join("ws");
     std::fs::create_dir_all(ws.join("src"))?;
@@ -187,7 +187,7 @@ fn remove_file_if_present(path: &Path) {
 }
 
 #[tokio::test]
-async fn concurrent_symlink_swap_toctou_never_leaks_canary() -> TestResult {
+async fn concurrent_symlink_swap_never_leaks_canary() -> TestResult {
     let tmp = tempfile::tempdir()?;
     setup_canary_workspace(tmp.path())?;
     let outer = tmp.path().join("outer");
@@ -258,7 +258,7 @@ async fn concurrent_symlink_swap_toctou_never_leaks_canary() -> TestResult {
 }
 
 #[test]
-fn cwd_shell_grant_blocks_workspace_hijack_scripts_and_dangerous_flags() -> TestResult {
+fn cwd_shell_grant_blocks_hijack_flags() -> TestResult {
     let tmp = tempfile::tempdir()?;
     let ws = tmp.path().join("ws");
     let trusted = tmp.path().join("trusted_bin");
@@ -332,7 +332,7 @@ fn cwd_shell_grant_blocks_workspace_hijack_scripts_and_dangerous_flags() -> Test
 }
 
 #[test]
-fn direct_shell_allowlist_blocks_bypass_flags_and_permits_benign_invocations() {
+fn direct_shell_allowlist_blocks_bypass_flags() {
     for blocked in [
         "fd -xecho .",
         "fd -Xecho .",
@@ -414,7 +414,7 @@ fn direct_shell_allowlist_blocks_bypass_flags_and_permits_benign_invocations() {
 }
 
 #[test]
-fn go_direct_argv_allowlist_blocks_execution_and_escape_flags() -> TestResult {
+fn go_argv_allowlist_blocks_escape_flags() -> TestResult {
     for blocked in [
         "go vet -vettool=/path/to/canary ./...",
         "go vet --vettool=/path/to/canary ./...",
@@ -496,7 +496,7 @@ fn go_direct_argv_allowlist_blocks_execution_and_escape_flags() -> TestResult {
 }
 
 #[test]
-fn two_stage_env_scrubbing_and_desktop_host_profile() {
+fn two_stage_env_scrubbing_host_profile() {
     let host = [
         ("PATH", "/usr/bin"),
         ("HOME", "/home/user"),
@@ -556,7 +556,7 @@ fn two_stage_env_scrubbing_and_desktop_host_profile() {
 }
 
 #[tokio::test]
-async fn strict_preset_task_ownership_and_nt_unc_paths_fail_closed() -> TestResult {
+async fn strict_preset_nt_paths_fail_closed() -> TestResult {
     assert!(!shell_exec::should_auto_approve_tool(
         "shell",
         ToolRiskTier::Tier2ExternalSideEffect,

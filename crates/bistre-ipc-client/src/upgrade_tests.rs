@@ -60,7 +60,7 @@ fn sample_health(core_version: &str) -> AppHealthSnapshot {
 }
 
 #[test]
-fn compare_daemon_version_orders_protocol_then_semver_and_fails_closed() {
+fn compare_daemon_version_orders_protocol_semver() {
     assert_eq!(
         compare_daemon_version(1, "2.7.0", 1, "2.7.0"),
         DaemonVersionRelation::Compatible
@@ -298,7 +298,7 @@ async fn handle_mock_conn(stream: &mut tokio::net::UnixStream, ctx: &MockConnCtx
 /// `probe_daemon_health` waits for lock release and the new daemon connects on spawn attempt 1.
 #[cfg(unix)]
 #[tokio::test]
-async fn semver_upgrade_waits_for_writer_lock_drain_and_connects_on_first_spawn() -> TestResult {
+async fn semver_upgrade_waits_lock_connects_spawn() -> TestResult {
     let dir = tempdir()?;
     let endpoint = format!("{}/upgrade-drain.sock", dir.path().display());
     let old = spawn_mock_daemon(
@@ -365,7 +365,7 @@ async fn semver_upgrade_waits_for_writer_lock_drain_and_connects_on_first_spawn(
 /// `probe_daemon_alive` reports alive until shutdown, and `stop_outdated_daemon` waits for lock.
 #[cfg(unix)]
 #[tokio::test]
-async fn protocol_bump_probes_version_reports_alive_and_waits_for_lock() -> TestResult {
+async fn protocol_bump_probes_waits_for_lock() -> TestResult {
     let dir = tempdir()?;
     let endpoint = format!("{}/proto-bump.sock", dir.path().display());
     let old_proto = IPC_PROTOCOL_VERSION.saturating_sub(1);
@@ -402,7 +402,7 @@ async fn protocol_bump_probes_version_reports_alive_and_waits_for_lock() -> Test
 /// newer daemon running and returns `daemon_downgrade_blocked`; unparseable versions fail closed.
 #[cfg(unix)]
 #[tokio::test]
-async fn newer_or_unparseable_daemon_is_never_stopped() -> TestResult {
+async fn newer_unparseable_daemon_never_stopped() -> TestResult {
     let cases = [
         (IPC_PROTOCOL_VERSION, "99.0.0", DAEMON_DOWNGRADE_BLOCKED),
         (IPC_PROTOCOL_VERSION + 1, "0.1.0", DAEMON_DOWNGRADE_BLOCKED),
@@ -441,7 +441,7 @@ async fn newer_or_unparseable_daemon_is_never_stopped() -> TestResult {
 /// daemon before spawning and succeeds in one attempt without tripping `relaunch_circuit_open`.
 #[cfg(unix)]
 #[tokio::test]
-async fn relaunch_coordinator_settles_old_daemon_before_spawning_in_one_attempt() -> TestResult {
+async fn relaunch_settles_old_daemon_before_spawn() -> TestResult {
     let dir = tempdir()?;
     let endpoint = format!("{}/mid-session.sock", dir.path().display());
     let old = spawn_mock_daemon(
@@ -501,7 +501,7 @@ async fn relaunch_coordinator_settles_old_daemon_before_spawning_in_one_attempt(
 /// upgrades, the next pool connection clears `mux_unsupported` and upgrades to `Mux`.
 #[cfg(unix)]
 #[tokio::test]
-async fn mux_pool_resets_mux_unsupported_and_upgrades_after_daemon_relaunch() -> TestResult {
+async fn mux_pool_resets_unsupported_after_relaunch() -> TestResult {
     let dir = tempdir()?;
     let endpoint = format!("{}/mux-upgrade.sock", dir.path().display());
     let old = spawn_mock_daemon(
@@ -591,7 +591,7 @@ async fn mux_pool_resets_mux_unsupported_and_upgrades_after_daemon_relaunch() ->
 /// `daemon.lock` contention race and the lock clears immediately afterward.
 #[cfg(unix)]
 #[tokio::test]
-async fn spawn_daemon_with_retry_recovers_from_brief_lock_contention_race() -> TestResult {
+async fn spawn_daemon_retry_recovers_lock_race() -> TestResult {
     let dir = tempdir()?;
     let endpoint = format!("{}/retry-race.sock", dir.path().display());
     let spawns = Arc::new(AtomicUsize::new(0));

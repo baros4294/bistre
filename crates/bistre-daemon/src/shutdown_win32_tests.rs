@@ -24,7 +24,7 @@ impl SignalRecv for MockSignal {
 }
 
 #[tokio::test]
-async fn ctrl_c_resolves_when_optional_handlers_are_absent() {
+async fn ctrl_c_resolves_without_optional_handlers() {
     let kind = wait_for_console_signals(
         async { Ok(()) },
         Option::<MockSignal>::None,
@@ -36,7 +36,7 @@ async fn ctrl_c_resolves_when_optional_handlers_are_absent() {
 }
 
 #[tokio::test]
-async fn each_console_event_arm_resolves_its_own_signal_kind() {
+async fn console_event_arm_resolves_signal_kind() {
     for (idx, expected) in [
         ConsoleSignalKind::CtrlClose,
         ConsoleSignalKind::CtrlLogoff,

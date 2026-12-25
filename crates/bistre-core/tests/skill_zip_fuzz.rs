@@ -28,7 +28,7 @@ fn make_zip(entries: &[(&str, &[u8], Option<u32>)]) -> Result<Vec<u8>, Box<dyn s
 }
 
 #[test]
-fn entry_count_bomb_is_rejected_before_extraction() -> TestResult {
+fn entry_count_bomb_rejected_before_extract() -> TestResult {
     let mut owned: Vec<(String, Vec<u8>)> = Vec::with_capacity(MAX_SKILL_ZIP_ENTRIES + 4);
     owned.push((
         "s/SKILL.md".to_owned(),
@@ -51,7 +51,7 @@ fn entry_count_bomb_is_rejected_before_extraction() -> TestResult {
 }
 
 #[test]
-fn total_uncompressed_size_bomb_is_rejected_via_streaming_cap() -> TestResult {
+fn uncompressed_size_bomb_rejected_streaming() -> TestResult {
     let payload_len = usize::try_from(MAX_SKILL_BYTES).unwrap_or(8 * 1024 * 1024) + 4096;
     let zeros = vec![b'A'; payload_len];
     let zip_bytes = make_zip(&[
@@ -71,7 +71,7 @@ fn total_uncompressed_size_bomb_is_rejected_via_streaming_cap() -> TestResult {
 }
 
 #[test]
-fn zip_slip_symlinks_secrets_and_reserved_device_slugs_are_rejected() -> TestResult {
+fn zip_slip_symlinks_reserved_slugs_rejected() -> TestResult {
     for bad_path in [
         "../escape.txt",
         "s/../../escape.txt",

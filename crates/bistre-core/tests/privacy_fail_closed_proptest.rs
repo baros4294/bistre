@@ -187,7 +187,7 @@ proptest! {
 /// Verifies HTTPS-by-default: non-loopback `http://` fails closed unless opted in,
 /// while `https://` and loopback `http://` hosts are permitted.
 #[test]
-fn https_by_default_blocks_remote_http_allows_loopback_and_opt_in() {
+fn https_default_blocks_remote_allows_loopback() {
     let blocked = require_secure_provider_url("http://api.example.com/v1", false).err();
     assert_eq!(
         blocked.as_ref().map(|e| e.key),
@@ -239,7 +239,7 @@ fn https_by_default_blocks_remote_http_allows_loopback_and_opt_in() {
 /// Verifies `raw_exchange` fails closed under `Private requests` and both `raw_exchange`
 /// and `diag_log` scrub `ai-provider:v1:` credential-bearing share codes.
 #[test]
-fn raw_exchange_fails_closed_under_private_requests_and_scrubs_share_codes() {
+fn raw_exchange_fails_closed_scrubs_codes() {
     let share_token = [
         "ai-provider:v1:",
         "eyJuYW1lIjoiVGVzdCIsImFwaUtleSI6InNlY3JldCJ9",
@@ -280,7 +280,7 @@ fn raw_exchange_fails_closed_under_private_requests_and_scrubs_share_codes() {
 /// Verifies manual redacting `Debug` impls leak zero secrets, SSRF unmaps IPv4-mapped
 /// IPv6 addresses, and cross-origin redirect forwarding applies a strict safe allowlist.
 #[test]
-fn secret_debug_redaction_ssrf_ipv4_mapped_v6_and_redirect_header_allowlist() -> TestResult {
+fn secret_redaction_ssrf_v6_redirect_headers() -> TestResult {
     let canary = "BISTRE_CANARY_TOKEN_98765";
     let ring = KeyRing::from_vault_text(canary);
     let share = ProviderSharePayload {
@@ -357,7 +357,7 @@ fn secret_debug_redaction_ssrf_ipv4_mapped_v6_and_redirect_header_allowlist() ->
 /// Verifies `v17` startup drain executes remote `DELETE` for due rows, removes confirmed 2xx
 /// deletions from SQLite, and applies exponential retry backoff on HTTP 500 failures (`D4-03`).
 #[tokio::test]
-async fn startup_drain_deletes_due_remote_files_and_backs_off_on_server_error() -> TestResult {
+async fn startup_drain_deletes_due_remote_files() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     let seen_paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));

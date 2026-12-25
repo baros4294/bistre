@@ -153,7 +153,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_tray_enabled_and_fails_closed_on_bad_json() {
+    fn parses_tray_enabled_rejects_bad_json() {
         assert!(parse_tray_enabled(r#"{"systemTrayEnabled":true}"#));
         assert!(!parse_tray_enabled(r#"{"systemTrayEnabled":false}"#));
         assert!(!parse_tray_enabled("{}"));
@@ -161,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_tray_labels_and_escapes_mnemonics() {
+    fn parses_tray_labels_escapes_mnemonics() {
         let labels =
             parse_tray_labels(r#"{"quickAsk":"Quick_Ask","open":"Open Bistre","quit":"Quit_Now"}"#);
         assert_eq!(labels.quick_ask, "Quick_Ask");
@@ -195,8 +195,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn storage_helpers_read_tray_prefs_and_labels() -> Result<(), Box<dyn std::error::Error>>
-    {
+    async fn storage_helpers_read_tray_prefs_labels() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let engine = InProcessEngine::open(dir.path(), None)?;
         assert!(!tray_enabled_in_storage(&engine));

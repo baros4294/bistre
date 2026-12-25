@@ -7,7 +7,7 @@ use crate::{CreateAgentRunParams, DEFAULT_WORKSPACE_ID, StorageHandle};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn move_threads_to_project_batch_moves_atomically_and_rejects_unknown_project() -> TestResult {
+fn move_threads_batch_rejects_unknown_project() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("batch_move.db"))?;
     let project = storage.save_project(ProjectRecord {
@@ -62,7 +62,7 @@ fn move_threads_to_project_batch_moves_atomically_and_rejects_unknown_project() 
 }
 
 #[test]
-fn move_thread_to_project_updates_workspace_and_rejects_missing_project_or_thread() -> TestResult {
+fn move_thread_updates_workspace_rejects_missing() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("single_move.db"))?;
     let project = storage.save_project(ProjectRecord {
@@ -100,7 +100,7 @@ fn move_thread_to_project_updates_workspace_and_rejects_missing_project_or_threa
 }
 
 #[test]
-fn update_thread_patch_supports_workspace_id_and_rejects_unknown_workspace() -> TestResult {
+fn update_thread_patch_rejects_unknown_workspace() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("patch_ws.db"))?;
     let project = storage.save_project(ProjectRecord {
@@ -136,7 +136,7 @@ fn update_thread_patch_supports_workspace_id_and_rejects_unknown_workspace() -> 
 }
 
 #[test]
-fn set_threads_pinned_batch_updates_pin_state_atomically() -> TestResult {
+fn set_threads_pinned_batch_atomic() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("batch_pin.db"))?;
     let t1 = storage.create_thread(None, "One", ThreadMode::Act, None, None)?;
@@ -161,7 +161,7 @@ fn set_threads_pinned_batch_updates_pin_state_atomically() -> TestResult {
 }
 
 #[test]
-fn delete_threads_batch_removes_threads_nodes_runs_events_kv_and_scrubs_fts() -> TestResult {
+fn delete_threads_batch_removes_scrubs_fts() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("batch_delete.db");
     let storage = StorageHandle::open(&db_path)?;
@@ -238,7 +238,7 @@ fn delete_threads_batch_removes_threads_nodes_runs_events_kv_and_scrubs_fts() ->
 }
 
 #[test]
-fn delete_threads_batch_scrubs_fts5_shadow_tables_and_skips_forensic_when_missing() -> TestResult {
+fn delete_threads_batch_scrubs_fts5_shadows() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("batch_forensic.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -298,7 +298,7 @@ fn delete_threads_batch_scrubs_fts5_shadow_tables_and_skips_forensic_when_missin
 }
 
 #[test]
-fn delete_threads_batch_defers_scrub_allows_concurrent_readers_and_rewarms_pool() -> TestResult {
+fn delete_threads_batch_defers_scrub_rewarms() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("batch_concurrent.sqlite");
     let storage = StorageHandle::open(&db_path)?;

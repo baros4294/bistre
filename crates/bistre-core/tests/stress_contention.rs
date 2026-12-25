@@ -178,7 +178,7 @@ fn seed_corpus(storage: &StorageHandle, thread_count: usize, nodes_each: usize) 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn chaotic_sse_streams_and_concurrent_wal_contention_stay_clean() -> TestResult {
+async fn chaotic_sse_wal_contention_stays_clean() -> TestResult {
     let full = is_full_stress_run();
     let (threads, nodes_each, stall_ms, burst_chunks, bg_streams) = if full {
         (50_usize, 1_000_usize, 1_500_u64, 200_usize, 5_usize)
@@ -278,7 +278,7 @@ async fn chaotic_sse_streams_and_concurrent_wal_contention_stay_clean() -> TestR
 }
 
 #[test]
-fn storage_window_scaling_ratio_10x_stays_within_20x() -> TestResult {
+fn storage_window_scaling_10x_within_20x() -> TestResult {
     let dir_small = tempfile::tempdir()?;
     let small = StorageHandle::open_test_ephemeral(dir_small.path().join("small.sqlite"))?;
     seed_corpus(&small, 2, 100)?;
@@ -319,7 +319,7 @@ fn storage_window_scaling_ratio_10x_stays_within_20x() -> TestResult {
 
 #[cfg(windows)]
 #[test]
-fn windows_job_object_stress_containment_enforces_25_pct_cpu_and_384_mib_cap() {
+fn windows_job_enforces_cpu_mem_cap() {
     let job =
         bistre_crypto::containment::KillOnCloseJob::with_resource_limits(25, 384 * 1024 * 1024);
     assert!(

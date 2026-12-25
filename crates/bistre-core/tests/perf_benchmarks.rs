@@ -92,7 +92,7 @@ fn build_imported_thread(title: &str, count: usize, prefix: &str) -> ImportedThr
 }
 
 #[test]
-fn bench_sqlite_fork_delete_and_fts5() -> TestResult {
+fn bench_sqlite_fork_delete_fts5() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bench.sqlite"))?;
     let mut batch = Vec::with_capacity(12);
@@ -148,7 +148,7 @@ fn bench_sqlite_fork_delete_and_fts5() -> TestResult {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn bench_ipc_mux_rpc_and_boot_snapshot_300() -> TestResult {
+async fn bench_ipc_mux_boot_snapshot_300() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
     engine
@@ -293,7 +293,7 @@ fn run_sse_dialect_bench(
 }
 
 #[test]
-fn bench_sse_and_tokenizer() -> TestResult {
+fn bench_sse_tokenizer() -> TestResult {
     let n_sse = iters(30, 4);
     let sse_chunk = b"data: {\"choices\":[{\"delta\":{\"content\":\"sepia ink token \"}}]}\n\n";
     let mut sse_us = Vec::with_capacity(n_sse);
@@ -383,7 +383,7 @@ fn bench_sse_and_tokenizer() -> TestResult {
 }
 
 #[test]
-fn bench_grounding_and_compaction_scaling() {
+fn bench_grounding_compaction_scaling() {
     let three_links =
         "See [A](https://example.org/a), [B](https://example.org/b), [C](https://example.org/c).";
     let t_3 = Instant::now();
@@ -567,7 +567,7 @@ fn measure_projection_bytes(
 }
 
 #[test]
-fn bench_targeted_node_lookup_and_projections() -> TestResult {
+fn bench_targeted_node_lookup_projections() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("targeted_2000.sqlite"))?;
     let (tid, all_nodes) = seed_2000_node_attachment_thread(&storage)?;
@@ -648,7 +648,7 @@ fn bench_targeted_node_lookup_and_projections() -> TestResult {
 }
 
 #[test]
-fn bench_cold_start_clean_shutdown_10k_nodes() -> TestResult {
+fn bench_cold_start_shutdown_10k_nodes() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("cold_start_10k.sqlite");
     {

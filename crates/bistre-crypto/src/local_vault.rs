@@ -213,7 +213,7 @@ impl LocalSecretVault {
                 return Err(BistreError::new(DiagnosticKey::CryptoVaultUnavailable));
             }
         };
-        match dpapi::migrate_and_check_dpapi_with(
+        match dpapi::migrate_check_dpapi_with(
             &mut map,
             &dpapi_protect_bytes,
             &dpapi_unprotect_bytes,

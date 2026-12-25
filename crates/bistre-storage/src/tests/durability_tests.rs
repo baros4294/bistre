@@ -20,7 +20,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// Req #1: `user_version > CURRENT_SCHEMA_VERSION` fails closed with typed
 /// `StorageDowngradeUnsupported` (parameterized, never hardcoded).
 #[test]
-fn downgrade_user_version_fails_closed_with_typed_error() -> TestResult {
+fn downgrade_version_fails_closed_typed() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("future.sqlite");
     {
@@ -44,7 +44,7 @@ fn downgrade_user_version_fails_closed_with_typed_error() -> TestResult {
 
 /// Req #1: Corrupt DB (FK violation) is rejected BEFORE committing a bumped `user_version`.
 #[test]
-fn corrupt_db_rejected_before_committing_bumped_user_version() -> TestResult {
+fn corrupt_db_rejected_before_version_bump() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("corrupt_fk.sqlite");
     {
@@ -78,7 +78,7 @@ fn corrupt_db_rejected_before_committing_bumped_user_version() -> TestResult {
 /// Req #2: Pre-migration backup succeeds cleanly outside `BEGIN IMMEDIATE`, failed backup unlinks
 /// partial outputs, and `SQLITE_FULL` / `SQLITE_READONLY` / `SQLITE_CORRUPT` map to typed errors.
 #[test]
-fn pre_migration_backup_runs_outside_tx_and_typed_errors_and_cleanup() -> TestResult {
+fn pre_migration_backup_outside_tx_cleanup() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("dir#hash").join("backup_hygiene.sqlite");
     {
@@ -137,7 +137,7 @@ fn pre_migration_backup_runs_outside_tx_and_typed_errors_and_cleanup() -> TestRe
 
 /// Req #3: `v3->v4` handles PK collision + FK-linked child rows cleanly under `foreign_keys = ON`.
 #[test]
-fn v3_to_v4_migration_handles_pk_collision_and_fk_children() -> TestResult {
+fn v3_v4_handles_pk_fk_children() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("v3_fk.sqlite");
     {
@@ -186,7 +186,7 @@ fn v3_to_v4_migration_handles_pk_collision_and_fk_children() -> TestResult {
 
 /// Req #3: `v7->v8` is idempotent when `run_steps.result_overflow` already exists.
 #[test]
-fn v7_to_v8_migration_is_idempotent_with_existing_column() -> TestResult {
+fn v7_to_v8_idempotent_existing_column() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("v7_idempotent.sqlite");
     {
@@ -205,7 +205,7 @@ fn v7_to_v8_migration_is_idempotent_with_existing_column() -> TestResult {
 
 /// Req #4: Role-aware PRAGMAs (`ReadWrite` vs `ReadOnly`) enforce durability without `SQLITE_READONLY`.
 #[test]
-fn role_aware_pragmas_enforce_durability_and_readonly_isolation() -> TestResult {
+fn role_pragmas_enforce_durability_readonly() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("roles.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -266,7 +266,7 @@ fn role_aware_pragmas_enforce_durability_and_readonly_isolation() -> TestResult 
 /// Req #4: `delete_thread` scrubs deleted plaintext from `-wal`, FTS5 shadow tables, and
 /// `.pre-v*.bak` backups, and detects `busy != 0` when a reader snapshot blocks WAL truncation.
 #[test]
-fn delete_thread_scrubs_wal_fts5_backups_and_detects_busy_checkpoint() -> TestResult {
+fn delete_thread_scrubs_wal_fts5_backups() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("forensic.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -343,7 +343,7 @@ fn delete_thread_scrubs_wal_fts5_backups_and_detects_busy_checkpoint() -> TestRe
 
 /// Single-thread JSON export strips volatile signatures and opaque server state.
 #[test]
-fn export_thread_json_sanitizes_volatile_provider_metadata() -> TestResult {
+fn export_thread_json_sanitizes_provider_meta() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("export.sqlite"))?;
     let thread = storage.create_thread(None, "Export", ThreadMode::Act, None, None)?;
@@ -370,7 +370,7 @@ fn export_thread_json_sanitizes_volatile_provider_metadata() -> TestResult {
 }
 
 #[test]
-fn sanitize_portable_meta_scrubs_continuation_segments_and_keeps_portable_fields() -> TestResult {
+fn sanitize_portable_meta_scrubs_continuation() -> TestResult {
     let raw = serde_json::json!({
         "thinking_text": "outer",
         "response_id": "resp_outer",
@@ -408,7 +408,7 @@ fn sanitize_portable_meta_scrubs_continuation_segments_and_keeps_portable_fields
 /// Concurrent `ReadPool::checkout` succeeds during `delete_thread` commit (no full-tx quiesce),
 /// and the deferred scrub clears trigram/WAL canary plaintext and re-warms idle readers.
 #[test]
-fn delete_thread_allows_concurrent_readers_and_rewarms_after_scrub() -> TestResult {
+fn delete_thread_concurrent_readers_rewarms() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("concurrent_delete.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -468,7 +468,7 @@ fn delete_thread_allows_concurrent_readers_and_rewarms_after_scrub() -> TestResu
 /// and before background scrub completes, `StorageHandle::open` finishes trigram scrub, WAL
 /// truncation, and `.pre-v*.bak` pruning before serving queries.
 #[test]
-fn startup_replays_pending_forensic_scrub_after_crash() -> TestResult {
+fn startup_replays_pending_scrub_after_crash() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("crash_scrub.sqlite");
     let canary = "CRASH_REPLAY_CANARY_88421";
@@ -538,7 +538,7 @@ fn startup_replays_pending_forensic_scrub_after_crash() -> TestResult {
 /// Deterministic checks for `next_scrub_wait` deadline boundaries, future coalescing delay in
 /// `schedule_forensic_scrub`, and single-node deletion forensic scrubbing.
 #[test]
-fn forensic_scrub_coalescing_deadline_and_single_node_delete() -> TestResult {
+fn forensic_scrub_coalescing_single_node() -> TestResult {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
@@ -598,7 +598,7 @@ fn forensic_scrub_coalescing_deadline_and_single_node_delete() -> TestResult {
 /// `clear_thread_messages` must skip pending forensic scrub on empty threads and purge trigrams
 /// when rows are deleted; `delete_from_node` must purge deleted subtree trigrams.
 #[test]
-fn delete_from_node_and_clear_thread_messages_forensic_scrub() -> TestResult {
+fn delete_node_clear_thread_forensic_scrub() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("clear_and_subtree_scrub.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -669,7 +669,7 @@ fn delete_from_node_and_clear_thread_messages_forensic_scrub() -> TestResult {
 /// `PRAGMA integrity_check` or synchronous `cleanup_orphaned_logs`, and clears
 /// `storage.clean_shutdown` lazily on the first write transaction.
 #[test]
-fn clean_shutdown_fast_path_skips_sync_integrity_and_log_cleanup() -> TestResult {
+fn clean_shutdown_skips_sync_integrity() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("clean_fast_path.sqlite");
     {
@@ -720,7 +720,7 @@ fn clean_shutdown_fast_path_skips_sync_integrity_and_log_cleanup() -> TestResult
 /// `prune_pre_migration_backups` retains highest numeric versions, supports `keep_latest == 0`,
 /// ignores non-numeric suffixes, and leaves `.pre-restore-*.bak` files untouched.
 #[test]
-fn prune_pre_migration_backups_enforces_numeric_order_and_isolation() -> TestResult {
+fn prune_migration_backups_numeric_order() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("mig.sqlite");
     let files = [

@@ -47,7 +47,7 @@ fn read_u32_le(bytes: &[u8], start: usize) -> Option<u32> {
 }
 
 #[test]
-fn envelope_header_and_empty_passphrase_fail_closed() -> TestResult {
+fn envelope_header_empty_passphrase_fail_closed() -> TestResult {
     let envelope = sample_envelope()?;
     assert_eq!(envelope.len(), HEADER_LEN_V2 + FIXED_PLAIN.len() + TAG_LEN);
     assert!(envelope.starts_with(SNAPSHOT_MAGIC));
@@ -82,7 +82,7 @@ fn envelope_header_and_empty_passphrase_fail_closed() -> TestResult {
 }
 
 #[test]
-fn header_magic_version_salt_nonce_and_tag_bitflips_fail_closed() -> TestResult {
+fn header_fields_bitflips_fail_closed() -> TestResult {
     let base = sample_envelope()?;
     // Flip a bit in magic (0..12)
     let mut bad_magic = base.to_vec();

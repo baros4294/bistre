@@ -14,7 +14,7 @@ use tokio::sync::watch;
 use super::*;
 
 #[test]
-fn parses_x11_display_and_xauthority_cookie() {
+fn parses_x11_display_xauthority_cookie() {
     assert_eq!(parse_x11_display_number(":0"), Some(0));
     assert_eq!(parse_x11_display_number(":1.0"), Some(1));
     assert_eq!(parse_x11_display_number("unix:2"), Some(2));
@@ -39,8 +39,7 @@ fn parses_x11_display_and_xauthority_cookie() {
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn x11_handshake_times_out_against_unresponsive_socket()
--> Result<(), Box<dyn std::error::Error>> {
+async fn x11_handshake_times_out_unresponsive_socket() -> Result<(), Box<dyn std::error::Error>> {
     let (client, _stalled_server) = UnixStream::pair()?;
     let spec = HotkeySpec::parse("Ctrl+Alt+Shift+B").ok_or("valid spec")?;
     let (_stop_tx, mut stop_rx) = watch::channel(false);
@@ -68,8 +67,7 @@ async fn abstract_unix_socket_connects_safely() -> Result<(), Box<dyn std::error
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn grab_key_drains_extra_reply_words_and_event_loop_reports_disconnect_vs_stop()
--> Result<(), Box<dyn std::error::Error>> {
+async fn grab_key_drains_replies_reports_disconnect() -> Result<(), Box<dyn std::error::Error>> {
     let (mut client, mut server) = UnixStream::pair()?;
     let server_task = tokio::spawn(async move {
         let mut req_buf = [0_u8; 16 * 4 + 4];

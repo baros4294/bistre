@@ -90,7 +90,7 @@ where
 /// Verifies `KEY_CHECK_ENTRY`, migrates legacy unprefixed DPAPI entries to `d1:` with entry-name
 /// `pOptionalEntropy`, and writes `KEY_CHECK_ENTRY` when missing.
 #[cfg(any(windows, test))]
-pub(crate) fn migrate_and_check_dpapi_with<P, U>(
+pub(crate) fn migrate_check_dpapi_with<P, U>(
     map: &mut BTreeMap<String, String>,
     protect: &P,
     unprotect: &U,
@@ -197,13 +197,12 @@ mod tests {
     }
 
     #[test]
-    fn dpapi_migrates_legacy_entries_adds_check_and_binds_entry_entropy()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn dpapi_migrates_legacy_binds_entry_entropy() -> Result<(), Box<dyn std::error::Error>> {
         let legacy_cipher = mock_protect(1, b"sk-win-legacy", None)?;
         let mut map = BTreeMap::from([("provider:openai".to_owned(), hex::encode(legacy_cipher))]);
 
         let outcome =
-            migrate_and_check_dpapi_with(&mut map, &|p, e| mock_protect(1, p, e), &|c, e| {
+            migrate_check_dpapi_with(&mut map, &|p, e| mock_protect(1, p, e), &|c, e| {
                 mock_unprotect(1, c, e)
             })?;
         assert_eq!(outcome, DpapiCheckOutcome::Ready { changed: true });
@@ -227,10 +226,9 @@ mod tests {
         );
 
         // Re-running on an already-migrated map with both KEY_CHECK_ENTRY and a d1: entry is a no-op.
-        let noop =
-            migrate_and_check_dpapi_with(&mut map, &|p, e| mock_protect(1, p, e), &|c, e| {
-                mock_unprotect(1, c, e)
-            })?;
+        let noop = migrate_check_dpapi_with(&mut map, &|p, e| mock_protect(1, p, e), &|c, e| {
+            mock_unprotect(1, c, e)
+        })?;
         assert_eq!(noop, DpapiCheckOutcome::Ready { changed: false });
 
         // Check entry that unprotects cleanly but yields wrong plaintext must still report KeyMismatch.
@@ -240,7 +238,7 @@ mod tests {
                 mock_protect(1, p, e)
             })?,
         )]);
-        let wrong_check = migrate_and_check_dpapi_with(
+        let wrong_check = migrate_check_dpapi_with(
             &mut wrong_check_map,
             &|p, e| mock_protect(1, p, e),
             &|c, e| mock_unprotect(1, c, e),
@@ -254,7 +252,7 @@ mod tests {
 
         // Simulated Windows profile migration (profile 2 cannot unprotect profile 1's check entry).
         let mismatch =
-            migrate_and_check_dpapi_with(&mut map, &|p, e| mock_protect(2, p, e), &|c, e| {
+            migrate_check_dpapi_with(&mut map, &|p, e| mock_protect(2, p, e), &|c, e| {
                 mock_unprotect(2, c, e)
             })?;
         assert_eq!(
@@ -276,7 +274,7 @@ mod tests {
 
         let mut map = BTreeMap::from([("provider:future".to_owned(), "d2:001122".to_owned())]);
         let outcome =
-            migrate_and_check_dpapi_with(&mut map, &|p, e| mock_protect(1, p, e), &|c, e| {
+            migrate_check_dpapi_with(&mut map, &|p, e| mock_protect(1, p, e), &|c, e| {
                 mock_unprotect(1, c, e)
             })?;
         assert_eq!(

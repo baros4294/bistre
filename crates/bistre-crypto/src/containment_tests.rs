@@ -1,6 +1,6 @@
 #[cfg(windows)]
 #[test]
-fn a_crashing_child_dies_instead_of_showing_a_fault_dialog() {
+fn crashing_child_exits_without_fault_dialog() {
     use windows_sys::Win32::System::JobObjects::{
         JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     };
@@ -11,7 +11,7 @@ fn a_crashing_child_dies_instead_of_showing_a_fault_dialog() {
 
 #[cfg(windows)]
 #[test]
-fn job_objects_are_independent_and_reject_null_handles() {
+fn job_objects_independent_reject_null_handles() {
     let a = super::KillOnCloseJob::new();
     let b = super::KillOnCloseJob::new();
     assert!(a.is_some() && b.is_some());
@@ -24,7 +24,7 @@ fn job_objects_are_independent_and_reject_null_handles() {
 
 #[cfg(windows)]
 #[test]
-fn job_object_applies_cpu_and_memory_resource_limits() {
+fn job_object_applies_cpu_memory_limits() {
     use windows_sys::Win32::System::JobObjects::JOB_OBJECT_LIMIT_JOB_MEMORY;
     let job = super::KillOnCloseJob::with_resource_limits(25, 384 * 1024 * 1024);
     assert!(job.is_some());
@@ -38,7 +38,7 @@ fn job_object_applies_cpu_and_memory_resource_limits() {
 
 #[cfg(unix)]
 #[test]
-fn unix_process_group_guard_tracks_armed_state_and_disarms_cleanly() {
+fn unix_pgroup_guard_tracks_armed_disarms() {
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
 
@@ -54,7 +54,7 @@ fn unix_process_group_guard_tracks_armed_state_and_disarms_cleanly() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn try_open_pidfd_rejects_reserved_pids_and_opens_current_process() {
+fn try_open_pidfd_rejects_reserved_pids() {
     assert!(super::try_open_pidfd(0).is_none());
     assert!(super::try_open_pidfd(1).is_none());
     assert!(super::try_open_pidfd(u32::MAX).is_none());
@@ -63,7 +63,7 @@ fn try_open_pidfd_rejects_reserved_pids_and_opens_current_process() {
 
 #[cfg(unix)]
 #[test]
-fn unix_process_group_guard_kill_tree_terminates_armed_process_group() -> std::io::Result<()> {
+fn unix_pgroup_guard_kill_tree_terminates() -> std::io::Result<()> {
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
 
@@ -80,7 +80,7 @@ fn unix_process_group_guard_kill_tree_terminates_armed_process_group() -> std::i
 
 #[cfg(unix)]
 #[test]
-fn unix_process_group_guard_drop_kills_armed_process_group_and_disarms() -> std::io::Result<()> {
+fn unix_pgroup_guard_drop_kills_disarms() -> std::io::Result<()> {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -97,7 +97,7 @@ fn unix_process_group_guard_drop_kills_armed_process_group_and_disarms() -> std:
 
 #[cfg(all(unix, not(target_os = "android")))]
 #[test]
-fn spawn_detached_daemon_launches_executable_and_rejects_missing_path() -> std::io::Result<()> {
+fn spawn_detached_daemon_rejects_missing_path() -> std::io::Result<()> {
     let dir = tempfile::tempdir()?;
     let true_exe = ["/bin/true", "/usr/bin/true"]
         .into_iter()

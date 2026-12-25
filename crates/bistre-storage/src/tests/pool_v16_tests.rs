@@ -17,7 +17,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// Bounded read pool starts lazily with 0 readers, caps at 4, reuses statements, and quiesces
 /// cleanly so `delete_thread` WAL truncation succeeds (`busy == 0`) with warm pooled readers.
 #[test]
-fn read_pool_bounds_reuses_and_quiesces_for_wal_truncation() -> TestResult {
+fn read_pool_bounds_reuses_quiesces_wal() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("pool.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -83,7 +83,7 @@ fn seed_v15_chunks_fixture(db_path: &Path, thread_id: &str, run_id: &str) -> Tes
 // `wallet_ledger(thread_id, cost_micros)`), rowid-backed `agent_run_chunks` preserving
 /// existing rows, guarded FTS5 `UPDATE` triggers, idempotency, and `v17` downgrade rejection.
 #[test]
-fn v15_to_v16_migration_indexes_chunks_triggers_and_v17_downgrade() -> TestResult {
+fn v15_to_v16_indexes_triggers_downgrade() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("v15_fixture.sqlite");
     let thread_id = "thread-v15-genuine".to_owned();
@@ -163,7 +163,7 @@ fn v15_to_v16_migration_indexes_chunks_triggers_and_v17_downgrade() -> TestResul
 /// metadata, `list_agent_runs` hydrates `agent_run_chunks`, and crash wallet sweep reconciles
 /// committed assistant spend instead of zeroing it.
 #[test]
-fn atomicity_fixes_attachments_fork_chunks_and_wallet_reconciliation() -> TestResult {
+fn atomicity_attachments_fork_chunks_wallet() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("atomicity.sqlite"))?;
     let thread = storage.create_thread(None, "Atomicity", ThreadMode::Act, None, None)?;
@@ -202,7 +202,7 @@ fn atomicity_fixes_attachments_fork_chunks_and_wallet_reconciliation() -> TestRe
 
     // Fork rebinds both node IDs and attachment IDs inside provider_meta_json.
     let forked = storage.fork_thread(&thread.id, &a1.id, &[])?;
-    let forked_atts = super::list_attachment_ids_and_nodes(&storage, &forked.id)?;
+    let forked_atts = super::list_attachment_nodes(&storage, &forked.id)?;
     let forked_nodes = storage.list_nodes(&forked.id)?;
     let new_att_id = &forked_atts.first().ok_or("missing forked attachment")?.0;
     let forked_meta = forked_nodes
@@ -260,7 +260,7 @@ fn atomicity_fixes_attachments_fork_chunks_and_wallet_reconciliation() -> TestRe
 /// `scan_snippet` aligns snippets cleanly when `to_lowercase()` expands characters
 /// (e.g. Turkish `U+0130` `'İ'` -> `"i\u{0307}"`).
 #[test]
-fn scan_snippet_handles_unicode_casefold_expansion_without_drift() {
+fn scan_snippet_unicode_casefold_no_drift() {
     let prefix = "\u{0130}".repeat(60);
     let text = format!("{prefix}TARGET_WORD_XYZ{}", "z".repeat(60));
     let snippet = search::scan_snippet(&text, "target_word_xyz");
@@ -273,7 +273,7 @@ fn scan_snippet_handles_unicode_casefold_expansion_without_drift() {
 
 /// Verifies lightweight summary, pinned, tree-outline, and window-jump queries.
 #[test]
-fn a076_summary_pinned_tree_and_window_around() -> TestResult {
+fn a076_summary_pinned_tree_window() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("queries.sqlite"))?;
     let thread = storage.create_thread(None, "Inspect", ThreadMode::Act, None, None)?;
@@ -333,7 +333,7 @@ fn a076_summary_pinned_tree_and_window_around() -> TestResult {
 
 /// Verifies lazy checkpoint metadata/blob split, batched unread-done summary, and indexed `kv_meta` delete.
 #[test]
-fn lazy_checkpoints_unread_summary_and_kv_index_plan() -> TestResult {
+fn lazy_checkpoints_unread_kv_index_plan() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("lazy.sqlite"))?;
     let thread = storage.create_thread(None, "Lazy", ThreadMode::Act, None, None)?;
@@ -407,7 +407,7 @@ fn lazy_checkpoints_unread_summary_and_kv_index_plan() -> TestResult {
 /// Batched `recover_interrupted_runs_atomic` marks active runs failed, interrupts BOTH
 /// `NonIdempotent` and `ReplaySafe` stuck tool steps, and recovers orphaned `"started"` cron jobs.
 #[test]
-fn atomic_recovery_handles_replay_safe_steps_and_orphaned_cron_jobs() -> TestResult {
+fn atomic_recovery_replay_steps_orphan_cron() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("recovery.sqlite"))?;
     let thread = storage.create_thread(None, "Crash", ThreadMode::Act, None, None)?;
@@ -486,8 +486,7 @@ fn atomic_recovery_handles_replay_safe_steps_and_orphaned_cron_jobs() -> TestRes
 }
 
 #[test]
-fn test_support_legacy_attachment_helpers_seed_and_sum_bytes()
--> Result<(), Box<dyn std::error::Error>> {
+fn legacy_attachment_helpers_seed_sum_bytes() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("legacy-helper.sqlite"))?;
     let thread = storage.create_thread(None, "legacy-helper-test", ThreadMode::Act, None, None)?;
@@ -515,7 +514,7 @@ fn test_support_legacy_attachment_helpers_seed_and_sum_bytes()
 /// aligned for active subagent (`interrupted`/`daemon_restart`) and non-subagent (`failed`) runs,
 /// while leaving parked `stopped` subagent runs untouched.
 #[test]
-fn atomic_recovery_aligns_subagent_and_non_subagent_status_across_stores() -> TestResult {
+fn atomic_recovery_aligns_subagent_status() -> TestResult {
     fn summary(r: &bistre_protocol::AgentRunRecord) -> (RunStatus, Option<&str>, Option<&str>) {
         (r.status, r.stop_reason.as_deref(), r.error_key.as_deref())
     }
@@ -603,7 +602,7 @@ fn atomic_recovery_aligns_subagent_and_non_subagent_status_across_stores() -> Te
 /// Applying a patch updates `step_index`, `worktree_path`, `error_key`, and timestamps
 /// while preserving immutable identity and metadata fields from the existing record.
 #[test]
-fn apply_agent_run_patch_updates_fields_and_preserves_existing_metadata() -> TestResult {
+fn apply_agent_run_patch_preserves_meta() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("patch-fields.sqlite"))?;
     let thread = storage.create_thread(None, "PatchRun", ThreadMode::Act, None, None)?;
