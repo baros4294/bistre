@@ -5,6 +5,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -437,13 +438,27 @@ void main() {
     await withShell(t, (s) async {
       final c = s.controller;
       expect((c.isPersistentMode, c.activeThread!.mode), (true, 'act'));
-      final planPill = find.byKey(const ValueKey('composer_plan_mode_pill'));
-      await t.tap(planPill);
+      await t.tap(find.byType(ComposerToolsControl));
+      await t.pumpAndSettle();
+      final modeSwitch = find.byKey(const ValueKey('composer_mode_segmented'));
+      await t.tap(
+        find.descendant(
+          of: modeSwitch,
+          matching: find.text(s.t(L10nKey.modePlan)),
+        ),
+      );
       await t.pumpAndSettle();
       expect(c.activeThread!.mode, 'plan');
-      await t.tap(planPill);
+      await t.tap(
+        find.descendant(
+          of: modeSwitch,
+          matching: find.text(s.t(L10nKey.modeAct)),
+        ),
+      );
       await t.pumpAndSettle();
       expect(c.activeThread!.mode, 'act');
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
       final tid = c.activeThread!.id;
       final g = s.gateway;
       final u = g.seedNode(threadId: tid, role: 'user', content: 'Q').id;
