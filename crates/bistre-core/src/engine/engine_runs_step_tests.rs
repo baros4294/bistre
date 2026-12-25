@@ -68,7 +68,7 @@ fn read_counters() -> StepCounters {
 }
 
 struct StepTestHarness {
-    _dir: TempDir,
+    dir: TempDir,
     storage: Arc<bistre_storage::StorageHandle>,
     services: StreamServices,
     events_tx: broadcast::Sender<crate::EngineEvent>,
@@ -133,7 +133,7 @@ impl StepTestHarness {
         let services = engine.stream_services(&wake)?;
         let (events_tx, _) = broadcast::channel(64);
         Ok(Self {
-            _dir: dir,
+            dir,
             storage,
             services,
             events_tx,
@@ -399,5 +399,105 @@ async fn history_open_available_matches_compacted_non_compacted_and_disabled_per
             .iter()
             .all(|n| !n.content.contains("history_open"))
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn auto_branch_fold_projects_renders_unfolds() -> Result<(), Box<dyn std::error::Error>> {
+    use bistre_protocol::dag::{NodeId, unfold_branch};
+    use bistre_protocol::{NodeKind, NodePayload, RenderProjectionRequest, RenderRowKind};
+
+    let harness = StepTestHarness::new(40, 0)?;
+    harness.storage.set_kv_meta(
+        format!("provider.adv:{}", harness.provider.id),
+        json!({ "modelOverrides": { TEST_CHAT_MODEL: { "contextLimit": 1_000 } } }).to_string(),
+    )?;
+    let engine = InProcessEngine::open_for_test(
+        harness.dir.path(),
+        crate::http_clients::provider_client()?,
+    )?;
+    let orig = harness.storage.list_nodes(&harness.thread_id)?;
+    let mut expected: Vec<String> = orig.iter().map(|n| n.content.clone()).collect();
+
+    let mut run = harness.durable_run();
+    let step1 = prepare_ready(&mut run).await?;
+    assert!(
+        step1
+            .history
+            .iter()
+            .any(crate::replay_policy::is_branch_fold_record)
+    );
+    assert!(step1.history.len() < orig.len());
+    let folds = harness
+        .storage
+        .list_dag_nodes(&harness.thread_id, Some(NodeKind::BranchFold))?;
+    assert_ne!(folds.len(), 0);
+    assert!(
+        harness
+            .storage
+            .get_dag_ref(&harness.thread_id, "folded")?
+            .is_some()
+    );
+
+    let a_next = harness.storage.append_node(
+        harness.thread_id.clone(),
+        Some(run.current_parent_id.clone()),
+        NodeRole::Assistant,
+        "Post-fold reply".to_owned(),
+        None,
+    )?;
+    let u_next = harness.storage.append_node(
+        harness.thread_id.clone(),
+        Some(a_next.id),
+        NodeRole::User,
+        "Follow-up question".to_owned(),
+        None,
+    )?;
+    expected.extend([
+        "Post-fold reply".to_owned(),
+        "Follow-up question".to_owned(),
+    ]);
+    run.current_parent_id = u_next.id;
+
+    let step2 = prepare_ready(&mut run).await?;
+    assert_eq!(step2.effective_system_prompt, step1.effective_system_prompt);
+    assert!(
+        step2
+            .history
+            .iter()
+            .any(crate::replay_policy::is_branch_fold_record)
+    );
+    assert_eq!(
+        step2.history.last().map(|n| n.content.as_str()),
+        Some("Follow-up question")
+    );
+
+    let proj = engine
+        .get_thread_render_projection(RenderProjectionRequest {
+            thread_id: harness.thread_id.clone(),
+            selected_children: std::collections::BTreeMap::new(),
+            show_thinking_cards: true,
+            show_tool_cards: true,
+            is_streaming: false,
+            streaming_text: None,
+            streaming_thinking: None,
+        })
+        .await?;
+    assert!(
+        proj.rows
+            .iter()
+            .any(|r| r.kind == RenderRowKind::BranchFoldBanner)
+    );
+
+    let dag = harness.storage.load_thread_dag(&harness.thread_id)?;
+    let unfolded = unfold_branch(&dag, &NodeId::parse(&run.current_parent_id)?)?;
+    let recovered: Vec<String> = unfolded
+        .iter()
+        .filter_map(|n| match &n.payload {
+            NodePayload::Message { content, .. } => Some(content.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(recovered, expected);
     Ok(())
 }
