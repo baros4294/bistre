@@ -9,6 +9,8 @@ mod checks;
 pub mod elf;
 pub mod i18n;
 pub mod io_util;
+pub mod perf;
+pub mod size_check;
 pub mod text_checks;
 pub mod version;
 mod visitor;

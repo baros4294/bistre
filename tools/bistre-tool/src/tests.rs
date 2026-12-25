@@ -391,3 +391,220 @@ fn doc_links_catches_broken_and_allows_valid_external_anchor_and_fenced() -> Res
     );
     Ok(())
 }
+
+#[test]
+fn perf_parses_probe_kv_and_median() {
+    use crate::perf::{median_u64, parse_probe_kv};
+
+    let kv =
+        parse_probe_kv("[BISTRE_PERF] first_frame_ms=285 rss_bytes=88080384\nchat_ready_ms=340\n");
+    assert_eq!(kv.get("first_frame_ms").map(String::as_str), Some("285"));
+    assert_eq!(kv.get("rss_bytes").map(String::as_str), Some("88080384"));
+    assert_eq!(kv.get("chat_ready_ms").map(String::as_str), Some("340"));
+
+    assert_eq!(median_u64(&[]), None);
+    assert_eq!(median_u64(&[42]), Some(42));
+    assert_eq!(median_u64(&[510, 290, 340]), Some(340));
+    assert_eq!(median_u64(&[100, 400, 200, 300]), Some(250));
+}
+
+#[test]
+fn perf_parses_linux_proc_status_and_windows_cim_json() {
+    use crate::perf::{parse_linux_proc_status, parse_windows_cim_memory_json};
+
+    let status = "\
+Name:\tbistre_app
+VmRSS:\t   92160 kB
+RssAnon:\t   40960 kB
+Threads:\t18
+";
+    let linux_mem = parse_linux_proc_status(status);
+    assert!(linux_mem.is_some());
+    if let Some(m) = linux_mem {
+        assert_eq!(m.working_set_bytes, 92_160 * 1024);
+        assert_eq!(m.private_bytes, Some(40_960 * 1024));
+        assert_eq!(m.thread_count, Some(18));
+    }
+
+    let win_json = r#"{"WorkingSetSize":73400320,"PrivatePageCount":31457280,"ThreadCount":14}"#;
+    let win_mem = parse_windows_cim_memory_json(win_json);
+    assert!(win_mem.is_some());
+    if let Some(m) = win_mem {
+        assert_eq!(m.working_set_bytes, 73_400_320);
+        assert_eq!(m.private_bytes, Some(31_457_280));
+        assert_eq!(m.thread_count, Some(14));
+    }
+}
+
+#[test]
+fn perf_evaluates_thresholds_and_vm_service_memory() -> Result<(), String> {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+
+    use crate::perf::{
+        DART_VM_IDLE_HEAP_BUDGET_MIB, DART_VM_IDLE_HEAP_HARD_FAIL_MIB, MetricStatus,
+        evaluate_metric, parse_vm_service_uri, query_dart_vm_memory,
+    };
+
+    let ok = evaluate_metric(
+        "dart_vm_idle_heap_mib",
+        "profile",
+        30,
+        "MiB",
+        Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
+        Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
+    );
+    assert_eq!(ok.status, MetricStatus::Ok);
+
+    let over = evaluate_metric(
+        "dart_vm_idle_heap_mib",
+        "profile",
+        42,
+        "MiB",
+        Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
+        Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
+    );
+    assert_eq!(over.status, MetricStatus::Over);
+
+    let fail = evaluate_metric(
+        "dart_vm_idle_heap_mib",
+        "profile",
+        55,
+        "MiB",
+        Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
+        Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
+    );
+    assert_eq!(fail.status, MetricStatus::Fail);
+
+    let line = "The Dart VM service is listening on http://127.0.0.1:41234/abc123=/";
+    assert_eq!(
+        parse_vm_service_uri(line).as_deref(),
+        Some("http://127.0.0.1:41234/abc123=/")
+    );
+
+    // Local mock RFC 6455 WebSocket server verifying getVM + getMemoryUsage round-trip.
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let server = thread::spawn(move || -> Result<(), String> {
+        let (mut sock, _) = listener.accept().map_err(|e| e.to_string())?;
+        let mut req = Vec::new();
+        let mut b = [0_u8; 1];
+        while !req.ends_with(b"\r\n\r\n") {
+            sock.read_exact(&mut b).map_err(|e| e.to_string())?;
+            req.push(b[0]);
+        }
+        sock.write_all(
+            b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+        )
+        .map_err(|e| e.to_string())?;
+
+        // Read masked client frame and reply with unmasked server text frame.
+        let read_client_frame = |s: &mut std::net::TcpStream| -> Result<String, String> {
+            let mut hdr = [0_u8; 2];
+            s.read_exact(&mut hdr).map_err(|e| e.to_string())?;
+            let len_code = hdr[1] & 0x7f;
+            let len: usize = if len_code < 126 {
+                usize::from(len_code)
+            } else {
+                let mut ext = [0_u8; 2];
+                s.read_exact(&mut ext).map_err(|e| e.to_string())?;
+                usize::from(u16::from_be_bytes(ext))
+            };
+            let mut mask = [0_u8; 4];
+            s.read_exact(&mut mask).map_err(|e| e.to_string())?;
+            let mut buf = vec![0_u8; len];
+            s.read_exact(&mut buf).map_err(|e| e.to_string())?;
+            for (i, byte) in buf.iter_mut().enumerate() {
+                if let Some(&m) = mask.get(i % 4) {
+                    *byte ^= m;
+                }
+            }
+            String::from_utf8(buf).map_err(|e| e.to_string())
+        };
+        let send_server_frame = |s: &mut std::net::TcpStream, body: &str| -> Result<(), String> {
+            let bytes = body.as_bytes();
+            let mut frame = Vec::with_capacity(bytes.len() + 4);
+            frame.push(0x81);
+            if bytes.len() < 126 {
+                frame.push(u8::try_from(bytes.len()).map_err(|e| e.to_string())?);
+            } else {
+                frame.push(126);
+                let l16 = u16::try_from(bytes.len()).map_err(|e| e.to_string())?;
+                frame.extend_from_slice(&l16.to_be_bytes());
+            }
+            frame.extend_from_slice(bytes);
+            s.write_all(&frame).map_err(|e| e.to_string())
+        };
+
+        let first = read_client_frame(&mut sock)?;
+        assert!(first.contains("getVM"), "unexpected first rpc: {first}");
+        send_server_frame(
+            &mut sock,
+            r#"{"jsonrpc":"2.0","id":"1","result":{"isolates":[{"id":"isolates/1","name":"main"}]}}"#,
+        )?;
+        let second = read_client_frame(&mut sock)?;
+        assert!(
+            second.contains("getMemoryUsage") && second.contains("isolates/1"),
+            "unexpected second rpc: {second}"
+        );
+        send_server_frame(
+            &mut sock,
+            r#"{"jsonrpc":"2.0","id":"2","result":{"heapUsage":12582912,"heapCapacity":20971520,"externalUsage":5242880}}"#,
+        )?;
+        Ok(())
+    });
+
+    let uri = format!("http://127.0.0.1:{port}/tok=/");
+    let mem = query_dart_vm_memory(&uri)?;
+    let _ = server.join();
+    assert_eq!(mem.heap_usage_bytes, 12_582_912);
+    assert_eq!(mem.heap_capacity_bytes, 20_971_520);
+    assert_eq!(mem.external_usage_bytes, 5_242_880);
+    assert_eq!(mem.owned_bytes(), 26_214_400);
+    Ok(())
+}
+
+#[test]
+fn size_check_enforces_budgets_and_fails_on_oversized_artifacts() -> Result<(), String> {
+    use crate::size_check::{
+        DESKTOP_DAEMON_BUDGET_BYTES, DESKTOP_DAEMON_HARD_FAIL_BYTES, SizeStatus, TargetPlatform,
+        desktop_budgets, evaluate_size, run_size_check,
+    };
+
+    let linux_budgets = desktop_budgets(TargetPlatform::Linux);
+    let daemon_budget = linux_budgets
+        .first()
+        .ok_or_else(|| "missing daemon budget".to_owned())?;
+    assert_eq!(
+        evaluate_size(daemon_budget, DESKTOP_DAEMON_BUDGET_BYTES).status,
+        SizeStatus::Ok
+    );
+    assert_eq!(
+        evaluate_size(daemon_budget, DESKTOP_DAEMON_BUDGET_BYTES + 1).status,
+        SizeStatus::Over
+    );
+    assert_eq!(
+        evaluate_size(daemon_budget, DESKTOP_DAEMON_HARD_FAIL_BYTES + 1).status,
+        SizeStatus::Fail
+    );
+
+    let root = crate::io_util::create_scratch_dir("bistre_tool_size_test")?;
+    crate::io_util::write_string(&root.join("target/release/bistre-daemon"), "ok-daemon")?;
+    crate::io_util::write_string(&root.join("target/release/libbistre_ffi.so"), "ok-ffi")?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/build/linux/x64/release/bundle/bistre_app"),
+        "ok-bundle",
+    )?;
+    let report = run_size_check(&root, TargetPlatform::Linux)?;
+    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(report.failures, 0);
+    assert_eq!(report.measurements.len(), 3);
+    assert!(
+        report
+            .measurements
+            .iter()
+            .all(|m| m.status == SizeStatus::Ok)
+    );
+    Ok(())
+}

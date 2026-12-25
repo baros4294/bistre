@@ -95,6 +95,8 @@ pub use bistre_crypto::VaultKey;
 pub use bistre_protocol::BootSnapshot;
 use bistre_protocol::lock_or_recover;
 #[doc(hidden)]
+pub use context::context_prune::apply_masked_tools as bench_apply_masked_tools;
+#[doc(hidden)]
 pub use context::grounding::extract_markdown_link_sources;
 #[doc(hidden)]
 pub(crate) use context::history_helpers as compaction;

@@ -158,15 +158,74 @@ fi
 "$adb_bin" shell dumpsys package dexopt | grep -A 3 'dev.bistre.app' || true
 "$adb_bin" shell am force-stop dev.bistre.app || true
 
-launch_out="$("$adb_bin" shell am start -W -n dev.bistre.app/.MainActivity 2>&1)"
-echo "$launch_out"
-total_ms="$(printf '%s\n' "$launch_out" | sed -nE 's/^TotalTime:[[:space:]]*([0-9]+).*/\1/p' | head -n 1)"
-if [ -z "$total_ms" ]; then
-  echo "ERROR: Android launch did not report TotalTime; recent logcat tail:" >&2
-  "$adb_bin" logcat -d -t 80 >&2 || true
+perf_runs="${ANDROID_PERF_RUNS:-3}"
+settle_secs="${ANDROID_PERF_SETTLE_S:-10}"
+cold_start_budget_ms="${ANDROID_COLD_START_BUDGET_MS:-650}"
+cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-900}"
+idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"
+idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-85}"
+
+if ! [[ "$perf_runs" =~ ^[0-9]+$ ]] || [ "$perf_runs" -lt 1 ]; then
+  echo "ERROR: ANDROID_PERF_RUNS must be a positive integer (got '${perf_runs}')" >&2
+  exit 2
+fi
+
+cold_start_samples=()
+pss_kb_samples=()
+for ((run = 1; run <= perf_runs; run++)); do
+  "$adb_bin" shell am force-stop dev.bistre.app || true
+  launch_out="$("$adb_bin" shell am start -W -S -n dev.bistre.app/.MainActivity 2>&1)"
+  echo "[run ${run}/${perf_runs}] ${launch_out}"
+  total_ms="$(printf '%s\n' "$launch_out" | sed -nE 's/^TotalTime:[[:space:]]*([0-9]+).*/\1/p' | head -n 1)"
+  if [ -z "$total_ms" ]; then
+    echo "ERROR: Android launch ${run}/${perf_runs} did not report TotalTime; recent logcat tail:" >&2
+    "$adb_bin" logcat -d -t 80 >&2 || true
+    exit 1
+  fi
+  cold_start_samples+=("$total_ms")
+
+  sleep "$settle_secs"
+  mem_out="$("$adb_bin" shell dumpsys meminfo dev.bistre.app 2>&1 || true)"
+  pss_kb="$(printf '%s\n' "$mem_out" | awk '/TOTAL PSS:/ {print $3; exit} /TOTAL[[:space:]]+[0-9]+/ {print $2; exit}')"
+  if [ -z "$pss_kb" ] || ! [[ "$pss_kb" =~ ^[0-9]+$ ]] || [ "$pss_kb" -le 0 ]; then
+    echo "ERROR: Android run ${run}/${perf_runs} did not report valid TOTAL PSS" >&2
+    printf '%s\n' "$mem_out" | tail -n 40 >&2 || true
+    exit 1
+  fi
+  pss_kb_samples+=("$pss_kb")
+done
+
+compute_median() {
+  local sorted=()
+  while IFS= read -r val; do
+    sorted+=("$val")
+  done < <(printf '%s\n' "$@" | sort -n)
+  local n="${#sorted[@]}"
+  local mid=$((n / 2))
+  if [ $((n % 2)) -eq 1 ]; then
+    printf '%s\n' "${sorted[$mid]}"
+  else
+    printf '%s\n' $(( (sorted[mid - 1] + sorted[mid]) / 2 ))
+  fi
+}
+
+median_cold_start_ms="$(compute_median "${cold_start_samples[@]}")"
+median_pss_kb="$(compute_median "${pss_kb_samples[@]}")"
+median_pss_mib=$(( (median_pss_kb + 512) / 1024 ))
+idle_pss_hard_fail_kb=$((idle_pss_hard_fail_mib * 1024))
+
+echo "Android emulator perf (median of ${perf_runs} runs): cold_start=${median_cold_start_ms}ms (budget ${cold_start_budget_ms}ms, hard-fail ${cold_start_hard_fail_ms}ms) idle_total_pss=${median_pss_kb}KB/${median_pss_mib}MiB (budget ${idle_pss_budget_mib}MiB, hard-fail ${idle_pss_hard_fail_mib}MiB)"
+echo "  cold_start_runs_ms=[${cold_start_samples[*]}] idle_total_pss_runs_kb=[${pss_kb_samples[*]}]"
+
+failures=0
+if [ "$median_cold_start_ms" -gt "$cold_start_hard_fail_ms" ]; then
+  echo "FAIL: Android median cold_start ${median_cold_start_ms}ms exceeds hard-fail threshold ${cold_start_hard_fail_ms}ms" >&2
+  failures=$((failures + 1))
+fi
+if [ "$median_pss_kb" -gt "$idle_pss_hard_fail_kb" ]; then
+  echo "FAIL: Android median idle_total_pss ${median_pss_kb}KB (${median_pss_mib}MiB) exceeds hard-fail threshold ${idle_pss_hard_fail_mib}MiB (${idle_pss_hard_fail_kb}KB)" >&2
+  failures=$((failures + 1))
+fi
+if [ "$failures" -gt 0 ]; then
   exit 1
 fi
-sleep 10
-mem_out="$("$adb_bin" shell dumpsys meminfo dev.bistre.app 2>&1 || true)"
-pss_kb="$(printf '%s\n' "$mem_out" | awk '/TOTAL PSS:/ {print $3; exit} /TOTAL[[:space:]]+[0-9]+/ {print $2; exit}')"
-echo "Android emulator perf: cold_start=${total_ms}ms idle_total_pss=${pss_kb:-unknown}KB"

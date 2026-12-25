@@ -6,29 +6,24 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use rusqlite::params;
 use uuid::Uuid;
 
-use crate::schema::{apply_migration_step, ensure_default_workspace};
 use crate::thread_repo::exec_cached;
-use crate::{CURRENT_SCHEMA_VERSION, StorageHandle, durability, map_sqlite_err, now_unix_ms};
+use crate::{CURRENT_SCHEMA_VERSION, StorageHandle, now_unix_ms};
 
-/// Builds a genuine historical SQLite database at `target_version` (`1..CURRENT_SCHEMA_VERSION`)
-/// by running the real Expand-Contract steps `0..target_version` and stamping `PRAGMA user_version`.
-pub fn build_legacy_schema_fixture(db_path: &Path, target_version: u32) -> BistreResult<()> {
+/// Builds a genuine historical SQLite database at `target_version` (`1..CURRENT_SCHEMA_VERSION`).
+///
+/// Under unified Schema v1 (`CURRENT_SCHEMA_VERSION == 1`), no historical schema versions exist,
+/// so any request returns `InvalidInput(invalid_fixture_version)`.
+pub fn build_legacy_schema_fixture(_db_path: &Path, target_version: u32) -> BistreResult<()> {
     if target_version == 0 || target_version >= CURRENT_SCHEMA_VERSION {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "invalid_fixture_version",
         ));
     }
-    let mut conn = durability::open_configured_writer(db_path, true)?;
-    let tx = durability::immediate_tx(&mut conn)?;
-    for from_version in 0..target_version {
-        apply_migration_step(&tx, from_version)?;
-    }
-    tx.pragma_update(None, "user_version", target_version)
-        .map_err(map_sqlite_err)?;
-    tx.commit().map_err(map_sqlite_err)?;
-    ensure_default_workspace(&conn)?;
-    Ok(())
+    Err(BistreError::with_detail(
+        DiagnosticKey::InvalidInput,
+        "invalid_fixture_version",
+    ))
 }
 
 impl StorageHandle {

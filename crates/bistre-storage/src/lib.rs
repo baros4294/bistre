@@ -30,8 +30,13 @@ mod scoped_search;
 pub mod search;
 mod steering_repo;
 mod subagent_repo;
+#[cfg(any(test, feature = "test-support"))]
+#[path = "tests/test_support_helpers.rs"]
+mod test_support_helpers;
 #[cfg(test)]
 mod tests;
+#[cfg(any(test, feature = "test-support"))]
+pub use test_support_helpers::build_legacy_schema_fixture;
 mod thread_batch_repo;
 mod thread_commit;
 mod thread_queries;
