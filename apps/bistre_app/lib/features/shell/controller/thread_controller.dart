@@ -983,7 +983,7 @@ class ThreadController {
     _ts.workspaceEntries = const <(String, bool)>[];
     if (await persistControllerKv(_folio, 'agent.workspace_root', clean)) {
       unawaited(refreshWorkspaceHooks());
-      _folio.notify(StoreMask.thread);
+      _folio.notify(StoreMask.thread | StoreMask.catalog);
     }
   }
 
@@ -1050,13 +1050,13 @@ class ThreadController {
     if (root.isEmpty) {
       if (_ts.workspaceHooks == null) return;
       _ts.workspaceHooks = null;
-      _folio.notify(StoreMask.thread);
+      _folio.notify(StoreMask.thread | StoreMask.catalog);
       return;
     }
     _ts.workspaceHooks = await _folio.guardNullable(
       () => _gw.workspaceHooksStatus(root),
     );
-    _folio.notify(StoreMask.thread);
+    _folio.notify(StoreMask.thread | StoreMask.catalog);
   }
 
   Future<void> approveWorkspaceHooks() async {
