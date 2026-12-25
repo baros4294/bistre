@@ -184,7 +184,6 @@ class SessionStore extends ChangeNotifier {
   String? bootDataDir, activeThreadId, pendingCrashReport;
   EngineHealth? health;
   bool lowMemoryMode = false, safeMode = false, postBootDeferred = false;
-  bool contextUsageDeferred = false;
   int? engineInitMs, bootSnapshotMs, threadActivateMs, bootEventCursor;
   bool disposed = false,
       engineShutDown = false,

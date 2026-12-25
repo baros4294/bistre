@@ -231,7 +231,6 @@ class SettingsController {
     if (_ses.disposed) return;
     _folio.appearance.value = _folio.currentAppearance();
     await _folio.onLocaleSynced?.call(_prefs.settings.locale);
-    _folio.invalidateContextUsage();
   }
 
   Future<bool> importSettingsJson(
@@ -560,8 +559,7 @@ class SettingsController {
 
   // --- Sidebar, Modals, Workbench & Navigation ---
 
-  Listenable get sidebarList =>
-      _folio.stores.sidebarList(_prefs.sidebarTab == SidebarTab.assistant);
+  Listenable get sidebarList => _folio.stores.sidebarList;
 
   void _setBoolFlag(bool current, void Function() update) {
     if (!current) return;

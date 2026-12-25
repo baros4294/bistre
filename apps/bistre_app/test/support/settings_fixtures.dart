@@ -341,20 +341,6 @@ EngineChatFile makeChatFile(String name, {required bool fromUser}) =>
       return s;
     })
     ..on<String>('draftNextMessage', (_) => 'And after Porto?')
-    ..on<EngineAssistant>('createAssistant', (c) {
-      final a = EngineAssistant(
-        id: 'asst-${gw.assistants.length + 1}',
-        name: c.named['name']! as String,
-        roleSubtitle: c.named['roleSubtitle']! as String,
-        systemPrompt: c.named['systemPrompt']! as String,
-        defaultMode: c.named['defaultMode']! as String,
-        badgeCode: c.named['badgeCode']! as String,
-        isBuiltin: false,
-        createdAtMs: ++gw.clock,
-      );
-      gw.assistants.add(a);
-      return a;
-    })
     ..on<void>('setMcpToken', (c) {
       final id = c.named['serverId']! as String;
       if ((c.named['token']! as String).isEmpty) {

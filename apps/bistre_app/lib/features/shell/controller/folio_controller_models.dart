@@ -13,7 +13,13 @@ import 'thread_store.dart' show ThreadStore;
 
 export 'folio_provider_configs.dart';
 
-enum SidebarTab { assistant, chat, pinned }
+enum SidebarTab {
+  chat,
+  pinned;
+
+  static SidebarTab fromStorage(Object? raw) =>
+      raw == 'pinned' ? SidebarTab.pinned : SidebarTab.chat;
+}
 
 /// Active tab inside the unified right-side Workbench dock.
 enum WorkbenchTab { work, files }

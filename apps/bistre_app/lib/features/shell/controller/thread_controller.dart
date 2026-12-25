@@ -49,7 +49,6 @@ class ThreadController {
       return;
     }
     _ts.pendingDraft = (threadId: tid, text: text);
-    _folio.wakeContextUsage();
     _ts.draftDebounce = Timer(
       const Duration(milliseconds: 220),
       () => unawaited(flushPendingDraft()),
@@ -76,7 +75,6 @@ class ThreadController {
     final body = rawText.trim();
     final active = _ts.activeThread;
     if (active == null) return false;
-    _folio.wakeContextUsage();
     final threadAttachments = _med.attachmentsFor(active.id);
     if (body.isEmpty && threadAttachments.isEmpty) return false;
     if (_folio.isSwitchingThread) return false;
@@ -1134,14 +1132,6 @@ class ThreadController {
         EngineRenderProjection.empty,
       );
 
-  Future<EngineContextBreakdown> contextBreakdownWithDraft(String draft) async {
-    _ses.contextUsageDeferred = false;
-    final thread = _ts.activeThread?.id;
-    final leaf = _folio.visibleBranchNodes.lastOrNull?.id;
-    if (thread == null || leaf == null) return _folio.contextBreakdown.value;
-    return _gw.contextBreakdown(thread, leaf, draft: draft);
-  }
-
   Future<bool> compactActiveThread({
     int keepRecentTurns = 4,
     String? instructions,
@@ -1836,8 +1826,6 @@ extension ThreadControllerFacade on FolioController {
   Future<void> refreshGitBranch() => threadController.refreshGitBranch();
   Future<EngineRenderProjection> loadThreadRenderProjection(String threadId) =>
       threadController.loadThreadRenderProjection(threadId);
-  Future<EngineContextBreakdown> contextBreakdownWithDraft(String draft) =>
-      threadController.contextBreakdownWithDraft(draft);
   Future<bool> compactActiveThread({
     int keepRecentTurns = 4,
     String? instructions,

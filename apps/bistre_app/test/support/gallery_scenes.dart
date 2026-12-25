@@ -414,22 +414,6 @@ void seedContextAndSkills(GalleryGateway gw) {
       ),
     ],
   );
-  gw.on<EngineContextBreakdown>(
-    'contextBreakdown',
-    (_) => const EngineContextBreakdown(
-      categories: <EngineContextCategory>[
-        EngineContextCategory(kind: 'system_prompt', tokens: 620),
-        EngineContextCategory(kind: 'skills_index', tokens: 340, count: 2),
-        EngineContextCategory(kind: 'loaded_skills', tokens: 580, count: 1),
-        EngineContextCategory(kind: 'saved_memory', tokens: 240, count: 3),
-        EngineContextCategory(kind: 'workspace_rules', tokens: 410, count: 1),
-        EngineContextCategory(kind: 'messages', tokens: 2150),
-      ],
-      totalSent: 4340,
-      limitTokens: 128000,
-      promptCacheHitPct: 82,
-    ),
-  );
 }
 
 /// The first few non-empty lines of a layout error, enough to name the broken widget.

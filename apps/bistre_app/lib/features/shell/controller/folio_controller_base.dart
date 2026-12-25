@@ -68,8 +68,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
 
   DateTime now() => clock();
   bool get disposed => session.disposed;
-  ValueNotifier<EngineContextBreakdown> get contextBreakdown =>
-      threadStore.contextBreakdown;
   ValueNotifier<AppAppearance> get appearance => prefs.appearanceNotifier;
   ValueNotifier<String?> get revealRequest => threadStore.revealRequest;
   LiveTurnNotifier get liveTurn => session.liveTurn;
@@ -101,49 +99,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
 
   void notify([int mask = StoreMask.all]) =>
       dispatchControllerNotify(this, mask, super.notifyListeners);
-
-  void wakeContextUsage() {
-    if (!session.contextUsageDeferred) return;
-    session.contextUsageDeferred = false;
-    syncContextUsage();
-  }
-
-  void invalidateContextUsage() {
-    threadStore.contextUsageKey = null;
-    syncContextUsage();
-  }
-
-  void syncContextUsage() {
-    if (session.bootState != BootState.ready ||
-        session.postBootDeferred ||
-        session.contextUsageDeferred)
-      return;
-    final thread = threadStore.activeThread?.id;
-    final leaf = visibleBranchNodes.lastOrNull?.id;
-    final key = '$thread|$leaf|${threadStore.pinnedContextNodeId}';
-    if (key == threadStore.contextUsageKey) return;
-    threadStore.contextUsageKey = key;
-    final seq = ++threadStore.contextUsageSeq;
-    if (thread == null || leaf == null) {
-      threadStore.contextBreakdown.value = EngineContextBreakdown.empty;
-      return;
-    }
-    bool stale() => seq != threadStore.contextUsageSeq || session.disposed;
-    unawaited(
-      gateway
-          .contextBreakdown(thread, leaf)
-          .then(
-            (usage) {
-              if (!stale()) threadStore.contextBreakdown.value = usage;
-            },
-            onError: (Object e) {
-              if (stale()) return;
-              threadStore.contextUsageKey = null;
-              noteNonFatal('context_usage', e);
-            },
-          ),
-    );
-  }
 
   AppAppearance currentAppearance() => AppAppearance(
     isDark: isDark,

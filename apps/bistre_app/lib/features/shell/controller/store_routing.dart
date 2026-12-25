@@ -15,11 +15,11 @@ abstract final class StoreMask {
   static const int composerSession = 1 << 3, thread = 1 << 4;
   static const int catalog = 1 << 5, composerCatalog = 1 << 6, media = 1 << 7;
   static const int prefs = 1 << 8, appearance = 1 << 9;
-  static const int contextUsage = 1 << 10, panel = 1 << 11;
+  static const int panel = 1 << 11;
 
   static const int run = session | feed | sidebarRun | composerSession;
   static const int threadSwitch = thread | run;
-  static const int threadCtx = thread | contextUsage;
+  static const int threadCtx = thread;
   static const int provider = catalog | composerCatalog;
   static const int providerSync = provider | session | composerSession;
   static const int providerSettings = providerSync | prefs;
@@ -74,7 +74,6 @@ final class ShellStoreBindings {
       ]),
       sidebar = Listenable.merge([thread, session.sidebarRunRevision, prefs]),
       sidebarFilter = prefs.sidebarFilterQuery,
-      sidebarAssistants = Listenable.merge([prefs.sidebarFilterQuery, catalog]),
       workspace = Listenable.merge([
         thread,
         session.feedRevision,
@@ -92,23 +91,20 @@ final class ShellStoreBindings {
   final List<(int, VoidCallback)> _routes;
 
   final Listenable feed, feedUpdates, composer, header, sidebar;
-  final Listenable sidebarFilter, sidebarAssistants, workspace, panes;
+  final Listenable sidebarFilter, workspace, panes;
   final Listenable modal, windowTitle;
 
-  Listenable sidebarList(bool assistantTab) =>
-      assistantTab ? sidebarAssistants : sidebarFilter;
+  Listenable get sidebarList => sidebarFilter;
 
   /// Dispatches [mask] notifications to only the owning domain stores and gated side-effects.
   void dispatch(
     int mask, {
     required VoidCallback onAttachments,
-    required VoidCallback onContextUsage,
     required VoidCallback onAggregate,
   }) {
     if (_session.disposed || mask == 0) return;
     if ((mask & (StoreMask.media | StoreMask.catalog)) != 0) onAttachments();
     if ((mask & StoreMask.appearance) != 0) _prefs.syncAppearance();
-    if ((mask & StoreMask.contextUsage) != 0) onContextUsage();
     for (final (bit, notify) in _routes) {
       if ((mask & bit) != 0) notify();
     }

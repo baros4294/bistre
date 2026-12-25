@@ -282,34 +282,6 @@ void main() {
     },
   );
 
-  test(
-    'conversation gauge tracks core estimate across thread switches',
-    () async {
-      final (ctrl, gw, _) = await bootGalleryController();
-      await pumpEventQueue();
-      final tid = ctrl.activeThread!.id;
-      final expected = await gw.contextBreakdown(
-        tid,
-        ctrl.visibleBranchNodes.last.id,
-      );
-      expect(expected.totalSent, greaterThan(0));
-      expect(ctrl.contextBreakdown.value, expected);
-
-      final other = ctrl.threads.firstWhere((t) => t.id != tid).id;
-      await ctrl.selectThread(other);
-      await pumpEventQueue();
-      final leaf = ctrl.visibleBranchNodes.lastOrNull?.id;
-      expect(
-        ctrl.contextBreakdown.value,
-        leaf == null
-            ? EngineContextBreakdown.empty
-            : await gw.contextBreakdown(other, leaf),
-      );
-      ctrl.dispose();
-      await gw.shutdown();
-    },
-  );
-
   testWidgets('empty usage hides; Studio and Turn details show grounding', (
     tester,
   ) async {

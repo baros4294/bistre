@@ -43,9 +43,6 @@ class CatalogController {
       ? _ses.clearSettingsDiagnostic()
       : _ses.lastDiagnosticKey = null;
 
-  Future<void> _reloadAssistants() async =>
-      _cat.assistants = await _gw.listAssistants();
-
   Future<void> _reloadProvidersAndNotify(
     L10nKey toast,
     int mask, {
@@ -464,15 +461,6 @@ class CatalogController {
     _folio.notify(StoreMask.catalog);
   });
 
-  Future<List<EnginePurposeUsage>?> loadUsageByPurpose({int days = 30}) =>
-      _folio.runNonFatal(
-        'wallet_usage_by_purpose',
-        () => _gw.getWalletUsageByPurpose(
-          _folio.clock().subtract(Duration(days: days)),
-        ),
-        null,
-      );
-
   // --- Model Catalog Cache & Preferences ---
 
   DefaultModelsConfig get defaultModels => _cat.defaultModels;
@@ -734,111 +722,6 @@ class CatalogController {
     _folio.notify(StoreMask.provider | StoreMask.thread | StoreMask.session);
   }
 
-  Future<bool> createCustomAssistant({
-    required String name,
-    required String roleSubtitle,
-    required String systemPrompt,
-    String iconSlug = '',
-    String defaultProviderId = '',
-    String defaultModelId = '',
-    int? temperatureMilli,
-    int? maxOutputTokens,
-    int? topPMilli,
-  }) async {
-    if (name.trim().isEmpty) return false;
-    return _folio.guardBool(() async {
-      final created = await _gw.createAssistant(
-        name: name.trim(),
-        roleSubtitle: roleSubtitle.trim(),
-        systemPrompt: systemPrompt.trim(),
-        defaultMode: 'act',
-        badgeCode: '',
-      );
-      if ((iconSlug + defaultProviderId + defaultModelId).isNotEmpty ||
-          (temperatureMilli ?? maxOutputTokens ?? topPMilli) != null) {
-        await _gw.updateAssistant(
-          assistantId: created.id,
-          iconSlug: iconSlug,
-          defaultProviderId: defaultProviderId,
-          defaultModelId: defaultModelId,
-          temperatureMilli: temperatureMilli,
-          maxOutputTokens: maxOutputTokens,
-          topPMilli: topPMilli,
-        );
-      }
-      await _reloadAssistants();
-      await selectAssistant(created.id);
-      _folio.showToast(L10nKey.toastAssistantCreated);
-    });
-  }
-
-  Future<bool> updateAssistant({
-    required String assistantId,
-    required String name,
-    required String roleSubtitle,
-    required String systemPrompt,
-    String? iconSlug,
-    String? defaultProviderId,
-    String? defaultModelId,
-    int? temperatureMilli,
-    bool clearTemperature = false,
-    int? maxOutputTokens,
-    bool clearMaxOutputTokens = false,
-    int? topPMilli,
-    bool clearTopP = false,
-  }) async {
-    if (name.trim().isEmpty) return false;
-    return _folio.guardBool(() async {
-      await _gw.updateAssistant(
-        assistantId: assistantId,
-        name: name.trim(),
-        roleSubtitle: roleSubtitle.trim(),
-        systemPrompt: systemPrompt.trim(),
-        iconSlug: iconSlug,
-        defaultProviderId: defaultProviderId,
-        defaultModelId: defaultModelId,
-        temperatureMilli: temperatureMilli,
-        clearTemperature: clearTemperature,
-        maxOutputTokens: maxOutputTokens,
-        clearMaxOutputTokens: clearMaxOutputTokens,
-        topPMilli: topPMilli,
-        clearTopP: clearTopP,
-      );
-      await _reloadAssistants();
-      _folio.showToast(L10nKey.toastAssistantUpdated);
-      _folio.notify(StoreMask.provider);
-    });
-  }
-
-  Future<bool> duplicateAssistant(String assistantId, String name) async =>
-      switch (_assistantById(assistantId)) {
-        final s? => createCustomAssistant(
-          name: name,
-          roleSubtitle: s.roleSubtitle,
-          systemPrompt: s.systemPrompt,
-          iconSlug: s.iconSlug,
-          defaultProviderId: s.defaultProviderId,
-          defaultModelId: s.defaultModelId,
-          temperatureMilli: s.temperatureMilli,
-          maxOutputTokens: s.maxOutputTokens,
-          topPMilli: s.topPMilli,
-        ),
-        null => false,
-      };
-
-  Future<bool> deleteAssistant(String assistantId) =>
-      _folio.guardBool(() async {
-        await _gw.deleteAssistant(assistantId);
-        _cat.assistantTools.remove(assistantId);
-        await _reloadAssistants();
-        if (_cat.activeAssistantId == assistantId) {
-          _cat.activeAssistantId =
-              _cat.assistants.firstOrNull?.id ?? 'default_assistant';
-        }
-        _folio.showToast(L10nKey.toastDeleted);
-        _folio.notify(StoreMask.provider);
-      });
-
   Future<String> assistantGreeting(String assistantId) => _folio.runNonFatal(
     'assistant_greeting_load',
     () async => await _gw.getKvMeta('$kGreetingKvPrefix$assistantId') ?? '',
@@ -900,7 +783,7 @@ class CatalogController {
     final prev = _cat.assistantTools[cleanId];
     _setAssistantToolsEntry(cleanId, config);
     _folio.notify(StoreMask.catalog);
-    final ok = await persistControllerKv(
+    await persistControllerKv(
       _folio,
       '${AssistantToolConfig.kvPrefix}$cleanId',
       config.isEmpty ? '' : config.toJsonString(),
@@ -912,7 +795,6 @@ class CatalogController {
         }
       },
     );
-    if (ok && !_ses.disposed) _folio.invalidateContextUsage();
   }
 
   Future<void> setEffectiveTrustPreset(String preset) {
@@ -1327,7 +1209,6 @@ class CatalogController {
     );
     _cat.memoryEntries = await _gw.listMemoryEntries();
     if (toast != null) _folio.showToast(toast);
-    _folio.invalidateContextUsage();
     _folio.notify(StoreMask.catalog);
   });
 
@@ -1374,7 +1255,6 @@ class CatalogController {
     await _gw.deleteMemoryEntry(id);
     _cat.memoryEntries = await _gw.listMemoryEntries();
     _folio.showToast(L10nKey.toastDeleted);
-    _folio.invalidateContextUsage();
     _folio.notify(StoreMask.catalog);
   });
 
@@ -1383,7 +1263,6 @@ class CatalogController {
         await _gw.upsertCronJob(job);
         _cat.cronJobs = await _gw.listCronJobs();
         if (toast != null) _folio.showToast(toast);
-        _folio.invalidateContextUsage();
         _folio.notify(StoreMask.catalog);
       });
 
@@ -1428,7 +1307,6 @@ class CatalogController {
     await _gw.deleteCronJob(jobId);
     _cat.cronJobs = await _gw.listCronJobs();
     _folio.showToast(L10nKey.toastDeleted);
-    _folio.invalidateContextUsage();
     _folio.notify(StoreMask.catalog);
   });
 
@@ -1683,8 +1561,6 @@ extension CatalogControllerFacade on FolioController {
     headersJson: headersJson,
     bodyJson: bodyJson,
   );
-  Future<List<EnginePurposeUsage>?> loadUsageByPurpose({int days = 30}) =>
-      catalogController.loadUsageByPurpose(days: days);
   DefaultModelsConfig get defaultModels => catalogController.defaultModels;
   Future<void> saveDefaultModels(DefaultModelsConfig next) =>
       catalogController.saveDefaultModels(next);
@@ -1706,60 +1582,6 @@ extension CatalogControllerFacade on FolioController {
   ) => catalogController.lookupModelCatalogInfo(providerId, modelId);
   Future<void> selectAssistant(String assistantId) =>
       catalogController.selectAssistant(assistantId);
-  Future<bool> createCustomAssistant({
-    required String name,
-    required String roleSubtitle,
-    required String systemPrompt,
-    String iconSlug = '',
-    String defaultProviderId = '',
-    String defaultModelId = '',
-    int? temperatureMilli,
-    int? maxOutputTokens,
-    int? topPMilli,
-  }) => catalogController.createCustomAssistant(
-    name: name,
-    roleSubtitle: roleSubtitle,
-    systemPrompt: systemPrompt,
-    iconSlug: iconSlug,
-    defaultProviderId: defaultProviderId,
-    defaultModelId: defaultModelId,
-    temperatureMilli: temperatureMilli,
-    maxOutputTokens: maxOutputTokens,
-    topPMilli: topPMilli,
-  );
-  Future<bool> updateAssistant({
-    required String assistantId,
-    required String name,
-    required String roleSubtitle,
-    required String systemPrompt,
-    String? iconSlug,
-    String? defaultProviderId,
-    String? defaultModelId,
-    int? temperatureMilli,
-    bool clearTemperature = false,
-    int? maxOutputTokens,
-    bool clearMaxOutputTokens = false,
-    int? topPMilli,
-    bool clearTopP = false,
-  }) => catalogController.updateAssistant(
-    assistantId: assistantId,
-    name: name,
-    roleSubtitle: roleSubtitle,
-    systemPrompt: systemPrompt,
-    iconSlug: iconSlug,
-    defaultProviderId: defaultProviderId,
-    defaultModelId: defaultModelId,
-    temperatureMilli: temperatureMilli,
-    clearTemperature: clearTemperature,
-    maxOutputTokens: maxOutputTokens,
-    clearMaxOutputTokens: clearMaxOutputTokens,
-    topPMilli: topPMilli,
-    clearTopP: clearTopP,
-  );
-  Future<bool> duplicateAssistant(String assistantId, String name) =>
-      catalogController.duplicateAssistant(assistantId, name);
-  Future<bool> deleteAssistant(String assistantId) =>
-      catalogController.deleteAssistant(assistantId);
   Future<String> assistantGreeting(String assistantId) =>
       catalogController.assistantGreeting(assistantId);
   Future<void> setAssistantGreeting(String assistantId, String text) =>

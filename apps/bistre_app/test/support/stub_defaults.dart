@@ -42,8 +42,6 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listMemoryEntries': _empty<EngineMemoryEntry>,
   'listCronJobs': _empty<EngineCronJob>,
   'pendingToolApprovals': _empty<BistreEvent>,
-  'getWalletUsageByPurpose': _empty<EnginePurposeUsage>,
-  'getWalletSpendBreakdown': _c(EngineWalletSpendBreakdown.empty),
   'synthesizeSpeech': _empty<int>,
   'fetchProviderModels': _c(kDefaultModels),
   'lookupModelCatalogInfo': _c<EngineModelCatalogInfo?>(kDefaultCatalogInfo),
@@ -69,7 +67,6 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'respondHostAction': _c(true),
   'deleteStorageFile': _c(true),
   'exportSettingsJson': _c('{}'),
-  'exportWalletLedger': _c('[]'),
   'getDiagnosticLog': _c(''),
   'loadSkillBody': _c(''),
   'installStagedUpdate': _c(''),
@@ -218,13 +215,6 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'saveDraft' => g<void>(() => gw.drafts[s(0)] = s(1)),
     'loadDraft' => g<String?>(() => gw.drafts[s(0)]),
     'searchNodes' => g(() => stubSearchNodes(gw, c)),
-    'contextBreakdown' => g(
-      () => estimateFakeBreakdown(
-        gw.nodesOf(s(0)),
-        s(1),
-        c.named['draft'] as String? ?? '',
-      ),
-    ),
     'getThreadSpendMicros' => g(
       () => gw
           .nodesOf(s(0))

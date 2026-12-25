@@ -15,7 +15,6 @@ void dispatchControllerNotify(
   ctrl.stores.dispatch(
     mask,
     onAttachments: ctrl.reconcileStagedAttachments,
-    onContextUsage: ctrl.syncContextUsage,
     onAggregate: onAggregate,
   );
 }

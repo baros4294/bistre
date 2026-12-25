@@ -66,34 +66,6 @@ const EngineGroundingSource kSampleGroundingSource = EngineGroundingSource(
   citedText: 'Line 12',
 );
 
-const EngineContextBreakdown kSampleContextBreakdown = EngineContextBreakdown(
-  categories: [
-    EngineContextCategory(kind: 'messages', tokens: 39800, count: 12),
-    EngineContextCategory(kind: 'built_in_tools', tokens: 4000, count: 6),
-    EngineContextCategory(kind: 'mcp_tools', tokens: 2000, count: 6),
-    EngineContextCategory(kind: 'system_prompt', tokens: 4200),
-    EngineContextCategory(
-      kind: 'deferred_mcp_tools',
-      tokens: 3000,
-      count: 4,
-      sent: false,
-    ),
-  ],
-  totalSent: 50000,
-  limitTokens: 100000,
-  reserveTokens: 15000,
-  mcp: [
-    EngineMcpServerUsage(
-      serverId: 's1',
-      label: 'Files server',
-      tools: [
-        EngineMcpToolUsage(name: 'list_dir', tokens: 300, deferred: false),
-        EngineMcpToolUsage(name: 'stat', tokens: 200, deferred: true),
-      ],
-    ),
-  ],
-);
-
 const NodeUsageMeta kSampleLastReqUsage = NodeUsageMeta(
   modelId: 'model-a',
   providerName: 'Provider',
@@ -109,19 +81,6 @@ const NodeUsageMeta kSampleLastReqUsage = NodeUsageMeta(
   outputChunks: 12,
   costMicros: 2500,
 );
-
-const List<EnginePurposeUsage> kSamplePurposeUsage = [
-  EnginePurposeUsage(
-    purpose: EngineSpendPurpose.chat,
-    requests: 12,
-    costMicros: 840000,
-  ),
-  EnginePurposeUsage(
-    purpose: EngineSpendPurpose.title,
-    requests: 1,
-    costMicros: 2000,
-  ),
-];
 
 /// Sample timeline steps combining thinking, web search, image result, and pending edit.
 List<TurnTimelineStep> sampleDrawerApprovalSteps() => [
