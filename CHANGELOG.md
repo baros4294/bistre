@@ -1,6 +1,6 @@
 # Changelog
 
-Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
+Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). Architecture and workspace details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## v2.8.0
 

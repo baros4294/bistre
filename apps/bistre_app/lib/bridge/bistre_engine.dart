@@ -9,8 +9,6 @@ import 'engine_catalog_rpc.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
-import 'engine_spend_records.dart';
-import 'engine_sync_records.dart';
 import 'vault_rpc_mixin.dart';
 
 export 'bistre_engine_gateway.dart';
@@ -18,8 +16,6 @@ export 'engine_catalog_rpc.dart';
 export 'engine_events.dart';
 export 'engine_harness_records.dart';
 export 'engine_records.dart';
-export 'engine_spend_records.dart';
-export 'engine_sync_records.dart';
 export 'engine_usage.dart';
 
 typedef _J = Map<String, Object?>;
@@ -28,8 +24,6 @@ typedef _J = Map<String, Object?>;
 /// `bistre_core::dispatch_engine_rpc`.
 class FrbBistreEngineGateway
     with
-        FrbSyncRpcMixin,
-        FrbSpendRpcMixin,
         FrbPromptRpcMixin,
         FrbModelCatalogRpcMixin,
         FrbSearchRpcMixin,
@@ -172,59 +166,13 @@ class FrbBistreEngineGateway
   Future<List<EngineAssistant>> listAssistants() =>
       _list('list_assistants', EngineAssistant.fromJson);
   @override
-  Future<EngineAssistant> createAssistant({
-    required String name,
-    required String roleSubtitle,
-    required String systemPrompt,
-    required String defaultMode,
-    required String badgeCode,
-  }) => _obj('create_assistant', EngineAssistant.fromJson, [
-    name,
-    roleSubtitle,
-    systemPrompt,
-    _mode(defaultMode),
-    badgeCode,
-  ]);
+  Future<void> backupDatabase(String destPath) =>
+      _void('backup_database', [destPath]);
   @override
-  Future<EngineAssistant> updateAssistant({
-    required String assistantId,
-    String? name,
-    String? roleSubtitle,
-    String? systemPrompt,
-    String? defaultMode,
-    String? badgeCode,
-    String? iconSlug,
-    String? defaultProviderId,
-    String? defaultModelId,
-    int? temperatureMilli,
-    bool clearTemperature = false,
-    int? maxOutputTokens,
-    bool clearMaxOutputTokens = false,
-    int? topPMilli,
-    bool clearTopP = false,
-  }) => _obj('update_assistant', EngineAssistant.fromJson, [
-    assistantId,
-    _withClearables(
-      {
-        'name': name,
-        'role_subtitle': roleSubtitle,
-        'system_prompt': systemPrompt,
-        'default_mode': defaultMode == null ? null : _mode(defaultMode),
-        'badge_code': badgeCode,
-        'icon_slug': iconSlug,
-        'default_provider_id': defaultProviderId,
-        'default_model_id': defaultModelId,
-      },
-      [
-        ('temperature_milli', clearTemperature, temperatureMilli),
-        ('max_output_tokens', clearMaxOutputTokens, maxOutputTokens),
-        ('top_p_milli', clearTopP, topPMilli),
-      ],
-    ),
-  ]);
-
+  Future<EngineRestoreDatabaseResult> restoreDatabase(String srcPath) =>
+      _obj('restore_database', EngineRestoreDatabaseResult.fromJson, [srcPath]);
   @override
-  Future<void> deleteAssistant(String id) => _void('delete_assistant', [id]);
+  Future<int> getWalletDailySpendMicros() => _int('wallet_daily_spend_micros');
   @override
   Future<EngineThread> createThread(
     String title,
@@ -583,6 +531,16 @@ class FrbBistreEngineGateway
     draft,
   ]);
   @override
+  Future<EnginePruneThreadContextResult> pruneThreadContext({
+    required String threadId,
+    int keepRecentTurns = 4,
+    int? targetTokens,
+  }) => _obj('prune_thread_context', EnginePruneThreadContextResult.fromJson, [
+    threadId,
+    keepRecentTurns,
+    targetTokens,
+  ]);
+  @override
   Future<void> allowUnpricedOnce(String threadId) =>
       _void('allow_unpriced_once', [threadId]);
   @override
@@ -709,11 +667,11 @@ class FrbBistreEngineGateway
   Future<void> deleteMemoryEntry(String id) =>
       _void('delete_memory_entry', [id]);
   @override
-  Future<List<EngineSkillIndex>> discoverWorkspaceSkills(String root) =>
-      _list('discover_workspace_skills', EngineSkillIndex.fromJson, [root]);
+  Future<List<EngineSkillIndex>> discoverSkills({String? threadId}) =>
+      _list('discover_skills', EngineSkillIndex.fromJson, [threadId]);
   @override
-  Future<String> loadSkillBody(String r, String p) =>
-      _str('load_skill_body', [r, p]);
+  Future<String> loadSkillBody(String skillPath, {String? threadId}) =>
+      _str('load_skill_body', [threadId, skillPath]);
   @override
   Future<List<EngineCronJob>> listCronJobs() =>
       _list('list_cron_jobs', EngineCronJob.fromJson);

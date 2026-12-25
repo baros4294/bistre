@@ -286,6 +286,39 @@ class EngineContextBreakdown {
   );
 }
 
+class EnginePruneThreadContextResult {
+  const EnginePruneThreadContextResult({
+    this.pruned = false,
+    this.tokensBefore = 0,
+    this.tokensAfter = 0,
+    this.targetTokens = 0,
+    this.maskedToolCount = 0,
+    this.excludedNodeCount = 0,
+    this.reachedTarget = false,
+    this.handoffSummary,
+  });
+
+  static const EnginePruneThreadContextResult empty =
+      EnginePruneThreadContextResult();
+
+  final bool pruned, reachedTarget;
+  final int tokensBefore, tokensAfter, targetTokens;
+  final int maskedToolCount, excludedNodeCount;
+  final String? handoffSummary;
+
+  static EnginePruneThreadContextResult fromJson(Map<String, Object?> m) =>
+      EnginePruneThreadContextResult(
+        pruned: jsonBool(m, 'pruned'),
+        tokensBefore: jsonInt(m, 'tokens_before'),
+        tokensAfter: jsonInt(m, 'tokens_after'),
+        targetTokens: jsonInt(m, 'target_tokens'),
+        maskedToolCount: jsonInt(m, 'masked_tool_count'),
+        excludedNodeCount: jsonInt(m, 'excluded_node_count'),
+        reachedTarget: jsonBool(m, 'reached_target'),
+        handoffSummary: m['handoff_summary'] as String?,
+      );
+}
+
 class EngineInspectedRequest {
   const EngineInspectedRequest({
     required this.method,

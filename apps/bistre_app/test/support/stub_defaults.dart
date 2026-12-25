@@ -36,14 +36,12 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listExcludedNodes': _empty<String>,
   'listChatFiles': _empty<EngineChatFile>,
   'listAppSkills': _empty<EngineSkillIndex>,
-  'discoverWorkspaceSkills': _empty<EngineSkillIndex>,
+  'discoverSkills': _empty<EngineSkillIndex>,
   'listSkillsState': _empty<EngineSkillStateEntry>,
   'listStorageFiles': _empty<EngineStorageFileEntry>,
   'listMemoryEntries': _empty<EngineMemoryEntry>,
   'listCronJobs': _empty<EngineCronJob>,
   'pendingToolApprovals': _empty<BistreEvent>,
-  'getWalletUsageByPurpose': _empty<EnginePurposeUsage>,
-  'getWalletSpendBreakdown': _c(EngineWalletSpendBreakdown.empty),
   'synthesizeSpeech': _empty<int>,
   'fetchProviderModels': _c(kDefaultModels),
   'lookupModelCatalogInfo': _c<EngineModelCatalogInfo?>(kDefaultCatalogInfo),
@@ -69,7 +67,6 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'respondHostAction': _c(true),
   'deleteStorageFile': _c(true),
   'exportSettingsJson': _c('{}'),
-  'exportWalletLedger': _c('[]'),
   'getDiagnosticLog': _c(''),
   'loadSkillBody': _c(''),
   'installStagedUpdate': _c(''),
@@ -225,6 +222,7 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
         c.named['draft'] as String? ?? '',
       ),
     ),
+    'pruneThreadContext' => g(() => EnginePruneThreadContextResult.empty),
     'getThreadSpendMicros' => g(
       () => gw
           .nodesOf(s(0))

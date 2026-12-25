@@ -1,3 +1,4 @@
+import 'package:bistre_app/app/shell_notifiers.dart' show ToastTone;
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -6,6 +7,7 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
+import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
@@ -489,5 +491,144 @@ void main() {
       expect(find.widgetWithText(InkChip, 'All'), findsNothing);
     });
   });
+
+  testWidgets(
+    'CompactionSummaryCard renders read-only summary without dead controls',
+    (t) async {
+      const summaryNode = EngineNode(
+        id: 'sum-1',
+        threadId: 't-1',
+        role: 'compaction_summary',
+        content: 'Condensed summary of earlier work.',
+        createdAtMs: 100,
+      );
+      await pumpThemed(t, const CompactionSummaryCard(node: summaryNode));
+      expect(find.byType(CompactionSummaryCard), findsOneWidget);
+      expect(find.text('Condensed summary of earlier work.'), findsOneWidget);
+      expect(find.byType(EngravedButton), findsNothing);
+      expect(find.byType(QuillInput), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'context_overflow shorten prunes context, refreshes breakdown, and clears banner',
+    (t) async {
+      final gw = seedTripGateway(twoTurns: true);
+      var pruned = false;
+      gw
+        ..on<EngineContextBreakdown>('contextBreakdown', (_) {
+          final tokens = pruned ? 400 : 1800;
+          return EngineContextBreakdown(
+            categories: <EngineContextCategory>[
+              EngineContextCategory(kind: 'messages', tokens: tokens, count: 4),
+            ],
+            totalSent: tokens,
+            limitTokens: 2000,
+            reserveTokens: 400,
+          );
+        })
+        ..on<EnginePruneThreadContextResult>('pruneThreadContext', (_) {
+          pruned = true;
+          return const EnginePruneThreadContextResult(
+            pruned: true,
+            tokensBefore: 1800,
+            tokensAfter: 400,
+            targetTokens: 1600,
+            maskedToolCount: 2,
+            reachedTarget: true,
+          );
+        });
+
+      await _open(t, gw, (s) async {
+        final chatId = s.controller.activeThread!.id;
+        gw.emit(
+          DiagnosticRaisedEvent(
+            threadId: chatId,
+            key: 'diag.provider.context_overflow',
+          ),
+        );
+        await _settle(t);
+        expect(find.byType(ComposerNotice), findsOneWidget);
+
+        await _tap(t, _btn(s.t(L10nKey.chatFixShorten)));
+        expect(gw.callsTo('pruneThreadContext'), hasLength(1));
+        expect(s.controller.contextBreakdown.value.totalSent, 400);
+        expect(s.controller.lastDiagnosticKey, isNull);
+        expect(find.byType(ComposerNotice), findsNothing);
+      });
+    },
+  );
+
+  testWidgets(
+    'context_overflow shorten keeps banner and shows error toast when recovery fails',
+    (t) async {
+      final gw = seedTripGateway();
+      gw.on<EnginePruneThreadContextResult>(
+        'pruneThreadContext',
+        (_) => const EnginePruneThreadContextResult(
+          tokensBefore: 1800,
+          tokensAfter: 1800,
+          targetTokens: 1600,
+        ),
+      );
+
+      await _open(t, gw, (s) async {
+        final chatId = s.controller.activeThread!.id;
+        gw.emit(
+          DiagnosticRaisedEvent(
+            threadId: chatId,
+            key: 'diag.provider.context_overflow',
+          ),
+        );
+        await _settle(t);
+        expect(find.byType(ComposerNotice), findsOneWidget);
+
+        await _tap(t, _btn(s.t(L10nKey.chatFixShorten)));
+        expect(gw.callsTo('pruneThreadContext'), hasLength(1));
+        expect(
+          s.controller.lastDiagnosticKey,
+          'diag.provider.context_overflow',
+        );
+        expect(find.byType(ComposerNotice), findsOneWidget);
+        expect(s.controller.toastKey, L10nKey.diagProviderContextOverflow);
+        expect(s.controller.toast.value?.tone, ToastTone.error);
+      });
+    },
+  );
+
+  testWidgets(
+    'context_overflow shorten falls back to continuation thread when target is unreachable',
+    (t) async {
+      final gw = seedTripGateway(twoTurns: true);
+      gw.on<EnginePruneThreadContextResult>(
+        'pruneThreadContext',
+        (_) => const EnginePruneThreadContextResult(
+          tokensBefore: 2400,
+          tokensAfter: 2400,
+          targetTokens: 1600,
+          handoffSummary: 'Continuation from: Trip\n\nUser: Where to?',
+        ),
+      );
+
+      await _open(t, gw, (s) async {
+        final originalId = s.controller.activeThread!.id;
+        gw.emit(
+          DiagnosticRaisedEvent(
+            threadId: originalId,
+            key: 'diag.provider.context_overflow',
+          ),
+        );
+        await _settle(t);
+
+        await _tap(t, _btn(s.t(L10nKey.chatFixShorten)));
+        expect(s.controller.activeThread?.id, isNot(originalId));
+        expect(s.controller.lastDiagnosticKey, isNull);
+        expect(s.controller.toastKey, L10nKey.toastResumedFromSummary);
+        final seeded = gw.nodesOf(s.controller.activeThread!.id);
+        expect(seeded, hasLength(1));
+        expect(seeded.single.content, contains('Continuation from: Trip'));
+      });
+    },
+  );
   registerModelPickerCatalogFavoritesTests();
 }

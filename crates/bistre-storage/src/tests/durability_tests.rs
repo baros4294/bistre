@@ -9,7 +9,10 @@ use crate::durability::{
     map_sqlite_err, open_writer_connection, sqlite_cache_size,
 };
 use crate::schema::SCHEMA_V1_SQL;
-use crate::{CURRENT_SCHEMA_VERSION, ConnectionRole, StorageHandle, configure_sqlite_connection};
+use crate::{
+    BackgroundIntegrityOutcome, CURRENT_SCHEMA_VERSION, ConnectionRole, KV_CLEAN_SHUTDOWN_KEY,
+    StorageHandle, configure_sqlite_connection,
+};
 use bistre_protocol::{DiagnosticKey, NodeRole, ThreadMode};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -409,5 +412,94 @@ fn map_sqlite_err_typed_diagnostics() -> TestResult {
             StorageErrorKind::StorageCorrupt
         );
     }
+    Ok(())
+}
+
+/// Clean shutdown skips sync boot verification and clears `storage.clean_shutdown` atomically;
+/// forced drop without `shutdown()` leaves the marker absent and rejects injected corruption.
+#[test]
+fn clean_shutdown_skips_scan_forced_drop_checks() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("clean_gate.sqlite");
+    {
+        let fresh = StorageHandle::open(&db_path)?;
+        assert!(!fresh.boot_integrity_skipped());
+        fresh.shutdown()?;
+    }
+    {
+        let clean = StorageHandle::open(&db_path)?;
+        assert!(clean.boot_integrity_skipped());
+        assert_eq!(clean.get_kv_meta(KV_CLEAN_SHUTDOWN_KEY)?, None);
+        // Forced drop without calling `shutdown()` must leave `storage.clean_shutdown` absent.
+    }
+    {
+        let conn = open_writer_connection(&db_path, false)?;
+        conn.pragma_update(None, "foreign_keys", "OFF")?;
+        conn.execute(
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, created_at_ms)
+             VALUES ('orphan-drop', 'missing-thread', NULL, 'user', 'bad', 1)",
+            [],
+        )?;
+    }
+    let err = StorageHandle::open(&db_path)
+        .err()
+        .ok_or("expected forced-drop reopen to fail closed on corruption")?;
+    assert_eq!(
+        classify_storage_error(&err),
+        StorageErrorKind::StorageCorrupt
+    );
+    Ok(())
+}
+
+/// An invalid `storage.clean_shutdown` marker value triggers full synchronous integrity checking.
+#[test]
+fn invalid_clean_marker_runs_sync_integrity() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("invalid_marker.sqlite");
+    {
+        let fresh = StorageHandle::open(&db_path)?;
+        fresh.shutdown()?;
+    }
+    {
+        let conn = open_writer_connection(&db_path, false)?;
+        conn.pragma_update(None, "foreign_keys", "OFF")?;
+        conn.execute(
+            "INSERT OR REPLACE INTO kv_meta (key, value) VALUES (?1, 'corrupt_value')",
+            [KV_CLEAN_SHUTDOWN_KEY],
+        )?;
+        conn.execute(
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, created_at_ms)
+             VALUES ('orphan-invalid', 'missing-thread', NULL, 'user', 'bad', 1)",
+            [],
+        )?;
+    }
+    let err = StorageHandle::open(&db_path)
+        .err()
+        .ok_or("expected invalid marker to trigger sync integrity check")?;
+    assert_eq!(
+        classify_storage_error(&err),
+        StorageErrorKind::StorageCorrupt
+    );
+    Ok(())
+}
+
+/// `ReadPool::quiesce` cancels background verification cleanly without stalling WAL truncation.
+#[test]
+fn quiesce_cancels_background_integrity_check() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("bg_quiesce.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    {
+        let _quiesce = storage.quiesce_read_pool();
+        assert_eq!(
+            storage.verify_integrity_background()?,
+            BackgroundIntegrityOutcome::Cancelled
+        );
+    }
+    assert_eq!(
+        storage.verify_integrity_background()?,
+        BackgroundIntegrityOutcome::Verified
+    );
+    storage.shutdown()?;
     Ok(())
 }

@@ -181,6 +181,9 @@ class UiPrefsStore extends ChangeNotifier {
   void applyUiPrefsJson(String? raw, void Function(Object error) onError) {
     if (tryDecodeJsonMap(raw, onError) case final m?) {
       uiPrefs = UiDisplayPrefs.fromJson(m);
+      if (m.containsKey('sidebarTab')) {
+        sidebarTab = SidebarTab.fromStorage(m['sidebarTab']);
+      }
     }
   }
 

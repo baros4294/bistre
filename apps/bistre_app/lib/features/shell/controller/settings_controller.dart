@@ -36,12 +36,12 @@ class SettingsController {
 
   EngineSettingsProjection get settingsProjection => _prefs.settingsProjection;
 
-  Future<void> refreshSettingsProjection() =>
+  Future<void> refreshSettingsProjection({bool notify = true}) =>
       _folio.nonFatalVoid('settings_projection', () async {
         final proj = await _gw.getSettingsProjection();
         if (_ses.disposed) return;
         _prefs.settingsProjection = proj;
-        _folio.notify(StoreMask.prefs);
+        if (notify) _folio.notify(StoreMask.prefs);
       });
 
   Future<bool> applySettingMutation(
@@ -164,8 +164,10 @@ class SettingsController {
       if (_ses.disposed || seq != _prefs.settingsSeq) return false;
       try {
         final saved = await _gw.saveSettings(next);
-        if (seq != _prefs.settingsSeq) return false;
+        if (_ses.disposed || seq != _prefs.settingsSeq) return false;
         _prefs.settings = saved;
+        await refreshSettingsProjection(notify: false);
+        if (_ses.disposed || seq != _prefs.settingsSeq) return false;
         if (_prefs.settingsOpen) _folio.clearSettingsDiagnostic();
         if (showSavedToast) _folio.showToast(L10nKey.toastSettingsSaved);
         if (notifyUi) _folio.notify(StoreMask.prefsAppearance);
@@ -227,6 +229,7 @@ class SettingsController {
     await _folio.threadController.loadAgentWorkspaceConfig();
     await _folio.catalogController.loadAllAssistantTools();
     await _folio.catalogController.refreshLibrary();
+    await refreshSettingsProjection(notify: false);
     if (_ses.disposed) return;
     _folio.appearance.value = _folio.currentAppearance();
     await _folio.onLocaleSynced?.call(_prefs.settings.locale);
@@ -307,11 +310,6 @@ class SettingsController {
         if (_prefs.uiPrefs.runOnStartup) {
           unawaited(BistreDesktopHost.setAutoStart(true));
         }
-        unawaited(
-          BistreDesktopHost.setQuickEntryHotkey(
-            _prefs.uiPrefs.quickEntryShortcut,
-          ),
-        );
         if (decodeKvJsonMap(rawMedia) case final m?) {
           _prefs.mediaOptions = MediaOptions.fromJson(m);
         }
@@ -363,11 +361,15 @@ class SettingsController {
         next,
         () => _prefs.uiPrefs,
         (v) => _prefs.uiPrefs = v,
-        () => persistControllerKv(
-          _folio,
-          kUiPrefsKvKey,
-          jsonEncode(next.toJson()),
-        ),
+        () async {
+          final ok = await persistControllerKv(
+            _folio,
+            kUiPrefsKvKey,
+            jsonEncode(next.toJson()),
+          );
+          if (ok) await refreshSettingsProjection(notify: false);
+          return ok;
+        },
         savedToastKey: quiet ? null : L10nKey.toastSettingsSaved,
         notifyMask: StoreMask.prefsAppearance,
       );
@@ -564,8 +566,7 @@ class SettingsController {
 
   // --- Sidebar, Modals, Workbench & Navigation ---
 
-  Listenable get sidebarList =>
-      _folio.stores.sidebarList(_prefs.sidebarTab == SidebarTab.assistant);
+  Listenable get sidebarList => _folio.stores.sidebarList;
 
   void _setBoolFlag(bool current, void Function() update) {
     if (!current) return;

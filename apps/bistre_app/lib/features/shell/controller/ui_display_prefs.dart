@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../../../design/theme/bistre_theme.dart';
-import '../chrome/shortcut_combo.dart' show kDefaultQuickEntryShortcut;
 
 /// Chat chrome density preset replacing 9 granular visibility micro-toggles.
 enum ChatDensity {
@@ -39,7 +38,6 @@ class UiDisplayPrefs {
     this.desktopNotifySound = true,
     this.runOnStartup = false,
     this.systemTrayEnabled = false,
-    this.quickEntryShortcut = kDefaultQuickEntryShortcut,
     this.computerUseEnabled = false,
     this.newChatOnLaunch = false,
     this.newChatOnAssistantSwitch = false,
@@ -50,7 +48,6 @@ class UiDisplayPrefs {
 
   final ChatDensity chatDensity;
   final String messageNavVisibility, codeSyntaxThemeLight, codeSyntaxThemeDark;
-  final String quickEntryShortcut;
   final bool showUserAvatar;
   final bool renderUserMarkdown, renderMathFormulas, autoCollapseCodeBlocks;
   final bool autoCollapseThinking, collapseLongMessages;
@@ -91,7 +88,6 @@ class UiDisplayPrefs {
     bool? desktopNotifySound,
     bool? runOnStartup,
     bool? systemTrayEnabled,
-    String? quickEntryShortcut,
     bool? computerUseEnabled,
     bool? newChatOnLaunch,
     bool? newChatOnAssistantSwitch,
@@ -123,7 +119,6 @@ class UiDisplayPrefs {
     desktopNotifySound: desktopNotifySound ?? this.desktopNotifySound,
     runOnStartup: runOnStartup ?? this.runOnStartup,
     systemTrayEnabled: systemTrayEnabled ?? this.systemTrayEnabled,
-    quickEntryShortcut: quickEntryShortcut ?? this.quickEntryShortcut,
     computerUseEnabled: computerUseEnabled ?? this.computerUseEnabled,
     newChatOnLaunch: newChatOnLaunch ?? this.newChatOnLaunch,
     newChatOnAssistantSwitch:
@@ -153,7 +148,6 @@ class UiDisplayPrefs {
     'desktopNotifySound': desktopNotifySound,
     'runOnStartup': runOnStartup,
     'systemTrayEnabled': systemTrayEnabled,
-    'quickEntryShortcut': quickEntryShortcut,
     'computerUseEnabled': computerUseEnabled,
     'newChatOnLaunch': newChatOnLaunch,
     'newChatOnAssistantSwitch': newChatOnAssistantSwitch,
@@ -207,8 +201,6 @@ class UiDisplayPrefs {
       desktopNotifySound: b('desktopNotifySound', true),
       runOnStartup: b('runOnStartup', false),
       systemTrayEnabled: b('systemTrayEnabled', false),
-      quickEntryShortcut:
-          m['quickEntryShortcut'] as String? ?? kDefaultQuickEntryShortcut,
       computerUseEnabled: b('computerUseEnabled', false),
       newChatOnLaunch: b('newChatOnLaunch', false),
       newChatOnAssistantSwitch: b('newChatOnAssistantSwitch', false),

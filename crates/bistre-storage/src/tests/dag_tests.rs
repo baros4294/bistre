@@ -306,3 +306,45 @@ fn persist_branch_fold_roundtrip_unfolds_losslessly() -> TestResult {
     assert!(storage.get_dag_ref(&thread.id, "folded")?.is_none());
     Ok(())
 }
+
+#[test]
+fn tampered_branch_fold_hash_fails_load_closed() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("tampered_fold.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let thread = storage.create_thread(None, "Tamper", ThreadMode::Act, None, None)?;
+    let u = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "hello".to_owned(),
+        None,
+    )?;
+    let head = NodeId::parse(&u.id)?;
+    let fold = DagNode::new(
+        thread.id.clone(),
+        vec![head.clone()],
+        NodePayload::BranchFold {
+            summary: "[Folded 1 nodes]".to_owned(),
+            folded_branch_head: head,
+            folded_count: 1,
+        },
+        10,
+    )?;
+    let fold_id = fold.id.as_str().to_owned();
+    storage.persist_branch_fold(&fold, &[], Some("folded"))?;
+
+    let conn = rusqlite::Connection::open(&db_path)?;
+    conn.execute(
+        "UPDATE nodes SET payload_json = replace(payload_json, '[Folded', '[Tampered') WHERE id = ?1",
+        [&fold_id],
+    )?;
+
+    let err = storage
+        .load_thread_dag(&thread.id)
+        .err()
+        .ok_or("expected fail-closed hash mismatch")?;
+    assert_eq!(err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(err.detail_code.as_deref(), Some("dag_node_id_mismatch"));
+    Ok(())
+}
