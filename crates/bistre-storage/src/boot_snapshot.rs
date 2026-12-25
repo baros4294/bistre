@@ -1,6 +1,8 @@
 //! Single-snapshot cold-start state loader (`load_boot_snapshot`) and shared connection-level
 //! read helpers reused across `StorageHandle` methods.
 
+use std::path::Path;
+
 use bistre_protocol::{
     AppHealthSnapshot, AppSettings, BistreError, BistreResult, BootSnapshot, DiagnosticKey,
     DraftRecord,
@@ -252,4 +254,61 @@ pub(crate) fn resolve_startup_bootstrap(
         record_bootstrap_version_on(conn, fts_secure_delete)?;
     }
     Ok((FtsRepairContext::new(fts_is_stale, fts_secure_delete), true))
+}
+
+pub(crate) type ColdWriter = (
+    crate::maintenance::clean_boot::WriterSlot,
+    crate::maintenance::post_boot::StartupCheckOutcome,
+    FtsRepairContext,
+    u64,
+    bool,
+);
+
+/// Verifies clean-boot stamp or falls back to synchronous cold SQLite open.
+pub(crate) fn open_or_verify_writer(
+    db_path: &Path,
+    fast_sync: bool,
+    has_backups: &std::sync::atomic::AtomicBool,
+) -> BistreResult<ColdWriter> {
+    use crate::durability::{exec_batch, harden_sqlite_sidecars, open_configured_writer};
+    use crate::maintenance::{clean_boot, forensic_scrub, post_boot};
+    let wal_clean = post_boot::is_wal_absent_or_empty(db_path);
+    if let Some((startup, fts, cursor)) = clean_boot::try_verify_clean_boot(db_path, wal_clean)? {
+        let slot = clean_boot::WriterSlot {
+            conn: None,
+            lazy_sync: Some(fast_sync),
+        };
+        return Ok((slot, startup, fts, cursor, false));
+    }
+    let mut conn = open_configured_writer(db_path, true)?;
+    if fast_sync {
+        exec_batch(
+            &conn,
+            "PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY;",
+        )?;
+    }
+    let migrated = crate::schema::run_migrations(&mut conn, db_path, false)?;
+    let meta = load_startup_meta(&conn)?;
+    let startup =
+        post_boot::evaluate_startup_integrity(&conn, db_path, migrated, wal_clean, &meta)?;
+    let (fts, ran) = resolve_startup_bootstrap(&mut conn, migrated, &meta)?;
+    if meta.forensic_scrub_pending {
+        let sd = fts.secure_delete_status();
+        forensic_scrub::run_pending_forensic_scrub_with_quiesce(
+            &conn,
+            db_path,
+            sd,
+            Some(&fts),
+            None,
+            Some(has_backups),
+        )?;
+    }
+    if ran {
+        harden_sqlite_sidecars(db_path);
+    }
+    let slot = clean_boot::WriterSlot {
+        conn: Some(conn),
+        lazy_sync: None,
+    };
+    Ok((slot, startup, fts, meta.latest_cursor, ran))
 }

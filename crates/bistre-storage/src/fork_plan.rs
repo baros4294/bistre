@@ -92,14 +92,20 @@ pub(crate) fn prepare_fork_plan_on(
         prev_id = next_prev;
     }
 
-    let carried =
-        load_and_remap_carried_kv(conn, thread_id, &new_thread_id, carried_kv, &rewriter)?;
+    let mut carried_kv_out = Vec::new();
+    for prefix in carried_kv {
+        if let Some(val) =
+            crate::boot_snapshot::get_kv_meta_on(conn, &format!("{prefix}{thread_id}"))?
+        {
+            carried_kv_out.push((format!("{prefix}{new_thread_id}"), rewriter.rewrite(val)));
+        }
+    }
     Ok(PreparedForkPlan {
         new_thread_id,
         head_id,
         nodes,
         attachments,
-        carried_kv: carried,
+        carried_kv: carried_kv_out,
     })
 }
 
@@ -143,23 +149,6 @@ fn load_and_remap_fork_attachments(
         out.push(att);
     }
     Ok((out, att_replacements))
-}
-
-fn load_and_remap_carried_kv(
-    conn: &Connection,
-    source_thread_id: &str,
-    new_thread_id: &str,
-    carried_kv: &[&str],
-    rewriter: &IdRefRewriter<'_>,
-) -> BistreResult<Vec<(String, String)>> {
-    let mut out = Vec::new();
-    for prefix in carried_kv {
-        let src_key = format!("{prefix}{source_thread_id}");
-        if let Some(val) = crate::boot_snapshot::get_kv_meta_on(conn, &src_key)? {
-            out.push((format!("{prefix}{new_thread_id}"), rewriter.rewrite(val)));
-        }
-    }
-    Ok(out)
 }
 
 /// Inserts precomputed forked nodes, attachments, and carried `kv_meta` rows inside `tx`.

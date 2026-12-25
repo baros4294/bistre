@@ -11,7 +11,7 @@ use rusqlite::{Connection, Transaction, params};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::durability::{self, map_sqlite_err};
+use crate::durability;
 use crate::thread_repo::exec_cached;
 use crate::{KV_APP_SETTINGS_KEY, now_unix_ms};
 
@@ -23,9 +23,8 @@ const SCHEMA_V21_SQL: &str = "CREATE TABLE IF NOT EXISTS prompt_templates ( id T
 
 /// Applies the `v20 -> v21` Expand migration inside the caller's `BEGIN IMMEDIATE` transaction.
 pub(crate) fn apply_v20_to_v21_tx(tx: &Transaction<'_>) -> BistreResult<()> {
-    tx.execute_batch(SCHEMA_V21_SQL).map_err(map_sqlite_err)?;
-    let now = now_unix_ms();
-    migrate_legacy_prompt_presets_tx(tx, now)
+    durability::exec_batch(tx, SCHEMA_V21_SQL)?;
+    migrate_legacy_prompt_presets_tx(tx, now_unix_ms())
 }
 
 /// Removes any legacy hardcoded `is_builtin = 1` starter prompts and seed marker from existing
@@ -36,12 +35,10 @@ pub(crate) fn purge_legacy_builtin_prompts(conn: &Connection) -> BistreResult<()
         "SELECT EXISTS(SELECT 1 FROM prompt_templates WHERE is_builtin = 1) OR EXISTS(SELECT 1 FROM kv_meta WHERE key = ?1)",
         LEGACY_PROMPTS_SEEDED_KV_KEY,
     )? {
-        exec_cached(
+        durability::exec_batch(
             conn,
-            "DELETE FROM prompt_templates WHERE is_builtin = 1",
-            [],
+            "DELETE FROM prompt_templates WHERE is_builtin = 1; DELETE FROM kv_meta WHERE key = 'prompts_builtin_seeded_v1';",
         )?;
-        crate::boot_snapshot::delete_kv_meta_on(conn, LEGACY_PROMPTS_SEEDED_KV_KEY)?;
     }
     Ok(())
 }

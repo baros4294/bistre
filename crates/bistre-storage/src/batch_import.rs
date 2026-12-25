@@ -164,21 +164,21 @@ fn id_or_v7(raw: &str) -> String {
 }
 
 fn apply_projects(tx: &Transaction<'_>, projects: &[ProjectRecord], now: i64) -> BistreResult<()> {
-    for proj in projects {
-        if proj.name.trim().is_empty() || proj.id == DEFAULT_WORKSPACE_ID {
-            continue;
-        }
-        let created = if proj.created_at_ms > 0 {
-            proj.created_at_ms
+    for p in projects
+        .iter()
+        .filter(|p| !p.name.trim().is_empty() && p.id != DEFAULT_WORKSPACE_ID)
+    {
+        let created = if p.created_at_ms > 0 {
+            p.created_at_ms
         } else {
             now
         };
         upsert_workspace_on(
             tx,
-            &id_or_v7(&proj.id),
-            proj.name.trim(),
+            &id_or_v7(&p.id),
+            p.name.trim(),
             None,
-            &proj.instructions,
+            &p.instructions,
             created,
         )?;
     }
@@ -190,34 +190,24 @@ fn apply_memories(
     memories: &[MemoryEntryRecord],
     now: i64,
 ) -> BistreResult<()> {
-    for mem in memories {
-        if mem.key.trim().is_empty() {
-            continue;
-        }
-        let normalized = MemoryEntryRecord {
-            id: id_or_v7(&mem.id),
-            scope: mem.scope.trim().to_owned(),
-            scope_id: mem.scope_id.trim().to_owned(),
-            key: mem.key.trim().to_owned(),
-            content: mem.content.clone(),
+    for m in memories.iter().filter(|m| !m.key.trim().is_empty()) {
+        let rec = MemoryEntryRecord {
+            id: id_or_v7(&m.id),
+            scope: m.scope.trim().to_owned(),
+            scope_id: m.scope_id.trim().to_owned(),
+            key: m.key.trim().to_owned(),
+            content: m.content.clone(),
             source_thread_id: None,
-            pinned: mem.pinned,
+            pinned: m.pinned,
             updated_at_ms: now,
         };
-        upsert_memory_entry_on(
-            tx,
-            &normalized,
-            MemorySourceThreadConflict::PreserveSourceThread,
-        )?;
+        upsert_memory_entry_on(tx, &rec, MemorySourceThreadConflict::PreserveSourceThread)?;
     }
     Ok(())
 }
 
 fn apply_cron_jobs(tx: &Transaction<'_>, jobs: &[CronJobRecord]) -> BistreResult<()> {
-    for job in jobs {
-        if job.name.trim().is_empty() {
-            continue;
-        }
+    for job in jobs.iter().filter(|j| !j.name.trim().is_empty()) {
         let mut normalized = job.clone();
         normalized.id = id_or_v7(&job.id);
         job.name.trim().clone_into(&mut normalized.name);

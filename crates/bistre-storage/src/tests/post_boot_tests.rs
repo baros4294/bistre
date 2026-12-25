@@ -390,11 +390,13 @@ fn clean_fast_path_rejects_truncated_database_file() -> TestResult {
 fn shutdown_with_clean_false_clears_marker_and_forces_unclean_recovery() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("unclean_explicit.sqlite");
+    let stamp = crate::maintenance::clean_boot::stamp_path(&db_path);
     {
         let storage = StorageHandle::open(&db_path)?;
         storage.create_thread(None, "Seed", ThreadMode::Act, None, None)?;
         storage.shutdown()?;
     }
+    assert!(std::fs::symlink_metadata(&stamp).is_ok());
     {
         let storage = StorageHandle::open(&db_path)?;
         assert_eq!(
@@ -407,6 +409,10 @@ fn shutdown_with_clean_false_clears_marker_and_forces_unclean_recovery() -> Test
         );
         storage.shutdown_with_clean(false)?;
     }
+    assert!(
+        std::fs::symlink_metadata(&stamp).is_err(),
+        "shutdown_with_clean(false) must remove the clean-boot stamp"
+    );
 
     let reopened = StorageHandle::open(&db_path)?;
     assert_eq!(
@@ -640,5 +646,71 @@ fn bootstrap_version_gate_repairs_drift() -> TestResult {
     assert_eq!(word_val, 1);
     drop(reader);
     reopened.shutdown()?;
+    Ok(())
+}
+
+/// Clean-shutdown stamp is emitted on `shutdown()`, preserved across read-only restarts,
+/// safely ignored when corrupted, and invalidated by external SQLite writes to `kv_meta`.
+#[test]
+fn clean_boot_stamp_rejects_tamper() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("clean_stamp.sqlite");
+    let stamp = crate::maintenance::clean_boot::stamp_path(&db_path);
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.create_thread(None, "Stamp", ThreadMode::Act, None, None)?;
+        storage.shutdown()?;
+    }
+    assert!(std::fs::symlink_metadata(&stamp).is_ok());
+
+    // Read-only clean open + shutdown preserves the stamp without writing WAL frames.
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        assert_eq!(
+            storage.startup_integrity_mode(),
+            StartupIntegrityMode::CleanFastPath
+        );
+        assert_eq!(storage.health()?.thread_count, 1);
+        let stats = storage.shutdown()?;
+        assert_eq!(stats.busy, 0);
+        assert_eq!(stats.log_frames, 0);
+    }
+    assert!(std::fs::symlink_metadata(&stamp).is_ok());
+
+    // Corrupted stamp falls back safely to full open without error.
+    bistre_protocol::atomic_write_bytes(&stamp, b"corrupt")?;
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        assert_eq!(
+            storage.startup_integrity_mode(),
+            StartupIntegrityMode::CleanFastPath
+        );
+        storage.shutdown()?;
+    }
+
+    // External WAL write clearing storage.clean_shutdown changes kv_meta leaf digest,
+    // forcing fallback to UncleanQuickCheck even when the old stamp file remains on disk.
+    {
+        let conn = open_writer_connection(&db_path, false)?;
+        conn.execute(
+            "DELETE FROM kv_meta WHERE key = ?1",
+            [KV_CLEAN_SHUTDOWN_KEY],
+        )?;
+    }
+    let reopened = StorageHandle::open(&db_path)?;
+    assert_eq!(
+        reopened.startup_integrity_mode(),
+        StartupIntegrityMode::UncleanQuickCheck
+    );
+    reopened.shutdown()?;
+    assert!(std::fs::symlink_metadata(&stamp).is_ok());
+    assert!(
+        reopened.shutdown().is_err(),
+        "second shutdown after writer exit must return an error"
+    );
+    assert!(
+        std::fs::symlink_metadata(&stamp).is_err(),
+        "failed shutdown must remove any existing clean-boot stamp"
+    );
     Ok(())
 }
