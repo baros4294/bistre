@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
@@ -131,12 +130,11 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
     final used = widget.usage.totalSent;
     final limit = widget.usage.limitTokens ?? widget.limitTokens;
     final fraction = widget.overLimit ? 1.0 : _fraction(used, limit);
-    final segments = contextSentSegments(theme, widget.usage);
-    final fallbackFill = widget.overLimit || fraction >= 0.9
+    final ringColor = fraction >= 0.9
         ? theme.statusErr
         : fraction >= 0.75
         ? theme.statusWarn
-        : theme.contextSegmentColor('messages');
+        : theme.accentBrass;
     final usedStr = l10n.compactCount(used);
     final limitStr = limit == null ? null : l10n.compactCount(limit);
     final label = limitStr == null
@@ -155,12 +153,10 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
         curve: Curves.easeOut,
         builder: (context, value, _) => CustomPaint(
           size: Size.square(widget.size),
-          painter: ContextGaugePainter(
+          painter: _GaugePainter(
             fraction: value,
             track: theme.borderControl,
-            fallbackFill: fallbackFill,
-            overLimit: widget.overLimit,
-            segments: segments,
+            fill: ringColor,
           ),
         ),
       ),
@@ -243,67 +239,48 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
   );
 }
 
-/// Paints the segmented context gauge ring using the same canonical category colors as
-/// [ContextBreakdownPanel].
-class ContextGaugePainter extends CustomPainter {
-  const ContextGaugePainter({
+class _GaugePainter extends CustomPainter {
+  const _GaugePainter({
     required this.fraction,
     required this.track,
-    required this.fallbackFill,
-    required this.overLimit,
-    required this.segments,
+    required this.fill,
   });
 
   final double fraction;
-  final Color track, fallbackFill;
-  final bool overLimit;
-  final List<ContextGaugeSegment> segments;
+  final Color track, fill;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (!size.isFinite || size.isEmpty) return;
-    final stroke = (size.width * 0.15).clamp(2.0, 2.8);
-    final arcRect = (Offset.zero & size).deflate(stroke / 2);
-    final center = arcRect.center;
+    final stroke = (size.width * 0.12).clamp(1.6, 2.5);
+    final rect = Offset.zero & size;
+    final arcRect = rect.deflate(stroke / 2);
     final radius = arcRect.width / 2;
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
       ..isAntiAlias = true
       ..color = track;
-    // Use drawCircle for full 360-degree rings to avoid Impeller/Skia drawArc seam artifacts.
-    canvas.drawCircle(center, radius, paint);
-    if (overLimit) {
-      canvas.drawCircle(center, radius, paint..color = fallbackFill);
-      return;
-    }
-    if (fraction <= 0) return;
-    final active = segments.isEmpty
-        ? <ContextGaugeSegment>[
-            (kind: '', tokens: 1, count: null, color: fallbackFill),
-          ]
-        : segments;
-    final totalTokens = active.fold<int>(0, (sum, s) => sum + s.tokens);
-    if (totalTokens <= 0) return;
-    if (active.length == 1 && fraction >= 0.999) {
-      canvas.drawCircle(center, radius, paint..color = active.first.color);
-      return;
-    }
-    paint.strokeCap = active.length == 1 ? StrokeCap.round : StrokeCap.butt;
-    var startAngle = -math.pi / 2;
-    for (final s in active) {
-      final sweep = math.pi * 2 * fraction * (s.tokens / totalTokens);
-      if (sweep <= 0) continue;
-      canvas.drawArc(arcRect, startAngle, sweep, false, paint..color = s.color);
-      startAngle += sweep;
+    // Use drawCircle for the full 360-degree track to avoid Impeller/Skia drawArc seam artifacts.
+    canvas.drawCircle(rect.center, radius, paint);
+    if (fraction > 0) {
+      paint
+        ..strokeCap = StrokeCap.round
+        ..color = fill;
+      if (fraction >= 0.999) {
+        canvas.drawCircle(rect.center, radius, paint);
+      } else {
+        canvas.drawArc(
+          arcRect,
+          -math.pi / 2,
+          math.pi * 2 * fraction,
+          false,
+          paint,
+        );
+      }
     }
   }
 
   @override
-  bool shouldRepaint(ContextGaugePainter old) =>
-      old.fraction != fraction ||
-      old.track != track ||
-      old.fallbackFill != fallbackFill ||
-      old.overLimit != overLimit ||
-      !listEquals(old.segments, segments);
+  bool shouldRepaint(_GaugePainter old) =>
+      old.fraction != fraction || old.track != track || old.fill != fill;
 }

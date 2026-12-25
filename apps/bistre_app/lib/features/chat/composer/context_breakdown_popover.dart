@@ -129,7 +129,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         b = widget.breakdown,
         limit = b.limitTokens ?? widget.limitTokens,
         used = b.totalSent;
-    final sent = contextSentSegments(theme, b),
+    final sent = _sentSegments(theme, b),
         notSent = b.categories.where((c) => !c.sent && c.tokens > 0).toList();
     final reserve = limit == null ? 0 : math.min(b.reserveTokens, limit),
         free = limit == null ? 0 : math.max(0, limit - used - reserve);
@@ -440,8 +440,8 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
   }
 }
 
-/// Single canonical segment entry shared by [ContextGaugeRing] and [ContextBreakdownPanel].
-typedef ContextGaugeSegment = ({
+/// Canonical segment entry shared between the popup's stacked bar and legend rows.
+typedef _BreakdownSegment = ({
   String kind,
   int tokens,
   int? count,
@@ -449,7 +449,7 @@ typedef ContextGaugeSegment = ({
 });
 
 /// Builds ordered sent segments with canonical colors from [BistreThemeData.contextSegmentColor].
-List<ContextGaugeSegment> contextSentSegments(
+List<_BreakdownSegment> _sentSegments(
   BistreThemeData theme,
   EngineContextBreakdown b,
 ) => [

@@ -478,7 +478,7 @@ void main() {
   });
 
   testWidgets(
-    'ContextGaugeRing segments match ContextBreakdownPanel bar and legend in light and dark',
+    'ContextBreakdownPanel bar segments match legend swatches with distinct colors in light and dark',
     (t) async {
       const breakdown = EngineContextBreakdown(
         categories: [
@@ -499,6 +499,14 @@ void main() {
         limitTokens: 128000,
         reserveTokens: 4000,
       );
+      const sentKinds = <String>[
+        'system_prompt',
+        'skills_index',
+        'loaded_skills',
+        'saved_memory',
+        'workspace_rules',
+        'messages',
+      ];
 
       for (final theme in <BistreThemeData>[
         BistreThemeData.warmSepia,
@@ -519,18 +527,10 @@ void main() {
         );
         await pumpFrames(t, 4);
 
-        final ringPaint = t.widget<CustomPaint>(
-          find.descendant(
-            of: find.byType(ContextGaugeRing),
-            matching: find.byWidgetPredicate(
-              (w) => w is CustomPaint && w.painter is ContextGaugePainter,
-            ),
-          ),
-        );
-        final painter = ringPaint.painter! as ContextGaugePainter;
-        final ringColors = <Color>[for (final s in painter.segments) s.color];
-        expect(ringColors.length, 6);
-        expect(ringColors.toSet().length, 6);
+        final expectedSentColors = <Color>[
+          for (final kind in sentKinds) theme.contextSegmentColor(kind),
+        ];
+        expect(expectedSentColors.toSet().length, sentKinds.length);
 
         await t.tap(find.byType(ContextGaugeRing));
         await pumpFrames(t, 6);
@@ -544,8 +544,11 @@ void main() {
             )
             .map((b) => b.color)
             .toList();
-        expect(barColors.take(6).toList(), ringColors);
-        expect(barColors[6], theme.contextSegmentColor('reserve'));
+        expect(barColors.take(sentKinds.length).toList(), expectedSentColors);
+        expect(
+          barColors[sentKinds.length],
+          theme.contextSegmentColor('reserve'),
+        );
 
         final swatchBoxes = find.descendant(
           of: find.byType(ContextBreakdownPanel),
@@ -568,8 +571,14 @@ void main() {
                     as BoxDecoration)
                 .color!,
         ];
-        expect(legendColors.take(6).toList(), ringColors);
-        expect(legendColors[6], theme.contextSegmentColor('reserve'));
+        expect(
+          legendColors.take(sentKinds.length).toList(),
+          barColors.take(sentKinds.length).toList(),
+        );
+        expect(
+          legendColors[sentKinds.length],
+          theme.contextSegmentColor('reserve'),
+        );
         expect(
           legendColors.last,
           theme.contextSegmentColor('deferred_mcp_tools'),
@@ -579,7 +588,7 @@ void main() {
   );
 
   testWidgets(
-    'ContextGaugeRing overLimit stays statusErr and popover holds on 360dp phone dark 200%',
+    'ContextBreakdownPanel opens cleanly from ContextGaugeRing on 360dp phone dark 200%',
     (t) async {
       const breakdown = EngineContextBreakdown(
         categories: [
@@ -606,18 +615,6 @@ void main() {
         textScale: 2.0,
       );
       await pumpFrames(t, 4);
-
-      final ringPaint = t.widget<CustomPaint>(
-        find.descendant(
-          of: find.byType(ContextGaugeRing),
-          matching: find.byWidgetPredicate(
-            (w) => w is CustomPaint && w.painter is ContextGaugePainter,
-          ),
-        ),
-      );
-      final painter = ringPaint.painter! as ContextGaugePainter;
-      expect(painter.overLimit, isTrue);
-      expect(painter.fallbackFill, BistreThemeData.warmDark.statusErr);
 
       await t.tap(find.byType(ContextGaugeRing));
       await pumpFrames(t, 6);
