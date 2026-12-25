@@ -418,6 +418,10 @@ void main() {
           matching: find.byType(BistreLiveStatus),
         );
         expect(liveState(bumpLive), (true, ''));
+        await t.tap(
+          find.byKey(const ValueKey<String>('wallet_bump_custom_toggle')),
+        );
+        await t.pumpAndSettle();
         final input = find.descendant(
           of: find.byKey(const ValueKey<String>('wallet_bump_custom_input')),
           matching: find.byType(EditableText),

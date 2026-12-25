@@ -48,7 +48,7 @@ class FolioComposer extends StatefulWidget {
 
 class _FolioComposerState extends State<FolioComposer> {
   /// Phone: the tray of occasional controls under the field is open.
-  bool _trayOpen = false, _focused = false;
+  bool _trayOpen = false;
 
   final _textController = TextEditingController();
   final _promptHostKey = GlobalKey<ComposerPromptHostState>();
@@ -154,7 +154,6 @@ class _FolioComposerState extends State<FolioComposer> {
   void initState() {
     super.initState();
     widget.controller.threadStore.addListener(_syncDraftIfEpochChanged);
-    widget.focusNode.addListener(_onFocusChanged);
     _syncDraftIfEpochChanged();
     _textController.addListener(_onComposerTextChanged);
   }
@@ -164,17 +163,10 @@ class _FolioComposerState extends State<FolioComposer> {
     _draftBreakdown.dispose();
     _imeGuard.reset();
     widget.controller.threadStore.removeListener(_syncDraftIfEpochChanged);
-    widget.focusNode.removeListener(_onFocusChanged);
     _textController.removeListener(_onComposerTextChanged);
     unawaited(widget.controller.flushPendingDraft());
     _textController.dispose();
     super.dispose();
-  }
-
-  void _onFocusChanged() {
-    if (_focused != widget.focusNode.hasFocus) {
-      setState(() => _focused = widget.focusNode.hasFocus);
-    }
   }
 
   void _syncDraftIfEpochChanged() {
@@ -596,59 +588,56 @@ class _FolioComposerState extends State<FolioComposer> {
     );
 
     final hPad = compact ? 10.0 : BistreSpacing.s16;
-    final sheet = DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgElevated,
-        borderRadius: BistreRadius.sheet,
-        border: Border.all(
-          color: _focused ? theme.accentBrass : theme.borderControl,
-          width: _focused ? 1.5 : 1,
+    final sheetBody = bistreColumn([
+      if (ctrl.pendingSteering.isNotEmpty)
+        buildComposerSteeringBanner(
+          context,
+          ctrl,
+          (id) => unawaited(_pullQueuedToComposer(steeringId: id)),
         ),
-        boxShadow: theme.floatingShadow,
+      if (quote != null)
+        buildComposerQuoteBanner(
+          context,
+          quote: quote,
+          onClear: ctrl.clearQuote,
+        ),
+      if (_triggerPrefix.isNotEmpty) _buildTriggerMenu(l10n),
+      if (ctrl.attachments.isNotEmpty) buildComposerAttachments(context, ctrl),
+      BistreSpacing.steb(hPad, compact ? 8 : 12, hPad, 8).pad(
+        compact
+            ? _buildCompactRow(context, info, composerField)
+            : composerField,
       ),
-      child: bistreColumn([
-        if (ctrl.pendingSteering.isNotEmpty)
-          buildComposerSteeringBanner(
-            context,
-            ctrl,
-            (id) => unawaited(_pullQueuedToComposer(steeringId: id)),
-          ),
-        if (quote != null)
-          buildComposerQuoteBanner(
-            context,
-            quote: quote,
-            onClear: ctrl.clearQuote,
-          ),
-        if (_triggerPrefix.isNotEmpty) _buildTriggerMenu(l10n),
-        if (ctrl.attachments.isNotEmpty)
-          buildComposerAttachments(context, ctrl),
-        BistreSpacing.steb(hPad, compact ? 8 : 12, hPad, 8).pad(
-          compact
-              ? _buildCompactRow(context, info, composerField)
-              : composerField,
-        ),
-        if (compact)
-          _buildCompactTray(context, l10n, info)
-        else
-          BistreSpacing.steb(10, 0, 10, 10).pad(
-            ComposerToolbar(
-              // The model decides which chips show (Thinking, Format). Streaming
-              // stays out of the key so starting a reply never bounces the toolbar
-              // back through form 0 -> 1 -> 2 across the first streaming frames.
-              measureKey: (
-                scale,
-                l10n.activeLocale,
-                ctrl.activeThreadMode == 'plan',
-                info?.writesText,
-                info?.reasoning,
-                info?.hasMediaChoices,
-              ),
-              gauge: _gauge,
-              leading: leadingFor,
-              trailing: trailingFor,
+      if (compact)
+        _buildCompactTray(context, l10n, info)
+      else
+        BistreSpacing.steb(10, 0, 10, 10).pad(
+          ComposerToolbar(
+            // The model decides which chips show (Thinking, Format). Streaming
+            // stays out of the key so starting a reply never bounces the toolbar
+            // back through form 0 -> 1 -> 2 across the first streaming frames.
+            measureKey: (
+              scale,
+              l10n.activeLocale,
+              ctrl.activeThreadMode == 'plan',
+              info?.writesText,
+              info?.reasoning,
+              info?.hasMediaChoices,
             ),
+            gauge: _gauge,
+            leading: leadingFor,
+            trailing: trailingFor,
           ),
-      ]),
+        ),
+    ]);
+    final sheet = ListenableBuilder(
+      listenable: widget.focusNode,
+      builder: (_, child) => bistreComposerSheet(
+        theme,
+        focused: widget.focusNode.hasFocus,
+        child: child!,
+      ),
+      child: sheetBody,
     );
     final short = isCompactHeight(context);
     return ComposerPromptHost(

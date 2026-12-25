@@ -366,6 +366,7 @@ BoxDecoration bistreBox({
 /// Shorthand for a [DecoratedBox] with optional color, radius, border, shadow, and padding.
 Widget bistrePanel(
   Color? color, {
+  Key? key,
   BorderRadiusGeometry? radius,
   Color? border,
   double borderWidth = 1,
@@ -373,6 +374,7 @@ Widget bistrePanel(
   EdgeInsetsGeometry? padding,
   Widget? child,
 }) => DecoratedBox(
+  key: key,
   decoration: BoxDecoration(
     color: color,
     borderRadius: radius,

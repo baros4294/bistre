@@ -307,27 +307,23 @@ Widget buildQuickAskHeader({
   child: bistreRow([
     bistreRow([modelPill.flexible, contextPill.flexible], spacing: 6).exp,
     const SizedBox(width: 6),
-    quickAskIconButton(
-      BistreUiIcon.newChat,
-      l10n.t(L10nKey.sidebarNewFolio),
-      onNewChat,
-    ),
-    quickAskIconButton(
-      pinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-      l10n.t(pinned ? L10nKey.quickAskUnpin : L10nKey.quickAskPin),
-      onTogglePin,
-      active: pinned,
-    ),
-    quickAskIconButton(
-      BistreUiIcon.reply,
-      l10n.t(L10nKey.quickAskSendToMain),
-      onSendToMain,
-    ),
-    quickAskIconButton(
-      BistreUiIcon.exportIcon,
-      l10n.t(L10nKey.quickAskOpenInMain),
-      onOpenInMain,
-    ),
+    for (final (icon, key, onTap, active) in [
+      (BistreUiIcon.newChat, L10nKey.sidebarNewFolio, onNewChat, false),
+      (
+        pinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+        pinned ? L10nKey.quickAskUnpin : L10nKey.quickAskPin,
+        onTogglePin,
+        pinned,
+      ),
+      (BistreUiIcon.reply, L10nKey.quickAskSendToMain, onSendToMain, false),
+      (
+        BistreUiIcon.exportIcon,
+        L10nKey.quickAskOpenInMain,
+        onOpenInMain,
+        false,
+      ),
+    ])
+      quickAskIconButton(icon, l10n.t(key), onTap, active: active),
   ], max: true),
 );
 

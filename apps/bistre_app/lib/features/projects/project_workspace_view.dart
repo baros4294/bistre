@@ -387,15 +387,9 @@ class _ProjectWorkspaceViewState extends State<ProjectWorkspaceView> {
     final rowPad = BistreSpacing.xy(BistreSpacing.s8, BistreSpacing.s12);
     return ScrollEdgeFade.singleChild(
       fadeColor: t.bgCanvas,
-      padding: BistreSpacing.only(
-        s: gutter,
-        t: BistreSpacing.s24,
-        e: gutter,
-        b: BistreSpacing.s32,
-      ),
-      child: Align(
-        alignment: AlignmentDirectional.topCenter,
-        child: bistreColumn([
+      padding: BistreSpacing.steb(gutter, 24, gutter, 32),
+      child: bistreColumn(
+        [
           _buildChatsSection(t, l, chats),
           _section(
             t,
@@ -429,18 +423,14 @@ class _ProjectWorkspaceViewState extends State<ProjectWorkspaceView> {
               workspaceId: p.id,
               collapsibleForm: true,
               rowPadding: rowPad,
-              formPadding: BistreSpacing.only(
-                s: BistreSpacing.s8,
-                e: BistreSpacing.s8,
-                t: BistreSpacing.s8,
-                b: BistreSpacing.s12,
-              ),
+              formPadding: BistreSpacing.steb(8, 8, 8, 12),
               withDividers: true,
             ),
           ]),
           _buildConfigSection(context, t, l),
-        ], spacing: BistreSpacing.s32).constrain(maxWidth: 720),
-      ),
+        ],
+        spacing: BistreSpacing.s32,
+      ).constrain(maxWidth: 720).align(AlignmentDirectional.topCenter),
     );
   }
 }

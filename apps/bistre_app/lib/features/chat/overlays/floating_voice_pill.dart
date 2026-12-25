@@ -142,13 +142,11 @@ class FloatingVoicePill extends StatelessWidget {
           ),
         ] else ...[
           if (hasError) ...[
-            Flexible(
-              child: _pillTextAction(
-                theme,
-                l10n.t(L10nKey.commonRetry),
-                () => unawaited(ctrl.toggleLiveVoiceSession()),
-              ),
-            ),
+            _pillTextAction(
+              theme,
+              l10n.t(L10nKey.commonRetry),
+              () => unawaited(ctrl.toggleLiveVoiceSession()),
+            ).flexible,
             const SizedBox(width: 2),
             _pillIconBtn(
               theme,

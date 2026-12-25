@@ -46,55 +46,67 @@ Widget buildSubagentDrawerHeader(
   required Future<void> Function(String action) onControl,
   required VoidCallback onClose,
   VoidCallback? onOpenConflict,
-}) => BistreSpacing.only(s: 14, t: 12, e: 10, b: 10).pad(
-  bistreColumn([
-    BistrePanelHeader(
-      title: l10n.t(L10nKey.subagentDrawerTitle),
-      badge: buildSubagentControlButton(
-        l10n,
-        run,
-        busy: sendingControl,
-        onPressed: () =>
-            unawaited(onControl(run.isActive ? 'stop' : 'continue')),
+}) {
+  final statusColor = subagentStatusColor(theme, run.status);
+  return BistreSpacing.only(s: 16, t: 14, e: 12, b: 12).pad(
+    bistreColumn([
+      BistrePanelHeader(
+        title: l10n.t(L10nKey.subagentDrawerTitle),
+        badge: buildSubagentControlButton(
+          l10n,
+          run,
+          busy: sendingControl,
+          onPressed: () =>
+              unawaited(onControl(run.isActive ? 'stop' : 'continue')),
+        ),
+        badgeGap: 8,
+        trailing: bistreCloseButton(
+          l10n.t(L10nKey.subagentDrawerClose),
+          onClose,
+          size: 14,
+          dimension: 32,
+        ),
+        trailingGap: 6,
       ),
-      badgeGap: 6,
-      trailing: bistreCloseButton(
-        l10n.t(L10nKey.subagentDrawerClose),
-        onClose,
-        size: 14,
-        dimension: 32,
-      ),
-      trailingGap: 6,
-    ),
-    bistreWrap(
-      [
-        for (final (k, c) in [
-          (subagentProfileKey(run), theme.inkSecondary),
-          (
-            subagentStatusKey(run.status),
-            subagentStatusColor(theme, run.status),
-          ),
-          if (subagentHeldByKey(run.heldBy) case final h?)
-            (h, theme.accentBrass),
-        ])
-          InkText.caption(l10n.t(k), color: c),
-        if (run.hasPendingWorktreeReview && onOpenConflict != null)
-          EngravedButton(
-            label: l10n.t(
-              run.isReviewPending
-                  ? L10nKey.subagentReviewOpen
-                  : L10nKey.subagentConflictOpen,
+      bistreWrap(
+        [
+          bistreRow([
+            BistreStatusMark(
+              shape: BistreStatusShape.dot,
+              color: statusColor,
+              size: 7,
             ),
-            compact: true,
-            onPressed: onOpenConflict,
+            InkText.caption(
+              l10n.t(subagentStatusKey(run.status)),
+              color: statusColor,
+              fontWeight: FontWeight.w600,
+            ),
+          ], spacing: 6),
+          InkText.caption(
+            l10n.joinMeta([
+              l10n.t(subagentProfileKey(run)),
+              if (subagentHeldByKey(run.heldBy) case final h?) l10n.t(h),
+            ]),
+            color: theme.inkSecondary,
           ),
-      ],
-      spacing: 8,
-      runSpacing: 4,
-      center: true,
-    ),
-  ], spacing: 6),
-);
+          if (run.hasPendingWorktreeReview && onOpenConflict != null)
+            EngravedButton(
+              label: l10n.t(
+                run.isReviewPending
+                    ? L10nKey.subagentReviewOpen
+                    : L10nKey.subagentConflictOpen,
+              ),
+              compact: true,
+              onPressed: onOpenConflict,
+            ),
+        ],
+        spacing: 10,
+        runSpacing: 6,
+        center: true,
+      ),
+    ], spacing: 8),
+  );
+}
 
 /// Pinned inline error banner pairing a geometric [BistreStatusMark], localized
 /// message, optional Retry/Dismiss actions, and optional sibling [BistreLiveStatus.announcer].
@@ -210,7 +222,7 @@ class SubagentStepRow extends StatelessWidget {
               ],
               spacing: 8,
               max: true,
-            ).constrain(minHeight: 36),
+            ).constrain(minHeight: 40),
           ),
         ),
         DisclosureReveal(open: open, child: _buildDisclosureBody(t, l)),
@@ -301,7 +313,7 @@ class SubagentDirectComposer extends StatelessWidget {
           ? L10nKey.subagentComposerPlaceholderRunning
           : L10nKey.subagentComposerPlaceholderStopped,
     );
-    return const EdgeInsetsDirectional.all(12).pad(
+    return BistreSpacing.steb(16, 12, 16, 14).pad(
       bistreColumn([
         QuillInput(
           controller: controller,

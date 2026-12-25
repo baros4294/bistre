@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_haptics.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -52,13 +53,7 @@ class ToolApprovalControls extends StatefulWidget {
 class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   final _fbCtrl = TextEditingController();
   final _fbFocus = FocusNode();
-  bool _commentOpen = false, _hasNote = false, _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _fbCtrl.addListener(_onFbChanged);
-  }
+  bool _commentOpen = false, _busy = false;
 
   @override
   void didUpdateWidget(covariant ToolApprovalControls old) {
@@ -70,16 +65,9 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
 
   @override
   void dispose() {
-    _fbCtrl
-      ..removeListener(_onFbChanged)
-      ..dispose();
+    _fbCtrl.dispose();
     _fbFocus.dispose();
     super.dispose();
-  }
-
-  void _onFbChanged() {
-    final has = _fbCtrl.text.trim().isNotEmpty;
-    if (has != _hasNote && mounted) setState(() => _hasNote = has);
   }
 
   _StrCb? _fb(String d) => switch (d) {
@@ -122,32 +110,24 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   }
 
   Widget _actionBtn(
-    BistreThemeData t,
     String lbl,
     VoidCallback tap, [
     String? hint,
     int st = 0,
     bool? exp,
-  ]) => EngravedButton(
-    label: lbl,
-    primary: st == 1,
-    destructive: st == 2,
-    compact: true,
-    expanded: exp,
-    trailing: widget.isActiveApproval && hint != null
-        ? bistrePanel(
-            t.bgSurface,
-            radius: BistreRadius.chip,
-            border: t.borderHairline,
-            borderWidth: 0.75,
-            child: BistreSpacing.xy(
-              4,
-              1,
-            ).pad(InkText.caption(hint, color: t.inkMuted)),
-          )
-        : null,
-    onPressed: _busy ? null : tap,
-  );
+  ]) {
+    final btn = EngravedButton(
+      label: lbl,
+      primary: st == 1,
+      destructive: st == 2,
+      compact: true,
+      expanded: exp,
+      onPressed: _busy ? null : tap,
+    );
+    return widget.isActiveApproval && hint != null
+        ? HoverHint(message: '$lbl ($hint)', child: btn)
+        : btn;
+  }
 
   Map<ShortcutActivator, VoidCallback> _scopedBindings() {
     const keys = [LogicalKeyboardKey.enter, LogicalKeyboardKey.numpadEnter];
@@ -169,17 +149,15 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     };
   }
 
-  Widget _buildActionBar(BistreThemeData t, BistreLocalizationController l) {
+  Widget _buildActionBar(BistreLocalizationController l, bool hasNote) {
     final px = widget.entry.allowlistPrefix?.trim() ?? '';
     void go(String d, [bool save = false]) =>
         unawaited(_send(d, _fbCtrl.text, save));
     Widget b(String d, L10nKey k, [String? h, int s = 0]) =>
-        _actionBtn(t, l.t(k), () => go(d), h, s);
-    final kOk = _hasNote
-        ? L10nKey.toolApproveWithNote
-        : L10nKey.toolApproveOnce;
-    final kNo = _hasNote ? L10nKey.toolDenyWithNote : L10nKey.toolDeny;
-    final kSt = _hasNote ? L10nKey.toolStopWithNote : L10nKey.toolStop;
+        _actionBtn(l.t(k), () => go(d), h, s);
+    final kOk = hasNote ? L10nKey.toolApproveWithNote : L10nKey.toolApproveOnce;
+    final kNo = hasNote ? L10nKey.toolDenyWithNote : L10nKey.toolDeny;
+    final kSt = hasNote ? L10nKey.toolStopWithNote : L10nKey.toolStop;
     return CallbackShortcuts(
       bindings: _scopedBindings(),
       child: bistreWrap([
@@ -188,12 +166,10 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
           b('approve_for_thread', L10nKey.toolApproveChat, 'Ctrl+Shift+Enter'),
         if (px.isNotEmpty && _can('approve_once'))
           _actionBtn(
-            t,
             l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
             () => go('approve_once', true),
           ),
         _actionBtn(
-          t,
           l.t(L10nKey.toolComment),
           _toggleComment,
           null,
@@ -210,7 +186,10 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     return bistreColumn([
-      _buildActionBar(t, l),
+      ValueListenableBuilder(
+        valueListenable: _fbCtrl,
+        builder: (_, v, _) => _buildActionBar(l, v.text.trim().isNotEmpty),
+      ),
       if (_commentOpen) ...[
         const SizedBox(height: 8),
         QuillInput(

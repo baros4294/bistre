@@ -205,6 +205,7 @@ enum L10nKey {
   chatFixContinueMessage('chat.fix.continue_message'),
   chatFixCopyDetails('chat.fix.copy_details'),
   chatFixCopyDetailsA11y('chat.fix.copy_details_a11y'),
+  chatFixCustomAmount('chat.fix.custom_amount'),
   chatFixMcpServers('chat.fix.mcp_servers'),
   chatFixRaiseAndRetry('chat.fix.raise_and_retry'),
   chatFixReconnect('chat.fix.reconnect'),
