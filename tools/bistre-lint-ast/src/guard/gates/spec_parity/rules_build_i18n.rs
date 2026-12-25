@@ -1,7 +1,7 @@
 //! Spec 09 i18n parity rules plus `CONTRIBUTING.md`, `justfile`, and `Cargo.toml` build-doc rules.
 
 use crate::Finding;
-use crate::guard::fs_util::{lazy_re, line_number_at};
+use crate::guard::fs_util::{has_ext_ci, lazy_re, line_number_at};
 
 use super::extractors::{
     count_flutter_shard_suites, extract_hardcoded_ui_string_targets,
@@ -11,7 +11,11 @@ use super::extractors::{
 use super::rules_runtime_fgs::SPEC_11_PATH;
 use super::{DocCache, push_err, push_parse_error};
 
+const SPEC_01_PATH: &str = "docs/specs/01-canonical-history-and-storage.md";
 const SPEC_09_PATH: &str = "docs/specs/09-i18n-and-ai-translation.md";
+const README_PATH: &str = "README.md";
+const PR_TEMPLATE_PATH: &str = ".github/PULL_REQUEST_TEMPLATE.md";
+const STORAGE_LIB_SRC: &str = "crates/bistre-storage/src/lib.rs";
 const CONTRIBUTING_PATH: &str = "CONTRIBUTING.md";
 const JUSTFILE_PATH: &str = "justfile";
 const CARGO_TOML_PATH: &str = "Cargo.toml";
@@ -50,12 +54,32 @@ lazy_re!(
     RE_CARGO_DAEMON_OPT_COMMENT,
     r#"\[profile\.release-daemon\][^\n]*opt-level\s*=\s*"([^"]+)""#
 );
+lazy_re!(
+    RE_STORAGE_SCHEMA_VER,
+    r"pub\s+const\s+CURRENT_SCHEMA_VERSION:\s*u32\s*=\s*(\d+);"
+);
+lazy_re!(RE_SPEC01_SCHEMA_VER, r"CURRENT_SCHEMA_VERSION\s*=\s*(\d+)");
+lazy_re!(
+    RE_README_SCHEMA_VER,
+    r"Expand-Contract migrations \(v(\d+)\)"
+);
+lazy_re!(
+    RE_PR_TEMPLATE_LINTS,
+    r"all\s+(\d+)\s+`bistre_lints`\s+rules"
+);
+lazy_re!(RE_BISTRE_LINT_RULE, r"'(bistre_[a-z0-9_]+)'");
 
-pub(super) fn run_build_and_i18n_rules(docs: &mut DocCache<'_>, findings: &mut Vec<Finding>) {
+pub(super) fn run_build_and_i18n_rules(
+    docs: &mut DocCache<'_>,
+    files: &[String],
+    findings: &mut Vec<Finding>,
+) {
     check_spec09_i18n(docs, findings);
     check_contributing_mutants(docs, findings);
     check_justfile_flutter_shards(docs, findings);
     check_cargo_toml_comments(docs, findings);
+    check_schema_version_parity(docs, findings);
+    check_pr_template_lint_count(docs, files, findings);
 }
 
 fn check_spec09_i18n(docs: &mut DocCache<'_>, findings: &mut Vec<Finding>) {
@@ -290,6 +314,127 @@ fn check_cargo_toml_comments(docs: &mut DocCache<'_>, findings: &mut Vec<Finding
                 comment_m.as_str()
             ),
             format!("Update Cargo.toml comment to `opt-level = \"{live_opt}\"`."),
+            findings,
+        );
+    }
+}
+
+fn check_schema_version_parity(docs: &mut DocCache<'_>, findings: &mut Vec<Finding>) {
+    let Some(storage_src) = docs.get_owned(STORAGE_LIB_SRC) else {
+        return;
+    };
+    let spec01_opt = docs.get_owned(SPEC_01_PATH);
+    let readme_opt = docs.get_owned(README_PATH);
+    let docs_track_schema = spec01_opt
+        .as_deref()
+        .is_some_and(|s| s.contains("CURRENT_SCHEMA_VERSION"))
+        || readme_opt
+            .as_deref()
+            .is_some_and(|r| r.contains("Expand-Contract migrations (v"));
+    if !docs_track_schema {
+        return;
+    }
+    let Some(live_ver) = RE_STORAGE_SCHEMA_VER
+        .as_ref()
+        .and_then(|re| re.captures(&storage_src))
+        .and_then(|c| c.get(1))
+        .and_then(|m| parse_usize_opt(m.as_str()))
+    else {
+        push_parse_error(STORAGE_LIB_SRC, "CURRENT_SCHEMA_VERSION", findings);
+        return;
+    };
+    if let Some(spec01) = spec01_opt
+        && let Some(re) = RE_SPEC01_SCHEMA_VER.as_ref()
+    {
+        let mut saw_live = false;
+        for caps in re.captures_iter(&spec01) {
+            let Some(m) = caps.get(1) else {
+                continue;
+            };
+            if parse_usize_opt(m.as_str()) == Some(live_ver) {
+                saw_live = true;
+            } else {
+                push_err(
+                    SPEC_01_PATH,
+                    line_number_at(&spec01, m.start()),
+                    format!(
+                        "Spec 01 cites `CURRENT_SCHEMA_VERSION = {}`, but `{STORAGE_LIB_SRC}` defines `{live_ver}`.",
+                        m.as_str()
+                    ),
+                    format!("Update Spec 01 to `CURRENT_SCHEMA_VERSION = {live_ver}`."),
+                    findings,
+                );
+            }
+        }
+        if !saw_live {
+            push_err(
+                SPEC_01_PATH,
+                1,
+                format!("Spec 01 does not document `CURRENT_SCHEMA_VERSION = {live_ver}`."),
+                format!("Document `CURRENT_SCHEMA_VERSION = {live_ver}` in Spec 01."),
+                findings,
+            );
+        }
+    }
+    if let Some(readme) = readme_opt
+        && let Some(m) = RE_README_SCHEMA_VER
+            .as_ref()
+            .and_then(|re| re.captures(&readme))
+            .and_then(|c| c.get(1))
+        && parse_usize_opt(m.as_str()) != Some(live_ver)
+    {
+        push_err(
+            README_PATH,
+            line_number_at(&readme, m.start()),
+            format!(
+                "README.md cites schema `(v{})`, but `{STORAGE_LIB_SRC}` defines `v{live_ver}`.",
+                m.as_str()
+            ),
+            format!("Update README.md schema version to `(v{live_ver})`."),
+            findings,
+        );
+    }
+}
+
+fn check_pr_template_lint_count(
+    docs: &mut DocCache<'_>,
+    files: &[String],
+    findings: &mut Vec<Finding>,
+) {
+    let Some(rule_re) = RE_BISTRE_LINT_RULE.as_ref() else {
+        return;
+    };
+    let mut live_rules = 0usize;
+    for rel in files {
+        if !rel.starts_with("tools/bistre_lints/lib/src/") || !has_ext_ci(rel, "dart") {
+            continue;
+        }
+        if docs.get(rel).is_some_and(|src| rule_re.is_match(src)) {
+            live_rules += 1;
+        }
+    }
+    if live_rules == 0 {
+        return;
+    }
+    let Some(pr_tpl) = docs.get_owned(PR_TEMPLATE_PATH) else {
+        return;
+    };
+    if let Some(m) = RE_PR_TEMPLATE_LINTS
+        .as_ref()
+        .and_then(|re| re.captures(&pr_tpl))
+        .and_then(|c| c.get(1))
+        && parse_usize_opt(m.as_str()) != Some(live_rules)
+    {
+        push_err(
+            PR_TEMPLATE_PATH,
+            line_number_at(&pr_tpl, m.start()),
+            format!(
+                "PR template cites {} `bistre_lints` rules, but `tools/bistre_lints/lib/src/` defines {live_rules}.",
+                m.as_str()
+            ),
+            format!(
+                "Update `.github/PULL_REQUEST_TEMPLATE.md` to cite {live_rules} `bistre_lints` rules."
+            ),
             findings,
         );
     }
