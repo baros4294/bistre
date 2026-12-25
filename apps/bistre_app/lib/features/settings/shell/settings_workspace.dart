@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
+
+import '../../../bridge/bistre_engine.dart';
 
 import '../../../design/controls/bistre_settings_section.dart';
 import '../../../design/controls/press_feedback.dart';
@@ -18,7 +22,7 @@ import 'settings_error_banner.dart';
 import 'settings_helpers.dart' show buildSettingsHoverTile;
 import 'settings_mobile.dart';
 import 'settings_rows.dart' show buildSettingsSearchField;
-import 'settings_search_registry.dart';
+import 'settings_search.dart';
 
 /// Settings pages in list order (wide nav and phone list): 7 focused pages.
 const List<(SettingsTab, L10nKey, BistreUiIcon)> kSettingsTabs =
@@ -78,6 +82,9 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
   void initState() {
     super.initState();
     widget.onRegisterBackHandler?.call(handleBack);
+    if (controller.settingsProjection.sections.isEmpty) {
+      unawaited(controller.refreshSettingsProjection());
+    }
   }
 
   @override
@@ -144,6 +151,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                         child: _SearchableSettingsNav(
                           tabs: kSettingsTabs,
                           selected: ctrl.settingsTab,
+                          projection: ctrl.settingsProjection,
                           highlightedAnchorKey: ctrl.highlightedSettingKey,
                           onSelected: (tab, [match]) {
                             ctrl.openSettingsAt(
@@ -236,12 +244,14 @@ class _SearchableSettingsNav extends StatefulWidget {
   const _SearchableSettingsNav({
     required this.tabs,
     required this.selected,
+    required this.projection,
     required this.onSelected,
     this.highlightedAnchorKey,
   });
 
   final List<(SettingsTab, L10nKey, BistreUiIcon)> tabs;
   final SettingsTab selected;
+  final EngineSettingsProjection projection;
   final String? highlightedAnchorKey;
   final void Function(SettingsTab tab, [SettingsSearchMatch? match]) onSelected;
 
@@ -302,7 +312,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     final theme = BistreTheme.of(context);
     final q = _query.text.trim().toLowerCase();
     final visible = widget.tabs
-        .where((t) => settingsTabMatches(l10n, t, q))
+        .where((t) => settingsTabMatches(l10n, widget.projection, t, q))
         .toList();
     return ScrollEdgeFade(
       fadeColor: theme.bgSurface,
@@ -318,7 +328,12 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
             onSubmitted: () {
               if (visible.isEmpty) return;
               final firstTab = visible.first.$1;
-              final matches = settingsMatchingEntries(l10n, firstTab, q);
+              final matches = settingsMatchingEntries(
+                l10n,
+                widget.projection,
+                firstTab,
+                q,
+              );
               widget.onSelected(
                 firstTab,
                 matches.isNotEmpty ? matches.first : null,
@@ -337,7 +352,12 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
             ),
             const SizedBox(height: 3),
             ...() {
-              final matches = settingsMatchingEntries(l10n, t.$1, q);
+              final matches = settingsMatchingEntries(
+                l10n,
+                widget.projection,
+                t.$1,
+                q,
+              );
               final isExpanded = _expandedTabs.contains(t.$1);
               final hasOverflow =
                   matches.length > kSettingsSearchCollapsedLimit;
