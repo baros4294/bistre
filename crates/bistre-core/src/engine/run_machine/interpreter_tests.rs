@@ -299,3 +299,208 @@ fn boot_recovery_keeps_intents_uncompleted() -> TestRes {
     );
     Ok(())
 }
+
+type AsyncHook = Box<dyn FnOnce() -> crate::BoxFuture<'static, ()> + Send>;
+
+struct ScriptedReplayTransport {
+    turns: std::sync::Mutex<std::collections::VecDeque<crate::wire_stream::StreamOutcome>>,
+    on_first_turn: std::sync::Mutex<Option<AsyncHook>>,
+}
+
+impl ScriptedReplayTransport {
+    fn new(
+        turns: Vec<crate::wire_stream::StreamOutcome>,
+        on_first_turn: Option<AsyncHook>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            turns: std::sync::Mutex::new(turns.into()),
+            on_first_turn: std::sync::Mutex::new(on_first_turn),
+        })
+    }
+}
+
+impl crate::engine::run_machine::ProviderStreamTransport for ScriptedReplayTransport {
+    fn stream_turn<'a>(
+        &'a self,
+        _request: &'a crate::engine::run_machine::ProviderStreamRequest,
+    ) -> crate::BoxFuture<'a, bistre_protocol::BistreResult<crate::wire_stream::StreamOutcome>>
+    {
+        let hook = bistre_protocol::lock_or_recover(&self.on_first_turn, "on_first_turn").take();
+        let next = bistre_protocol::lock_or_recover(&self.turns, "scripted_turns").pop_front();
+        Box::pin(async move {
+            if let Some(f) = hook {
+                f().await;
+            }
+            next.ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::InternalError, "scripted_turns_exhausted")
+            })
+        })
+    }
+}
+
+async fn setup_replay_engine(
+    dir: &std::path::Path,
+    transport: Arc<ScriptedReplayTransport>,
+) -> Result<(Arc<InProcessEngine>, String), Box<dyn std::error::Error>> {
+    let engine = InProcessEngine::replay_builder(dir)
+        .with_transport(transport)
+        .with_workspace(dir)
+        .build()?;
+    let provider = engine
+        .create_provider(
+            "Replay Provider".to_owned(),
+            ProviderDialect::CustomOpenAi,
+            "https://api.example.test/v1".to_owned(),
+            TEST_LOCAL_MODEL.to_owned(),
+            String::new(),
+            String::new(),
+            Some("sk-replay-test".to_owned()),
+        )
+        .await?;
+    let mut settings = engine.storage.load_settings()?;
+    settings.active_provider_id = provider.id;
+    settings.active_model_id = TEST_LOCAL_MODEL.to_owned();
+    settings.wallet_daily_ceiling_micros = None;
+    engine.storage.save_settings(settings)?;
+    let thread = engine
+        .create_thread(None, "Replay test".to_owned(), ThreadMode::Act, None, None)
+        .await?;
+    Ok((engine, thread.id))
+}
+
+#[test]
+fn waiting_for_tasks_reconciles_on_wake() -> TestRes {
+    let dir = tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let st = &engine.storage;
+    let thread = st.create_thread(None, "Wake wait", ThreadMode::Act, None, None)?;
+    let root = st.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "wait for tasks".to_owned(),
+        None,
+    )?;
+    let run = st.create_agent_run(primary_run_params(&thread.id, Some(root.id), 4))?;
+    st.update_agent_run(
+        run.id.clone(),
+        AgentRunUpdate {
+            status: Some(RunStatus::WaitingForTasks),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+
+    let active = st.list_agent_runs(None, true, 50)?;
+    assert_eq!(active.len(), 1);
+    assert_eq!(
+        active.first().map(|r| r.status),
+        Some(RunStatus::WaitingForTasks)
+    );
+
+    let settings = st.load_settings()?;
+    let actions = reconcile_interrupted_runs(st, &settings, &engine.events_tx, MoneyMicros::ZERO)?;
+    assert_eq!(
+        actions,
+        vec![RecoveryAction::AutoResume {
+            run_id: run.id.clone(),
+            thread_id: thread.id,
+        }]
+    );
+    let after = st.get_agent_run(&run.id)?.ok_or("missing run")?;
+    assert_eq!(after.status, RunStatus::Running);
+    Ok(())
+}
+
+#[tokio::test]
+async fn reply_commit_waits_for_background_task_before_finalizing() -> TestRes {
+    let dir = tempdir()?;
+    let turns = vec![
+        crate::wire_stream::StreamOutcome {
+            full_text: "Waiting on background task.".to_owned(),
+            dispatched: true,
+            ..Default::default()
+        },
+        crate::wire_stream::StreamOutcome {
+            full_text: "Background task finished.".to_owned(),
+            dispatched: true,
+            ..Default::default()
+        },
+    ];
+    let transport = ScriptedReplayTransport::new(turns, None);
+    let (engine, thread_id) = setup_replay_engine(dir.path(), Arc::clone(&transport)).await?;
+    let bg_tasks = Arc::clone(&engine.bg_tasks);
+    let ws_dir = dir.path().to_path_buf();
+    let tid_for_bg = thread_id.clone();
+    *bistre_protocol::lock_or_recover(&transport.on_first_turn, "on_first_turn") =
+        Some(Box::new(move || {
+            Box::pin(async move {
+                let cancel = Arc::new(AtomicBool::new(false));
+                let cmd = match crate::process_util::preferred_shell() {
+                    crate::process_util::ShellKind::Pwsh
+                    | crate::process_util::ShellKind::PowerShell => {
+                        "Start-Sleep -Milliseconds 350; Write-Output bg-done"
+                    }
+                    crate::process_util::ShellKind::Cmd => {
+                        "ping -n 2 127.0.0.1 > nul & echo bg-done"
+                    }
+                    crate::process_util::ShellKind::Sh => "sleep 0.35 && echo bg-done",
+                };
+                let spawned = bg_tasks
+                    .run_or_background_shell(
+                        &ws_dir,
+                        &tid_for_bg,
+                        "in-run",
+                        cmd,
+                        Some("Test bg task"),
+                        10,
+                        true,
+                        false,
+                        &cancel,
+                    )
+                    .await;
+                assert!(spawned.is_ok());
+            })
+        }));
+    let mut rx = engine.events_tx.subscribe();
+    let _user = engine
+        .send_and_stream_reply(thread_id.clone(), None, "Go".to_owned())
+        .await?;
+    let mut statuses = Vec::new();
+    let done = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            match rx.recv().await {
+                Ok(bistre_protocol::EngineEvent::RunStateChanged { run })
+                    if run.thread_id == thread_id =>
+                {
+                    statuses.push(run.status);
+                }
+                Ok(bistre_protocol::EngineEvent::RunFinished {
+                    thread_id: tid,
+                    failed,
+                    ..
+                }) if tid == thread_id => return Ok::<bool, Box<dyn std::error::Error>>(failed),
+                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(err) => return Err(err.into()),
+            }
+        }
+    })
+    .await??;
+    assert!(!done);
+    assert!(statuses.contains(&RunStatus::WaitingForTasks));
+    assert_eq!(
+        statuses
+            .iter()
+            .filter(|&&s| s == RunStatus::Completed)
+            .count(),
+        1
+    );
+    assert_eq!(statuses.last().copied(), Some(RunStatus::Completed));
+    let nodes = engine.storage.list_nodes(&thread_id)?;
+    let asst: Vec<_> = nodes
+        .iter()
+        .filter(|n| n.role == NodeRole::Assistant)
+        .collect();
+    assert_eq!(asst.len(), 2);
+    Ok(())
+}

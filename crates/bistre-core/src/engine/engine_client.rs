@@ -12,6 +12,7 @@ use bistre_protocol::{
 
 use crate::chat_files::ChatFile;
 use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
+use crate::context_prune::PruneThreadContextResult;
 use crate::engine_grounding::NodeGrounding;
 use crate::goal::ThreadGoal;
 use crate::mcp_registry::McpRegistryPage;
@@ -149,6 +150,7 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent fn latest_event_cursor() -> bistre_protocol::EventStreamCursor;
             Reply Idempotent fn model_context_tokens(provider_id: String, model: String) -> Option<u32>;
             Work Idempotent fn context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> ContextBreakdown;
+            Work Mutating fn prune_thread_context(thread_id: String, keep_recent_turns: u32, target_tokens: Option<u64>) -> PruneThreadContextResult;
             Work Mutating fn refresh_prices() -> ();
             Reply Mutating fn allow_unpriced_once(thread_id: String) -> ();
             Reply Mutating fn save_provider_overrides(provider_id: String, headers_json: String, body_json: String) -> ();

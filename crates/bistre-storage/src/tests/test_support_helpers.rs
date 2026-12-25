@@ -1,4 +1,4 @@
-//! Cross-crate test-support fixtures and seeders gated behind `cfg(any(test, feature = "test-support"))`.
+//! Cross-crate test-support fixtures and seeders gated behind `cfg(feature = "test-support")`.
 
 use std::path::Path;
 

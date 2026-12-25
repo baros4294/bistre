@@ -14,7 +14,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 
-/// Elevated Sepia Book composer sheet shared by [FolioComposer] and [QuickAskScreen].
+/// Elevated Sepia Book composer sheet used by [FolioComposer].
 Widget bistreComposerSheet(
   BistreThemeData theme, {
   Key? key,

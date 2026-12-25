@@ -24,6 +24,7 @@ use crate::{
     ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
     chat_files::ChatFile,
     context_breakdown::{ContextBreakdown, InspectedRequest},
+    context_prune::PruneThreadContextResult,
     engine::engine_failover::{FailoverSlot, activate_failover},
     engine_grounding::NodeGrounding,
     goal::ThreadGoal,

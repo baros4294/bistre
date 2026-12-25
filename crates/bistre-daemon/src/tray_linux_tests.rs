@@ -131,10 +131,9 @@ async fn bistre_tray_metadata_menu_actions_dispatch() -> TestResult {
     let mut rx = runtime.engine.subscribe_events();
     let (client, attach_task) = attach_duplex_client(&runtime).await?;
 
-    let tray = test_tray(
+    let mut tray = test_tray(
         &runtime,
         TrayLabels {
-            quick_ask: "Quick_Ask".to_owned(),
             open: "Open".to_owned(),
             quit: "Quit".to_owned(),
         },
@@ -147,16 +146,41 @@ async fn bistre_tray_metadata_menu_actions_dispatch() -> TestResult {
         ),
         ("dev.bistre.test", "Bistre", "bistre")
     );
-    assert_eq!((tray.icon_pixmap().len(), tray.menu().len()), (1, 3));
+    let menu = tray.menu();
+    assert_eq!((tray.icon_pixmap().len(), menu.len()), (1, 2));
+    let labels: Vec<&str> = menu
+        .iter()
+        .filter_map(|item| match item {
+            ksni::MenuItem::Standard(s) => Some(s.label.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(labels, vec!["Open", "Quit"]);
     assert!(tray.watcher_offline(ksni::OfflineReason::No));
 
-    dispatch_quick_ask(&runtime.engine, &runtime.apps, Some("tok-1".to_owned()));
+    dispatch_window_action(
+        &runtime.engine,
+        &runtime.apps,
+        "open",
+        &[],
+        Some("tok-1".to_owned()),
+    );
     let ev = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await??;
     assert_eq!(
         ev,
         EngineEvent::WindowActionRequested {
-            action: "quick_ask".to_owned(),
+            action: "open".to_owned(),
             activation_token: Some("tok-1".to_owned()),
+        }
+    );
+
+    tray.activate(0, 0);
+    let activate_ev = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await??;
+    assert_eq!(
+        activate_ev,
+        EngineEvent::WindowActionRequested {
+            action: "open".to_owned(),
+            activation_token: None,
         }
     );
 
@@ -333,7 +357,6 @@ async fn reconcile_tray_lifecycle_transitions() -> TestResult {
     assert!(*tray_rx.borrow() && handle.is_some());
 
     let updated = TrayLabels {
-        quick_ask: "Ask".to_owned(),
         open: "Show".to_owned(),
         quit: "Exit".to_owned(),
     };
