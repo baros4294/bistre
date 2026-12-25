@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use bistre_protocol::BistreResult;
-use rusqlite::Connection;
+use rusqlite::{Connection, InterruptHandle};
 
 use crate::durability::open_readonly_connection;
 
@@ -22,11 +22,27 @@ pub(crate) const MAX_READ_POOL_SIZE: usize = 4;
 /// Cached prepared statements retained per pooled reader connection.
 const PREPARED_STMT_CACHE_CAP: usize = if cfg!(target_os = "android") { 32 } else { 64 };
 
-#[derive(Debug)]
 struct PoolState {
     idle: Vec<Connection>,
     checked_out: usize,
     quiescing: usize,
+    next_bg_id: u64,
+    background_interrupts: Vec<(u64, InterruptHandle)>,
+}
+
+impl std::fmt::Debug for PoolState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PoolState")
+            .field("idle_len", &self.idle.len())
+            .field("checked_out", &self.checked_out)
+            .field("quiescing", &self.quiescing)
+            .field("next_bg_id", &self.next_bg_id)
+            .field(
+                "background_interrupts_len",
+                &self.background_interrupts.len(),
+            )
+            .finish()
+    }
 }
 
 #[derive(Debug)]
@@ -47,6 +63,14 @@ pub(crate) struct ReadPool {
 pub(crate) struct PooledReader {
     inner: Arc<ReadPoolInner>,
     conn: Option<Connection>,
+}
+
+/// Borrowed pooled read-only connection registered for immediate `sqlite3_interrupt` when
+/// [`ReadPool::quiesce`] starts.
+#[derive(Debug)]
+pub(crate) struct InterruptibleReader {
+    id: u64,
+    reader: PooledReader,
 }
 
 /// Active quiesce barrier preventing new checkouts while all pooled readers stay closed.
@@ -83,6 +107,8 @@ impl ReadPool {
             idle: Vec::with_capacity(MAX_READ_POOL_SIZE),
             checked_out: 0,
             quiescing: 0,
+            next_bg_id: 1,
+            background_interrupts: Vec::new(),
         };
         Self {
             inner: Arc::new(ReadPoolInner {
@@ -121,12 +147,64 @@ impl ReadPool {
         })
     }
 
-    /// Blocks new checkouts and waits until zero readers are checked out while keeping idle
-    /// readers warm. Idle connections are only drained via [`Self::drain_idle`] if
-    /// `PRAGMA wal_checkpoint(TRUNCATE)` actually reports `busy != 0`.
+    /// Borrows a pooled read-only connection for background housekeeping, returning `Ok(None)`
+    /// immediately if [`Self::quiesce`] is active, and registering its `InterruptHandle` so a
+    /// subsequent quiesce aborts any in-flight scan without stalling `wal_checkpoint(TRUNCATE)`.
+    pub(crate) fn try_checkout_interruptible(&self) -> BistreResult<Option<InterruptibleReader>> {
+        let existing = {
+            let mut s = lock_state(&self.inner);
+            loop {
+                if s.quiescing > 0 {
+                    return Ok(None);
+                }
+                if !s.idle.is_empty() || s.checked_out < MAX_READ_POOL_SIZE {
+                    s.checked_out += 1;
+                    break s.idle.pop();
+                }
+                s = wait_cvar(&self.inner, s);
+            }
+        };
+        let conn = match existing {
+            Some(c) => c,
+            None => match open_pooled_reader(&self.inner.db_path) {
+                Ok(c) => c,
+                Err(err) => {
+                    let mut s = lock_state(&self.inner);
+                    s.checked_out = s.checked_out.saturating_sub(1);
+                    self.inner.cvar.notify_all();
+                    return Err(err);
+                }
+            },
+        };
+        let interrupt = conn.get_interrupt_handle();
+        let reader = PooledReader {
+            inner: Arc::clone(&self.inner),
+            conn: Some(conn),
+        };
+        let id = {
+            let mut s = lock_state(&self.inner);
+            if s.quiescing > 0 {
+                drop(s);
+                drop(reader);
+                return Ok(None);
+            }
+            let id = s.next_bg_id;
+            s.next_bg_id = s.next_bg_id.saturating_add(1);
+            s.background_interrupts.push((id, interrupt));
+            id
+        };
+        Ok(Some(InterruptibleReader { id, reader }))
+    }
+
+    /// Blocks new checkouts, interrupts any active background readers, and waits until zero
+    /// readers are checked out while keeping idle readers warm. Idle connections are only drained
+    /// via [`Self::drain_idle`] if `PRAGMA wal_checkpoint(TRUNCATE)` actually reports `busy != 0`.
     pub(crate) fn quiesce(&self) -> ReadPoolQuiesceGuard {
         let mut s = lock_state(&self.inner);
         s.quiescing = s.quiescing.saturating_add(1);
+        for (_, handle) in &s.background_interrupts {
+            handle.interrupt();
+        }
         while s.checked_out > 0 {
             s = wait_cvar(&self.inner, s);
         }
@@ -158,6 +236,21 @@ impl Deref for PooledReader {
             Some(conn) => conn,
             None => unreachable!("PooledReader always holds a Connection until Drop"),
         }
+    }
+}
+
+impl Deref for InterruptibleReader {
+    type Target = Connection;
+
+    fn deref(&self) -> &Self::Target {
+        &self.reader
+    }
+}
+
+impl Drop for InterruptibleReader {
+    fn drop(&mut self) {
+        let mut state = lock_state(&self.reader.inner);
+        state.background_interrupts.retain(|(id, _)| *id != self.id);
     }
 }
 

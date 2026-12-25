@@ -18,8 +18,8 @@ pub(crate) use history_projection::{
     TurnHistoryOptions, append_ephemeral_goal_reminder, append_ephemeral_trailing_context,
     build_frozen_system_prompt, has_goal_chain_drift, history_has_client_filter,
     history_open_permitted, is_ephemeral_trailing_context, is_human_user_turn, load_thread_mode,
-    load_turn_context, project_turn_history, project_turn_history_with_mode,
-    resolve_turn_tool_catalog_strict, tools_wire_has_tool,
+    load_turn_context, maybe_fold_active_branch, project_turn_history,
+    project_turn_history_with_mode, resolve_turn_tool_catalog_strict, tools_wire_has_tool,
 };
 
 /// System prompt input for [`reserve_paid_request`]: either raw text to count or a precomputed
@@ -553,20 +553,23 @@ impl RunTurn<'_> {
     }
 }
 
-/// Saves the run's exhaustive final disposition and updates any open goal to `Stopped` when the
+/// Saves the run's final status and updates any open goal to `Stopped` when the
 /// run did not complete cleanly.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit persistence parameters from AgentRunMachine::FinalizeRun."
+)]
 pub(crate) fn finish_run(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     thread_id: &str,
     run_id: &str,
-    disposition: &crate::engine::crash_resume::RunDisposition,
+    final_status: bistre_protocol::RunStatus,
+    error_key: Option<String>,
     step_index: u32,
     total_cost: MoneyMicros,
 ) {
-    let final_status = disposition.run_status();
-    let error_key = disposition.error_key();
-    if disposition.is_stopped_or_failed() {
+    if final_status != bistre_protocol::RunStatus::Completed {
         crate::goal::mark_stopped_if_open(storage, events_tx, thread_id);
     }
     crate::diag_log::record(

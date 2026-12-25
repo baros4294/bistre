@@ -235,7 +235,7 @@ pub(crate) fn pinned_nodes_lookup_sql(id_count: usize) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND id IN ({placeholders}) ORDER BY rowid ASC"
+        "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND id IN ({placeholders}) ORDER BY +rowid ASC"
     )
 }
 
@@ -282,7 +282,8 @@ fn walk_branch_until_on(
     Ok(nodes)
 }
 
-/// Walks the active branch from `leaf_id` back to the root (or `pin` when provided).
+/// Walks a legacy non-DAG branch (`payload_json IS NULL`) from `leaf_id` back to the root
+/// (or `pin` when provided). DAG-backed threads use `load_thread_dag` + `project_folded_context`.
 pub(crate) fn list_effective_branch_on(
     conn: &Connection,
     tid: &str,

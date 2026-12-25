@@ -234,6 +234,9 @@ class SessionStore extends ChangeNotifier {
   /// Narrow notifier for composer-relevant session state (streaming, backoff, diagnostics, steering).
   final ValueNotifier<int> composerRevision = ValueNotifier<int>(0);
 
+  /// Narrow notifier for settings-scoped diagnostic banner changes.
+  final ValueNotifier<int> settingsDiagnosticRevision = ValueNotifier<int>(0);
+
   /// Scoped revision notifier for subagent transcript/mailbox updates (`subRunId == null` means wildcard resync).
   final ValueNotifier<({String? subRunId, int rev})>
   subagentTranscriptRevision = ValueNotifier((subRunId: null, rev: 0));
@@ -332,6 +335,33 @@ class SessionStore extends ChangeNotifier {
     clearBackoffFor(threadId);
     markThreadApprovalsResolved(threadId);
     if (liveTurn.value?.threadId == threadId) liveTurn.clear();
+    trimToolActivities(touchedThreadId: threadId);
+  }
+
+  bool _hasUnresolvedApproval(List<ToolActivityEntry> entries) => entries.any(
+    (e) =>
+        e.status == 'awaiting_approval' &&
+        !resolvedApprovalKeys.contains(_approvalKey(e.runId, e.id)),
+  );
+
+  /// Keeps the active thread, live/starting runs, unresolved approvals, and an LRU tail.
+  void trimToolActivities({String? touchedThreadId}) {
+    if (touchedThreadId != null) {
+      final moved = toolActivitiesByThread.remove(touchedThreadId);
+      if (moved != null) toolActivitiesByThread[touchedThreadId] = moved;
+    }
+    final evictable = <String>[
+      for (final e in toolActivitiesByThread.entries)
+        if (e.key != activeThreadId &&
+            !liveRuns.containsKey(e.key) &&
+            !startingRuns.contains(e.key) &&
+            !_hasUnresolvedApproval(e.value))
+          e.key,
+    ];
+    final excess = evictable.length - kMaxRetainedToolActivityThreads;
+    for (var i = 0; i < excess; i++) {
+      toolActivitiesByThread.remove(evictable[i]);
+    }
   }
 
   static String _approvalKey(String runId, String callId) => '$runId:$callId';
@@ -421,12 +451,19 @@ class SessionStore extends ChangeNotifier {
     globalDiagnostic = null;
   }
 
-  void setSettingsDiagnostic(String? key, {String? detail, String? reason}) =>
-      settingsDiagnostic = key == null
-      ? null
-      : ThreadDiagnosticState(key: key, detail: detail, reason: reason);
+  void setSettingsDiagnostic(String? key, {String? detail, String? reason}) {
+    if (key == null && settingsDiagnostic == null) return;
+    settingsDiagnostic = key == null
+        ? null
+        : ThreadDiagnosticState(key: key, detail: detail, reason: reason);
+    _bump(settingsDiagnosticRevision);
+  }
 
-  void clearSettingsDiagnostic() => settingsDiagnostic = null;
+  void clearSettingsDiagnostic() {
+    if (settingsDiagnostic == null) return;
+    settingsDiagnostic = null;
+    _bump(settingsDiagnosticRevision);
+  }
 
   String? get lastDiagnosticKey => diagnosticFor(activeThreadId)?.key;
   set lastDiagnosticKey(String? key) {
@@ -514,6 +551,7 @@ class SessionStore extends ChangeNotifier {
     feedRevision.dispose();
     sidebarRunRevision.dispose();
     composerRevision.dispose();
+    settingsDiagnosticRevision.dispose();
     subagentTranscriptRevision.dispose();
     eventReconnectTimer?.cancel();
     otaAutoCheckTimer?.cancel();

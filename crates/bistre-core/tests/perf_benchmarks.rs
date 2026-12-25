@@ -1014,3 +1014,55 @@ async fn bench_projection_todo_pin_dag_scaling() -> TestResult {
     );
     Ok(())
 }
+
+fn measure_clean_cold_start_p50_us(
+    node_count: usize,
+    runs: usize,
+) -> Result<u128, Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join(format!("cold_start_{node_count}.sqlite"));
+    let per_thread = 100_usize;
+    let thread_count = node_count / per_thread;
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        let mut batch = Vec::with_capacity(thread_count);
+        for t in 0..thread_count {
+            batch.push(build_imported_thread(
+                &format!("Scale {node_count}-{t}"),
+                per_thread,
+                &format!("s{node_count}_{t}"),
+            ));
+        }
+        storage.import_threads_atomic(batch)?;
+        let _stats = storage.shutdown()?;
+    }
+    let mut samples = Vec::with_capacity(runs);
+    for _ in 0..runs {
+        let t0 = Instant::now();
+        let storage = StorageHandle::open(&db_path)?;
+        samples.push(t0.elapsed().as_micros());
+        assert!(storage.boot_integrity_skipped());
+        assert_eq!(storage.health()?.node_count, u64::try_from(node_count)?);
+        let _stats = storage.shutdown()?;
+    }
+    samples.sort_unstable();
+    Ok(samples.get(samples.len() / 2).copied().unwrap_or(0))
+}
+
+#[test]
+fn cold_start_clean_shutdown_scaling_ratchet() -> TestResult {
+    let base_nodes = if cfg!(debug_assertions) { 500 } else { 2_000 };
+    let runs = iters(7, 5);
+    let small_us = measure_clean_cold_start_p50_us(base_nodes, runs)?;
+    let medium_us = measure_clean_cold_start_p50_us(base_nodes * 2, runs)?;
+    let large_us = measure_clean_cold_start_p50_us(base_nodes * 4, runs)?;
+    emit_line(&format!(
+        "[PERF_BENCH] cold_start_clean_shutdown_scaling_ratchet: N({base_nodes})={small_us}us 2N={medium_us}us 4N={large_us}us"
+    ));
+    let ceiling_us = small_us.saturating_mul(3).saturating_add(25_000);
+    assert!(
+        large_us <= ceiling_us,
+        "4N clean cold-start exceeded sub-linear ceiling: N={small_us}us 2N={medium_us}us 4N={large_us}us ceiling={ceiling_us}us"
+    );
+    Ok(())
+}

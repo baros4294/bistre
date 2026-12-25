@@ -76,6 +76,7 @@ fn is_work_rpc(method: &str) -> bool {
             | "reinstall_update"
             | "install_staged_update"
             | "context_breakdown"
+            | "prune_thread_context"
             | "resolve_context_mentions"
             | "refresh_prices"
             | "rewind_checkpoint"

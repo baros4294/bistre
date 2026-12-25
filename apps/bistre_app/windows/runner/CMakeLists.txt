@@ -14,7 +14,6 @@ add_executable(${BINARY_NAME} WIN32
   "host_clipboard.cpp"
   "host_dialogs.cpp"
   "host_drop.cpp"
-  "host_hotkey.cpp"
   "host_media.cpp"
   "host_speech.cpp"
   "main.cpp"
