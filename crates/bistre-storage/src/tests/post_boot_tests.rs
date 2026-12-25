@@ -29,7 +29,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// the next `open` runs synchronous `PRAGMA quick_check(1)` and schedules full background
 /// `verify_db_integrity` off the single-writer thread.
 #[test]
-fn unclean_crash_runs_sync_quick_check_and_schedules_background_verify() -> TestResult {
+fn unclean_crash_quick_check_schedules_verify() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("unclean_crash.sqlite");
     {
@@ -73,7 +73,7 @@ fn unclean_crash_runs_sync_quick_check_and_schedules_background_verify() -> Test
 /// and the deferred read-only `verify_db_integrity` detects the violation and emits a typed
 /// `StorageCorrupt` diagnostic signal.
 #[test]
-fn unclean_recovery_deferred_check_emits_storage_corrupt_on_fk_violation() -> TestResult {
+fn unclean_deferred_check_emits_fk_corrupt() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("unclean_fk_corrupt.sqlite");
     {
@@ -136,7 +136,7 @@ fn unclean_recovery_deferred_check_emits_storage_corrupt_on_fk_violation() -> Te
 /// Orphaned files in `task_logs/` are preserved when `StorageHandle::open` returns and pruned
 /// by the deferred post-boot pass while keeping logs referenced by `background_tasks`.
 #[test]
-fn deferred_post_boot_pass_prunes_orphaned_task_logs_without_blocking_open() -> TestResult {
+fn deferred_post_boot_prunes_orphan_logs() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("deferred_logs.sqlite");
     let keep_task_id = "task_keep_1";
@@ -208,7 +208,7 @@ fn deferred_post_boot_pass_prunes_orphaned_task_logs_without_blocking_open() -> 
 /// Clean restarts whose `storage.last_full_integrity_check_ms` is older than 7 days still open
 /// on the O(1) clean fast path and run full `verify_db_integrity` in the post-boot background pass.
 #[test]
-fn stale_seven_day_timestamp_triggers_deferred_periodic_integrity_check() -> TestResult {
+fn stale_seven_day_triggers_periodic_check() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("periodic_check.sqlite");
     let stale_ts = 1_000_i64;
@@ -251,7 +251,7 @@ fn stale_seven_day_timestamp_triggers_deferred_periodic_integrity_check() -> Tes
 /// `enable_fts5_secure_delete` performs zero SQLite writes when FTS5 configs already match
 /// (`nodes_fts = 1`, `nodes_fts_tri = 0`) and repairs either table when its config drifts.
 #[test]
-fn enable_fts5_secure_delete_skips_matching_writes_and_repairs_drift() -> TestResult {
+fn enable_fts5_secure_delete_repairs_drift() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("fts_secure_delete.sqlite");
     {
@@ -297,7 +297,7 @@ fn enable_fts5_secure_delete_skips_matching_writes_and_repairs_drift() -> TestRe
 /// Dropping `StorageHandle` without `shutdown()` must cancel and join the pending post-boot
 /// maintenance thread before returning so deferred cleanup cannot race after handle drop.
 #[test]
-fn dropping_storage_handle_cancels_pending_post_boot_maintenance() -> TestResult {
+fn dropping_storage_cancels_post_boot() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("drop_cancels_post_boot.sqlite");
     {
@@ -327,7 +327,7 @@ fn dropping_storage_handle_cancels_pending_post_boot_maintenance() -> TestResult
 /// `is_wal_absent_or_empty` returns `true` when `<db>-wal` is absent or 0 bytes, and `false`
 /// when `<db>-wal` has non-zero length.
 #[test]
-fn is_wal_absent_or_empty_distinguishes_absent_empty_and_nonempty_wal() -> TestResult {
+fn wal_absent_empty_distinguishes_states() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("wal_check.sqlite");
     let wal_path = append_os_suffix(&db_path, "-wal");
@@ -345,7 +345,7 @@ fn is_wal_absent_or_empty_distinguishes_absent_empty_and_nonempty_wal() -> TestR
 /// Clean restarts fail closed with `sqlite_corrupt_truncated` when the database file on disk
 /// is shorter than `page_count * page_size`.
 #[test]
-fn clean_fast_path_rejects_truncated_database_file() -> TestResult {
+fn clean_fast_path_rejects_truncated_db() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("truncated_clean.sqlite");
     {
@@ -387,7 +387,7 @@ fn clean_fast_path_rejects_truncated_database_file() -> TestResult {
 /// `shutdown_with_clean(false)` clears `storage.clean_shutdown` even when no writes occurred
 /// since a clean reopen, so the next launch runs `UncleanQuickCheck`.
 #[test]
-fn shutdown_with_clean_false_clears_marker_and_forces_unclean_recovery() -> TestResult {
+fn unclean_shutdown_clears_marker_forces_recovery() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("unclean_explicit.sqlite");
     let stamp = crate::maintenance::clean_boot::stamp_path(&db_path);
@@ -427,7 +427,7 @@ fn shutdown_with_clean_false_clears_marker_and_forces_unclean_recovery() -> Test
 /// Post-boot maintenance checks out a `PooledReader` so `ReadPool::quiesce()` and
 /// `wal_checkpoint(TRUNCATE)` coordinate cleanly without failing with `StorageBusy`.
 #[test]
-fn post_boot_uses_pooled_reader_and_allows_concurrent_quiesce_and_wal_truncate() -> TestResult {
+fn post_boot_pooled_reader_allows_quiesce() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("post_boot_pool.sqlite");
     {

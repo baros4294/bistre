@@ -85,7 +85,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn daemon_env_scrubs_provider_keys_and_preload_but_keeps_vault_passphrase() {
+    fn daemon_env_scrubs_keys_keeps_passphrase() {
         assert!(should_scrub_daemon_env(OsStr::new("OPENAI_API_KEY")));
         assert!(should_scrub_daemon_env(OsStr::new(
             "CUSTOM_SERVICE_API_KEY"

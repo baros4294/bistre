@@ -33,7 +33,7 @@ fn sanitizes_dbus_unique_sender_names() {
 }
 
 #[test]
-fn formats_portal_request_path_and_rejects_invalid_inputs() {
+fn formats_portal_request_path_rejects_invalid() {
     let valid = portal_request_path(":1.42", "bistre_gs_req_1");
     assert_eq!(
         valid.as_ref().map(|p| p.as_str()),
@@ -45,14 +45,14 @@ fn formats_portal_request_path_and_rejects_invalid_inputs() {
 }
 
 #[test]
-fn selects_separate_timeouts_for_create_and_bind_requests() {
+fn selects_timeouts_for_create_bind_requests() {
     assert_eq!(portal_request_timeout(false), Duration::from_secs(5));
     assert_eq!(portal_request_timeout(true), Duration::from_secs(60));
     assert!(PORTAL_SESSION_CLOSE_TIMEOUT < STOP_WAIT_TIMEOUT);
 }
 
 #[tokio::test]
-async fn bind_failure_and_cancel_close_portal_session_and_success_keeps_it_open() {
+async fn bind_failure_cancel_closes_portal_session() {
     let closed = Arc::new(AtomicUsize::new(0));
     let fail_count = Arc::clone(&closed);
     let (_stop_tx, mut stop_rx) = watch::channel(false);
@@ -105,7 +105,7 @@ async fn bind_failure_and_cancel_close_portal_session_and_success_keeps_it_open(
 }
 
 #[tokio::test]
-async fn signal_loop_closes_session_and_distinguishes_stop_from_disconnect() {
+async fn signal_loop_closes_session_distinguishes_stop() {
     let closed_stop = Arc::new(AtomicUsize::new(0));
     let (stop_tx, stop_rx) = watch::channel(false);
     let c1 = Arc::clone(&closed_stop);
@@ -148,8 +148,7 @@ async fn signal_loop_closes_session_and_distinguishes_stop_from_disconnect() {
 }
 
 #[tokio::test]
-async fn pre_cancelled_watch_exits_hotkey_task_immediately()
--> Result<(), Box<dyn std::error::Error>> {
+async fn cancelled_watch_exits_hotkey_task_immediately() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
     let (stop_tx, stop_rx) = watch::channel(true);
@@ -170,8 +169,7 @@ async fn pre_cancelled_watch_exits_hotkey_task_immediately()
 }
 
 #[tokio::test]
-async fn unexpected_x11_disconnect_downgrades_hotkey_status_to_unsupported()
--> Result<(), Box<dyn std::error::Error>> {
+async fn x11_disconnect_downgrades_hotkey_status() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
     write_hotkey_status(&engine, "Ctrl+Alt+Shift+B", "active", "x11").await;

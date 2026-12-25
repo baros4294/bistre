@@ -224,7 +224,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn stalled_frame_times_out_and_oversized_inline_frame_is_rejected()
+    async fn stalled_frame_timeout_oversized_inline_rejected()
     -> Result<(), Box<dyn std::error::Error>> {
         let (mut client, mut server) = tokio::io::duplex(1024);
         let declared = u32::try_from(MAX_INLINE_IPC_FRAME_BYTES)?;
@@ -260,8 +260,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn chunked_payload_over_4_mib_roundtrips_within_bounds()
-    -> Result<(), Box<dyn std::error::Error>> {
+    async fn chunked_payload_4mib_roundtrips_bounded() -> Result<(), Box<dyn std::error::Error>> {
         let payload = "x".repeat(MAX_INLINE_IPC_FRAME_BYTES + 128 * 1024);
         let (mut tx, mut rx) = tokio::io::duplex(256 * 1024);
         let expected = payload.clone();
@@ -274,8 +273,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn persistent_reader_handles_chunked_payload_and_shrinks_buffer()
-    -> Result<(), Box<dyn std::error::Error>> {
+    async fn persistent_reader_chunked_shrinks_buffer() -> Result<(), Box<dyn std::error::Error>> {
         let payload = "y".repeat(MAX_INLINE_IPC_FRAME_BYTES + 64 * 1024);
         let medium = "m".repeat(16 * 1024);
         let (mut tx, mut rx) = tokio::io::duplex(256 * 1024);
@@ -308,8 +306,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn write_raw_ipc_frame_matches_write_ipc_frame_for_inline_and_chunked_payloads()
-    -> Result<(), Box<dyn std::error::Error>> {
+    async fn write_raw_frame_matches_inline_chunked() -> Result<(), Box<dyn std::error::Error>> {
         let inline_val = serde_json::json!({ "method": "health", "request_id": 7 });
         let inline_bytes = serde_json::to_vec(&inline_val)?;
         let mut expected_inline = Vec::new();
@@ -329,8 +326,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn write_raw_ipc_frame_rejects_empty_and_oversized_payloads()
-    -> Result<(), Box<dyn std::error::Error>> {
+    async fn write_raw_frame_rejects_empty_oversized() -> Result<(), Box<dyn std::error::Error>> {
         let mut wire = Vec::new();
         let empty_err = write_raw_ipc_frame(&mut wire, &[])
             .await

@@ -84,7 +84,7 @@ fn seed_breakdown_ledger(s: &StorageHandle) -> TestResult {
 }
 
 #[test]
-fn wallet_spend_breakdown_groups_sorts_and_excludes_open_reservations() -> TestResult {
+fn wallet_breakdown_groups_excludes_reservations() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("breakdown.db"))?;
     seed_breakdown_ledger(&storage)?;
@@ -150,7 +150,7 @@ fn wallet_spend_breakdown_groups_sorts_and_excludes_open_reservations() -> TestR
 }
 
 #[test]
-fn wallet_spend_breakdown_breaks_purpose_ties_by_requests_then_canonical_order() -> TestResult {
+fn wallet_breakdown_breaks_ties_canonically() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("breakdown_ties.db"))?;
     for (p, m) in [
@@ -191,7 +191,7 @@ fn wallet_spend_breakdown_breaks_purpose_ties_by_requests_then_canonical_order()
 }
 
 #[test]
-fn wallet_spend_breakdown_buckets_by_utc_day_and_handles_empty_ranges() -> TestResult {
+fn wallet_breakdown_buckets_utc_empty_ranges() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("daily.db");
     let storage = StorageHandle::open(db_path.clone())?;
@@ -244,7 +244,7 @@ fn wallet_spend_breakdown_buckets_by_utc_day_and_handles_empty_ranges() -> TestR
 }
 
 #[test]
-fn export_wallet_ledger_supports_csv_and_json_and_excludes_reserved() -> TestResult {
+fn export_wallet_ledger_csv_json_settled() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("export.db"))?;
     record_settled(

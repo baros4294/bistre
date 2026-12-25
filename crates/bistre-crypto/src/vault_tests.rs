@@ -37,7 +37,7 @@ fn minisign_wrong_key_fails() {
 
 #[cfg(windows)]
 #[test]
-fn local_secret_vault_persists_and_encrypts_on_windows() -> TestResult {
+fn local_vault_persists_encrypts_windows() -> TestResult {
     let dir = tempdir()?;
 
     let secret = b"sk-test-local-vault-secret-987654";
@@ -68,7 +68,7 @@ fn sealed_vault(dir: &Path, key: &[u8; 32]) -> Result<LocalSecretVault, BistreEr
 }
 
 #[test]
-fn sealed_vault_encrypts_at_rest_and_survives_reopen() -> TestResult {
+fn sealed_vault_encrypts_survives_reopen() -> TestResult {
     let dir = tempdir()?;
     let secret = b"sk-test-sealed-secret-112233";
     let vault = sealed_vault(dir.path(), &[7_u8; 32])?;
@@ -87,7 +87,7 @@ fn sealed_vault_encrypts_at_rest_and_survives_reopen() -> TestResult {
 }
 
 #[test]
-fn plaintext_entries_from_older_versions_are_encrypted_on_open() -> TestResult {
+fn legacy_plaintext_entries_encrypted_on_open() -> TestResult {
     let dir = tempdir()?;
     let secret = b"sk-test-legacy-plaintext-445566";
     let legacy = format!("{{\"provider:openai\": \"{}\"}}", hex::encode(secret));
@@ -108,7 +108,7 @@ fn plaintext_entries_from_older_versions_are_encrypted_on_open() -> TestResult {
 }
 
 #[test]
-fn key_mismatch_preserves_vault_until_explicit_archive_and_reset() -> TestResult {
+fn key_mismatch_preserves_vault_until_reset() -> TestResult {
     let dir = tempdir()?;
     sealed_vault(dir.path(), &[1_u8; 32])?.put("provider:openai", b"sk-old")?;
 
@@ -161,7 +161,7 @@ fn key_mismatch_preserves_vault_until_explicit_archive_and_reset() -> TestResult
 }
 
 #[test]
-fn locked_vault_hides_sealed_entries_in_contains_and_unlocks_at_runtime() -> TestResult {
+fn locked_vault_hides_sealed_unlocks_runtime() -> TestResult {
     let dir = tempdir()?;
     let key = [5_u8; 32];
     sealed_vault(dir.path(), &key)?.put("provider:openai", b"sk-runtime")?;
@@ -221,7 +221,7 @@ fn locked_vault_hides_sealed_entries_in_contains_and_unlocks_at_runtime() -> Tes
 }
 
 #[test]
-fn corrupt_json_and_future_sealed_prefix_do_not_abort_open() -> TestResult {
+fn corrupt_json_future_prefix_keeps_open() -> TestResult {
     let dir_json = tempdir()?;
     bistre_protocol::atomic_io::atomic_write_bytes(
         &dir_json.path().join(LOCAL_VAULT_FILE),

@@ -106,8 +106,8 @@ pub(crate) fn stage_backup_with_kv(
 
     let tmp_path = unique_sibling_tmp(target_db_path);
     let guard = TempFileGuard::new(tmp_path.clone());
-    copy_and_verify_magic(src_path, &tmp_path)?;
-    let attachment_digests = validate_and_migrate_staged(&tmp_path, kv_overrides)?;
+    copy_verify_magic(src_path, &tmp_path)?;
+    let attachment_digests = validate_migrate_staged(&tmp_path, kv_overrides)?;
     Ok(StagedDatabaseRestore {
         tmp_path,
         guard,
@@ -115,7 +115,7 @@ pub(crate) fn stage_backup_with_kv(
     })
 }
 
-fn copy_and_verify_magic(src_path: &Path, tmp_path: &Path) -> BistreResult<()> {
+fn copy_verify_magic(src_path: &Path, tmp_path: &Path) -> BistreResult<()> {
     let mut src = std::fs::File::open(src_path).map_err(|_| io_err("restore_open_src"))?;
     let mut magic = [0_u8; 16];
     src.read_exact(&mut magic)
@@ -136,7 +136,7 @@ fn copy_and_verify_magic(src_path: &Path, tmp_path: &Path) -> BistreResult<()> {
     Ok(())
 }
 
-fn validate_and_migrate_staged(
+fn validate_migrate_staged(
     staged_path: &Path,
     kv_overrides: &[(&str, &str)],
 ) -> BistreResult<Vec<(String, String)>> {

@@ -274,8 +274,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn snapshot_encrypt_decrypt_round_trip_and_hides_plaintext()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn snapshot_cipher_round_trip_hides_plaintext() -> Result<(), Box<dyn std::error::Error>> {
         let secret_text = b"Sensitive chat message and sk-test-api-key-12345";
         let encrypted = encrypt_snapshot(b"correct-horse-battery", secret_text)?;
         assert!(encrypted.starts_with(SNAPSHOT_MAGIC));
@@ -316,8 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_size_bounds_and_truncated_envelope_checks() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn snapshot_size_bounds_truncated_envelope() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(MAX_SNAPSHOT_CIPHER_BYTES, 268_435_456);
         assert_eq!(MAX_ENVELOPE_BYTES, 268_435_456 + 66 + 16);
         assert!(check_max_len(10, 10).is_ok());
@@ -351,8 +349,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_v1_backward_compat_and_v2_kdf_aad_tamper_detection()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn snapshot_v1_compat_v2_aad_tamper() -> Result<(), Box<dyn std::error::Error>> {
         // Construct a legacy v1 envelope using pinned Argon2id v1 parameters.
         let passphrase = b"legacy-v1-passphrase";
         let plaintext = b"legacy-v1-snapshot-payload";
@@ -427,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn hmac_sha256_matches_rfc4231_test_vector_1() {
+    fn hmac_sha256_matches_rfc4231_vector_1() {
         let key = [0x0b_u8; 20];
         let mac = hmac_sha256(&key, b"Hi There");
         assert_eq!(
@@ -437,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn hmac_sha256_handles_block_size_and_oversized_keys() {
+    fn hmac_sha256_handles_block_oversized_keys() {
         let long_key = [0xaa_u8; 131];
         let mac_long = hmac_sha256(
             &long_key,

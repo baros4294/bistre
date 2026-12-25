@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn maps_logind_prepare_for_sleep_booleans_to_power_events() {
+fn maps_logind_sleep_flags_power_events() {
     assert_eq!(map_prepare_for_sleep(true), SystemPowerEvent::WillSuspend);
     assert_eq!(map_prepare_for_sleep(false), SystemPowerEvent::DidResume);
 }
@@ -18,7 +18,7 @@ async fn pre_cancelled_sleep_watcher_exits_immediately() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn ac_power_reports_online_when_any_mains_node_is_online() {
+fn ac_power_reports_online_mains_node() {
     assert!(any_mains_online(["0\n", "1\n"]));
     assert!(any_mains_online(["1", "0"]));
     assert!(any_mains_online(["0", " 1 \n"]));
@@ -29,8 +29,7 @@ fn ac_power_reports_online_when_any_mains_node_is_online() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn linux_power_guard_degrades_on_logind_error_and_drops_fd_on_release()
--> Result<(), Box<dyn std::error::Error>> {
+fn linux_power_guard_degrades_drops_fd() -> Result<(), Box<dyn std::error::Error>> {
     let degraded =
         LinuxPowerGuard::with_inhibit(|_| Err(BistreError::new(DiagnosticKey::PowerGuardDegraded)));
     let err = degraded
@@ -60,7 +59,7 @@ fn linux_power_guard_degrades_on_logind_error_and_drops_fd_on_release()
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn linux_power_guard_sync_acquire_does_not_panic_in_current_thread_runtime() {
+async fn linux_power_guard_sync_current_thread() {
     let guard = LinuxPowerGuard::new();
     let outcome = guard.acquire(PowerLeasePolicy::default(), "runtime check");
     assert!(
@@ -75,7 +74,7 @@ async fn linux_power_guard_sync_acquire_does_not_panic_in_current_thread_runtime
 
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn linux_power_guard_sync_acquire_does_not_panic_in_multi_thread_runtime() {
+async fn linux_power_guard_sync_multi_thread() {
     let guard = LinuxPowerGuard::new();
     let outcome = guard.acquire(PowerLeasePolicy::default(), "runtime check");
     assert!(

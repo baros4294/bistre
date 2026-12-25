@@ -8,8 +8,33 @@ use tempfile::tempdir;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+fn seed_dual_dag_branches(storage: &StorageHandle, thread_id: &str, root_id: &str) -> TestResult {
+    let mut alpha_head = root_id.to_owned();
+    let mut beta_head = root_id.to_owned();
+    for idx in 0..500_u32 {
+        let node = storage.append_node(
+            thread_id.to_owned(),
+            Some(alpha_head.clone()),
+            NodeRole::Assistant,
+            format!("Branch alpha Vietnamese tiếng Việt entry #{idx} sepia note"),
+            None,
+        )?;
+        alpha_head = node.id;
+
+        let node = storage.append_node(
+            thread_id.to_owned(),
+            Some(beta_head.clone()),
+            NodeRole::Assistant,
+            format!("Branch beta Arabic كتابة entry #{idx} candlelight ink"),
+            None,
+        )?;
+        beta_head = node.id;
+    }
+    Ok(())
+}
+
 #[test]
-fn dag_branching_draft_persistence_fts5_index_plan_and_checkpoint() -> TestResult {
+fn dag_branching_draft_fts5_plan_checkpoint() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
 
@@ -37,31 +62,7 @@ fn dag_branching_draft_persistence_fts5_index_plan_and_checkpoint() -> TestResul
         None,
     )?;
 
-    let mut alpha_head = root.id.clone();
-    let mut beta_head = root.id.clone();
-    for idx in 0..500_u32 {
-        let node = storage.append_node(
-            thread.id.clone(),
-            Some(alpha_head.clone()),
-            NodeRole::Assistant,
-            format!("Branch alpha Vietnamese tiếng Việt entry #{idx} sepia note"),
-            None,
-        )?;
-        {
-            alpha_head = node.id;
-        }
-
-        let node = storage.append_node(
-            thread.id.clone(),
-            Some(beta_head.clone()),
-            NodeRole::Assistant,
-            format!("Branch beta Arabic كتابة entry #{idx} candlelight ink"),
-            None,
-        )?;
-        {
-            beta_head = node.id;
-        }
-    }
+    seed_dual_dag_branches(&storage, &thread.id, &root.id)?;
 
     let draft_text = "Bản nháp chưa gửi với dấu tiếng Việt و نص عربي";
     assert!(
@@ -113,57 +114,55 @@ fn dag_branching_draft_persistence_fts5_index_plan_and_checkpoint() -> TestResul
     Ok(())
 }
 
-#[test]
-#[expect(
-    clippy::cognitive_complexity,
-    reason = "End-to-end v1 upgrade test verifies migration, pinning, assistants, settings, and cascade in one DB."
-)]
-fn v1_expand_migration_pinning_assistants_settings_and_delete_cascade() -> TestResult {
-    let dir = tempdir()?;
-    let db_path = dir.path().join("legacy_v1.sqlite");
+fn create_legacy_v1_database(db_path: &Path) -> TestResult {
+    let conn = open_writer_connection(db_path, true)?;
+    assert!(configure_sqlite_connection(&conn, ConnectionRole::ReadWrite).is_ok());
+    conn.execute_batch(SCHEMA_V1_SQL)?;
+    conn.pragma_update(None, "user_version", 1_u32)?;
+    assert!(ensure_default_workspace(&conn).is_ok());
+    assert!(
+        conn.execute(
+            "INSERT INTO threads (id, workspace_id, title, mode, active_head_node_id, created_at_ms, updated_at_ms)
+             VALUES ('t-legacy', ?1, 'Legacy Folio', 'chat', NULL, 100, 100)",
+            [DEFAULT_WORKSPACE_ID],
+        )
+        .is_ok()
+    );
+    Ok(())
+}
 
-    // Create a genuine v1 database first to prove Expand-Contract migration safety.
-    {
-        let conn = open_writer_connection(&db_path, true)?;
-        {
-            assert!(configure_sqlite_connection(&conn, ConnectionRole::ReadWrite).is_ok());
-            conn.execute_batch(SCHEMA_V1_SQL)?;
-            conn.pragma_update(None, "user_version", 1_u32)?;
-            assert!(ensure_default_workspace(&conn).is_ok());
-            assert!(
-                conn.execute(
-                    "INSERT INTO threads (id, workspace_id, title, mode, active_head_node_id, created_at_ms, updated_at_ms)
-                     VALUES ('t-legacy', ?1, 'Legacy Folio', 'chat', NULL, 100, 100)",
-                    [DEFAULT_WORKSPACE_ID],
-                )
-                .is_ok()
-            );
-        }
-    }
+fn verify_provider_deletion_persistence(storage: &StorageHandle) -> TestResult {
+    let providers = storage.list_providers()?;
+    assert_eq!(providers.len(), 4);
+    let openrouter = providers.iter().find(|p| p.id == "openrouter");
+    assert_eq!(
+        openrouter.map(|p| (p.dialect, p.base_url.as_str(), p.icon_slug.as_str())),
+        Some((
+            ProviderDialect::CustomOpenAi,
+            "https://openrouter.ai/api/v1",
+            "openrouter"
+        ))
+    );
+    assert!(openrouter.is_some_and(ProviderProfile::requires_api_key));
+    assert!(storage.delete_provider("openrouter".to_owned()).is_ok());
+    let cp = storage.create_provider(
+        "Local Ollama",
+        ProviderDialect::CustomOpenAi,
+        "http://127.0.0.1:11434/v1/",
+        "test-local-model:7b",
+        "ollama",
+        "",
+    )?;
+    assert_eq!(cp.base_url, "http://127.0.0.1:11434/v1");
+    assert_eq!(cp.icon_slug, "ollama");
+    assert_eq!(storage.list_providers()?.len(), 4);
+    assert!(storage.delete_provider(cp.id).is_ok());
+    assert!(storage.delete_provider("openai".to_owned()).is_ok());
+    assert_eq!(storage.list_providers()?.len(), 2);
+    Ok(())
+}
 
-    let storage = StorageHandle::open(&db_path)?;
-    assert!(std::fs::metadata(format!("{}.pre-v2.bak", db_path.display())).is_ok());
-    assert_eq!(storage.list_assistants()?.len(), 1);
-
-    let newer =
-        storage.create_thread(None, "Newer Thread", ThreadMode::Act, Some("coding"), None)?;
-
-    // Pin legacy thread and verify it sorts above newer thread.
-    let pinned = Some(storage.update_thread(
-        "t-legacy".to_owned(),
-        ThreadPatch {
-            is_pinned: Some(true),
-            topic: Some("research".to_owned()),
-            ..ThreadPatch::default()
-        },
-    )?);
-    assert!(pinned.is_some());
-
-    let ordered = storage.list_threads(None)?;
-    assert_eq!(ordered.first().map(|t| t.id.as_str()), Some("t-legacy"));
-    assert_eq!(ordered.first().map(|t| t.is_pinned), Some(true));
-
-    // Round-trip settings in kv_meta including Unlimited spending (None) & continuous typography.
+fn verify_settings_trust_preset_roundtrip(storage: &StorageHandle) -> TestResult {
     let saved = Some(storage.save_settings(AppSettings {
         theme: "night".to_owned(),
         trust_preset: TrustPreset::Strict,
@@ -190,64 +189,69 @@ fn v1_expand_migration_pinning_assistants_settings_and_delete_cascade() -> TestR
         None
     );
     assert_eq!(loaded.as_ref().map(|s| s.font_size_px), Some(18));
+    Ok(())
+}
+
+#[test]
+fn v1_expand_migration_assistants_delete_cascade() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("legacy_v1.sqlite");
+
+    // Create a genuine v1 database first to prove Expand-Contract migration safety.
+    create_legacy_v1_database(&db_path)?;
+
+    let storage = StorageHandle::open(&db_path)?;
+    assert!(std::fs::metadata(format!("{}.pre-v2.bak", db_path.display())).is_ok());
+    assert_eq!(storage.list_assistants()?.len(), 1);
+
+    let newer =
+        storage.create_thread(None, "Newer Thread", ThreadMode::Act, Some("coding"), None)?;
+
+    // Pin legacy thread and verify it sorts above newer thread.
+    let pinned = Some(storage.update_thread(
+        "t-legacy".to_owned(),
+        ThreadPatch {
+            is_pinned: Some(true),
+            topic: Some("research".to_owned()),
+            ..ThreadPatch::default()
+        },
+    )?);
+    assert!(pinned.is_some());
+
+    let ordered = storage.list_threads(None)?;
+    assert_eq!(ordered.first().map(|t| t.id.as_str()), Some("t-legacy"));
+    assert_eq!(ordered.first().map(|t| t.is_pinned), Some(true));
+
+    // Round-trip settings in kv_meta including Unlimited spending (None) & continuous typography.
+    verify_settings_trust_preset_roundtrip(&storage)?;
 
     assert!(storage.delete_thread(newer.id).is_ok());
     assert_eq!(storage.list_threads(None)?.len(), 1);
 
     // Verify ALL providers (the Big 3 and OpenRouter starters) are freely deletable and do NOT
     // return on reopen.
-    let providers = storage.list_providers()?;
-    assert_eq!(providers.len(), 4);
-    let openrouter = providers.iter().find(|p| p.id == "openrouter");
-    assert_eq!(
-        openrouter.map(|p| (p.dialect, p.base_url.as_str(), p.icon_slug.as_str())),
-        Some((
-            ProviderDialect::CustomOpenAi,
-            "https://openrouter.ai/api/v1",
-            "openrouter"
-        ))
-    );
-    assert!(openrouter.is_some_and(ProviderProfile::requires_api_key));
-    assert!(storage.delete_provider("openrouter".to_owned()).is_ok());
-    let cp = storage.create_provider(
-        "Local Ollama",
-        ProviderDialect::CustomOpenAi,
-        "http://127.0.0.1:11434/v1/",
-        "test-local-model:7b",
-        "ollama",
-        "",
-    )?;
-    {
-        assert_eq!(cp.base_url, "http://127.0.0.1:11434/v1");
-        assert_eq!(cp.icon_slug, "ollama");
-        assert_eq!(storage.list_providers()?.len(), 4);
-        assert!(storage.delete_provider(cp.id).is_ok());
-    }
-    assert!(storage.delete_provider("openai".to_owned()).is_ok());
-    assert_eq!(storage.list_providers()?.len(), 2);
+    verify_provider_deletion_persistence(&storage)?;
     assert!(storage.shutdown().is_ok());
     drop(storage);
 
     let reopened = StorageHandle::open(&db_path)?;
-    {
-        assert_eq!(reopened.list_providers()?.len(), 2);
-        let backup_file = dir.path().join("snapshot.sqlite");
-        assert!(reopened.backup_database(&backup_file).is_ok());
-        assert!(std::fs::metadata(&backup_file).is_ok());
-        // Overwriting an existing backup is atomic and leaves no temp files behind.
-        assert!(reopened.backup_database(&backup_file).is_ok());
-        let leftovers = std::fs::read_dir(dir.path()).map_or(usize::MAX, |it| {
-            it.flatten()
-                .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
-                .count()
-        });
-        assert_eq!(leftovers, 0);
-    }
+    assert_eq!(reopened.list_providers()?.len(), 2);
+    let backup_file = dir.path().join("snapshot.sqlite");
+    assert!(reopened.backup_database(&backup_file).is_ok());
+    assert!(std::fs::metadata(&backup_file).is_ok());
+    // Overwriting an existing backup is atomic and leaves no temp files behind.
+    assert!(reopened.backup_database(&backup_file).is_ok());
+    let leftovers = std::fs::read_dir(dir.path()).map_or(usize::MAX, |it| {
+        it.flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .count()
+    });
+    assert_eq!(leftovers, 0);
     Ok(())
 }
 
 #[test]
-fn node_delete_export_and_daily_wallet_spend_work_atomically() -> TestResult {
+fn node_delete_export_wallet_spend_atomic() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("ops.sqlite"))?;
 
@@ -301,7 +305,7 @@ fn node_delete_export_and_daily_wallet_spend_work_atomically() -> TestResult {
 }
 
 #[test]
-fn default_assistant_and_crud_invariants() -> TestResult {
+fn default_assistant_crud_invariants() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("asst.sqlite"))?;
 
@@ -341,7 +345,7 @@ fn default_assistant_and_crud_invariants() -> TestResult {
 }
 
 #[test]
-fn schema_v6_durable_runs_and_steering_queue() -> TestResult {
+fn schema_v6_durable_runs_steering_queue() -> TestResult {
     use bistre_protocol::{RunStatus, RunStepKind, ToolRiskTier, UnattendedPolicy};
 
     let dir = tempdir()?;
@@ -398,7 +402,7 @@ fn schema_v6_durable_runs_and_steering_queue() -> TestResult {
 }
 
 #[test]
-fn schema_v6_checkpoints_memory_cron_and_event_cursor_replay() -> TestResult {
+fn schema_v6_checkpoints_memory_cron_replay() -> TestResult {
     use bistre_protocol::{CronJobRecord, EngineEvent, UnattendedPolicy};
 
     let dir = tempdir()?;
@@ -474,7 +478,7 @@ fn schema_v6_checkpoints_memory_cron_and_event_cursor_replay() -> TestResult {
 }
 
 #[test]
-fn schema_v9_perf_indexes_eliminate_temp_sorts_and_ledger_scans() -> TestResult {
+fn schema_v9_indexes_eliminate_temp_sorts() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("v9_plan.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -530,7 +534,7 @@ fn schema_v9_perf_indexes_eliminate_temp_sorts_and_ledger_scans() -> TestResult 
 /// A reservation is refused when it would carry today's spend past the ceiling, not only
 /// when the ceiling is already reached.
 #[test]
-fn a_reservation_that_would_exceed_the_ceiling_is_refused() -> TestResult {
+fn reservation_exceeding_ceiling_is_refused() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("wallet.db"))?;
     let ceiling = Some(MoneyMicros::from_micros(1_000_000));
@@ -605,7 +609,7 @@ fn a_reservation_that_would_exceed_the_ceiling_is_refused() -> TestResult {
 /// The per-chat cap is checked on the writer against the wallet ledger (settled and
 /// reserved spend of that chat), together with the new estimate.
 #[test]
-fn a_chat_cap_counts_the_chats_ledger_spend_and_the_estimate() -> TestResult {
+fn chat_cap_counts_ledger_spend_estimate() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("wallet.db"))?;
     let thread = storage.create_thread(None, "capped", ThreadMode::Act, None, None)?;
@@ -657,12 +661,7 @@ fn a_chat_cap_counts_the_chats_ledger_spend_and_the_estimate() -> TestResult {
     Ok(())
 }
 
-/// A node's parent must belong to the same thread; a parent from another chat would graft
-/// one conversation onto another and corrupt its history graph.
-#[test]
-fn settled_spend_is_summed_per_purpose_and_reservations_are_left_out() -> TestResult {
-    let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("wallet.db"))?;
+fn seed_mixed_wallet_entries(storage: &StorageHandle) -> TestResult {
     let book = |purpose: SpendPurpose, micros: i64, input: u64, output: u64| {
         storage.record_wallet_entry_with_usage(
             None,
@@ -707,6 +706,16 @@ fn settled_spend_is_summed_per_purpose_and_reservations_are_left_out() -> TestRe
         None,
         SpendPurpose::Summary,
     )?;
+    Ok(())
+}
+
+/// A node's parent must belong to the same thread; a parent from another chat would graft
+/// one conversation onto another and corrupt its history graph.
+#[test]
+fn settled_spend_summed_excluding_reservations() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("wallet.db"))?;
+    seed_mixed_wallet_entries(&storage)?;
     let usage = storage.wallet_usage_by_purpose(0)?;
     let rows: Vec<_> = usage
         .iter()
@@ -761,7 +770,7 @@ fn settled_spend_is_summed_per_purpose_and_reservations_are_left_out() -> TestRe
 /// Regression test: a database already at v11/v12 whose `wallet_ledger` lacked `purpose`
 /// (upgraded past v5 before `purpose` was added there) migrates to v13 and reserves spend cleanly.
 #[test]
-fn v11_db_missing_wallet_purpose_migrates_to_v13_and_reserves_spend() -> TestResult {
+fn v11_missing_wallet_purpose_migrates_v13() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("legacy_no_purpose.sqlite");
     // Open once to build a full schema, then rebuild wallet_ledger without `purpose` and stamp v12.
@@ -818,7 +827,7 @@ fn v11_db_missing_wallet_purpose_migrates_to_v13_and_reserves_spend() -> TestRes
 }
 
 #[test]
-fn assistant_emoji_icon_preserves_utf8_and_rejects_control_or_oversize() -> TestResult {
+fn assistant_emoji_icon_utf8_rejects_invalid() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("emoji.db"))?;
     let a = storage.create_assistant("Owl", "Helper", "Be brief.", ThreadMode::Act, "OW")?;

@@ -377,7 +377,7 @@ async fn try_subscribe_existing(
     None
 }
 
-async fn attempt_relaunch_and_subscribe(
+async fn attempt_relaunch_subscribe(
     cfg: &FollowConfig,
     cursor: Option<EventStreamCursor>,
 ) -> BistreResult<Option<DaemonStream>> {
@@ -425,7 +425,7 @@ async fn fast_reconnect(
             return FastReconnectOutcome::Connected(sub);
         }
         if (woken || attempt == 0) && cfg.relaunch.is_some() {
-            match attempt_relaunch_and_subscribe(cfg, cursor).await {
+            match attempt_relaunch_subscribe(cfg, cursor).await {
                 Ok(Some(sub)) => return FastReconnectOutcome::Connected(sub),
                 Ok(None) => {}
                 Err(_) => return FastReconnectOutcome::Exhausted { circuit_open: true },
@@ -456,7 +456,7 @@ async fn slow_probe_until_reconnected(
         if woken {
             delay = cfg.timings.slow_initial;
             if cfg.relaunch.is_some() {
-                match attempt_relaunch_and_subscribe(cfg, cursor).await {
+                match attempt_relaunch_subscribe(cfg, cursor).await {
                     Ok(Some(sub)) => return Some(sub),
                     Ok(None) => {
                         emit_disconnected(&cfg.tx, cfg.sequenced_tx.as_ref(), "daemon_lost");

@@ -46,7 +46,7 @@ struct ActiveHotkeyHandle {
 }
 
 impl ActiveHotkeyHandle {
-    async fn stop_and_wait(self) {
+    async fn stop_wait(self) {
         self.stop.send_replace(true);
         if tokio::time::timeout(STOP_WAIT_TIMEOUT, self.task)
             .await
@@ -84,7 +84,7 @@ pub(crate) fn spawn_linux_hotkey_task(
             });
             if current_combo.as_deref() != Some(desired.as_str()) {
                 if let Some(prev) = active.take() {
-                    prev.stop_and_wait().await;
+                    prev.stop_wait().await;
                 }
                 active = Box::pin(register_linux_hotkey(&engine, &apps, &desired, &mut stop)).await;
                 current_combo = Some(desired);
@@ -97,7 +97,7 @@ pub(crate) fn spawn_linux_hotkey_task(
             }
         }
         if let Some(prev) = active.take() {
-            prev.stop_and_wait().await;
+            prev.stop_wait().await;
         }
     })
 }
@@ -177,7 +177,7 @@ async fn register_linux_hotkey(
     };
     if *stop.borrow() {
         if let Some(h) = handle {
-            h.stop_and_wait().await;
+            h.stop_wait().await;
         }
         return None;
     }

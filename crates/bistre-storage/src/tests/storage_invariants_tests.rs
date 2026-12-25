@@ -15,7 +15,7 @@ use crate::{AgentRunUpdate, CreateAgentRunParams, ScopedHistoryQuery, StorageHan
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn fts5_secure_delete_only_clears_word_enabled_when_nodes_fts_fails() -> TestResult {
+fn fts5_secure_delete_clears_word_flag() -> TestResult {
     let conn = Connection::open_in_memory()?;
     conn.execute_batch(
         "CREATE VIRTUAL TABLE nodes_fts USING fts5(content);
@@ -34,7 +34,7 @@ fn fts5_secure_delete_only_clears_word_enabled_when_nodes_fts_fails() -> TestRes
 }
 
 #[test]
-fn checkpoint_truncate_drains_idle_readers_when_wal_is_busy() -> TestResult {
+fn checkpoint_truncate_drains_idle_readers() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("ckpt_drain.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -60,7 +60,7 @@ fn checkpoint_truncate_drains_idle_readers_when_wal_is_busy() -> TestResult {
 }
 
 #[test]
-fn read_pool_quiesce_blocks_rewarm_and_drop_closes_while_quiescing() -> TestResult {
+fn read_pool_quiesce_blocks_rewarm_drop() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("pool_cap.sqlite"))?;
 
@@ -97,8 +97,7 @@ fn read_pool_quiesce_blocks_rewarm_and_drop_closes_while_quiescing() -> TestResu
 }
 
 #[test]
-fn update_agent_run_preserves_chunks_for_non_empty_partial_buffer_and_clears_on_empty() -> TestResult
-{
+fn update_agent_run_preserves_clears_chunks() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("run_chunks.sqlite"))?;
     let thread = storage.create_thread(None, "ChunkThread", ThreadMode::Act, None, None)?;
@@ -150,7 +149,7 @@ fn update_agent_run_preserves_chunks_for_non_empty_partial_buffer_and_clears_on_
 }
 
 #[test]
-fn search_nodes_exercises_word_fts_short_scan_trigram_and_non_corrupt_errors() -> TestResult {
+fn search_nodes_exercises_fts_trigram_errors() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("search_paths.sqlite"))?;
     let thread = storage.create_thread(None, "SearchThread", ThreadMode::Act, None, None)?;
@@ -215,8 +214,7 @@ fn search_nodes_exercises_word_fts_short_scan_trigram_and_non_corrupt_errors() -
 }
 
 #[test]
-fn scoped_search_enforces_stale_thread_isolation_workspace_filter_and_error_propagation()
--> TestResult {
+fn scoped_search_enforces_thread_workspace_errors() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("scoped_paths.sqlite"))?;
     storage.write(|conn| {
@@ -297,8 +295,7 @@ fn scoped_search_enforces_stale_thread_isolation_workspace_filter_and_error_prop
 }
 
 #[test]
-fn scoped_search_corrupt_vtab_respects_thread_scope_and_memory_search_preserves_pinned()
--> TestResult {
+fn scoped_search_corrupt_vtab_respects_scope() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("scoped_corrupt.sqlite"))?;
     let t_a = storage.create_thread(None, "A", ThreadMode::Act, None, None)?;
@@ -368,7 +365,7 @@ fn scoped_search_corrupt_vtab_respects_thread_scope_and_memory_search_preserves_
 }
 
 #[test]
-fn extract_committed_meta_spend_enforces_job_id_and_model_matching() {
+fn extract_meta_spend_enforces_job_model() {
     let meta = r#"{"request_id":"req-1","provider_id":"openai","model_id":"test-chat-model","cost_micros":500}"#;
     assert!(
         extract_committed_meta_spend(meta, "openai", "test-chat-model", Some("req-1")).is_some()
@@ -386,7 +383,7 @@ fn extract_committed_meta_spend_enforces_job_id_and_model_matching() {
 }
 
 #[test]
-fn v19_migration_rebuilds_tool_execution_intents_missing_on_delete_cascade() -> TestResult {
+fn v19_rebuilds_intents_missing_cascade() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("v18_no_cascade.sqlite");
     let storage = StorageHandle::open(&db_path)?;

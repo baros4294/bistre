@@ -8,7 +8,7 @@ use tempfile::tempdir;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn a_parent_from_another_thread_is_refused() -> TestResult {
+fn parent_from_another_thread_refused() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("graph.db"))?;
     let a = storage.create_thread(None, "A", ThreadMode::Act, None, None)?;
@@ -51,7 +51,7 @@ fn a_parent_from_another_thread_is_refused() -> TestResult {
 /// Deleting a chat deletes everything derived from it (event log rows, run journal and
 /// steps), and the event log never keeps message text in the first place.
 #[test]
-fn deleting_a_chat_removes_its_event_log_and_run_journal() -> TestResult {
+fn deleting_chat_removes_event_run_journal() -> TestResult {
     use crate::harness::CreateAgentRunParams;
     use bistre_protocol::{EngineEvent, UnattendedPolicy};
     let dir = tempdir()?;
@@ -110,7 +110,7 @@ fn deleting_a_chat_removes_its_event_log_and_run_journal() -> TestResult {
 /// bodies) and the run journals of chats deleted earlier, and adds the child-by-parent index
 /// that a node delete's foreign-key check needs.
 #[test]
-fn v10_migration_clears_old_event_bodies_and_indexes_parents() -> TestResult {
+fn v10_clears_event_bodies_indexes_parents() -> TestResult {
     let dir = tempdir()?;
     let db = dir.path().join("v9.db");
     {
@@ -154,7 +154,7 @@ fn v10_migration_clears_old_event_bodies_and_indexes_parents() -> TestResult {
 
 /// Deleting a 25,000-message chat completes and removes every node.
 #[test]
-fn deleting_a_25k_message_chat_removes_every_node() -> TestResult {
+fn deleting_25k_chat_removes_every_node() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("big.db");
     let storage = StorageHandle::open_test_ephemeral(&db_path)?;
@@ -195,7 +195,7 @@ fn deleting_a_25k_message_chat_removes_every_node() -> TestResult {
 /// Deleting a chat deletes what was kept for it alone (keys ending in `:<chat id>`: its
 /// checklist, reply prefill, last-viewed mark); other chats' keys and global keys stay.
 #[test]
-fn deleting_a_chat_deletes_its_own_saved_values() -> TestResult {
+fn deleting_chat_deletes_saved_values() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("kv.db"))?;
     let gone = storage.create_thread(None, "gone", ThreadMode::Act, None, None)?;
@@ -226,7 +226,7 @@ fn deleting_a_chat_deletes_its_own_saved_values() -> TestResult {
 /// A compaction summary can be rewritten in place; its kept-message link and its place in the
 /// chat stay, search finds the new words, and no other kind of message can be rewritten.
 #[test]
-fn only_a_compaction_summary_can_be_rewritten() -> TestResult {
+fn only_compaction_summary_can_be_rewritten() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("sum.db"))?;
     let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
@@ -278,7 +278,7 @@ fn only_a_compaction_summary_can_be_rewritten() -> TestResult {
 /// drop the search triggers and mark the index stale in the same transaction, then succeed;
 /// search keeps working through a plain scan until the index is rebuilt.
 #[test]
-fn a_corrupt_search_index_never_blocks_writes_and_search_falls_back() -> TestResult {
+fn corrupt_search_index_never_blocks_writes() -> TestResult {
     let dir = tempdir()?;
     let db = dir.path().join("fts.db");
     let storage = StorageHandle::open(&db)?;
@@ -317,7 +317,7 @@ fn a_corrupt_search_index_never_blocks_writes_and_search_falls_back() -> TestRes
 /// CJK text and mid-word substrings are found (trigram index; queries shorter than three
 /// characters use a bounded scan), and Latin words keep the word index with ranking.
 #[test]
-fn search_finds_cjk_and_substrings() -> TestResult {
+fn search_finds_cjk_substrings() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("tri.db"))?;
     let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
@@ -350,7 +350,7 @@ fn search_finds_cjk_and_substrings() -> TestResult {
 /// A stale search index is rebuilt once at the next open (never live, during writes),
 /// restoring indexed search and both sets of triggers.
 #[test]
-fn a_stale_search_index_is_rebuilt_at_the_next_open() -> TestResult {
+fn stale_search_index_rebuilt_on_open() -> TestResult {
     let dir = tempdir()?;
     let db = dir.path().join("rebuild.db");
     let thread_id = {
@@ -409,7 +409,7 @@ fn a_stale_search_index_is_rebuilt_at_the_next_open() -> TestResult {
 /// After a disk I/O error (for example once the machine wakes from sleep) the
 /// writer reopens its connection, so the next write works instead of failing forever.
 #[test]
-fn the_writer_reopens_its_connection_after_an_io_error() -> TestResult {
+fn writer_reopens_connection_after_io_error() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("io.db"))?;
     // Simulate a dead handle: swap in a connection to nowhere and fail with an I/O error.
@@ -432,7 +432,7 @@ fn the_writer_reopens_its_connection_after_an_io_error() -> TestResult {
 /// A backup never occupies the single writer, so runs keep saving while it copies. Here
 /// the writer is held busy; the backup must still finish.
 #[test]
-fn a_backup_does_not_wait_for_the_writer() -> TestResult {
+fn backup_does_not_wait_writer() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("live.db"))?;
     storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
@@ -467,7 +467,7 @@ fn a_backup_does_not_wait_for_the_writer() -> TestResult {
 
 /// The branch walk returns exactly the leaf's ancestry, root first, skipping siblings.
 #[test]
-fn the_branch_walk_returns_only_the_leafs_ancestry() -> Result<(), Box<dyn std::error::Error>> {
+fn branch_walk_returns_leaf_ancestry() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("b.sqlite"))?;
     let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
@@ -508,7 +508,7 @@ fn the_branch_walk_returns_only_the_leafs_ancestry() -> Result<(), Box<dyn std::
 }
 
 #[test]
-fn list_nodes_window_paginates_chronologically_and_tracks_history_rev() -> TestResult {
+fn list_nodes_window_paginates_tracks_rev() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("window.sqlite"))?;
     let thread = storage.create_thread(None, "win", ThreadMode::Act, None, None)?;
@@ -561,10 +561,9 @@ fn list_nodes_window_paginates_chronologically_and_tracks_history_rev() -> TestR
     Ok(())
 }
 
-#[test]
-fn a_branch_copies_into_a_new_chat_and_a_turn_deletes_with_what_follows() -> TestResult {
-    let dir = tempdir()?;
-    let storage = StorageHandle::open_test_ephemeral(dir.path().join("graph.db"))?;
+fn seed_branching_chat_graph(
+    storage: &StorageHandle,
+) -> Result<(String, NodeRecord, NodeRecord, NodeRecord), Box<dyn std::error::Error>> {
     let chat = storage.create_thread(None, "Trip", ThreadMode::Act, None, None)?;
     let tid = chat.id.clone();
     let q1 = storage.append_node(tid.clone(), None, NodeRole::User, "q1".to_owned(), None)?;
@@ -597,7 +596,15 @@ fn a_branch_copies_into_a_new_chat_and_a_turn_deletes_with_what_follows() -> Tes
         "a2".to_owned(),
         None,
     )?;
-    super::seed_attachment_row(&storage, &tid, Some(&q1.id), "abc", "files/map.txt", "")?;
+    super::seed_attachment_row(storage, &tid, Some(&q1.id), "abc", "files/map.txt", "")?;
+    Ok((tid, q1, a1, q2))
+}
+
+#[test]
+fn branch_copies_chat_turn_deletes_tail() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("graph.db"))?;
+    let (tid, q1, a1, q2) = seed_branching_chat_graph(&storage)?;
 
     // Branch at the first reply: two messages with new ids, the reference remapped, and the
     // carried per-chat values copied with the same rewrite (others stay behind).
@@ -616,7 +623,7 @@ fn a_branch_copies_into_a_new_chat_and_a_turn_deletes_with_what_follows() -> Tes
     assert_eq!(c1.parent_id.as_deref(), Some(c0.id.as_str()));
     let meta = c1.provider_meta_json.clone().unwrap_or_default();
     assert!(meta.contains(&c0.id) && !meta.contains(&q1.id), "{meta}");
-    let files = super::list_attachment_ids_and_nodes(&storage, &fork.id)?;
+    let files = super::list_attachment_nodes(&storage, &fork.id)?;
     assert_eq!(files.len(), 1);
     assert_eq!(
         files.first().and_then(|(_, node_id)| node_id.as_deref()),
@@ -659,7 +666,7 @@ fn a_branch_copies_into_a_new_chat_and_a_turn_deletes_with_what_follows() -> Tes
 
 /// A summary opens a new chat with the source's title and settings, its one message the summary.
 #[test]
-fn a_summary_opens_a_new_chat_with_the_source_settings() -> Result<(), Box<dyn std::error::Error>> {
+fn summary_opens_chat_with_source_settings() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("resume.sqlite"))?;
     let source = storage.create_thread(None, "Plan", ThreadMode::Act, None, None)?;

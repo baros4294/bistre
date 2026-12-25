@@ -64,7 +64,7 @@ fn seed_thread(idx: usize) -> ImportedThreadInput {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn bench_engine_delete_and_concurrent_reader_latency() -> TestResult {
+async fn bench_engine_delete_reader_latency() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
     engine

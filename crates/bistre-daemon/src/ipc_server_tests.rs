@@ -11,7 +11,7 @@ use tokio::sync::watch;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[tokio::test]
-async fn accept_backoff_cancels_immediately_on_stop_signal() {
+async fn accept_backoff_cancels_on_stop_signal() {
     let (stop_tx, mut stop_rx) = watch::channel(None);
     let mut backoff = AcceptBackoff { failures: 5 };
     let started = Instant::now();
@@ -27,7 +27,7 @@ async fn accept_backoff_cancels_immediately_on_stop_signal() {
 }
 
 #[test]
-fn urgent_windows_session_budget_reserves_wal_window_inside_four_seconds() {
+fn urgent_windows_budget_reserves_wal_window() {
     let urgent = crate::ShutdownBudget::urgent_windows_session();
     let normal = crate::ShutdownBudget::normal();
     assert!(
@@ -49,8 +49,7 @@ fn urgent_windows_session_budget_reserves_wal_window_inside_four_seconds() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn urgent_session_shutdown_caps_ipc_drain_and_completes_wal_checkpoint_before_4s()
--> TestResult {
+async fn urgent_shutdown_caps_ipc_checkpoints_wal() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), None)?;
     let thread = engine.storage().create_thread(
@@ -96,7 +95,7 @@ async fn urgent_session_shutdown_caps_ipc_drain_and_completes_wal_checkpoint_bef
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn saturated_unix_ipc_exits_accept_loop_without_blocking_on_acquire_owned() -> TestResult {
+async fn saturated_unix_ipc_exits_without_blocking() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), None)?;
     let endpoint = daemon_ipc_endpoint(dir.path());
@@ -140,7 +139,7 @@ async fn saturated_unix_ipc_exits_accept_loop_without_blocking_on_acquire_owned(
 
 #[cfg(windows)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn saturated_windows_ipc_exits_accept_loop_without_blocking_on_acquire_owned() -> TestResult {
+async fn saturated_windows_ipc_exits_without_blocking() -> TestResult {
     use tokio::net::windows::named_pipe::ClientOptions;
 
     let dir = tempfile::tempdir()?;

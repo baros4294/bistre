@@ -81,7 +81,7 @@ pub(crate) fn scrub_fts5_for_forensic_delete(
                     );
                 }
                 if let Some(repair) = fts_repair {
-                    let _armed = repair.mark_stale_and_arm();
+                    let _armed = repair.arm_stale_repair();
                 }
                 return Err(BistreError::new(DiagnosticKey::StorageSearchIndexCorrupt));
             }

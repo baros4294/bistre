@@ -60,7 +60,7 @@ fn sample_cron_job(id: &str, name: &str) -> CronJobRecord {
 }
 
 #[test]
-fn import_settings_bundle_clamps_settings_and_applies_kv_mutations() -> TestResult {
+fn import_bundle_clamps_settings_applies_kv() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("bistre.sqlite"))?;
     storage.set_kv_meta("remove.me".to_owned(), "old".to_owned())?;
@@ -101,7 +101,7 @@ fn import_settings_bundle_clamps_settings_and_applies_kv_mutations() -> TestResu
 }
 
 #[test]
-fn import_settings_bundle_normalizes_assistant_badges_and_icons_like_upsert() -> TestResult {
+fn import_bundle_normalizes_assistant_badges_icons() -> TestResult {
     let dir = tempdir()?;
     let storage_import = StorageHandle::open_test_ephemeral(dir.path().join("import.sqlite"))?;
     let storage_direct = StorageHandle::open_test_ephemeral(dir.path().join("direct.sqlite"))?;
@@ -156,7 +156,7 @@ fn import_settings_bundle_normalizes_assistant_badges_and_icons_like_upsert() ->
 }
 
 #[test]
-fn import_settings_bundle_projects_clear_root_path_and_skip_invalid_rows() -> TestResult {
+fn import_bundle_projects_skip_invalid_rows() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("bistre.sqlite"))?;
     let local_folder = dir
@@ -226,7 +226,7 @@ fn import_settings_bundle_projects_clear_root_path_and_skip_invalid_rows() -> Te
 }
 
 #[test]
-fn import_settings_bundle_memories_preserve_source_thread_on_conflict() -> TestResult {
+fn import_bundle_memories_preserve_source_thread() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("bistre.sqlite"))?;
     let thread = storage.create_thread(None, "Origin Thread", ThreadMode::Act, None, None)?;
@@ -314,7 +314,7 @@ fn import_settings_bundle_memories_preserve_source_thread_on_conflict() -> TestR
 }
 
 #[test]
-fn import_settings_bundle_cron_jobs_trim_and_skip_empty_names() -> TestResult {
+fn import_bundle_cron_jobs_skip_empty() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("bistre.sqlite"))?;
 
@@ -343,7 +343,7 @@ fn import_settings_bundle_cron_jobs_trim_and_skip_empty_names() -> TestResult {
 }
 
 #[test]
-fn import_settings_bundle_rolls_back_entire_transaction_on_invalid_assistant_icon() -> TestResult {
+fn import_bundle_rolls_back_invalid_icon() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("bistre.sqlite"))?;
 

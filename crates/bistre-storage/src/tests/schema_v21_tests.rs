@@ -10,8 +10,7 @@ use crate::{CURRENT_SCHEMA_VERSION, StorageHandle};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn v20_to_v21_migrates_prompt_presets_without_hardcoded_starters_and_purges_legacy_builtins()
--> TestResult {
+fn v20_to_v21_migrates_prompt_presets() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("upgrade_v20.sqlite");
 
@@ -97,7 +96,7 @@ fn v20_to_v21_migrates_prompt_presets_without_hardcoded_starters_and_purges_lega
 }
 
 #[test]
-fn prompt_templates_crud_hide_usage_and_import_batch() -> TestResult {
+fn prompt_templates_crud_hide_usage_import() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("prompts_crud.sqlite");
     let storage = StorageHandle::open_test_ephemeral(&db_path)?;
@@ -181,7 +180,7 @@ fn prompt_templates_crud_hide_usage_and_import_batch() -> TestResult {
 }
 
 #[test]
-fn prompt_templates_import_batch_handles_ids_and_timestamps() -> TestResult {
+fn prompt_templates_import_ids_timestamps() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("prompts_import.sqlite");
     let storage = StorageHandle::open_test_ephemeral(&db_path)?;

@@ -6,7 +6,7 @@ use bistre_protocol::{AppSettings, BackgroundTaskStatus, GoalStatus, NodeRole, T
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn oversized_step_output_spills_to_overflow_blob_and_hydrates_lazily() {
+fn oversized_step_output_spills_hydrates_lazily() {
     let small = "{\"ok\":true}".to_owned();
     assert_eq!(spill_step_output(small.clone()), (small, None));
     let big = format!(
@@ -20,7 +20,7 @@ fn oversized_step_output_spills_to_overflow_blob_and_hydrates_lazily() {
 }
 
 #[test]
-fn spilled_step_output_round_trips_through_v8_schema() -> TestResult {
+fn spilled_step_output_roundtrips_v8_schema() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("v8.sqlite"))?;
     let thread = storage.create_thread(None, "Spill", ThreadMode::Act, None, None)?;
@@ -75,7 +75,7 @@ fn spilled_step_output_round_trips_through_v8_schema() -> TestResult {
 }
 
 #[test]
-fn corrupt_event_log_row_is_skipped_without_truncating_replay() -> TestResult {
+fn corrupt_event_row_skipped_during_replay() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("events.db");
     let storage = StorageHandle::open(&db_path)?;
@@ -98,7 +98,7 @@ fn corrupt_event_log_row_is_skipped_without_truncating_replay() -> TestResult {
 }
 
 #[test]
-fn forward_version_unknown_event_log_row_is_skipped_benignly() -> TestResult {
+fn forward_unknown_event_row_skipped_benignly() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("forward_events.db");
     let storage = StorageHandle::open(&db_path)?;
@@ -139,7 +139,7 @@ fn seed_mem(
 }
 
 #[test]
-fn scoped_memory_list_and_search_isolate_threads_projects_and_unassigned() -> TestResult {
+fn scoped_memory_list_search_isolate_scopes() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_scope.sqlite"))?;
     seed_mem(
@@ -248,7 +248,7 @@ fn mk_mem(
 }
 
 #[test]
-fn scoped_memory_upsert_and_delete_block_cross_scope_mutation() -> TestResult {
+fn scoped_memory_upsert_delete_block_cross() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_mut.sqlite"))?;
     let thread_entry = seed_mem(
@@ -340,7 +340,7 @@ fn scoped_memory_upsert_and_delete_block_cross_scope_mutation() -> TestResult {
 }
 
 #[test]
-fn memory_access_scope_allows_and_scoped_upsert_permit_global_and_own_project() -> TestResult {
+fn memory_access_scope_permits_global_project() -> TestResult {
     let scope_b = crate::MemoryAccessScope::new("thread-b", Some(" project-beta "));
     let unassigned = crate::MemoryAccessScope::new("thread-c", Some("   "));
 

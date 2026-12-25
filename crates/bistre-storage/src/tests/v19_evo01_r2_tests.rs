@@ -15,7 +15,7 @@ use crate::{AgentRunUpdate, CreateAgentRunParams, ScopedHistoryQuery, StorageHan
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn v19_subagent_transcript_isolation_and_fifo_mailbox_cascade() -> TestResult {
+fn v19_subagent_isolation_fifo_mailbox() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("subagent_v19.sqlite"))?;
     let thread = storage.create_thread(None, "Parent Thread", ThreadMode::Act, None, None)?;
@@ -108,7 +108,7 @@ fn v19_subagent_transcript_isolation_and_fifo_mailbox_cascade() -> TestResult {
 }
 
 #[test]
-fn v19_memory_entries_fts_and_nul_stripping() -> TestResult {
+fn v19_memory_entries_fts_nul_strip() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("fts_mem_v19.sqlite"))?;
 
@@ -186,7 +186,7 @@ fn seed_scoped_history_fixture(
 }
 
 #[test]
-fn v19_scoped_history_search_enforces_workspace_and_privacy() -> TestResult {
+fn v19_scoped_search_enforces_workspace_privacy() -> TestResult {
     let dir = tempdir()?;
     let fx = seed_scoped_history_fixture(dir.path())?;
     let local_hits = fx.storage.search_nodes_scoped(
@@ -219,7 +219,7 @@ fn v19_scoped_history_search_enforces_workspace_and_privacy() -> TestResult {
 }
 
 #[test]
-fn v19_scoped_history_search_falls_back_to_ranked_or() -> TestResult {
+fn v19_scoped_search_ranked_fallback() -> TestResult {
     let dir = tempdir()?;
     let fx = seed_scoped_history_fixture(dir.path())?;
     let or_hits = fx.storage.search_nodes_scoped(
@@ -255,7 +255,7 @@ fn path_present(path: &Path) -> bool {
 /// 2. Batched `kv_meta` delete removes all 10 per-thread keys and leaves zero forensic byte remnants.
 /// 3. `has_pre_migration_backups` gates filesystem backup scans after the first prune.
 #[test]
-fn evo01_warm_readers_batched_kv_meta_backup_gate_and_zero_remnants() -> TestResult {
+fn evo01_warm_readers_kv_backup_gate() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("evo01.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -348,7 +348,7 @@ fn read_staged_chunks(
 }
 
 #[test]
-fn r2_s2_monotonic_chunks_and_r2_s7_terminal_clear_and_empty_parent_guard() -> TestResult {
+fn r2_monotonic_chunks_terminal_clear_guard() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("r2_chunks.sqlite"))?;
     let thread = storage.create_thread(None, "Chunks", ThreadMode::Act, None, None)?;
@@ -436,7 +436,7 @@ fn r2_s2_monotonic_chunks_and_r2_s7_terminal_clear_and_empty_parent_guard() -> T
 }
 
 #[test]
-fn wallet_meta_spend_filters_job_and_model() {
+fn wallet_meta_spend_filters_job_model() {
     use crate::wallet_repo::extract_committed_meta_spend;
 
     let meta = r#"{"request_id":"req-1","provider_id":"p1","model_id":"test-chat-model","cost_micros":500}"#;
@@ -466,7 +466,7 @@ fn corrupt_fts_shadow(storage: &StorageHandle, shadow_table: &str) -> TestResult
 }
 
 #[test]
-fn search_nodes_word_trigram_and_corrupt_fallbacks() -> TestResult {
+fn search_nodes_word_trigram_corrupt_fallback() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("search_fallbacks.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -523,7 +523,7 @@ fn search_nodes_word_trigram_and_corrupt_fallbacks() -> TestResult {
 }
 
 #[test]
-fn scoped_search_and_memory_fts_corrupt_and_filter_paths() -> TestResult {
+fn scoped_search_memory_fts_corrupt_paths() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("scoped_fallbacks.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -605,7 +605,7 @@ fn scoped_search_and_memory_fts_corrupt_and_filter_paths() -> TestResult {
 }
 
 #[test]
-fn memory_fts_pinned_mapping_and_corrupt_fallback() -> TestResult {
+fn memory_fts_pinned_corrupt_fallback() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("memory_fts_fallback.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -673,7 +673,7 @@ fn count_memory_fts_triggers(storage: &StorageHandle) -> Result<i64, Box<dyn std
 }
 
 #[test]
-fn memory_fts_corrupt_recovers_writes_thread_delete_and_rebuilds_on_reopen() -> TestResult {
+fn memory_fts_corrupt_recovers_rebuilds_reopen() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("memory_fts_write_recovery.sqlite");
     let storage = StorageHandle::open(&db_path)?;

@@ -375,8 +375,7 @@ mod tests {
     use crate::client::{daemon_ipc_endpoint, data_dir_instance_key};
 
     #[test]
-    fn single_instance_lock_isolates_distinct_data_dirs_and_blocks_duplicates()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn single_instance_lock_isolates_dirs() -> Result<(), Box<dyn std::error::Error>> {
         let dir_a = tempfile::tempdir()?;
         let dir_b = tempfile::tempdir()?;
         assert_ne!(

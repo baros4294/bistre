@@ -26,7 +26,7 @@ async fn wait_for(alive: bool, endpoint: &str) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_app_starts_the_daemon_uses_it_and_the_daemon_leaves_when_idle() -> TestResult {
+async fn daemon_starts_serves_exits_when_idle() -> TestResult {
     let dir = tempfile::tempdir()?;
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
     let endpoint = daemon_ipc_endpoint(dir.path());
@@ -65,7 +65,7 @@ async fn the_app_starts_the_daemon_uses_it_and_the_daemon_leaves_when_idle() -> 
 /// Req #7 (`D5-5`): `bistre-daemon --stop` triggers authenticated graceful shutdown, draining
 /// in-flight RPCs and checkpointing/truncating SQLite WAL cleanly on Windows & Unix.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn daemon_stop_flag_drains_inflight_rpc_and_checkpoints_wal() -> TestResult {
+async fn daemon_stop_flag_drains_rpc_checkpoints() -> TestResult {
     let dir = tempfile::tempdir()?;
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
     let endpoint = daemon_ipc_endpoint(dir.path());
@@ -139,7 +139,7 @@ async fn daemon_stop_flag_drains_inflight_rpc_and_checkpoints_wal() -> TestResul
 /// Req #7 (`D5-5`, Unix): `SIGTERM` gracefully stops the resident daemon and truncates WAL.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn unix_sigterm_gracefully_drains_and_checkpoints_wal() -> TestResult {
+async fn unix_sigterm_drains_checkpoints_wal() -> TestResult {
     let dir = tempfile::tempdir()?;
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
     let endpoint = daemon_ipc_endpoint(dir.path());
@@ -221,7 +221,7 @@ impl Drop for StalledDbusServer {
 /// failing with `data_folder_busy`.
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn linux_stalled_secret_service_binds_ipc_before_start_wait() -> TestResult {
+async fn stalled_secret_service_binds_ipc_early() -> TestResult {
     use std::process::Stdio;
     use tokio::io::AsyncReadExt;
 

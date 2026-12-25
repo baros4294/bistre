@@ -45,7 +45,7 @@ impl Fixture {
 }
 
 #[test]
-fn multi_branch_markdown_and_html_export_only_active_branch_in_order() -> TestResult {
+fn multi_branch_export_active_branch_only() -> TestResult {
     let f = Fixture::open("branch.sqlite", "Branching notes")?;
     let root = f.add(None, NodeRole::User, "Root question", None)?;
     let branch_a = f.add(
@@ -86,7 +86,7 @@ fn multi_branch_markdown_and_html_export_only_active_branch_in_order() -> TestRe
 }
 
 #[test]
-fn export_includes_timestamps_models_scrubs_volatile_meta_and_omits_empty_stubs() -> TestResult {
+fn export_includes_meta_scrubs_empty_stubs() -> TestResult {
     let f = Fixture::open("meta.sqlite", "Metadata check")?;
     f.storage.update_thread(
         f.tid.clone(),
@@ -140,7 +140,7 @@ fn export_includes_timestamps_models_scrubs_volatile_meta_and_omits_empty_stubs(
 }
 
 #[test]
-fn html_export_escapes_scripts_event_attributes_and_raw_html() -> TestResult {
+fn html_export_escapes_scripts_raw_html() -> TestResult {
     let f = Fixture::open(
         "xss.sqlite",
         r#"Chat </title><script>alert("title")</script>"#,
@@ -164,7 +164,7 @@ fn html_export_escapes_scripts_event_attributes_and_raw_html() -> TestResult {
 }
 
 #[test]
-fn export_falls_back_cleanly_when_active_head_is_absent() -> TestResult {
+fn export_falls_back_without_active_head() -> TestResult {
     let f = Fixture::open("no_head.sqlite", "No head")?;
     f.add(None, NodeRole::User, "Still exported", None)?;
     let conn = rusqlite::Connection::open(&f.db_path)?;
@@ -227,7 +227,7 @@ fn export_formats_utc_calendar_boundary_dates() -> TestResult {
 }
 
 #[test]
-fn export_options_filter_markdown_and_html_branch_thinking_and_tools() -> TestResult {
+fn export_options_filter_markdown_html() -> TestResult {
     let f = Fixture::open("opts_md.sqlite", "Filtered export")?;
     let u1 = f.add(None, NodeRole::User, "Debug the build", None)?;
     let _alt = f.add(
@@ -297,7 +297,7 @@ fn export_options_filter_markdown_and_html_branch_thinking_and_tools() -> TestRe
 }
 
 #[test]
-fn export_options_filter_json_branch_thinking_and_tools() -> TestResult {
+fn export_options_filter_json_branch_tools() -> TestResult {
     let f = Fixture::open("opts_json.sqlite", "Filtered JSON export")?;
     let u1 = f.add(None, NodeRole::User, "Debug the build", None)?;
     let alt = f.add(

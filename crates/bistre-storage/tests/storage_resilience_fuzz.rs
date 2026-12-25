@@ -220,7 +220,7 @@ fn run_bitflip_case(
 
 /// Seeded malformed-DB bit-flip and truncation fuzzing never panics and fails closed cleanly.
 #[test]
-fn seeded_malformed_db_bitflip_fuzz_never_panics_and_fails_closed() -> TestResult {
+fn seeded_malformed_db_bitflip_fails_closed() -> TestResult {
     let unseeded_env = match std::env::var("BISTRE_FUZZ_UNSEEDED") {
         Ok(v) => Some(v),
         Err(_) => None,
@@ -264,7 +264,7 @@ fn seeded_malformed_db_bitflip_fuzz_never_panics_and_fails_closed() -> TestResul
 }
 
 #[test]
-fn fuzz_config_defaults_unseeded_and_replay_seed_behave_deterministically() -> TestResult {
+fn fuzz_config_defaults_replay_seed_deterministic() -> TestResult {
     let default_cfg = resolve_fuzz_config(None, None)?;
     assert_eq!(default_cfg.seed, DEFAULT_FUZZ_SEED);
     assert_eq!(default_cfg.cases, DEFAULT_FUZZ_CASES);
@@ -289,7 +289,7 @@ fn fuzz_config_defaults_unseeded_and_replay_seed_behave_deterministically() -> T
     Ok(())
 }
 
-fn verify_legacy_fixture_rollback_and_upgrade(
+fn verify_legacy_fixture_rollback_upgrade(
     dir: &Path,
     from_v: u32,
 ) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
@@ -349,7 +349,7 @@ fn verify_legacy_fixture_rollback_and_upgrade(
 /// `pending_remote_deletions` as a standard rowid table with its due-index, and rejects
 /// `CURRENT_SCHEMA_VERSION + 1` fail-closed.
 #[test]
-fn full_schema_upgrade_matrix_reaches_current_and_rejects_downgrade() -> TestResult {
+fn schema_upgrade_matrix_rejects_downgrade() -> TestResult {
     let dir = tempdir()?;
     // Fresh v0 open upgrades cleanly to CURRENT_SCHEMA_VERSION.
     let fresh_path = dir.path().join("fresh_v0.sqlite");
@@ -361,7 +361,7 @@ fn full_schema_upgrade_matrix_reaches_current_and_rejects_downgrade() -> TestRes
     // and verify mid-migration crash rollback + clean upgrade to CURRENT_SCHEMA_VERSION.
     let mut last_path = fresh_path;
     for from_v in 15..CURRENT_SCHEMA_VERSION {
-        last_path = verify_legacy_fixture_rollback_and_upgrade(dir.path(), from_v)?;
+        last_path = verify_legacy_fixture_rollback_upgrade(dir.path(), from_v)?;
     }
     let matrix_path = last_path;
 
@@ -412,7 +412,7 @@ fn full_schema_upgrade_matrix_reaches_current_and_rejects_downgrade() -> TestRes
 /// Fault-injects `SQLITE_FULL` via `PRAGMA max_page_count` and verifies typed `StorageDiskFull`
 /// propagation plus post-fault integrity preservation without panics or corruption.
 #[test]
-fn sqlite_full_max_page_count_fault_injection_propagates_cleanly() -> TestResult {
+fn sqlite_full_page_count_fault_propagates() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("disk_full.sqlite");
     seed_populated_db(&db_path)?;
@@ -454,7 +454,7 @@ fn sqlite_full_max_page_count_fault_injection_propagates_cleanly() -> TestResult
 /// Verifies `pending_remote_deletions` idempotent enqueue, due-time & attempt-cap filtering,
 /// backoff update, and single/provider removal across DB reopen.
 #[test]
-fn pending_remote_deletions_queue_idempotency_backoff_and_reopen() -> TestResult {
+fn pending_remote_deletions_idempotent_backoff() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("pending_deletions.sqlite");
     let now = 1_700_000_000_000_i64;
@@ -516,7 +516,7 @@ fn pending_remote_deletions_queue_idempotency_backoff_and_reopen() -> TestResult
 /// non-replay-safe `pending` becomes `failed`, and replay-safe `pending`/`executing` become
 /// `pending` and return in `replayable_tool_intents`.
 #[test]
-fn v18_tool_execution_intents_crash_recovery_is_fail_closed() -> TestResult {
+fn v18_tool_intents_recovery_fail_closed() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("intents.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -618,7 +618,7 @@ fn seed_atomic_commit_run(
 
 /// Verifies single-transaction assistant commit + WAL clear and in-place manual continue on a leaf.
 #[test]
-fn atomic_assistant_commit_and_in_place_manual_continue_clear_wal_chunks() -> TestResult {
+fn atomic_commit_manual_continue_clears_wal() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("atomic_commit.sqlite"))?;
     let (thread_id, user_id, run_id) = seed_atomic_commit_run(&storage)?;
@@ -680,7 +680,7 @@ fn atomic_assistant_commit_and_in_place_manual_continue_clear_wal_chunks() -> Te
 
 /// Verifies manual continue inserts a sibling assistant branch and clears WAL when a child exists.
 #[test]
-fn atomic_manual_continue_branches_sibling_when_child_exists() -> TestResult {
+fn manual_continue_branches_sibling_on_child() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("atomic_branch.sqlite"))?;
     let (thread_id, user_id, run_id) = seed_atomic_commit_run(&storage)?;

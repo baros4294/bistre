@@ -5,7 +5,7 @@ const MEDIUM_IL: u32 = 0x2000;
 const HIGH_IL: u32 = 0x3000;
 
 #[test]
-fn owner_only_pipe_sddl_includes_protected_dacl_and_medium_sacl() {
+fn owner_pipe_sddl_dacl_medium_sacl() {
     let pipe_sddl = owner_only_pipe_sddl("S-1-5-21-100-200-300-1001", "", true);
     assert!(pipe_sddl.starts_with("D:P(A;;GA;;;S-1-5-21-100-200-300-1001)(A;;GA;;;SY)"));
     assert!(pipe_sddl.ends_with("S:(ML;;NW;;;ME)"));
@@ -18,7 +18,7 @@ fn owner_only_pipe_sddl_includes_protected_dacl_and_medium_sacl() {
 }
 
 #[test]
-fn peer_identity_policy_accepts_same_user_medium_and_high_rejects_low_and_appcontainer() {
+fn peer_identity_policy_enforces_integrity_levels() {
     // Same-user Medium and High peers (including Medium-vs-High elevation pairs) are allowed.
     assert!(peer_identity_allowed(
         true,

@@ -27,7 +27,7 @@ async fn oversized_frame_fails_locally_without_dialing() {
 }
 
 #[tokio::test]
-async fn close_now_tears_down_active_conn_even_when_conn_mutex_is_held() {
+async fn close_now_tears_down_held_conn() {
     let pool = IpcMuxPool::new("tcp://127.0.0.1:1".to_owned());
     let (tx, _rx) = mpsc::channel(1);
     let alive = Arc::new(AtomicBool::new(true));
@@ -98,8 +98,7 @@ async fn serve_unknown_diag_then_ok(listener: tokio::net::UnixListener) {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn mux_connection_survives_unknown_diagnostic_key_without_closing()
--> Result<(), Box<dyn std::error::Error>> {
+async fn mux_conn_survives_unknown_diagnostic_key() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let endpoint = format!("{}/mux-unknown-diag.sock", dir.path().display());
     let listener = tokio::net::UnixListener::bind(&endpoint)?;
@@ -259,7 +258,7 @@ mod unix_roundtrip_tests {
     }
 
     #[tokio::test]
-    async fn multiplexed_calls_roundtrip_pre_encoded_inline_and_chunked() -> TestResult {
+    async fn mux_calls_roundtrip_pre_encoded_frames() -> TestResult {
         let dir = tempfile::tempdir()?;
         let endpoint = format!("{}/mux_rt.sock", dir.path().display());
         let accepts = Arc::new(AtomicUsize::new(0));
@@ -320,7 +319,7 @@ mod unix_roundtrip_tests {
     }
 
     #[tokio::test]
-    async fn oversized_call_preserves_healthy_multiplexed_connection() -> TestResult {
+    async fn oversized_call_preserves_healthy_mux_conn() -> TestResult {
         let dir = tempfile::tempdir()?;
         let endpoint = format!("{}/mux_oversized.sock", dir.path().display());
         let accepts = Arc::new(AtomicUsize::new(0));
@@ -381,7 +380,7 @@ mod unix_roundtrip_tests {
     }
 
     #[tokio::test]
-    async fn single_shot_fallback_roundtrips_pre_encoded_request() -> TestResult {
+    async fn single_shot_roundtrips_pre_encoded_request() -> TestResult {
         let dir = tempfile::tempdir()?;
         let endpoint = format!("{}/single.sock", dir.path().display());
         let server = spawn_single_shot_server(&endpoint)?;

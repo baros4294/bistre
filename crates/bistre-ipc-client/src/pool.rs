@@ -265,7 +265,7 @@ impl IpcMuxPool {
                 }
             }
         };
-        self.write_and_await(conn, encoded, resp_rx, limit).await
+        self.write_await(conn, encoded, resp_rx, limit).await
     }
 
     async fn call_single_shot_on(
@@ -288,7 +288,7 @@ impl IpcMuxPool {
         validate_response(response, request_id)
     }
 
-    async fn write_and_await(
+    async fn write_await(
         &self,
         conn: Arc<MuxConnection>,
         encoded: EncodedRequest,
