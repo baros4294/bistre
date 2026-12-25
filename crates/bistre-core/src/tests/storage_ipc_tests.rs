@@ -277,7 +277,12 @@ fn bounded_reads_paginated_gc_and_archive_version_rejection() -> TestResult {
     for i in 0..560_u32 {
         root.write(format!("attachments/orphan_{i:04}.txt"), b"junk")?;
     }
-    let freed = crate::storage_files::clean_unused_storage_files(dir.path(), &storage)?;
+    let freed = crate::platform::storage_gc::clean_unused_storage_files_at(
+        dir.path(),
+        &storage,
+        std::time::SystemTime::now(),
+        std::time::Duration::ZERO,
+    )?;
     assert!(freed >= 560 * 4);
     assert!(root.exists("attachments/sql_keep.txt"));
     assert!(root.exists("attachments/steer_keep.txt"));

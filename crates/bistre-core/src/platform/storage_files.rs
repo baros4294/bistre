@@ -38,14 +38,16 @@ const MAX_EXPORT_THREADS: usize = 2_000;
 const MAX_EXPORT_NODES_PER_THREAD: usize = 10_000;
 
 fn is_vault_or_db_file(lower: &str) -> bool {
+    let rel = lower.strip_prefix('.').unwrap_or(lower);
     let name = Path::new(lower)
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or(lower);
-    lower.starts_with("bistre.sqlite")
-        || lower.starts_with("bistre.db")
-        || name.starts_with("vault")
-        || name.starts_with("bistre_vault")
+    let stem = name.strip_prefix('.').unwrap_or(name);
+    rel.starts_with("bistre.sqlite")
+        || rel.starts_with("bistre.db")
+        || stem.starts_with("vault")
+        || stem.starts_with("bistre_vault")
 }
 
 pub(super) fn has_ext_ci(path: &str, ext: &str) -> bool {
@@ -357,15 +359,20 @@ mod tests {
         bistre_protocol::atomic_write_bytes(&old.join("payload.bin"), b"installed long ago")?;
         clean_unused_storage_files(dir.path(), &storage)?;
         let exists = |p: &Path| std::fs::symlink_metadata(p).is_ok();
+        assert!(exists(&staged.join("payload.bin")), "staged update stays");
         assert!(
-            exists(&staged.join("payload.bin")),
-            "the staged update stays"
+            exists(&staged.join("payload.bin.partial")),
+            "fresh partial stays"
         );
+        assert!(!exists(&old.join("payload.bin")), "installed slot goes");
+        crate::platform::storage_gc::clean_unused_storage_files_at(
+            dir.path(),
+            &storage,
+            std::time::SystemTime::now(),
+            std::time::Duration::ZERO,
+        )?;
+        assert!(exists(&staged.join("payload.bin")));
         assert!(!exists(&staged.join("payload.bin.partial")));
-        assert!(
-            !exists(&old.join("payload.bin")),
-            "an installed version's slot goes"
-        );
         Ok(())
     }
 
