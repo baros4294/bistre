@@ -871,3 +871,132 @@ async fn the_advanced_endpoint_path_and_authentication_are_used() -> TestResult 
     assert_eq!(r1.header("x-api-key"), None);
     Ok(())
 }
+
+async fn stream_dialect_bg(
+    dialect: ProviderDialect,
+    base_suffix: &str,
+    script: Vec<crate::test_support::Scripted>,
+) -> Result<(BistreResult<StreamOutcome>, usize), Box<dyn std::error::Error>> {
+    use crate::test_support::{MockServer, keys, provider, user_turn};
+    let server = MockServer::start(script).await?;
+    let http = build_http_client()?;
+    let profile = provider(dialect, &format!("{}{base_suffix}", server.base()));
+    let cancel = AtomicBool::new(false);
+    let opts = StreamRequestOptions {
+        store: true,
+        background_long_decode: true,
+        ..StreamRequestOptions::default()
+    };
+    let res = stream_completion_with_options(
+        &http,
+        &profile,
+        &keys(&["k"]),
+        crate::test_support::TEST_CHAT_MODEL,
+        "",
+        &user_turn("hello"),
+        GenerationParams::default(),
+        None,
+        &opts,
+        &cancel,
+        |_| {},
+        |_| {},
+    )
+    .await;
+    Ok((res, server.finish().await.len()))
+}
+
+#[tokio::test]
+async fn openai_in_progress_early_eof_returns_retryable_eof_before_output() -> TestResult {
+    use crate::test_support::Scripted;
+    let frame = "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_early_eof\",\"status\":\"in_progress\"}}\n\n";
+    let (res, requests) =
+        stream_dialect_bg(ProviderDialect::OpenAi, "/v1", vec![Scripted::sse(frame)]).await?;
+    let err = res.err().ok_or("expected retryable eof_before_output")?;
+    assert_eq!(err.key, DiagnosticKey::ProviderStreamInterrupted);
+    assert_eq!(err.detail_code.as_deref(), Some("eof_before_output"));
+    assert!(crate::turn_context::is_auto_retryable(&err));
+    assert_eq!(requests, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn gemini_in_progress_eof_and_stream_io_return_retryable_errors() -> TestResult {
+    use crate::test_support::Scripted;
+    let eof_frame = "data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"int_early_eof\",\"status\":\"in_progress\"}}\n\n";
+    let (eof_res, eof_count) = stream_dialect_bg(
+        ProviderDialect::GoogleGemini,
+        "",
+        vec![Scripted::sse(eof_frame)],
+    )
+    .await?;
+    let eof_err = eof_res.err().ok_or("expected eof_before_output")?;
+    assert_eq!(eof_err.key, DiagnosticKey::ProviderStreamInterrupted);
+    assert_eq!(eof_err.detail_code.as_deref(), Some("eof_before_output"));
+    assert!(crate::turn_context::is_auto_retryable(&eof_err));
+    assert_eq!(eof_count, 1);
+
+    let io_frame = "data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"int_io_drop\",\"status\":\"in_progress\"}}\n\n";
+    let (io_res, io_count) = stream_dialect_bg(
+        ProviderDialect::GoogleGemini,
+        "",
+        vec![Scripted::sse(io_frame).truncated(4096)],
+    )
+    .await?;
+    let io_err = io_res.err().ok_or("expected stream_io error")?;
+    assert_eq!(io_err.key, DiagnosticKey::ProviderStreamInterrupted);
+    assert_eq!(io_err.detail_code.as_deref(), Some("stream_io"));
+    assert!(crate::turn_context::is_auto_retryable(&io_err));
+    assert_eq!(io_count, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn partial_output_before_disconnect_marks_interrupted_instead_of_retrying() -> TestResult {
+    use crate::test_support::Scripted;
+    let text_body = concat!(
+        "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_text\",\"status\":\"in_progress\"}}\n\n",
+        "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n",
+    );
+    let (text_res, _) = stream_dialect_bg(
+        ProviderDialect::OpenAi,
+        "/v1",
+        vec![Scripted::sse(text_body)],
+    )
+    .await?;
+    let text_out = text_res?;
+    assert!(text_out.interrupted);
+    assert_eq!(text_out.full_text, "partial");
+    assert_eq!(text_out.provider_response_id.as_deref(), Some("resp_text"));
+
+    let think_body = concat!(
+        "data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"int_think\",\"status\":\"in_progress\"}}\n\n",
+        "data: {\"event_type\":\"content.delta\",\"delta\":{\"type\":\"thought\",\"thought\":\"hmm\"}}\n\n",
+    );
+    let (think_res, _) = stream_dialect_bg(
+        ProviderDialect::GoogleGemini,
+        "",
+        vec![Scripted::sse(think_body).truncated(4096)],
+    )
+    .await?;
+    let think_out = think_res?;
+    assert!(think_out.interrupted);
+    assert_eq!(think_out.thinking_text, "hmm");
+    assert_eq!(think_out.provider_response_id.as_deref(), Some("int_think"));
+
+    let tool_body = concat!(
+        "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_tool\",\"status\":\"in_progress\"}}\n\n",
+        "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"call_id\":\"c1\",\"name\":\"read\"}}\n\n",
+        "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"call_id\":\"c1\",\"name\":\"read\",\"arguments\":\"{}\"}}\n\n",
+    );
+    let (tool_res, _) = stream_dialect_bg(
+        ProviderDialect::OpenAi,
+        "/v1",
+        vec![Scripted::sse(tool_body).truncated(4096)],
+    )
+    .await?;
+    let tool_out = tool_res?;
+    assert!(tool_out.interrupted);
+    assert_eq!(tool_out.tool_calls.len(), 1);
+    assert_eq!(tool_out.provider_response_id.as_deref(), Some("resp_tool"));
+    Ok(())
+}

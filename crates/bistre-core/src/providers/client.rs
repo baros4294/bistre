@@ -700,7 +700,6 @@ async fn stream_completion_inner(
         state.out.dispatched = true;
 
         let wire_dialect = baseline_wire.dialect;
-        let can_bg_resume = options.background_long_decode && store_server_state;
         let mut sse = SseFramer::new();
         let mut idle_tracker = StreamIdleTracker::for_effort(&effort, tokio::time::Instant::now());
         let mut epoch = resume_epoch();
@@ -721,8 +720,7 @@ async fn stream_completion_inner(
                 break;
             };
             let can_retry = |out: &StreamOutcome| {
-                !(can_bg_resume && out.provider_response_id.is_some())
-                    && crate::error_policy::may_retry_stream(&out.full_text, out.tool_calls.len())
+                crate::error_policy::may_retry_stream(&out.full_text, out.tool_calls.len())
                     && out.thinking_text.is_empty()
             };
             let next_chunk = match waited {
