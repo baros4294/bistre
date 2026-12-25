@@ -223,9 +223,7 @@ pub(crate) async fn acquire_writer_permit(
 }
 
 async fn complete_worktree_helper(
-    storage: &StorageHandle,
-    services: &StreamServices,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    (storage, services, events_tx): Infra<'_>,
     sub_run_id: Option<&str>,
     cancel_flag: &AtomicBool,
     wt: Option<&SubagentWorktreeState>,
@@ -288,7 +286,7 @@ pub(crate) async fn run_worktree_helper_task(
     }
     .await;
     let (out, wt) = res.unwrap_or_else(|err| (HelperRunOutcome::err(err, init_cost), None));
-    complete_worktree_helper(st, svc, tx, srid, ctx.cancel_flag, wt.as_ref(), out).await
+    complete_worktree_helper(infra, srid, ctx.cancel_flag, wt.as_ref(), out).await
 }
 
 pub(crate) fn writer_semaphore_for(
@@ -418,9 +416,7 @@ async fn run_resumed_subagent_task(
         Err(err) => (HelperRunOutcome::err(err, run.cost_micros), None),
     };
     let (_, bg_st, summary) = complete_worktree_helper(
-        st,
-        svc,
-        tx,
+        (st, svc, tx),
         Some(&run.id),
         &env.parent_cancel_flag,
         wt.as_ref(),
