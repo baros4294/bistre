@@ -187,6 +187,7 @@ impl InProcessEngine {
         origin: agent::RunApprovalPolicy,
         continuation_seed: Option<crate::continuation::ContinuationSeed>,
     ) -> BistreResult<String> {
+        let permit = self.try_acquire_maintenance_read("run_store_swap_in_progress")?;
         let durable_run = self.storage.create_agent_run(crate::CreateAgentRunParams {
             thread_id: turn.thread.id.clone(),
             parent_run_id: None,
@@ -196,7 +197,13 @@ impl InProcessEngine {
             unattended_policy: origin.policy,
             worktree_path: origin.sandbox.map(|p| p.display().to_string()),
         })?;
-        self.spawn_durable_run_worker(turn, durable_run, parent_user_node_id, continuation_seed)
+        self.spawn_run_worker_with_permit(
+            turn,
+            durable_run,
+            parent_user_node_id,
+            continuation_seed,
+            permit,
+        )
     }
 
     pub(crate) fn resume_auto_resumed_run(&self, run_id: &str, thread_id: &str) {
@@ -357,6 +364,24 @@ impl InProcessEngine {
         parent_user_node_id: String,
         continuation_seed: Option<crate::continuation::ContinuationSeed>,
     ) -> BistreResult<String> {
+        let permit = self.try_acquire_maintenance_read("run_store_swap_in_progress")?;
+        self.spawn_run_worker_with_permit(
+            turn,
+            durable_run,
+            parent_user_node_id,
+            continuation_seed,
+            permit,
+        )
+    }
+
+    fn spawn_run_worker_with_permit(
+        &self,
+        turn: crate::engine::engine_queries::PreparedTurn,
+        durable_run: AgentRunRecord,
+        parent_user_node_id: String,
+        continuation_seed: Option<crate::continuation::ContinuationSeed>,
+        maintenance_permit: tokio::sync::OwnedRwLockReadGuard<()>,
+    ) -> BistreResult<String> {
         use std::sync::{Arc, atomic::Ordering};
         let crate::engine::engine_queries::PreparedTurn {
             thread,
@@ -396,6 +421,7 @@ impl InProcessEngine {
         // Reap finished runs so the set stays bounded by the number of live runs.
         while tasks.try_join_next().is_some() {}
         tasks.spawn(async move {
+            let permit_guard = maintenance_permit;
             let lease_guard = power_lease;
             let final_node_id = Box::pin(execute_durable_stream_loop(
                 &storage,
@@ -434,6 +460,7 @@ impl InProcessEngine {
                 failed,
             };
             emit_logged(&storage, &events_tx, Some(thread_id), fin);
+            drop(permit_guard);
             // Signal completion only after all cleanup and RunFinished are committed.
             done_tx.send_replace(true);
         });

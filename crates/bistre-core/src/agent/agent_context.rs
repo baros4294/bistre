@@ -31,16 +31,35 @@ pub(crate) fn load_workspace_roots(storage: &StorageHandle) -> Vec<PathBuf> {
             roots.push(pb);
         }
     };
-    if let Ok(Some(primary)) = storage.get_kv_meta("agent.workspace_root") {
+    if let Some(primary) = crate::events::ok_or_warn(
+        storage.get_kv_meta("agent.workspace_root"),
+        "primary workspace root unreadable",
+    )
+    .flatten()
+    {
         push_unique(&primary);
     }
-    if let Ok(Some(raw_list)) = storage.get_kv_meta("agent.workspace_folders")
-        && let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&raw_list)
+    if let Some(raw_list) = crate::events::ok_or_warn(
+        storage.get_kv_meta("agent.workspace_folders"),
+        "workspace folders list unreadable",
+    )
+    .flatten()
     {
-        for item in items {
-            if let Some(s) = item.as_str() {
-                push_unique(s);
+        match serde_json::from_str::<Value>(&raw_list) {
+            Ok(Value::Array(items)) => {
+                for item in items.iter().filter_map(Value::as_str) {
+                    push_unique(item);
+                }
             }
+            Ok(_) => tracing::warn!(
+                key = DiagnosticKey::InvalidInput.as_key(),
+                "workspace folders kv_meta is not a JSON array"
+            ),
+            Err(err) => tracing::warn!(
+                key = DiagnosticKey::InvalidInput.as_key(),
+                %err,
+                "workspace folders kv_meta contains invalid JSON"
+            ),
         }
     }
     roots
@@ -482,7 +501,9 @@ pub(crate) fn opt_usize(args: &Value, key: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::build_web_search_url;
+    use super::{build_web_search_url, load_workspace_roots};
+    use bistre_storage::StorageHandle;
+    use std::path::PathBuf;
 
     #[test]
     fn build_web_search_url_supports_ddg_and_custom_templates()
@@ -501,6 +522,28 @@ mod tests {
             "https://search.example/q/rust/json"
         );
         assert!(u("file:///etc/passwd", "x").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn load_workspace_roots_deduplicates_and_handles_bad_json()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+        storage.set_kv_meta("agent.workspace_root".to_owned(), "/ws/primary".to_owned())?;
+        storage.set_kv_meta(
+            "agent.workspace_folders".to_owned(),
+            r#"["/ws/primary", "/ws/secondary", 42]"#.to_owned(),
+        )?;
+        assert_eq!(
+            load_workspace_roots(&storage),
+            vec![PathBuf::from("/ws/primary"), PathBuf::from("/ws/secondary")]
+        );
+        storage.set_kv_meta("agent.workspace_folders".to_owned(), "not-json".to_owned())?;
+        assert_eq!(
+            load_workspace_roots(&storage),
+            vec![PathBuf::from("/ws/primary")]
+        );
         Ok(())
     }
 }

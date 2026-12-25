@@ -15,7 +15,10 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
-    sync::archive::{package_sync_archive, sync_err, unpack_sync_archive},
+    sync::archive::{
+        StagedSyncArchive, commit_staged_sync_archive, package_sync_archive, stage_sync_archive,
+        sync_err,
+    },
     sync::backend::{
         PutOutcome, PutPrecondition, SyncBackend, normalize_remote_prefix, validate_sync_endpoint,
     },
@@ -310,14 +313,20 @@ async fn push_with_backend(
     })
 }
 
-/// Downloads the remote manifest and encrypted snapshot, verifies integrity and decrypts, then
-/// restores the workspace while preserving the local device's sync configuration.
-pub(crate) async fn pull_sync_snapshot(
+/// Downloaded, verified, decrypted, and staged sync pull ready for Phase 2 live commit.
+pub(crate) struct StagedSyncPull {
+    manifest: RemoteSyncManifest,
+    staged: StagedSyncArchive,
+}
+
+/// Phase 1: Downloads the remote manifest and encrypted snapshot, verifies integrity, decrypts,
+/// and stages all stores without acquiring the exclusive maintenance barrier.
+pub(crate) async fn stage_sync_pull(
     data_dir: &Path,
     storage: &Arc<StorageHandle>,
     vault: &Arc<LocalSecretVault>,
     passphrase: Option<String>,
-) -> BistreResult<SyncPullResult> {
+) -> BistreResult<StagedSyncPull> {
     let cfg = load_stored_config(storage)?;
     let backend = build_backend(&cfg, vault)?;
     let pass = resolve_passphrase(vault, passphrase)?;
@@ -326,15 +335,15 @@ pub(crate) async fn pull_sync_snapshot(
         storage,
         vault,
     };
-    pull_with_backend(&ctx, backend.as_ref(), cfg, pass.as_bytes()).await
+    stage_pull_with_backend(&ctx, backend.as_ref(), cfg, pass.as_bytes()).await
 }
 
-async fn pull_with_backend(
+async fn stage_pull_with_backend(
     ctx: &SyncContext<'_>,
     backend: &dyn SyncBackend,
     mut local_cfg: StoredSyncConfig,
     passphrase: &[u8],
-) -> BistreResult<SyncPullResult> {
+) -> BistreResult<StagedSyncPull> {
     let (manifest, _) = backend
         .get_manifest()
         .await?
@@ -360,7 +369,7 @@ async fn pull_with_backend(
         manifest.content_hash.clone(),
     );
     let encoded_cfg = encode_stored_config(&local_cfg)?;
-    let restore = unpack_sync_archive(
+    let staged = stage_sync_archive(
         ctx.data_dir,
         ctx.storage,
         ctx.vault,
@@ -369,5 +378,19 @@ async fn pull_with_backend(
         &[(KV_SYNC_CONFIG_KEY, encoded_cfg.as_str())],
     )?;
 
-    Ok(SyncPullResult { manifest, restore })
+    Ok(StagedSyncPull { manifest, staged })
+}
+
+/// Phase 2: Commits a previously staged sync pull onto live SQLite, attachments, and vault.
+pub(crate) fn commit_sync_pull(
+    data_dir: &Path,
+    storage: &StorageHandle,
+    vault: &LocalSecretVault,
+    staged_pull: StagedSyncPull,
+) -> BistreResult<SyncPullResult> {
+    let restore = commit_staged_sync_archive(data_dir, storage, vault, staged_pull.staged)?;
+    Ok(SyncPullResult {
+        manifest: staged_pull.manifest,
+        restore,
+    })
 }

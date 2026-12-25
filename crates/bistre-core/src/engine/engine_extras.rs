@@ -123,11 +123,16 @@ impl InProcessEngine {
             if self.active_runs.load(Ordering::SeqCst) > 0 {
                 return Err(crate::tool_spill::err_running("storage_gc_active_runs"));
             }
-            let Ok(_maint) = self.maintenance_lock.try_lock() else {
+            let Ok(maint) = Arc::clone(&self.maintenance_lock).try_lock_owned() else {
                 return Err(crate::tool_spill::err_running("storage_gc_maintenance_busy"));
             };
+            let permit = self.try_acquire_maintenance_read("storage_gc_store_swap_in_progress")?;
             let (data_dir, storage) = (self.data_dir.clone(), Arc::clone(&self.storage));
-            blocking(move || storage_files::clean_unused_storage_files(&data_dir, &storage)).await
+            blocking(move || {
+                let (_maint, _permit) = (maint, permit);
+                storage_files::clean_unused_storage_files(&data_dir, &storage)
+            })
+            .await
         };
     }
 

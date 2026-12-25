@@ -351,11 +351,16 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped Gradle cache; every jar is SHA-256 verified by verification-metadata.xml
           path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: setup-java-${{ runner.os }}-x64-gradle-v2-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+            !~/.gradle/caches/modules-2/**/*.lock
+            !~/.gradle/caches/modules-2/**/gc.properties
+            !~/.gradle/wrapper/dists/**/*.zip
+            !~/.gradle/wrapper/dists/**/*.lck
+            !~/.gradle/wrapper/dists/**/*.part
+          key: setup-java-${{ runner.os }}-x64-gradle-v3-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
           restore-keys: |
-            setup-java-${{ runner.os }}-x64-gradle-v2-
+            setup-java-${{ runner.os }}-x64-gradle-v3-
       - name: Install Gradle Maven Central mirror init script
         shell: bash
         run: |
