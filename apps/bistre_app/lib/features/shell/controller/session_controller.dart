@@ -1414,17 +1414,32 @@ class SessionController {
       );
   }
 
+  static String _clipPayload(String text, int max) =>
+      text.length > max ? text.substring(0, wholeUnits(text, max)) : text;
+
   void recordToolActivityFor(ToolActivityEntry entry) {
-    final capped = entry.outputText.length > kMaxToolActivityOutputChars
-        ? entry.copyWithOutput(
-            entry.outputText.substring(
-              0,
-              wholeUnits(entry.outputText, kMaxToolActivityOutputChars),
+    final diff = entry.diffText;
+    final needsCap =
+        entry.outputText.length > kMaxToolActivityOutputChars ||
+        entry.argumentsJson.length > kMaxToolActivityArgsChars ||
+        (diff != null && diff.length > kMaxToolActivityDiffChars);
+    final capped = needsCap
+        ? entry.copyWithPayloads(
+            argumentsJson: _clipPayload(
+              entry.argumentsJson,
+              kMaxToolActivityArgsChars,
             ),
+            outputText: _clipPayload(
+              entry.outputText,
+              kMaxToolActivityOutputChars,
+            ),
+            diffText: diff == null
+                ? null
+                : _clipPayload(diff, kMaxToolActivityDiffChars),
           )
         : entry;
     final list = List<ToolActivityEntry>.of(
-      _ses.toolActivitiesByThread[entry.threadId] ??
+      _ses.toolActivitiesByThread.remove(entry.threadId) ??
           const <ToolActivityEntry>[],
     );
     final idx = list.indexWhere(

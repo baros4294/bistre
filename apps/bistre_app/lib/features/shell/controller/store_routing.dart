@@ -84,6 +84,12 @@ final class ShellStoreBindings {
       ]),
       panes = Listenable.merge([prefs, prefs.panelRevision]),
       modal = Listenable.merge([prefs, prefs.panelRevision, media]),
+      settings = Listenable.merge([
+        prefs,
+        prefs.panelRevision,
+        catalog,
+        session.settingsDiagnosticRevision,
+      ]),
       windowTitle = Listenable.merge([thread, prefs, prefs.panelRevision]);
 
   final SessionStore _session;
@@ -93,7 +99,7 @@ final class ShellStoreBindings {
 
   final Listenable feed, feedUpdates, composer, header, sidebar;
   final Listenable sidebarFilter, sidebarAssistants, workspace, panes;
-  final Listenable modal, windowTitle;
+  final Listenable modal, settings, windowTitle;
 
   Listenable sidebarList(bool assistantTab) =>
       assistantTab ? sidebarAssistants : sidebarFilter;
