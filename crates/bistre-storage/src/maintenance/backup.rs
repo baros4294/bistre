@@ -17,7 +17,7 @@ use rusqlite::{
 
 use crate::durability::{
     STORAGE_DETAIL_READONLY, StorageErrorKind, append_os_suffix, classify_storage_error,
-    map_sqlite_err, open_readonly_connection,
+    err_detail, map_sqlite_err, open_readonly_connection,
 };
 use crate::maintenance::post_boot::verify_db_quick_check;
 
@@ -34,14 +34,12 @@ pub(crate) fn acquire_migration_lock(db_path: &Path) -> BistreResult<std::fs::Fi
         .write(true)
         .truncate(false)
         .open(&lock_path)
-        .map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::StorageIoError, "migrate_lock_open")
-        })?;
+        .map_err(|_| err_detail(DiagnosticKey::StorageIoError, "migrate_lock_open"))?;
     if let Err(err) = restrict_file_permissions(&lock_path) {
         tracing::debug!(error = %err, "migration lock permission hardening skipped");
     }
     file.lock()
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageBusy, "migrate_lock"))?;
+        .map_err(|_| err_detail(DiagnosticKey::StorageBusy, "migrate_lock"))?;
     Ok(file)
 }
 
@@ -121,7 +119,7 @@ pub(crate) fn record_backup_stall(busy_retries: &mut u32, max: u32) -> BistreRes
     *busy_retries = busy_retries.saturating_add(1);
     (*busy_retries <= max)
         .then_some(())
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageBusy, "backup_busy"))
+        .ok_or_else(|| err_detail(DiagnosticKey::StorageBusy, "backup_busy"))
 }
 
 pub(crate) fn check_backup_progress(
@@ -158,10 +156,7 @@ fn run_online_backup_with_budget(
     let (mut busy_retries, mut prev_remaining) = (0_u32, None);
     loop {
         if start.elapsed() >= max_duration {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::StorageBusy,
-                "backup_timeout",
-            ));
+            return Err(err_detail(DiagnosticKey::StorageBusy, "backup_timeout"));
         }
         match backup.step(BACKUP_PAGES_PER_STEP) {
             Ok(StepResult::Done) => return Ok(()),
@@ -208,7 +203,7 @@ fn map_backup_sqlite_err(
     }
 }
 
-fn remove_file_if_exists(path: &Path, context: &str) -> bool {
+pub(crate) fn remove_file_if_exists(path: &Path, context: &str) -> bool {
     match std::fs::remove_file(path) {
         Ok(()) => true,
         Err(err) => {
@@ -221,7 +216,7 @@ fn remove_file_if_exists(path: &Path, context: &str) -> bool {
 }
 
 pub(crate) fn remove_sqlite_sidecars(path: &Path) {
-    for suffix in ["-journal", "-wal", "-shm"] {
+    for suffix in ["-journal", "-wal", "-shm", ".clean-boot"] {
         remove_file_if_exists(&append_os_suffix(path, suffix), "sqlite_sidecar");
     }
 }
@@ -339,16 +334,12 @@ pub(crate) fn cleanup_orphaned_logs(conn: &Connection, db_path: &Path) {
     let Some(data_dir) = db_path.parent() else {
         return;
     };
-    let mut known = HashSet::new();
-    if let Ok(mut stmt) = conn.prepare("SELECT id FROM background_tasks")
-        && let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0))
-    {
-        for id in rows.flatten() {
-            known.insert(id);
-        }
-    }
-    let log_dir = data_dir.join("task_logs");
-    let Ok(entries) = std::fs::read_dir(&log_dir) else {
+    let known: HashSet<String> =
+        match crate::query_all(conn, "SELECT id FROM background_tasks", [], |r| r.get(0)) {
+            Ok(ids) => ids.into_iter().collect(),
+            Err(_) => HashSet::new(),
+        };
+    let Ok(entries) = std::fs::read_dir(data_dir.join("task_logs")) else {
         return;
     };
     let mut removed = 0_usize;

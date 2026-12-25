@@ -42,24 +42,40 @@ pub struct StagedChunkWrite {
 }
 
 #[derive(Default, Debug)]
+struct StreamBuf {
+    held_cr: bool,
+    unsaved: Vec<String>,
+    unsaved_bytes: usize,
+    first_unsaved_ms: Option<f64>,
+    next_seq: i64,
+}
+
+#[derive(Default, Debug)]
 pub struct StreamingWalCheckpointer {
-    held_cr: HashMap<StreamKey, bool>,
-    unsaved: HashMap<StreamKey, Vec<String>>,
-    unsaved_bytes: HashMap<StreamKey, usize>,
-    first_unsaved_ms: HashMap<StreamKey, f64>,
-    next_seq: HashMap<StreamKey, i64>,
+    streams: HashMap<StreamKey, StreamBuf>,
+}
+
+fn emit_stream_chunk(key: &StreamKey, buf: &mut StreamBuf) -> Option<StagedChunkWrite> {
+    buf.unsaved_bytes = 0;
+    buf.first_unsaved_ms = None;
+    let payload = std::mem::take(&mut buf.unsaved).concat();
+    if payload.is_empty() {
+        return None;
+    }
+    let seq = buf.next_seq;
+    buf.next_seq = seq.saturating_add(1);
+    Some(StagedChunkWrite {
+        run_id: key.0.clone(),
+        kind: key.1,
+        seq,
+        payload,
+    })
 }
 
 impl StreamingWalCheckpointer {
     /// Zero-copy fast path when `!held_cr && !raw_delta.as_bytes().contains(&b'\r')`.
-    fn normalize_delta<'a>(
-        &mut self,
-        run_id: &str,
-        kind: ChunkKind,
-        raw_delta: &'a str,
-    ) -> Cow<'a, str> {
-        let key = (run_id.to_owned(), kind);
-        let held = self.held_cr.get(&key).copied().unwrap_or(false);
+    fn normalize_delta<'a>(&mut self, key: &StreamKey, raw_delta: &'a str) -> Cow<'a, str> {
+        let held = self.streams.get(key).is_some_and(|b| b.held_cr);
         if raw_delta.is_empty() {
             return Cow::Borrowed("");
         }
@@ -70,15 +86,14 @@ impl StreamingWalCheckpointer {
         let mut out = String::with_capacity(raw_delta.len() + usize::from(held));
         if held {
             out.push('\n');
-            if let Some(rest) = s.strip_prefix('\n') {
-                s = rest;
-            }
+            s = s.strip_prefix('\n').unwrap_or(s);
         }
+        let buf = self.streams.entry(key.clone()).or_default();
         if let Some(rest) = s.strip_suffix('\r') {
-            self.held_cr.insert(key, true);
+            buf.held_cr = true;
             s = rest;
         } else {
-            self.held_cr.insert(key, false);
+            buf.held_cr = false;
         }
         if s.as_bytes().contains(&b'\r') {
             out.push_str(&s.replace("\r\n", "\n").replace('\r', "\n"));
@@ -88,52 +103,27 @@ impl StreamingWalCheckpointer {
         Cow::Owned(out)
     }
 
-    fn bytes_for(&self, key: &StreamKey) -> usize {
-        self.unsaved_bytes.get(key).copied().unwrap_or(0)
-    }
-
-    fn emit_stream_chunk(&mut self, key: StreamKey, parts: &[String]) -> Option<StagedChunkWrite> {
-        self.unsaved_bytes.insert(key.clone(), 0);
-        self.first_unsaved_ms.remove(&key);
-        let payload = parts.concat();
-        if payload.is_empty() {
-            return None;
-        }
-        let seq = self.next_seq.get(&key).copied().unwrap_or(0);
-        self.next_seq.insert(key.clone(), seq.saturating_add(1));
-        Some(StagedChunkWrite {
-            run_id: key.0,
-            kind: key.1,
-            seq,
-            payload,
-        })
-    }
-
     fn collect_flush_batch(
         &mut self,
         ts_ms: f64,
         force_key: Option<(&str, ChunkKind)>,
     ) -> Vec<StagedChunkWrite> {
-        let keys: Vec<StreamKey> = self.unsaved_bytes.keys().cloned().collect();
-        let mut batch = Vec::new();
-        for key in keys {
-            let b = self.bytes_for(&key);
-            if b == 0 {
-                continue;
-            }
-            let age = ts_ms - self.first_unsaved_ms.get(&key).copied().unwrap_or(ts_ms);
-            let is_forced = force_key.is_some_and(|(fr, fk)| fr == key.0 && fk == key.1);
-            if is_forced
-                || b >= WAL_FLUSH_BYTES_HARD
-                || (b > WAL_FLUSH_BYTES_SAFE && age >= WAL_PIGGYBACK_AGE_MS)
-            {
-                let chunks = self.unsaved.remove(&key).unwrap_or_default();
-                if let Some(item) = self.emit_stream_chunk(key, &chunks) {
-                    batch.push(item);
+        self.streams
+            .iter_mut()
+            .filter_map(|(key, buf)| {
+                let b = buf.unsaved_bytes;
+                if b == 0 {
+                    return None;
                 }
-            }
-        }
-        batch
+                let age = ts_ms - buf.first_unsaved_ms.unwrap_or(ts_ms);
+                let forced = force_key.is_some_and(|(fr, fk)| fr == key.0 && fk == key.1);
+                (forced
+                    || b >= WAL_FLUSH_BYTES_HARD
+                    || (b > WAL_FLUSH_BYTES_SAFE && age >= WAL_PIGGYBACK_AGE_MS))
+                    .then(|| emit_stream_chunk(key, buf))
+                    .flatten()
+            })
+            .collect()
     }
 
     pub fn on_chunk<'a>(
@@ -143,26 +133,21 @@ impl StreamingWalCheckpointer {
         raw_delta: &'a str,
         ts_ms: f64,
     ) -> (Cow<'a, str>, Vec<StagedChunkWrite>) {
-        let normalized = self.normalize_delta(run_id, kind, raw_delta);
         let key = (run_id.to_owned(), kind);
+        let normalized = self.normalize_delta(&key, raw_delta);
         if !normalized.is_empty() {
-            let prev_b = self.bytes_for(&key);
-            if prev_b == 0 {
-                self.first_unsaved_ms.insert(key.clone(), ts_ms);
+            let buf = self.streams.entry(key.clone()).or_default();
+            if buf.unsaved_bytes == 0 {
+                buf.first_unsaved_ms = Some(ts_ms);
             }
-            self.unsaved
-                .entry(key.clone())
-                .or_default()
-                .push(normalized.as_ref().to_owned());
-            let b = self.unsaved_bytes.entry(key.clone()).or_insert(0);
-            *b = b.saturating_add(normalized.len());
+            buf.unsaved.push(normalized.as_ref().to_owned());
+            buf.unsaved_bytes = buf.unsaved_bytes.saturating_add(normalized.len());
         }
-        let cur_b = self.bytes_for(&key);
+        let cur_b = self.streams.get(&key).map_or(0, |b| b.unsaved_bytes);
         let should_flush = cur_b >= WAL_FLUSH_BYTES_HARD
-            || self.unsaved_bytes.iter().any(|(k, &b)| {
-                b > WAL_FLUSH_BYTES_SAFE
-                    && (ts_ms - self.first_unsaved_ms.get(k).copied().unwrap_or(ts_ms))
-                        >= WAL_FLUSH_AGE_MS_THRESHOLD
+            || self.streams.values().any(|b| {
+                b.unsaved_bytes > WAL_FLUSH_BYTES_SAFE
+                    && (ts_ms - b.first_unsaved_ms.unwrap_or(ts_ms)) >= WAL_FLUSH_AGE_MS_THRESHOLD
             });
         let batch = if should_flush {
             let force = (cur_b > WAL_FLUSH_BYTES_SAFE).then_some((run_id, kind));
@@ -174,10 +159,10 @@ impl StreamingWalCheckpointer {
     }
 
     pub fn on_tick(&mut self, ts_ms: f64) -> Vec<StagedChunkWrite> {
-        let trigger = self.unsaved_bytes.iter().find_map(|(k, &b)| {
-            let age = ts_ms - self.first_unsaved_ms.get(k).copied().unwrap_or(ts_ms);
-            (b >= WAL_FLUSH_BYTES_HARD
-                || (b > WAL_FLUSH_BYTES_SAFE && age >= WAL_TICK_AGE_MS_THRESHOLD))
+        let trigger = self.streams.iter().find_map(|(k, b)| {
+            let age = ts_ms - b.first_unsaved_ms.unwrap_or(ts_ms);
+            (b.unsaved_bytes >= WAL_FLUSH_BYTES_HARD
+                || (b.unsaved_bytes > WAL_FLUSH_BYTES_SAFE && age >= WAL_TICK_AGE_MS_THRESHOLD))
                 .then(|| k.clone())
         });
         match trigger {
@@ -194,23 +179,23 @@ impl StreamingWalCheckpointer {
     ) -> (Option<&'static str>, Vec<StagedChunkWrite>) {
         let key = (run_id.to_owned(), kind);
         let mut tail = None;
-        if self.held_cr.remove(&key).unwrap_or(false) {
+        if let Some(buf) = self.streams.get_mut(&key)
+            && std::mem::take(&mut buf.held_cr)
+        {
             tail = Some("\n");
-            self.unsaved
-                .entry(key.clone())
-                .or_default()
-                .push("\n".to_owned());
-            let b = self.unsaved_bytes.entry(key.clone()).or_insert(0);
-            *b = b.saturating_add(1);
+            buf.unsaved.push("\n".to_owned());
+            buf.unsaved_bytes = buf.unsaved_bytes.saturating_add(1);
         }
-        let batch = if self.bytes_for(&key) > 0 {
+        let batch = if self.streams.get(&key).is_some_and(|b| b.unsaved_bytes > 0) {
             self.collect_flush_batch(ts_ms, Some((run_id, kind)))
         } else {
             Vec::new()
         };
-        self.unsaved.remove(&key);
-        self.unsaved_bytes.remove(&key);
-        self.first_unsaved_ms.remove(&key);
+        if let Some(buf) = self.streams.get_mut(&key) {
+            buf.unsaved.clear();
+            buf.unsaved_bytes = 0;
+            buf.first_unsaved_ms = None;
+        }
         (tail, batch)
     }
 
@@ -223,37 +208,33 @@ impl StreamingWalCheckpointer {
             if !item.payload.is_empty() {
                 grouped.entry(key.clone()).or_default().push(item.payload);
             }
-            let seq = self.next_seq.entry(key).or_insert(0);
-            *seq = seq.saturating_sub(1);
+            let buf = self.streams.entry(key).or_default();
+            buf.next_seq = buf.next_seq.saturating_sub(1);
         }
         for (key, mut restaged) in grouped {
             let added: usize = restaged.iter().map(String::len).sum();
-            restaged.extend(self.unsaved.remove(&key).unwrap_or_default());
-            self.unsaved.insert(key.clone(), restaged);
-            let bytes = self.unsaved_bytes.entry(key.clone()).or_insert(0);
-            *bytes = bytes.saturating_add(added);
-            self.first_unsaved_ms
-                .entry(key)
-                .and_modify(|prev| *prev = prev.min(ts_ms))
-                .or_insert(ts_ms);
+            let buf = self.streams.entry(key).or_default();
+            restaged.extend(std::mem::take(&mut buf.unsaved));
+            buf.unsaved = restaged;
+            buf.unsaved_bytes = buf.unsaved_bytes.saturating_add(added);
+            buf.first_unsaved_ms = Some(buf.first_unsaved_ms.map_or(ts_ms, |p| p.min(ts_ms)));
         }
     }
 
     #[must_use]
     pub fn total_unsaved_bytes(&self) -> usize {
-        self.unsaved_bytes
+        self.streams
             .values()
-            .copied()
+            .map(|b| b.unsaved_bytes)
             .fold(0, usize::saturating_add)
     }
 
     /// Forces every stream with unsaved bytes into a flush batch (used for hard-threshold
     /// blocking fallback under writer queue saturation).
     pub fn drain_all(&mut self, _ts_ms: f64) -> Vec<StagedChunkWrite> {
-        let drained: Vec<_> = self.unsaved.drain().collect();
-        drained
-            .into_iter()
-            .filter_map(|(k, p)| self.emit_stream_chunk(k, &p))
+        self.streams
+            .iter_mut()
+            .filter_map(|(k, b)| emit_stream_chunk(k, b))
             .collect()
     }
 }

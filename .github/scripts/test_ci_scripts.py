@@ -1370,7 +1370,10 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = pathlib.Path(tmpdir)
             files = self._make_release_files(
-                extra_files=[{"filename": "docs/specs/10-silent-ota-and-distribution.md", "patch": "+note"}]
+                extra_files=[
+                    {"filename": "CONTRIBUTING.md", "patch": "+doc sync"},
+                    {"filename": "docs/specs/10-silent-ota-and-distribution.md", "patch": "+note"},
+                ]
             )
             self.assertEqual(
                 self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files),
@@ -1411,9 +1414,12 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 {"filename": ".guard/policy.lock.json", "patch": "+{}"},
                 {"filename": ".github/workflows/ci.yml", "patch": "+# wf"},
                 {"filename": "justfile", "patch": "+# recipe"},
+                {"filename": "SECURITY.md", "patch": "+# security"},
+                {"filename": "AGENTS.md", "patch": "+# agents"},
                 {"filename": "docs/diagram.png", "patch": "+binary"},
                 {"filename": "docs/../README.md", "patch": "+escape"},
                 {"filename": "docs/notes.md", "previous_filename": "crates/bistre-core/src/lib.rs", "patch": "+mv"},
+                {"filename": "CONTRIBUTING.md", "previous_filename": "SECURITY.md", "patch": "+mv"},
             ):
                 with self.subTest(disallowed=disallowed["filename"]):
                     files = self._make_release_files(extra_files=[disallowed])
@@ -5720,11 +5726,11 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             "\n  packaging-validate:\n", 1
         )[0]
         gradle_key = (
-            "key: setup-java-${{ runner.os }}-x64-gradle-"
+            "key: setup-java-${{ runner.os }}-x64-gradle-v2-"
             "${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', "
             "'apps/bistre_app/android/gradle/verification-metadata.xml') }}"
         )
-        gradle_restore_prefix = "setup-java-${{ runner.os }}-x64-gradle-"
+        gradle_restore_prefix = "setup-java-${{ runner.os }}-x64-gradle-v2-"
         self.assertIn(gradle_key, ci_android_apk_job)
         self.assertIn(gradle_key, ci_android_perf_job)
         self.assertIn(gradle_key, android_job)
@@ -6769,6 +6775,117 @@ sys.exit(0)
             all_shards,
         )
 
+    def test_discover_workspace_crates_uses_tomllib_and_matches_cargo_metadata(self) -> None:
+        ci_planner = self._load_planner()
+        planner_src = (REPO_ROOT / "tools" / "bistre_guard" / "scripts" / "ci_planner.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn('"cargo", "metadata"', planner_src)
+        self.assertIn("tomllib", planner_src)
+
+        discovered = ci_planner.discover_workspace_crates(REPO_ROOT)
+        self.assertIn("bistre-core", discovered)
+        self.assertIn("bistre-ffi", discovered)
+        self.assertIn("bistre-daemon", discovered)
+        self.assertIn("bistre-lint-ast", discovered)
+
+        # Verify exact graph parity with `cargo metadata --no-deps --format-version 1` when cargo is available.
+        cargo_proc = subprocess.run(
+            ["cargo", "metadata", "--no-deps", "--format-version", "1", "--offline"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if cargo_proc.returncode == 0:
+            meta = json.loads(cargo_proc.stdout)
+            workspace_ids = set(meta.get("workspace_members", []))
+            cargo_pkgs: dict[str, tuple[dict, str]] = {}
+            for pkg in meta.get("packages", []):
+                if pkg.get("id") not in workspace_ids:
+                    continue
+                rel_dir = pathlib.Path(pkg["manifest_path"]).parent.relative_to(REPO_ROOT).as_posix().rstrip("/")
+                if rel_dir not in ("", "."):
+                    cargo_pkgs[pkg["name"]] = (pkg, rel_dir)
+            expected = {
+                name: {
+                    "rel_dir": rel_dir,
+                    "workspace_deps": sorted(
+                        {
+                            dep["name"]
+                            for dep in pkg.get("dependencies", [])
+                            if dep["name"] in cargo_pkgs and dep.get("path")
+                        }
+                    ),
+                    "platform_cfg_files": [],
+                }
+                for name, (pkg, rel_dir) in sorted(cargo_pkgs.items())
+            }
+            self.assertEqual(discovered, expected)
+
+        # Verify glob members, exclude, target/dev/build deps, renamed path deps, and invalid TOML fallback.
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "Cargo.toml").write_text(
+                '[workspace]\n'
+                'members = ["crates/*"]\n'
+                'exclude = ["crates/ignored"]\n'
+                '[workspace.dependencies]\n'
+                'alpha = { path = "crates/alpha" }\n',
+                encoding="utf-8",
+            )
+            for crate_name, body in (
+                ("alpha", '[package]\nname = "alpha"\n'),
+                (
+                    "beta",
+                    '[package]\nname = "beta"\n'
+                    '[dependencies]\nalpha.workspace = true\n'
+                    '[target.\'cfg(unix)\'.dev-dependencies]\n'
+                    'a_alias = { package = "alpha", path = "../alpha" }\n',
+                ),
+                ("ignored", '[package]\nname = "ignored"\n'),
+            ):
+                cdir = root / "crates" / crate_name
+                cdir.mkdir(parents=True)
+                (cdir / "Cargo.toml").write_text(body, encoding="utf-8")
+
+            custom = ci_planner.discover_workspace_crates(root)
+            self.assertEqual(sorted(custom.keys()), ["alpha", "beta"])
+            self.assertEqual(custom["beta"]["workspace_deps"], ["alpha"])
+
+            (root / "Cargo.toml").write_text("not valid toml === [\n", encoding="utf-8")
+            self.assertEqual(ci_planner.discover_workspace_crates(root), ci_planner.DEFAULT_RUST_CRATES)
+
+    def test_ci_workflow_analyzer_cache_gradle_trim_and_prearchived_stress(self) -> None:
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  rust-lint:\n", 1)[0]
+        self.assertIn("id: dart-analyzer-cache", guard_job)
+        self.assertIn("dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-", guard_job)
+        self.assertIn('rm -rf "${HOME}/.dartServer/.plugin_manager"', guard_job)
+        self.assertIn("Save cached Dart analyzer driver on main", guard_job)
+        self.assertIn("flutter pub get --enforce-lockfile --offline", guard_job)
+
+        flutter_job = ci_yml.split("  flutter-test:\n", 1)[1].split("\n  flutter-goldens:\n", 1)[0]
+        self.assertIn("flutter pub get --enforce-lockfile --offline", flutter_job)
+
+        android_apk_job = ci_yml.split("  android-apk-verify:\n", 1)[1].split("\n  android-emulator-perf:\n", 1)[0]
+        self.assertIn("setup-java-${{ runner.os }}-x64-gradle-v2-", android_apk_job)
+        self.assertIn("Trim ephemeral Gradle caches before save", android_apk_job)
+        self.assertIn("./gradlew --stop", android_apk_job)
+        self.assertLess(
+            android_apk_job.index("Trim ephemeral Gradle caches before save"),
+            android_apk_job.index("Save Gradle cache on main"),
+        )
+
+        android_perf_job = ci_yml.split("  android-emulator-perf:\n", 1)[1].split("\n  packaging-validate:\n", 1)[0]
+        self.assertIn("setup-java-${{ runner.os }}-x64-gradle-v2-", android_perf_job)
+
+        bench_job = ci_yml.split("  rust-bench-stress:\n", 1)[1].split("\n  ci-gate:\n", 1)[0]
+        self.assertIn("cargo nextest archive --locked -p bistre-core --test stress_contention --test office_text_alloc", bench_job)
+        self.assertIn('--archive-file "$stress_archive" --workspace-remap . --profile ci', bench_job)
+        self.assertNotIn("sudo -n env BISTRE_STRESS_RUN=1 systemd-run --scope -p MemoryHigh=256M", bench_job)
+
     def test_ci_and_codeql_plan_steps_scope_non_main_workflow_dispatch_against_origin_main(
         self,
     ) -> None:
@@ -7363,6 +7480,14 @@ class PruneCachesTests(unittest.TestCase):
         self.assertEqual(
             prune_caches.family_for("bistre-desktop-rust-bin-v1-Windows-1.100.0-def456"),
             "bistre-desktop-rust-bin-Windows",
+        )
+        self.assertEqual(
+            prune_caches.family_for("dart-analyzer-v1-Linux-3.50.1-abc123"),
+            "dart-analyzer-Linux",
+        )
+        self.assertEqual(
+            prune_caches.family_for("setup-java-Linux-x64-gradle-v2-abc123"),
+            "setup-java-Linux-x64-gradle",
         )
         self.assertEqual(
             prune_caches.family_for("noto-arabic-font-v1"),

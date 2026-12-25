@@ -435,14 +435,13 @@ where
     .await
 }
 
+type HopGuardFuture<'a> = std::pin::Pin<Box<dyn Future<Output = BistreResult<()>> + Send + 'a>>;
+type HopGuardFn<'a> = dyn FnMut(UsageMetrics) -> HopGuardFuture<'a> + Send + 'a;
+
 /// Streams a completion with an async pre-hop guard invoked before each Gemini continuation hop.
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit immutable parameters avoid hidden global state in pure transport layer."
-)]
-#[expect(
-    clippy::too_many_lines,
-    reason = "Single linear SSE transport, preupload, cancellation, and cleanup lifecycle."
 )]
 pub(crate) async fn stream_completion_with_hop_guard<F, T, H, Fut>(
     client: &reqwest::Client,
@@ -462,9 +461,52 @@ pub(crate) async fn stream_completion_with_hop_guard<F, T, H, Fut>(
 where
     F: FnMut(&str) + Send,
     T: FnMut(&str) + Send,
-    H: FnMut(UsageMetrics) -> Fut,
+    H: FnMut(UsageMetrics) -> Fut + Send,
     Fut: Future<Output = BistreResult<()>> + Send,
 {
+    let mut hop_guard =
+        move |usage: UsageMetrics| -> HopGuardFuture<'_> { Box::pin(before_gemini_hop(usage)) };
+    stream_completion_inner(
+        client,
+        provider,
+        keys,
+        model,
+        system_prompt,
+        history,
+        gen_params,
+        data_dir,
+        options,
+        cancel_flag,
+        &mut on_delta,
+        &mut on_thinking,
+        &mut hop_guard,
+    )
+    .await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit immutable parameters avoid hidden global state in pure transport layer."
+)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "Single linear SSE transport, preupload, cancellation, and cleanup lifecycle."
+)]
+async fn stream_completion_inner(
+    client: &reqwest::Client,
+    provider: &ProviderProfile,
+    keys: &KeyRing,
+    model: &str,
+    system_prompt: &str,
+    history: &[NodeRecord],
+    gen_params: GenerationParams,
+    data_dir: Option<&Path>,
+    options: &StreamRequestOptions<'_>,
+    cancel_flag: &AtomicBool,
+    mut on_delta: &mut (dyn FnMut(&str) + Send),
+    mut on_thinking: &mut (dyn FnMut(&str) + Send),
+    mut before_gemini_hop: &mut HopGuardFn<'_>,
+) -> BistreResult<StreamOutcome> {
     let clean_model = model.trim();
     if clean_model.is_empty() {
         return Err(BistreError::new(DiagnosticKey::ProviderModelRequired));
