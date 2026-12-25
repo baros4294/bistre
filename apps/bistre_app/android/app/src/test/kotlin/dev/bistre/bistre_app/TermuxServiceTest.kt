@@ -413,15 +413,15 @@ class TermuxServiceTest {
 
     @Test
     fun workManagerAutoInitIsDisabledAndScheduleRecoveryWorkerInitializesLazily() {
-        val providerInfo = app.packageManager.getProviderInfo(
-            ComponentName(app, "androidx.startup.InitializationProvider"),
-            PackageManager.GET_META_DATA,
-        )
-        val hasWorkManagerInit = providerInfo.metaData
-            ?.containsKey("androidx.work.WorkManagerInitializer") == true
+        val hasInitProvider = runCatching {
+            app.packageManager.getProviderInfo(
+                ComponentName(app, "androidx.startup.InitializationProvider"),
+                PackageManager.GET_META_DATA,
+            )
+        }.isSuccess
         assertFalse(
-            "WorkManagerInitializer must be removed from androidx.startup.InitializationProvider",
-            hasWorkManagerInit,
+            "androidx.startup.InitializationProvider must be removed so WorkManager never auto-initializes",
+            hasInitProvider,
         )
         assertFalse(
             "WorkManager must not auto-initialize before scheduleRecoveryWorker",

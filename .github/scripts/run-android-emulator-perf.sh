@@ -140,7 +140,24 @@ fi
 "$adb_bin" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
 "$adb_bin" shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
 
+if command -v unzip >/dev/null 2>&1; then
+  if ! unzip -l "$apk" | grep -q 'assets/dexopt/baseline.prof'; then
+    echo "ERROR: APK '${apk}' is missing assets/dexopt/baseline.prof" >&2
+    exit 1
+  fi
+fi
+
 "$adb_bin" install -r -g "$apk"
+
+# Install the APK's bundled Baseline Profile and run ART speed-profile AOT compilation,
+# matching real user installs (Play Store cloud profile / bg-dexopt) instead of measuring
+# uncompiled ART interpreter (`verify`) overhead on a fresh `adb install`.
+"$adb_bin" shell am broadcast \
+  -a androidx.profileinstaller.action.INSTALL_PROFILE \
+  dev.bistre.app/androidx.profileinstaller.ProfileInstallReceiver || true
+"$adb_bin" shell cmd package compile -m speed-profile -f dev.bistre.app
+"$adb_bin" shell dumpsys package dexopt | grep -A 3 'dev.bistre.app' || true
+"$adb_bin" shell am force-stop dev.bistre.app || true
 
 set +e
 dart run tools/bistre_guard/bin/bistre_guard.dart perf \

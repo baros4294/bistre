@@ -12,31 +12,35 @@ const int kLowMemoryThresholdBytes = 4 * 1024 * 1024 * 1024;
 /// 16 MiB on normal/8 GB hosts, 12 MiB on `< 4 GiB` hosts, preventing UMA RSS bloat.
 const int kGpuResourceCacheNormalBytes = 16 * 1024 * 1024;
 const int kGpuResourceCacheLowMemoryBytes = 12 * 1024 * 1024;
+const int kAndroidGpuResourceCacheNormalBytes = 8 * 1024 * 1024;
+const int kAndroidGpuResourceCacheLowMemoryBytes = 6 * 1024 * 1024;
 
 /// Streaming redraw interval in low-memory mode (30 fps).
 const Duration kLowMemoryFrameInterval = Duration(milliseconds: 33);
 
 /// Caps Flutter's Skia GPU resource cache (`SystemChannels.skia`,
 /// `Skia.setResourceCacheMaxBytes`). No-op on backends that do not expose the channel.
-Future<void> configureGpuResourceCacheCap({required bool lowMemory}) =>
-    invokeHostChannel<void>(
-      SystemChannels.skia,
-      'Skia.setResourceCacheMaxBytes',
-      null,
-      args: lowMemory
+Future<void> configureGpuResourceCacheCap({
+  required bool lowMemory,
+  bool? isAndroidOverride,
+}) => invokeHostChannel<void>(
+  SystemChannels.skia,
+  'Skia.setResourceCacheMaxBytes',
+  null,
+  args:
+      (lowMemory
           ? kGpuResourceCacheLowMemoryBytes
-          : kGpuResourceCacheNormalBytes,
-    );
+          : kGpuResourceCacheNormalBytes) ~/
+      ((isAndroidOverride ?? Platform.isAndroid) ? 2 : 1),
+);
 
 /// Detects low-memory hardware: `< 4 GB` RAM (Windows/Linux) or Android `isLowRamDevice`.
 /// Unknown memory is treated as normal (never degrade a capable machine on a failed probe).
 Future<bool> detectLowMemoryHost() async {
   try {
     if (Platform.isAndroid) {
-      const channel = MethodChannel('dev.bistre.app/power_guard');
-      final info = await channel.invokeMethod<Map<Object?, Object?>>(
-        'getMemoryInfo',
-      );
+      final info = await const MethodChannel('dev.bistre.app/power_guard')
+          .invokeMethod<Map<Object?, Object?>>('getMemoryInfo');
       final lowRam = info?['lowRamDevice'] == true;
       final total = (info?['totalBytes'] as num?)?.toInt() ?? 0;
       return lowRam || (total > 0 && total < kLowMemoryThresholdBytes);
@@ -55,11 +59,7 @@ Future<bool> detectLowMemoryHost() async {
       final kb = int.tryParse(match?.group(1) ?? '');
       return kb != null && kb * 1024 < kLowMemoryThresholdBytes;
     }
-  } on PlatformException {
-    return false;
-  } on MissingPluginException {
-    return false;
-  } on FileSystemException {
+  } on Exception {
     return false;
   }
   return false;

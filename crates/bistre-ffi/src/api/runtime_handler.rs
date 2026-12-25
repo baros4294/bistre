@@ -10,6 +10,7 @@
 
 use std::panic::AssertUnwindSafe;
 use std::sync::LazyLock;
+use std::time::Duration;
 
 use flutter_rust_bridge::DefaultHandler;
 use flutter_rust_bridge::for_generated::BaseThreadPool;
@@ -27,6 +28,21 @@ const fn runtime_thread_limits(is_android: bool, in_process_engine: bool) -> (us
     }
 }
 
+/// Returns idle blocking-thread keep-alive duration tuned per target OS.
+/// Android uses 2 s so boot/hydration blocking threads exit before idle PSS settles.
+const fn runtime_blocking_keep_alive(is_android: bool) -> Duration {
+    if is_android {
+        Duration::from_secs(2)
+    } else {
+        Duration::from_secs(10)
+    }
+}
+
+/// Returns Tokio worker/blocking thread stack size override (`Some(1 MiB)` on Android).
+const fn runtime_thread_stack_size(is_android: bool) -> Option<usize> {
+    if is_android { Some(1024 * 1024) } else { None }
+}
+
 const RUNTIME_LIMITS: (usize, usize) = runtime_thread_limits(
     cfg!(target_os = "android"),
     cfg!(feature = "in-process-engine"),
@@ -35,6 +51,8 @@ const RUNTIME_LIMITS: (usize, usize) = runtime_thread_limits(
 const TOKIO_WORKERS: usize = RUNTIME_LIMITS.0;
 /// Maximum blocking-pool threads for `off_worker` file and backup work.
 const MAX_BLOCKING_THREADS: usize = RUNTIME_LIMITS.1;
+const BLOCKING_KEEP_ALIVE: Duration = runtime_blocking_keep_alive(cfg!(target_os = "android"));
+const THREAD_STACK_SIZE: Option<usize> = runtime_thread_stack_size(cfg!(target_os = "android"));
 
 /// Zero-thread fallback pool for FRB `wrap_normal` calls.
 ///
@@ -58,16 +76,20 @@ impl BaseThreadPool for OnDemandThreadPool {
 }
 
 fn build_async_runtime() -> SimpleAsyncRuntime {
-    tokio::runtime::Builder::new_multi_thread()
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    builder
         .worker_threads(TOKIO_WORKERS)
         .max_blocking_threads(MAX_BLOCKING_THREADS)
+        .thread_keep_alive(BLOCKING_KEEP_ALIVE)
         .thread_name("bistre-rt")
-        .enable_all()
-        .build()
-        .map_or_else(
-            |_| SimpleAsyncRuntime::default(),
-            |rt| SimpleAsyncRuntime(AssertUnwindSafe(rt)),
-        )
+        .enable_all();
+    if let Some(stack_bytes) = THREAD_STACK_SIZE {
+        builder.thread_stack_size(stack_bytes);
+    }
+    builder.build().map_or_else(
+        |_| SimpleAsyncRuntime::default(),
+        |rt| SimpleAsyncRuntime(AssertUnwindSafe(rt)),
+    )
 }
 
 /// Custom `flutter_rust_bridge` handler picked up automatically by `just codegen-frb`.
@@ -91,8 +113,15 @@ mod tests {
         assert_eq!(runtime_thread_limits(false, false), (1, 2));
         assert_eq!(runtime_thread_limits(false, true), (4, 16));
         assert_eq!(runtime_thread_limits(true, true), (2, 4));
+        assert_eq!(runtime_blocking_keep_alive(true), Duration::from_secs(2));
+        assert_eq!(runtime_blocking_keep_alive(false), Duration::from_secs(10));
+        assert_eq!(runtime_thread_stack_size(true), Some(1024 * 1024));
+        assert_eq!(runtime_thread_stack_size(false), None);
+        crate::purge_android_allocator_caches();
         if cfg!(target_os = "android") {
             assert_eq!((TOKIO_WORKERS, MAX_BLOCKING_THREADS), (2, 4));
+            assert_eq!(BLOCKING_KEEP_ALIVE, Duration::from_secs(2));
+            assert_eq!(THREAD_STACK_SIZE, Some(1024 * 1024));
         } else if cfg!(feature = "in-process-engine") {
             assert_eq!((TOKIO_WORKERS, MAX_BLOCKING_THREADS), (4, 16));
         } else {

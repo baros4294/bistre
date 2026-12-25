@@ -171,7 +171,17 @@ void main() {
     expect(strictMetrics.first.overBudget, isTrue);
     expect(strictMetrics.first.failed, isTrue);
     expect(strictMetrics.last.value, 96);
-    expect(strictMetrics.last.overBudget, isFalse);
+    expect(strictMetrics.last.overBudget, isTrue);
+    expect(strictMetrics.last.failed, isTrue);
+
+    final underBudget = buildAndroidPerfMetrics(
+      coldStartMs: 520,
+      totalPssKb: 65536,
+    );
+    expect(underBudget.first.overBudget, isFalse);
+    expect(underBudget.last.value, 64);
+    expect(underBudget.last.overBudget, isFalse);
+    expect(underBudget.last.failed, isFalse);
 
     final reportOnly = buildAndroidPerfMetrics(
       coldStartMs: 1250,

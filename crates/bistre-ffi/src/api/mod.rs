@@ -110,7 +110,9 @@ where
 /// Initializes the local Rust engine or connects to `bistre-daemon`, returning `AppHealthSnapshot` JSON.
 #[frb]
 pub async fn init_runtime(data_dir: String, vault_key: Option<Vec<u8>>) -> Result<String, String> {
-    init_runtime_with(|| open_engine(&data_dir, vault_key)).await
+    let health = init_runtime_with(|| open_engine(&data_dir, vault_key)).await?;
+    crate::purge_android_allocator_caches();
+    Ok(health)
 }
 
 /// Shuts down the active engine (checkpoints SQLite WAL in-process; detaches from daemon).
@@ -128,7 +130,13 @@ pub async fn rpc_call(method: String, params_json: String) -> Result<String, Str
         .map_err(|_| format!("{}:rpc_params", DiagnosticKey::InvalidInput.as_key()))?;
     let mut result = engine.call_raw(&method, params).await.map_err(ffi_err)?;
     project_ui_response(&method, &mut result);
-    serde_json::to_string(&result).map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())
+    let encoded = serde_json::to_string(&result)
+        .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?;
+    if method == "boot_snapshot" {
+        drop(result);
+        crate::purge_android_allocator_caches();
+    }
+    Ok(encoded)
 }
 
 /// Synthesizes text to raw audio bytes without base64 round-trip across FFI.
