@@ -172,12 +172,27 @@ pub(crate) fn delete_thread_kv_meta_batched(
     .map(|_| ())
 }
 
+pub(crate) struct OpenedWriter {
+    pub(crate) conn: Connection,
+    pub(crate) fts_stale: bool,
+    pub(crate) latest_cursor: u64,
+    pub(crate) boot_integrity_skipped: bool,
+}
+
+fn consume_clean_shutdown_marker(conn: &mut Connection) -> BistreResult<bool> {
+    crate::run_tx(conn, |tx| {
+        let existing = get_kv_meta_on(tx, crate::KV_CLEAN_SHUTDOWN_KEY)?;
+        if existing.is_some() {
+            delete_kv_meta_on(tx, crate::KV_CLEAN_SHUTDOWN_KEY)?;
+        }
+        Ok(existing.as_deref() == Some(crate::CLEAN_SHUTDOWN_MARKER_VALUE))
+    })
+}
+
 /// Opens the canonical writer connection, initializes Schema v1 if new, seeds defaults,
-/// enables FTS5 `secure-delete = 1`, and returns `(conn, fts_stale, latest_cursor)`.
-pub(crate) fn open_and_init_writer(
-    db_path: &Path,
-    fast_sync: bool,
-) -> BistreResult<(Connection, bool, u64)> {
+/// clears any prior `storage.clean_shutdown` marker atomically, gates synchronous integrity
+/// verification on that marker, and enables FTS5 `secure-delete = 1`.
+pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreResult<OpenedWriter> {
     let mut conn = open_configured_writer(db_path, true)?;
     if fast_sync {
         exec_batch(
@@ -189,7 +204,9 @@ pub(crate) fn open_and_init_writer(
     ensure_default_assistant_if_empty(&conn)?;
     seed_builtin_providers_once(&conn)?;
     let fts_stale = crate::search::rebuild_stale_search_index(&mut conn);
-    if !initialized && !fast_sync {
+    let clean_shutdown = consume_clean_shutdown_marker(&mut conn)?;
+    let boot_integrity_skipped = !initialized && !fast_sync && clean_shutdown;
+    if !initialized && !fast_sync && !clean_shutdown {
         crate::durability::verify_db_integrity(&conn, db_path)?;
     }
     let _fts_secure_delete = enable_fts5_secure_delete(&conn)?;
@@ -197,5 +214,10 @@ pub(crate) fn open_and_init_writer(
         harden_sqlite_sidecars(db_path);
     }
     let latest_cursor = crate::harness_recovery::seed_latest_cursor(&conn)?;
-    Ok((conn, fts_stale, latest_cursor))
+    Ok(OpenedWriter {
+        conn,
+        fts_stale,
+        latest_cursor,
+        boot_integrity_skipped,
+    })
 }
