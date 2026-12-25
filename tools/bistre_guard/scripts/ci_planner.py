@@ -128,6 +128,15 @@ ALL_JOBS: List[str] = [
     "android-arm64-16kb",
 ]
 
+PR_EXCLUDED_JOBS: Set[str] = {
+    "packaging-validate",
+    "rust-windows",
+    "ffi-roundtrip",
+    "flutter-desktop-linux",
+    "flutter-desktop-windows",
+    "android-arm64-16kb",
+}
+
 GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
     ".github/scripts/provision-android-sdk.sh": {
         "android-arm64-16kb",
@@ -598,6 +607,8 @@ def plan_single_pr(
         selected_jobs_set.add("flutter-desktop-windows")
     if has_android:
         selected_jobs_set.add("android-arm64-16kb")
+    if not is_main_commit:
+        selected_jobs_set.difference_update(PR_EXCLUDED_JOBS)
     if not selected_jobs_set and files:
         selected_jobs_set.add("guard-and-lint")
     selected_jobs: List[str] = [job for job in ALL_JOBS if job in selected_jobs_set]
@@ -629,16 +640,11 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
             [
                 {
                     "os": "ubuntu-24.04",
-                    "shard": 1,
-                    "shards": 2,
-                    "label": "ubuntu-24.04, shard 1/2",
-                },
-                {
-                    "os": "ubuntu-24.04",
-                    "shard": 2,
-                    "shards": 2,
-                    "label": "ubuntu-24.04, shard 2/2",
-                },
+                    "shard": shard,
+                    "shards": 4,
+                    "label": f"ubuntu-24.04, shard {shard}/4",
+                }
+                for shard in (1, 2, 3, 4)
             ]
             if rust_linux
             else []
@@ -750,9 +756,11 @@ def main() -> int:
             for line in pathlib.Path(args.changed_file).read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
+        is_pr_dispatch = is_pr_scoped_dispatch(args.event, args.base_ref, args.pr_number)
         is_main_commit = (
             args.event in ("push", "workflow_dispatch")
             and args.ref.strip() == "refs/heads/main"
+            and not is_pr_dispatch
         )
         flags = inspect_git_diff_flags(
             args.base_sha,

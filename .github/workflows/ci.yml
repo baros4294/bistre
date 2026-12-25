@@ -124,13 +124,39 @@ jobs:
           mkdir -p "$ci_dir"
           plan_json="${ci_dir}/plan.json"
           all() {
+            local pr_only="false"
+            if [ "$EVENT_NAME" = "pull_request" ] || [ "${pr_scoped_dispatch:-false}" = "true" ]; then
+              pr_only="true"
+            fi
+            if [ "$pr_only" = "true" ]; then
+              {
+                echo "security=true"
+                echo "packaging=false"
+                echo "rust_linux=true"
+                echo "rust_windows=false"
+                echo 'rust_os_matrix=["ubuntu-24.04"]'
+                echo 'rust_test_matrix=[{"os":"ubuntu-24.04","shard":1,"shards":4,"label":"ubuntu-24.04, shard 1/4"},{"os":"ubuntu-24.04","shard":2,"shards":4,"label":"ubuntu-24.04, shard 2/4"},{"os":"ubuntu-24.04","shard":3,"shards":4,"label":"ubuntu-24.04, shard 3/4"},{"os":"ubuntu-24.04","shard":4,"shards":4,"label":"ubuntu-24.04, shard 4/4"}]'
+                echo "ffi_roundtrip=false"
+                echo "flutter=true"
+                echo "desktop_linux=false"
+                echo "desktop_windows=false"
+                echo 'desktop_os_matrix=[]'
+                echo "android=false"
+                echo "dart_guard=true"
+                echo "rust_full_workspace=true"
+                echo 'impacted_crates=[]'
+                echo "pr_scoped_dispatch=${pr_scoped_dispatch:-false}"
+              } >> "$GITHUB_OUTPUT"
+              printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","dart_guard":"true","rust_full_workspace":"true","impacted_crates":"[]"}}\n' > "$plan_json"
+              exit 0
+            fi
             {
               echo "security=true"
               echo "packaging=true"
               echo "rust_linux=true"
               echo "rust_windows=true"
               echo 'rust_os_matrix=["ubuntu-24.04","windows-2025"]'
-              echo 'rust_test_matrix=[{"os":"ubuntu-24.04","shard":1,"shards":2,"label":"ubuntu-24.04, shard 1/2"},{"os":"ubuntu-24.04","shard":2,"shards":2,"label":"ubuntu-24.04, shard 2/2"},{"os":"windows-2025","shard":1,"shards":1,"label":"windows-2025"}]'
+              echo 'rust_test_matrix=[{"os":"ubuntu-24.04","shard":1,"shards":4,"label":"ubuntu-24.04, shard 1/4"},{"os":"ubuntu-24.04","shard":2,"shards":4,"label":"ubuntu-24.04, shard 2/4"},{"os":"ubuntu-24.04","shard":3,"shards":4,"label":"ubuntu-24.04, shard 3/4"},{"os":"ubuntu-24.04","shard":4,"shards":4,"label":"ubuntu-24.04, shard 4/4"},{"os":"windows-2025","shard":1,"shards":1,"label":"windows-2025"}]'
               echo "ffi_roundtrip=true"
               echo "flutter=true"
               echo "desktop_linux=true"
@@ -223,25 +249,18 @@ jobs:
             --output "$GITHUB_STEP_SUMMARY" || true
 
   guard-and-lint:
-    name: Guard & Static Analysis
+    name: Guard & Static Analysis (Rust AST)
     needs: [plan]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: read # checkout repository for static guards, analysis, and workflow linting
+      contents: read # checkout repository for native Rust AST and policy guards
     steps:
       - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Fetch PR base commit for assertion-delta check
-        if: github.event_name == 'pull_request'
-        uses: ./.github/actions/fetch-pr-base # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          base-sha: ${{ github.event.pull_request.base.sha }}
-          head-sha: ${{ github.event.pull_request.head.sha }}
-          token: ${{ github.token }}
       - name: Restore cached bistre-lint-ast binary
         id: ast-bin-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -251,32 +270,14 @@ jobs:
       - name: Setup Rust toolchain (cache miss fallback)
         if: steps.ast-bin-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-      - name: Restore cached bistre_guard binary
-        id: guard-bin-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .dart_tool/bistre_tools
-          key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
-      - name: Setup Flutter SDK (cache miss fallback)
-        if: steps.guard-bin-cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-      - name: Run native guards, AST checks, assertion-delta, and dead-code
+      - name: Run native Rust AST and policy guards
         shell: bash
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
           AST_BIN_CACHE_HIT: ${{ steps.ast-bin-cache.outputs.cache-hit }}
-          GUARD_BIN_CACHE_HIT: ${{ steps.guard-bin-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
-          par_dir="${ci_dir}/guard-par"
-          rm -rf "$par_dir"
-          mkdir -p "$ci_dir" "$par_dir"
+          mkdir -p "$ci_dir"
           gates_tsv="${ci_dir}/gates.tsv"
           fail_log="${ci_dir}/failure.log"
           findings="${ci_dir}/guard_findings.jsonl"
@@ -309,22 +310,6 @@ jobs:
             fi
           }
 
-          run_par_gate() {
-            local id="$1" name="$2" repro="$3"
-            shift 3
-            local t0 t1 dur rc=0
-            t0="$(date +%s)"
-            "$@" >"${par_dir}/${id}.log" 2>&1 || rc=$?
-            t1="$(date +%s)"
-            dur=$((t1 - t0))
-            if [ "$rc" -eq 0 ]; then
-              printf '%s\tpass\t%s\t%s\tok\n' "$name" "$dur" "$repro" > "${par_dir}/${id}.tsv"
-            else
-              printf '%s\tfail\t%s\t%s\texit %s\n' "$name" "$dur" "$repro" "$rc" > "${par_dir}/${id}.tsv"
-            fi
-            return "$rc"
-          }
-
           if [ "$AST_BIN_CACHE_HIT" = "true" ] && [ -x "./target/release/bistre-lint-ast" ]; then
             printf 'Build bistre-lint-ast\tskip\t0\tcargo build --locked --release -p bistre-lint-ast\tcached binary\n' >> "$gates_tsv"
           else
@@ -340,6 +325,118 @@ jobs:
               "Test bistre-lint-ast" \
               cargo test --locked -p bistre-lint-ast
           fi
+
+          run_gate "Policy Lock Verification" "just policy-verify" \
+            "Verify .guard/policy.lock.json" \
+            ./target/release/bistre-lint-ast --guard --policy-verify
+
+          t0="$(date +%s)"
+          rc=0
+          repo_log="${ci_dir}/repo_guards.log"
+          ./target/release/bistre-lint-ast --guard --format jsonl > "$findings" 2>"$repo_log" || rc=$?
+          t1="$(date +%s)"
+          dur=$((t1 - t0))
+          echo "::group::Repository guards (native Rust engine: policy, AST, SLOC, i18n)"
+          if [ "$rc" -ne 0 ]; then
+            cat "$findings" >&2 || true
+          fi
+          cat "$repo_log"
+          echo "::endgroup::"
+          if [ "$rc" -eq 0 ]; then
+            printf 'Repository Guards\tpass\t%s\tjust guard\t0 violations\n' "$dur" >> "$gates_tsv"
+          else
+            vcount="$(wc -l < "$findings" | tr -d ' ')"
+            printf 'Repository Guards\tfail\t%s\tjust guard\t%s violation(s)\n' "$dur" "$vcount" >> "$gates_tsv"
+            tail -n 60 "$repo_log" > "$fail_log"
+            exit "$rc"
+          fi
+      - name: Save cached bistre-lint-ast binary on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.ast-bin-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/release/bistre-lint-ast
+          key: bistre-lint-ast-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock') }}
+      - name: Publish Guard & Static Analysis summary
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set +e
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          python3 .github/scripts/ci_summary.py guard \
+            --gates "${ci_dir}/gates.tsv" \
+            --findings "${ci_dir}/guard_findings.jsonl" \
+            --log-tail "${ci_dir}/failure.log" \
+            --status "$JOB_STATUS" \
+            --emit-annotations \
+            --output "$GITHUB_STEP_SUMMARY" || true
+
+  guard-dart:
+    name: Guard & Dead-Code (Dart)
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # checkout repository for assertion-delta and strict dead-code checks
+    steps:
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Fetch PR base commit for assertion-delta check
+        if: github.event_name == 'pull_request'
+        uses: ./.github/actions/fetch-pr-base # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+          token: ${{ github.token }}
+      - name: Restore cached bistre_guard binary
+        id: guard-bin-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .dart_tool/bistre_tools
+          key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
+      - name: Setup Flutter SDK (cache miss fallback)
+        if: steps.guard-bin-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Run assertion-delta and strict dead-code checks
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
+          GUARD_BIN_CACHE_HIT: ${{ steps.guard-bin-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          par_dir="${ci_dir}/guard-dart-par"
+          rm -rf "$par_dir"
+          mkdir -p "$ci_dir" "$par_dir"
+          gates_tsv="${ci_dir}/gates.tsv"
+          fail_log="${ci_dir}/failure.log"
+          : > "$gates_tsv"
+          : > "$fail_log"
+
+          run_par_gate() {
+            local id="$1" name="$2" repro="$3"
+            shift 3
+            local t0 t1 dur rc=0
+            t0="$(date +%s)"
+            "$@" >"${par_dir}/${id}.log" 2>&1 || rc=$?
+            t1="$(date +%s)"
+            dur=$((t1 - t0))
+            if [ "$rc" -eq 0 ]; then
+              printf '%s\tpass\t%s\t%s\tok\n' "$name" "$dur" "$repro" > "${par_dir}/${id}.tsv"
+            else
+              printf '%s\tfail\t%s\t%s\texit %s\n' "$name" "$dur" "$repro" "$rc" > "${par_dir}/${id}.tsv"
+            fi
+            return "$rc"
+          }
 
           guard_bin=".dart_tool/bistre_tools/bistre_guard"
           if [ -f "$guard_bin" ] && [ ! -x "$guard_bin" ]; then
@@ -361,34 +458,11 @@ jobs:
             guard_cmd=(dart run tools/bistre_guard/bin/bistre_guard.dart)
           fi
 
-          run_gate "Policy Lock Verification" "just policy-verify" \
-            "Verify .guard/policy.lock.json" \
-            ./target/release/bistre-lint-ast --guard --policy-verify
-
           pids=()
           ids=()
           titles=()
 
-          # 1. Native repository guards (policy, AST, SLOC, i18n, naming, writing)
-          (
-            t0="$(date +%s)"
-            rc=0
-            ./target/release/bistre-lint-ast --guard --format jsonl > "$findings" 2>"${par_dir}/repo_guards.log" || rc=$?
-            t1="$(date +%s)"
-            dur=$((t1 - t0))
-            if [ "$rc" -eq 0 ]; then
-              printf 'Repository Guards\tpass\t%s\tjust guard\t0 violations\n' "$dur" > "${par_dir}/repo_guards.tsv"
-            else
-              vcount="$(wc -l < "$findings" | tr -d ' ')"
-              printf 'Repository Guards\tfail\t%s\tjust guard\t%s violation(s)\n' "$dur" "$vcount" > "${par_dir}/repo_guards.tsv"
-            fi
-            exit "$rc"
-          ) &
-          pids+=("$!")
-          ids+=("repo_guards")
-          titles+=("Repository guards (native Rust engine: policy, AST, SLOC, i18n)")
-
-          # 2. Assertion delta check (PRs)
+          # 1. Assertion delta check (PRs)
           if [ "$EVENT_NAME" = "pull_request" ] && [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             allow_flag=()
             if grep -q '"allow-assertion-reduction"' <<<"$PR_LABELS_JSON"; then
@@ -406,7 +480,7 @@ jobs:
             titles+=("")
           fi
 
-          # 3. Strict dead-code check
+          # 2. Strict dead-code check
           run_par_gate "dead_code" "Dead-Code Check (--strict)" "just dead-code --strict" \
             "${guard_cmd[@]}" dead-code --strict &
           pids+=("$!")
@@ -424,9 +498,6 @@ jobs:
             fi
             if [ -n "$title" ]; then
               echo "::group::${title}"
-              if [ "$id" = "repo_guards" ] && [ "$rc" -ne 0 ]; then
-                cat "$findings" >&2 || true
-              fi
               if [ -f "${par_dir}/${id}.log" ]; then
                 cat "${par_dir}/${id}.log"
               fi
@@ -446,19 +517,13 @@ jobs:
           if [ "$first_fail" -ne 0 ]; then
             exit "$first_fail"
           fi
-      - name: Save cached bistre-lint-ast binary on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.ast-bin-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/release/bistre-lint-ast
-          key: bistre-lint-ast-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock') }}
       - name: Save cached bistre_guard binary on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.guard-bin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .dart_tool/bistre_tools
           key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
-      - name: Publish Guard & Static Analysis summary
+      - name: Publish Guard & Dead-Code (Dart) summary
         if: always()
         shell: bash
         env:
@@ -468,7 +533,6 @@ jobs:
           ci_dir="${RUNNER_TEMP}/bistre-ci"
           python3 .github/scripts/ci_summary.py guard \
             --gates "${ci_dir}/gates.tsv" \
-            --findings "${ci_dir}/guard_findings.jsonl" \
             --log-tail "${ci_dir}/failure.log" \
             --status "$JOB_STATUS" \
             --emit-annotations \
@@ -1015,7 +1079,7 @@ jobs:
             --output "$GITHUB_STEP_SUMMARY" || true
 
   rust-test:
-    name: Rust Tests & FFI (${{ matrix.label }})
+    name: Rust Tests (${{ matrix.label }})
     needs: [plan]
     if: needs.plan.outputs.rust_linux == 'true' || needs.plan.outputs.rust_windows == 'true'
     strategy:
@@ -1027,7 +1091,7 @@ jobs:
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
-      contents: read # checkout repository for Rust tests and FFI round-trip checks
+      contents: read # checkout repository for sharded Rust nextest runs
     steps:
       - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1078,12 +1142,6 @@ jobs:
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
           New-Item -Path $key -Force | Out-Null
           Set-ItemProperty -Path $key -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -Type DWord -Force
-      - name: Setup Flutter SDK (FFI round-trip only)
-        if: needs.plan.outputs.ffi_roundtrip == 'true' && matrix.shard == 1
-        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
       - name: Setup Rust toolchain, cargo cache, and cargo-nextest
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
@@ -1091,12 +1149,11 @@ jobs:
           cache-workspace-crates: "true"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && matrix.shard == 1 }}
           install-tools: cargo-nextest@0.9.152
-      - name: Run Rust nextest, doctests, and daemon/FFI build
+      - name: Run sharded Rust nextest suite
         shell: bash
         env:
           RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}
           IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}
-          FFI_ROUNDTRIP: ${{ needs.plan.outputs.ffi_roundtrip }}
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_TOTAL: ${{ matrix.shards }}
         run: |
@@ -1167,39 +1224,23 @@ jobs:
           fi
 
           nextest_args=(--workspace)
-          doctest_args=(--workspace)
-          build_pkgs=(-p bistre-daemon -p bistre-ffi)
           run_ffi_inproc="true"
-          run_doctests="true"
           need_daemon_before_nextest="false"
 
           if [ "${#impacted_list[@]}" -gt 0 ]; then
             nextest_args=()
-            doctest_args=()
-            build_pkgs=()
             run_ffi_inproc="false"
             has_daemon="false"
             for crate in "${impacted_list[@]}"; do
               nextest_args+=(-p "$crate")
-              if [ -f "crates/${crate}/src/lib.rs" ] || [ -f "tools/${crate}/src/lib.rs" ]; then
-                doctest_args+=(-p "$crate")
-              fi
               if [ "$crate" = "bistre-daemon" ]; then
                 has_daemon="true"
-                build_pkgs+=(-p "$crate")
               elif [ "$crate" = "bistre-ffi" ]; then
-                build_pkgs+=(-p "$crate")
                 run_ffi_inproc="true"
               fi
             done
             if [ "$run_ffi_inproc" = "true" ] && [ "$has_daemon" != "true" ]; then
               need_daemon_before_nextest="true"
-            fi
-            if [ "${FFI_ROUNDTRIP:-false}" = "true" ]; then
-              build_pkgs=(-p bistre-daemon -p bistre-ffi)
-            fi
-            if [ "${#doctest_args[@]}" -eq 0 ]; then
-              run_doctests="false"
             fi
           fi
 
@@ -1216,31 +1257,9 @@ jobs:
               cargo build --locked -p bistre-daemon
           fi
 
-          # Group default-feature commands (nextest, doctests, daemon/FFI build) on shard 1
-          # and run `--features in-process-engine` on shard 2 (when sharded) so feature
-          # unification never stalls the primary shard or bloats the main cache.
+          # Run `--features in-process-engine` on the final shard (when sharded) so feature
+          # unification never stalls shard 1 or bloats the main cache saved by shard 1.
           run_nextest "$nextest_label" "just test-rust" "junit-workspace.xml" "${partition_args[@]}" "${nextest_args[@]}"
-
-          if [ "${SHARD_INDEX:-1}" -eq 1 ]; then
-            if [ "$run_doctests" = "true" ]; then
-              run_gate "Rust Doctests" "cargo test --doc --locked --workspace" \
-                "Run workspace doctests" \
-                cargo test --doc --locked "${doctest_args[@]}"
-            else
-              printf 'Rust Doctests\tskip\t0\tcargo test --doc --locked --workspace\tbinary-only crate\n' >> "$gates_tsv"
-            fi
-
-            if [ "${#build_pkgs[@]}" -gt 0 ]; then
-              run_gate "Build Daemon & FFI" "cargo build --locked -p bistre-daemon -p bistre-ffi" \
-                "Build bistre-daemon and bistre-ffi" \
-                cargo build --locked "${build_pkgs[@]}"
-            else
-              printf 'Build Daemon & FFI\tskip\t0\tcargo build --locked -p bistre-daemon -p bistre-ffi\tnot impacted\n' >> "$gates_tsv"
-            fi
-          else
-            printf 'Rust Doctests\tskip\t0\tcargo test --doc --locked --workspace\thandled by shard 1/%s\n' "${SHARD_TOTAL:-1}" >> "$gates_tsv"
-            printf 'Build Daemon & FFI\tskip\t0\tcargo build --locked -p bistre-daemon -p bistre-ffi\thandled by shard 1/%s\n' "${SHARD_TOTAL:-1}" >> "$gates_tsv"
-          fi
 
           if [ "${SHARD_TOTAL:-1}" -eq 1 ] || [ "${SHARD_INDEX:-1}" -eq "${SHARD_TOTAL:-1}" ]; then
             if [ "$run_ffi_inproc" = "true" ]; then
@@ -1252,8 +1271,191 @@ jobs:
           else
             printf 'FFI In-Process Nextest\tskip\t0\tcargo nextest run --locked -p bistre-ffi --features in-process-engine\thandled by shard %s/%s\n' "${SHARD_TOTAL:-1}" "${SHARD_TOTAL:-1}" >> "$gates_tsv"
           fi
+      - name: Publish Rust Tests summary
+        if: always()
+        shell: bash
+        env:
+          MATRIX_LABEL: ${{ matrix.label }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set +e
+          py=""
+          for cand in python3 python; do
+            if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sys" >/dev/null 2>&1; then
+              py="$cand"
+              break
+            fi
+          done
+          [ -n "$py" ] || exit 0
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          "$py" .github/scripts/ci_summary.py rust \
+            --os "${MATRIX_LABEL} (test)" \
+            --junit-dir "${ci_dir}/junit" \
+            --gates "${ci_dir}/gates.tsv" \
+            --callgrind "${ci_dir}/callgrind.json" \
+            --log-tail "${ci_dir}/failure.log" \
+            --status "$JOB_STATUS" \
+            --emit-annotations \
+            --output "$GITHUB_STEP_SUMMARY" || true
+
+  rust-build-doctest:
+    name: Rust Doctests & FFI Build (${{ matrix.os }})
+    needs: [plan]
+    if: needs.plan.outputs.rust_linux == 'true' || needs.plan.outputs.rust_windows == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.plan.outputs.rust_os_matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+    permissions:
+      contents: read # checkout repository for Rust doctests, daemon/FFI builds, and main FFI round-trip checks
+    steps:
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Restore cached mold linker packages (Linux)
+        id: mold-cache
+        if: runner.os == 'Linux'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mold-debs
+          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
+      - name: Install mold fast linker (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          MOLD_CACHE_HIT: ${{ steps.mold-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          mold_dir="${HOME}/.cache/bistre-mold-debs"
+          if [ "${MOLD_CACHE_HIT:-}" = "true" ] && compgen -G "${mold_dir}/*.deb" >/dev/null; then
+            echo "::group::Install mold from cached .deb packages"
+            if sudo dpkg -i "${mold_dir}/"*.deb; then
+              echo "::endgroup::"
+              exit 0
+            fi
+            echo "::warning::Cached mold .deb install failed; falling back to apt-get." >&2
+            echo "::endgroup::"
+          fi
+          echo "::group::Install mold via apt-get"
+          sudo apt-get update
+          mkdir -p "$mold_dir"
+          sudo apt-get install -y --no-install-recommends -o "Dir::Cache::archives=${mold_dir}" mold
+          sudo rm -rf "${mold_dir}/partial" "${mold_dir}/lock"
+          sudo chown -R "$(id -u):$(id -g)" "$mold_dir"
+          echo "::endgroup::"
+      - name: Enable Windows symlink privilege (Developer Mode)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+          New-Item -Path $key -Force | Out-Null
+          Set-ItemProperty -Path $key -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -Type DWord -Force
+      - name: Setup Flutter SDK (FFI round-trip only)
+        if: needs.plan.outputs.ffi_roundtrip == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true'
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
+      - name: Setup Rust toolchain and cargo cache
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          cache-shared-key: rust-fortress-v3-${{ matrix.os }} # read-only reuse of rust-test cache (saved by rust-test shard 1 on main)
+          cache-workspace-crates: "true"
+          cache-save-if: "false"
+      - name: Run Rust doctests and daemon/FFI build
+        shell: bash
+        env:
+          RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}
+          IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}
+          FFI_ROUNDTRIP: ${{ needs.plan.outputs.ffi_roundtrip == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true' }}
+        run: |
+          set -euo pipefail
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          mkdir -p "$ci_dir"
+          gates_tsv="${ci_dir}/gates.tsv"
+          fail_log="${ci_dir}/failure.log"
+          : > "$gates_tsv"
+          : > "$fail_log"
+
+          run_gate() {
+            local name="$1" repro="$2" title="$3"
+            shift 3
+            local t0 t1 dur rc log_tmp
+            t0="$(date +%s)"
+            log_tmp="$(mktemp)"
+            echo "::group::${title}"
+            set +e
+            "$@" 2>&1 | tee "$log_tmp"
+            rc="${PIPESTATUS[0]}"
+            set -e
+            echo "::endgroup::"
+            t1="$(date +%s)"
+            dur=$((t1 - t0))
+            if [ "$rc" -eq 0 ]; then
+              printf '%s\tpass\t%s\t%s\tok\n' "$name" "$dur" "$repro" >> "$gates_tsv"
+              rm -f "$log_tmp"
+            else
+              printf '%s\tfail\t%s\t%s\texit %s\n' "$name" "$dur" "$repro" "$rc" >> "$gates_tsv"
+              tail -n 60 "$log_tmp" > "$fail_log"
+              rm -f "$log_tmp"
+              return "$rc"
+            fi
+          }
+
+          impacted_list=()
+          if [ "${RUST_FULL_WORKSPACE:-true}" != "true" ] && [ -n "${IMPACTED_CRATES:-}" ] && [ "$IMPACTED_CRATES" != "[]" ]; then
+            while IFS= read -r crate; do
+              crate="${crate%$'\r'}"
+              [ -n "$crate" ] && impacted_list+=("$crate")
+            done < <(jq -r '.[]' <<<"$IMPACTED_CRATES")
+          fi
+
+          doctest_args=(--workspace)
+          build_pkgs=(-p bistre-daemon -p bistre-ffi)
+          run_doctests="true"
+
+          if [ "${#impacted_list[@]}" -gt 0 ]; then
+            doctest_args=()
+            build_pkgs=()
+            for crate in "${impacted_list[@]}"; do
+              if [ -f "crates/${crate}/src/lib.rs" ] || [ -f "tools/${crate}/src/lib.rs" ]; then
+                doctest_args+=(-p "$crate")
+              fi
+              if [ "$crate" = "bistre-daemon" ] || [ "$crate" = "bistre-ffi" ]; then
+                build_pkgs+=(-p "$crate")
+              fi
+            done
+            if [ "${FFI_ROUNDTRIP:-false}" = "true" ]; then
+              build_pkgs=(-p bistre-daemon -p bistre-ffi)
+            fi
+            if [ "${#doctest_args[@]}" -eq 0 ]; then
+              run_doctests="false"
+            fi
+          fi
+
+          if [ "$run_doctests" = "true" ]; then
+            run_gate "Rust Doctests" "cargo test --doc --locked --workspace" \
+              "Run workspace doctests" \
+              cargo test --doc --locked "${doctest_args[@]}"
+          else
+            printf 'Rust Doctests\tskip\t0\tcargo test --doc --locked --workspace\tbinary-only crate\n' >> "$gates_tsv"
+          fi
+
+          if [ "${#build_pkgs[@]}" -gt 0 ]; then
+            run_gate "Build Daemon & FFI" "cargo build --locked -p bistre-daemon -p bistre-ffi" \
+              "Build bistre-daemon and bistre-ffi" \
+              cargo build --locked "${build_pkgs[@]}"
+          else
+            printf 'Build Daemon & FFI\tskip\t0\tcargo build --locked -p bistre-daemon -p bistre-ffi\tnot impacted\n' >> "$gates_tsv"
+          fi
       - name: Run live Rust FRB v2 Native Assets round-trip test
-        if: needs.plan.outputs.ffi_roundtrip == 'true' && matrix.shard == 1
+        if: needs.plan.outputs.ffi_roundtrip == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true'
         working-directory: apps/bistre_app
         shell: bash
         env:
@@ -1289,11 +1491,11 @@ jobs:
             rm -f "$log_tmp"
             exit "$rc"
           fi
-      - name: Publish Rust Tests & FFI summary
+      - name: Publish Rust Doctests & FFI Build summary
         if: always()
         shell: bash
         env:
-          MATRIX_LABEL: ${{ matrix.label }}
+          MATRIX_OS: ${{ matrix.os }}
           JOB_STATUS: ${{ job.status }}
         run: |
           set +e
@@ -1307,10 +1509,8 @@ jobs:
           [ -n "$py" ] || exit 0
           ci_dir="${RUNNER_TEMP}/bistre-ci"
           "$py" .github/scripts/ci_summary.py rust \
-            --os "${MATRIX_LABEL} (test)" \
-            --junit-dir "${ci_dir}/junit" \
+            --os "${MATRIX_OS} (doctest & build)" \
             --gates "${ci_dir}/gates.tsv" \
-            --callgrind "${ci_dir}/callgrind.json" \
             --log-tail "${ci_dir}/failure.log" \
             --status "$JOB_STATUS" \
             --emit-annotations \
@@ -1571,7 +1771,7 @@ jobs:
   flutter-desktop:
     name: Desktop Release & Perf (${{ matrix.os }})
     needs: [plan]
-    if: needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true'
+    if: (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -1824,7 +2024,7 @@ jobs:
   android-apk-verify:
     name: Android arm64 APK & 16 KiB Verify
     needs: [plan]
-    if: needs.plan.outputs.android == 'true'
+    if: needs.plan.outputs.android == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -2132,7 +2332,7 @@ jobs:
   android-emulator-perf:
     name: Android x86_64 Emulator Perf
     needs: [plan]
-    if: needs.plan.outputs.android == 'true'
+    if: needs.plan.outputs.android == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -2285,7 +2485,7 @@ jobs:
   packaging-validate:
     name: Packaging Validation
     needs: [plan]
-    if: needs.plan.outputs.packaging == 'true'
+    if: needs.plan.outputs.packaging == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -2538,11 +2738,13 @@ jobs:
     needs:
       - plan
       - guard-and-lint
+      - guard-dart
       - dart-lint
       - workflow-security
       - packaging-validate
       - rust-lint
       - rust-test
+      - rust-build-doctest
       - rust-bench-stress
       - flutter-test
       - flutter-goldens
@@ -2553,18 +2755,20 @@ jobs:
       RES_PLAN: ${{ needs.plan.result }}
       PLAN_DART_LINT: ${{ needs.plan.outputs.dart_guard }}
       PLAN_WORKFLOW_SECURITY: ${{ needs.plan.outputs.security == 'true' || github.ref == 'refs/heads/main' || github.event_name == 'merge_group' }}
-      PLAN_PACKAGING: ${{ needs.plan.outputs.packaging }}
+      PLAN_PACKAGING: ${{ needs.plan.outputs.packaging == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true' }}
       PLAN_RUST: ${{ needs.plan.outputs.rust_linux == 'true' || needs.plan.outputs.rust_windows == 'true' }}
       PLAN_BENCH_STRESS: ${{ needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'push' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') }}
       PLAN_FLUTTER: ${{ needs.plan.outputs.flutter }}
-      PLAN_DESKTOP: ${{ needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true' }}
-      PLAN_ANDROID: ${{ needs.plan.outputs.android }}
+      PLAN_DESKTOP: ${{ (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true' }}
+      PLAN_ANDROID: ${{ needs.plan.outputs.android == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true' }}
       RES_GUARD: ${{ needs.guard-and-lint.result }}
+      RES_GUARD_DART: ${{ needs.guard-dart.result }}
       RES_DART_LINT: ${{ needs.dart-lint.result }}
       RES_WORKFLOW_SECURITY: ${{ needs.workflow-security.result }}
       RES_PACKAGING: ${{ needs.packaging-validate.result }}
       RES_RUST_LINT: ${{ needs.rust-lint.result }}
       RES_RUST_TEST: ${{ needs.rust-test.result }}
+      RES_RUST_BUILD_DOCTEST: ${{ needs.rust-build-doctest.result }}
       RES_BENCH_STRESS: ${{ needs.rust-bench-stress.result }}
       RES_FLUTTER: ${{ needs.flutter-test.result }}
       RES_FLUTTER_GOLDENS: ${{ needs.flutter-goldens.result }}
@@ -2583,11 +2787,13 @@ jobs:
           }
           require plan "$RES_PLAN"
           require guard-and-lint "$RES_GUARD"
+          require guard-dart "$RES_GUARD_DART"
           optional dart-lint "$PLAN_DART_LINT" "$RES_DART_LINT"
           optional workflow-security "$PLAN_WORKFLOW_SECURITY" "$RES_WORKFLOW_SECURITY"
           optional packaging-validate "$PLAN_PACKAGING" "$RES_PACKAGING"
           optional rust-lint "$PLAN_RUST" "$RES_RUST_LINT"
           optional rust-test "$PLAN_RUST" "$RES_RUST_TEST"
+          optional rust-build-doctest "$PLAN_RUST" "$RES_RUST_BUILD_DOCTEST"
           optional rust-bench-stress "$PLAN_BENCH_STRESS" "$RES_BENCH_STRESS"
           optional flutter-test "$PLAN_FLUTTER" "$RES_FLUTTER"
           optional flutter-goldens "$PLAN_FLUTTER" "$RES_FLUTTER_GOLDENS"
@@ -2606,11 +2812,13 @@ jobs:
           rows = [
               ("plan", True, os.environ.get("RES_PLAN", "")),
               ("guard-and-lint", True, os.environ.get("RES_GUARD", "")),
+              ("guard-dart", True, os.environ.get("RES_GUARD_DART", "")),
               ("dart-lint", os.environ.get("PLAN_DART_LINT") == "true", os.environ.get("RES_DART_LINT", "")),
               ("workflow-security", os.environ.get("PLAN_WORKFLOW_SECURITY") == "true", os.environ.get("RES_WORKFLOW_SECURITY", "")),
               ("packaging-validate", os.environ.get("PLAN_PACKAGING") == "true", os.environ.get("RES_PACKAGING", "")),
               ("rust-lint", os.environ.get("PLAN_RUST") == "true", os.environ.get("RES_RUST_LINT", "")),
               ("rust-test", os.environ.get("PLAN_RUST") == "true", os.environ.get("RES_RUST_TEST", "")),
+              ("rust-build-doctest", os.environ.get("PLAN_RUST") == "true", os.environ.get("RES_RUST_BUILD_DOCTEST", "")),
               ("rust-bench-stress", os.environ.get("PLAN_BENCH_STRESS") == "true", os.environ.get("RES_BENCH_STRESS", "")),
               ("flutter-test", os.environ.get("PLAN_FLUTTER") == "true", os.environ.get("RES_FLUTTER", "")),
               ("flutter-goldens", os.environ.get("PLAN_FLUTTER") == "true", os.environ.get("RES_FLUTTER_GOLDENS", "")),

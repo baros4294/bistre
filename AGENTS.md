@@ -10,7 +10,7 @@ Voice: `SOUL.md`; stack: `docs/STACK.md`; UI: `docs/DESIGN.md`; procedures: `.ag
 - Lint / Guard: `just guard`, `just lint-rust`, `just lint-dart`, `just i18n-check`, `just dead-code --strict`, `appstreamcli validate --no-net packaging/linux/dev.bistre.bistre_app.metainfo.xml`
 - Mutants / Policy: `python3 .github/scripts/mutants_manifest.py validate`, `just policy-rehash`, `just policy-verify`
 - Gates / UI / Perf: `just check-fast`, `just check-all`, `just ui-gallery` (phone, desktop, light, dark, 200% text, RTL PNGs), `just perf`
-- CI Tiers: PRs run fast Linux gates (`guard-and-lint`, `rust-lint`, `rust-test`, `flutter-test`, `packaging-validate`) plus platform jobs on platform dirs, FFI, or root Cargo manifests; `main`, `merge_group`, and nightly add `rust-bench-stress`, Windows, desktop LTO/perf, and Android under `ci-gate`. `stitch-automerge.yml` merges disjoint `behind_by == 0` PRs; sync goldens via `sync-goldens.yml`.
+- CI Tiers: PRs and PR-scoped dispatches run fast Linux gates only (`guard-and-lint`, `guard-dart`, `dart-lint`, `workflow-security`, `rust-lint`, 4-shard `rust-test`, `rust-build-doctest`, 2-shard `flutter-test`, `flutter-goldens`); `main`, `merge_group`, and nightly add `rust-bench-stress`, Windows, desktop LTO/perf, Android, packaging, and FFI round-trip under `ci-gate`. `stitch-automerge.yml` merges disjoint `behind_by == 0` PRs; sync goldens via `sync-goldens.yml`.
 - Stack Extension: `docs/STACK.md` (load when editing Rust, FFI, Flutter, CI, or docs)
 
 ## Core Invariants
