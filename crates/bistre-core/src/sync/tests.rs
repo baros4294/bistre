@@ -29,19 +29,28 @@ use crate::test_support::{MockServer, Scripted};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[derive(Default)]
-struct MockRemoteStore {
+pub(super) struct MockRemoteStore {
     objects: Mutex<HashMap<String, (Vec<u8>, String)>>,
     auth_headers: Mutex<Vec<String>>,
     methods: Mutex<Vec<String>>,
     etag_seq: AtomicU64,
     omit_etag: AtomicBool,
     manifest_barrier: Mutex<Option<(Arc<Barrier>, AtomicUsize)>>,
+    manifest_pause: Mutex<Option<(Arc<Barrier>, Arc<Barrier>)>>,
 }
 
 impl MockRemoteStore {
-    fn arm_manifest_barrier(&self, parties: usize) {
+    pub(super) fn arm_manifest_barrier(&self, parties: usize) {
         *lock_or_recover(&self.manifest_barrier, "mock_barrier") =
             Some((Arc::new(Barrier::new(parties)), AtomicUsize::new(parties)));
+    }
+
+    pub(super) fn arm_manifest_pause(&self) -> (Arc<Barrier>, Arc<Barrier>) {
+        let entered = Arc::new(Barrier::new(2));
+        let release = Arc::new(Barrier::new(2));
+        *lock_or_recover(&self.manifest_pause, "mock_pause") =
+            Some((Arc::clone(&entered), Arc::clone(&release)));
+        (entered, release)
     }
 
     fn take_barrier_ticket(&self) -> Option<Arc<Barrier>> {
@@ -50,9 +59,13 @@ impl MockRemoteStore {
         rem.try_update(Ordering::SeqCst, Ordering::SeqCst, |v| v.checked_sub(1))
             .map_or(None, |_| Some(Arc::clone(barrier)))
     }
+
+    fn take_manifest_pause(&self) -> Option<(Arc<Barrier>, Arc<Barrier>)> {
+        lock_or_recover(&self.manifest_pause, "mock_pause").take()
+    }
 }
 
-async fn start_mock_http_storage(
+pub(super) async fn start_mock_http_storage(
     store: Arc<MockRemoteStore>,
 ) -> Result<(String, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -183,10 +196,14 @@ async fn handle_mock_http_connection(
             let fetched = lock_or_recover(&store.objects, "mock_obj")
                 .get(&path)
                 .cloned();
-            if path.ends_with("/manifest.json")
-                && let Some(barrier) = store.take_barrier_ticket()
-            {
-                barrier.wait().await;
+            if path.ends_with("/manifest.json") {
+                if let Some((entered, release)) = store.take_manifest_pause() {
+                    entered.wait().await;
+                    release.wait().await;
+                }
+                if let Some(barrier) = store.take_barrier_ticket() {
+                    barrier.wait().await;
+                }
             }
             match fetched {
                 Some((bytes, tag)) => (
@@ -214,7 +231,7 @@ async fn handle_mock_http_connection(
     };
 }
 
-async fn setup_webdav_device(
+pub(super) async fn setup_webdav_device(
     engine: &InProcessEngine,
     base_url: &str,
 ) -> Result<bistre_protocol::SyncConfigView, Box<dyn std::error::Error>> {
@@ -232,7 +249,7 @@ async fn setup_webdav_device(
         .await?)
 }
 
-fn seed_device_with_attachment_and_provider(
+pub(super) fn seed_device_with_attachment_and_provider(
     dir: &std::path::Path,
     engine: &InProcessEngine,
 ) -> Result<String, Box<dyn std::error::Error>> {

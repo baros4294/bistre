@@ -475,8 +475,7 @@ def plan_single_pr(
     for f in files:
         if is_guarded_doc(f):
             has_guard_lint = True
-            has_dart_guard = True
-        if f.startswith(".github/"):
+        if f.startswith(".github/") or f.startswith("tools/bistre_guard/scripts/"):
             has_github = True
             has_guard_lint = True
             if f == ".github/workflows/ci.yml":
@@ -542,7 +541,10 @@ def plan_single_pr(
                     ("apps/bistre_app/android/", "apps/bistre_app/windows/", "apps/bistre_app/linux/")
                 )
             )
-            or f.startswith("tools/")
+            or (
+                f.startswith("tools/")
+                and not f.startswith(("tools/bistre_guard/scripts/", "tools/bistre-lint-ast/"))
+            )
             or f in ("pubspec.yaml", "pubspec.lock", "analysis_options.yaml")
         ):
             has_guard_lint = True
@@ -619,12 +621,44 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
     desktop_linux = "flutter-desktop-linux" in jobs
     desktop_windows = "flutter-desktop-windows" in jobs
     rust_os = [
-        *([ "ubuntu-24.04" ] if rust_linux else []),
-        *([ "windows-2025" ] if rust_windows else []),
+        *(["ubuntu-24.04"] if rust_linux else []),
+        *(["windows-2025"] if rust_windows else []),
+    ]
+    rust_test_matrix = [
+        *(
+            [
+                {
+                    "os": "ubuntu-24.04",
+                    "shard": 1,
+                    "shards": 2,
+                    "label": "ubuntu-24.04, shard 1/2",
+                },
+                {
+                    "os": "ubuntu-24.04",
+                    "shard": 2,
+                    "shards": 2,
+                    "label": "ubuntu-24.04, shard 2/2",
+                },
+            ]
+            if rust_linux
+            else []
+        ),
+        *(
+            [
+                {
+                    "os": "windows-2025",
+                    "shard": 1,
+                    "shards": 1,
+                    "label": "windows-2025",
+                }
+            ]
+            if rust_windows
+            else []
+        ),
     ]
     desktop_os = [
-        *([ "ubuntu-24.04" ] if desktop_linux else []),
-        *([ "windows-2025" ] if desktop_windows else []),
+        *(["ubuntu-24.04"] if desktop_linux else []),
+        *(["windows-2025"] if desktop_windows else []),
     ]
     dart_guard = bool(plan.get("dart_guard", True))
     rust_full_workspace = bool(plan.get("rust_full_workspace", True))
@@ -635,6 +669,7 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
         "rust_linux": str(rust_linux).lower(),
         "rust_windows": str(rust_windows).lower(),
         "rust_os_matrix": json.dumps(rust_os, separators=(",", ":")),
+        "rust_test_matrix": json.dumps(rust_test_matrix, separators=(",", ":")),
         "ffi_roundtrip": str("ffi-roundtrip" in jobs).lower(),
         "flutter": str("flutter-test-linux" in jobs).lower(),
         "desktop_linux": str(desktop_linux).lower(),

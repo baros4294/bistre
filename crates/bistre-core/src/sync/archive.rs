@@ -122,18 +122,27 @@ fn package_sync_archive_with_budget(
     Ok((out.into_inner(), health.schema_version))
 }
 
-/// Unpacks a decrypted sync ZIP archive in two phases:
-/// 1. Stage and verify the database (applying `kv_overrides`), verify every attachment blob
-///    against `attachments.sha256`, and parse/validate the secret bundle + vault writability.
-/// 2. Atomically commit SQLite, attachments, and vault entries, rolling back all stores on error.
-pub(crate) fn unpack_sync_archive(
+/// Verified Phase 1 sync archive payload held by RAII temp guards until Phase 2 commit or drop.
+pub(crate) struct StagedSyncArchive {
+    staged_db: bistre_storage::StagedDatabaseRestore,
+    stage_dir: PathBuf,
+    _stage_dir_guard: TempDirGuard,
+    staged_attachments: Vec<(String, PathBuf)>,
+    staged_secrets: Vec<(String, Zeroizing<Vec<u8>>)>,
+    provider_count: u32,
+}
+
+/// Phase 1: Stage and verify the database (applying `kv_overrides`), verify every attachment blob
+/// against `attachments.sha256`, and parse/validate the secret bundle + vault writability without
+/// mutating live state.
+pub(crate) fn stage_sync_archive(
     data_dir: &Path,
     storage: &StorageHandle,
     vault: &LocalSecretVault,
     archive_bytes: &[u8],
     allow_provider_restore: bool,
     kv_overrides: &[(&str, &str)],
-) -> BistreResult<RestoreDatabaseResult> {
+) -> BistreResult<StagedSyncArchive> {
     let mut zip = zip::ZipArchive::new(Cursor::new(archive_bytes))
         .map_err(|_| sync_err("sync_zip_invalid"))?;
     if zip.len() > MAX_ARCHIVE_ENTRIES {
@@ -144,7 +153,6 @@ pub(crate) fn unpack_sync_archive(
         return Err(sync_err("sync_archive_unsupported_version"));
     }
 
-    // Phase 1: Stage & verify every store without mutating live state.
     let tmp_db = unique_sibling_tmp(&data_dir.join("sync-pull.sqlite3"));
     let _tmp_guard = TempFileGuard::new(tmp_db.clone());
     let mut total_bytes = 0_u64;
@@ -159,7 +167,7 @@ pub(crate) fn unpack_sync_archive(
 
     let stage_dir = unique_sibling_tmp(&data_dir.join("sync-att-stage"));
     ensure_private_dir(&stage_dir).map_err(|_| io_err("sync_stage_dir"))?;
-    let _stage_dir_guard = TempDirGuard::new(stage_dir.clone());
+    let stage_dir_guard = TempDirGuard::new(stage_dir.clone());
     let staged_attachments = stage_verified_attachments(
         &mut zip,
         data_dir,
@@ -176,7 +184,33 @@ pub(crate) fn unpack_sync_archive(
         (Vec::new(), 0)
     };
 
-    // Phase 2: Commit staged stores with rollback to pre-commit snapshots on failure.
+    Ok(StagedSyncArchive {
+        staged_db,
+        stage_dir,
+        _stage_dir_guard: stage_dir_guard,
+        staged_attachments,
+        staged_secrets,
+        provider_count,
+    })
+}
+
+/// Phase 2: Atomically commit staged SQLite, attachments, and vault entries, rolling back all
+/// stores on failure. Callers must hold the engine's exclusive maintenance barrier.
+pub(crate) fn commit_staged_sync_archive(
+    data_dir: &Path,
+    storage: &StorageHandle,
+    vault: &LocalSecretVault,
+    staged: StagedSyncArchive,
+) -> BistreResult<RestoreDatabaseResult> {
+    let StagedSyncArchive {
+        staged_db,
+        stage_dir,
+        _stage_dir_guard,
+        staged_attachments,
+        staged_secrets,
+        provider_count,
+    } = staged;
+
     let prior_vault = (!staged_secrets.is_empty())
         .then(|| vault.snapshot_raw())
         .transpose()?;
@@ -206,6 +240,27 @@ pub(crate) fn unpack_sync_archive(
     report.restored_attachments = u32::try_from(committed_attachments.len()).unwrap_or(u32::MAX);
     report.restored_providers = provider_count;
     Ok(report)
+}
+
+/// Unpacks a decrypted sync ZIP archive in two phases (used by archive unit tests).
+#[cfg(test)]
+pub(crate) fn unpack_sync_archive(
+    data_dir: &Path,
+    storage: &StorageHandle,
+    vault: &LocalSecretVault,
+    archive_bytes: &[u8],
+    allow_provider_restore: bool,
+    kv_overrides: &[(&str, &str)],
+) -> BistreResult<RestoreDatabaseResult> {
+    let staged = stage_sync_archive(
+        data_dir,
+        storage,
+        vault,
+        archive_bytes,
+        allow_provider_restore,
+        kv_overrides,
+    )?;
+    commit_staged_sync_archive(data_dir, storage, vault, staged)
 }
 
 fn write_zip_entry(
