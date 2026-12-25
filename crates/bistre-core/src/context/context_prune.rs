@@ -13,10 +13,6 @@ use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
-use crate::compaction::{
-    CompactionBudget, CompactionRequest, CompactionService, DEFAULT_KEEP_RECENT_TOKENS,
-    DEFAULT_MIN_RECENT_TURN_GROUPS, StageHandoffLedgers,
-};
 use crate::tools::ToolExecutionOutput;
 
 /// Tool name exposed conditionally once context fill reaches [`CONTEXT_PRUNE_OFFER_PERCENT`].
@@ -29,8 +25,6 @@ pub(crate) const MASKED_TOOL_KEY_PREFIX: &str = "thread_masked_tools:";
 const MAX_MASK_IDS: usize = bistre_storage::MAX_NODE_ROLE_LOOKUP_IDS;
 /// Maximum persisted masked `NodeRole::Tool` node IDs per thread.
 const MAX_MASKED_TOOLS: usize = 512;
-/// Maximum summary characters accepted in one `fold` call.
-const MAX_FOLD_SUMMARY_CHARS: usize = 16_000;
 
 /// Loads reversibly masked `NodeRole::Tool` node IDs for `thread_id` (fails closed on corrupt JSON).
 pub(crate) fn load_masked_tools(
@@ -122,10 +116,10 @@ pub(crate) fn offer(
 }
 
 fn schema() -> Value {
-    serde_json::from_str(r#"{"name":"context_prune","description":"Reversibly shrink working context at subtask boundaries: `mask` drops stale tool outputs by node_id, `fold` replaces older turns with your summary while preserving full history for recall.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["mask","fold"]},"node_ids":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"},"solved_locked":{"type":"array","items":{"type":"string"},"description":"Optional verified facts, locked decisions, or constraints to carry forward."},"dismissed":{"type":"array","items":{"type":"string"},"description":"Optional ruled-out approaches or working-as-intended items (with brief rationale) not to repeat."},"keep_recent_tokens":{"type":"integer"}},"required":["action"]}}"#).unwrap_or(Value::Null)
+    serde_json::from_str(r#"{"name":"context_prune","description":"Reversibly shrink working context: `mask` drops stale tool outputs or turns by node_id while preserving full history for recall.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["mask"]},"node_ids":{"type":"array","items":{"type":"string"}}},"required":["action"]}}"#).unwrap_or(Value::Null)
 }
 
-/// Dispatches `context_prune` (`mask` or `fold`) against `thread_id`.
+/// Dispatches `context_prune` (`mask`) against `thread_id`.
 pub(crate) fn dispatch(
     storage: &StorageHandle,
     thread_id: &str,
@@ -137,7 +131,6 @@ pub(crate) fn dispatch(
         .map_or("", str::trim);
     match action {
         "mask" => dispatch_mask(storage, thread_id, args),
-        "fold" => dispatch_fold(storage, thread_id, args),
         _ => Err(crate::tool_spill::err_invalid("invalid_prune_action")),
     }
 }
@@ -244,49 +237,6 @@ fn prune_output(ok: bool, summary: String, output_text: String) -> ToolExecution
     )
 }
 
-fn dispatch_fold(
-    storage: &StorageHandle,
-    thread_id: &str,
-    args: &Value,
-) -> BistreResult<ToolExecutionOutput> {
-    let summary = args
-        .get("summary")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && s.chars().count() <= MAX_FOLD_SUMMARY_CHARS)
-        .ok_or_else(|| crate::tool_spill::err_invalid("summary"))?;
-    let keep_tokens = args
-        .get("keep_recent_tokens")
-        .and_then(Value::as_u64)
-        .unwrap_or(DEFAULT_KEEP_RECENT_TOKENS)
-        .clamp(2_000, 32_000);
-    let arg_ledgers = StageHandoffLedgers::from_tool_args(args);
-    let node = CompactionService::compact(
-        storage,
-        CompactionRequest {
-            thread_id,
-            leaf_id: None,
-            budget: CompactionBudget::Tokens {
-                keep_recent_tokens: keep_tokens,
-                min_recent_turn_groups: DEFAULT_MIN_RECENT_TURN_GROUPS,
-                cache_ratio_permille: 100,
-                fallback_keep_turns: None,
-            },
-            custom_summary_text: Some(summary),
-            extra_ledgers: Some(&arg_ledgers),
-            events_tx: None,
-        },
-    )?;
-    Ok(prune_output(
-        true,
-        format!("folded context ({})", node.id),
-        format!(
-            "Context folded into reversible summary {}. Earlier messages remain searchable via `history_search` and `history_open`.",
-            node.id
-        ),
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,60 +271,6 @@ mod tests {
                 .and_then(Value::as_str),
             Some(CONTEXT_PRUNE)
         );
-    }
-
-    #[test]
-    fn fold_creates_reversible_hierarchical_summary() -> Result<(), Box<dyn std::error::Error>> {
-        let dir = tempfile::tempdir()?;
-        let storage = StorageHandle::open(dir.path().join("cp.sqlite"))?;
-        let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
-        let mut parent = None;
-        for i in 0..8 {
-            let u = storage.append_node(
-                thread.id.clone(),
-                parent,
-                NodeRole::User,
-                format!("Task step {i}: {}", "details ".repeat(300)),
-                None,
-            )?;
-            let a = storage.append_node(
-                thread.id.clone(),
-                Some(u.id),
-                NodeRole::Assistant,
-                format!("Completed step {i}: {}", "result ".repeat(300)),
-                None,
-            )?;
-            parent = Some(a.id);
-        }
-        let out = dispatch(
-            &storage,
-            &thread.id,
-            &json!({
-                "action": "fold",
-                "summary": "Completed steps 0-5 cleanly.",
-                "keep_recent_tokens": 2500
-            }),
-        )?;
-        assert!(out.ok);
-        let nodes = storage.list_nodes(&thread.id)?;
-        let summary_node = nodes
-            .iter()
-            .find(|n| n.role == NodeRole::CompactionSummary)
-            .ok_or("missing summary node")?;
-        assert!(
-            summary_node
-                .content
-                .contains("Completed steps 0-5 cleanly.")
-        );
-        assert!(summary_node.content.contains("history_search"));
-        crate::compaction::undo_compaction(&storage, &thread.id, &summary_node.id)?;
-        assert!(
-            storage
-                .list_nodes(&thread.id)?
-                .iter()
-                .all(|n| n.role != NodeRole::CompactionSummary)
-        );
-        Ok(())
     }
 
     fn seed_tool_mask_thread(
@@ -422,8 +318,8 @@ mod tests {
         let summary = storage.append_node(
             thread.id.clone(),
             Some(tool.id.clone()),
-            NodeRole::CompactionSummary,
-            "Summary".to_owned(),
+            NodeRole::System,
+            "System note".to_owned(),
             None,
         )?;
         Ok((thread.id, tool, summary))

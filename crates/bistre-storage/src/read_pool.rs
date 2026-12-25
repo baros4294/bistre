@@ -17,8 +17,6 @@ use rusqlite::Connection;
 
 use crate::durability::open_readonly_connection;
 
-/// Readers pre-warmed when [`crate::StorageHandle::open`] initializes the pool.
-pub(crate) const INITIAL_READ_POOL_SIZE: usize = if cfg!(target_os = "android") { 1 } else { 2 };
 /// Hard ceiling on simultaneously open read-only connections in the pool.
 pub(crate) const MAX_READ_POOL_SIZE: usize = 4;
 /// Cached prepared statements retained per pooled reader connection.
@@ -142,40 +140,6 @@ impl ReadPool {
     pub(crate) fn drain_idle(&self) {
         let drained = core::mem::take(&mut lock_state(&self.inner).idle);
         drop(drained);
-    }
-
-    /// Re-warms idle readers up to [`INITIAL_READ_POOL_SIZE`] when not quiescing, opening
-    /// connections outside the pool mutex so concurrent checkouts never stall.
-    pub(crate) fn rewarm(&self) {
-        let needed = {
-            let s = lock_state(&self.inner);
-            if s.quiescing != 0 {
-                return;
-            }
-            INITIAL_READ_POOL_SIZE.saturating_sub(s.idle.len().saturating_add(s.checked_out))
-        };
-        if needed == 0 {
-            return;
-        }
-        let mut fresh = Vec::with_capacity(needed);
-        for _ in 0..needed {
-            match open_pooled_reader(&self.inner.db_path) {
-                Ok(conn) => fresh.push(conn),
-                Err(err) => {
-                    tracing::debug!(error = %err, "read pool rewarm open skipped");
-                    break;
-                }
-            }
-        }
-        let mut s = lock_state(&self.inner);
-        if s.quiescing == 0 {
-            let take = INITIAL_READ_POOL_SIZE
-                .saturating_sub(s.idle.len().saturating_add(s.checked_out))
-                .min(fresh.len());
-            s.idle.extend(fresh.drain(..take));
-            self.inner.cvar.notify_all();
-        }
-        drop((s, fresh));
     }
 
     /// Returns `(idle_count, checked_out_count)` for pool lifecycle diagnostics and tests.

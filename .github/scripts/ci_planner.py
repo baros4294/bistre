@@ -326,10 +326,14 @@ def transitive_reverse_crates(start: Set[str], rev: Dict[str, Set[str]]) -> Set[
 
 
 def is_guarded_doc(path: str) -> bool:
-    return (
-        path in ("README.md", "AGENTS.md", "CONTRIBUTING.md", "docs/STACK.md", "docs/DESIGN.md")
-        or path.startswith("docs/specs/")
-        or path.startswith("docs/adr/")
+    return path in (
+        "README.md",
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "docs/ARCHITECTURE.md",
+        "docs/PROVIDERS_AND_AGENT.md",
+        "docs/UI_DESIGN.md",
+        "docs/CI_AND_RELEASE.md",
     )
 
 
@@ -555,7 +559,7 @@ def plan_single_pr(
             has_dart_guard = True
         if f.endswith(".dart"):
             has_dart_guard = True
-        if f.startswith("l10n/") or f == "docs/DESIGN.md" or "/features/" in f:
+        if f.startswith("l10n/") or f == "docs/UI_DESIGN.md" or "/features/" in f:
             has_flutter_ui = True
             has_guard_lint = True
             has_dart_guard = True

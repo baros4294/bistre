@@ -427,9 +427,10 @@ Future<(RecordingStubGateway, String, String)> seedCondensedGateway() async {
   ]) {
     await gw.appendNode(threadId: chat.id, role: r, content: x);
   }
-  final sum = await gw.compactThread(
+  final sum = await gw.appendNode(
     threadId: chat.id,
-    customSummary: 'They chose the strict parser.',
+    role: 'compaction_summary',
+    content: 'They chose the strict parser.',
   );
   return (gw, chat.id, sum.id);
 }

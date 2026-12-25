@@ -10,8 +10,7 @@ use bistre_storage::wal_maintenance::{
 };
 use bistre_storage::{
     AgentRunUpdate, AtomicAssistantCommit, AtomicRunCompletion, AtomicTurnFinalization,
-    AtomicWalletSettlement, CURRENT_SCHEMA_VERSION, CreateAgentRunParams, StorageHandle,
-    build_legacy_schema_fixture,
+    AtomicWalletSettlement, CreateAgentRunParams, StorageHandle,
 };
 use tempfile::tempdir;
 
@@ -329,29 +328,6 @@ fn failpoint_scope_skip_count_drop_cleanup() {
     }
     assert!(!check_hit("fp_drop"));
     assert!(check_bail("fp_drop").is_ok());
-}
-
-#[test]
-fn legacy_schema_fixture_validates_version_bounds() -> TestResult {
-    let dir = tempdir()?;
-    assert!(build_legacy_schema_fixture(&dir.path().join("v0.sqlite"), 0).is_err());
-    assert!(
-        build_legacy_schema_fixture(&dir.path().join("vcur.sqlite"), CURRENT_SCHEMA_VERSION)
-            .is_err()
-    );
-
-    let v1_path = dir.path().join("v1.sqlite");
-    build_legacy_schema_fixture(&v1_path, 1)?;
-    let v1_conn = rusqlite::Connection::open(&v1_path)?;
-    let v1_ver: u32 = v1_conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    assert_eq!(v1_ver, 1);
-
-    let v3_path = dir.path().join("v3.sqlite");
-    build_legacy_schema_fixture(&v3_path, 3)?;
-    let v3_conn = rusqlite::Connection::open(&v3_path)?;
-    let v3_ver: u32 = v3_conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    assert_eq!(v3_ver, 3);
-    Ok(())
 }
 
 #[test]

@@ -19,7 +19,16 @@ use bistre_protocol::{
     sanitize_attachment_rel_path, unique_sibling_tmp,
 };
 use bistre_storage::StorageHandle;
+use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ArchiveMetaWire {
+    #[serde(flatten)]
+    meta: SyncArchiveMeta,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    attachment_sha256s: HashMap<String, String>,
+}
 
 use super::archive_staging::{
     commit_staged_attachments, rollback_attachments, stage_verified_attachments,
@@ -89,7 +98,6 @@ fn package_sync_archive_with_budget(
         created_at_ms: now_ms,
         includes_providers: include_providers,
     };
-    let meta_bytes = serde_json::to_vec(&meta).map_err(|_| sync_err("sync_meta_encode"))?;
     let providers_json = if include_providers {
         let encoded = Zeroizing::new(collect_provider_secrets_json(storage, vault)?);
         if encoded.len() > MAX_PROVIDER_BUNDLE_BYTES {
@@ -101,7 +109,6 @@ fn package_sync_archive_with_budget(
     };
 
     budget.consume_entries(2 + usize::from(providers_json.is_some()))?;
-    budget.consume_bytes(u64::try_from(meta_bytes.len()).unwrap_or(u64::MAX))?;
     budget.consume_bytes(u64::try_from(db_bytes.len()).unwrap_or(u64::MAX))?;
     if let Some(ref encoded) = providers_json {
         budget.consume_bytes(u64::try_from(encoded.len()).unwrap_or(u64::MAX))?;
@@ -111,9 +118,16 @@ fn package_sync_archive_with_budget(
     let mut zip = zip::ZipWriter::new(&mut out);
     let opts = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
-    write_zip_entry(&mut zip, ARCHIVE_META_NAME, &meta_bytes, opts)?;
     write_zip_entry(&mut zip, ARCHIVE_DB_NAME, &db_bytes, opts)?;
-    write_referenced_attachments(&mut zip, data_dir, storage, opts, &mut budget)?;
+    let attachment_sha256s =
+        write_referenced_attachments(&mut zip, data_dir, storage, opts, &mut budget)?;
+    let meta_bytes = serde_json::to_vec(&ArchiveMetaWire {
+        meta,
+        attachment_sha256s,
+    })
+    .map_err(|_| sync_err("sync_meta_encode"))?;
+    budget.consume_bytes(u64::try_from(meta_bytes.len()).unwrap_or(u64::MAX))?;
+    write_zip_entry(&mut zip, ARCHIVE_META_NAME, &meta_bytes, opts)?;
     if let Some(ref encoded) = providers_json {
         write_zip_entry(&mut zip, ARCHIVE_PROVIDERS_NAME, encoded, opts)?;
     }
@@ -148,7 +162,8 @@ pub(crate) fn stage_sync_archive(
     if zip.len() > MAX_ARCHIVE_ENTRIES {
         return Err(sync_err("sync_zip_too_many_entries"));
     }
-    let meta = read_archive_meta(&mut zip)?;
+    let meta_wire = read_archive_meta(&mut zip)?;
+    let meta = meta_wire.meta;
     if meta.format_version > SYNC_FORMAT_VERSION {
         return Err(sync_err("sync_archive_unsupported_version"));
     }
@@ -159,11 +174,16 @@ pub(crate) fn stage_sync_archive(
     extract_entry_to_file(&mut zip, ARCHIVE_DB_NAME, &tmp_db, &mut total_bytes)?;
     let staged_db = storage.stage_restore_database(&tmp_db, kv_overrides)?;
 
-    let expected_digests: HashMap<String, String> = staged_db
+    let mut expected_digests: HashMap<String, String> = staged_db
         .attachment_digests()
         .iter()
         .filter_map(|(rel, sha)| sanitize_attachment_rel_path(rel).map(|c| (c, sha.clone())))
         .collect();
+    for (rel, sha) in meta_wire.attachment_sha256s {
+        if let Some(clean) = sanitize_attachment_rel_path(&rel) {
+            expected_digests.entry(clean).or_insert(sha);
+        }
+    }
 
     let stage_dir = unique_sibling_tmp(&data_dir.join("sync-att-stage"));
     ensure_private_dir(&stage_dir).map_err(|_| io_err("sync_stage_dir"))?;
@@ -282,7 +302,7 @@ fn write_referenced_attachments(
     storage: &StorageHandle,
     opts: zip::write::SimpleFileOptions,
     budget: &mut ArchiveBudget,
-) -> BistreResult<()> {
+) -> BistreResult<HashMap<String, String>> {
     let snap = storage.collect_live_storage_refs()?;
     let rel_paths: BTreeSet<String> = snap
         .attachment_rel_paths
@@ -296,6 +316,7 @@ fn write_referenced_attachments(
         .collect();
     budget.consume_entries(rel_paths.len())?;
 
+    let mut digests = HashMap::with_capacity(rel_paths.len());
     for rel in rel_paths {
         let (file, file_len) =
             bistre_crypto::fs_confinement::open_regular_file_nofollow(&data_dir.join(&rel))?;
@@ -312,9 +333,10 @@ fn write_referenced_attachments(
             "sync_att_too_large",
         )?;
         budget.consume_bytes(u64::try_from(buf.len()).unwrap_or(u64::MAX))?;
+        digests.insert(rel.clone(), bistre_crypto::sha256_hex(&buf));
         write_zip_entry(zip, &rel, &buf, opts)?;
     }
-    Ok(())
+    Ok(digests)
 }
 
 fn collect_provider_secrets_json(
@@ -354,7 +376,7 @@ fn collect_provider_secrets_json(
     serde_json::to_vec(&bundle).map_err(|_| sync_err("sync_providers_encode"))
 }
 
-fn read_archive_meta(zip: &mut zip::ZipArchive<Cursor<&[u8]>>) -> BistreResult<SyncArchiveMeta> {
+fn read_archive_meta(zip: &mut zip::ZipArchive<Cursor<&[u8]>>) -> BistreResult<ArchiveMetaWire> {
     let file = zip
         .by_name(ARCHIVE_META_NAME)
         .map_err(|_| sync_err("sync_meta_missing"))?;

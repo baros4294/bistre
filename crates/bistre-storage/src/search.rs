@@ -1,16 +1,17 @@
-//! Full-text search over messages (Spec 01 section 8): the ranked word index, the trigram
-//! index for CJK and substrings, the bounded scan used while an index is stale or the
-//! query is shorter than a trigram, and the one-time rebuild at open after corruption.
+//! Full-text search over messages: the ranked word index (`nodes_fts`), the CJK unigram/bigram
+//! index (`nodes_fts_cjk`), and the bounded `LIKE` scan fallback.
 
+use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
-use rusqlite::{Connection, params, params_from_iter, types::Value};
+use rusqlite::{Connection, Transaction, params, params_from_iter, types::Value};
 
 use bistre_protocol::{
     BistreResult, DiagnosticKey, NodeRole, SearchHit, SearchNodesFilter, build_search_snippet,
 };
 
 use crate::StorageHandle;
+use crate::durability::{exec_batch, map_sqlite_err, query_exists};
 
 macro_rules! search_sql {
     ($fts:literal) => {
@@ -32,15 +33,12 @@ macro_rules! search_sql {
 
 pub(crate) const SEARCH_IN_THREAD_SQL: &str = search_sql!("nodes_fts", thread);
 pub(crate) const SEARCH_ALL_SQL: &str = search_sql!("nodes_fts");
-pub(crate) const SEARCH_TRI_IN_THREAD_SQL: &str = search_sql!("nodes_fts_tri", thread);
-pub(crate) const SEARCH_TRI_ALL_SQL: &str = search_sql!("nodes_fts_tri");
 pub(crate) const SEARCH_CJK_IN_THREAD_SQL: &str = search_sql!("nodes_fts_cjk", thread);
 pub(crate) const SEARCH_CJK_ALL_SQL: &str = search_sql!("nodes_fts_cjk");
 
 #[derive(Clone, Copy)]
 enum FtsIndex {
     Word,
-    Trigram,
     Cjk,
 }
 
@@ -55,8 +53,6 @@ pub fn prepare_query(query: &str, limit: u32, max: u32) -> Option<(String, Vec<S
 
 impl StorageHandle {
     /// Full-text searches canonical nodes via SQLite FTS5, returning ranked snippets.
-    /// Strips NUL bytes before FTS5 queries and falls back to a bounded scan on
-    /// `SQLITE_CORRUPT_VTAB`.
     pub fn search_nodes(
         &self,
         query: &str,
@@ -66,7 +62,7 @@ impl StorageHandle {
         self.search_nodes_filtered(query, thread_id, limit, &SearchNodesFilter::default())
     }
 
-    /// Full-text searches canonical nodes with optional project, role, and date filters
+    /// Full-text searches canonical nodes with optional workspace, role, and date filters
     /// pushed inside the SQLite FTS5 subquery before `LIMIT`.
     pub fn search_nodes_filtered(
         &self,
@@ -95,16 +91,14 @@ impl StorageHandle {
             }
         }
         self.or_scan_on_fts_corrupt(
-            search_nodes_trigram_or_hybrid(&conn, &terms, thread_id, filter, capped_limit, &needle),
+            search_nodes_cjk_or_scan(&conn, &terms, thread_id, filter, capped_limit, &needle),
             scan,
         )
     }
 
-    /// Marks the FTS indexes stale in memory, persists `search.fts_stale = '1'` once, and wakes
-    /// the coalesced background repair worker so indexes self-heal without restart.
+    /// Marks the FTS indexes stale in memory and persists `search.fts_stale = '1'` once.
     pub(crate) fn mark_fts_stale(&self) {
         if self.fts_stale.swap(true, Ordering::AcqRel) {
-            self.schedule_fts_repair();
             return;
         }
         if let Err(err) = self.set_kv_meta("search.fts_stale".to_owned(), "1".to_owned()) {
@@ -113,7 +107,6 @@ impl StorageHandle {
                 "search index corrupt: failed to persist search.fts_stale flag"
             );
         }
-        self.schedule_fts_repair();
     }
 
     /// Persists staleness and falls back to `scan` when an FTS read returns `StorageSearchIndexCorrupt`.
@@ -139,6 +132,119 @@ pub(crate) fn is_cjk_char(ch: char) -> bool {
             | '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{AC00}'..='\u{D7AF}'
             | '\u{F900}'..='\u{FAFF}' | '\u{FF65}'..='\u{FF9F}' | '\u{20000}'..='\u{2FA1F}'
     )
+}
+
+#[inline]
+pub(crate) fn is_cjk_indexable_char(ch: char) -> bool {
+    is_cjk_char(ch) && ch.is_alphanumeric()
+}
+
+/// Extracts deduplicated CJK unigrams and adjacent bigrams from `text`, separated by spaces.
+pub(crate) fn extract_cjk_tokens(text: &str) -> String {
+    if !text.chars().any(is_cjk_indexable_char) {
+        return String::new();
+    }
+    let (mut seen, mut out, mut prev) = (HashSet::new(), String::new(), None);
+    for ch in text.chars() {
+        if !is_cjk_indexable_char(ch) {
+            prev = None;
+            continue;
+        }
+        if seen.insert((ch, None)) {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push(ch);
+        }
+        if let Some(p) = prev
+            && seen.insert((p, Some(ch)))
+        {
+            out.extend([' ', p, ch]);
+        }
+        prev = Some(ch);
+    }
+    out
+}
+
+/// Builds a quoted FTS5 `nodes_fts_cjk` query and residual exact-substring `LIKE` verification
+/// terms for CJK / mixed queries. Returns `None` when no indexable CJK tokens exist.
+pub(crate) fn build_cjk_fts_query(terms: &[String]) -> Option<(String, Vec<&str>)> {
+    let (mut tokens, mut verify) = (Vec::new(), Vec::new());
+    for term in terms {
+        let mut run = Vec::new();
+        let before = tokens.len();
+        for ch in term.chars().chain(std::iter::once(' ')) {
+            if is_cjk_indexable_char(ch) {
+                run.push(ch);
+                continue;
+            }
+            if let [single] = run.as_slice() {
+                tokens.push(format!("\"{single}\""));
+            } else {
+                tokens.extend(run.windows(2).filter_map(|p| match p {
+                    [a, b] => Some(format!("\"{a}{b}\"")),
+                    _ => None,
+                }));
+            }
+            run.clear();
+        }
+        if tokens.len() == before
+            || term.chars().count() > 2
+            || !term.chars().all(is_cjk_indexable_char)
+        {
+            verify.push(term.as_str());
+        }
+    }
+    (!tokens.is_empty()).then(|| (tokens.join(" "), verify))
+}
+
+fn cjk_index_active(conn: &Connection) -> BistreResult<bool> {
+    query_exists(
+        conn,
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?1)",
+        "nodes_cjk_ad",
+    )
+}
+
+/// Indexes extracted CJK tokens for a newly inserted `nodes` row when search triggers are active.
+pub(crate) fn sync_node_cjk_insert(
+    conn: &Connection,
+    rowid: i64,
+    content: &str,
+) -> BistreResult<()> {
+    let tokens = extract_cjk_tokens(content);
+    if tokens.is_empty() || !cjk_index_active(conn)? {
+        return Ok(());
+    }
+    crate::thread_repo::exec_cached(
+        conn,
+        "INSERT INTO nodes_fts_cjk(rowid, content) VALUES (?1, ?2)",
+        params![rowid, tokens],
+    )
+    .map(|_| ())
+}
+
+/// Replaces extracted CJK tokens for an updated `nodes` row when search triggers are active.
+pub(crate) fn sync_node_cjk_update_by_id(
+    conn: &Connection,
+    thread_id: &str,
+    node_id: &str,
+    content: &str,
+) -> BistreResult<()> {
+    if !cjk_index_active(conn)? {
+        return Ok(());
+    }
+    let Some(rowid) = crate::query_opt::<i64, _, _>(
+        conn,
+        "SELECT rowid FROM nodes WHERE id = ?1 AND thread_id = ?2",
+        params![node_id, thread_id],
+        |row| row.get(0),
+    )?
+    else {
+        return Ok(());
+    };
+    crate::thread_repo::exec_cached(conn, "DELETE FROM nodes_fts_cjk WHERE rowid = ?1", [rowid])?;
+    sync_node_cjk_insert(conn, rowid, content)
 }
 
 /// Splits queries on whitespace and Latin/CJK script boundaries (`"API設計"` -> `["API", "設計"]`).
@@ -167,10 +273,7 @@ pub(crate) fn split_mixed_terms(raw: &str) -> Vec<String> {
     terms
 }
 
-/// Uses `nodes_fts_tri` for `>= 3`-char terms, `nodes_fts_cjk` for 1-2 char CJK terms (with
-/// exact `LIKE` verification for non-CJK or punctuation-bearing terms before `LIMIT`), and falls
-/// back to a bounded scan when no indexed term is available.
-fn search_nodes_trigram_or_hybrid(
+fn search_nodes_cjk_or_scan(
     conn: &Connection,
     terms: &[String],
     thread_id: Option<&str>,
@@ -178,26 +281,7 @@ fn search_nodes_trigram_or_hybrid(
     limit: i64,
     needle: &str,
 ) -> BistreResult<Vec<SearchHit>> {
-    let (tri, short): (Vec<_>, Vec<_>) = terms
-        .iter()
-        .map(String::as_str)
-        .partition(|t| t.chars().count() >= 3);
-    if !tri.is_empty() {
-        let q = tri
-            .iter()
-            .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
-            .collect::<Vec<_>>()
-            .join(" ");
-        return run_fts_query(
-            conn,
-            FtsIndex::Trigram,
-            &q,
-            (thread_id, filter, &short),
-            limit,
-            needle,
-        );
-    }
-    if let Some((q, verify)) = crate::schema_v22::build_cjk_fts_query(terms) {
+    if let Some((q, verify)) = build_cjk_fts_query(terms) {
         return run_fts_query(
             conn,
             FtsIndex::Cjk,
@@ -264,11 +348,6 @@ fn run_fts_query(
     needle_lower: &str,
 ) -> BistreResult<Vec<SearchHit>> {
     let (fts, in_thread_sql, all_sql) = match index {
-        FtsIndex::Trigram => (
-            "nodes_fts_tri",
-            SEARCH_TRI_IN_THREAD_SQL,
-            SEARCH_TRI_ALL_SQL,
-        ),
         FtsIndex::Cjk => (
             "nodes_fts_cjk",
             SEARCH_CJK_IN_THREAD_SQL,
@@ -392,8 +471,8 @@ pub(crate) fn build_scan_query(
     q
 }
 
-/// Multi-term bounded `LIKE` scan (`%` and `_` escaped) used when FTS is stale or all terms
-/// are shorter than a trigram (`< 3` chars).
+/// Multi-term bounded `LIKE` scan (`%` and `_` escaped) used when FTS is stale or terms are
+/// substring/non-indexed.
 pub(crate) fn search_nodes_by_scan(
     conn: &Connection,
     terms: &[String],
@@ -423,17 +502,32 @@ pub(crate) fn map_search_hit(
     })
 }
 
-/// About 80 characters around the first case-insensitive match, char-boundary safe and
-/// immune to Unicode case-fold expansions (e.g. `U+0130` `'İ'` -> `"i\u{0307}"`).
-#[cfg(test)]
-pub(crate) fn scan_snippet(content: &str, needle_lower: &str) -> String {
-    build_search_snippet(content, needle_lower, false)
+fn rebuild_cjk_index_tx(tx: &Transaction<'_>) -> BistreResult<()> {
+    exec_batch(
+        tx,
+        "DROP TABLE IF EXISTS nodes_fts_cjk; CREATE VIRTUAL TABLE nodes_fts_cjk USING fts5(content, tokenize='unicode61');",
+    )?;
+    let mut select = tx
+        .prepare("SELECT rowid, content FROM nodes")
+        .map_err(map_sqlite_err)?;
+    let mut insert = tx
+        .prepare("INSERT INTO nodes_fts_cjk(rowid, content) VALUES (?1, ?2)")
+        .map_err(map_sqlite_err)?;
+    let mut rows = select.query([]).map_err(map_sqlite_err)?;
+    while let Some(row) = rows.next().map_err(map_sqlite_err)? {
+        let rowid: i64 = row.get(0).map_err(map_sqlite_err)?;
+        let tokens = extract_cjk_tokens(&row.get::<_, String>(1).map_err(map_sqlite_err)?);
+        if !tokens.is_empty() {
+            insert
+                .execute(params![rowid, tokens])
+                .map_err(map_sqlite_err)?;
+        }
+    }
+    Ok(())
 }
 
-/// When the search index was marked stale, rebuild every manifest FTS5 index from its backing
-/// table and restore its triggers inside a `BEGIN IMMEDIATE` transaction, falling back per table
-/// to `DROP TABLE IF EXISTS` + `CREATE VIRTUAL TABLE` when `rebuild` fails or the virtual table
-/// is missing. Returns `true` if the index remains stale after the attempt.
+/// Rebuilds stale FTS5 indexes (`nodes_fts`, `nodes_fts_cjk`, `memory_entries_fts`) and restores
+/// sync triggers inside one `BEGIN IMMEDIATE` transaction. Returns `true` if still stale.
 pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) -> bool {
     match crate::boot_snapshot::get_kv_meta_on(conn, "search.fts_stale") {
         Ok(Some(f)) if f == "1" => {}
@@ -443,9 +537,20 @@ pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) -> bool {
             return true;
         }
     }
-    let res = crate::immediate_tx(conn).and_then(|mut tx| {
-        crate::maintenance::fts_repair::rebuild_fts5_manifest_tx(&mut tx)?;
-        tx.commit().map_err(crate::map_sqlite_err)
+    let res = crate::immediate_tx(conn).and_then(|tx| {
+        exec_batch(&tx, crate::schema::DROP_SEARCH_TRIGGERS_SQL)?;
+        exec_batch(
+            &tx,
+            "DROP TABLE IF EXISTS nodes_fts; CREATE VIRTUAL TABLE nodes_fts USING fts5(content, content='nodes', content_rowid='rowid', tokenize='unicode61'); INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild');",
+        )?;
+        rebuild_cjk_index_tx(&tx)?;
+        exec_batch(
+            &tx,
+            "DROP TABLE IF EXISTS memory_entries_fts; CREATE VIRTUAL TABLE memory_entries_fts USING fts5(key, content, content='memory_entries', content_rowid='rowid', tokenize='unicode61'); INSERT INTO memory_entries_fts(memory_entries_fts) VALUES('rebuild');",
+        )?;
+        exec_batch(&tx, crate::schema::CREATE_SEARCH_TRIGGERS_SQL)?;
+        crate::boot_snapshot::delete_kv_meta_on(&tx, "search.fts_stale")?;
+        tx.commit().map_err(map_sqlite_err)
     });
     if let Err(err) = res {
         tracing::error!(

@@ -10,7 +10,7 @@ use super::{
     flush_wal_checkpoint_bounded, is_forbidden_secret_path_ffi,
 };
 use crate::api::{init_runtime, rpc_call, shutdown_runtime};
-use crate::state::{TEST_ENGINE_SERIAL_LOCK, current_in_process_direct};
+use crate::state::TEST_ENGINE_SERIAL_LOCK;
 
 const TEST_ANDROID_HOOK_TIMEOUT_MS: u64 = 1_500;
 
@@ -147,53 +147,6 @@ async fn flush_wal_checkpoint_truncates_wal_and_persists_nodes_across_reopen() -
         .and_then(|node| node.get("content"))
         .and_then(Value::as_str);
     assert_eq!(first_content, Some("durable message before timeout"));
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn flush_wal_checkpoint_skips_forensic_scrub_unlike_reclaim_storage() -> TestResult {
-    let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
-    let dir = tempfile::tempdir()?;
-    let data_dir = dir_string(&dir)?;
-    let key = vec![23_u8; 32];
-
-    init_runtime(data_dir, Some(key)).await?;
-    let engine = current_in_process_direct().ok_or("missing in-process engine")?;
-    engine
-        .storage()
-        .set_kv_meta("storage.forensic_scrub_pending".to_owned(), "1".to_owned())?;
-
-    assert!(flush_wal_checkpoint_bounded(MAX_ANDROID_HOOK_TIMEOUT_MS));
-
-    let wal_path = dir.path().join("bistre.sqlite-wal");
-    match std::fs::symlink_metadata(&wal_path) {
-        Ok(meta) => assert_eq!(
-            meta.len(),
-            0,
-            "lightweight WAL checkpoint must still truncate pending WAL frames"
-        ),
-        Err(err) if err.kind() == ErrorKind::NotFound => {}
-        Err(err) => return Err(err.into()),
-    }
-
-    // Lightweight checkpoint must NOT run flush_forensic_scrub() / full reclaim_storage().
-    assert_eq!(
-        engine
-            .storage()
-            .get_kv_meta("storage.forensic_scrub_pending")?,
-        Some("1".to_owned())
-    );
-
-    // Explicit reclaim_storage() still flushes the pending forensic scrub as expected.
-    engine.storage().reclaim_storage()?;
-    assert_eq!(
-        engine
-            .storage()
-            .get_kv_meta("storage.forensic_scrub_pending")?,
-        None
-    );
-
-    shutdown_runtime().await?;
     Ok(())
 }
 

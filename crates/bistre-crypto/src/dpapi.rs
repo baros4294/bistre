@@ -56,10 +56,10 @@ where
             "vault_unsupported_version",
         ));
     }
-    let bytes = hex::decode(value).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::CryptoVaultUnavailable, "vault_entry_corrupt")
-    })?;
-    unprotect(&bytes, None)
+    Err(BistreError::with_detail(
+        DiagnosticKey::CryptoVaultUnavailable,
+        "vault_entry_corrupt",
+    ))
 }
 
 /// Protects a single DPAPI entry using `DPAPI_PREFIX` (`d1:`) and `name.as_bytes()` as
@@ -115,8 +115,7 @@ where
         }
     }
 
-    let mut changed = false;
-    for (name, value) in map.iter_mut() {
+    for (name, value) in map.iter() {
         if name.starts_with(RESERVED_PREFIX) || value.starts_with(DPAPI_PREFIX) {
             continue;
         }
@@ -125,20 +124,12 @@ where
                 reason: "vault_unsupported_version",
             });
         }
-        let Ok(bytes) = hex::decode(value.as_str()) else {
-            return Ok(DpapiCheckOutcome::Corrupt {
-                reason: "vault_entry_corrupt",
-            });
-        };
-        let Ok(plain) = unprotect(&bytes, None) else {
-            return Ok(DpapiCheckOutcome::KeyMismatch {
-                reason: "dpapi_key_mismatch",
-            });
-        };
-        *value = protect_entry_with(name, &plain, protect)?;
-        changed = true;
+        return Ok(DpapiCheckOutcome::Corrupt {
+            reason: "vault_entry_corrupt",
+        });
     }
 
+    let mut changed = false;
     if !map.contains_key(KEY_CHECK_ENTRY) {
         map.insert(
             KEY_CHECK_ENTRY.to_owned(),
@@ -197,9 +188,11 @@ mod tests {
     }
 
     #[test]
-    fn dpapi_migrates_legacy_binds_entry_entropy() -> Result<(), Box<dyn std::error::Error>> {
-        let legacy_cipher = mock_protect(1, b"sk-win-legacy", None)?;
-        let mut map = BTreeMap::from([("provider:openai".to_owned(), hex::encode(legacy_cipher))]);
+    fn dpapi_validates_d1_binds_entry_entropy() -> Result<(), Box<dyn std::error::Error>> {
+        let protected = protect_entry_with("provider:openai", b"sk-win-v2", &|p, e| {
+            mock_protect(1, p, e)
+        })?;
+        let mut map = BTreeMap::from([("provider:openai".to_owned(), protected)]);
 
         let outcome =
             migrate_check_dpapi_with(&mut map, &|p, e| mock_protect(1, p, e), &|c, e| {
@@ -207,25 +200,35 @@ mod tests {
             })?;
         assert_eq!(outcome, DpapiCheckOutcome::Ready { changed: true });
 
-        let migrated = map
-            .get("provider:openai")
-            .ok_or("migrated entry must exist")?;
-        assert!(migrated.starts_with(DPAPI_PREFIX));
+        let entry = map.get("provider:openai").ok_or("d1 entry must exist")?;
+        assert!(entry.starts_with(DPAPI_PREFIX));
         let check = map
             .get(KEY_CHECK_ENTRY)
             .ok_or("check entry must be written")?;
         assert!(check.starts_with(DPAPI_PREFIX));
 
         // Reading with matching entry name succeeds; moving ciphertext to another name fails.
-        let got =
-            unprotect_entry_with("provider:openai", migrated, &|c, e| mock_unprotect(1, c, e))?;
-        assert_eq!(got.as_slice(), b"sk-win-legacy");
+        let got = unprotect_entry_with("provider:openai", entry, &|c, e| mock_unprotect(1, c, e))?;
+        assert_eq!(got.as_slice(), b"sk-win-v2");
         assert!(
-            unprotect_entry_with("provider:other", migrated, &|c, e| mock_unprotect(1, c, e))
-                .is_err()
+            unprotect_entry_with("provider:other", entry, &|c, e| mock_unprotect(1, c, e)).is_err()
         );
 
-        // Re-running on an already-migrated map with both KEY_CHECK_ENTRY and a d1: entry is a no-op.
+        // Unprefixed legacy entries are rejected as corrupt.
+        let mut unprefixed =
+            BTreeMap::from([("provider:legacy".to_owned(), "deadbeef".to_owned())]);
+        let bad =
+            migrate_check_dpapi_with(&mut unprefixed, &|p, e| mock_protect(1, p, e), &|c, e| {
+                mock_unprotect(1, c, e)
+            })?;
+        assert_eq!(
+            bad,
+            DpapiCheckOutcome::Corrupt {
+                reason: "vault_entry_corrupt"
+            }
+        );
+
+        // Re-running on an initialized map with both KEY_CHECK_ENTRY and a d1: entry is a no-op.
         let noop = migrate_check_dpapi_with(&mut map, &|p, e| mock_protect(1, p, e), &|c, e| {
             mock_unprotect(1, c, e)
         })?;

@@ -115,10 +115,6 @@ pub(crate) fn recover_interrupted_on_boot(
     storage: &StorageHandle,
     events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
 ) {
-    let fault_tx = events_tx.clone();
-    storage.set_integrity_fault_listener(Arc::new(move |err| {
-        crate::events::emit_diag(&fault_tx, err.key, err.detail_code.clone());
-    }));
     match crate::durability::recover_interrupted_runs(storage, events_tx) {
         Ok(report) => {
             let now_ms = turn_context::utc_now_unix_ms();

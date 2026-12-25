@@ -4,7 +4,7 @@
 
 use bistre_protocol::{
     AppSettings, BistreError, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, NodeRecord,
-    NodeRole, ProviderProfile, ThreadSummary, UsageMetrics,
+    NodeRole, ProviderProfile, UsageMetrics,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -32,7 +32,6 @@ pub(crate) const MAX_SIDE_QUESTION_CHARS: usize = 4_000;
 const MAX_CHAT_SOURCE_CHARS: usize = 24_000;
 
 const SIDE_QUESTION_PROMPT: &str = "Answer the side question about the conversation below. The conversation is context only: do not continue it or answer its earlier messages. Reply in the language of the question.";
-const RESUME_SUMMARY_PROMPT: &str = "Summarize the conversation below so a new chat can continue it without the messages. Keep decisions, open tasks, constraints, file paths, code identifiers, and the user's stated preferences. Write in the conversation's language. Return only the summary.";
 
 /// The metadata fields an edited reply keeps from the one it replaces (who wrote it).
 const KEPT_REPLY_FIELDS: [&str; 4] = ["provider_id", "provider_name", "icon_slug", "model_id"];
@@ -46,7 +45,6 @@ pub(crate) fn latest_transcript(history: &[NodeRecord]) -> String {
         let speaker = match node.role {
             NodeRole::User => "User",
             NodeRole::Assistant => "Assistant",
-            NodeRole::CompactionSummary => "Summary",
             NodeRole::Tool | NodeRole::System | NodeRole::Unknown => continue,
         };
         let text = node.content.trim();
@@ -218,7 +216,6 @@ impl InProcessEngine {
         self.list_excluded_nodes(thread_id: String) -> Vec<String> => off_worker(&self.storage, move |s| context_exclusion::load(s, &thread_id)).await;
         self.edit_reply(thread_id: String, node_id: String, content: String) -> NodeRecord => { let text = content.trim(); if text.is_empty() || text.chars().count() > MAX_EDITED_REPLY_CHARS { return Err(invalid("edited_reply_length")); } self.stop_previous_run(&thread_id).await; let source = self.storage.list_branch(&thread_id, &node_id)?.pop().filter(|n| n.id == node_id && n.role == NodeRole::Assistant).ok_or_else(|| invalid("not_a_reply"))?; let old = match source.provider_meta_json.as_deref().map(serde_json::from_str) { Some(Ok(v)) => v, Some(Err(err)) => { tracing::warn!(%err, "reply metadata unreadable; the edit names no author"); Value::Null } None => Value::Null }; let mut meta: serde_json::Map<String, Value> = KEPT_REPLY_FIELDS.iter().filter_map(|&f| old.get(f).map(|v| (f.to_owned(), v.clone()))).collect(); meta.insert("edited_from".to_owned(), Value::String(source.id.clone())); let node = self.storage.append_node(thread_id, source.parent_id, NodeRole::Assistant, text.to_owned(), Some(Value::Object(meta).to_string()))?; emit(&self.events_tx, EngineEvent::NodeCommitted { node: node.clone() }); Ok(node) };
         self.ask_side_question(thread_id: String, question: String) -> String => { let q = question.trim(); if q.is_empty() || q.chars().count() > MAX_SIDE_QUESTION_CHARS { return Err(invalid("side_question_length")); } let prompt = format!("{}\n\n[Side question]\n{q}", latest_transcript(&self.active_history(&thread_id)?)); let out = self.run_utility_completion(UtilitySlot::SideQuestion, Some(&thread_id), SIDE_QUESTION_PROMPT, &prompt, 2048).await?; if out.text.is_empty() { return Err(crate::tool_spill::err_provider("empty_answer")); } Ok(out.text) };
-        self.summarize_into_new_chat(thread_id: String) -> ThreadSummary => { let transcript = latest_transcript(&self.active_history(&thread_id)?); if transcript.is_empty() { return Err(invalid("empty_chat")); } let out = self.run_utility_completion(UtilitySlot::Summary, Some(&thread_id), RESUME_SUMMARY_PROMPT, &transcript, 2048).await?; if out.text.is_empty() { return Err(crate::tool_spill::err_provider("empty_summary")); } let meta = serde_json::json!({ "compaction": true, "summarized_from": thread_id, "provider_id": out.provider.id, "provider_name": out.provider.name, "model_id": out.model_id, "cost_micros": out.usage.estimated_cost_micros.as_micros(), "cost_known": out.cost_known }).to_string(); let thread = self.storage.resume_from_summary(&thread_id, &out.text, &meta)?; if let Some(open) = goal::load(&self.storage, &thread_id)?.filter(|g| !g.completed) { goal::set_objective(&self.storage, &thread.id, &open.objective)?; } Ok(thread) };
         self.get_thread_goal(thread_id: String) -> Option<goal::ThreadGoal> => off_worker(&self.storage, move |s| goal::load(s, &thread_id)).await;
         self.set_thread_goal(thread_id: String, objective: String) -> Option<goal::ThreadGoal> => { let tid = thread_id.clone(); let goal = off_worker(&self.storage, move |s| goal::set_objective(s, &thread_id, &objective)).await?; goal::emit_goal_updated(&self.events_tx, &tid, goal.as_ref()); Ok(goal) };
         self.raw_exchange(request_id: String) -> Option<raw_exchange::RawExchange> => Ok(raw_exchange::get(&request_id));
@@ -261,12 +258,10 @@ mod tests {
 
     #[test]
     fn the_chat_action_prompts_follow_the_prompt_rules() {
-        for prompt in [SIDE_QUESTION_PROMPT, RESUME_SUMMARY_PROMPT] {
-            assert_eq!(
-                crate::test_support::prompt_rule_breaks(prompt),
-                Vec::<String>::new(),
-                "{prompt}"
-            );
-        }
+        assert_eq!(
+            crate::test_support::prompt_rule_breaks(SIDE_QUESTION_PROMPT),
+            Vec::<String>::new(),
+            "{SIDE_QUESTION_PROMPT}"
+        );
     }
 }

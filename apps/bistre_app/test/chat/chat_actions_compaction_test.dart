@@ -531,7 +531,6 @@ void main() {
       );
       for (final key in <L10nKey>[
         L10nKey.chatInspectorTitle,
-        L10nKey.chatInspectorProject,
         L10nKey.chatInspectorOverridePrompt,
         L10nKey.settingsBudgetChatLimit,
       ]) {

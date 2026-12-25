@@ -18,7 +18,7 @@ use crate::engine::stream_stitch::HopLeadingEdgeBuffer;
 use crate::events::{emit, note_write};
 use crate::turn_context::{DELTA_FRAME, emit_delta, reserve_paid_request};
 use crate::wallet::SpendReservation;
-use crate::{Arc, DiagnosticKey, EngineEvent, providers};
+use crate::{Arc, EngineEvent, providers};
 
 impl DurableRun<'_> {
     fn build_stream_options<'a>(
@@ -327,14 +327,6 @@ impl DurableRun<'_> {
     ) -> RunEvent {
         drop(step.reservation.take());
         step.extra_reservations.clear();
-        if err.key == DiagnosticKey::ProviderContextOverflow && self.can_compact(state.step_index) {
-            return self.handle_overflow_err(
-                state,
-                step,
-                (request_id, step_rec_id, elapsed_ms),
-                err,
-            );
-        }
         // Transport retry arm precedes `accumulated_res.is_some()` so transient 429/5xx on
         // continuation hops retry without dropping progress or bumping `auto_continue_count`.
         if !self.cancel_flag.load(Ordering::SeqCst)
@@ -363,40 +355,6 @@ impl DurableRun<'_> {
             return RunEvent::StreamInterruptedPartial { reason };
         }
         self.complete_error_step(step_rec_id, "failed", &err, elapsed_ms, None);
-        RunEvent::stream_failed(err.key, err.detail_code, None)
-    }
-
-    fn handle_overflow_err(
-        &mut self,
-        state: &RunMachineState,
-        step: &PreparedStep,
-        (request_id, step_rec_id, elapsed_ms): (&str, Option<&str>, i64),
-        err: BistreError,
-    ) -> RunEvent {
-        self.record_compaction(state.step_index);
-        if let Some(mut partial) = self.accumulated_res.take() {
-            partial.interrupted = true;
-            if let (Some(id), _) = self.commit_reply_if_nonempty(
-                Some(step),
-                request_id,
-                elapsed_ms,
-                self.any_cost_known,
-                &mut partial,
-                true,
-                None,
-                None,
-            ) {
-                self.current_parent_id = id;
-            }
-            self.reset_turn_wal();
-        }
-        self.complete_error_step(step_rec_id, "retrying", &err, elapsed_ms, None);
-        if self.compact_branch_auto(
-            step.ctx_window,
-            "overflow compaction could not shrink branch",
-        ) {
-            return RunEvent::ContextCompacted;
-        }
         RunEvent::stream_failed(err.key, err.detail_code, None)
     }
 

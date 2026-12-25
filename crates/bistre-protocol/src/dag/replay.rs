@@ -7,7 +7,6 @@ use serde_json::json;
 
 use crate::{BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole};
 
-use super::fold::{FoldPlan, build_branch_fold_node, reanchor_tail_in_dag};
 use super::graph::MAX_DAG_TRAVERSAL_NODES;
 use super::{DagNode, InMemoryDag, NodeId, NodePayload};
 
@@ -129,18 +128,18 @@ pub fn dag_node_to_record(node: &DagNode, parent_id: Option<String>) -> Option<N
             folded_count,
         } => {
             let meta = json!({
-                "compaction": true,
+                "branch_fold": true,
                 "reversible": true,
                 "dag_fold_node_id": node.id.as_str(),
                 "folded_branch_head": folded_branch_head.as_str(),
-                "compacted_count": folded_count,
+                "folded_count": folded_count,
             })
             .to_string();
             Some(NodeRecord {
                 id: node.id.as_str().to_owned(),
                 thread_id: node.thread_id.clone(),
                 parent_id,
-                role: NodeRole::CompactionSummary,
+                role: NodeRole::System,
                 content: summary.clone(),
                 provider_meta_json: Some(meta),
                 created_at_ms: node.created_at_ms,
@@ -176,64 +175,4 @@ pub fn project_dag_ref_records(
     };
     let projected = project_folded_context(dag, &dag_ref.head_node_id)?;
     Ok(Some(project_dag_nodes_to_records(&projected)))
-}
-
-/// Inputs for folding an explicit legacy node-ID span onto the Content-Addressed Node DAG.
-#[derive(Debug, Clone, Copy)]
-pub struct LegacyFoldSpanInput<'a> {
-    pub thread_id: &'a str,
-    pub folded_legacy_ids: &'a [&'a str],
-    pub kept_legacy_ids: &'a [&'a str],
-    pub ancestor_legacy_id: Option<&'a str>,
-    pub summary: &'a str,
-    pub created_at_ms: i64,
-}
-
-/// Materializes a content-addressed `NodePayload::BranchFold` node and re-anchored tail in `dag`
-/// for a legacy compaction span, updating `dag_refs["folded"]`.
-pub fn fold_legacy_span_in_dag(
-    dag: &mut InMemoryDag,
-    input: &LegacyFoldSpanInput<'_>,
-) -> BistreResult<Option<(DagNode, Vec<DagNode>, NodeId)>> {
-    let folded_ids: Vec<NodeId> = input
-        .folded_legacy_ids
-        .iter()
-        .filter_map(|lid| dag.find_by_legacy_id(input.thread_id, lid))
-        .map(|n| n.id.clone())
-        .collect();
-    let Some(folded_branch_head) = folded_ids.last().cloned() else {
-        return Ok(None);
-    };
-    let fold_ancestor = input
-        .ancestor_legacy_id
-        .and_then(|aid| dag.find_by_legacy_id(input.thread_id, aid))
-        .map(|n| n.id.clone());
-    let kept_payloads: Vec<(NodePayload, i64)> = input
-        .kept_legacy_ids
-        .iter()
-        .filter_map(|lid| dag.find_by_legacy_id(input.thread_id, lid))
-        .map(|n| (n.payload.clone(), n.created_at_ms))
-        .collect();
-    let plan = FoldPlan {
-        fold_ancestor,
-        folded_branch_head,
-        folded_count: u32::try_from(folded_ids.len()).unwrap_or(u32::MAX),
-        folded_node_ids: folded_ids,
-        kept_node_ids: Vec::new(),
-    };
-    let fold_node = build_branch_fold_node(
-        input.thread_id.to_owned(),
-        &plan,
-        input.summary.to_owned(),
-        input.created_at_ms,
-    )?;
-    dag.insert(fold_node.clone())?;
-    let (reanchored, cursor) = reanchor_tail_in_dag(
-        dag,
-        input.thread_id,
-        fold_node.id.clone(),
-        kept_payloads,
-        Some(("folded", input.created_at_ms)),
-    )?;
-    Ok(Some((fold_node, reanchored, cursor)))
 }

@@ -5,8 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use bistre_protocol::{
-    AppSettings, CronJobRecord, MoneyMicros, ProjectRecord, ThreadMode, TrustPreset,
-    UnattendedPolicy,
+    AppSettings, CronJobRecord, MoneyMicros, ThreadMode, TrustPreset, UnattendedPolicy,
 };
 use bistre_storage::StorageHandle;
 use proptest::prelude::*;
@@ -16,7 +15,7 @@ use tempfile::tempdir;
 
 use super::{
     assistants_changed, bundle_requires_confirmation, loosens_app_safety, mcp_servers_changed,
-    memories_changed, projects_changed, schedules_changed, scrub_exported_mcp_server,
+    memories_changed, schedules_changed, scrub_exported_mcp_server,
     tool_permissions_changed_or_loosened, trust_looseness, unattended_looseness,
     web_search_changed,
 };
@@ -224,35 +223,6 @@ proptest! {
         prop_assert!(!scrubbed.env.contains_key(sensitive_env));
         prop_assert_eq!(scrubbed.env.get("SAFE_MODE").map(String::as_str), Some("1"));
     }
-}
-
-#[test]
-fn projects_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = tempdir()?;
-    let storage = StorageHandle::open_test_ephemeral(dir.path().join("projects_guard.sqlite"))?;
-    let base = storage.save_project(ProjectRecord {
-        id: "proj_1".to_owned(),
-        name: "Alpha".to_owned(),
-        folder_path: "/tmp/alpha".to_owned(),
-        instructions: "Keep replies concise.".to_owned(),
-        created_at_ms: 1,
-    })?;
-
-    assert!(!projects_changed(&storage, &[]));
-    assert!(!projects_changed(&storage, std::slice::from_ref(&base)));
-
-    let mut name_changed = base.clone();
-    name_changed.name = "Beta".to_owned();
-    assert!(projects_changed(&storage, &[name_changed]));
-
-    let mut instructions_changed = base.clone();
-    instructions_changed.instructions = "Use bullet points.".to_owned();
-    assert!(projects_changed(&storage, &[instructions_changed]));
-
-    let mut new_project = base;
-    new_project.id = "proj_2".to_owned();
-    assert!(projects_changed(&storage, &[new_project]));
-    Ok(())
 }
 
 #[test]

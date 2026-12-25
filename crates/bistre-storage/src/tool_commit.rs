@@ -11,9 +11,9 @@ use uuid::Uuid;
 
 use crate::durability::err_detail;
 use crate::harness::{MAX_RETAINED_EVENT_LOG_ROWS, spill_step_output};
-use crate::schema_v18::{transition_tool_intent_on, upsert_tool_intent_on};
 use crate::thread_commit::append_thread_node;
 use crate::thread_repo::exec_cached;
+use crate::tool_intents::{transition_tool_intent_on, upsert_tool_intent_on};
 use crate::{StorageHandle, ToolExecutionIntent, ToolIntentState};
 
 pub use bistre_protocol::storage_dto::{
@@ -212,14 +212,12 @@ impl StorageHandle {
             provider_meta_json: commit.provider_meta_json,
             created_at_ms: commit.now_ms,
         };
-        let full_event = EngineEvent::NodeCommitted { node: node.clone() };
-        let event_json = serialize_stripped_event(&full_event)?;
         let failed_step_id = Uuid::now_v7().to_string();
         let latest_cursor = std::sync::Arc::clone(&self.latest_cursor);
         let event_ring = std::sync::Arc::clone(&self.event_ring);
 
         self.write_node_change(move |conn| {
-            let cursor = crate::run_tx(conn, |tx| {
+            let (persisted, full_event, cursor) = crate::run_tx(conn, |tx| {
                 if let Some(state) = commit.intent_state {
                     transition_tool_intent_on(
                         tx,
@@ -236,18 +234,29 @@ impl StorageHandle {
                     &failed_step_id,
                     commit.now_ms,
                 )?;
-                append_thread_node(tx, &node)?;
-                append_event_log_on(tx, Some(&node.thread_id), &event_json, commit.now_ms)
+                let mut persisted = node.clone();
+                append_thread_node(tx, &mut persisted)?;
+                let full_event = EngineEvent::NodeCommitted {
+                    node: persisted.clone(),
+                };
+                let event_json = serialize_stripped_event(&full_event)?;
+                let cursor = append_event_log_on(
+                    tx,
+                    Some(&persisted.thread_id),
+                    &event_json,
+                    commit.now_ms,
+                )?;
+                Ok((persisted, full_event, cursor))
             })?;
             publish_cursor_event(
                 &latest_cursor,
                 &event_ring,
                 cursor,
-                Some(node.thread_id.clone()),
-                full_event.clone(),
+                Some(persisted.thread_id.clone()),
+                full_event,
                 commit.now_ms,
             );
-            Ok(node.clone())
+            Ok(persisted)
         })
     }
 }

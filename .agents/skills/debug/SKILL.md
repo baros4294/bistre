@@ -5,7 +5,7 @@ non_triggers:
   - Greenfield feature implementation with no observed failure
   - Styling or layout polish unrelated to functional defects
 reads:
-  - docs/STACK.md
+  - docs/ARCHITECTURE.md
 writes:
   - Minimal regression test and root-cause fix
 ---

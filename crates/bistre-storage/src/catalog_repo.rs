@@ -298,11 +298,6 @@ impl StorageHandle {
                 "UPDATE threads SET workspace_id = ?1",
                 [DEFAULT_WORKSPACE_ID],
             )?;
-            exec_cached(
-                tx,
-                "DELETE FROM workspaces WHERE id != ?1",
-                [DEFAULT_WORKSPACE_ID],
-            )?;
             crate::upsert_kv_meta_on(tx, KV_APP_SETTINGS_KEY, &encoded)?;
             Ok(defaults.clone())
         })

@@ -29,7 +29,6 @@ pub use bistre_protocol::DEFAULT_TITLE_PROMPT;
 const STORED_OLD_TITLE_PROMPT: &str = "Generate a concise, natural 3 to 6 word title summarizing this conversation. Return ONLY the title text without quotes or trailing punctuation.";
 /// Translation prompt; `{lang}` is the target language.
 const TRANSLATE_PROMPT: &str = "Translate the message into {lang} as a native speaker of {lang} writes. Keep its Markdown, code blocks, links, and meaning. Reply with the translation alone.";
-const SUMMARY_SYSTEM_PROMPT: &str = "Summarize the earlier turns plainly, keeping only verified decisions, open tasks, file paths, code identifiers, and constraints needed to continue. When verified decisions or ruled-out approaches exist (including from any prior summary), merge them under `## Solved & Locked` and `## Dismissed / Working-as-Intended` bullet sections with brief rationale. Return only the summary.";
 
 const MAX_TITLE_SOURCE_CHARS: usize = 1_500;
 const MAX_TITLE_OUTPUT_CHARS: usize = 60;
@@ -38,11 +37,6 @@ const MAX_TITLE_OUTPUT_CHARS: usize = 60;
 const TITLE_MAX_OUTPUT_TOKENS: u32 = 1_024;
 /// Hard bound on one title-generation request so background/manual titles never stall for minutes.
 pub(crate) const TITLE_GENERATION_TIMEOUT: Duration = Duration::from_secs(30);
-const MAX_SUMMARY_SOURCE_CHARS: usize = 24_000;
-/// Longest note on what a summary should keep, in characters.
-const MAX_COMPACT_INSTRUCTION_CHARS: usize = 1_000;
-/// Longest summary a user may write in place of one, in characters.
-const MAX_EDITED_SUMMARY_CHARS: usize = 24_000;
 const MAX_TRANSLATE_SOURCE_CHARS: usize = 32_000;
 
 /// Which Settings > Default models slot runs a background request.
@@ -527,160 +521,6 @@ impl InProcessEngine {
     }
 
     /// Generates a model-written summary for the messages about to be compacted, returning `None`
-    /// to fall back cleanly to the deterministic local summary when no model is available or the
-    /// background request fails.
-    pub(crate) async fn summarize_for_compaction_inner(
-        &self,
-        thread_id: &str,
-        branch: &[NodeRecord],
-        keep_recent_turns: usize,
-        instructions: Option<&str>,
-    ) -> Option<String> {
-        let regular: Vec<&NodeRecord> = branch
-            .iter()
-            .filter(|n| n.role != NodeRole::CompactionSummary)
-            .collect();
-        let keep = keep_recent_turns.max(2);
-        if regular.len() <= keep {
-            return None;
-        }
-        let first_kept_id = &regular.get(regular.len().saturating_sub(keep))?.id;
-        // Project from the latest summary so repeated compactions fold the prior summary and
-        // newly condensed turns together instead of re-reading already-condensed raw history.
-        let effective = compaction::project_effective_history(branch, None);
-        let cut = effective
-            .iter()
-            .position(|n| &n.id == first_kept_id)
-            .unwrap_or_else(|| effective.len().saturating_sub(keep));
-        let to_compact = effective.get(..cut).unwrap_or(&[]);
-        if to_compact.is_empty() {
-            return None;
-        }
-
-        let mut transcript = String::new();
-        for node in to_compact {
-            let speaker = match node.role {
-                NodeRole::User => "User",
-                NodeRole::Assistant => "Assistant",
-                NodeRole::Tool => "Tool",
-                NodeRole::System => "System",
-                NodeRole::CompactionSummary => "Summary",
-                NodeRole::Unknown => "Unknown",
-            };
-            if !transcript.is_empty() {
-                transcript.push_str("\n\n");
-            }
-            transcript.push_str(speaker);
-            transcript.push_str(": ");
-            transcript.push_str(node.content.trim());
-            if transcript.chars().count() >= MAX_SUMMARY_SOURCE_CHARS {
-                transcript = clip_chars(&transcript, MAX_SUMMARY_SOURCE_CHARS);
-                break;
-            }
-        }
-        if transcript.trim().is_empty() {
-            return None;
-        }
-        let wanted: String = instructions
-            .unwrap_or_default()
-            .chars()
-            .filter(|c| !c.is_control() || *c == '\n')
-            .take(MAX_COMPACT_INSTRUCTION_CHARS)
-            .collect();
-        if !wanted.trim().is_empty() {
-            transcript.push_str("\n\nWhat the user wants this summary to keep: ");
-            transcript.push_str(wanted.trim());
-        }
-
-        match self
-            .run_utility_completion(
-                UtilitySlot::Summary,
-                Some(thread_id),
-                SUMMARY_SYSTEM_PROMPT,
-                &transcript,
-                1024,
-            )
-            .await
-        {
-            Ok(out) if !out.text.trim().is_empty() => Some(out.text),
-            Ok(_) => None,
-            Err(err) => {
-                if err.key != DiagnosticKey::ProviderNotConfigured {
-                    crate::events::warn_err(
-                        &err,
-                        "model compaction summary unavailable; falling back to local summary",
-                    );
-                }
-                None
-            }
-        }
-    }
-
-    /// Replaces a compaction summary's text with the user's own (trimmed, non-empty, at most
-    /// [`MAX_EDITED_SUMMARY_CHARS`]); the messages it condenses stay saved.
-    pub(crate) fn rewrite_compaction_summary_inner(
-        &self,
-        thread_id: &str,
-        node_id: &str,
-        content: &str,
-    ) -> BistreResult<NodeRecord> {
-        let text = content.trim();
-        if text.is_empty() || text.chars().count() > MAX_EDITED_SUMMARY_CHARS {
-            return Err(crate::tool_spill::err_invalid("summary_length"));
-        }
-        self.storage
-            .rewrite_compaction_summary(thread_id, node_id, text)
-    }
-
-    /// Runs reversible compaction for `thread_id`, asking the Default models Summary slot
-    /// for a summary (following the user's `instructions`) whenever no explicit
-    /// `custom_summary` was supplied.
-    pub(crate) async fn compact_thread_inner(
-        &self,
-        thread_id: &str,
-        keep_recent_turns: u32,
-        custom_summary: Option<String>,
-        instructions: Option<String>,
-    ) -> BistreResult<NodeRecord> {
-        let active_leaf = self
-            .storage
-            .get_thread(thread_id)?
-            .and_then(|t| t.active_head_node_id);
-        let keep = usize::try_from(keep_recent_turns).unwrap_or(4);
-        let resolved_summary = match custom_summary {
-            Some(text) if !text.trim().is_empty() => Some(text),
-            _ => {
-                let effective = if let Some(leaf) = active_leaf.as_deref() {
-                    let pin = self
-                        .storage
-                        .get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
-                    self.storage
-                        .list_effective_branch(thread_id, leaf, pin.as_deref())?
-                } else {
-                    self.active_thread_branch(thread_id, None)?
-                };
-                self.summarize_for_compaction_inner(
-                    thread_id,
-                    &effective,
-                    keep,
-                    instructions.as_deref(),
-                )
-                .await
-            }
-        };
-        compaction::CompactionService::compact(
-            &self.storage,
-            compaction::CompactionRequest {
-                thread_id,
-                leaf_id: active_leaf.as_deref(),
-                budget: compaction::CompactionBudget::RecentTurns(keep),
-                custom_summary_text: resolved_summary.as_deref(),
-                extra_ledgers: None,
-                events_tx: Some(&self.events_tx),
-            },
-        )
-    }
-
     /// Translates `node_id` into `target_language` (or Settings > Default models > Target
     /// language) and commits the result as a new sibling version on the same parent.
     pub(crate) async fn translate_node_inner(

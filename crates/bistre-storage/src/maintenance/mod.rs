@@ -1,19 +1,14 @@
-//! Online backups, live database restore, export, and forensic WAL/FTS5 maintenance.
+//! Online backups, live database restore, export, and WAL checkpoint maintenance.
 
 pub(crate) mod backup;
-pub(crate) mod clean_boot;
-pub(crate) mod forensic_scrub;
-pub(crate) mod fts_repair;
-pub(crate) mod post_boot;
 pub(crate) mod restore;
 
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, HtmlExportLocale, NodeRecord, RestoreDatabaseResult,
-    ThreadSummary, format_thread_export, lock_or_recover,
+    ThreadSummary, format_thread_export,
 };
 
 use crate::durability::{self, map_sqlite_err};
@@ -89,7 +84,7 @@ impl StorageHandle {
         )
     }
 
-    /// Stages, validates, and migrates `src_path` into a private sibling temp file without
+    /// Stages, validates, and verifies `src_path` into a private sibling temp file without
     /// modifying live state, applying optional `kv_overrides` before sealing.
     pub fn stage_restore_database(
         &self,
@@ -102,8 +97,7 @@ impl StorageHandle {
         restore::stage_backup_with_kv(src_path, &self.db_path, kv_overrides)
     }
 
-    /// Commits a previously staged database restore onto the live database, updating all
-    /// writer-derived invariants (`latest_cursor`, `fts_stale`, `fts_secure_delete`).
+    /// Commits a previously staged database restore onto the live database.
     pub fn commit_staged_restore(
         &self,
         staged: restore::StagedDatabaseRestore,
@@ -111,17 +105,10 @@ impl StorageHandle {
         if self.writer_poisoned.load(Ordering::Acquire) {
             return Err(crate::writer_poisoned_error());
         }
-        self.post_boot.shutdown_worker();
-        *lock_or_recover(&self.forensic_scrub_deadline, "forensic_scrub_deadline") = None;
-        self.fts_repair.clear_deadline();
         let _quiesce = self.read_pool.quiesce();
         self.read_pool.drain_idle();
         let db_path = self.db_path.clone();
-        let scrub_deadline = Arc::clone(&self.forensic_scrub_deadline);
-        let fts_repair = self.fts_repair.clone();
         let swapped = self.write_conn_slot(move |writer_conn| {
-            *lock_or_recover(&scrub_deadline, "forensic_scrub_deadline") = None;
-            fts_repair.clear_deadline();
             restore::swap_live_database(writer_conn, &db_path, staged)
         })?;
         self.latest_cursor
@@ -130,20 +117,12 @@ impl StorageHandle {
         self.storage_epoch.fetch_add(1, Ordering::AcqRel);
         self.fts_stale.store(swapped.fts_stale, Ordering::Release);
         self.write_commits.fetch_add(1, Ordering::Release);
-        self.fts_repair
-            .set_secure_delete_status(swapped.fts_secure_delete);
-        self.has_pre_migration_backups
-            .store(true, Ordering::Release);
-        if swapped.fts_stale {
-            self.schedule_fts_repair();
-        }
         Ok(restore::build_restore_result(&swapped))
     }
 
-    /// Validates, migrates if older, saves an automatic pre-restore safety snapshot, and
-    /// atomically replaces the live SQLite database from `src_path`.
+    /// Validates, saves an automatic pre-restore safety snapshot, and atomically replaces the
+    /// live SQLite database from `src_path`.
     pub fn restore_database(&self, src_path: &Path) -> BistreResult<RestoreDatabaseResult> {
-        self.post_boot.shutdown_worker();
         let staged = self.stage_restore_database(src_path, &[])?;
         self.commit_staged_restore(staged)
     }
@@ -160,16 +139,14 @@ impl StorageHandle {
         })
     }
 
-    /// `reclaim_storage()`: flushes any pending forensic scrub, then runs `PRAGMA optimize` and
-    /// `wal_checkpoint(TRUNCATE)` (acquiring `ReadPool::quiesce` only around WAL truncation).
+    /// Runs `PRAGMA optimize` and `wal_checkpoint(TRUNCATE)` (acquiring `ReadPool::quiesce`
+    /// around WAL truncation).
     pub fn reclaim_storage(&self) -> BistreResult<CheckpointStats> {
-        self.flush_forensic_scrub()?;
         self.checkpoint_wal(true)
     }
 
     /// Lightweight WAL-only checkpoint (`PRAGMA wal_checkpoint(TRUNCATE)`) for bounded lifecycle
-    /// hooks such as Android FGS `onTimeout`. Skips `flush_forensic_scrub()` and `PRAGMA optimize`
-    /// so pending WAL frames flush quickly without detaching heavy maintenance work.
+    /// hooks such as Android FGS `onTimeout`.
     pub fn checkpoint_wal_lightweight(&self) -> BistreResult<CheckpointStats> {
         self.checkpoint_wal(false)
     }

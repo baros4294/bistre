@@ -4,7 +4,6 @@
 //! `Instant::now`, `Uuid::now_v7`, SQLite, or HTTP I/O so every lifecycle path can be
 //! verified deterministically without async runtimes or wall-clock drift.
 
-pub mod compaction_salience;
 pub mod continuation_types;
 pub mod replay_types;
 pub mod stream_stitch;

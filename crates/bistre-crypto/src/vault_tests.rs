@@ -87,7 +87,7 @@ fn sealed_vault_encrypts_survives_reopen() -> TestResult {
 }
 
 #[test]
-fn legacy_plaintext_entries_encrypted_on_open() -> TestResult {
+fn unprefixed_plaintext_entries_rejected_as_corrupt() -> TestResult {
     let dir = tempdir()?;
     let secret = b"sk-test-legacy-plaintext-445566";
     let legacy = format!("{{\"provider:openai\": \"{}\"}}", hex::encode(secret));
@@ -100,10 +100,11 @@ fn legacy_plaintext_entries_encrypted_on_open() -> TestResult {
     );
 
     let vault = sealed_vault(dir.path(), &[9_u8; 32])?;
-    let got = vault.get("provider:openai")?;
-    assert_eq!(got.as_deref().map(Vec::as_slice), Some(secret.as_slice()));
-    let raw = std::fs::read_to_string(dir.path().join("bistre_vault.local.json"));
-    assert!(raw.is_ok_and(|r| !r.contains(&hex::encode(secret))));
+    assert_eq!(vault.state(), VaultState::Corrupt);
+    assert_eq!(
+        vault.state_detail().1.as_deref(),
+        Some("vault_entry_corrupt")
+    );
     Ok(())
 }
 
@@ -195,7 +196,7 @@ fn locked_vault_hides_sealed_unlocks_runtime() -> TestResult {
         Some(b"sk-runtime".as_slice())
     );
 
-    // Unlocked vault distinguishes legacy hex (readable), x1: (sealed), and x2: (unsupported).
+    // Unlocked vault rejects unprefixed and future-versioned entries.
     let mixed = format!(
         "{{\"provider:legacy\":\"{}\",\"provider:future\":\"x2:deadbeef\"}}",
         hex::encode(b"sk-legacy-hex")
@@ -204,11 +205,14 @@ fn locked_vault_hides_sealed_unlocks_runtime() -> TestResult {
         &dir.path().join(LOCAL_VAULT_FILE),
         mixed.as_bytes(),
     )?;
-    assert!(locked.contains("provider:legacy")?);
+    assert!(!locked.contains("provider:legacy")?);
     assert!(!locked.contains("provider:future")?);
     assert_eq!(
-        locked.get("provider:legacy")?.as_deref().map(Vec::as_slice),
-        Some(b"sk-legacy-hex".as_slice())
+        locked
+            .get("provider:legacy")
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("vault_entry_corrupt".to_owned())
     );
     assert_eq!(
         locked

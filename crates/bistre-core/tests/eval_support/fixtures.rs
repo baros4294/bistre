@@ -199,24 +199,6 @@ pub(crate) struct PlanPauseCase {
 }
 
 #[derive(Debug, Deserialize)]
-pub(crate) struct OverflowCompactionFixture {
-    pub(crate) schema_version: u32,
-    pub(crate) model: String,
-    pub(crate) initial_clock_ms: i64,
-    pub(crate) seed_pairs: usize,
-    pub(crate) user_prompt: String,
-    pub(crate) llm_turns: Vec<ScriptedLlmTurn>,
-    pub(crate) expected: OverflowExpected,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct OverflowExpected {
-    pub(crate) final_status: String,
-    pub(crate) final_assistant_text: String,
-    pub(crate) expected_llm_calls: usize,
-}
-
-#[derive(Debug, Deserialize)]
 pub(crate) struct ToolFailureBreakerFixture {
     pub(crate) schema_version: u32,
     pub(crate) model: String,

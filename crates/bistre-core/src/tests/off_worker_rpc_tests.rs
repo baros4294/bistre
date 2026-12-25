@@ -394,11 +394,14 @@ fn seed_batch_delete_attachments(
     unique_hexes: &[&str],
 ) -> Result<SeededBatchAttachments, Box<dyn std::error::Error>> {
     let add_att = |tid: &str, hex: &str| {
-        engine.storage.seed_legacy_attachment_for_test(
-            tid,
-            hex,
-            &format!("attachments/{hex}.pdf"),
-            "",
+        engine.storage.append_node(
+            tid.to_owned(),
+            None,
+            NodeRole::User,
+            "attachment".to_owned(),
+            Some(format!(
+                r#"{{"attachments":[{{"id":"a","name":"f.pdf","mime_type":"application/pdf","size_bytes":10,"blake3_hex":"{hex}","blob_rel_path":"attachments/{hex}.pdf","extracted_text":null,"inline_text":false}}]}}"#
+            )),
         )
     };
     let att_dir = dir.join("attachments");

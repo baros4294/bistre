@@ -106,52 +106,6 @@ fn deleting_chat_removes_event_run_journal() -> TestResult {
     Ok(())
 }
 
-/// The one-time cleanup clears the v0.1.2 event log (it held message
-/// bodies) and the run journals of chats deleted earlier, and adds the child-by-parent index
-/// that a node delete's foreign-key check needs.
-#[test]
-fn v10_clears_event_bodies_indexes_parents() -> TestResult {
-    let dir = tempdir()?;
-    let db = dir.path().join("v9.db");
-    {
-        let storage = StorageHandle::open(&db)?;
-        storage.shutdown()?;
-    }
-    {
-        let conn = Connection::open(&db)?;
-        // Legacy rows written before v10 (foreign keys off to plant an orphaned journal).
-        conn.execute_batch(
-            "PRAGMA foreign_keys = OFF;
-             DROP INDEX IF EXISTS idx_nodes_parent;
-             INSERT INTO engine_events_log (thread_id, event_json, created_at_ms)
-                 VALUES ('t-old', '{\"kind\":\"node_committed\",\"content\":\"old secret\"}', 1);
-             INSERT INTO agent_runs (id, thread_id, mode, status, step_index, max_steps,
-                 unattended_policy, last_heartbeat_ms, partial_text_buffer,
-                 partial_thinking_buffer, cost_micros, created_at_ms, updated_at_ms)
-                 VALUES ('r-old', 't-deleted', 'chat', 'cancelled', 0, 4,
-                 'deny_tier2_and_continue', 0, 'orphan secret', '', 0, 1, 1);
-             PRAGMA user_version = 9;",
-        )?;
-    }
-    let storage = StorageHandle::open(&db)?;
-    assert_eq!(
-        storage.read_engine_events_after(0, 10)?,
-        [] as [bistre_protocol::CursorEventRecord; 0]
-    );
-    assert_eq!(
-        storage.list_agent_runs(Some("t-deleted"), false, 10)?,
-        [] as [bistre_protocol::AgentRunRecord; 0]
-    );
-    let conn = storage.open_reader()?;
-    let plan: String = conn.query_row(
-        "EXPLAIN QUERY PLAN SELECT id FROM nodes WHERE parent_id = 'x'",
-        [],
-        |row| row.get(3),
-    )?;
-    assert!(plan.contains("idx_nodes_parent"), "{plan}");
-    Ok(())
-}
-
 /// Deleting a 25,000-message chat completes and removes every node.
 #[test]
 fn deleting_25k_chat_removes_every_node() -> TestResult {
@@ -220,57 +174,6 @@ fn deleting_chat_deletes_saved_values() -> TestResult {
         );
     }
     assert!(storage.get_kv_meta("agent.web_search")?.is_some());
-    Ok(())
-}
-
-/// A compaction summary can be rewritten in place; its kept-message link and its place in the
-/// chat stay, search finds the new words, and no other kind of message can be rewritten.
-#[test]
-fn only_compaction_summary_can_be_rewritten() -> TestResult {
-    let dir = tempdir()?;
-    let storage = StorageHandle::open_test_ephemeral(dir.path().join("sum.db"))?;
-    let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
-    let user = storage.append_node(
-        thread.id.clone(),
-        None,
-        NodeRole::User,
-        "hello".to_owned(),
-        None,
-    )?;
-    let meta = r#"{"compaction":true,"first_kept_node_id":"x"}"#.to_owned();
-    let summary = storage.append_node(
-        thread.id.clone(),
-        Some(user.id.clone()),
-        NodeRole::CompactionSummary,
-        "old recap".to_owned(),
-        Some(meta.clone()),
-    )?;
-    let edited =
-        storage.rewrite_compaction_summary(&thread.id, &summary.id, "kept the parser decision")?;
-    assert_eq!(edited.content, "kept the parser decision");
-    assert_eq!(edited.provider_meta_json, Some(meta));
-    assert_eq!(edited.parent_id, Some(user.id.clone()));
-    assert_eq!(storage.list_nodes(&thread.id)?.last(), Some(&edited));
-    assert_eq!(
-        storage.search_nodes("parser", Some(&thread.id), 10)?.len(),
-        1
-    );
-
-    let refused = storage
-        .rewrite_compaction_summary(&thread.id, &user.id, "changed")
-        .err();
-    assert_eq!(
-        refused.and_then(|e| e.detail_code).as_deref(),
-        Some("not_a_compaction_node")
-    );
-    let other = storage.create_thread(None, "o", ThreadMode::Act, None, None)?;
-    assert!(
-        storage
-            .rewrite_compaction_summary(&other.id, &summary.id, "x")
-            .is_err()
-    );
-    let nodes = storage.list_nodes(&thread.id)?;
-    assert_eq!(nodes.first().map(|n| n.content.as_str()), Some("hello"));
     Ok(())
 }
 
@@ -398,7 +301,7 @@ fn stale_search_index_rebuilt_on_open() -> TestResult {
         [],
         |row| row.get(0),
     )?;
-    assert_eq!(triggers, 7, "word, trigram, and cjk triggers are back");
+    assert_eq!(triggers, 4, "word and cjk triggers are back");
     assert_eq!(
         storage.search_nodes("gamma", Some(&thread_id), 10)?.len(),
         1
@@ -661,74 +564,5 @@ fn branch_copies_chat_turn_deletes_tail() -> TestResult {
         Some(("Trip".to_owned(), None))
     );
     assert_eq!(storage.list_nodes(&fork.id)?.len(), 2);
-    Ok(())
-}
-
-/// A summary opens a new chat with the source's title and settings, its one message the summary.
-#[test]
-fn summary_opens_chat_with_source_settings() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = tempdir()?;
-    let storage = StorageHandle::open_test_ephemeral(dir.path().join("resume.sqlite"))?;
-    let source = storage.create_thread(None, "Plan", ThreadMode::Act, None, None)?;
-    let resumed =
-        storage.resume_from_summary(&source.id, " Decisions so far ", "{\"compaction\":true}")?;
-    assert_ne!(resumed.id, source.id);
-    assert_eq!(
-        (resumed.title.as_str(), resumed.mode),
-        ("Plan", ThreadMode::Act)
-    );
-    let nodes = storage.list_nodes(&resumed.id)?;
-    let [n] = nodes.as_slice() else {
-        return Err("expected 1 summary node".into());
-    };
-    assert_eq!(
-        (n.role, n.content.as_str()),
-        (NodeRole::CompactionSummary, "Decisions so far")
-    );
-    assert_eq!(resumed.active_head_node_id.as_deref(), Some(n.id.as_str()));
-    assert!(storage.resume_from_summary(&source.id, "  ", "{}").is_err());
-    assert!(
-        storage
-            .resume_from_summary("missing", "text", "{}")
-            .is_err()
-    );
-    Ok(())
-}
-
-#[test]
-fn kv_meta_frontier_invalidation_clears_matching() -> TestResult {
-    let dir = tempdir()?;
-    let storage = StorageHandle::open_test_ephemeral(dir.path().join("kv_frontier.sqlite"))?;
-    let tid = "thread-1";
-    let frontier_key = format!("{COMPACTION_FRONTIER_KV_PREFIX}{tid}");
-    let empty_frontier_key = COMPACTION_FRONTIER_KV_PREFIX.to_owned();
-
-    storage.set_kv_meta(frontier_key.clone(), r#"{"v":1}"#.to_owned())?;
-    storage.set_kv_meta(empty_frontier_key.clone(), r#"{"v":0}"#.to_owned())?;
-
-    storage.set_kv_meta("settings.ui_prefs".to_owned(), "{}".to_owned())?;
-    assert!(storage.get_kv_meta(&frontier_key)?.is_some());
-    storage.delete_kv_meta("settings.ui_prefs".to_owned())?;
-    assert_eq!(storage.get_kv_meta("settings.ui_prefs")?, None);
-    assert!(storage.get_kv_meta(&frontier_key)?.is_some());
-
-    storage.set_kv_meta("thread_context_start:".to_owned(), "pin".to_owned())?;
-    assert!(storage.get_kv_meta(&empty_frontier_key)?.is_some());
-
-    for prefix in [
-        "thread_context_start:",
-        "thread_excluded:",
-        "thread_masked_tools:",
-    ] {
-        let key = format!("{prefix}{tid}");
-        storage.set_kv_meta(frontier_key.clone(), r#"{"v":1}"#.to_owned())?;
-        storage.set_kv_meta(key.clone(), "val".to_owned())?;
-        assert_eq!(storage.get_kv_meta(&frontier_key)?, None);
-
-        storage.set_kv_meta(frontier_key.clone(), r#"{"v":2}"#.to_owned())?;
-        storage.delete_kv_meta(key.clone())?;
-        assert_eq!(storage.get_kv_meta(&key)?, None);
-        assert_eq!(storage.get_kv_meta(&frontier_key)?, None);
-    }
     Ok(())
 }

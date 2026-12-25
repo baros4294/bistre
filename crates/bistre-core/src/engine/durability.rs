@@ -412,9 +412,9 @@ mod tests {
             let _summary = storage.append_node(
                 thread.id.clone(),
                 Some(a1.id),
-                NodeRole::CompactionSummary,
-                "Compacted summary of earlier turns.".to_owned(),
-                Some(serde_json::json!({ "compacted_count": 2 }).to_string()),
+                NodeRole::Assistant,
+                "Saved checkpoint note.".to_owned(),
+                None,
             )?;
             make_run(
                 &storage,
@@ -433,7 +433,7 @@ mod tests {
         assert!(
             nodes
                 .iter()
-                .any(|n| n.role == NodeRole::CompactionSummary && n.content.contains("Compacted"))
+                .any(|n| n.role == NodeRole::Assistant && n.content.contains("Saved checkpoint"))
         );
         Ok(())
     }

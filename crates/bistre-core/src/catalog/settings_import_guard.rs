@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use bistre_protocol::{
-    AppSettings, CronJobRecord, MemoryEntryRecord, ProjectRecord, TrustPreset, UnattendedPolicy,
+    AppSettings, CronJobRecord, MemoryEntryRecord, TrustPreset, UnattendedPolicy,
 };
 use bistre_storage::StorageHandle;
 use serde_json::Value;
@@ -91,7 +91,6 @@ pub(crate) fn bundle_requires_confirmation(
         || tool_permissions_changed_or_loosened(storage, bundle.agent.tool_permissions.as_ref())
         || web_search_changed(storage, bundle.agent.web_search.as_deref())
         || assistants_changed(storage, current, &bundle.assistants)
-        || projects_changed(storage, &bundle.projects)
         || memories_changed(storage, &bundle.memories)
         || mcp_servers_changed(storage, &bundle.agent.mcp_servers)
         || schedules_changed(storage, &bundle.schedules)
@@ -233,16 +232,6 @@ fn collection_changed<E, I>(
             .get(incoming_id(inc))
             .is_none_or(|cur| changed(cur, inc))
     })
-}
-
-fn projects_changed(storage: &StorageHandle, incoming: &[ProjectRecord]) -> bool {
-    collection_changed(
-        incoming,
-        storage.list_projects(),
-        |p| p.id.as_str(),
-        |p| p.id.as_str(),
-        |c, inc| c.name != inc.name || c.instructions != inc.instructions,
-    )
 }
 
 fn memories_changed(storage: &StorageHandle, incoming: &[MemoryEntryRecord]) -> bool {

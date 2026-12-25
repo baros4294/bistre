@@ -230,7 +230,7 @@ fn archive_size_cap_boundaries() -> TestResult {
     let padded_zip = make_zip(&[(ARCHIVE_META_NAME, padded_meta.as_bytes())])?;
     let mut padded_reader = zip::ZipArchive::new(std::io::Cursor::new(padded_zip.as_slice()))?;
     assert_eq!(
-        read_archive_meta(&mut padded_reader)?.format_version,
+        read_archive_meta(&mut padded_reader)?.meta.format_version,
         SYNC_FORMAT_VERSION
     );
 
@@ -515,12 +515,19 @@ fn package_exact_budget_boundaries() -> TestResult {
     attach_node_refs(&storage, &["attachments/exact.bin".to_owned()])?;
 
     let health = storage.health()?;
+    let exact_sha = bistre_crypto::sha256_hex(&[b'E'; 64]);
     let meta_len = u64::try_from(
-        serde_json::to_vec(&SyncArchiveMeta {
-            format_version: SYNC_FORMAT_VERSION,
-            schema_version: health.schema_version,
-            created_at_ms: 1_000,
-            includes_providers: false,
+        serde_json::to_vec(&super::ArchiveMetaWire {
+            meta: SyncArchiveMeta {
+                format_version: SYNC_FORMAT_VERSION,
+                schema_version: health.schema_version,
+                created_at_ms: 1_000,
+                includes_providers: false,
+            },
+            attachment_sha256s: std::collections::HashMap::from([(
+                "attachments/exact.bin".to_owned(),
+                exact_sha,
+            )]),
         })?
         .len(),
     )?;

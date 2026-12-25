@@ -280,7 +280,7 @@ fn split_ledger_sections(text: &str) -> (String, StageHandoffLedgers) {
     (kept.join("\n").trim().to_owned(), out)
 }
 
-/// Extracts stage-handoff ledgers from a `CompactionSummary` node, preferring explicit headings
+/// Extracts stage-handoff ledgers from a summary/fold `System` node, preferring explicit headings
 /// in `node.content` (so user edits win) and falling back to `provider_meta_json["stage_handoff"]`.
 #[must_use]
 pub fn extract_from_summary_node(node: &NodeRecord) -> StageHandoffLedgers {
@@ -342,13 +342,13 @@ fn is_trusted_delegate_tool(node: &NodeRecord) -> bool {
         == Some("agent_delegate")
 }
 
-/// Collects and merges active stage-handoff ledgers chronologically from `CompactionSummary`,
+/// Collects and merges active stage-handoff ledgers chronologically from `System` fold summaries,
 /// `Assistant`, and `agent_delegate` `Tool` nodes (ignoring untrusted workspace/web/MCP tools).
 #[must_use]
 pub fn collect_branch_ledgers(branch: &[NodeRecord]) -> StageHandoffLedgers {
     let mut merged = StageHandoffLedgers::default();
     for node in branch {
-        if node.role == NodeRole::CompactionSummary {
+        if node.role == NodeRole::System {
             merged.merge_from(&extract_from_summary_node(node));
         } else if (node.role == NodeRole::Assistant || is_trusted_delegate_tool(node))
             && has_stage_handoff_heading(&node.content)

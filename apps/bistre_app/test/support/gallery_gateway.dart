@@ -89,7 +89,6 @@ class GalleryGateway extends RecordingStubGateway {
     });
     on<void>('deleteThread', (c) => deletedThreadIds.add(c.arg(0)! as String));
     on<List<EngineNode>>('listNodes', (c) => nodesOf(c.arg(0)! as String));
-    on<List<EngineProject>>('listProjects', (_) => List.unmodifiable(projects));
     on<List<EngineGroundingSource>>(
       'listThreadGrounding',
       (c) => grounding[c.arg(0)! as String] ?? const [],

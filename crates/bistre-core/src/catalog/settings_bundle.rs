@@ -15,7 +15,7 @@ use std::path::Path;
 
 use bistre_protocol::{
     AppSettings, AssistantRecord, BistreError, BistreResult, CronJobRecord, DiagnosticKey,
-    MemoryEntryRecord, ProjectRecord,
+    MemoryEntryRecord,
 };
 use bistre_storage::{SettingsBundleTxInput, StorageHandle};
 use serde::{Deserialize, Serialize};
@@ -31,7 +31,6 @@ use crate::tool_spill::{err_internal, err_invalid};
 
 const BUNDLE_VERSION: u32 = 2;
 const MAX_ASSISTANTS: usize = 200;
-const MAX_PROJECTS: usize = 200;
 const MAX_MEMORIES: usize = 1_000;
 pub(crate) const MAX_APP_SKILLS: usize = 200;
 pub(crate) const MAX_SKILL_MD_BYTES: usize = 256 * 1024;
@@ -50,7 +49,6 @@ pub(crate) struct SettingsBundleV2 {
     pub(crate) media_options: Option<Value>,
     pub(crate) assistants: Vec<ExportedAssistant>,
     pub(crate) prompt_presets: Option<Value>,
-    pub(crate) projects: Vec<ProjectRecord>,
     pub(crate) agent: ExportedAgentSettings,
     pub(crate) memories: Vec<MemoryEntryRecord>,
     pub(crate) app_skills: Vec<ExportedAppSkill>,
@@ -123,15 +121,6 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
     scrub_settings_paths(&mut settings);
 
     let assistants = export_assistants(storage)?;
-    let projects = storage
-        .list_projects()?
-        .into_iter()
-        .take(MAX_PROJECTS)
-        .map(|mut p| {
-            p.folder_path.clear();
-            p
-        })
-        .collect();
     let mcp_servers = read_mcp_servers(storage)?
         .into_iter()
         .take(MAX_MCP_SERVERS)
@@ -169,7 +158,6 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
         media_options: read_json_kv(storage, "settings.media_options")?,
         assistants,
         prompt_presets: read_json_kv(storage, "settings.prompt_presets")?,
-        projects,
         agent,
         memories,
         app_skills,
@@ -238,7 +226,6 @@ fn import_v2_bundle(
         return Err(err_invalid("import_unsupported_version"));
     }
     if bundle.assistants.len() > MAX_ASSISTANTS
-        || bundle.projects.len() > MAX_PROJECTS
         || bundle.memories.len() > MAX_MEMORIES
         || bundle.app_skills.len() > MAX_APP_SKILLS
         || bundle.schedules.len() > MAX_SCHEDULES
@@ -288,14 +275,6 @@ fn import_v2_bundle(
     }
     collect_agent_kv(storage, bundle.agent, &mut kv_sets)?;
     let assistants = collect_assistants_and_kv(bundle.assistants, &mut kv_sets, &mut kv_deletes)?;
-    let projects: Vec<ProjectRecord> = bundle
-        .projects
-        .into_iter()
-        .map(|mut p| {
-            p.folder_path.clear();
-            p
-        })
-        .collect();
 
     // Pre-stage app skills BEFORE SQLite commit so invalid skills abort cleanly and SQLite
     // commits BEFORE any installed skill directory changes on disk.
@@ -318,7 +297,6 @@ fn import_v2_bundle(
         kv_sets,
         kv_deletes,
         assistants,
-        projects,
         memories: bundle.memories,
         cron_jobs: bundle.schedules,
     })?;

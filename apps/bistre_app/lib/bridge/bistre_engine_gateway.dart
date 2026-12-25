@@ -189,7 +189,6 @@ abstract interface class EngineThreadGateway {
     required String threadId,
     required String question,
   });
-  Future<EngineThread> summarizeIntoNewChat(String threadId);
   Future<EngineThreadGoal?> getThreadGoal(String threadId);
   Future<EngineThreadGoal?> setThreadGoal({
     required String threadId,
@@ -233,21 +232,6 @@ abstract interface class EngineThreadGateway {
     int limit = 50,
   });
   Future<Uint8List?> getCheckpointBlob(String checkpointId);
-  Future<EngineNode> compactThread({
-    required String threadId,
-    int keepRecentTurns = 4,
-    String? customSummary,
-    String? instructions,
-  });
-  Future<EngineNode> rewriteCompactionSummary({
-    required String threadId,
-    required String nodeId,
-    required String content,
-  });
-  Future<void> undoCompaction({
-    required String threadId,
-    required String compactionNodeId,
-  });
   Future<String?> setContextStartPin({
     required String threadId,
     String? nodeId,
@@ -351,10 +335,6 @@ abstract interface class EngineCatalogGateway
     bool clearTopP = false,
   });
   Future<void> deleteAssistant(String assistantId);
-  Future<List<EngineProject>> listProjects();
-  Future<EngineProject> saveProject(EngineProject project);
-  Future<void> deleteProject(String projectId);
-  Future<void> moveThreadToProject(String threadId, String? projectId);
   Future<int> moveThreadsToProjectBatch(
     List<String> threadIds,
     String? projectId,

@@ -5,17 +5,16 @@ use std::sync::LazyLock;
 
 use bistre_crypto::sealed::Argon2Params;
 use bistre_crypto::snapshot_cipher::{
-    MAX_SNAPSHOT_CIPHER_BYTES, SNAPSHOT_ENVELOPE_VERSION, SNAPSHOT_ENVELOPE_VERSION_V1,
-    SNAPSHOT_MAGIC, decrypt_snapshot, encrypt_snapshot, hmac_sha256, hmac_sha256_hex,
+    MAX_SNAPSHOT_CIPHER_BYTES, SNAPSHOT_ENVELOPE_VERSION, SNAPSHOT_MAGIC, decrypt_snapshot,
+    encrypt_snapshot, hmac_sha256, hmac_sha256_hex,
 };
 use bistre_protocol::{BistreResult, DiagnosticKey};
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed};
 
-const HEADER_LEN_V1: usize = 54;
 const HEADER_LEN_V2: usize = 66;
 const TAG_LEN: usize = 16;
-const MIN_ENVELOPE_LEN_V1: usize = HEADER_LEN_V1 + TAG_LEN;
+const MIN_ENVELOPE_LEN: usize = HEADER_LEN_V2 + TAG_LEN;
 const FIXED_PASS: &[u8] = b"bistre-deterministic-sync-passphrase";
 const FIXED_PLAIN: &[u8] = b"bistre-snapshot-payload-with-structured-metadata-0123456789";
 
@@ -28,14 +27,6 @@ fn sample_envelope() -> Result<&'static [u8], String> {
     SAMPLE_ENVELOPE
         .as_deref()
         .map_err(|err| format!("failed to build sample envelope: {err}"))
-}
-
-fn read_u16_le(bytes: &[u8], start: usize) -> Option<u16> {
-    let slice = bytes.get(start..start + 2)?;
-    let Ok(arr) = <[u8; 2]>::try_from(slice) else {
-        return None;
-    };
-    Some(u16::from_le_bytes(arr))
 }
 
 fn read_u32_le(bytes: &[u8], start: usize) -> Option<u32> {
@@ -165,11 +156,7 @@ proptest! {
             let expected = if idx < 12 {
                 "sync_envelope_magic_invalid"
             } else if idx < 14 {
-                if read_u16_le(&mutated, 12) == Some(SNAPSHOT_ENVELOPE_VERSION_V1) {
-                    "sync_decrypt_auth_failed"
-                } else {
-                    "sync_envelope_unsupported_version"
-                }
+                "sync_envelope_unsupported_version"
             } else if idx < 26 {
                 let kdf = Argon2Params {
                     m_cost: read_u32_le(&mutated, 14).unwrap_or(0),
@@ -195,7 +182,7 @@ proptest! {
         let res = decrypt_snapshot(FIXED_PASS, &raw);
         prop_assert!(res.is_err());
         if let Err(err) = res {
-            if raw.len() < MIN_ENVELOPE_LEN_V1 {
+            if raw.len() < MIN_ENVELOPE_LEN {
                 prop_assert_eq!(err.detail_code.as_deref(), Some("sync_envelope_truncated"));
             } else if !raw.starts_with(SNAPSHOT_MAGIC) {
                 prop_assert_eq!(err.detail_code.as_deref(), Some("sync_envelope_magic_invalid"));

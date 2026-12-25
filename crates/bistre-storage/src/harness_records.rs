@@ -3,7 +3,7 @@
 use bistre_protocol::{BistreError, DiagnosticKey};
 use rusqlite::{params_from_iter, types::Value};
 
-use crate::migrations::scoped_search::{
+use crate::scoped_search::{
     MemoryAccessScope, MemoryScopeFilter, append_memory_access, append_memory_filter,
 };
 use crate::search::SqlQuery;

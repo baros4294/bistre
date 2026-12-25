@@ -461,7 +461,6 @@ fn import_bundle_rejects_empty_assistant_fields() -> TestRes {
             kv_sets: Vec::new(),
             kv_deletes: Vec::new(),
             assistants: vec![bad],
-            projects: Vec::new(),
             memories: Vec::new(),
             cron_jobs: Vec::new(),
         });

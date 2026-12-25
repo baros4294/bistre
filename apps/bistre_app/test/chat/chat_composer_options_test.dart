@@ -24,7 +24,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart' show tapVisible;
-import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapSettled;
 import '../support/test_helpers.dart';
@@ -581,20 +580,9 @@ void main() {
         () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(desktopHostChannel, null),
       );
-      final (gw, projects) = seedProjectGateway(folderPath: '/books/novel');
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
-        final draft = c.threads.firstWhere((x) => x.title == 'Draft chapter');
-        await c.selectThread(draft.id);
-        await t.pumpAndSettle();
-        expect(c.workspaceRootPath, '/books/novel');
-
-        await tapSettled(t, find.byType(ComposerFolderButton));
-        expect(c.settingsOpen, isFalse);
-        expect(c.projectEditorOpen, isFalse);
-        expect(c.workspaceRootPath, '/books/picked-from-composer');
-        expect(projects.single.folderPath, '/books/picked-from-composer');
-        expect(c.toastKey, L10nKey.toastSettingsSaved);
 
         ComposerGhostChip toolsChip() => t.widget<ComposerGhostChip>(
           find.descendant(

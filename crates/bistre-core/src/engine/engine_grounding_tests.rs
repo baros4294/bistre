@@ -61,7 +61,7 @@ fn baseline_aggregate(nodes: Vec<NodeRecord>) -> Vec<NodeGrounding> {
 
     for node in nodes {
         match node.role {
-            NodeRole::User | NodeRole::CompactionSummary | NodeRole::System | NodeRole::Unknown => {
+            NodeRole::User | NodeRole::System | NodeRole::Unknown => {
                 pending_calls.clear();
                 pending_tool_sources.clear();
                 used_web_tools = false;
@@ -217,8 +217,8 @@ fn seed_compaction_and_search_turns(
     let comp = storage.append_node(
         tid.to_owned(),
         Some(t4_search.id),
-        NodeRole::CompactionSummary,
-        "compacted".to_owned(),
+        NodeRole::User,
+        "next question".to_owned(),
         None,
     )?;
     let a5_after_comp = storage.append_node(

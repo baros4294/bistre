@@ -129,13 +129,12 @@ mixin FolioMediaMixin on FolioControllerBase, FolioModelCatalogMixin {
   /// immediately without restarting Bistre.
   Future<void> _reloadAfterSettingsMutation() async {
     catalog.assistantTools.clear();
-    final (assts, projs, rawUi) = await (
+    final (assts, rawUi) = await (
       gateway.listAssistants(),
-      gateway.listProjects(),
       gateway.getKvMeta(kUiPrefsKvKey),
     ).wait;
     catalog.assistants = assts;
-    catalog.projects = projs;
+    catalog.projects = const [];
     prefs.uiPrefs = const UiDisplayPrefs();
     if (rawUi != null && rawUi.trim().isNotEmpty)
       prefs.applyUiPrefsJson(rawUi, (e) => noteNonFatal('ui_prefs_reload', e));

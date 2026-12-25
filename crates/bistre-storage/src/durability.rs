@@ -3,7 +3,6 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bistre_protocol::{
@@ -198,25 +197,6 @@ pub(crate) fn reopen_writer(conn: &mut Connection, db_path: &Path) {
     }
 }
 
-/// Completes a forensic deletion by verifying `wal_checkpoint(TRUNCATE)` (`busy == 0`)
-/// and pruning retained `.pre-v*.bak` snapshots when `has_pre_migration_backups` indicates
-/// any exist on disk so steady-state deletes skip `read_dir` walks (`D4-05`).
-pub(crate) fn finalize_forensic_delete(
-    conn: &Connection,
-    db_path: &Path,
-    read_pool: Option<&ReadPool>,
-    has_pre_migration_backups: Option<&AtomicBool>,
-) -> BistreResult<()> {
-    checkpoint_truncate_checked_with_pool(conn, 8, read_pool)?;
-    if has_pre_migration_backups.is_none_or(|flag| flag.load(Ordering::Acquire)) {
-        crate::backup::prune_all_forensic_backups(db_path);
-        if let Some(flag) = has_pre_migration_backups {
-            flag.store(false, Ordering::Release);
-        }
-    }
-    Ok(())
-}
-
 fn fts5_secure_delete_matches(conn: &Connection, config_table: &str, expected: i64) -> bool {
     let sql = format!("SELECT v FROM {config_table} WHERE k = 'secure-delete'");
     conn.query_row(&sql, [], |r| r.get::<_, i64>(0))
@@ -239,19 +219,6 @@ pub(crate) struct FtsSecureDeleteStatus {
 }
 
 impl FtsSecureDeleteStatus {
-    pub(crate) const fn is_hardened(self, table: &str) -> bool {
-        match table.as_bytes() {
-            b"nodes_fts" => self.nodes_word,
-            b"nodes_fts_cjk" => self.nodes_cjk,
-            b"memory_entries_fts" => self.memory_entries,
-            _ => false,
-        }
-    }
-
-    pub(crate) const fn to_bits(self) -> u8 {
-        (self.nodes_word as u8) + ((self.memory_entries as u8) << 1) + ((self.nodes_cjk as u8) << 2)
-    }
-
     pub(crate) const fn from_bits(bits: u8) -> Self {
         Self {
             nodes_word: bits & 1 != 0,
@@ -262,17 +229,14 @@ impl FtsSecureDeleteStatus {
 }
 
 /// Enables FTS5 `secure-delete = 1` on `nodes_fts`, `nodes_fts_cjk`, and `memory_entries_fts` so
-/// word/CJK postings are overwritten directly on commit, and explicitly disables `secure-delete` on
-/// `nodes_fts_tri` (`0`) so `nodes_tri_ad` appends tombstones on commit and defers expensive
-/// trigram segment rewrites to the coalesced background scrub (`D4-05`).
+/// word/CJK postings are overwritten directly on commit.
 pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<FtsSecureDeleteStatus> {
     let mut bits = 7_u8;
-    for entry in &crate::maintenance::fts_repair::FTS5_MANIFEST {
-        let (table, expected) = (entry.table, entry.expected_secure_delete);
+    for table in ["nodes_fts", "nodes_fts_cjk", "memory_entries_fts"] {
         if fts_table_exists(conn, table)?
-            && !fts5_secure_delete_matches(conn, &format!("{table}_config"), expected)
+            && !fts5_secure_delete_matches(conn, &format!("{table}_config"), 1)
             && let Err(err) = conn.execute(
-                &format!("INSERT INTO {table}({table}, rank) VALUES('secure-delete', {expected})"),
+                &format!("INSERT INTO {table}({table}, rank) VALUES('secure-delete', 1)"),
                 [],
             )
         {
@@ -282,7 +246,7 @@ pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<FtsSe
                 "nodes_fts_cjk" => bits &= !4,
                 _ => {}
             }
-            tracing::warn!(table, expected, error = %err, "FTS5 secure-delete pragma update failed");
+            tracing::warn!(table, error = %err, "FTS5 secure-delete pragma update failed");
         }
     }
     Ok(FtsSecureDeleteStatus::from_bits(bits))

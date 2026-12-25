@@ -205,55 +205,50 @@ fn parse_kdf_kv(token: &str, expected_key: &str) -> BistreResult<u32> {
         .map_err(|_| vault_err("vault_salt_corrupt"))
 }
 
-/// Parses either a versioned `v1:argon2id:m=<m>,t=<t>,p=<p>:<hex_salt>` file or a legacy
-/// 16-byte hex salt file (defaulting to pinned v1 Argon2id parameters).
+/// Parses a versioned `v1:argon2id:m=<m>,t=<t>,p=<p>:<hex_salt>` salt file.
 pub fn parse_salt_file(raw: &str) -> BistreResult<(Argon2Params, [u8; SALT_LEN])> {
     let trimmed = raw.trim();
-    if let Some(rest) = trimmed.strip_prefix(SALT_HEADER_V1_PREFIX) {
-        let (param_str, hex_salt) = rest
-            .split_once(':')
-            .ok_or_else(|| vault_err("vault_salt_corrupt"))?;
-        let mut parts = param_str.split(',');
-        let m_cost = parse_kdf_kv(
-            parts
-                .next()
-                .ok_or_else(|| vault_err("vault_salt_corrupt"))?,
-            "m",
-        )?;
-        let t_cost = parse_kdf_kv(
-            parts
-                .next()
-                .ok_or_else(|| vault_err("vault_salt_corrupt"))?,
-            "t",
-        )?;
-        let p_cost = parse_kdf_kv(
-            parts
-                .next()
-                .ok_or_else(|| vault_err("vault_salt_corrupt"))?,
-            "p",
-        )?;
-        if parts.next().is_some() {
-            return Err(vault_err("vault_salt_corrupt"));
-        }
-        let params = Argon2Params {
-            m_cost,
-            t_cost,
-            p_cost,
-        };
-        if !params.validate() {
-            return Err(vault_err("vault_salt_corrupt"));
-        }
-        let salt: [u8; SALT_LEN] = hex::decode(hex_salt)
-            .map_err(|_| vault_err("vault_salt_corrupt"))?
-            .try_into()
-            .map_err(|_| vault_err("vault_salt_corrupt"))?;
-        return Ok((params, salt));
+    let rest = trimmed
+        .strip_prefix(SALT_HEADER_V1_PREFIX)
+        .ok_or_else(|| vault_err("vault_salt_corrupt"))?;
+    let (param_str, hex_salt) = rest
+        .split_once(':')
+        .ok_or_else(|| vault_err("vault_salt_corrupt"))?;
+    let mut parts = param_str.split(',');
+    let m_cost = parse_kdf_kv(
+        parts
+            .next()
+            .ok_or_else(|| vault_err("vault_salt_corrupt"))?,
+        "m",
+    )?;
+    let t_cost = parse_kdf_kv(
+        parts
+            .next()
+            .ok_or_else(|| vault_err("vault_salt_corrupt"))?,
+        "t",
+    )?;
+    let p_cost = parse_kdf_kv(
+        parts
+            .next()
+            .ok_or_else(|| vault_err("vault_salt_corrupt"))?,
+        "p",
+    )?;
+    if parts.next().is_some() {
+        return Err(vault_err("vault_salt_corrupt"));
     }
-    let bytes = hex::decode(trimmed).map_err(|_| vault_err("vault_salt_corrupt"))?;
-    let salt: [u8; SALT_LEN] = bytes
+    let params = Argon2Params {
+        m_cost,
+        t_cost,
+        p_cost,
+    };
+    if !params.validate() {
+        return Err(vault_err("vault_salt_corrupt"));
+    }
+    let salt: [u8; SALT_LEN] = hex::decode(hex_salt)
+        .map_err(|_| vault_err("vault_salt_corrupt"))?
         .try_into()
         .map_err(|_| vault_err("vault_salt_corrupt"))?;
-    Ok((Argon2Params::v1(), salt))
+    Ok((params, salt))
 }
 
 fn format_salt_file(params: Argon2Params, salt: &[u8; SALT_LEN]) -> String {
@@ -346,31 +341,17 @@ mod tests {
     }
 
     #[test]
-    fn keyless_vault_reads_legacy_no_plaintext() -> Result<(), Box<dyn std::error::Error>> {
+    fn locked_vault_fails_closed_on_reads_and_writes() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
-        let legacy = format!("{{\"provider:openai\": \"{}\"}}", hex::encode(b"sk-legacy"));
-        assert!(
-            bistre_protocol::atomic_io::atomic_write_bytes(
-                &dir.path().join("bistre_vault.local.json"),
-                legacy.as_bytes()
-            )
-            .is_ok()
-        );
         let vault = crate::LocalSecretVault::with_protection(
             dir.path(),
             crate::VaultProtection::Locked {
                 reason: Some("no_vault_key".to_owned()),
             },
         )?;
-        let got = vault.get("provider:openai")?;
-        assert_eq!(
-            got.as_deref().map(Vec::as_slice),
-            Some(b"sk-legacy".as_slice())
-        );
-        assert!(vault.contains("provider:openai")?);
+        assert!(!vault.contains("provider:openai")?);
         let refused = vault.put("provider:anthropic", b"sk-new");
         assert!(refused.is_err_and(|e| e.detail_code.as_deref() == Some("no_vault_key")));
-        assert!(vault.delete("provider:openai").is_ok());
         Ok(())
     }
 
@@ -417,9 +398,7 @@ mod tests {
         }
 
         let legacy_hex = hex::encode(salt);
-        let (legacy_params, legacy_salt) = parse_salt_file(&legacy_hex)?;
-        assert_eq!(legacy_params, Argon2Params::v1());
-        assert_eq!(legacy_salt, salt);
+        assert!(parse_salt_file(&legacy_hex).is_err());
 
         let versioned = format_salt_file(Argon2Params::v1(), &salt);
         assert!(versioned.starts_with("v1:argon2id:m=19456,t=2,p=1:"));

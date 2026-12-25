@@ -2,7 +2,7 @@
 
 use bistre_protocol::{
     AppSettings, AssistantRecord, CronJobRecord, DiagnosticKey, MemoryEntryRecord, MoneyMicros,
-    ProjectRecord, ThreadMode, UnattendedPolicy,
+    ThreadMode, UnattendedPolicy,
 };
 use tempfile::tempdir;
 
@@ -16,7 +16,6 @@ fn empty_bundle(settings: AppSettings) -> SettingsBundleTxInput {
         kv_sets: Vec::new(),
         kv_deletes: Vec::new(),
         assistants: Vec::new(),
-        projects: Vec::new(),
         memories: Vec::new(),
         cron_jobs: Vec::new(),
     }
@@ -152,76 +151,6 @@ fn import_bundle_normalizes_assistant_badges_icons() -> TestResult {
     assert_eq!(second.badge_code, "NO");
     assert_eq!(second.icon_slug, "emoji:\u{1F98A}");
     assert!(second.created_at_ms > 0);
-    Ok(())
-}
-
-#[test]
-fn import_bundle_projects_skip_invalid_rows() -> TestResult {
-    let dir = tempdir()?;
-    let storage = StorageHandle::open_test_ephemeral(dir.path().join("bistre.sqlite"))?;
-    let local_folder = dir
-        .path()
-        .join("workspace_a")
-        .to_string_lossy()
-        .into_owned();
-
-    let saved = storage.save_project(ProjectRecord {
-        id: "proj-existing".to_owned(),
-        name: "Local Project".to_owned(),
-        folder_path: local_folder.clone(),
-        instructions: "local".to_owned(),
-        created_at_ms: 1_700_000_000_000,
-    })?;
-    assert_eq!(saved.folder_path, local_folder);
-
-    let mut bundle = empty_bundle(AppSettings::default());
-    bundle.projects = vec![
-        ProjectRecord {
-            id: "  proj-existing  ".to_owned(),
-            name: "  Updated Project  ".to_owned(),
-            folder_path: "/foreign/machine/path".to_owned(),
-            instructions: "updated".to_owned(),
-            created_at_ms: 0,
-        },
-        ProjectRecord {
-            id: "  proj-new  ".to_owned(),
-            name: "  New Project  ".to_owned(),
-            folder_path: "/another/foreign/path".to_owned(),
-            instructions: "fresh".to_owned(),
-            created_at_ms: 0,
-        },
-        ProjectRecord {
-            id: "proj-skipped".to_owned(),
-            name: "   ".to_owned(),
-            folder_path: "/ignored".to_owned(),
-            instructions: String::new(),
-            created_at_ms: 100,
-        },
-        ProjectRecord {
-            id: DEFAULT_WORKSPACE_ID.to_owned(),
-            name: "Should Skip Default".to_owned(),
-            folder_path: "/ignored".to_owned(),
-            instructions: String::new(),
-            created_at_ms: 100,
-        },
-    ];
-
-    storage.import_settings_bundle_atomic(bundle)?;
-
-    let projects = storage.list_projects()?;
-    assert_eq!(projects.len(), 2);
-
-    let existing = storage
-        .get_project("proj-existing")?
-        .ok_or("proj-existing missing")?;
-    assert_eq!(existing.name, "Updated Project");
-    assert_eq!(existing.folder_path, "");
-    assert_eq!(existing.instructions, "updated");
-
-    let created = storage.get_project("proj-new")?.ok_or("proj-new missing")?;
-    assert_eq!(created.name, "New Project");
-    assert_eq!(created.folder_path, "");
-    assert!(created.created_at_ms > 0);
     Ok(())
 }
 
@@ -365,13 +294,6 @@ fn import_bundle_rolls_back_invalid_icon() -> TestResult {
         sample_assistant("asst-ok", "Valid", "OK", "sparkles"),
         sample_assistant("asst-bad", "Broken", "NO", "emoji:   "),
     ];
-    bundle.projects.push(ProjectRecord {
-        id: "proj-rollback".to_owned(),
-        name: "Should Roll Back".to_owned(),
-        folder_path: String::new(),
-        instructions: String::new(),
-        created_at_ms: 100,
-    });
     bundle.cron_jobs.push(sample_cron_job("job-rb", "Rollback"));
 
     let Err(err) = storage.import_settings_bundle_atomic(bundle) else {
@@ -391,7 +313,6 @@ fn import_bundle_rolls_back_invalid_icon() -> TestResult {
             .iter()
             .all(|a| a.id != "asst-ok" && a.id != "asst-bad")
     );
-    assert_eq!(storage.list_projects()?.len(), 0);
     assert_eq!(storage.list_cron_jobs()?.len(), 0);
     Ok(())
 }

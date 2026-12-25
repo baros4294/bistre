@@ -3,10 +3,12 @@
 use bistre_protocol::{NodeRecord, ProviderDialect, UsageMetrics};
 use serde_json::Value;
 
+#[cfg(test)]
 use crate::catalog::registry::ModelRates;
 
 /// Resolves the effective cached-input price ratio in permille (`0..=1000`) from catalog
 /// [`ModelRates`] and locality. Local endpoints always return `1000` (no cloud cache discount).
+#[cfg(test)]
 #[must_use]
 pub(crate) fn effective_cache_ratio_permille(rates: Option<&ModelRates>, is_local: bool) -> u64 {
     if is_local {
@@ -18,6 +20,7 @@ pub(crate) fn effective_cache_ratio_permille(rates: Option<&ModelRates>, is_loca
 
 /// Cached-input to fresh-input price ratio in permille (`0..=1000`).
 /// Returns `1000` when no cached discount is configured (uncached or local pricing).
+#[cfg(test)]
 #[must_use]
 pub(crate) fn cache_ratio_permille(rates: &ModelRates) -> u64 {
     let (Ok(input), Some(Ok(cached))) = (
@@ -105,13 +108,9 @@ mod tests {
         total_prompt_tokens_for_dialect,
     };
     use crate::catalog::registry::ModelRates;
-    use crate::compaction::{
-        TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
-    };
     use crate::context::replay_policy::{
         ReplayContext, TurnOriginMeta, can_replay_opaque_reasoning,
     };
-    use crate::context::turn_context::scaled_keep_recent_tokens;
 
     const TEST_CHAT_MODEL: &str = "test-chat-model";
     const TEST_REASONING_MODEL: &str = "test-reasoning-model";
@@ -312,48 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn sixteenth_unread_tool_uses_rate_ratio() -> Result<(), &'static str> {
-        let big = "x".repeat(4_000);
-        let mut history = vec![node("u0", NodeRole::User, "Run 16 tools.", None)];
-        for i in 1..=16 {
-            history.push(node(
-                &format!("a{i}"),
-                NodeRole::Assistant,
-                "",
-                Some(json!({ "tool_calls": [{ "id": format!("c{i}"), "name": "fs_read", "arguments": "{}" }] })),
-            ));
-            history.push(node(
-                &format!("t{i}"),
-                NodeRole::Tool,
-                &format!("result {i}: {big}"),
-                Some(json!({ "tool_call_id": format!("c{i}"), "tool_name": "fs_read" })),
-            ));
-        }
-
-        let policy = TurnToolCompactionPolicy {
-            max_tool_chars: 1_200,
-            ctx_window: Some(25_000),
-            base_tokens: 1_000,
-            cache_ratio_permille: 100,
-            is_continuing: false,
-            history_open_available: false,
-        };
-        let compacted = compact_tool_outputs_for_turn(&history, &policy);
-        let last_tool = compacted
-            .iter()
-            .find(|n| n.id == "t16")
-            .ok_or("t16 present")?;
-        let orig_last = history.last().ok_or("history non-empty")?;
-        assert_eq!(last_tool.content.len(), orig_last.content.len());
-
-        history.push(node("a17", NodeRole::Assistant, "Reviewed t16.", None));
-        let after_read = compact_tool_outputs_with_policy(&history, 1_200, 100, false, false);
-        let t16_after = after_read
-            .iter()
-            .find(|n| n.id == "t16")
-            .ok_or("t16 after read")?;
-        assert!(t16_after.content.len() < big.len());
-
+    fn effective_cache_ratio_uses_model_rates() {
         let r1 = ModelRates {
             input_per_mtok: 3_000_000,
             cached_input_per_mtok: Some(300_000),
@@ -367,16 +325,10 @@ mod tests {
         assert_eq!(effective_cache_ratio_permille(Some(&r1), false), 100);
         assert_eq!(effective_cache_ratio_permille(Some(&r2), false), 500);
         assert_eq!(effective_cache_ratio_permille(None, true), 1_000);
-        Ok(())
     }
 
     #[test]
-    fn scaled_keep_recent_cache_accounting() {
-        assert_eq!(scaled_keep_recent_tokens(None), 15_000);
-        assert_eq!(scaled_keep_recent_tokens(Some(8_000)), 2_000);
-        assert_eq!(scaled_keep_recent_tokens(Some(200_000)), 25_000);
-        assert_eq!(scaled_keep_recent_tokens(Some(1_000_000)), 64_000);
-
+    fn prompt_cache_accounting_matches_dialect() {
         let anth_usage = UsageMetrics {
             input_tokens: 1_000,
             cached_input_tokens: 4_000,

@@ -1,6 +1,5 @@
 //! Storage integration tests (split out of `lib.rs`).
 
-use crate::schema::SCHEMA_V1_SQL;
 use crate::search::{SEARCH_ALL_SQL, SEARCH_IN_THREAD_SQL};
 use crate::*;
 use bistre_protocol::{SpendPurpose, TrustPreset};
@@ -114,23 +113,6 @@ fn dag_branching_draft_fts5_plan_checkpoint() -> TestResult {
     Ok(())
 }
 
-fn create_legacy_v1_database(db_path: &Path) -> TestResult {
-    let conn = open_writer_connection(db_path, true)?;
-    assert!(configure_sqlite_connection(&conn, ConnectionRole::ReadWrite).is_ok());
-    conn.execute_batch(SCHEMA_V1_SQL)?;
-    conn.pragma_update(None, "user_version", 1_u32)?;
-    assert!(ensure_default_workspace(&conn).is_ok());
-    assert!(
-        conn.execute(
-            "INSERT INTO threads (id, workspace_id, title, mode, active_head_node_id, created_at_ms, updated_at_ms)
-             VALUES ('t-legacy', ?1, 'Legacy Folio', 'chat', NULL, 100, 100)",
-            [DEFAULT_WORKSPACE_ID],
-        )
-        .is_ok()
-    );
-    Ok(())
-}
-
 fn verify_provider_deletion_persistence(storage: &StorageHandle) -> TestResult {
     let providers = storage.list_providers()?;
     assert_eq!(providers.len(), 4);
@@ -193,23 +175,20 @@ fn verify_settings_trust_preset_roundtrip(storage: &StorageHandle) -> TestResult
 }
 
 #[test]
-fn v1_expand_migration_assistants_delete_cascade() -> TestResult {
+fn schema_v1_assistants_delete_cascade_and_backup() -> TestResult {
     let dir = tempdir()?;
-    let db_path = dir.path().join("legacy_v1.sqlite");
-
-    // Create a genuine v1 database first to prove Expand-Contract migration safety.
-    create_legacy_v1_database(&db_path)?;
+    let db_path = dir.path().join("schema_v1.sqlite");
 
     let storage = StorageHandle::open(&db_path)?;
-    assert!(std::fs::metadata(format!("{}.pre-v2.bak", db_path.display())).is_ok());
     assert_eq!(storage.list_assistants()?.len(), 1);
 
+    let first = storage.create_thread(None, "First Thread", ThreadMode::Act, None, None)?;
     let newer =
         storage.create_thread(None, "Newer Thread", ThreadMode::Act, Some("coding"), None)?;
 
-    // Pin legacy thread and verify it sorts above newer thread.
+    // Pin first thread and verify it sorts above newer thread.
     let pinned = Some(storage.update_thread(
-        "t-legacy".to_owned(),
+        first.id.clone(),
         ThreadPatch {
             is_pinned: Some(true),
             topic: Some("research".to_owned()),
@@ -219,7 +198,10 @@ fn v1_expand_migration_assistants_delete_cascade() -> TestResult {
     assert!(pinned.is_some());
 
     let ordered = storage.list_threads(None)?;
-    assert_eq!(ordered.first().map(|t| t.id.as_str()), Some("t-legacy"));
+    assert_eq!(
+        ordered.first().map(|t| t.id.as_str()),
+        Some(first.id.as_str())
+    );
     assert_eq!(ordered.first().map(|t| t.is_pinned), Some(true));
 
     // Round-trip settings in kv_meta including Unlimited spending (None) & continuous typography.
@@ -763,65 +745,6 @@ fn settled_spend_summed_excluding_reservations() -> TestResult {
     assert_eq!(
         storage.thread_spend_micros(&thread.id)?,
         MoneyMicros::from_micros(1_250)
-    );
-    Ok(())
-}
-
-/// Regression test: a database already at v11/v12 whose `wallet_ledger` lacked `purpose`
-/// (upgraded past v5 before `purpose` was added there) migrates to v13 and reserves spend cleanly.
-#[test]
-fn v11_missing_wallet_purpose_migrates_v13() -> TestResult {
-    let dir = tempdir()?;
-    let db_path = dir.path().join("legacy_no_purpose.sqlite");
-    // Open once to build a full schema, then rebuild wallet_ledger without `purpose` and stamp v12.
-    {
-        let storage = StorageHandle::open(&db_path)?;
-        drop(storage);
-        let conn = open_writer_connection(&db_path, false)?;
-        conn.execute_batch(
-            "DROP TABLE wallet_ledger;
-             CREATE TABLE wallet_ledger (
-                 id TEXT PRIMARY KEY,
-                 thread_id TEXT,
-                 job_id TEXT,
-                 provider_id TEXT NOT NULL,
-                 model_id TEXT NOT NULL,
-                 cost_micros INTEGER NOT NULL,
-                 status TEXT NOT NULL,
-                 created_at_ms INTEGER NOT NULL,
-                 input_tokens INTEGER NOT NULL DEFAULT 0,
-                 output_tokens INTEGER NOT NULL DEFAULT 0
-             );
-             PRAGMA user_version = 12;",
-        )?;
-    }
-
-    let repaired = StorageHandle::open(&db_path)?;
-    assert!(std::fs::metadata(format!("{}.pre-v13.bak", db_path.display())).is_ok());
-    let res_id = repaired.reserve_wallet_spend_with_chat_cap(
-        None,
-        "zai".to_owned(),
-        "model-a".to_owned(),
-        MoneyMicros::from_micros(1_000),
-        None,
-        0,
-        None,
-        SpendPurpose::Chat,
-    )?;
-    repaired.settle_wallet_reservation_for_request(
-        res_id,
-        None,
-        MoneyMicros::from_micros(500),
-        10,
-        20,
-        "settled".to_owned(),
-    )?;
-    let usage = repaired.wallet_usage_by_purpose(0)?;
-    assert_eq!(usage.len(), 1);
-    assert_eq!(usage.first().map(|u| u.purpose), Some(SpendPurpose::Chat));
-    assert_eq!(
-        usage.first().map(|u| u.cost),
-        Some(MoneyMicros::from_micros(500))
     );
     Ok(())
 }

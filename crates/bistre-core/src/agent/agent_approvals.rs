@@ -398,19 +398,11 @@ pub(crate) async fn run_end_hooks_for_thread(
     last_workspace_root: Option<PathBuf>,
     failed: bool,
 ) {
-    let hook_ws = match last_workspace_root {
-        Some(ws) => Some(ws),
-        None => match crate::projects::workspace_roots_for(storage, Some(thread_id)) {
-            Ok(roots) => roots.into_iter().next(),
-            Err(err) => {
-                tracing::debug!(
-                    key = err.key.as_key(),
-                    "end-hook workspace roots unreadable"
-                );
-                None
-            }
-        },
-    };
+    let hook_ws = last_workspace_root.or_else(|| {
+        crate::agent_context::workspace_roots_for(storage, Some(thread_id))
+            .into_iter()
+            .next()
+    });
     let Some(ws) = hook_ws.as_deref() else {
         return;
     };

@@ -26,7 +26,7 @@ void main() {
       (health.coreVersion, health.walModeActive, health.statusKey),
       (pubspecVersion, true, 'diag.ok'),
     );
-    expect(health.schemaVersion, greaterThanOrEqualTo(6));
+    expect(health.schemaVersion, 1);
 
     final initialAssistants = await gateway.listAssistants();
     expect(initialAssistants.map((a) => a.name), <String>['Default']);
@@ -209,7 +209,7 @@ void main() {
     expect(backupFile.lengthSync(), greaterThan(4096));
 
     final stats = await gateway.getStorageStats();
-    expect(stats.schemaVersion, greaterThanOrEqualTo(7));
+    expect(stats.schemaVersion, 1);
     expect(stats.dbSizeBytes, greaterThan(0));
 
     expect(await gateway.listAgentRuns(threadId: thread.id), isNotEmpty);
@@ -228,7 +228,7 @@ void main() {
     await gateway.shutdown();
 
     final reopenedHealth = await gateway.init(tmpDir.path);
-    expect(reopenedHealth.schemaVersion, greaterThanOrEqualTo(6));
+    expect(reopenedHealth.schemaVersion, 1);
     expect((reopenedHealth.threadCount, reopenedHealth.nodeCount), (1, 2));
     expect(
       (await gateway.listProviders()).any((p) => p.id == 'anthropic'),
@@ -262,17 +262,6 @@ void main() {
       contains('/models'),
     );
 
-    final project = await gateway.saveProject(
-      const EngineProject(
-        name: 'FFI Project',
-        instructions: 'Keep tests deterministic.',
-      ),
-    );
-    expect(
-      (await gateway.listProjects()).any((p) => p.id == project.id),
-      isTrue,
-    );
-
     final thread = await gateway.createThread('Expanded FFI', 'act');
     final updated = await gateway.updateThread(
       threadId: thread.id,
@@ -280,7 +269,6 @@ void main() {
       isPinned: true,
     );
     expect((updated.title, updated.isPinned), ('Renamed FFI', true));
-    await gateway.moveThreadToProject(thread.id, project.id);
 
     final n1 = await gateway.appendNode(
       threadId: thread.id,
@@ -346,7 +334,6 @@ void main() {
     await gateway.clearDiagnosticLog();
     expect(await gateway.getDiagnosticLog(), isA<String>());
     await gateway.deleteThread(thread.id);
-    await gateway.deleteProject(project.id);
   });
 }
 

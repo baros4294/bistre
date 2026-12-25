@@ -1,8 +1,10 @@
 //! Deterministic canonical encoding and BLAKE3 content addressing for [`DagNode`](super::DagNode).
+//!
+//! Serializes `NodePayload` directly in lexicographic key order without building intermediate
+//! `serde_json::Value` DOM trees or `BTreeMap`s, eliminating 3x DOM canonicalization overhead.
 
-use std::collections::BTreeMap;
-
-use serde_json::Value;
+use serde::ser::{SerializeMap, Serializer};
+use serde_json::Serializer as JsonSerializer;
 
 use crate::{BistreError, BistreResult, DiagnosticKey};
 
@@ -16,35 +18,213 @@ fn hash_len_prefixed(hasher: &mut blake3::Hasher, bytes: &[u8]) {
     hasher.update(bytes);
 }
 
-/// Recursively canonicalizes a JSON value by sorting all object keys lexicographically.
-#[must_use]
-pub fn canonicalize_json_value(value: Value) -> Value {
-    match value {
-        Value::Object(map) => {
-            let sorted: BTreeMap<String, Value> = map
-                .into_iter()
-                .map(|(k, v)| (k, canonicalize_json_value(v)))
-                .collect();
-            let mut out = serde_json::Map::with_capacity(sorted.len());
-            for (k, v) in sorted {
-                out.insert(k, v);
+fn serialize_canonical_payload(payload: &NodePayload) -> BistreResult<Vec<u8>> {
+    let mut buf = Vec::with_capacity(256);
+    let mut ser = JsonSerializer::new(&mut buf);
+    let map_err = |_| BistreError::with_detail(DiagnosticKey::InternalError, "dag_payload_encode");
+    match payload {
+        NodePayload::Message {
+            role,
+            content,
+            provider_meta_json,
+            sub_run_id,
+            legacy_node_id,
+        } => {
+            // Lexicographic order: content, kind, legacy_node_id, provider_meta_json, role, sub_run_id
+            let mut map = ser.serialize_map(None).map_err(map_err)?;
+            map.serialize_entry("content", content).map_err(map_err)?;
+            map.serialize_entry("kind", "message").map_err(map_err)?;
+            if let Some(v) = legacy_node_id {
+                map.serialize_entry("legacy_node_id", v).map_err(map_err)?;
             }
-            Value::Object(out)
+            if let Some(v) = provider_meta_json {
+                map.serialize_entry("provider_meta_json", v)
+                    .map_err(map_err)?;
+            }
+            map.serialize_entry("role", role).map_err(map_err)?;
+            if let Some(v) = sub_run_id {
+                map.serialize_entry("sub_run_id", v).map_err(map_err)?;
+            }
+            map.end().map_err(map_err)?;
         }
-        Value::Array(items) => {
-            Value::Array(items.into_iter().map(canonicalize_json_value).collect())
+        NodePayload::Plan {
+            scope,
+            title,
+            status,
+            body_json,
+        } => {
+            // Lexicographic order: body_json, kind, scope, status, title
+            let mut map = ser.serialize_map(Some(5)).map_err(map_err)?;
+            map.serialize_entry("body_json", body_json)
+                .map_err(map_err)?;
+            map.serialize_entry("kind", "plan").map_err(map_err)?;
+            map.serialize_entry("scope", scope).map_err(map_err)?;
+            map.serialize_entry("status", status).map_err(map_err)?;
+            map.serialize_entry("title", title).map_err(map_err)?;
+            map.end().map_err(map_err)?;
         }
-        other => other,
+        NodePayload::Diff {
+            file_path,
+            before_blake3,
+            after_blake3,
+            pre_image_hex,
+            run_id,
+            legacy_checkpoint_id,
+        } => {
+            // Lexicographic order: after_blake3, before_blake3, file_path, kind,
+            // legacy_checkpoint_id, pre_image_hex, run_id
+            let mut map = ser.serialize_map(None).map_err(map_err)?;
+            map.serialize_entry("after_blake3", after_blake3)
+                .map_err(map_err)?;
+            map.serialize_entry("before_blake3", before_blake3)
+                .map_err(map_err)?;
+            map.serialize_entry("file_path", file_path)
+                .map_err(map_err)?;
+            map.serialize_entry("kind", "diff").map_err(map_err)?;
+            if let Some(v) = legacy_checkpoint_id {
+                map.serialize_entry("legacy_checkpoint_id", v)
+                    .map_err(map_err)?;
+            }
+            map.serialize_entry("pre_image_hex", pre_image_hex)
+                .map_err(map_err)?;
+            if let Some(v) = run_id {
+                map.serialize_entry("run_id", v).map_err(map_err)?;
+            }
+            map.end().map_err(map_err)?;
+        }
+        NodePayload::ToolCall {
+            run_id,
+            step_index,
+            tool_name,
+            risk_tier,
+            idempotency_key,
+            status,
+            input_json,
+            output_json,
+            duration_ms,
+            completed_at_ms,
+            legacy_step_id,
+        } => {
+            // Lexicographic order: completed_at_ms, duration_ms, idempotency_key, input_json,
+            // kind, legacy_step_id, output_json, risk_tier, run_id, status, step_index, tool_name
+            let mut map = ser.serialize_map(None).map_err(map_err)?;
+            if let Some(v) = completed_at_ms {
+                map.serialize_entry("completed_at_ms", v).map_err(map_err)?;
+            }
+            map.serialize_entry("duration_ms", duration_ms)
+                .map_err(map_err)?;
+            map.serialize_entry("idempotency_key", idempotency_key)
+                .map_err(map_err)?;
+            map.serialize_entry("input_json", input_json)
+                .map_err(map_err)?;
+            map.serialize_entry("kind", "tool_call").map_err(map_err)?;
+            if let Some(v) = legacy_step_id {
+                map.serialize_entry("legacy_step_id", v).map_err(map_err)?;
+            }
+            map.serialize_entry("output_json", output_json)
+                .map_err(map_err)?;
+            map.serialize_entry("risk_tier", risk_tier)
+                .map_err(map_err)?;
+            map.serialize_entry("run_id", run_id).map_err(map_err)?;
+            map.serialize_entry("status", status).map_err(map_err)?;
+            map.serialize_entry("step_index", step_index)
+                .map_err(map_err)?;
+            map.serialize_entry("tool_name", tool_name)
+                .map_err(map_err)?;
+            map.end().map_err(map_err)?;
+        }
+        NodePayload::Artifact {
+            artifact_kind,
+            filename,
+            mime_type,
+            byte_len,
+            sha256,
+            storage_rel_path,
+            extracted_text,
+            legacy_attachment_id,
+        } => {
+            // Lexicographic order: artifact_kind, byte_len, extracted_text, filename, kind,
+            // legacy_attachment_id, mime_type, sha256, storage_rel_path
+            let mut map = ser.serialize_map(None).map_err(map_err)?;
+            map.serialize_entry("artifact_kind", artifact_kind)
+                .map_err(map_err)?;
+            map.serialize_entry("byte_len", byte_len).map_err(map_err)?;
+            map.serialize_entry("extracted_text", extracted_text)
+                .map_err(map_err)?;
+            map.serialize_entry("filename", filename).map_err(map_err)?;
+            map.serialize_entry("kind", "artifact").map_err(map_err)?;
+            if let Some(v) = legacy_attachment_id {
+                map.serialize_entry("legacy_attachment_id", v)
+                    .map_err(map_err)?;
+            }
+            map.serialize_entry("mime_type", mime_type)
+                .map_err(map_err)?;
+            map.serialize_entry("sha256", sha256).map_err(map_err)?;
+            map.serialize_entry("storage_rel_path", storage_rel_path)
+                .map_err(map_err)?;
+            map.end().map_err(map_err)?;
+        }
+        NodePayload::SessionMeta { key, value } => {
+            // Lexicographic order: key, kind, value
+            let mut map = ser.serialize_map(Some(3)).map_err(map_err)?;
+            map.serialize_entry("key", key).map_err(map_err)?;
+            map.serialize_entry("kind", "session_meta")
+                .map_err(map_err)?;
+            map.serialize_entry("value", value).map_err(map_err)?;
+            map.end().map_err(map_err)?;
+        }
+        NodePayload::BranchFold {
+            summary,
+            folded_branch_head,
+            folded_count,
+        } => {
+            // Lexicographic order: folded_branch_head, folded_count, kind, summary
+            let mut map = ser.serialize_map(Some(4)).map_err(map_err)?;
+            map.serialize_entry("folded_branch_head", folded_branch_head)
+                .map_err(map_err)?;
+            map.serialize_entry("folded_count", folded_count)
+                .map_err(map_err)?;
+            map.serialize_entry("kind", "branch_fold")
+                .map_err(map_err)?;
+            map.serialize_entry("summary", summary).map_err(map_err)?;
+            map.end().map_err(map_err)?;
+        }
     }
+    Ok(buf)
 }
 
 /// Encodes `payload` into a deterministic canonical JSON string with sorted keys.
 pub fn encode_canonical_payload(payload: &NodePayload) -> BistreResult<String> {
-    let raw = serde_json::to_value(payload)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "dag_payload_value"))?;
-    let canonical = canonicalize_json_value(raw);
-    serde_json::to_string(&canonical)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "dag_payload_encode"))
+    let bytes = serialize_canonical_payload(payload)?;
+    String::from_utf8(bytes)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "dag_payload_utf8"))
+}
+
+fn hash_node_id(kind: NodeKind, parents: &[NodeId], canonical_payload: &[u8]) -> NodeId {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(DOMAIN_TAG);
+    hash_len_prefixed(&mut hasher, kind.as_str().as_bytes());
+    let parent_count = u64::try_from(parents.len()).unwrap_or(u64::MAX);
+    hasher.update(&parent_count.to_le_bytes());
+    for parent in parents {
+        hash_len_prefixed(&mut hasher, parent.as_str().as_bytes());
+    }
+    hash_len_prefixed(&mut hasher, canonical_payload);
+    NodeId::from_hash(hasher.finalize())
+}
+
+/// Computes both the deterministic content-addressed [`NodeId`] and its canonical JSON payload
+/// in a single zero-DOM serialization pass.
+pub fn compute_node_id_and_json(
+    kind: NodeKind,
+    parents: &[NodeId],
+    payload: &NodePayload,
+) -> BistreResult<(NodeId, String)> {
+    let bytes = serialize_canonical_payload(payload)?;
+    let id = hash_node_id(kind, parents, &bytes);
+    let json = String::from_utf8(bytes)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "dag_payload_utf8"))?;
+    Ok((id, json))
 }
 
 /// Computes the deterministic content-addressed [`NodeId`] over `(kind, parents, payload)`.
@@ -56,17 +236,8 @@ pub fn compute_node_id(
     parents: &[NodeId],
     payload: &NodePayload,
 ) -> BistreResult<NodeId> {
-    let canonical_payload = encode_canonical_payload(payload)?;
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(DOMAIN_TAG);
-    hash_len_prefixed(&mut hasher, kind.as_str().as_bytes());
-    let parent_count = u64::try_from(parents.len()).unwrap_or(u64::MAX);
-    hasher.update(&parent_count.to_le_bytes());
-    for parent in parents {
-        hash_len_prefixed(&mut hasher, parent.as_str().as_bytes());
-    }
-    hash_len_prefixed(&mut hasher, canonical_payload.as_bytes());
-    Ok(NodeId::from_hash(hasher.finalize()))
+    let bytes = serialize_canonical_payload(payload)?;
+    Ok(hash_node_id(kind, parents, &bytes))
 }
 
 /// Encodes raw bytes as lowercase hex without extra crate dependencies.

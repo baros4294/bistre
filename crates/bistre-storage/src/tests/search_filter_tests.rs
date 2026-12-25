@@ -1,8 +1,8 @@
 use std::sync::{Arc, atomic::Ordering};
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, ProjectRecord, SearchHit,
-    SearchNodesFilter, ThreadMode, ThreadSummary,
+    BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, SearchHit, SearchNodesFilter,
+    ThreadMode, ThreadSummary,
 };
 use rusqlite::params;
 use tempfile::tempdir;
@@ -22,16 +22,9 @@ fn open_temp_store(name: &str) -> BistreResult<(tempfile::TempDir, Arc<StorageHa
 fn seed_project_thread(
     store: &StorageHandle,
     proj_id: &str,
-    proj_name: &str,
+    _proj_name: &str,
     title: &str,
 ) -> BistreResult<ThreadSummary> {
-    store.save_project(ProjectRecord {
-        id: proj_id.to_owned(),
-        name: proj_name.to_owned(),
-        folder_path: String::new(),
-        instructions: String::new(),
-        created_at_ms: 1_000,
-    })?;
     store.create_thread(Some(proj_id.into()), title, ThreadMode::Act, None, None)
 }
 
@@ -256,85 +249,56 @@ fn split_mixed_terms_latin_cjk_boundaries() {
     );
 }
 
-fn upsert_ws(store: &StorageHandle, id: &str, name: &str, root: &str, ts: i64) -> BistreResult<()> {
-    let (id, name, root) = (id.to_owned(), name.to_owned(), root.to_owned());
-    store.write(move |c| {
-        crate::project_repo::upsert_workspace_on(c, &id, &name, Some(&root), "", ts)
-    })
-}
-
 fn assert_scoped_fallback_bounds(
     store: &StorageHandle,
     t1_id: &str,
     t_priv_id: &str,
     t_mixed_priv_id: &str,
-    t_beta_id: &str,
-    t_no_ws_id: &str,
 ) -> BistreResult<()> {
-    let cross = |tid: &str, root: Option<&str>| {
+    let cross = |tid: &str| {
         let q = crate::ScopedHistoryQuery {
             thread_id: tid,
             allow_cross_thread: true,
-            workspace_root: root,
+            workspace_root: None,
         };
         store.search_nodes_scoped("alpha_token", &q, 20)
     };
-    let hits = cross(t1_id, Some("/repo/alpha"))?;
+    let hits = cross(t1_id)?;
     assert_eq!(hits.len(), 2);
-    assert!(hits.iter().all(|h| {
-        ![t_priv_id, t_mixed_priv_id, t_beta_id, t_no_ws_id].contains(&h.thread_id.as_str())
-    }));
+    assert!(
+        hits.iter()
+            .all(|h| ![t_priv_id, t_mixed_priv_id].contains(&h.thread_id.as_str()))
+    );
 
-    let priv_hits = cross(t_priv_id, Some("/repo/alpha"))?;
+    let priv_hits = cross(t_priv_id)?;
     assert_eq!(priv_hits.len(), 3);
     assert!(priv_hits.iter().any(|h| h.thread_id == t_priv_id));
     assert!(priv_hits.iter().all(|h| h.thread_id != t_mixed_priv_id));
-
-    let blank_hits = cross(t1_id, Some("   "))?;
-    assert_eq!(blank_hits.len(), 4);
-    assert!(
-        blank_hits
-            .iter()
-            .all(|h| h.thread_id != t_priv_id && h.thread_id != t_mixed_priv_id)
-    );
     Ok(())
 }
 
 #[test]
 fn scoped_history_fallback_enforces_privacy() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("scoped_scan_fallback.db")?;
-    upsert_ws(&store, "ws_alpha", "Alpha WS", "/repo/alpha", 1)?;
-    upsert_ws(&store, "ws_beta", "Beta WS", "/repo/beta", 2)?;
-    let mk = |ws: Option<&str>, title: &str, topic: Option<&str>| {
-        store.create_thread(ws.map(str::to_owned), title, ThreadMode::Act, topic, None)
+    let mk = |title: &str, topic: Option<&str>| {
+        store.create_thread(None, title, ThreadMode::Act, topic, None)
     };
-    let t1 = mk(Some("ws_alpha"), "Work 1", None)?;
-    let t2 = mk(Some("ws_alpha"), "Work 2", None)?;
-    let t_priv = mk(Some("ws_alpha"), "Private", Some("private"))?;
-    let t_mixed_priv = mk(Some("ws_alpha"), "Mixed Private", Some("Private"))?;
-    let t_beta = mk(Some("ws_beta"), "Beta", None)?;
-    let t_no_ws = mk(None, "No WS", None)?;
+    let t1 = mk("Work 1", None)?;
+    let t2 = mk("Work 2", None)?;
+    let t_priv = mk("Private", Some("private"))?;
+    let t_mixed_priv = mk("Mixed Private", Some("Private"))?;
     for (tid, body) in [
         (&t1.id, "alpha_token unique_one"),
         (&t2.id, "alpha_token unique_two"),
         (&t_priv.id, "alpha_token secret_private_payload"),
         (&t_mixed_priv.id, "alpha_token mixed_private_payload"),
-        (&t_beta.id, "alpha_token beta_ws_payload"),
-        (&t_no_ws.id, "alpha_token no_ws_payload"),
     ] {
         add_node(&store, tid, NodeRole::Assistant, body)?;
     }
 
     // 1. Stale FTS fallback path
     store.fts_stale.store(true, Ordering::Release);
-    assert_scoped_fallback_bounds(
-        &store,
-        &t1.id,
-        &t_priv.id,
-        &t_mixed_priv.id,
-        &t_beta.id,
-        &t_no_ws.id,
-    )?;
+    assert_scoped_fallback_bounds(&store, &t1.id, &t_priv.id, &t_mixed_priv.id)?;
 
     // 2. Corrupt FTS5 vtab fallback path (also persists search.fts_stale)
     store.fts_stale.store(false, Ordering::Release);
@@ -343,14 +307,7 @@ fn scoped_history_fallback_enforces_privacy() -> BistreResult<()> {
             .map_err(crate::map_sqlite_err)?;
         Ok(())
     })?;
-    assert_scoped_fallback_bounds(
-        &store,
-        &t1.id,
-        &t_priv.id,
-        &t_mixed_priv.id,
-        &t_beta.id,
-        &t_no_ws.id,
-    )?;
+    assert_scoped_fallback_bounds(&store, &t1.id, &t_priv.id, &t_mixed_priv.id)?;
     assert!(store.fts_stale.load(Ordering::Acquire));
     assert_eq!(store.get_kv_meta("search.fts_stale")?.as_deref(), Some("1"));
     Ok(())
@@ -381,14 +338,12 @@ fn cjk_unigram_bigram_lifecycle_uses_index() -> BistreResult<()> {
         NodeRole::Assistant,
         "pure latin architecture",
     )?;
-    let n_comp = add_node(&store, &t.id, NodeRole::CompactionSummary, "初期の要件")?;
-
     // Latin-only rows must not populate nodes_fts_cjk.
     let reader = store.open_reader()?;
     let cjk_rows: i64 = reader
         .query_row("SELECT COUNT(*) FROM nodes_fts_cjk", [], |r| r.get(0))
         .map_err(crate::map_sqlite_err)?;
-    assert_eq!(cjk_rows, 2);
+    assert_eq!(cjk_rows, 1);
 
     // 1-char CJK, 2-char CJK, mixed short Latin + 2-char CJK, and punctuated CJK.
     assert_eq!(store.search_nodes("設", None, 10)?.len(), 1);
@@ -400,11 +355,6 @@ fn cjk_unigram_bigram_lifecycle_uses_index() -> BistreResult<()> {
     assert_eq!(store.search_nodes("「設計", None, 10)?.len(), 1);
     assert_eq!(store.search_nodes("XY設計", None, 10)?.len(), 0);
 
-    // Update sync (compaction summary rewrite).
-    store.rewrite_compaction_summary(&t.id, &n_comp.id, "更新後の実装")?;
-    assert_eq!(store.search_nodes("要件", None, 10)?.len(), 0);
-    assert_eq!(store.search_nodes("実装", None, 10)?.len(), 1);
-
     // Delete sync (AFTER DELETE trigger).
     store.delete_node(t.id.clone(), n_cjk.id.clone())?;
     assert_eq!(store.search_nodes("設計", None, 10)?.len(), 0);
@@ -414,52 +364,27 @@ fn cjk_unigram_bigram_lifecycle_uses_index() -> BistreResult<()> {
 }
 
 #[test]
-fn v21_to_v22_backfills_rebuilds_cjk() -> BistreResult<()> {
+fn cjk_corrupt_index_falls_back_and_rebuilds() -> BistreResult<()> {
     let dir = tempdir().map_err(|_| io_err())?;
-    let db_path = dir.path().join("upgrade_v21.sqlite");
-    {
-        let store = StorageHandle::open(&db_path)?;
-        let t = store.create_thread(None, "CJK Migrate", ThreadMode::Act, None, None)?;
-        add_node(&store, &t.id, NodeRole::User, "設計レビューの記録")?;
-        add_node(&store, &t.id, NodeRole::Assistant, "english only message")?;
-        store.shutdown()?;
-    }
-    {
-        let conn = crate::durability::open_writer_connection(&db_path, false)?;
-        conn.execute_batch(
-            "DROP TRIGGER IF EXISTS nodes_cjk_ad;
-             DROP TABLE IF EXISTS nodes_fts_cjk;
-             DROP INDEX IF EXISTS idx_nodes_created_at;
-             DROP INDEX IF EXISTS idx_nodes_role_created_at;",
-        )
-        .map_err(crate::map_sqlite_err)?;
-        conn.pragma_update(None, "user_version", 21_u32)
-            .map_err(crate::map_sqlite_err)?;
-    }
-
-    let upgraded = StorageHandle::open(&db_path)?;
-    assert_eq!(
-        upgraded.health()?.schema_version,
-        crate::CURRENT_SCHEMA_VERSION
-    );
-    assert!(std::fs::metadata(dir.path().join("upgrade_v21.sqlite.pre-v22.bak")).is_ok());
-    assert_eq!(upgraded.search_nodes("設計", None, 10)?.len(), 1);
-    assert_eq!(upgraded.search_nodes("設", None, 10)?.len(), 1);
+    let db_path = dir.path().join("cjk_rebuild.sqlite");
+    let store = StorageHandle::open(&db_path)?;
+    let t = store.create_thread(None, "CJK Rebuild", ThreadMode::Act, None, None)?;
+    add_node(&store, &t.id, NodeRole::User, "設計レビューの記録")?;
+    add_node(&store, &t.id, NodeRole::Assistant, "english only message")?;
+    assert_eq!(store.search_nodes("設計", None, 10)?.len(), 1);
+    assert_eq!(store.search_nodes("設", None, 10)?.len(), 1);
 
     // Corrupt nodes_fts_cjk shadow data -> falls back to scan, marks stale, rebuilds on reopen.
-    upgraded.write_tx(|tx| {
+    store.write_tx(|tx| {
         tx.execute("DELETE FROM nodes_fts_cjk_data WHERE id = 1", [])
             .map_err(crate::map_sqlite_err)?;
         Ok(())
     })?;
-    let fallback_hits = upgraded.search_nodes("設計", None, 10)?;
+    let fallback_hits = store.search_nodes("設計", None, 10)?;
     assert_eq!(fallback_hits.len(), 1);
-    assert!(upgraded.fts_stale.load(Ordering::Acquire));
-    assert_eq!(
-        upgraded.get_kv_meta("search.fts_stale")?.as_deref(),
-        Some("1")
-    );
-    upgraded.shutdown()?;
+    assert!(store.fts_stale.load(Ordering::Acquire));
+    assert_eq!(store.get_kv_meta("search.fts_stale")?.as_deref(), Some("1"));
+    store.shutdown()?;
 
     let rebuilt = StorageHandle::open(&db_path)?;
     assert!(!rebuilt.fts_stale.load(Ordering::Acquire));
@@ -533,7 +458,7 @@ fn filtered_fallback_uses_created_at_index() -> BistreResult<()> {
                 role: Some(NodeRole::User),
                 ..Default::default()
             },
-            crate::schema_v22::NODES_ROLE_CREATED_AT_INDEX_NAME,
+            "idx_nodes_role_created_at",
         ),
         (
             "date_only",
@@ -541,7 +466,7 @@ fn filtered_fallback_uses_created_at_index() -> BistreResult<()> {
                 created_after_ms: Some(1_000_000),
                 ..Default::default()
             },
-            crate::schema_v22::NODES_CREATED_AT_INDEX_NAME,
+            "idx_nodes_created_at",
         ),
         (
             "role_and_date",
@@ -550,7 +475,7 @@ fn filtered_fallback_uses_created_at_index() -> BistreResult<()> {
                 created_after_ms: Some(1_000_000),
                 ..Default::default()
             },
-            crate::schema_v22::NODES_ROLE_CREATED_AT_INDEX_NAME,
+            "idx_nodes_role_created_at",
         ),
     ];
     for (label, filter, expected_idx) in &cases {
@@ -592,7 +517,7 @@ fn cjk_bigram_search_fast_20k_nodes() -> BistreResult<()> {
             ])
             .map_err(crate::map_sqlite_err)?;
             let rowid = tx.last_insert_rowid();
-            crate::schema_v22::sync_node_cjk_insert(tx, rowid, &content)?;
+            crate::search::sync_node_cjk_insert(tx, rowid, &content)?;
         }
         Ok(())
     })?;
@@ -627,7 +552,7 @@ fn cjk_query_verify_scan_order_exact() {
     ];
     for (raw_terms, expected_fts, expected_verify) in cases {
         let owned: Vec<String> = raw_terms.iter().map(|s| (*s).to_owned()).collect();
-        let got = crate::schema_v22::build_cjk_fts_query(&owned);
+        let got = crate::search::build_cjk_fts_query(&owned);
         assert_eq!(
             got,
             Some((expected_fts.to_owned(), expected_verify.to_vec()))

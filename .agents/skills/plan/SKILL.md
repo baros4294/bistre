@@ -5,7 +5,7 @@ non_triggers:
   - Single-file trivial edits with clear scope
   - Pure bug reproduction without architectural ambiguity
 reads:
-  - docs/STACK.md
+  - docs/ARCHITECTURE.md
 writes:
   - Execution brief in conversation before editing code
 ---

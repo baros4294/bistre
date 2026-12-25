@@ -8,8 +8,8 @@ use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
 use super::{
-    DEFAULT_TITLE_PROMPT, STORED_OLD_TITLE_PROMPT, SUMMARY_SYSTEM_PROMPT, TITLE_MAX_OUTPUT_TOKENS,
-    TRANSLATE_PROMPT, sanitize_generated_title, title_prompt,
+    DEFAULT_TITLE_PROMPT, STORED_OLD_TITLE_PROMPT, TITLE_MAX_OUTPUT_TOKENS, TRANSLATE_PROMPT,
+    sanitize_generated_title, title_prompt,
 };
 use crate::InProcessEngine;
 use crate::test_support::{MockServer, Scripted, ScriptedBody, prompt_rule_breaks};
@@ -18,11 +18,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
 fn built_in_prompts_follow_the_prompt_rules() {
-    for prompt in [
-        DEFAULT_TITLE_PROMPT,
-        TRANSLATE_PROMPT,
-        SUMMARY_SYSTEM_PROMPT,
-    ] {
+    for prompt in [DEFAULT_TITLE_PROMPT, TRANSLATE_PROMPT] {
         assert_eq!(prompt_rule_breaks(prompt), Vec::<String>::new(), "{prompt}");
     }
 }

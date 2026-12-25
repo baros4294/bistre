@@ -28,23 +28,23 @@ impl FrozenPrefixState {
         thread_id: &str,
         mode: ThreadMode,
         base_system_prompt: &str,
-    ) -> bistre_protocol::BistreResult<(String, u64)> {
+    ) -> (String, u64) {
         if let Some((m, cached, tokens)) = &self.system_prompt
             && *m == mode
         {
-            return Ok((cached.clone(), *tokens));
+            return (cached.clone(), *tokens);
         }
         let prompt = crate::turn_context::build_frozen_system_prompt(
             storage,
             thread_id,
             mode,
             base_system_prompt,
-        )?;
+        );
         let base_tokens = compaction::estimate_tokens_for_text(&prompt);
         let snap = crate::agent_context::snapshot_saved_memory_entries(storage, thread_id);
         self.system_prompt = Some((mode, prompt.clone(), base_tokens));
         self.memory_snapshot = Some((mode, snap));
-        Ok((prompt, base_tokens))
+        (prompt, base_tokens)
     }
 
     /// Reuses the frozen tool catalog for `mode` (keeping live safety/workspace policy), runs

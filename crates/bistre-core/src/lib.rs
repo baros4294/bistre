@@ -45,13 +45,11 @@ pub(crate) use agent::{
     agent_approvals, agent_context, agent_tools, approval, bg_tasks, delegate, reactive_wakeup,
     tool_batch,
 };
-pub(crate) use catalog::{
-    projects, registry, registry_parse, settings_bundle, utility_chat, utility_tools,
-};
+pub(crate) use catalog::{registry, registry_parse, settings_bundle, utility_chat, utility_tools};
 pub(crate) use context::{
-    compaction, compaction_salience, context_breakdown, context_exclusion, context_prune,
-    continuation, grounding, harness_prompt, history_limit, history_recall, long_decode,
-    reasoning_details, tokenizer, tps_metrics, turn_context, wire_history, wire_history_gemini,
+    context_breakdown, context_exclusion, context_prune, continuation, grounding, harness_prompt,
+    history_limit, history_recall, long_decode, reasoning_details, tokenizer, tps_metrics,
+    turn_context, wire_history, wire_history_gemini,
 };
 pub(crate) use daemon::off_worker;
 #[cfg(feature = "desktop-ipc")]
@@ -99,12 +97,9 @@ pub use bistre_crypto::VaultKey;
 pub use bistre_protocol::BootSnapshot;
 use bistre_protocol::lock_or_recover;
 #[doc(hidden)]
-pub use context::compaction::{
-    TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
-    project_effective_history,
-};
-#[doc(hidden)]
 pub use context::grounding::extract_markdown_link_sources;
+#[doc(hidden)]
+pub(crate) use context::history_helpers as compaction;
 #[doc(hidden)]
 pub use context::tokenizer::count_tokens as bench_count_tokens;
 pub use context::tokenizer::is_initialized as tokenizer_is_initialized;
@@ -140,10 +135,10 @@ use bistre_protocol::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreError, BistreResult, CronJobRecord, CursorEventRecord, DiagnosticKey,
     DraftRecord, EngineEvent, GenerationParams, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros,
-    NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo,
-    ProviderPatch, ProviderProfile, ReasoningEffort, RunStepKind, RunStepRecord, SearchHit,
-    SearchNodesFilter, SteeringLane, SteeringMessage, StorageFileEntry, StorageStats, StreamChunk,
-    SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult,
+    NodeRecord, NodeRole, PowerGuardStatus, ProviderDialect, ProviderModelInfo, ProviderPatch,
+    ProviderProfile, ReasoningEffort, RunStepKind, RunStepRecord, SearchHit, SearchNodesFilter,
+    SteeringLane, SteeringMessage, StorageFileEntry, StorageStats, StreamChunk, SystemPowerEvent,
+    ThreadMode, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult,
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use credentials::KeyRing;

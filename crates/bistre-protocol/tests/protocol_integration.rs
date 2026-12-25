@@ -246,6 +246,8 @@ fn unit_enums_declare_serde_other() -> TestResult {
         "SubagentInspectMode",
         "SyncBackendKind",
         "ThreadMode",
+        "TodoProofKind",
+        "TodoStatus",
         "ToolApprovalDecision",
         "ToolRiskTier",
         "TrustPreset",

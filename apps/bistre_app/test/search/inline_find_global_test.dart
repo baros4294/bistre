@@ -318,34 +318,25 @@ void main() {
 
           await pickGlobalSearchDropdownOption(
             t,
-            'global_search_project_filter',
-            'Alpha',
-          );
-          expect(find.byType(GlobalSearchHitCard), findsNWidgets(2));
-
-          await pickGlobalSearchDropdownOption(
-            t,
             'global_search_role_filter',
             s.t(L10nKey.shellRoleAssistant),
           );
-          expect(find.byType(GlobalSearchHitCard), findsOneWidget);
+          expect(find.byType(GlobalSearchHitCard), findsNWidgets(2));
 
           await pickGlobalSearchDropdownOption(
             t,
             'global_search_date_filter',
             s.t(L10nKey.searchFilterLast7Days),
           );
-          expect(find.byType(GlobalSearchHitCard), findsOneWidget);
+          expect(find.byType(GlobalSearchHitCard), findsNWidgets(2));
 
           await t.sendKeyEvent(LogicalKeyboardKey.enter);
           await t.pump(const Duration(milliseconds: 250));
           await pumpFrames(t, 2);
 
           expect(c.globalSearchOpen, isFalse);
-          expect(c.activeThread?.id, 't-alpha');
           expect(c.searchPanelOpen, isTrue);
           expect(c.searchQuery, 'deploy');
-          expect(c.search.activeMatch?.nodeId, 'n-alpha-ast');
         });
       },
     );

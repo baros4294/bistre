@@ -675,42 +675,13 @@ mixin FolioThreadsMixin on FolioControllerBase {
     return gateway.contextBreakdown(thread, leaf, draft: draft);
   }
 
-  Future<bool> _mutateCompaction(
-    Future<void> Function(String threadId) action, {
-    L10nKey? toast,
-    bool clearDiagnostic = false,
-  }) => runThreadCompactionMutation(
-    this,
-    flushPendingNodeDeletes: (id) => flushPendingNodeDeletes(threadId: id),
-    action: action,
-    toast: toast,
-    clearDiagnostic: clearDiagnostic,
-  );
-
   Future<bool> compactActiveThread({
     int keepRecentTurns = 4,
     String? instructions,
-  }) => _mutateCompaction(
-    (id) => gateway.compactThread(
-      threadId: id,
-      keepRecentTurns: keepRecentTurns,
-      instructions: instructions,
-    ),
-    clearDiagnostic: true,
-  );
+  }) async => false;
 
-  Future<bool> rewriteCompactionSummary(String nodeId, String text) =>
-      _mutateCompaction(
-        (id) => gateway.rewriteCompactionSummary(
-          threadId: id,
-          nodeId: nodeId,
-          content: text,
-        ),
-        clearDiagnostic: true,
-      );
+  Future<bool> rewriteCompactionSummary(String nodeId, String text) async =>
+      false;
 
-  Future<void> undoCompaction(String id) => _mutateCompaction(
-    (t) => gateway.undoCompaction(threadId: t, compactionNodeId: id),
-    toast: L10nKey.toastNodeDeleted,
-  );
+  Future<void> undoCompaction(String id) async {}
 }

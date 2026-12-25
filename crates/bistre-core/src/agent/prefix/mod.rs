@@ -15,11 +15,7 @@ fn eligible_memory_entries(
     storage: &StorageHandle,
     thread_id: &str,
 ) -> Vec<(String, String, String)> {
-    let project_id = crate::agent_context::resolve_thread_project(storage, thread_id)
-        .unwrap_or_else(|err| {
-            tracing::warn!(key = err.key.as_key(), "thread project lookup unavailable");
-            None
-        });
+    let project_id = crate::agent_context::resolve_thread_project(storage, thread_id);
     let access = MemoryAccessScope::new(thread_id, project_id.as_deref());
     match storage.list_memory_entries_scoped(None, &access) {
         Ok(entries) => entries

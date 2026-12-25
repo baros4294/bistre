@@ -4,11 +4,10 @@
 use std::collections::HashSet;
 
 use super::boot_snapshot::delete_thread_kv_meta_batched;
-use super::durability::{immediate_tx, query_exists};
+use super::durability::query_exists;
 use super::thread_repo::exec_cached;
 use super::{
-    BistreError, BistreResult, DEFAULT_WORKSPACE_ID, DiagnosticKey, StorageHandle, map_sqlite_err,
-    now_unix_ms, params,
+    BistreResult, DEFAULT_WORKSPACE_ID, StorageHandle, map_sqlite_err, now_unix_ms, params,
 };
 
 fn dedup_thread_ids(thread_ids: Vec<String>) -> Vec<String> {
@@ -87,13 +86,6 @@ impl StorageHandle {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| DEFAULT_WORKSPACE_ID.to_owned());
         self.write_tx(move |tx| {
-            if !query_exists(
-                tx,
-                "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",
-                &target,
-            )? {
-                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-            }
             exec_batch(
                 tx,
                 "UPDATE threads SET workspace_id = ?1 WHERE id = ?2",
@@ -124,33 +116,24 @@ impl StorageHandle {
         })
     }
 
-    /// Deletes every thread in `thread_ids` and all derived rows in one immediate transaction,
-    /// recording a durable pending-scrub flag in `kv_meta` when at least one thread is removed
-    /// and scheduling a coalesced background forensic scrub (`D4-05`).
+    /// Deletes every thread in `thread_ids` and all derived rows in one immediate transaction.
     pub fn delete_threads_batch(&self, thread_ids: Vec<String>) -> BistreResult<u32> {
         let ids = dedup_thread_ids(thread_ids);
         if ids.is_empty() {
             return Ok(0);
         }
         let event_ring = std::sync::Arc::clone(&self.event_ring);
-        let deleted = self.write_node_change(move |conn| {
-            let tx = immediate_tx(conn)?;
+        self.write_node_change_tx(move |tx| {
             let mut count = 0u32;
             for id in &ids {
-                if delete_thread_rows_in_tx(&tx, id)?.is_some() {
+                if delete_thread_rows_in_tx(tx, id)?.is_some() {
                     count = count.saturating_add(1);
                 }
             }
-            if count > 0 {
-                crate::forensic_scrub::mark_forensic_scrub_pending(&tx)?;
-            }
-            tx.commit().map_err(map_sqlite_err)?;
             for id in &ids {
                 event_ring.purge_thread(id);
             }
             Ok(count)
-        })?;
-        self.finish_node_delete(deleted > 0);
-        Ok(deleted)
+        })
     }
 }

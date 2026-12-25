@@ -28,13 +28,12 @@ const MAX_STEP_LABEL_CHARS: usize = 80;
 /// Adds both tools strictly at the deterministic tail of `canonical_schemas` whenever
 /// any message in `history` is condensed, masked, compacted, or trimmed and tools are on.
 pub(crate) fn offer(catalog: &mut ActiveToolCatalog, history: &[NodeRecord]) {
-    let any_condensed = crate::compaction::history_opens_with_summary(history)
-        || history.iter().any(|n| {
-            n.content.contains("[tool output spilled:")
-                || n.content.contains("[omitted")
-                || n.content.contains("[masked")
-                || n.content.contains("[trimmed")
-        });
+    let any_condensed = history.iter().any(|n| {
+        n.content.contains("[tool output spilled:")
+            || n.content.contains("[omitted")
+            || n.content.contains("[masked")
+            || n.content.contains("[trimmed")
+    });
     if catalog.trust_preset == TrustPreset::Off || !any_condensed {
         return;
     }
@@ -152,7 +151,7 @@ fn score_recalled_candidate(
             0.0
         }
         + if fts_hit { 0.25 } else { 0.0 };
-    let salience = f64::from(crate::compaction_salience::score_salience_text(snip));
+    let salience = 1.0;
     let tokens = u32::try_from(crate::tokenizer::count_tokens(snip).min(u64::from(u32::MAX)))
         .map_or(0.0, f64::from);
     let len_hint = u32::try_from(node.content.chars().count().min(16_384)).map_or(0.0, f64::from);
@@ -284,37 +283,25 @@ fn search(
         return Err(crate::tool_spill::err_invalid("empty_query"));
     }
     let workspace_root = if allow_cross_thread {
-        crate::projects::workspace_roots_for(storage, Some(thread_id))?
+        crate::agent_context::workspace_roots_for(storage, Some(thread_id))
             .into_iter()
             .next()
             .map(|p| p.to_string_lossy().into_owned())
     } else {
         None
     };
-    let condensed = crate::compaction::condensed_messages(branch, pin);
-    let latest_summary_id = branch
-        .iter()
-        .rev()
-        .find(|n| n.role == NodeRole::CompactionSummary)
-        .map(|n| n.id.as_str());
+    let condensed = crate::compaction::from_pin(branch, pin);
     let scope = ScopedHistoryQuery {
         thread_id,
         allow_cross_thread,
         workspace_root: workspace_root.as_deref(),
     };
-    let ranked = collect_ranked_matches(storage, &scope, &condensed, &query, &words);
+    let ranked = collect_ranked_matches(storage, &scope, condensed, &query, &words);
     let more = ranked.len() > MAX_MATCHES;
     let matches: Vec<Value> = ranked
         .into_iter()
         .take(MAX_MATCHES)
-        .map(|(_, _, mut row)| {
-            if let (Some(sid), Some(obj)) = (latest_summary_id, row.as_object_mut())
-                && !obj.contains_key("thread_id")
-            {
-                obj.insert("summary_id".to_owned(), json!(sid));
-            }
-            row
-        })
+        .map(|(_, _, row)| row)
         .collect();
     let label = query.trim().chars().take(MAX_STEP_LABEL_CHARS).collect();
     Ok((
@@ -344,19 +331,6 @@ fn open(branch: &[NodeRecord], pin: Option<&str>, args: &Value) -> BistreResult<
         .iter()
         .find(|n| n.id == id)
         .ok_or_else(|| crate::tool_spill::err_not_found("not_in_chat"))?;
-    if node.role == NodeRole::CompactionSummary {
-        let mut body = node.content.clone();
-        if let Some(Ok(meta)) = node
-            .provider_meta_json
-            .as_deref()
-            .map(serde_json::from_str::<Value>)
-        {
-            body.push_str("\n\n[summary_meta: ");
-            body.push_str(&meta.to_string());
-            body.push(']');
-        }
-        return Ok(("summary".to_owned(), body));
-    }
     let bad_offset = || crate::tool_spill::err_invalid("bad_offset");
     let offset = match args.get("offset") {
         None | Some(Value::Null) => 0,

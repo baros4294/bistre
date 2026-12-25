@@ -102,10 +102,7 @@ pub(crate) fn aggregate_grounding_nodes_with_counter(
     let mut used_web_tools = false;
 
     for node in nodes {
-        if matches!(
-            node.role,
-            NodeRole::User | NodeRole::CompactionSummary | NodeRole::System
-        ) {
+        if matches!(node.role, NodeRole::User | NodeRole::System) {
             pending_calls.clear();
             pending_tool_sources.clear();
             used_web_tools = false;

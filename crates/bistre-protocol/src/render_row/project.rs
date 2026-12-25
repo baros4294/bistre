@@ -56,7 +56,7 @@ pub fn project_thread_render_rows(input: &RenderProjectionInput<'_>) -> RenderPr
         pinned_replies: &pinned_replies,
     };
 
-    let mut rows = project_branch_fold_banners(input.branch_folds, &branch.nodes);
+    let mut rows = project_branch_fold_banners(input.branch_folds);
     let (mut trailing_steps, mut trailing_duration_ms, mut trailing_has_sig) =
         (Vec::new(), 0, false);
 
@@ -179,15 +179,7 @@ fn resolve_visible_branch<'a>(
     }
 }
 
-fn project_branch_fold_banners(
-    branch_folds: &[DagNode],
-    visible_nodes: &[&NodeRecord],
-) -> Vec<RenderRow> {
-    let existing_summaries: HashSet<&str> = visible_nodes
-        .iter()
-        .filter(|n| n.role == NodeRole::CompactionSummary)
-        .map(|n| n.content.trim())
-        .collect();
+fn project_branch_fold_banners(branch_folds: &[DagNode]) -> Vec<RenderRow> {
     let mut folds: Vec<&DagNode> = branch_folds
         .iter()
         .filter(|n| matches!(n.payload, NodePayload::BranchFold { .. }))
@@ -203,9 +195,6 @@ fn project_branch_fold_banners(
         else {
             continue;
         };
-        if existing_summaries.contains(summary.trim()) {
-            continue;
-        }
         out.push(RenderRow {
             key: format!("row:fold:{}", dag_node.id.as_str()),
             kind: RenderRowKind::BranchFoldBanner,
@@ -251,8 +240,7 @@ fn is_standalone_row(
     idx: usize,
     node: &NodeRecord,
 ) -> bool {
-    is_standalone_tool_card(nodes, metas, idx)
-        || matches!(node.role, NodeRole::User | NodeRole::CompactionSummary)
+    is_standalone_tool_card(nodes, metas, idx) || node.role == NodeRole::User
 }
 
 fn build_standalone_row(
@@ -334,7 +322,6 @@ fn build_basic_node_row(
 ) -> RenderRow {
     let idle = !ctx.input.request.is_streaming;
     let (kind, role) = match node.role {
-        NodeRole::CompactionSummary => (RenderRowKind::CompactionSummary, RenderRowRole::System),
         NodeRole::User if meta.goal_check => (RenderRowKind::GoalCheckNote, RenderRowRole::System),
         NodeRole::User if meta.bg_task_wakeup => {
             (RenderRowKind::BackgroundTaskWakeup, RenderRowRole::System)

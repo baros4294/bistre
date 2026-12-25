@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use bistre_core::{InProcessEngine, VaultKey};
 use bistre_protocol::{
-    AppSettings, EngineEvent, NodeRole, ProviderDialect, ThreadMode, TrustPreset, lock_or_recover,
+    AppSettings, EngineEvent, ProviderDialect, ThreadMode, TrustPreset, lock_or_recover,
 };
 use serde_json::{Value, json};
 use tempfile::tempdir;
@@ -270,88 +270,5 @@ async fn multi_step_prefix_stable_across_deltas() -> Result<(), Box<dyn std::err
         assert!(step1_body.contains("mid_run_fact"));
         assert!(step1_body.contains("demo-skill"));
     }
-    Ok(())
-}
-
-#[tokio::test]
-async fn live_prune_fold_chains_under_summary() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = tempdir()?;
-    let frames = sse_tool_then_text(
-        ProviderDialect::OpenAi,
-        "context_prune",
-        &json!({
-            "action": "fold",
-            "summary": "Folded prior conversation cleanly.",
-            "keep_recent_tokens": 2_000
-        }),
-    );
-    let (base_url, captured) = spawn_scripted_http(
-        frames
-            .into_iter()
-            .map(|b| (200, "text/event-stream", b))
-            .collect(),
-    )
-    .await?;
-    let engine = setup_eval_engine(dir.path(), ProviderDialect::OpenAi, &base_url, 20_000).await?;
-
-    let thread = engine
-        .create_thread(None, "Fold Eval".to_owned(), ThreadMode::Act, None, None)
-        .await?;
-    let mut parent: Option<String> = None;
-    for idx in 0..14 {
-        let u = engine
-            .append_node(
-                thread.id.clone(),
-                parent.clone(),
-                NodeRole::User,
-                format!("Old user turn {idx}: {}", "a".repeat(1_600)),
-                None,
-            )
-            .await?;
-        let a = engine
-            .append_node(
-                thread.id.clone(),
-                Some(u.id),
-                NodeRole::Assistant,
-                format!("Old assistant turn {idx}: {}", "b".repeat(1_600)),
-                None,
-            )
-            .await?;
-        parent = Some(a.id);
-    }
-
-    let mut rx = engine.subscribe_events();
-    engine
-        .send_and_stream_reply(
-            thread.id.clone(),
-            parent,
-            "Please fold earlier context.".to_owned(),
-        )
-        .await?;
-    wait_run_finish(&mut rx, &thread.id).await?;
-
-    let nodes = engine.list_nodes(thread.id.clone()).await?;
-    engine.shutdown().await?;
-
-    let summary = nodes
-        .iter()
-        .find(|n| n.role == NodeRole::CompactionSummary)
-        .ok_or("expected CompactionSummary node from context_prune(fold)")?;
-    let tool_node = nodes
-        .iter()
-        .find(|n| n.role == NodeRole::Tool)
-        .ok_or("expected Tool result node after context_prune(fold)")?;
-    assert_eq!(tool_node.parent_id.as_deref(), Some(summary.id.as_str()));
-
-    let reqs = lock_or_recover(&captured, "context_cache_eval_read_fold");
-    let [_, second] = reqs.as_slice() else {
-        return Err("expected 2 captured requests".into());
-    };
-    assert!(
-        second
-            .body
-            .to_string()
-            .contains("Folded prior conversation cleanly.")
-    );
     Ok(())
 }

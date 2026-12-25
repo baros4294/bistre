@@ -322,11 +322,11 @@ pub(crate) fn resolve_active_tool_catalog(
         });
     }
 
-    let workspace_roots = crate::projects::workspace_roots_for_with_override(
+    let workspace_roots = crate::agent_context::workspace_roots_for_with_override(
         storage,
         thread_id,
         ov.and_then(|o| o.workspace_root.as_deref()),
-    )?;
+    );
     let workspace_root = workspace_roots.first().cloned();
     let web_search_endpoint = match ov.and_then(|o| o.web_search_endpoint.as_deref()) {
         Some(raw) => (!raw.trim().is_empty()).then(|| raw.trim().to_owned()),

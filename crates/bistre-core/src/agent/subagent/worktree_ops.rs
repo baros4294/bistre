@@ -70,7 +70,7 @@ pub(crate) fn resolve_subagent_worktree(
     let run = storage
         .get_agent_run(sub_run_id)?
         .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-    let roots = crate::projects::workspace_roots_for(storage, Some(&run.thread_id))?;
+    let roots = crate::agent_context::workspace_roots_for(storage, Some(&run.thread_id));
     let repo_root = match roots.first().cloned() {
         Some(root) => root,
         None if fallback_data_dir => data_dir.to_path_buf(),

@@ -46,13 +46,6 @@ fn seed_full_source_storage(
     ] {
         src.set_kv_meta(k.to_owned(), v.to_owned())?;
     }
-    let _proj = src.save_project(ProjectRecord {
-        id: String::new(),
-        name: "Bistre".to_owned(),
-        folder_path: "/local/repo".to_owned(),
-        instructions: "Keep files small.".to_owned(),
-        created_at_ms: 0,
-    })?;
     let _mem = src.upsert_memory_entry(
         None,
         "global".to_owned(),
@@ -114,10 +107,6 @@ fn v2_bundle_round_trips_all_non_provider_settings_and_excludes_providers()
         .ok_or("assistant tool override missing")?;
     assert_eq!(ov.web_search_endpoint.as_deref(), Some("duckduckgo"));
     assert_eq!(ov.workspace_root, None);
-    let projects = dst.list_projects()?;
-    assert_eq!(projects.len(), 1);
-    let instr = projects.first().map(|p| p.instructions.as_str());
-    assert_eq!(instr, Some("Keep files small."));
     assert_eq!(dst.list_memory_entries(None)?.len(), 1);
     assert_eq!(crate::skill_install::list(dst_dir.path()).len(), 1);
 
@@ -125,7 +114,6 @@ fn v2_bundle_round_trips_all_non_provider_settings_and_excludes_providers()
     let reset = reset_user_settings(&dst, dst_dir.path())?;
     assert_eq!(reset.user_display_name, "");
     assert_eq!(reset.active_provider_id, "local_prov");
-    assert_eq!(dst.list_projects()?.len(), 0);
     assert_eq!(dst.list_memory_entries(None)?.len(), 0);
     assert_eq!(crate::skill_install::list(dst_dir.path()).len(), 0);
     Ok(())

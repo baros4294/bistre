@@ -89,11 +89,15 @@ fn tampered_attachment_fails_staging_cleanly() -> TestResult {
     let expected_sha = sha256_hex(good_bytes);
     ensure_private_dir(&dir_a.path().join("attachments"))?;
     atomic_write_bytes_private(&dir_a.path().join("attachments/verified.bin"), good_bytes)?;
-    storage_a.seed_legacy_attachment_for_test(
-        &thread_a.id,
-        &expected_sha,
-        "attachments/verified.bin",
-        "",
+    storage_a.append_node(
+        thread_a.id,
+        None,
+        bistre_protocol::NodeRole::User,
+        "attachment".to_owned(),
+        Some(format!(
+            r#"{{"attachments":[{{"id":"a1","name":"verified.bin","mime_type":"application/octet-stream","size_bytes":{},"blake3_hex":"{expected_sha}","blob_rel_path":"attachments/verified.bin","extracted_text":null,"inline_text":false}}]}}"#,
+            good_bytes.len()
+        )),
     )?;
     let (archive, _) = package_sync_archive(dir_a.path(), &storage_a, &vault_a, false, 1_000)?;
     let tampered = rewrite_zip_entry(

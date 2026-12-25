@@ -170,7 +170,7 @@ pub(crate) fn insert_fork_plan_rows(
                 node.created_at_ms
             ],
         )?;
-        crate::schema_v22::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
+        crate::search::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
     }
     for att in &plan.attachments {
         exec_cached(

@@ -40,10 +40,6 @@ void registerSlashDispatchAndForkTests() {
         }
 
         final srcThread = s.controller.activeThread!.id;
-        await tapSend('/compact');
-        expect(gw.callsTo('compactThread').single.args['instructions'], isNull);
-        expect(find.byType(ComposerTriggerMenu), findsNothing);
-
         await tapSend('/tree');
         expect(s.controller.sessionTreeOpen, isTrue);
         s.controller.closeSessionTree();
@@ -57,11 +53,6 @@ void registerSlashDispatchAndForkTests() {
         final forkTarget = s.controller.visibleBranchNodes.last.id;
         await tapSend('/fork');
         expect(gw.callsTo('forkThread').single.args['nodeId'], forkTarget);
-
-        await s.controller.selectThread(srcThread);
-        await pumpFrames(t, 2);
-        await tapSend('/summarize');
-        expect(gw.callsTo('summarizeIntoNewChat').single.arg(0), srcThread);
 
         await s.controller.selectThread(srcThread);
         await pumpFrames(t, 2);

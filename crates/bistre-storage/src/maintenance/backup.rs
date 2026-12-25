@@ -1,7 +1,6 @@
 //! Crash-safe SQLite online backups (`rusqlite::backup::Backup`), advisory migration locking,
 //! native non-UTF-8 path handling, and bounded backup/log retention (`D3-01`, `D3-04`).
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -19,10 +18,23 @@ use crate::durability::{
     STORAGE_DETAIL_READONLY, StorageErrorKind, append_os_suffix, classify_storage_error,
     err_detail, map_sqlite_err, open_readonly_connection,
 };
-use crate::maintenance::post_boot::verify_db_quick_check;
-
-/// Maximum orphaned `task_logs/` files removed in a single bounded maintenance pass (`D3-04`).
-const MAX_PRUNED_TASK_LOGS_PER_PASS: usize = 2_000;
+fn verify_db_quick_check(conn: &Connection, err_key: DiagnosticKey) -> BistreResult<()> {
+    let mut stmt = conn
+        .prepare("PRAGMA quick_check(1)")
+        .map_err(map_sqlite_err)?;
+    let mut rows = stmt.query([]).map_err(map_sqlite_err)?;
+    let first: Option<String> = rows
+        .next()
+        .map_err(map_sqlite_err)?
+        .map(|row| row.get(0))
+        .transpose()
+        .map_err(map_sqlite_err)?;
+    if first.as_deref() == Some("ok") {
+        Ok(())
+    } else {
+        Err(err_detail(err_key, "backup_quick_check_failed"))
+    }
+}
 
 /// Acquires an advisory exclusive file lock `<db_path>.migrate.lock` to serialize pre-migration
 /// backup and migration execution across processes (`D3-01`).
@@ -104,7 +116,9 @@ pub(crate) fn finalize_backup_temp_file(
     dest: &Path,
     err_key: DiagnosticKey,
 ) -> BistreResult<()> {
-    if let Err(err) = open_readonly_connection(tmp).and_then(|conn| verify_db_quick_check(&conn)) {
+    if let Err(err) =
+        open_readonly_connection(tmp).and_then(|conn| verify_db_quick_check(&conn, err_key))
+    {
         remove_sqlite_sidecars(tmp);
         return Err(err);
     }
@@ -236,40 +250,6 @@ fn map_io_backup_err(
     }
 }
 
-/// Creates a pre-migration `.pre-v{from+1}.bak` snapshot strictly outside any SQLite transaction.
-/// Skips `from == 0` (fresh DB). Unlinks partial backups on failure and preserves typed errors.
-pub(crate) fn backup_before_migration_unlocked(
-    conn: &Connection,
-    db_path: &Path,
-    from: u32,
-) -> BistreResult<()> {
-    if from == 0 || std::fs::symlink_metadata(db_path).is_err() {
-        return Ok(());
-    }
-    let backup_path = append_os_suffix(db_path, &format!(".pre-v{}.bak", from + 1));
-    if std::fs::symlink_metadata(&backup_path).is_ok() {
-        return Ok(());
-    }
-    if let Err(err) = vacuum_into_atomic(conn, &backup_path, DiagnosticKey::StorageMigrationFailed)
-    {
-        remove_file_if_exists(&backup_path, "partial_pre_migration_backup");
-        return Err(if is_fatal_storage_err(&err) {
-            err
-        } else {
-            BistreError::with_detail(
-                DiagnosticKey::StorageMigrationFailed,
-                format!("backup_v{from}"),
-            )
-        });
-    }
-    Ok(())
-}
-
-/// Removes sibling `<db_name>.pre-v*.bak` backups beyond `keep_latest` (`D3-04`).
-pub(crate) fn prune_pre_migration_backups(db_path: &Path, keep_latest: usize) {
-    prune_numbered_backups(db_path, ".pre-v", keep_latest);
-}
-
 fn for_each_sibling_entry(db_path: &Path, mut visit: impl FnMut(&str, PathBuf)) {
     let Some(parent) = db_path.parent() else {
         return;
@@ -283,28 +263,6 @@ fn for_each_sibling_entry(db_path: &Path, mut visit: impl FnMut(&str, PathBuf)) 
             visit(name_str, entry.path());
         }
     }
-}
-
-/// Removes all retained pre-migration (`.pre-v*.bak`), pre-restore (`.pre-restore-*.bak`),
-/// and orphaned temp-migration (`.tmp.*.pre-v*.bak` / `.<db_name>.*.tmp.pre-v*.bak`) plaintext
-/// database copies during forensic deletion.
-pub(crate) fn prune_all_forensic_backups(db_path: &Path) {
-    prune_pre_migration_backups(db_path, 0);
-    prune_numbered_backups(db_path, ".pre-restore-", 0);
-    let Some(db_name) = db_path.file_name().and_then(|n| n.to_str()) else {
-        return;
-    };
-    let sibling_tmp_prefix = format!(".{db_name}.");
-    for_each_sibling_entry(db_path, |name_str, path| {
-        let is_bak = Path::new(name_str)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("bak"));
-        let is_leaked = (name_str.starts_with(".tmp.") && name_str.contains(".pre-v"))
-            || (name_str.starts_with(&sibling_tmp_prefix) && name_str.contains(".tmp.pre-v"));
-        if is_bak && is_leaked {
-            remove_file_if_exists(&path, "forensic_leaked_backup");
-        }
-    });
 }
 
 /// Removes sibling `<db_name><infix><number>.bak` backups beyond `keep_latest`.
@@ -326,40 +284,5 @@ pub(crate) fn prune_numbered_backups(db_path: &Path, infix: &str, keep_latest: u
     backups.sort_by_key(|a| std::cmp::Reverse(a.0));
     for (_, path) in backups.into_iter().skip(keep_latest) {
         remove_file_if_exists(&path, "retained_backup");
-    }
-}
-
-/// Best-effort cleanup of orphaned `<data_dir>/task_logs/` files not referenced by any known task (`D3-04`).
-pub(crate) fn cleanup_orphaned_logs(conn: &Connection, db_path: &Path) {
-    let Some(data_dir) = db_path.parent() else {
-        return;
-    };
-    let known: HashSet<String> =
-        match crate::query_all(conn, "SELECT id FROM background_tasks", [], |r| r.get(0)) {
-            Ok(ids) => ids.into_iter().collect(),
-            Err(_) => HashSet::new(),
-        };
-    let Ok(entries) = std::fs::read_dir(data_dir.join("task_logs")) else {
-        return;
-    };
-    let mut removed = 0_usize;
-    for entry in entries.flatten().take(MAX_PRUNED_TASK_LOGS_PER_PASS) {
-        let path = entry.path();
-        if entry
-            .file_type()
-            .is_ok_and(|t| t.is_dir() || t.is_symlink())
-        {
-            continue;
-        }
-        let stem = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or_default();
-        if !known.contains(stem) && remove_file_if_exists(&path, "orphaned_task_log") {
-            removed = removed.saturating_add(1);
-        }
-    }
-    if removed > 0 {
-        tracing::info!(removed, "pruned orphaned task_logs files");
     }
 }

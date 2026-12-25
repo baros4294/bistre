@@ -7,15 +7,13 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use bistre_protocol::{BackgroundTaskStatus, ThreadMode, lock_or_recover};
-use bistre_storage::{StartupIntegrityMode, StorageHandle};
+use bistre_storage::StorageHandle;
 use serde_json::json;
 
 use crate::mcp::McpServerConfig;
 use crate::{InProcessEngine, VaultKey};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
-
-const CLEAN_SHUTDOWN_KEY: &str = "storage.clean_shutdown";
 
 fn open_test_engine(dir: &std::path::Path) -> TestResult<Arc<InProcessEngine>> {
     Ok(InProcessEngine::open(dir, Some(VaultKey::generate()?))?)
@@ -78,14 +76,6 @@ async fn shutdown_inner_persists_promoted_bg_task_and_marks_storage_clean() -> T
     drop(engine);
 
     let reopened = StorageHandle::open(&db_path)?;
-    assert_eq!(
-        reopened.startup_integrity_mode(),
-        StartupIntegrityMode::CleanFastPath
-    );
-    assert_eq!(
-        reopened.get_kv_meta(CLEAN_SHUTDOWN_KEY)?,
-        Some("1".to_owned())
-    );
     let tasks = reopened.list_background_tasks(Some(&thread.id), 10)?;
     let [task] = tasks.as_slice() else {
         return Err(format!("expected 1 persisted bg task, got {}", tasks.len()).into());
@@ -113,11 +103,6 @@ async fn shutdown_inner_with_hung_run_aborts_and_marks_storage_unclean() -> Test
     drop(engine);
 
     let reopened = StorageHandle::open(&db_path)?;
-    assert_eq!(
-        reopened.startup_integrity_mode(),
-        StartupIntegrityMode::UncleanQuickCheck
-    );
-    assert_eq!(reopened.get_kv_meta(CLEAN_SHUTDOWN_KEY)?, None);
     reopened.shutdown()?;
     Ok(())
 }
@@ -144,14 +129,6 @@ async fn shutdown_inner_awaits_stdio_mcp_graceful_exit_before_returning() -> Tes
     drop(engine);
 
     let reopened = StorageHandle::open(&db_path)?;
-    assert_eq!(
-        reopened.startup_integrity_mode(),
-        StartupIntegrityMode::CleanFastPath
-    );
-    assert_eq!(
-        reopened.get_kv_meta(CLEAN_SHUTDOWN_KEY)?,
-        Some("1".to_owned())
-    );
     reopened.shutdown()?;
     Ok(())
 }
