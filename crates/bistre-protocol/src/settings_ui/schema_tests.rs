@@ -276,3 +276,45 @@ fn slash_verbs_match_ui_mutations_identically() -> Result<(), Box<dyn std::error
     assert!(parse_slash_setting("/goal ship feature").is_none());
     Ok(())
 }
+
+#[test]
+fn reasoning_effort_uses_localized_keys_and_locale_keeps_autonyms()
+-> Result<(), Box<dyn std::error::Error>> {
+    let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
+    let find_choices = |id: SettingId| {
+        proj.sections
+            .iter()
+            .flat_map(|s| s.rows.iter())
+            .find(|r| r.id == id)
+            .and_then(|r| match &r.control {
+                crate::ControlSpec::SegmentedChoice { choices, .. } => Some(choices.as_slice()),
+                _ => None,
+            })
+    };
+
+    let effort_choices = find_choices(SettingId::ReasoningEffort).ok_or("effort row")?;
+    assert_eq!(effort_choices.len(), 8);
+    for c in effort_choices {
+        assert!(
+            c.literal_label.is_none(),
+            "effort choice `{}` must use localized label_key",
+            c.value
+        );
+        assert!(
+            c.label_key.starts_with("chat.effort"),
+            "unexpected effort label_key: {}",
+            c.label_key
+        );
+    }
+
+    let locale_choices = find_choices(SettingId::Locale).ok_or("locale row")?;
+    let autonyms: Vec<Option<&str>> = locale_choices
+        .iter()
+        .map(|c| c.literal_label.as_deref())
+        .collect();
+    assert_eq!(
+        autonyms,
+        vec![Some("English"), Some("Tiếng Việt"), Some("العربية")]
+    );
+    Ok(())
+}
