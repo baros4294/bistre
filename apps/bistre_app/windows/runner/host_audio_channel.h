@@ -21,7 +21,7 @@
 #include "host_speech.h"
 
 // Shared `bistre/desktop_host` audio and speech handler bridging one `HostAudio`
-// and one `HostSpeech` instance across both `FlutterWindow` and `QuickAskWindow`.
+// and one `HostSpeech` instance for `FlutterWindow`.
 // Marshals worker-thread callbacks onto the Win32 UI thread via a message-only HWND.
 class HostAudioChannel {
  public:

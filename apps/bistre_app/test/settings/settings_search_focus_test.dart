@@ -96,6 +96,14 @@ void main() {
       kSettingsSearchRegistry.where((e) => !anchors.add(e.anchorKey)),
       isEmpty,
     );
+    expect(
+      kSettingsSearchRegistry.where((e) => e.anchorKey.contains('quick_entry')),
+      isEmpty,
+    );
+    expect(
+      settingsMatchingEntries(l10n, SettingsTab.general, 'quick entry'),
+      isEmpty,
+    );
     final longEntries = kSettingsSearchRegistry.where(
       (e) =>
           e.platform.isVisibleOnCurrentPlatform &&

@@ -170,7 +170,7 @@ jobs:
           else
             cp -f target/release-ffi/bistre_ffi.dll target/release/bistre_ffi.dll
           fi
-      - name: Build Flutter release bundle (reusing prebuilt FFI library)
+      - name: Build Flutter release bundle
         working-directory: apps/bistre_app
         shell: bash
         env:
@@ -178,14 +178,9 @@ jobs:
         run: |
           set -euo pipefail
           flutter pub get --enforce-lockfile
-          mkdir -p .dart_tool
-          trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            printf '{"prebuilt_ffi_lib":"%s"}\n' "${GITHUB_WORKSPACE}/target/release/libbistre_ffi.so" > .dart_tool/bistre_hook_mode.json
             flutter build linux --release --no-pub
           else
-            lib_win="$(cygpath -m "${GITHUB_WORKSPACE}/target/release/bistre_ffi.dll")"
-            printf '{"prebuilt_ffi_lib":"%s"}\n' "$lib_win" > .dart_tool/bistre_hook_mode.json
             flutter build windows --release --no-pub
           fi
       - name: Smoke-check Windows executable ProductVersion and embedded icon resource
@@ -227,6 +222,8 @@ jobs:
           fi
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
             cp -a apps/bistre_app/build/linux/x64/release/bundle/. stage/
+            mkdir -p stage/lib
+            cp -f target/release/libbistre_ffi.so stage/lib/libbistre_ffi.so
             cp target/release/bistre-daemon stage/
             # Enforce BOTH glibc (<= 2.31) and libstdc++ (GLIBCXX_ <= 3.4.28) floors on staged ELFs.
             newest_glibc="$(find stage -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'file -b "$1" | grep -q ELF && objdump -T "$1"' _ {} \; \
@@ -246,6 +243,7 @@ jobs:
             bash packaging/linux/build-packages.sh "$RELEASE_TAG" "$version" stage dist
           else
             cp -a apps/bistre_app/build/windows/x64/runner/Release/. stage/
+            cp -f target/release/bistre_ffi.dll stage/bistre_ffi.dll
             cp target/release/bistre-daemon.exe stage/
             (cd stage && 7z a "../dist/bistre-${RELEASE_TAG}-${TARGET_NAME}.zip" .)
             iscc_bin="$(command -v iscc || true)"
@@ -359,6 +357,7 @@ jobs:
           BISTRE_ALLOW_DEBUG_SIGNING: "1"
         run: |
           set -euo pipefail
+          bash ../../.github/scripts/build-android-ffi.sh arm64-v8a
           bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
           # Omit --no-pub so Flutter regenerates GeneratedPluginRegistrant.java in releaseMode
           # without dev_dependencies (integration_test); package_config is already up to date.

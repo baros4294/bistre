@@ -20,7 +20,6 @@
 #include "host_clipboard.h"
 #include "host_dialogs.h"
 #include "host_drop.h"
-#include "host_hotkey.h"
 #include "host_media.h"
 #include "resource.h"
 #include "utils.h"
@@ -275,7 +274,6 @@ void FlutterWindow::OnDestroy() {
     audio_channel_.reset();
   }
   media_.reset();
-  SetQuickEntryHotkey(GetHandle(), "");
   EnsureTrayIcon(false);
   if (paste_subclass_hwnd_ != nullptr) {
     RemoveWindowSubclass(paste_subclass_hwnd_, ChildPasteSubclassProc, kChildPasteSubclassId);
@@ -678,11 +676,6 @@ void FlutterWindow::HandleDesktopHostCall(
     return;
   }
 
-  if (method == "setQuickEntryHotkey" && args != nullptr) {
-    result->Success(flutter::EncodableValue(
-        SetQuickEntryHotkey(GetHandle(), GetStringArg(*args, "combo"))));
-    return;
-  }
   if (method == "setTrayEnabled" && args != nullptr) {
     tray_enabled_ = GetBoolArg(*args, "enabled", false);
     EnsureTrayIcon(tray_enabled_);
@@ -869,15 +862,6 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       if (lparam == WM_LBUTTONUP || lparam == WM_LBUTTONDBLCLK ||
           lparam == WM_RBUTTONUP) {
         RestoreFromTray();
-        return 0;
-      }
-      break;
-    case WM_HOTKEY:
-      if (wparam == kQuickEntryHotkeyId) {
-        RestoreFromTray();
-        if (host_channel_) {
-          host_channel_->InvokeMethod("onQuickEntry", nullptr);
-        }
         return 0;
       }
       break;

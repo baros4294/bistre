@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use bistre_core::credentials::KeyRing;
 use bistre_core::privacy_policy::{
-    CachedCapability, ProviderSharePayload, active_capabilities, apply_cached_capabilities,
+    CachedCapability, active_capabilities, apply_cached_capabilities,
     apply_next_heal_with_extracted, apply_openrouter_media_privacy, clear_raw_exchange,
     endpoint_hash, enforce_privacy_invariants, filter_cross_origin_redirect_headers,
     get_raw_exchange, import_settings_json, is_public_ip, live_ws_target,
@@ -34,7 +34,6 @@ use serde_json::{Map, Value, json};
 use tempfile::tempdir;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
-use zeroize::Zeroizing;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -283,16 +282,6 @@ fn raw_exchange_fails_closed_scrubs_codes() {
 fn secret_redaction_ssrf_v6_redirect_headers() -> TestResult {
     let canary = "BISTRE_CANARY_TOKEN_98765";
     let ring = KeyRing::from_vault_text(canary);
-    let share = ProviderSharePayload {
-        name: "Probe".to_owned(),
-        dialect: "openai".to_owned(),
-        base_url: "https://api.example.invalid/v1".to_owned(),
-        default_model: "test-chat-model".to_owned(),
-        custom_dialect: String::new(),
-        endpoint_path: String::new(),
-        auth_mode: "native".to_owned(),
-        api_key: Some(Zeroizing::new(canary.to_owned())),
-    };
     let live_gemini = live_ws_target(
         ProviderDialect::GoogleGemini,
         "https://generativelanguage.googleapis.com",
@@ -307,7 +296,6 @@ fn secret_redaction_ssrf_v6_redirect_headers() -> TestResult {
     )?;
     for sample in [
         format!("{ring:?}"),
-        format!("{share:?}"),
         format!("{live_gemini:?}"),
         format!("{live_openai:?}"),
     ] {

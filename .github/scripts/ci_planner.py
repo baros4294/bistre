@@ -142,6 +142,11 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
         "guard-and-lint",
         "workflow-security",
     },
+    ".github/scripts/build-android-ffi.sh": {
+        "android-arm64-16kb",
+        "guard-and-lint",
+        "workflow-security",
+    },
     ".github/scripts/verify-android-apk.sh": {
         "android-arm64-16kb",
         "guard-and-lint",

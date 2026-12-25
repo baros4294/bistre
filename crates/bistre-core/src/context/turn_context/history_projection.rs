@@ -1,6 +1,13 @@
 //! Turn history projection, continuation-aware tool compaction gating, and strict tool catalog
 //! resolution (`PM-P1-11`, `3B-P0-3`, `D4-2`, `D4-4`).
 
+use std::collections::HashMap;
+
+use bistre_protocol::dag::{
+    FoldBranchRequest, FoldBudget, FoldOutcome, NodeId, default_dag_node_tokens,
+    deterministic_fold_summary, fold_branch_in_dag, plan_branch_fold, project_dag_nodes_to_records,
+    project_folded_context,
+};
 use bistre_protocol::{BistreResult, NodeRecord, NodeRole, ThreadMode, TrustPreset};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
@@ -237,13 +244,173 @@ pub(crate) fn project_turn_history_with_mode(
     ))
 }
 
-/// Projects the active branch starting at `pinned_start` (if set).
+/// Default active context token threshold when a model's context window is unknown.
+const DEFAULT_FOLD_CONTEXT_TOKENS: u64 = 96_000;
+/// Share of a model's context window reserved before automatic branch folding triggers.
+const FOLD_TRIGGER_PERCENT: u64 = 75;
+/// Minimum target history token budget for automatic branch folding.
+const MIN_FOLD_TARGET_TOKENS: u64 = 128;
+/// Maximum active branch nodes before depth-based automatic branch folding triggers.
+const DEFAULT_MAX_ACTIVE_BRANCH_DEPTH: usize = 128;
+/// Verbatim recent-tail token budget when depth-based folding triggers on short turns.
+const DEPTH_FOLD_KEEP_RECENT_TOKENS: u64 = 512;
+/// Minimum recent atomic turn groups retained on depth-based folding.
+const DEPTH_FOLD_MIN_RECENT_GROUPS: usize = 6;
+
+fn compute_fold_budget(ctx_window: Option<u64>, base_tokens: u64, active_len: usize) -> FoldBudget {
+    let target_tokens = ctx_window.map_or(DEFAULT_FOLD_CONTEXT_TOKENS, |win| {
+        win.saturating_mul(FOLD_TRIGGER_PERCENT)
+            .saturating_div(100)
+            .saturating_sub(base_tokens)
+            .max(MIN_FOLD_TARGET_TOKENS)
+    });
+    if active_len > DEFAULT_MAX_ACTIVE_BRANCH_DEPTH {
+        return FoldBudget::with_recent(
+            0,
+            (target_tokens / 4).clamp(1, DEPTH_FOLD_KEEP_RECENT_TOKENS),
+            DEPTH_FOLD_MIN_RECENT_GROUPS,
+        );
+    }
+    FoldBudget::for_window(target_tokens)
+}
+
+fn remap_kv_node_ids(
+    storage: &StorageHandle,
+    key: &str,
+    existing: Vec<String>,
+    id_map: &HashMap<&str, &str>,
+) -> BistreResult<()> {
+    if existing.is_empty() || id_map.is_empty() {
+        return Ok(());
+    }
+    let mut updated = existing;
+    let mut changed = false;
+    let mut additions = Vec::new();
+    for id in &updated {
+        if let Some(&new_id) = id_map.get(id.as_str())
+            && !updated.iter().any(|cur| cur == new_id)
+        {
+            additions.push(new_id.to_owned());
+            changed = true;
+        }
+    }
+    if changed {
+        updated.extend(additions);
+        let encoded = serde_json::to_string(&updated)
+            .map_err(|_| crate::tool_spill::err_internal("fold_remap_encode"))?;
+        storage.set_kv_meta(key.to_owned(), encoded)?;
+    }
+    Ok(())
+}
+
+/// Checks token pressure and branch depth for `current_parent_id` and persists a deterministic
+/// `BranchFold` node when the threshold is crossed, advancing `current_parent_id` to the folded head.
+pub(crate) fn maybe_fold_active_branch(
+    storage: &StorageHandle,
+    thread_id: &str,
+    current_parent_id: &mut String,
+    ctx_window: Option<u64>,
+    base_tokens: u64,
+    now_ms: i64,
+) -> BistreResult<Option<NodeId>> {
+    let Ok(head_id) = NodeId::parse(current_parent_id) else {
+        return Ok(None);
+    };
+    let mut dag = storage.load_thread_dag(thread_id)?;
+    if dag.get(&head_id).is_none() {
+        return Ok(None);
+    }
+    let active = project_folded_context(&dag, &head_id)?;
+    let pinned_raw = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
+    let pinned_node = pinned_raw
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| match NodeId::parse(s) {
+            Ok(id) => Some(id),
+            Err(_) => None,
+        });
+    let budget = compute_fold_budget(ctx_window, base_tokens, active.len());
+    let Some(plan) = plan_branch_fold(
+        &active,
+        &budget,
+        pinned_node.as_ref(),
+        &default_dag_node_tokens,
+    ) else {
+        return Ok(None);
+    };
+    let req = FoldBranchRequest {
+        thread_id,
+        head_id: &head_id,
+        budget,
+        pinned_start: pinned_node.as_ref(),
+        ref_name: Some("folded"),
+        created_at_ms: now_ms,
+    };
+    let FoldOutcome::Folded {
+        fold_node,
+        reanchored_tail,
+        ..
+    } = fold_branch_in_dag(
+        &mut dag,
+        &req,
+        deterministic_fold_summary,
+        &default_dag_node_tokens,
+    )?
+    else {
+        return Ok(None);
+    };
+    let persisted_head =
+        storage.persist_branch_fold(&fold_node, &reanchored_tail, Some("folded"))?;
+    let id_map: HashMap<&str, &str> = plan
+        .kept_node_ids
+        .iter()
+        .zip(reanchored_tail.iter())
+        .map(|(old_id, new_node)| (old_id.as_str(), new_node.id.as_str()))
+        .collect();
+    let excluded = crate::context_exclusion::load(storage, thread_id)?;
+    remap_kv_node_ids(
+        storage,
+        &format!("{}{thread_id}", crate::context_exclusion::KEY_PREFIX),
+        excluded,
+        &id_map,
+    )?;
+    let masked = crate::context_prune::load_masked_tools(storage, thread_id)?;
+    remap_kv_node_ids(
+        storage,
+        &format!(
+            "{}{thread_id}",
+            crate::context_prune::MASKED_TOOL_KEY_PREFIX
+        ),
+        masked,
+        &id_map,
+    )?;
+    persisted_head.as_str().clone_into(current_parent_id);
+    Ok(Some(persisted_head))
+}
+
+/// Projects the active branch via the content-addressed thread DAG (`load_thread_dag` +
+/// `project_folded_context`), falling back to `list_effective_branch` strictly for legacy
+/// non-DAG imported threads whose nodes lack `payload_json`.
 pub(crate) fn project_branch_via_dag_fold(
     storage: &StorageHandle,
     thread_id: &str,
     leaf_id: &str,
     pinned_start: Option<&str>,
 ) -> BistreResult<Vec<NodeRecord>> {
+    if let Ok(head_id) = NodeId::parse(leaf_id) {
+        let dag = storage.load_thread_dag(thread_id)?;
+        if dag.get(&head_id).is_some() {
+            let projected = project_folded_context(&dag, &head_id)?;
+            let records = project_dag_nodes_to_records(&projected);
+            return Ok(compaction::from_pin(&records, pinned_start).to_vec());
+        }
+        if !dag.is_empty() {
+            return Err(bistre_protocol::BistreError::new(
+                bistre_protocol::DiagnosticKey::StorageNotFound,
+            ));
+        }
+    }
     storage.list_effective_branch(thread_id, leaf_id, pinned_start)
 }
 

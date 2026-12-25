@@ -391,3 +391,329 @@ fn doc_links_catches_broken_and_allows_valid_external_anchor_and_fenced() -> Res
     );
     Ok(())
 }
+
+#[test]
+fn doc_links_checks_html_src_and_href_relative_paths() -> Result<(), String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/bistre-doc-html-links-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    std::fs::create_dir_all(root.join("assets")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(&root.join("assets/logo.png"), "png")?;
+    crate::io_util::write_string(&root.join("LICENSE"), "MIT\n")?;
+    crate::io_util::write_string(
+        &root.join("README.md"),
+        concat!(
+            "<img src=\"assets/logo.png\" alt=\"ok\" />\n",
+            "<a href=\"LICENSE\"><img src=\"https://example.com/badge.svg\" /></a>\n",
+            "<a href='LICENSE#top'>single</a> <a href=\"http://example.com\">http</a>\n",
+            "<a href=\"mailto:a@b.com\">mail</a> <a href=\"#anchor\">anchor</a>\n",
+            "`<img src=\"assets/ignored-inline-code.png\" />`\n",
+            "```html\n",
+            "<img src=\"assets/ignored-fenced.png\" />\n",
+            "<a href=\"MISSING_FENCED.md\">skip</a>\n",
+            "```\n",
+            "<img src=\"assets/missing.png\" alt=\"broken\" />\n",
+            "<a href=\"MISSING_DOC.md#sec\">broken</a>\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::text_checks::check_doc_links(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 2, "expected 2 findings, got: {findings:?}");
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "README.md"
+                && f.line == 10
+                && f.rule == "doc-link"
+                && f.message.contains("assets/missing.png")
+        }),
+        "expected broken img src finding in README.md:10, got: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "README.md"
+                && f.line == 11
+                && f.rule == "doc-link"
+                && f.message.contains("MISSING_DOC.md#sec")
+        }),
+        "expected broken a href finding in README.md:11, got: {findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn doc_links_checks_agents_md_and_changelog_md() -> Result<(), String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/bistre-agents-links-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(&root.join("docs/OK.md"), "# Ok\n")?;
+    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
+    crate::io_util::write_string(
+        &root.join("AGENTS.md"),
+        "[ok](docs/OK.md)\n[broken](docs/GONE.md)\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("CHANGELOG.md"),
+        "[ok](docs/OK.md)\n[broken](docs/specs/00-architecture.md)\nHistorical `just removed-recipe` and `tools/bistre_guard/**`.\n",
+    )?;
+
+    let mut link_findings = Vec::new();
+    crate::doc_checks::check_doc_links(&root, &mut link_findings);
+    let mut ref_findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut ref_findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        link_findings.len(),
+        2,
+        "expected 2 findings, got: {link_findings:?}"
+    );
+    assert!(
+        link_findings.iter().any(|f| {
+            f.file == "AGENTS.md"
+                && f.line == 2
+                && f.rule == "doc-link"
+                && f.message.contains("docs/GONE.md")
+        }),
+        "expected broken link finding in AGENTS.md:2, got: {link_findings:?}"
+    );
+    assert!(
+        link_findings.iter().any(|f| {
+            f.file == "CHANGELOG.md"
+                && f.line == 2
+                && f.rule == "doc-link"
+                && f.message.contains("docs/specs/00-architecture.md")
+        }),
+        "expected broken link finding in CHANGELOG.md:2, got: {link_findings:?}"
+    );
+    assert!(
+        ref_findings.is_empty(),
+        "expected CHANGELOG.md historical refs to be skipped by check_doc_refs, got: {ref_findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn doc_refs_catches_stale_just_recipes_and_allows_valid_ones() -> Result<(), String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/bistre-doc-just-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(
+        &root.join("justfile"),
+        concat!(
+            "set shell := [\"bash\", \"-c\"]\n",
+            "alias c := check\n",
+            "check:\n",
+            "    echo ok\n",
+            "bump part:\n",
+            "    echo {{part}}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("AGENTS.md"),
+        concat!(
+            "Run `just check`, `just c`, `just bump minor`, `just --list`, `just <recipe>`.\n",
+            "Install with `cargo install just`.\n",
+            "Stale inline: `just codegen-frb` and `just policy-verify`.\n",
+            "```bash\n",
+            "# just ignored-comment\n",
+            "just check\n",
+            "just dead-code --strict\n",
+            "```\n",
+            "```text\n",
+            "just ignored-in-text-fence\n",
+            "```\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 3, "expected 3 findings, got: {findings:?}");
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "AGENTS.md"
+                && f.line == 3
+                && f.rule == "doc-just-recipe"
+                && f.message.contains("codegen-frb")
+        }),
+        "expected codegen-frb finding, got: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "AGENTS.md"
+                && f.line == 3
+                && f.rule == "doc-just-recipe"
+                && f.message.contains("policy-verify")
+        }),
+        "expected policy-verify finding, got: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "AGENTS.md"
+                && f.line == 7
+                && f.rule == "doc-just-recipe"
+                && f.message.contains("dead-code")
+        }),
+        "expected dead-code finding in bash fence, got: {findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn doc_refs_catches_deleted_repo_paths_and_handles_globs() -> Result<(), String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/bistre-doc-paths-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    std::fs::create_dir_all(root.join("tools/bistre-tool")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join(".agents/skills/plan")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join("l10n/catalog")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(&root.join("docs/GUIDE.md"), "# Guide\n")?;
+    crate::io_util::write_string(
+        &root.join("AGENTS.md"),
+        concat!(
+            "Valid: `tools/bistre-tool`, `.agents/skills/*/SKILL.md`, `l10n/catalog/<bcp47>.bistre-l10n.json`, `apps/bistre_app/build/`.\n",
+            "Stale globs: `tools/bistre_guard/**` and `.guard/**`.\n",
+            "Stale script: `python3 .github/scripts/mutants_manifest.py validate`.\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 3, "expected 3 findings, got: {findings:?}");
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "AGENTS.md"
+                && f.line == 2
+                && f.rule == "doc-path"
+                && f.message.contains("tools/bistre_guard/**")
+        }),
+        "expected tools/bistre_guard/** finding, got: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "AGENTS.md"
+                && f.line == 2
+                && f.rule == "doc-path"
+                && f.message.contains(".guard/**")
+        }),
+        "expected .guard/** finding, got: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "AGENTS.md"
+                && f.line == 3
+                && f.rule == "doc-path"
+                && f.message.contains(".github/scripts/mutants_manifest.py")
+        }),
+        "expected mutants_manifest.py finding, got: {findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn flutter_test_shards_accepts_registered_and_excluded_files_and_catches_unregistered()
+-> Result<(), String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/bistre-flutter-shards-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let test_root = root.join("apps/bistre_app/test");
+
+    crate::io_util::write_string(
+        &test_root.join("shards/shard_1_test.dart"),
+        concat!(
+            "import '../chat/registered_test.dart' as s01;\n",
+            "import '../nested/bar_foo_test.dart' as s02;\n",
+            "const shard1Suites = [\n",
+            "  ShardSuite('chat/registered_test.dart', s01.main),\n",
+            "  ShardSuite('nested/bar_foo_test.dart', s02.main),\n",
+            "];\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &test_root.join("chat/registered_test.dart"),
+        "void main() {}\n",
+    )?;
+    crate::io_util::write_string(
+        &test_root.join("nested/bar_foo_test.dart"),
+        "void main() {}\n",
+    )?;
+    // Excluded suites should never trigger findings.
+    crate::io_util::write_string(&test_root.join("gallery_test.dart"), "void main() {}\n")?;
+    crate::io_util::write_string(
+        &test_root.join("ffi_roundtrip_test.dart"),
+        "void main() {}\n",
+    )?;
+    // Unregistered suites (including one whose name is a suffix of a registered suite) must fail.
+    crate::io_util::write_string(
+        &test_root.join("chat/unregistered_test.dart"),
+        "void main() {}\n",
+    )?;
+    crate::io_util::write_string(&test_root.join("foo_test.dart"), "void main() {}\n")?;
+
+    let mut findings = Vec::new();
+    crate::check_flutter_test_shards(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 2, "expected 2 findings, got: {findings:?}");
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "apps/bistre_app/test/chat/unregistered_test.dart"
+                && f.rule == "flutter-test-shard-registration"
+                && f.fix_hint.contains("apps/bistre_app/test/shards/")
+        }),
+        "expected unregistered chat test finding, got: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "apps/bistre_app/test/foo_test.dart"
+                && f.rule == "flutter-test-shard-registration"
+        }),
+        "expected foo_test.dart not to match bar_foo_test.dart, got: {findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn flutter_test_shards_normalizes_windows_separators() {
+    let shards = vec![
+        "import '../chat/registered_test.dart' as s01;\nShardSuite('chat/registered_test.dart', s01.main);\n"
+            .to_owned(),
+    ];
+    assert!(crate::is_registered_in_shards(
+        r"chat\registered_test.dart",
+        &shards
+    ));
+    assert!(!crate::is_registered_in_shards(
+        r"chat\missing_test.dart",
+        &shards
+    ));
+}

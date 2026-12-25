@@ -36,7 +36,7 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listExcludedNodes': _empty<String>,
   'listChatFiles': _empty<EngineChatFile>,
   'listAppSkills': _empty<EngineSkillIndex>,
-  'discoverWorkspaceSkills': _empty<EngineSkillIndex>,
+  'discoverSkills': _empty<EngineSkillIndex>,
   'listSkillsState': _empty<EngineSkillStateEntry>,
   'listStorageFiles': _empty<EngineStorageFileEntry>,
   'listMemoryEntries': _empty<EngineMemoryEntry>,
@@ -225,6 +225,7 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
         c.named['draft'] as String? ?? '',
       ),
     ),
+    'pruneThreadContext' => g(() => EnginePruneThreadContextResult.empty),
     'getThreadSpendMicros' => g(
       () => gw
           .nodesOf(s(0))

@@ -84,28 +84,44 @@ pub fn is_handle_reparse_point(_file: &File) -> io::Result<bool> {
 }
 
 /// Queries the kernel's normalized canonical path for an already-opened `File` handle.
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn final_path_for_file(file: &File) -> io::Result<PathBuf> {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        use std::os::unix::io::AsRawFd;
-        match std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())) {
-            Ok(path) => Ok(path),
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
-                ) =>
-            {
-                Err(io_err(io::ErrorKind::Unsupported, "proc_fd_unavailable"))
-            }
-            Err(err) => Err(err),
+    use std::os::unix::io::AsRawFd;
+    match std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())) {
+        Ok(path) => Ok(path),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            Err(io_err(io::ErrorKind::Unsupported, "proc_fd_unavailable"))
         }
+        Err(err) => Err(err),
     }
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
-    {
-        let _unused = file;
-        Err(io_err(io::ErrorKind::Unsupported, "final_path_unsupported"))
-    }
+}
+
+/// Queries the kernel's normalized canonical path for an already-opened `File` handle.
+#[cfg(target_os = "macos")]
+pub fn final_path_for_file(file: &File) -> io::Result<PathBuf> {
+    macos_final_path(file)
+}
+
+/// Queries the kernel's normalized canonical path for an already-opened `File` handle.
+#[cfg(windows)]
+pub fn final_path_for_file(file: &File) -> io::Result<PathBuf> {
+    win_final_path(file)
+}
+
+/// Queries the kernel's normalized canonical path for an already-opened `File` handle.
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    windows
+)))]
+pub fn final_path_for_file(_file: &File) -> io::Result<PathBuf> {
+    Err(io_err(io::ErrorKind::Unsupported, "final_path_unsupported"))
 }
 
 /// Opens a single path without following a leaf symlink or Windows reparse point.
@@ -142,6 +158,11 @@ pub fn open_file_nofollow(path: &Path, write: bool) -> io::Result<File> {
 pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<(File, PathBuf)> {
     let parts = clean_relative_parts(rel)?;
     let canon_root = normalize_windows_verbatim(std::fs::canonicalize(root)?);
+    reject_reparse_segments(
+        &canon_root,
+        &parts,
+        matches!(mode, ConfinedOpen::CreateNew { .. }),
+    )?;
     let clean_rel = join_parts(Path::new(""), &parts);
     let dir = Dir::open_ambient_dir(&canon_root, ambient_authority())?;
 
@@ -153,25 +174,36 @@ pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<
         ConfinedOpen::ReadWrite => {
             opts.read(true).write(true);
         }
+        #[cfg(unix)]
         ConfinedOpen::CreateNew { private } => {
+            use cap_std::fs::OpenOptionsExt;
             opts.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use cap_std::fs::OpenOptionsExt;
-                opts.mode(if private { 0o600 } else { 0o644 });
-            }
-            #[cfg(not(unix))]
-            let _unused = private;
+            opts.mode(if private { 0o600 } else { 0o644 });
         }
+        #[cfg(not(unix))]
+        ConfinedOpen::CreateNew { private: _ } => {
+            opts.write(true).create_new(true);
+        }
+    }
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
     }
 
     let cap_file = dir.open_with(&clean_rel, &opts).map_err(map_cap_err)?;
     let file = cap_file.into_std();
-    let verified = match final_path_for_file(&file) {
-        Ok(final_path) => strip_confined_prefix(&canon_root, &final_path)?,
-        Err(err) if err.kind() == io::ErrorKind::Unsupported => clean_rel,
-        Err(err) => return Err(err),
-    };
+    if is_handle_reparse_point(&file)? {
+        return Err(denied("reparse_point_rejected"));
+    }
+    let final_path = final_path_for_file(&file)?;
+    let verified = strip_confined_prefix(&canon_root, &final_path)?;
     Ok((file, verified))
 }
 
@@ -236,6 +268,30 @@ pub fn open_regular_file_nofollow(full: &Path) -> bistre_protocol::BistreResult<
     Ok((file, meta.len()))
 }
 
+fn reject_reparse_segments(
+    canon_root: &Path,
+    parts: &[OsString],
+    allow_missing_leaf: bool,
+) -> io::Result<()> {
+    let mut cur = canon_root.to_path_buf();
+    for (idx, part) in parts.iter().enumerate() {
+        cur.push(part);
+        let is_last = idx + 1 == parts.len();
+        match is_path_reparse_or_symlink(&cur) {
+            Ok(true) => return Err(denied("symlink_rejected")),
+            Ok(false) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                if allow_missing_leaf && is_last {
+                    break;
+                }
+                return Err(err);
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
+}
+
 fn map_cap_err(err: io::Error) -> io::Error {
     #[cfg(unix)]
     if err.raw_os_error() == Some(libc::ELOOP) {
@@ -293,6 +349,93 @@ fn strip_confined_prefix(canon_root: &Path, candidate: &Path) -> io::Result<Path
         rel.push(comp.as_os_str());
     }
     Ok(rel)
+}
+
+#[cfg(target_os = "macos")]
+#[expect(
+    unsafe_code,
+    reason = "Audited Darwin fcntl(F_GETPATH) wrapper for canonical handle path verification."
+)]
+fn macos_final_path(file: &File) -> io::Result<PathBuf> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::io::AsRawFd;
+
+    const MIN_PATH_BUF: usize = 1024;
+    let buf_len = match usize::try_from(libc::PATH_MAX) {
+        Ok(n) => n.max(MIN_PATH_BUF),
+        Err(_) => MIN_PATH_BUF,
+    };
+    let mut buf = vec![0_u8; buf_len];
+    // SAFETY: `file.as_raw_fd()` is a live OS file descriptor and `buf` is at least `MAXPATHLEN`
+    // (`PATH_MAX`) writable bytes as required by Darwin `fcntl(F_GETPATH)`.
+    let rc = unsafe {
+        libc::fcntl(
+            file.as_raw_fd(),
+            libc::F_GETPATH,
+            buf.as_mut_ptr().cast::<libc::c_char>(),
+        )
+    };
+    if rc == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    let end = buf
+        .iter()
+        .position(|&b| b == 0)
+        .ok_or_else(|| io_err(io::ErrorKind::InvalidData, "unterminated_f_getpath"))?;
+    if end == 0 {
+        return Err(io_err(io::ErrorKind::InvalidData, "empty_f_getpath"));
+    }
+    let bytes = buf
+        .get(..end)
+        .ok_or_else(|| io_err(io::ErrorKind::InvalidData, "f_getpath_slice"))?;
+    Ok(PathBuf::from(OsStr::from_bytes(bytes)))
+}
+
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "Audited Win32 GetFinalPathNameByHandleW wrapper for canonical handle path verification."
+)]
+fn win_final_path(file: &File) -> io::Result<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_NAME_NORMALIZED, GetFinalPathNameByHandleW, VOLUME_NAME_DOS,
+    };
+
+    const INITIAL_CHARS: usize = 512;
+    const MAX_CHARS: usize = 32_768;
+
+    let flags = FILE_NAME_NORMALIZED | VOLUME_NAME_DOS;
+    let mut buf = vec![0_u16; INITIAL_CHARS];
+    for _ in 0..3 {
+        let cap = u32::try_from(buf.len())
+            .map_err(|_| io_err(io::ErrorKind::InvalidData, "final_path_len"))?;
+        // SAFETY: `file.as_raw_handle()` is a live OS file handle and `buf` has `cap` writable
+        // UTF-16 code units.
+        let written = unsafe {
+            GetFinalPathNameByHandleW(file.as_raw_handle(), buf.as_mut_ptr(), cap, flags)
+        };
+        if written == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let written_usize = usize::try_from(written)
+            .map_err(|_| io_err(io::ErrorKind::InvalidData, "final_path_len"))?;
+        if written_usize < buf.len() {
+            let slice = buf
+                .get(..written_usize)
+                .ok_or_else(|| io_err(io::ErrorKind::InvalidData, "final_path_slice"))?;
+            return Ok(normalize_windows_verbatim(PathBuf::from(
+                OsString::from_wide(slice),
+            )));
+        }
+        if written_usize > MAX_CHARS {
+            return Err(io_err(io::ErrorKind::InvalidData, "final_path_too_long"));
+        }
+        buf.resize(written_usize, 0);
+    }
+    Err(io_err(io::ErrorKind::InvalidData, "final_path_retry_limit"))
 }
 
 #[cfg(windows)]

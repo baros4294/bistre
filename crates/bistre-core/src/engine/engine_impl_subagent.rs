@@ -14,8 +14,9 @@ impl InProcessEngine {
         self.control_subagent(_request: SubagentControlRequest) -> SubagentControlResult => Err(BistreError::new(DiagnosticKey::StorageNotFound));
         self.respond_tool_approval_scoped(thread_id: String, run_id: String, call_id: String, decision: ToolApprovalDecision) -> bool => self.respond_tool_approval(thread_id, run_id, call_id, decision.into()).await;
         self.list_skills_state(thread_id: Option<String>) -> Vec<SkillStateEntry> => {
+            let data_dir = self.data_dir.clone();
             off_worker(&self.storage, move |s| {
-                Ok(crate::tools::skills::list_skills_state_entries(s, thread_id.as_deref()))
+                Ok(crate::tools::skills::list_skills_state_entries(s, &data_dir, thread_id.as_deref()))
             }).await
         };
         self.set_skill_enabled(slug: String, enabled: bool, thread_id: Option<String>) -> SkillStateEntry => {

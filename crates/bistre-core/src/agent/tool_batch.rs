@@ -78,6 +78,396 @@ pub(crate) fn running_tool_summary(name: &str, args: &Value) -> String {
 
 pub(crate) use crate::turn_context::format_turn_meter;
 
+/// Outcome of executing all tool calls emitted in one ephemeral subagent step.
+#[derive(Debug)]
+pub(crate) struct SubagentToolBatchOutcome {
+    pub outputs: Vec<String>,
+    pub cancelled: bool,
+}
+
+/// Ensures a pending approval map entry is removed even if `wait_for_decision` is dropped by
+/// cancellation or `SUBAGENT_TIMEOUT`.
+struct PendingApprovalGuard<'a> {
+    pending: &'a crate::agent_approvals::PendingApprovalMap,
+    key: Option<crate::agent_approvals::ApprovalKey>,
+}
+
+impl Drop for PendingApprovalGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(key) = self.key.take() {
+            lock_or_recover(self.pending, "pending_approvals").remove(&key);
+        }
+    }
+}
+
+enum ToolAuthOutcome<'a> {
+    Authorized {
+        tool_name: &'a str,
+        approval_feedback: Option<String>,
+        cancelled: bool,
+    },
+    Rejected {
+        message: String,
+        cancelled: bool,
+    },
+}
+
+/// Runs the shared policy, trust-preset, `ToolApprovalBroker`, and interactive approval gate for
+/// a single tool call.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit immutable handles keep tool authorization deterministic and shared across parent and subagent."
+)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "Single linear fail-closed authorization and approval-wait sequence."
+)]
+async fn authorize_tool_call<'a>(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    cancel_flag: &Arc<AtomicBool>,
+    catalog: &'a ActiveToolCatalog,
+    thread_id: &str,
+    run_id: &str,
+    call: &'a StoredToolCall,
+    parsed_args: &Value,
+    risk: ToolRiskTier,
+    run_policy: &RunApprovalPolicy,
+    skip_approval_for_prefetch: bool,
+) -> ToolAuthOutcome<'a> {
+    if catalog.read_only && risk != ToolRiskTier::Tier0ReadOnly {
+        return ToolAuthOutcome::Rejected {
+            message:
+                "Refused: this chat is in read-only Plan mode, so only tools that read may run."
+                    .to_owned(),
+            cancelled: false,
+        };
+    }
+    let (tool_name, explicit_perm) =
+        crate::mcp::agent_dispatch::effective_policy_tool(catalog, &call.name, parsed_args);
+    if risk == ToolRiskTier::Tier3Blocked
+        || catalog.trust_preset == TrustPreset::Off
+        || explicit_perm == Some(ToolPermission::Off)
+        || (catalog.policy_unreadable && risk != ToolRiskTier::Tier0ReadOnly)
+    {
+        return ToolAuthOutcome::Rejected {
+            message: "Tool execution blocked by security policy or trust preset.".to_owned(),
+            cancelled: false,
+        };
+    }
+
+    let primary_ws = catalog.workspace_root.as_deref();
+    let (chat_granted, denied_earlier) = {
+        let memory = lock_or_recover(&services.thread_auto_approvals, "approval_memory");
+        (
+            memory.is_granted(thread_id, tool_name, parsed_args, primary_ws),
+            memory.was_denied(run_id, tool_name, parsed_args),
+        )
+    };
+    if denied_earlier {
+        return ToolAuthOutcome::Rejected {
+            message: "Tool call already denied by user earlier in this run.".to_owned(),
+            cancelled: false,
+        };
+    }
+    let shell_ctx = resolve_shell_approval_context(
+        storage,
+        tool_name,
+        risk,
+        parsed_args,
+        primary_ws,
+        catalog.trust_preset,
+        explicit_perm,
+        always_asks(tool_name),
+        chat_granted,
+    );
+    let unattended = (!shell_ctx.auto_approve).then(|| run_policy.decide(tool_name));
+    if unattended == Some(UnattendedApproval::Skip) {
+        return ToolAuthOutcome::Rejected {
+            message: "Not run: this scheduled run skips actions that need approval.".to_owned(),
+            cancelled: false,
+        };
+    }
+    if skip_approval_for_prefetch {
+        return ToolAuthOutcome::Authorized {
+            tool_name,
+            approval_feedback: None,
+            cancelled: false,
+        };
+    }
+
+    let mut cancelled = false;
+    let (permit, approval_feedback) =
+        if shell_ctx.auto_approve || unattended == Some(UnattendedApproval::RunInSandbox) {
+            (
+                services.broker.issue(thread_id, tool_name, parsed_args),
+                None,
+            )
+        } else {
+            let (key, rx, request) =
+                crate::agent::shell_prefix_allowlist::register_pending_approval(
+                    &services.pending_approvals,
+                    (thread_id, run_id, &call.call_id),
+                    (
+                        tool_name,
+                        &call.arguments_json,
+                        risk,
+                        shell_ctx.eligible_allowlist_prefix.clone(),
+                    ),
+                );
+            let pending_guard = PendingApprovalGuard {
+                pending: &services.pending_approvals,
+                key: Some(key),
+            };
+            let set_run_status = |tag: &'static str, status: RunStatus| {
+                note_write(
+                    tag,
+                    transition_agent_run(
+                        storage,
+                        run_id,
+                        AgentRunUpdate {
+                            status: Some(status),
+                            ..AgentRunUpdate::default()
+                        },
+                    ),
+                );
+            };
+            let emit_power = || {
+                let status = services.power.status();
+                emit(events_tx, EngineEvent::PowerStatusChanged { status });
+            };
+            set_run_status("agent_run_waiting_approval", RunStatus::WaitingApproval);
+            emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
+            let (response, cancelled_while_waiting) = {
+                let _paused = services.power.pause_for_user();
+                emit_power();
+                wait_for_decision(rx, cancel_flag, &services.wake).await
+            };
+            cancelled |= cancelled_while_waiting;
+            drop(pending_guard);
+            set_run_status("agent_run_resume_running", RunStatus::Running);
+            emit_power();
+            match response.decision {
+                ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
+                    record_approval_grants(
+                        storage,
+                        &services.thread_auto_approvals,
+                        thread_id,
+                        tool_name,
+                        parsed_args,
+                        risk,
+                        primary_ws,
+                        shell_ctx.eligible_allowlist_prefix.as_deref(),
+                        &response,
+                    );
+                    (
+                        services.broker.issue(thread_id, tool_name, parsed_args),
+                        response.feedback,
+                    )
+                }
+                ToolApprovalDecision::Deny | ToolApprovalDecision::Stop => {
+                    let is_stop = response.decision == ToolApprovalDecision::Stop;
+                    let base =
+                        if is_stop {
+                            crate::providers::trigger_cancel(cancel_flag);
+                            cancelled = true;
+                            "Run stopped by user at this tool call."
+                        } else if cancelled {
+                            "Cancelled by user while awaiting approval."
+                        } else {
+                            lock_or_recover(&services.thread_auto_approvals, "approval_memory")
+                                .deny(run_id, tool_name, parsed_args);
+                            "Tool execution denied by user."
+                        };
+                    let msg = format_rejection_with_feedback(
+                        base,
+                        response.feedback.as_deref(),
+                        !cancelled || is_stop,
+                    );
+                    return ToolAuthOutcome::Rejected {
+                        message: msg,
+                        cancelled,
+                    };
+                }
+            }
+        };
+    if let Err(err) = services
+        .broker
+        .claim(&permit, thread_id, tool_name, parsed_args)
+    {
+        return ToolAuthOutcome::Rejected {
+            message: format!("Approval permit rejected: {err}"),
+            cancelled,
+        };
+    }
+    ToolAuthOutcome::Authorized {
+        tool_name,
+        approval_feedback,
+        cancelled,
+    }
+}
+
+/// Evaluates `PreToolUse` workspace hooks across all effective hook roots, aborting immediately on
+/// cancellation.
+async fn run_pre_tool_hooks(
+    storage: &Arc<StorageHandle>,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    cancel_flag: &Arc<AtomicBool>,
+    catalog: &ActiveToolCatalog,
+    raw_name: &str,
+    tool_name: &str,
+    parsed_args: &Value,
+) -> (Vec<std::path::PathBuf>, Option<String>, bool) {
+    let hook_roots = crate::agent_approvals::resolve_hook_roots_for_call(
+        catalog.effective_hook_roots(),
+        raw_name,
+        parsed_args,
+    );
+    let mut cancelled = false;
+    let mut hook_blocked = None;
+    for ws in &hook_roots {
+        hook_blocked = tokio::select! {
+            biased;
+            () = crate::providers::until_cancelled(cancel_flag) => {
+                cancelled = true;
+                Some("Cancelled by user before tool execution.".to_owned())
+            }
+            verdict = pre_tool_hook_verdict(storage, events_tx, ws, tool_name) => verdict,
+        };
+        if hook_blocked.is_some() {
+            break;
+        }
+    }
+    (hook_roots, hook_blocked, cancelled)
+}
+
+/// Executes every tool call emitted by an ephemeral subagent step through the shared parent
+/// policy, approval, hook, and dispatch pipeline without writing parent conversation nodes.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Mirrors execute_tool_batch handles for shared policy/hook/dispatch execution."
+)]
+pub(crate) async fn execute_subagent_tool_batch(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    cancel_flag: &Arc<AtomicBool>,
+    catalog: &ActiveToolCatalog,
+    thread_id: &str,
+    run_id: &str,
+    calls: &[StoredToolCall],
+    helper: &crate::agent::spawn_subagent::HelperContext<'_>,
+    run_policy: &RunApprovalPolicy,
+    allowed_tools: &[String],
+) -> SubagentToolBatchOutcome {
+    let mut outputs = Vec::with_capacity(calls.len());
+    let mut cancelled = false;
+    for call in calls {
+        if cancelled || cancel_flag.load(Ordering::SeqCst) {
+            cancelled = true;
+            outputs.push(format!("[{} cancelled]: Cancelled by user.", call.name));
+            continue;
+        }
+        if !allowed_tools.iter().any(|a| a == &call.name) {
+            outputs.push(format!(
+                "[tool {} denied: outside subagent allowlist]",
+                call.name
+            ));
+            continue;
+        }
+        let Some(parsed_args) = parse_tool_arguments(&call.arguments_json) else {
+            outputs.push(format!(
+                "[{} error]: Tool arguments are not valid JSON; the call was not run.",
+                call.name
+            ));
+            continue;
+        };
+        let risk = classify_tool_risk(&call.name, &parsed_args);
+        let (tool_name, approval_feedback) = match authorize_tool_call(
+            storage,
+            services,
+            events_tx,
+            cancel_flag,
+            catalog,
+            thread_id,
+            run_id,
+            call,
+            &parsed_args,
+            risk,
+            run_policy,
+            false,
+        )
+        .await
+        {
+            ToolAuthOutcome::Authorized {
+                tool_name,
+                approval_feedback,
+                cancelled: auth_cancelled,
+            } => {
+                cancelled |= auth_cancelled;
+                (tool_name, approval_feedback)
+            }
+            ToolAuthOutcome::Rejected {
+                message,
+                cancelled: auth_cancelled,
+            } => {
+                cancelled |= auth_cancelled;
+                outputs.push(format!("[{} denied]: {message}", call.name));
+                continue;
+            }
+        };
+        let (hook_roots, hook_blocked, hook_cancelled) = run_pre_tool_hooks(
+            storage,
+            events_tx,
+            cancel_flag,
+            catalog,
+            &call.name,
+            tool_name,
+            &parsed_args,
+        )
+        .await;
+        cancelled |= hook_cancelled;
+        if let Some(msg) = hook_blocked {
+            outputs.push(format!("[{} blocked]: {msg}", call.name));
+            continue;
+        }
+        let exec_res = tokio::select! {
+            biased;
+            () = crate::providers::until_cancelled(cancel_flag) => {
+                cancelled = true;
+                Err(err_stream("cancelled"))
+            }
+            r = dispatch_with_progress(
+                storage,
+                services,
+                catalog,
+                helper,
+                events_tx,
+                thread_id,
+                run_id,
+                None,
+                call,
+                risk,
+                &parsed_args,
+            ) => r,
+        };
+        match exec_res {
+            Ok(out) => {
+                for ws in &hook_roots {
+                    run_post_tool_hooks(storage, ws, tool_name, cancel_flag).await;
+                }
+                let text = append_approval_feedback(out.output_text, approval_feedback.as_deref());
+                outputs.push(format!("[{}]: {text}", call.name));
+            }
+            Err(err) => {
+                outputs.push(format!("[{} error]: {}", call.name, err.key.as_key()));
+            }
+        }
+    }
+    SubagentToolBatchOutcome { outputs, cancelled }
+}
+
 /// Executes every tool call emitted by an assistant turn, enforcing `TrustPreset`,
 /// `ToolApprovalBroker` permits, `ReadLedger`, lifecycle hooks, output spilling, and guaranteed
 /// `NodeRole::Tool` pairing (even on denial, cancellation, or error).
@@ -214,161 +604,38 @@ pub(crate) async fn execute_tool_batch(
             };
             continue;
         }
-        if catalog.read_only && risk != ToolRiskTier::Tier0ReadOnly {
-            let msg =
-                "Refused: this chat is in read-only Plan mode, so only tools that read may run.";
-            parent_id = reject(&parent_id, risk, msg);
-            continue;
-        }
-        let (tool_name, explicit_perm) =
-            crate::mcp::agent_dispatch::effective_policy_tool(catalog, &call.name, &parsed_args);
-        if risk == ToolRiskTier::Tier3Blocked
-            || catalog.trust_preset == TrustPreset::Off
-            || explicit_perm == Some(ToolPermission::Off)
-            || (catalog.policy_unreadable && risk != ToolRiskTier::Tier0ReadOnly)
-        {
-            let msg = "Tool execution blocked by security policy or trust preset.";
-            parent_id = reject(&parent_id, risk, msg);
-            continue;
-        }
-
-        // Determine whether this call needs interactive user approval.
-        let primary_ws = catalog.workspace_root.as_deref();
-        let (chat_granted, denied_earlier) = {
-            let memory = lock_or_recover(&services.thread_auto_approvals, "approval_memory");
-            (
-                memory.is_granted(thread_id, tool_name, &parsed_args, primary_ws),
-                memory.was_denied(run_id, tool_name, &parsed_args),
-            )
-        };
-        if denied_earlier {
-            let msg = "Tool call already denied by user earlier in this run.";
-            parent_id = reject(&parent_id, risk, msg);
-            continue;
-        }
-        let shell_ctx = resolve_shell_approval_context(
+        let (tool_name, approval_feedback) = match authorize_tool_call(
             storage,
-            tool_name,
-            risk,
+            services,
+            events_tx,
+            cancel_flag,
+            catalog,
+            thread_id,
+            run_id,
+            call,
             &parsed_args,
-            primary_ws,
-            catalog.trust_preset,
-            explicit_perm,
-            always_asks(tool_name),
-            chat_granted,
-        );
-        // A scheduled run follows its job's policy for a call that would wait for approval.
-        let unattended = (!shell_ctx.auto_approve).then(|| run_policy.decide(tool_name));
-        if unattended == Some(UnattendedApproval::Skip) {
-            let msg = "Not run: this scheduled run skips actions that need approval.";
-            parent_id = reject(&parent_id, risk, msg);
-            continue;
-        }
-        let approval_feedback = if prefetched_hit.is_none() {
-            let (permit, approval_feedback) = if shell_ctx.auto_approve
-                || unattended == Some(UnattendedApproval::RunInSandbox)
-            {
-                (
-                    services.broker.issue(thread_id, tool_name, &parsed_args),
-                    None,
-                )
-            } else {
-                // Pause and request explicit user approval via EngineEvent::ToolApprovalRequested.
-                let (key, rx, request) =
-                    crate::agent::shell_prefix_allowlist::register_pending_approval(
-                        &services.pending_approvals,
-                        (thread_id, run_id, &call.call_id),
-                        (
-                            tool_name,
-                            &call.arguments_json,
-                            risk,
-                            shell_ctx.eligible_allowlist_prefix.clone(),
-                        ),
-                    );
-                let set_run_status = |tag: &'static str, status: RunStatus| {
-                    note_write(
-                        tag,
-                        transition_agent_run(
-                            storage,
-                            run_id,
-                            AgentRunUpdate {
-                                status: Some(status),
-                                ..AgentRunUpdate::default()
-                            },
-                        ),
-                    );
-                };
-                let emit_power = || {
-                    let status = services.power.status();
-                    emit(events_tx, EngineEvent::PowerStatusChanged { status });
-                };
-                set_run_status("agent_run_waiting_approval", RunStatus::WaitingApproval);
-                emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
-                let (response, cancelled_while_waiting) = {
-                    let _paused = services.power.pause_for_user();
-                    emit_power();
-                    wait_for_decision(rx, cancel_flag, &services.wake).await
-                };
-                cancelled |= cancelled_while_waiting;
-                lock_or_recover(&services.pending_approvals, "pending_approvals").remove(&key);
-                set_run_status("agent_run_resume_running", RunStatus::Running);
-                emit_power();
-                match response.decision {
-                    ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
-                        record_approval_grants(
-                            storage,
-                            &services.thread_auto_approvals,
-                            thread_id,
-                            tool_name,
-                            &parsed_args,
-                            risk,
-                            primary_ws,
-                            shell_ctx.eligible_allowlist_prefix.as_deref(),
-                            &response,
-                        );
-                        (
-                            services.broker.issue(thread_id, tool_name, &parsed_args),
-                            response.feedback,
-                        )
-                    }
-                    ToolApprovalDecision::Deny | ToolApprovalDecision::Stop => {
-                        let is_stop = response.decision == ToolApprovalDecision::Stop;
-                        let base = if is_stop {
-                            crate::providers::trigger_cancel(cancel_flag);
-                            cancelled = true;
-                            "Run stopped by user at this tool call."
-                        } else if cancelled {
-                            "Cancelled by user while awaiting approval."
-                        } else {
-                            lock_or_recover(&services.thread_auto_approvals, "approval_memory")
-                                .deny(run_id, tool_name, &parsed_args);
-                            "Tool execution denied by user."
-                        };
-                        let msg = format_rejection_with_feedback(
-                            base,
-                            response.feedback.as_deref(),
-                            !cancelled || is_stop,
-                        );
-                        parent_id = reject(&parent_id, risk, &msg);
-                        continue;
-                    }
-                }
-            };
-            // Claim the one-use, argument-bound permit immediately before dispatch.
-            if let Err(err) = services
-                .broker
-                .claim(&permit, thread_id, tool_name, &parsed_args)
-            {
-                parent_id = reject(
-                    &parent_id,
-                    risk,
-                    &format!("Approval permit rejected: {err}"),
-                );
+            risk,
+            run_policy,
+            prefetched_hit.is_some(),
+        )
+        .await
+        {
+            ToolAuthOutcome::Authorized {
+                tool_name,
+                approval_feedback,
+                cancelled: auth_cancelled,
+            } => {
+                cancelled |= auth_cancelled;
+                (tool_name, approval_feedback)
+            }
+            ToolAuthOutcome::Rejected {
+                message,
+                cancelled: auth_cancelled,
+            } => {
+                cancelled |= auth_cancelled;
+                parent_id = reject(&parent_id, risk, &message);
                 continue;
             }
-            approval_feedback
-        } else {
-            None
         };
 
         let emit_simple_update =
@@ -402,25 +669,17 @@ pub(crate) async fn execute_tool_batch(
         let started = Instant::now();
         // Pre-tool hooks gate the call across primary + target secondary roots before
         // committing pre-dispatch state so blocked calls execute one atomic failure write.
-        let hook_roots = crate::agent_approvals::resolve_hook_roots_for_call(
-            &catalog.workspace_roots,
+        let (hook_roots, hook_blocked, hook_cancelled) = run_pre_tool_hooks(
+            storage,
+            events_tx,
+            cancel_flag,
+            catalog,
             &call.name,
+            tool_name,
             &parsed_args,
-        );
-        let mut hook_blocked = None;
-        for ws in &hook_roots {
-            hook_blocked = tokio::select! {
-                biased;
-                () = crate::providers::until_cancelled(cancel_flag) => {
-                    cancelled = true;
-                    Some("Cancelled by user before tool execution.".to_owned())
-                }
-                verdict = pre_tool_hook_verdict(storage, events_tx, ws, tool_name) => verdict,
-            };
-            if hook_blocked.is_some() {
-                break;
-            }
-        }
+        )
+        .await;
+        cancelled |= hook_cancelled;
         if let Some(msg) = hook_blocked {
             let hook_duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(0);
             emit_simple_update("failed", msg.clone(), msg.clone(), hook_duration_ms);

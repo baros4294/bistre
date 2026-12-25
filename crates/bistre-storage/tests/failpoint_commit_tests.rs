@@ -229,8 +229,20 @@ fn manual_continue_commit_unifies_run_wallet() -> TestResult {
             log_events: true,
         },
     })?;
-    assert_eq!(committed.node.id, initial.id);
+    assert_ne!(committed.node.id, initial.id);
     assert_eq!(committed.node.content, "part 1 + part 2");
+    assert_eq!(
+        storage
+            .get_dag_ref(&thread_id, "main")?
+            .map(|r| r.head_node_id.as_str().to_owned()),
+        Some(committed.node.id.clone())
+    );
+    let dag = storage.load_thread_dag(&thread_id)?;
+    assert_eq!(
+        dag.get_ref(&thread_id, "main")
+            .map(|r| r.head_node_id.as_str()),
+        Some(committed.node.id.as_str())
+    );
     assert_eq!(
         committed.run.as_ref().map(|r| r.status),
         Some(RunStatus::Completed)
@@ -355,4 +367,77 @@ fn wal_checkpointer_unsaved_bytes_drain_all() {
     );
     assert_eq!(ck.total_unsaved_bytes(), 0);
     assert_eq!(ck.drain_all(30.0).len(), 0);
+}
+
+#[test]
+fn waiting_for_tasks_is_active_and_recovered_on_boot() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("waiting_tasks_recovery.sqlite"))?;
+    let thread = storage.create_thread(None, "Waiting Tasks", ThreadMode::Act, None, None)?;
+    let user = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "Run background job".to_owned(),
+        None,
+    )?;
+    let primary = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: Some(user.id.clone()),
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: UnattendedPolicy::default(),
+        worktree_path: None,
+    })?;
+    let subagent = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: Some(primary.id.clone()),
+        root_node_id: Some(user.id),
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: UnattendedPolicy::default(),
+        worktree_path: None,
+    })?;
+    storage.update_agent_run(
+        primary.id.clone(),
+        AgentRunUpdate {
+            status: Some(RunStatus::WaitingForTasks),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+    storage.update_agent_run(
+        subagent.id.clone(),
+        AgentRunUpdate {
+            status: Some(RunStatus::WaitingForTasks),
+            worktree_owner: Some(Some("subagent".to_owned())),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+
+    let active = storage.list_agent_runs(None, true, 50)?;
+    assert_eq!(active.len(), 2);
+    assert!(
+        active
+            .iter()
+            .all(|r| r.status == RunStatus::WaitingForTasks)
+    );
+
+    let batch = storage.recover_interrupted_runs_atomic(&[])?;
+    assert_eq!(batch.recovered_runs.len(), 2);
+    let primary_after = storage
+        .get_agent_run(&primary.id)?
+        .ok_or("missing primary run")?;
+    let subagent_after = storage
+        .get_agent_run(&subagent.id)?
+        .ok_or("missing subagent run")?;
+    assert_eq!(primary_after.status, RunStatus::Failed);
+    assert_eq!(subagent_after.status, RunStatus::Interrupted);
+    assert_eq!(
+        subagent_after.stop_reason.as_deref(),
+        Some("daemon_restart")
+    );
+    assert_eq!(storage.list_agent_runs(None, true, 50)?.len(), 0);
+    let _stats = storage.shutdown()?;
+    Ok(())
 }

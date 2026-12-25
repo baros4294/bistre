@@ -17,6 +17,7 @@ mod steering;
 mod storage_gc_safety_tests;
 mod storage_ipc_tests;
 pub(crate) mod test_support;
+mod untrusted_framing_tests;
 pub(crate) mod wallet_flow_tests;
 mod wallet_resilience_tests;
 mod wire_integrity_tests;
