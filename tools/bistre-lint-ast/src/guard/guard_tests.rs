@@ -552,7 +552,7 @@ fn just_recipe_parity_accepts_valid_and_rejects_missing_recipes() -> Result<(), 
         b"repro = \"just check-all\"\n",
     )?;
     let mut ok_findings = Vec::new();
-    crate::guard::gates::doc_indexes::check_just_recipe_parity(&tmp, &mut ok_findings);
+    crate::guard::gates::doc_indexes::check_just_recipe_parity(&tmp, &[], &mut ok_findings);
     assert!(ok_findings.is_empty(), "{ok_findings:?}");
 
     atomic_write_bytes(
@@ -560,7 +560,7 @@ fn just_recipe_parity_accepts_valid_and_rejects_missing_recipes() -> Result<(), 
         b"repro = \"just dead-recipe\"\n",
     )?;
     let mut bad_findings = Vec::new();
-    crate::guard::gates::doc_indexes::check_just_recipe_parity(&tmp, &mut bad_findings);
+    crate::guard::gates::doc_indexes::check_just_recipe_parity(&tmp, &[], &mut bad_findings);
     assert_eq!(bad_findings.len(), 1, "{bad_findings:?}");
     let first = bad_findings
         .first()
