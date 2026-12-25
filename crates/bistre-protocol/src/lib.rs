@@ -111,8 +111,9 @@ pub use subagent::{
 };
 pub use sync::*;
 pub use text_utils::{
-    DATA_DIR_PATH_PREFIX, IdRefRewriter, build_search_snippet, escape_html,
+    DATA_DIR_PATH_PREFIX, IdRefRewriter, build_search_snippet, escape_html, parse_rust_log_level,
     relativize_under_data_dir, resolve_under_data_dir, rewrite_relocatable_kv,
+    rust_log_level_from_env,
 };
 
 /// Exact fixed-point currency amount in micro-USD (`1 USD = 1_000_000` micros).
