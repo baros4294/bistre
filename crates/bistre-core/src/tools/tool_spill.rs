@@ -140,10 +140,15 @@ pub(crate) fn read_thread_blob(
     if let Some(stop_line) = stopped_at {
         out.extend(["[stopped at line ", &stop_line.to_string(), "]\n"]);
     }
+    let wrapped = crate::tools::untrusted::wrap_untrusted_bounded(
+        &format!("blob:{name}"),
+        &out,
+        MAX_BLOB_READ_BYTES,
+    );
     Ok(ToolExecutionOutput::readonly(
         "read",
         format!("read blob:{name} L{from}-{actual_to}"),
-        out,
+        wrapped,
     ))
 }
 
@@ -356,10 +361,15 @@ pub(crate) fn grep_thread_blob(
     } else if truncated {
         out.push_str("[truncated]\n");
     }
+    let wrapped = crate::tools::untrusted::wrap_untrusted_bounded(
+        &format!("blob_grep:{name}"),
+        &out,
+        MAX_BLOB_READ_BYTES,
+    );
     Ok(ToolExecutionOutput::readonly(
         "blob_grep",
         format!("blob_grep {name}: {matched} match(es)"),
-        out,
+        wrapped,
     ))
 }
 
