@@ -87,6 +87,42 @@ void registerSlashDispatchAndForkTests() {
     },
   );
 
+  testWidgets(
+    'Slash /clear copy matches non-destructive new-chat behavior and slash labels are unique',
+    (t) async {
+      final gw = seedTripGateway();
+      await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
+        final origId = s.controller.activeThread!.id;
+        await t.tap(_composerEditable());
+        await t.enterText(_composerEditable(), '/');
+        await pumpFrames(t, 2);
+        final menu = t.widget<ComposerTriggerMenu>(
+          find.byType(ComposerTriggerMenu),
+        );
+        final clearItem = menu.items.singleWhere((i) => i.token == '/clear');
+        expect(clearItem.description, s.t(L10nKey.composerSlashClearDesc));
+        expect(clearItem.icon, BistreUiIcon.newChat);
+        final labels = menu.items.map((i) => i.label).toList();
+        final descs = menu.items.map((i) => i.description).toList();
+        expect(labels.toSet().length, labels.length);
+        expect(descs.toSet().length, descs.length);
+
+        await t.enterText(_composerEditable(), '/clear');
+        await t.pump();
+        final sendBtn = find.byWidgetPredicate(
+          (w) =>
+              w is BistreInteractive &&
+              w.semanticsLabel == s.t(L10nKey.shellComposerSend),
+        );
+        await t.tap(sendBtn);
+        await pumpFrames(t, 2);
+        expect(s.controller.activeThread!.id, isNot(origId));
+        expect(s.controller.visibleBranchNodes, isEmpty);
+        expect(s.controller.threads.any((th) => th.id == origId), isTrue);
+      });
+    },
+  );
+
   testWidgets('SessionTreeOverlay fork button calls forkThread with node ID', (
     t,
   ) async {

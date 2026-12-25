@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -253,10 +255,10 @@ void registerThreadExportTests() {
         'export',
       );
       await t.pumpAndSettle();
-      for (final fmt in ChatExportFormat.values) {
-        expect(find.text(s.t(fmt.paletteKey)), findsOneWidget);
-      }
-      await tapVisible(t, find.text(s.t(L10nKey.paletteExportMarkdown)));
+      expect(find.text(s.t(L10nKey.paletteExportChat)), findsOneWidget);
+      await tapVisible(t, find.text(s.t(L10nKey.paletteExportChat)));
+      expect(find.byKey(const ValueKey('thread_export_sheet')), findsOneWidget);
+      await tapSettled(t, find.byKey(const ValueKey('thread_export_confirm')));
       expect(
         (
           gw.callsTo('exportThread').last.named['format'],
@@ -267,4 +269,84 @@ void registerThreadExportTests() {
       );
     });
   });
+
+  testWidgets(
+    'CommandPalette Quick Actions lead with New chat, unify Studio, and distinguish search icons',
+    (t) async {
+      final gw = RecordingStubGateway();
+      gw.seedThread(title: 'Daily Notes', updatedAtMs: 2000);
+      await withShell(t, gw: gw, (s) async {
+        s.controller.toggleCommandPalette();
+        await t.pumpAndSettle();
+        final pal = find.byType(CommandPalette);
+        final rows = find.descendant(of: pal, matching: find.byType(InkText));
+        final labels = t
+            .widgetList<InkText>(rows)
+            .map((w) => w.data)
+            .toList(growable: false);
+        final actionsIdx = labels.indexOf(s.t(L10nKey.paletteSectionActions));
+        expect(actionsIdx, greaterThanOrEqualTo(0));
+        expect(labels[actionsIdx + 1], s.t(L10nKey.shortcutNewFolio));
+        expect(
+          find.descendant(
+            of: pal,
+            matching: find.text(s.t(L10nKey.shortcutTheme)),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: pal,
+            matching: find.text(s.t(L10nKey.shortcutLayout)),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: pal,
+            matching: find.text(s.t(L10nKey.chatInspectorTitle)),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: pal,
+            matching: find.text(s.t(L10nKey.studioTitle)),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: pal,
+            matching: find.text(s.t(L10nKey.paletteExportChat)),
+          ),
+          findsOneWidget,
+        );
+
+        BistreUiIcon iconFor(L10nKey key) {
+          final tile = find.ancestor(
+            of: find.descendant(of: pal, matching: find.text(s.t(key))),
+            matching: find.byType(Row),
+          );
+          return t
+              .widget<BistreIcon>(
+                find
+                    .descendant(
+                      of: tile.first,
+                      matching: find.byType(BistreIcon),
+                    )
+                    .first,
+              )
+              .icon;
+        }
+
+        expect(iconFor(L10nKey.shortcutFindInChat), BistreUiIcon.search);
+        expect(iconFor(L10nKey.shortcutSearch), BistreUiIcon.chat);
+        expect(
+          iconFor(L10nKey.shortcutFindInChat),
+          isNot(iconFor(L10nKey.shortcutSearch)),
+        );
+      });
+    },
+  );
 }

@@ -1948,11 +1948,11 @@
       "max_chars": 40,
       "placeholders": {}
     },
-    "chat.inspector.usage_spend_limit": {
-      "message": "Spend limit",
-      "context": "Section header in Chat parameters for active chat token usage, cost, and spend cap",
-      "tone": "calm_editorial",
-      "max_chars": 40,
+    "chat.inspector.usage_title": {
+      "message": "Chat usage",
+      "context": "Section header in Studio Chat tab for active chat token and cost readout",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "chat.jump_to_latest": {
@@ -4109,8 +4109,8 @@
       "placeholders": {}
     },
     "composer.slash.clear_desc": {
-      "message": "Start a fresh conversation",
-      "context": "Description for /clear slash command",
+      "message": "Start a new chat (keeps this one)",
+      "context": "Description for /clear slash command: opens a new chat without deleting the current one",
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
@@ -5015,25 +5015,11 @@
       "max_chars": 40,
       "placeholders": {}
     },
-    "palette.export_html": {
-      "message": "Export chat as HTML (Print / PDF)",
-      "context": "Command palette action to export the active chat as print-ready HTML",
+    "palette.export_chat": {
+      "message": "Export chat...",
+      "context": "Command palette action to open the chat export sheet",
       "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "palette.export_json": {
-      "message": "Export chat as JSON",
-      "context": "Command palette action to export the active chat as JSON",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "palette.export_markdown": {
-      "message": "Export chat as Markdown",
-      "context": "Command palette action to export the active chat as Markdown",
-      "tone": "concise_action",
-      "max_chars": 36,
+      "max_chars": 32,
       "placeholders": {}
     },
     "palette.placeholder": {

@@ -18,6 +18,7 @@ import '../chrome/command_palette.dart';
 import '../chrome/global_search_modal.dart';
 import '../chrome/inline_editor_dialog.dart';
 import '../chrome/tab_switcher_modal.dart';
+import '../chrome/thread_export_sheet.dart';
 import '../controller/folio_controller.dart';
 import 'folio_shell_parts.dart';
 
@@ -147,12 +148,13 @@ Widget buildFolioModalOverlays({
   ),
   builder: (context, _, _) => _overlayStack(<Widget>[
     ..._buildNavigationOverlays(
+      context,
       controller,
-      isWide,
-      canDockInspector,
-      onTriggerFindInChat,
-      onTriggerSearch,
-      onSelectGlobalSearchHit,
+      isWide: isWide,
+      canDockInspector: canDockInspector,
+      onTriggerFindInChat: onTriggerFindInChat,
+      onTriggerSearch: onTriggerSearch,
+      onSelectGlobalSearchHit: onSelectGlobalSearchHit,
       globalSearchInitialQuery: globalSearchInitialQuery,
     ),
     if (controller.pinnedPanelOpen)
@@ -179,12 +181,14 @@ Widget _overlayStack(List<Widget> overlays) => overlays.isEmpty
     : Stack(fit: StackFit.expand, children: overlays);
 
 List<Widget> _buildNavigationOverlays(
-  FolioController ctrl,
-  bool isWide,
-  bool canDockInspector,
-  VoidCallback onTriggerFindInChat,
-  VoidCallback onTriggerSearch,
-  void Function(EngineSearchHit hit, String query) onSelectGlobalSearchHit, {
+  BuildContext context,
+  FolioController ctrl, {
+  required bool isWide,
+  required bool canDockInspector,
+  required VoidCallback onTriggerFindInChat,
+  required VoidCallback onTriggerSearch,
+  required void Function(EngineSearchHit hit, String query)
+  onSelectGlobalSearchHit,
   required String globalSearchInitialQuery,
 }) => <Widget>[
   if (!ctrl.settingsOpen && !canDockInspector && ctrl.workbenchOpen)
@@ -202,6 +206,12 @@ List<Widget> _buildNavigationOverlays(
       controller: ctrl,
       onTriggerFindInChat: onTriggerFindInChat,
       onTriggerSearch: onTriggerSearch,
+      onTriggerExport: () => unawaited(
+        pushBistreModal(
+          context,
+          (c) => ThreadExportSheet(controller: ctrl, onClose: c),
+        ),
+      ),
     ),
   if (ctrl.globalSearchOpen)
     GlobalSearchModal(
