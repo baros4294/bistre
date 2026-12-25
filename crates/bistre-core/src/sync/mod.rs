@@ -14,6 +14,8 @@ pub(crate) mod service;
 pub(crate) mod webdav;
 
 #[cfg(test)]
+mod barrier_tests;
+#[cfg(test)]
 mod restore_tests;
 #[cfg(test)]
 mod tests;
