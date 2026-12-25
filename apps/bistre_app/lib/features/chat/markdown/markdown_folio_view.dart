@@ -22,6 +22,7 @@ import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import 'markdown_code_card.dart';
 import 'math_folio_view.dart';
 import 'mermaid_canvas_view.dart';
+import 'streaming_markdown_tracker.dart';
 
 export 'code_syntax_highlighter.dart' show highlightCodeSpans;
 export 'markdown_code_card.dart' show kCodeChunkLines;
@@ -84,16 +85,21 @@ class MarkdownFolioView extends StatefulWidget {
   }
 
   @visibleForTesting
-  static List<Map<String, Object?>> parseBlocks(String source) {
+  static List<Map<String, Object?>> parseBlocks(
+    String source, {
+    bool cacheResult = true,
+  }) {
     if (source.isEmpty) return const <Map<String, Object?>>[];
     final normalized = _normalizeTexDelimiters(source);
-    final cached = _astCache.remove(normalized);
-    if (cached != null) {
-      _astCache[normalized] = cached;
-      return cached;
+    if (cacheResult) {
+      final cached = _astCache.remove(normalized);
+      if (cached != null) {
+        _astCache[normalized] = cached;
+        return cached;
+      }
     }
     final blocks = _parseFromRust(normalized);
-    if (normalized.length <= 32768) {
+    if (cacheResult && normalized.length <= 32768) {
       if (_astCache.length >= _kMaxCacheEntries) {
         _astCache.remove(_astCache.keys.first);
       }
@@ -134,6 +140,11 @@ class MarkdownFolioView extends StatefulWidget {
 }
 
 class _MarkdownFolioViewState extends State<MarkdownFolioView> {
+  final StreamingMarkdownTracker _tracker = StreamingMarkdownTracker();
+  final List<Widget> _committedWidgets = <Widget>[];
+  int _builtCommittedCount = 0;
+  Object? _committedVisualKey;
+
   void _openLink(String url) {
     final opener = widget.onOpenLink;
     if (opener != null) {
@@ -143,19 +154,151 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     unawaited(BistreDesktopHost.openWebLink(url));
   }
 
+  void _clearStreamingState() {
+    if (_builtCommittedCount == 0 && _tracker.isEmpty) return;
+    _tracker.reset();
+    _committedWidgets.clear();
+    _builtCommittedCount = 0;
+    _committedVisualKey = null;
+  }
+
+  Widget _buildRopeCodeCard({
+    required String language,
+    required int codeStart,
+    required int codeEnd,
+    required bool isOpen,
+  }) => RepaintBoundary(
+    key: ValueKey<int>(codeStart),
+    child: FencedCodeCard(
+      language: language,
+      code: '',
+      sourceRope: widget.streamRope,
+      sourceBuffer: widget.streamRope == null ? widget.markdown : null,
+      codeStart: codeStart,
+      codeEnd: codeEnd,
+      onCopyCode: widget.onCopyCode,
+      onSave: widget.onSaveCode,
+      startFolded: widget.foldCodeBlocks,
+      isOpen: isOpen,
+    ),
+  );
+
+  Widget _buildStreamingBody(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController? l10n,
+    TextStyle baseStyle,
+    double gap,
+  ) {
+    final didReset = _tracker.sync(
+      streamId: widget.streamId,
+      rope: widget.streamRope,
+      markdown: widget.markdown,
+      parseBlocks: (slice, {required bool isTail}) =>
+          MarkdownFolioView.parseBlocks(
+            isTail ? _stabilizeStreamingMarkdown(slice) : slice,
+            cacheResult: false,
+          ),
+    );
+    if (_tracker.isEmpty) return const SizedBox.shrink();
+    final contentDir = _tracker.contentDir ?? Directionality.of(context);
+    return RepaintBoundary(
+      child: Directionality(
+        textDirection: contentDir,
+        child: Builder(
+          builder: (innerContext) {
+            final hasSearch =
+                SearchHighlightScope.maybeOf(innerContext) != null;
+            final visualKey = (
+              theme,
+              l10n?.activeLocale,
+              widget.compact,
+              widget.renderMath,
+              widget.foldCodeBlocks,
+              contentDir,
+              widget.onSaveCode != null,
+            );
+            if (didReset || hasSearch || _committedVisualKey != visualKey) {
+              _committedWidgets.clear();
+              _builtCommittedCount = 0;
+              _committedVisualKey = hasSearch ? null : visualKey;
+            }
+            final segments = _tracker.committedSegments;
+            for (var i = _builtCommittedCount; i < segments.length; i++) {
+              final seg = segments[i];
+              final segWidgets = switch (seg) {
+                CommittedAstSegment(:final blocks) => _buildBlockList(
+                  innerContext,
+                  theme,
+                  l10n,
+                  blocks,
+                  baseStyle,
+                  gap: gap,
+                ),
+                CommittedFenceSegment(
+                  :final language,
+                  :final codeStart,
+                  :final codeEnd,
+                ) =>
+                  <Widget>[
+                    _buildRopeCodeCard(
+                      language: language,
+                      codeStart: codeStart,
+                      codeEnd: codeEnd,
+                      isOpen: false,
+                    ),
+                  ],
+              };
+              if (segWidgets.isEmpty) continue;
+              if (_committedWidgets.isNotEmpty) {
+                _committedWidgets.add(SizedBox(height: gap));
+              }
+              _committedWidgets.addAll(segWidgets);
+            }
+            _builtCommittedCount = segments.length;
+
+            final openFence = _tracker.openFenceTail;
+            final tailWidgets = openFence != null
+                ? <Widget>[
+                    _buildRopeCodeCard(
+                      language: openFence.language,
+                      codeStart: openFence.codeStart,
+                      codeEnd: openFence.codeEnd,
+                      isOpen: true,
+                    ),
+                  ]
+                : _buildBlockList(
+                    innerContext,
+                    theme,
+                    l10n,
+                    _tracker.tailBlocks,
+                    baseStyle,
+                    gap: gap,
+                  );
+            final children = <Widget>[
+              ..._committedWidgets,
+              if (_committedWidgets.isNotEmpty && tailWidgets.isNotEmpty)
+                SizedBox(height: gap),
+              ...tailWidgets,
+            ];
+            return LineSelection(
+              key: ValueKey<String?>(l10n?.activeLocale),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: children,
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final rawSource = widget.streamRope?.sliceFrom(0) ?? widget.markdown;
-    if (rawSource.trim().isEmpty) return const SizedBox.shrink();
-    final source = widget.isStreaming
-        ? _stabilizeStreamingMarkdown(rawSource)
-        : rawSource;
-
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.maybeOf(context);
-    final blocks = MarkdownFolioView.parseBlocks(source);
-    if (blocks.isEmpty) return const SizedBox.shrink();
-
     final baseStyle = widget.compact
         ? BistreTypography.bodyCompact(
             theme.inkSecondary,
@@ -166,8 +309,19 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
             config: theme.typography,
           );
     final gap = widget.compact ? 6.0 : 10.0;
-    final contentDir = contentDirection(source) ?? Directionality.of(context);
-    final body = Directionality(
+    if (widget.isStreaming) {
+      return _buildStreamingBody(context, theme, l10n, baseStyle, gap);
+    }
+    _clearStreamingState();
+    final rawSource = widget.streamRope?.sliceFrom(0) ?? widget.markdown;
+    if (rawSource.trim().isEmpty) return const SizedBox.shrink();
+
+    final blocks = MarkdownFolioView.parseBlocks(rawSource);
+    if (blocks.isEmpty) return const SizedBox.shrink();
+
+    final contentDir =
+        contentDirection(rawSource) ?? Directionality.of(context);
+    return Directionality(
       textDirection: contentDir,
       child: Builder(
         builder: (innerContext) {
@@ -190,7 +344,6 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         },
       ),
     );
-    return widget.isStreaming ? RepaintBoundary(child: body) : body;
   }
 
   static final RegExp _kDetailsOpenRe = RegExp(
