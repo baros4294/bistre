@@ -260,37 +260,12 @@ async fn listen_loop(
                 return;
             }
             Ok(StreamEnd::Unauthorized) => {
-                match crate::mcp::oauth::force_refresh_oauth_access_token(
-                    &transport,
-                    &vault,
-                    &server.id,
-                    &server.url,
-                    active_bearer.as_deref(),
-                    crate::engine_runs::utc_now_unix_ms(),
-                )
-                .await
-                {
-                    Ok(Some(refreshed)) if Some(refreshed.as_str()) != active_bearer.as_deref() => {
-                        *lock_or_recover(&current_bearer, "mcp_listen_bearer") = Some(refreshed);
-                        failures = 0;
-                        wait = LISTEN_RETRY_MIN;
-                        continue;
-                    }
-                    Ok(_) => {
-                        tracing::info!(
-                            server = %server.id,
-                            "mcp listen stream unauthorized with no refreshable oauth token"
-                        );
-                        decline(&server.id, print);
-                        return;
-                    }
-                    Err(err) => {
-                        if record_listen_failure(&server.id, &mut failures, &err, "oauth refresh") {
-                            decline(&server.id, print);
-                            return;
-                        }
-                    }
-                }
+                tracing::info!(
+                    server = %server.id,
+                    "mcp listen stream unauthorized; stopping listener"
+                );
+                decline(&server.id, print);
+                return;
             }
             Ok(StreamEnd::Ended) => {
                 failures = 0;

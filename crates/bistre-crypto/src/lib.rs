@@ -54,6 +54,14 @@ pub fn sha256_hex(payload: &[u8]) -> String {
     hex::encode(hasher.finalize())
 }
 
+/// Generates a 128-bit cryptographic random lowercase hex nonce (32 hex chars).
+pub fn random_nonce_hex() -> BistreResult<String> {
+    let mut bytes = [0_u8; 16];
+    getrandom::fill(&mut bytes)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "csprng_failed"))?;
+    Ok(hex::encode(bytes))
+}
+
 /// Incremental SHA-256 for streamed payloads (OTA downloads hash 64 KiB chunks as they arrive).
 #[derive(Debug, Clone, Default)]
 pub struct Sha256Stream {

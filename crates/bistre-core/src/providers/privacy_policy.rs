@@ -16,7 +16,6 @@ pub use crate::capability_cache::{
 pub use crate::diag_log::redact_secrets;
 pub use crate::error_policy::{Http400Heal, apply_next_heal_with_extracted};
 pub use crate::media::voice::{LiveTarget, live_ws_target};
-pub use crate::providers::provider_share::ProviderSharePayload;
 pub use crate::raw_exchange::{
     clear as clear_raw_exchange, get as get_raw_exchange, record_request_if_allowed,
 };
@@ -112,14 +111,10 @@ pub(crate) struct StreamRequestOptions<'a> {
     pub model_max_output: Option<u32>,
     /// Persistent negative capabilities cached for this `(endpoint, model)`.
     pub(crate) cached_caps: Vec<CachedCapability>,
-    /// Disables multi-hop client-side Gemini continuation loops.
-    pub disable_continuation: bool,
     /// One-off utility call disabling prompt-cache writes.
     pub disable_prompt_cache: bool,
     /// Converts historical tool calls into compact plain text when tools are disabled.
     pub flatten_tool_history: bool,
-    /// Explicit Gemini `REQUIRES_CONTINUATION` token supplied by the kernel continuation plan.
-    pub continuation_token: Option<&'a str>,
     /// Optional explicit Gemini `cachedContents/<id>` resource name for `generateContent` reuse.
     pub gemini_cached_content: Option<&'a str>,
 }
@@ -157,10 +152,8 @@ impl Default for StreamRequestOptions<'_> {
             model_supports_reasoning: None,
             model_max_output: None,
             cached_caps: Vec::new(),
-            disable_continuation: false,
             disable_prompt_cache: false,
             flatten_tool_history: false,
-            continuation_token: None,
             gemini_cached_content: None,
         }
     }

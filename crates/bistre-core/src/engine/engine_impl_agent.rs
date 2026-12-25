@@ -7,8 +7,8 @@ use crate::off_worker::{in_place, off_worker};
 use crate::{
     AgentRunRecord, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord, Path, PowerGuardStatus,
-    ProviderProfile, RunStepRecord, SteeringLane, SteeringMessage, SystemPowerEvent, ThreadSummary,
-    Uuid, agent, broadcast, cron, hooks, mcp, skills,
+    RunStepRecord, SteeringLane, SteeringMessage, SystemPowerEvent, ThreadSummary, Uuid, agent,
+    broadcast, cron, hooks, mcp, skills,
 };
 use bistre_protocol::lock_or_recover;
 
@@ -44,8 +44,6 @@ impl InProcessEngine {
         self.kill_background_task(task_id: String) -> bool => Ok(self.bg_tasks.kill_task(&task_id));
         self.generate_thread_title(thread_id: String) -> ThreadSummary => self.generate_thread_title_inner(&thread_id).await;
         self.translate_node(thread_id: String, node_id: String, target_language: Option<String>) -> NodeRecord => self.translate_node_inner(&thread_id, &node_id, target_language.as_deref()).await;
-        self.export_provider_share_code(provider_id: String, include_api_key: bool) -> String => self.export_provider_share_code_inner(&provider_id, include_api_key);
-        self.import_provider_share_code(code: String) -> ProviderProfile => self.import_provider_share_code_inner(&code);
         self.list_nodes_window(thread_id: String, before_node_id: Option<String>, limit: usize) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_nodes_window(&thread_id, before_node_id.as_deref(), limit)).await;
         self.thread_history_rev(thread_id: String) -> i64 => self.thread_history_rev_inner(&thread_id);
         self.set_android_power_state(fgs_active: bool, battery_unrestricted: bool) -> PowerGuardStatus => { self.power.set_android_power_state(fgs_active, battery_unrestricted); let status = self.power.status(); emit(&self.events_tx, EngineEvent::PowerStatusChanged { status: status.clone() }); Ok(status) };
@@ -59,7 +57,7 @@ impl InProcessEngine {
         self.upsert_cron_job(job: CronJobRecord) -> CronJobRecord => { let mut job = job; if job.next_run_ms <= 0 { job.next_run_ms = cron::compute_next_run_unix_ms(&job.schedule_expr, utc_now_unix_ms())?; } let saved = self.storage.upsert_cron_job(job)?; cron::notify_cron_scheduler(); Ok(saved) };
         self.delete_cron_job(job_id: String) -> () => { self.storage.delete_cron_job(job_id)?; cron::notify_cron_scheduler(); Ok(()) };
         self.set_mcp_token(server_id: String, token: String) -> () => { let (s, v, t) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault), self.mcp_http.clone()); crate::off_worker::blocking(move || mcp::mcp_engine::rotate_mcp_token(&s, &v, &t, &server_id, &token)).await };
-        self.has_mcp_token(server_id: String) -> bool => { let v = std::sync::Arc::clone(&self.vault); crate::off_worker::blocking(move || Ok(v.contains(&mcp::bearer_vault_key(&server_id))? || v.contains(&mcp::mcp_vault::oauth_vault_key(&server_id))?)).await };
+        self.has_mcp_token(server_id: String) -> bool => { let v = std::sync::Arc::clone(&self.vault); crate::off_worker::blocking(move || v.contains(&mcp::bearer_vault_key(&server_id))).await };
         self.set_mcp_env_var(server_id: String, key: String, value: String) -> Vec<String> => { let (s, v) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault)); crate::off_worker::blocking(move || mcp::mcp_engine::set_mcp_env_var(&s, &v, &server_id, &key, &value)).await };
         self.list_mcp_env_keys(server_id: String) -> Vec<String> => { let s = std::sync::Arc::clone(&self.storage); crate::off_worker::blocking(move || Ok(mcp::mcp_engine::list_mcp_env_keys(&s, &server_id))).await };
         self.discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport => { let r = mcp::discover_mcp_server_with_vault(&self.mcp_http, &server, &self.vault).await?; let sb = self.load_mcp_bearer(&server.id); let eff = crate::mcp_refresh::effective_bearer_token(&self.vault, &server.id, sb.as_deref()); crate::mcp_refresh::store_tools(&self.storage, &server.id, &r.tools, utc_now_unix_ms(), &crate::mcp_refresh::auth_context(eff.as_deref())); Ok(r) };
@@ -76,19 +74,10 @@ impl InProcessEngine {
     ) -> BistreResult<String> {
         let skill = Path::new(skill_path);
         let ws = workspace_root.trim();
-        let ws_err = if ws.is_empty() {
-            None
-        } else {
-            match skills::load_skill_body(Path::new(ws), skill) {
-                Ok(body) => return Ok(body),
-                Err(err) => Some(err),
-            }
-        };
-        let app_root = crate::skill_install::skills_dir(&self.data_dir);
-        match skills::load_skill_body(&app_root, skill) {
-            Ok(body) => Ok(body),
-            Err(app_err) => Err(ws_err.unwrap_or(app_err)),
+        if ws.is_empty() {
+            return Err(crate::tool_spill::err_not_found("skill_not_found"));
         }
+        skills::load_skill_body(Path::new(ws), skill)
     }
 
     fn emit_steering_queue_changed(&self, thread_id: &str, wake: bool) -> BistreResult<()> {
@@ -159,16 +148,12 @@ impl InProcessEngine {
         }
         let mut runs = std::mem::take(&mut *lock_or_recover(&self.run_tasks, "run_tasks"));
         let grace = stdio_grace.unwrap_or(crate::mcp_stdio::STDIO_SHUTDOWN_GRACE);
-        let (_runs_clean, _sub_clean, _bg_clean, _stdio_clean) = tokio::join!(
+        let (_runs_clean, _bg_clean, _stdio_clean) = tokio::join!(
             agent::bg_task_io::drain_join_set(&mut runs, run_drain_timeout, "runs"),
-            self.subagent_registry.drain_all(run_drain_timeout),
             self.bg_tasks.terminate_all_tasks(run_drain_timeout),
             crate::mcp_stdio::close_all_stdio_sessions_within(grace),
         );
-        let (_tail_sub_clean, _tail_bg_clean) = tokio::join!(
-            self.subagent_registry.drain_all(run_drain_timeout),
-            self.bg_tasks.terminate_all_tasks(run_drain_timeout),
-        );
+        let _tail_bg_clean = self.bg_tasks.terminate_all_tasks(run_drain_timeout).await;
         crate::mcp_listen::stop_all();
         self.pricing.stop_sync().await;
         self.storage.shutdown()?;
@@ -180,7 +165,6 @@ impl InProcessEngine {
         turn: crate::engine::engine_queries::PreparedTurn,
         parent_user_node_id: String,
         origin: agent::RunApprovalPolicy,
-        continuation_seed: Option<crate::continuation::ContinuationSeed>,
     ) -> BistreResult<String> {
         let permit = self.try_acquire_maintenance_read("run_store_swap_in_progress")?;
         let durable_run = self.storage.create_agent_run(crate::CreateAgentRunParams {
@@ -192,13 +176,7 @@ impl InProcessEngine {
             unattended_policy: origin.policy,
             worktree_path: origin.sandbox.map(|p| p.display().to_string()),
         })?;
-        self.spawn_run_worker_with_permit(
-            turn,
-            durable_run,
-            parent_user_node_id,
-            continuation_seed,
-            permit,
-        )
+        self.spawn_run_worker_with_permit(turn, durable_run, parent_user_node_id, permit)
     }
 
     pub(crate) fn resume_auto_resumed_run(&self, run_id: &str, thread_id: &str) {
@@ -232,9 +210,7 @@ impl InProcessEngine {
         })();
         match prepared {
             Ok((turn, durable_run, parent_node_id)) => {
-                if let Err(err) =
-                    self.spawn_durable_run_worker(turn, durable_run, parent_node_id, None)
-                {
+                if let Err(err) = self.spawn_durable_run_worker(turn, durable_run, parent_node_id) {
                     fail_auto_resume_with(&self.storage, &self.events_tx, run_id, thread_id, &err);
                 }
             }
@@ -257,7 +233,6 @@ impl InProcessEngine {
     /// (send, edit, regenerate) never overlaps it or commits after it.
     pub(crate) async fn stop_previous_run(&self, thread_id: &str) {
         self.bg_tasks.kill_thread_tasks(thread_id);
-        self.subagent_registry.signal_thread(thread_id);
         let done = lock_or_recover(&self.run_done, "run_done")
             .get(thread_id)
             .cloned();
@@ -279,16 +254,6 @@ impl InProcessEngine {
                     "previous run did not stop in time; starting the new run anyway"
                 );
             }
-        }
-        if !self
-            .subagent_registry
-            .drain_thread(thread_id, crate::PREVIOUS_RUN_STOP_TIMEOUT)
-            .await
-        {
-            tracing::warn!(
-                thread_id,
-                "active subagents did not drain in time; aborted stragglers"
-            );
         }
     }
 }
@@ -357,16 +322,9 @@ impl InProcessEngine {
         turn: crate::engine::engine_queries::PreparedTurn,
         durable_run: AgentRunRecord,
         parent_user_node_id: String,
-        continuation_seed: Option<crate::continuation::ContinuationSeed>,
     ) -> BistreResult<String> {
         let permit = self.try_acquire_maintenance_read("run_store_swap_in_progress")?;
-        self.spawn_run_worker_with_permit(
-            turn,
-            durable_run,
-            parent_user_node_id,
-            continuation_seed,
-            permit,
-        )
+        self.spawn_run_worker_with_permit(turn, durable_run, parent_user_node_id, permit)
     }
 
     fn spawn_run_worker_with_permit(
@@ -374,7 +332,6 @@ impl InProcessEngine {
         turn: crate::engine::engine_queries::PreparedTurn,
         durable_run: AgentRunRecord,
         parent_user_node_id: String,
-        continuation_seed: Option<crate::continuation::ContinuationSeed>,
         maintenance_permit: tokio::sync::OwnedRwLockReadGuard<()>,
     ) -> BistreResult<String> {
         use std::sync::{Arc, atomic::Ordering};
@@ -434,7 +391,6 @@ impl InProcessEngine {
                 gen_params,
                 stateless_default,
                 max_steps,
-                continuation_seed,
                 hydration,
             ))
             .await;

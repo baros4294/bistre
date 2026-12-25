@@ -6,11 +6,9 @@ use bistre_protocol::{BistreError, BistreResult, NodeRecord, lock_or_recover};
 use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
 
 use crate::agent_tools::ActiveToolCatalog;
-use crate::continuation::ContinuationSeed;
-use crate::engine::continuation_plan::{ContinuationPlan, stream_outcome_from_seed};
+use crate::engine::crash_resume::RunDisposition;
 use crate::engine::run_machine::{
     RunEffect, RunEvent, RunKind, RunMachineConfig, RunMachineState, ToolBatchResult,
-    continuation::ContinuationDispatch,
     interpreter::{
         RunEffectAdapter, RunMachineHydration, persist_live_status, run_effect_loop, sleep_or_wake,
         wait_persisted_backoff,
@@ -23,7 +21,7 @@ use crate::provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides};
 use crate::replay_policy::{ReplayContext, StoredToolCall};
 pub(crate) use crate::turn_context::{
     StreamServices, UNLIMITED_RUN_STEPS, UnpricedAllowances, load_turn_context,
-    reserve_paid_request, utc_day_start_unix_ms, utc_now_unix_ms, with_user_name,
+    utc_day_start_unix_ms, utc_now_unix_ms, with_user_name,
 };
 use crate::wallet::SpendReservation;
 use crate::{
@@ -59,8 +57,6 @@ pub(super) struct PreparedStep {
     pub(super) estimated_input_tokens: u64,
     pub(super) reservation: Option<SpendReservation>,
     pub(super) extra_reservations: Vec<SpendReservation>,
-    pub(super) active_continuation_plan: Option<ContinuationPlan>,
-    pub(super) continuation_dispatch: ContinuationDispatch,
     pub(super) hop_is_continuation: bool,
 }
 
@@ -174,10 +170,9 @@ impl DurableRun<'_> {
         state: &RunMachineState,
         request_id: String,
         step_index: u32,
-        continuation: Option<ContinuationPlan>,
     ) -> RunEvent {
         self.sync_ui_step(step_index);
-        let mut step = match self.prepare_step(state, continuation).await {
+        let mut step = match self.prepare_step().await {
             StepPrep::Ready(s) => s,
             StepPrep::Cancelled => return RunEvent::CancelRequested,
             StepPrep::Fatal(err, detail) => {
@@ -242,7 +237,7 @@ impl DurableRun<'_> {
             self.run_started.elapsed().as_secs(),
         );
         crate::diag_log::record("debug", "turn_meter", &meter);
-        let helper_ctx = crate::delegate::HelperContext {
+        let helper_ctx = agent::spawn_subagent::HelperContext {
             provider: self.provider,
             keys: self.keys,
             model: self.model,
@@ -347,7 +342,7 @@ impl DurableRun<'_> {
                 rates,
             };
             let (cancelled, failed_key, cost) = crate::media_gen::run(&turn, route).await;
-            let disp = crate::continuation::RunDisposition::classify(cancelled, failed_key, None);
+            let disp = RunDisposition::classify(cancelled, failed_key, None);
             let (st, tx, tid, rid) = (self.storage, self.events_tx, self.thread_id, self.run_id);
             crate::turn_context::finish_run(st, tx, tid, rid, &disp, 0, cost);
             return (self.current_stream_node_id, cancelled, disp.is_failed());
@@ -362,7 +357,7 @@ impl DurableRun<'_> {
             }
         };
         let (c, f, r) = (s.cancelled, s.failed_key, s.incomplete_reason);
-        let disp = crate::continuation::RunDisposition::classify(c, f, r);
+        let disp = RunDisposition::classify(c, f, r);
         (self.current_stream_node_id, c, disp.is_failed())
     }
 }
@@ -388,11 +383,9 @@ impl RunEffectAdapter for DurableRun<'_> {
             RunEffect::InvokeLlm {
                 request_id,
                 step_index,
-                continuation,
                 ..
             } => Ok(Some(
-                self.invoke_llm_effect(state, request_id, step_index, continuation)
-                    .await,
+                self.invoke_llm_effect(state, request_id, step_index).await,
             )),
             RunEffect::ExecuteToolBatch {
                 assistant_node_id,
@@ -459,7 +452,6 @@ pub(crate) async fn execute_durable_stream_loop(
     gen_params: GenerationParams,
     stateless_default: bool,
     max_steps: u32,
-    continuation_seed: Option<ContinuationSeed>,
     hydration: RunMachineHydration,
 ) -> (String, bool, bool) {
     let initial_adv = crate::provider_prefs::load_provider_advanced(storage, &provider.id);
@@ -468,9 +460,6 @@ pub(crate) async fn execute_durable_stream_loop(
     let model_rates =
         initial_adv.resolve_rates(model, services.pricing.rates_for(&scope, model).await);
     let wired = crate::media_gen::chat_wire_for(wired, model_rates.as_ref());
-    let (accumulated_res, manual_continue_source_id, incomplete_reason) = continuation_seed
-        .map(stream_outcome_from_seed)
-        .map_or((None, None, None), |(o, s, r)| (Some(o), Some(s), Some(r)));
     let mut initial_state = RunMachineState::new(RunMachineConfig {
         run_id: run_id.to_owned(),
         thread_id: thread_id.to_owned(),
@@ -482,7 +471,6 @@ pub(crate) async fn execute_durable_stream_loop(
     initial_state.step_index = hydration.step_index;
     initial_state.run_step_seq = hydration.run_step_seq;
     initial_state.total_cost = hydration.total_cost;
-    initial_state.incomplete_reason = incomplete_reason;
     let media_out = initial_adv
         .output_modalities(model, model_rates.clone())
         .unwrap_or_default();
@@ -523,8 +511,8 @@ pub(crate) async fn execute_durable_stream_loop(
         retry_started: None,
         pending_retry_err: None,
         reactive_wakeups: 0,
-        accumulated_res,
-        manual_continue_source_id,
+        accumulated_res: None,
+        manual_continue_source_id: None,
         disable_chain_next_step: false,
         resume_paused: false,
         last_workspace_root: None,

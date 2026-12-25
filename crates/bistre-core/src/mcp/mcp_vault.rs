@@ -4,15 +4,12 @@
 //! fingerprinting.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 
 use bistre_crypto::LocalSecretVault;
 use bistre_protocol::BistreResult;
-use serde::{Deserialize, Serialize};
 
 use crate::invalid_input;
 use crate::mcp::McpServerConfig;
-use crate::mcp::mcp_support::mcp_err;
 use crate::process_util::is_blocked_overlay_env_key;
 
 /// Maximum environment variable key length accepted for stdio overlays.
@@ -26,92 +23,6 @@ const MAX_ENV_KEYS_PER_SERVER: usize = 64;
 #[must_use]
 pub(crate) fn env_vault_key(server_id: &str, env_key: &str) -> String {
     format!("mcp_env:{server_id}:{env_key}")
-}
-
-/// Vault key for one HTTP MCP server's OAuth 2.1 token set (`mcp_oauth:{server_id}`).
-#[must_use]
-pub(crate) fn oauth_vault_key(server_id: &str) -> String {
-    format!("mcp_oauth:{server_id}")
-}
-
-/// Vault-persisted OAuth 2.1 token set bound to one MCP server's canonical resource URI.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OAuthTokenSet {
-    pub access_token: String,
-    #[serde(default)]
-    pub refresh_token: Option<String>,
-    #[serde(default = "default_bearer_type")]
-    pub token_type: String,
-    #[serde(default)]
-    pub expires_at_unix_ms: Option<i64>,
-    #[serde(default)]
-    pub scope: Option<String>,
-    pub resource: String,
-    pub issuer: String,
-    pub token_endpoint: String,
-    pub client_id: String,
-}
-
-pub(crate) fn default_bearer_type() -> String {
-    "Bearer".to_owned()
-}
-
-impl fmt::Debug for OAuthTokenSet {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("OAuthTokenSet")
-            .field("access_token", &"[REDACTED]")
-            .field(
-                "refresh_token",
-                &self.refresh_token.as_ref().map(|_| "[REDACTED]"),
-            )
-            .field("token_type", &self.token_type)
-            .field("expires_at_unix_ms", &self.expires_at_unix_ms)
-            .field("scope", &self.scope)
-            .field("resource", &self.resource)
-            .field("issuer", &self.issuer)
-            .field("token_endpoint", &self.token_endpoint)
-            .field("client_id", &self.client_id)
-            .finish()
-    }
-}
-
-impl OAuthTokenSet {
-    /// Whether this token is expired (or within `skew_ms` of expiring) at `now_unix_ms`.
-    #[must_use]
-    pub fn is_expired(&self, now_unix_ms: i64, skew_ms: i64) -> bool {
-        self.expires_at_unix_ms
-            .is_some_and(|exp| now_unix_ms.saturating_add(skew_ms) >= exp)
-    }
-}
-
-/// Persists `tokens` sealed inside `LocalSecretVault` under `mcp_oauth:{server_id}`,
-/// clearing any stale static `mcp_bearer:{server_id}` so OAuth 2.1 tokens take precedence.
-pub fn save_oauth_tokens(
-    vault: &LocalSecretVault,
-    server_id: &str,
-    tokens: &OAuthTokenSet,
-) -> BistreResult<()> {
-    let encoded = serde_json::to_vec(tokens).map_err(|_| mcp_err("mcp_oauth_serialize"))?;
-    vault.put(&oauth_vault_key(server_id), &encoded)?;
-    vault.delete(&crate::mcp::bearer_vault_key(server_id))
-}
-
-/// Loads `server_id`'s OAuth 2.1 token set from `LocalSecretVault`.
-pub fn load_oauth_tokens(
-    vault: &LocalSecretVault,
-    server_id: &str,
-) -> BistreResult<Option<OAuthTokenSet>> {
-    let Some(bytes) = vault.get(&oauth_vault_key(server_id))? else {
-        return Ok(None);
-    };
-    let tokens: OAuthTokenSet =
-        serde_json::from_slice(&bytes).map_err(|_| mcp_err("mcp_oauth_vault_corrupt"))?;
-    Ok(Some(tokens))
-}
-
-/// Deletes `server_id`'s OAuth 2.1 token set from `LocalSecretVault`.
-pub fn delete_oauth_tokens(vault: &LocalSecretVault, server_id: &str) -> BistreResult<()> {
-    vault.delete(&oauth_vault_key(server_id))
 }
 
 /// Validates a user-configured stdio env key name (rejects loader/interpreter injection and

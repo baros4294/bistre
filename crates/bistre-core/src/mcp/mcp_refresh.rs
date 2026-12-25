@@ -62,21 +62,13 @@ pub(crate) fn auth_context(bearer: Option<&str>) -> String {
         })
 }
 
-/// Resolves the effective bearer/OAuth token string for auth-context fingerprinting and listen
-/// streams (stored vault OAuth 2.1 access token first so fresher rotated tokens are never
-/// shadowed by a stale static bearer argument, falling back to `static_bearer`).
+/// Resolves the effective static bearer token string for auth-context fingerprinting and listen
+/// streams.
 pub(crate) fn effective_bearer_token(
-    vault: &LocalSecretVault,
-    server_id: &str,
+    _vault: &LocalSecretVault,
+    _server_id: &str,
     static_bearer: Option<&str>,
 ) -> Option<String> {
-    if let Some(Some(tokens)) = crate::events::ok_or_warn(
-        crate::mcp::oauth::load_oauth_tokens(vault, server_id),
-        "failed to read mcp oauth token for auth context",
-    ) && !tokens.access_token.trim().is_empty()
-    {
-        return Some(tokens.access_token);
-    }
     static_bearer
         .map(str::trim)
         .filter(|t| !t.is_empty())

@@ -11,7 +11,7 @@ use bistre_protocol::{
 use bistre_storage::wal_maintenance::{ChunkKind, StagedChunkWrite, WAL_FLUSH_BYTES_HARD};
 
 use super::engine_runs::{DurableRun, PreparedStep};
-use crate::continuation::{IncompleteReason, classify_incomplete};
+use crate::engine::crash_resume::classify_incomplete;
 use crate::engine::run_machine::interpreter::compute_retry_backoff;
 use crate::engine::run_machine::{RunEvent, RunMachineState};
 use crate::engine::stream_stitch::HopLeadingEdgeBuffer;
@@ -19,6 +19,7 @@ use crate::events::{emit, note_write};
 use crate::turn_context::{DELTA_FRAME, emit_delta, reserve_paid_request};
 use crate::wallet::SpendReservation;
 use crate::{Arc, EngineEvent, providers};
+use bistre_protocol::run_machine::IncompleteReason;
 
 impl DurableRun<'_> {
     fn build_stream_options<'a>(
@@ -37,12 +38,7 @@ impl DurableRun<'_> {
             self.services.now_unix_ms(),
         );
         let tools_enabled = step.tool_catalog.trust_preset != TrustPreset::Off;
-        let chain_prev = step.chain.as_ref().map(|c| c.previous_id.as_str());
-        let (continuation_token, previous_server_id) =
-            match step.continuation_dispatch.gemini_token() {
-                Some((token, prev)) => (Some(token), prev.or(chain_prev)),
-                None => (None, chain_prev),
-            };
+        let previous_server_id = step.chain.as_ref().map(|c| c.previous_id.as_str());
         providers::StreamRequestOptions {
             replay_ctx: Some(&step.replay_ctx),
             tools_wire: (!step.tools_wire.is_empty()).then_some(step.tools_wire.as_slice()),
@@ -90,7 +86,6 @@ impl DurableRun<'_> {
             model_max_output: self.model_rates.as_ref().and_then(|r| r.max_output_tokens),
             cached_caps,
             flatten_tool_history: step.tools_wire.is_empty() && step.chain.is_none(),
-            continuation_token,
             ..providers::StreamRequestOptions::default()
         }
     }
@@ -264,21 +259,6 @@ impl DurableRun<'_> {
                 (&on_text, &on_thinking),
             )
             .await
-        } else if let Some(resumed) =
-            crate::engine::run_machine::continuation::try_resume_tier0_dispatch(
-                &step.continuation_dispatch,
-                &self.services.http,
-                self.provider,
-                self.keys,
-                &step.prov_adv,
-                &step.step_gen_params.reasoning_effort,
-                self.cancel_flag,
-                on_text,
-                on_thinking,
-            )
-            .await
-        {
-            resumed
         } else {
             let step_ref: &PreparedStep = step;
             let stream_opts = self.build_stream_options(step_ref, request_id, &transient_shots);

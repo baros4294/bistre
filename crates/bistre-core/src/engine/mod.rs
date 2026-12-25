@@ -1,7 +1,5 @@
-pub(crate) mod background_resume;
 pub(crate) mod chat_extras;
-pub(crate) mod continuation_plan;
-pub(crate) mod continuation_segments;
+pub(crate) mod crash_resume;
 pub(crate) mod durability;
 pub(crate) mod engine_client;
 pub(crate) mod engine_extras;

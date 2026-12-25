@@ -5,7 +5,6 @@ pub(crate) mod approval;
 pub(crate) mod bg_task_io;
 pub(crate) mod bg_tasks;
 pub mod cron;
-pub(crate) mod delegate;
 pub mod goal;
 pub mod hooks;
 pub(crate) mod prefix;
@@ -14,7 +13,7 @@ mod runner;
 pub mod shell_exec;
 pub(crate) mod shell_launch;
 pub(crate) mod shell_prefix_allowlist;
-pub(crate) mod subagent;
+pub(crate) mod spawn_subagent;
 pub(crate) mod tool_batch;
 pub(crate) mod tool_prefetch;
 

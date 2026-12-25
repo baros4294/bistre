@@ -327,16 +327,6 @@ impl crate::InProcessEngine {
         for thread_id in &thread_ids {
             self.stop_previous_run(thread_id).await;
             self.bg_tasks.kill_thread_tasks(thread_id);
-            if !self
-                .subagent_registry
-                .drain_thread(thread_id, crate::PREVIOUS_RUN_STOP_TIMEOUT)
-                .await
-            {
-                tracing::warn!(
-                    thread_id,
-                    "subagents did not drain before thread deletion; aborted stragglers"
-                );
-            }
             bistre_protocol::lock_or_recover(&self.thread_auto_approvals, "approval_memory")
                 .forget_thread(thread_id);
         }

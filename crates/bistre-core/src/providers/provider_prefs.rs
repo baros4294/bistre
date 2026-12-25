@@ -530,12 +530,6 @@ pub(crate) fn load_thread_reply_prefill(
 }
 
 #[cfg(test)]
-pub(crate) use crate::providers::provider_share::PROVIDER_SHARE_PREFIX;
-pub(crate) use crate::providers::provider_share::{
-    export_provider_share_code, import_provider_share_code,
-};
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::tempdir;

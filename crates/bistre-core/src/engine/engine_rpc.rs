@@ -8,8 +8,7 @@
 
 use base64::Engine as _;
 use bistre_protocol::{
-    SubagentControlRequest, SubagentInspectMode, SyncConfigInput, ToolApprovalDecision,
-    ToolApprovalResponse,
+    SubagentControlRequest, SubagentInspectMode, ToolApprovalDecision, ToolApprovalResponse,
 };
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -107,9 +106,7 @@ macro_rules! rpc_dispatch {
                 "get_checkpoint_blob" => { let (id,): (String,) = parse_params(params)?; to_payload(&engine.get_checkpoint_blob(id).await?.map(|b| to_base64(&b))) }
                 "transcribe_dictation_audio" => { let (b64,): (String,) = parse_params(params)?; to_payload(&engine.transcribe_dictation_audio(from_base64(&b64)?).await?) }
                 "respond_tool_approval_scoped" => { let (t, r, c, p): (String, String, String, ScopedApprovalPayload) = parse_params(params)?; let resp = match p { ScopedApprovalPayload::Full(f) => ToolApprovalResponse::new(f.decision, f.feedback, f.save_allowlist), ScopedApprovalPayload::DecisionOnly(d) => d.into() }; to_payload(&engine.respond_tool_approval(t, r, c, resp).await?) }
-                "apply_subagent_worktree" | "discard_subagent_worktree" | "get_subagent_conflict_diff" => { let (id,): (String,) = parse_params(params)?; let act = match method { "apply_subagent_worktree" => "apply", "discard_subagent_worktree" => "discard", _ => "diff" }; to_payload(&engine.manage_subagent_worktree(act.to_owned(), Some(id)).await?) }
-                "gc_subagent_worktrees" => to_payload(&engine.manage_subagent_worktree("gc".to_owned(), None).await?.message.parse::<u32>().unwrap_or(0)),
-                _ => dispatch_sync_rpc(engine, method, params).await,
+                _ => dispatch_prompt_rpc(engine, method, params).await,
             }
         }
     };
@@ -126,12 +123,10 @@ macro_rules! companion_rpc_dispatch {
         }
     };
 }
-macro_rules! sync_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_sync_rpc, dispatch_prompt_rpc; $($t)*); }; }
 macro_rules! prompt_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_prompt_rpc, dispatch_rewind_rpc; $($t)*); }; }
 macro_rules! rewind_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_rewind_rpc, dispatch_settings_rpc; $($t)*); }; }
 macro_rules! settings_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_settings_rpc, dispatch_render_rpc; $($t)*); }; }
 macro_rules! render_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_render_rpc, |_, _, _| async { Err(err_invalid("unknown_rpc_method")) }; $($t)*); }; }
-crate::sync::engine_ops::with_sync_rpc_table!(sync_rpc_dispatch);
 crate::catalog::prompts::with_prompt_rpc_table!(prompt_rpc_dispatch);
 crate::tools::engine_ops::with_rewind_rpc_table!(rewind_rpc_dispatch);
 crate::catalog::settings_projection::with_settings_rpc_table!(settings_rpc_dispatch);

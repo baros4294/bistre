@@ -39,28 +39,14 @@ pub(crate) const PRICE_CACHE_FORMAT: u32 = 10;
 pub(crate) const REGISTRY_FAILURE_COOLDOWN: Duration = Duration::from_mins(1);
 /// Maximum wait for one model's rate.
 pub(crate) const REGISTRY_MODEL_WAIT: Duration = Duration::from_millis(2_500);
-const MAX_CATALOG_BYTES: usize = 32 * 1024 * 1024;
+const MAX_CATALOG_BYTES: usize = 4 * 1024 * 1024;
 
-/// Ordered catalog sources: (name, URL). `output_modalities=all` lists image, video, speech,
-/// and transcription models too (the bare list holds text models only).
-pub(crate) const PRICING_SOURCES: [(&str, &str); 4] = [
-    (
-        "openrouter",
-        "https://openrouter.ai/api/v1/models?output_modalities=all",
-    ),
-    (
-        "openrouter_images",
-        "https://openrouter.ai/api/v1/images/models",
-    ),
-    (
-        "openrouter_videos",
-        "https://openrouter.ai/api/v1/videos/models",
-    ),
-    (
-        "litellm",
-        "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
-    ),
-];
+/// Single lean live catalog source: OpenRouter's unified model list (pricing, context windows,
+/// and modalities). Offline fallback rates cover common models when unreachable.
+pub(crate) const PRICING_SOURCES: [(&str, &str); 1] = [(
+    "openrouter",
+    "https://openrouter.ai/api/v1/models?output_modalities=all",
+)];
 
 /// One kind of content a model reads or writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

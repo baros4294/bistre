@@ -23,8 +23,8 @@ use super::mcp_support::{
     mcp_err,
 };
 use crate::mcp_era::{
-    HttpEra, ProbeVerdict, cached_http_era, forget_http_era, http_era_key, http_init_lock,
-    init_params, parse_init_version, probe_verdict, remember_http_era, with_modern_meta,
+    HttpEra, ProbeVerdict, cached_http_era, forget_http_era, http_init_lock, init_params,
+    parse_init_version, probe_verdict, remember_http_era, with_modern_meta,
 };
 
 /// Maximum total duration for an active streaming SSE MCP tool call (`10 min`, `D2-4`).
@@ -106,35 +106,16 @@ impl<'a> McpSession<'a> {
         match &self.auth {
             McpAuth::Static(tok) => Ok(tok.map(str::to_owned)),
             McpAuth::Vault { vault, server } => {
-                crate::mcp::oauth::resolve_mcp_http_auth(self.transport, vault, server).await
+                let key = crate::mcp::bearer_vault_key(&server.id);
+                Ok(crate::mcp::mcp_vault::read_vault_utf8(
+                    vault, &key, &server.id, "bearer",
+                ))
             }
         }
     }
 
-    async fn try_refresh_on_401(&mut self, rejected_bearer: Option<&str>) -> bool {
-        let McpAuth::Vault { vault, server } = &self.auth else {
-            return false;
-        };
-        match crate::mcp::oauth::force_refresh_oauth_access_token(
-            self.transport,
-            vault,
-            self.server_id,
-            self.url,
-            rejected_bearer,
-            crate::engine_runs::utc_now_unix_ms(),
-        )
-        .await
-        {
-            Ok(Some(refreshed)) if !refreshed.trim().is_empty() => {
-                self.era_key = http_era_key(server);
-                true
-            }
-            Ok(_) => false,
-            Err(err) => {
-                crate::events::warn_err(&err, "mcp http 401 oauth refresh failed");
-                false
-            }
-        }
+    async fn try_refresh_on_401(&mut self, _rejected_bearer: Option<&str>) -> bool {
+        false
     }
 
     pub(super) async fn open(&mut self) -> BistreResult<()> {

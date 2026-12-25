@@ -12,11 +12,10 @@ use serde_json::Value;
 
 use crate::{
     attachments::MAX_ATTACHMENT_BYTES,
-    off_worker::{blocking, off_worker},
-    skills::SkillIndexEntry,
+    off_worker::off_worker,
     utility::{UtilitySlot, clip_chars},
     utility_chat::latest_transcript,
-    {BoxFuture, InProcessEngine, chat_files, skill_install},
+    {BoxFuture, InProcessEngine, chat_files},
 };
 
 /// `kv_meta` key prefix of an assistant's opening message (`<prefix><assistant id>`).
@@ -239,12 +238,44 @@ impl Drop for StageDirGuard {
 impl InProcessEngine {
     super::engine_impl::async_methods! {
         self.list_chat_files(thread_id: String) -> Vec<chat_files::ChatFile> => off_worker(&self.storage, move |s| chat_files::list(s, &thread_id)).await;
-        self.list_app_skills() -> Vec<SkillIndexEntry> => { let dir = self.data_dir.clone(); blocking(move || Ok(skill_install::list(&dir))).await };
-        self.install_skill(source: String) -> SkillIndexEntry => { let (dir, source) = (self.data_dir.clone(), source.trim().to_owned()); if source.starts_with("https://") { skill_install::install_from_github(&self.web, dir, &source).await } else { blocking(move || skill_install::install_from_path(&dir, Path::new(&source))).await } };
-        self.save_reply_as_skill(thread_id: String, node_id: String) -> SkillIndexEntry => { let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| { let thread = s.get_thread(&thread_id)?.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?; let node = s.list_branch(&thread_id, &node_id)?.pop().filter(|n| n.id == node_id && n.role == NodeRole::Assistant).ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?; skill_install::save_text_as_skill(&dir, &thread.title, &node.content) }).await };
-        self.remove_app_skill(skill_path: String) -> () => { let dir = self.data_dir.clone(); blocking(move || skill_install::remove(&dir, Path::new(&skill_path))).await };
         self.export_chats_zip(dest_path: String) -> u32 => { let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| export_chats_zip(s, &dir, Path::new(&dest_path))).await };
         self.import_chats_zip(src_path: String) -> u32 => { let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| import_chats_zip(s, &dir, Path::new(&src_path))).await };
+        self.list_app_skills() -> Vec<crate::skills::SkillIndexEntry> => { let dir = self.data_dir.join("skills"); crate::off_worker::blocking(move || Ok(crate::skills::discover_skills_in(&dir))).await };
+        self.save_reply_as_skill(thread_id: String, node_id: String) -> crate::skills::SkillIndexEntry => {
+            let node = self.storage.get_node(&thread_id, &node_id)?.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let slug = format!("skill-{}", &node.id.chars().take(8).collect::<String>());
+            let dir = self.data_dir.join("skills").join(&slug);
+            let content = format!("---\nname: {slug}\ndescription: Saved from reply\n---\n\n{}\n", node.content.trim());
+            let path = dir.join("SKILL.md");
+            let path_str = path.display().to_string();
+            let slug_ret = slug.clone();
+            crate::off_worker::blocking(move || {
+                bistre_protocol::ensure_private_dir(&dir).map_err(io_err("skill_dir"))?;
+                bistre_protocol::atomic_write_bytes(&path, content.as_bytes()).map_err(io_err("skill_write"))?;
+                Ok(crate::skills::SkillIndexEntry {
+                    name: slug_ret,
+                    description: "Saved from reply".to_owned(),
+                    path: path_str,
+                })
+            }).await
+        };
+        self.remove_app_skill(skill_path: String) -> () => {
+            let skills_root = self.data_dir.join("skills");
+            crate::off_worker::blocking(move || {
+                let canon_root = std::fs::canonicalize(&skills_root).map_err(io_err("skill_root"))?;
+                let canon_target = std::fs::canonicalize(&skill_path).map_err(io_err("skill_path"))?;
+                if !canon_target.starts_with(&canon_root) || canon_target == canon_root {
+                    return Err(invalid("skill_path_outside_root"));
+                }
+                if let Some(parent) = canon_target.parent()
+                    && parent.starts_with(&canon_root)
+                    && parent != canon_root
+                {
+                    std::fs::remove_dir_all(parent).map_err(io_err("skill_remove"))?;
+                }
+                Ok(())
+            }).await
+        };
         self.draft_next_message(thread_id: String, note: String) -> String => { let note = note.trim(); if note.chars().count() > MAX_DRAFT_NOTE_CHARS { return Err(invalid("draft_note_length")); } let has_messages = self.storage.get_thread(&thread_id)?.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?.active_head_node_id.is_some(); let history = if has_messages { self.active_history(&thread_id)? } else { Vec::new() }; let mut prompt = latest_transcript(&history); if prompt.is_empty() { prompt.push_str("[The conversation has no messages yet]"); }
             if !note.is_empty() { prompt.push_str("\n\n[The user's note for the message]\n"); prompt.push_str(note); } let out = self.run_utility_completion(UtilitySlot::SideQuestion, Some(&thread_id), DRAFT_MESSAGE_PROMPT, &prompt, 2048).await?; if out.text.is_empty() { return Err(crate::tool_spill::err_provider("empty_draft")); } Ok(clip_chars(&out.text, MAX_DRAFT_CHARS)) };
     }

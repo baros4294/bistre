@@ -102,27 +102,6 @@ pub(crate) fn resolve_web_search_endpoint(storage: &StorageHandle) -> BistreResu
     Ok((!clean.is_empty()).then(|| clean.to_owned()))
 }
 
-/// Builds the full search URL for `endpoint` (`"duckduckgo"` or custom `http(s)` URL) with
-/// percent-encoded `encoded_query`.
-pub(crate) fn build_web_search_url(endpoint: &str, encoded_query: &str) -> BistreResult<String> {
-    let clean = endpoint.trim();
-    if clean.is_empty() || clean.eq_ignore_ascii_case("duckduckgo") {
-        return Ok(format!(
-            "https://html.duckduckgo.com/html/?q={encoded_query}"
-        ));
-    }
-    let parsed = reqwest::Url::parse(clean)
-        .map_err(|_| crate::tool_spill::err_invalid("invalid_search_endpoint"))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(crate::tool_spill::err_invalid("invalid_search_endpoint"));
-    }
-    if clean.contains("{query}") {
-        return Ok(clean.replace("{query}", encoded_query));
-    }
-    let sep = if clean.contains('?') { '&' } else { '?' };
-    Ok(format!("{clean}{sep}q={encoded_query}"))
-}
-
 fn truncate_utf8(mut text: String, max_bytes: usize) -> String {
     if text.len() <= max_bytes {
         return text;
@@ -252,9 +231,7 @@ pub(crate) fn append_agent_prompt_context_with_home(
     append_prompt_section(prompt, &static_instr);
 
     if tools_on {
-        let skills_section = crate::context::skills::build_skills_index_section(
-            storage, &roots, thread_id, home_dir,
-        );
+        let skills_section = skills::build_skills_index_section(storage, &roots);
         append_prompt_section(prompt, &skills_section);
     }
 
@@ -271,7 +248,8 @@ pub(crate) fn append_agent_prompt_context_with_home(
             .collect::<Vec<_>>()
             .join("\n");
         let bounded = truncate_utf8(format!("[Saved memory]\n{mem}\n"), MAX_SAVED_MEMORY_BYTES);
-        append_prompt_section(prompt, &bounded);
+        let wrapped = crate::tools::untrusted::wrap_untrusted("saved_memory", &bounded);
+        append_prompt_section(prompt, &wrapped);
     }
 }
 
@@ -524,26 +502,6 @@ mod tests {
     use super::{build_web_search_url, load_workspace_roots};
     use bistre_storage::StorageHandle;
     use std::path::PathBuf;
-
-    #[test]
-    fn build_web_search_url_supports_ddg_and_custom_templates()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let u = build_web_search_url;
-        assert_eq!(
-            u("duckduckgo", "rust+sqlite")?,
-            "https://html.duckduckgo.com/html/?q=rust+sqlite"
-        );
-        assert_eq!(
-            u("https://search.example/api?fmt=json", "rust")?,
-            "https://search.example/api?fmt=json&q=rust"
-        );
-        assert_eq!(
-            u("https://search.example/q/{query}/json", "rust")?,
-            "https://search.example/q/rust/json"
-        );
-        assert!(u("file:///etc/passwd", "x").is_err());
-        Ok(())
-    }
 
     #[test]
     fn load_workspace_roots_deduplicates_and_handles_bad_json()

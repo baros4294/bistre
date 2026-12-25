@@ -77,14 +77,8 @@ pub(crate) struct StreamServices {
     pub(crate) unpriced_allowed: UnpricedAllowances,
     /// Host-bridge action coordinator and ephemeral screenshot buffer (`computer_use`).
     pub(crate) host_actions: Arc<crate::computer_use::HostActionBroker>,
-    /// Event-driven background shell and async subagent coordinator.
+    /// Event-driven background shell coordinator.
     pub(crate) bg_tasks: Arc<crate::bg_tasks::BackgroundTaskManager>,
-    /// Per-child stop token registry for resumable dual-actor subagents.
-    pub(crate) subagent_registry: crate::agent::subagent::SubagentRuntimeRegistry,
-    /// Adaptive host-RAM scheduler and build/test semaphore for worker subagents.
-    pub(crate) subagent_scheduler: crate::agent::subagent::AdaptiveScheduler,
-    /// Parent-scoped negative-cache registry for workspace environment probes.
-    pub(crate) workspace_env: crate::agent::subagent::WorkspaceEnvRegistry,
     /// Optional deterministic clock seam (`None` in production builds).
     pub(crate) clock: Option<Arc<dyn crate::run_machine::RuntimeClock>>,
     /// Optional scripted provider stream transport seam (`None` in production builds).
@@ -566,7 +560,7 @@ pub(crate) fn finish_run(
     events_tx: &broadcast::Sender<EngineEvent>,
     thread_id: &str,
     run_id: &str,
-    disposition: &crate::continuation::RunDisposition,
+    disposition: &crate::engine::crash_resume::RunDisposition,
     step_index: u32,
     total_cost: MoneyMicros,
 ) {

@@ -255,7 +255,7 @@ pub(crate) fn commit_assistant_reply(
     if res.cancelled || args.strip_unexecuted_tools {
         res.tool_calls.clear();
     }
-    crate::engine::continuation_segments::prune_segments_for_commit(&mut res.continuation_segments);
+    res.continuation_segments.clear();
     let (meta, written_media) = match build_assistant_meta_json(args, res) {
         Ok(pair) => pair,
         Err(err) => {

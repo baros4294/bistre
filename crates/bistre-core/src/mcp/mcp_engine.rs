@@ -12,7 +12,6 @@ use crate::catalog::settings_import_guard::scrub_exported_mcp_server;
 use crate::mcp::mcp_vault::{
     read_vault_utf8, seal_mcp_server_envs, set_server_env_secret, validate_env_key,
 };
-use crate::mcp::oauth::delete_oauth_tokens;
 use crate::mcp::{MAX_MCP_TOKEN_BYTES, McpHttpTransport, McpServerConfig, bearer_vault_key};
 use crate::mcp_era::{
     HttpEra, bump_auth_epoch, forget_http_eras_except, forget_http_eras_for_server, http_era_key,
@@ -189,7 +188,6 @@ pub(crate) fn rotate_mcp_token(
     let clean = crate::credentials::sanitize_secret(token);
     if clean.is_empty() {
         vault.delete(&key)?;
-        delete_oauth_tokens(vault, server_id)?;
     } else {
         if clean.len() > MAX_MCP_TOKEN_BYTES {
             return Err(crate::tool_spill::err_invalid("mcp_token_too_long"));
@@ -267,9 +265,6 @@ fn forget_dropped_server_tokens(
         }
         if let Err(err) = vault.delete(&bearer_vault_key(&server.id)) {
             tracing::warn!(key = err.key.as_key(), server = %server.id, "mcp token not removed");
-        }
-        if let Err(err) = delete_oauth_tokens(vault, &server.id) {
-            tracing::warn!(key = err.key.as_key(), server = %server.id, "mcp oauth token not removed");
         }
     }
 }

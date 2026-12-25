@@ -138,7 +138,6 @@ pub struct StreamState {
     pub(crate) server_tool_active: bool,
     pub(crate) output_chunks: u32,
     pub(crate) visible_chunks: u32,
-    pub(crate) thinking_started: Option<Instant>,
     pub(crate) terminal: crate::finish::StreamTerminal,
     pub(super) anthropic_blocks: BTreeMap<usize, AnthropicBlockAcc>,
     openai_calls_by_slot: BTreeMap<CallSlotKey, OpenAiToolAcc>,
@@ -164,7 +163,6 @@ pub struct StreamState {
     pub(crate) gemini_streamed_calls: bool,
     pub(super) anthropic_message_delta_seen: bool,
     pub(super) anthropic_message_stop_seen: bool,
-    pub(crate) is_resumed_stream: bool,
     pub(super) highest_sequence_number: Option<u64>,
     pub(super) seen_gemini_event_ids: HashSet<String>,
     pub(crate) last_semantic_phase: Option<crate::providers::idle_timeout::IdlePhase>,
@@ -327,6 +325,28 @@ impl StreamState {
         }
     }
 
+    fn emit_thinking_delta<T: FnMut(&str)>(&mut self, thought: &str, on_thinking: &mut T) {
+        if thought.is_empty() {
+            return;
+        }
+        self.mark_thinking_token(thought);
+        self.out.thinking_text.push_str(thought);
+        on_thinking(thought);
+    }
+
+    fn emit_visible_delta<F: FnMut(&str)>(&mut self, delta: &str, on_delta: &mut F) {
+        if delta.is_empty() {
+            return;
+        }
+        let norm = self.text_norm.push(delta);
+        if norm.is_empty() {
+            return;
+        }
+        self.mark_visible_token(&norm);
+        self.out.full_text.push_str(&norm);
+        on_delta(&norm);
+    }
+
     fn handle_payload_with_event<F: FnMut(&str) + Send, T: FnMut(&str) + Send>(
         &mut self,
         dialect: ProviderDialect,
@@ -340,12 +360,6 @@ impl StreamState {
             return;
         }
         let is_sse_error = sse_event.is_some_and(|e| e.eq_ignore_ascii_case("error"));
-        if !is_sse_error
-            && !self.is_resumed_stream
-            && self.try_handle_fast_delta(dialect, payload, on_delta, on_thinking)
-        {
-            return;
-        }
         let Ok(val) = serde_json::from_str::<Value>(payload) else {
             if is_sse_error {
                 let clean = crate::finish::sanitize_reason(payload);

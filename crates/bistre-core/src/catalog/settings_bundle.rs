@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::assistant_tools::{ASSISTANT_TOOLS_KV_PREFIX, AssistantToolOverrides};
-use crate::catalog::settings_import_guard::{bundle_requires_confirmation, loosens_app_safety};
+use crate::catalog::settings_import_guard::bundle_requires_confirmation;
 use crate::chat_extras::GREETING_KEY_PREFIX;
 use crate::mcp::McpServerConfig;
 use crate::net::is_windows_unc_path;
@@ -33,7 +33,6 @@ const BUNDLE_VERSION: u32 = 2;
 const MAX_ASSISTANTS: usize = 200;
 const MAX_MEMORIES: usize = 1_000;
 pub(crate) const MAX_APP_SKILLS: usize = 200;
-pub(crate) const MAX_SKILL_MD_BYTES: usize = 256 * 1024;
 const MAX_SCHEDULES: usize = 200;
 const MAX_MCP_SERVERS: usize = 100;
 
@@ -136,12 +135,7 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
         .into_iter()
         .take(MAX_MEMORIES)
         .collect();
-    let app_skills = storage.db_path().parent().map_or_default(|dir| {
-        crate::skill_install::list_skill_sources(dir, MAX_APP_SKILLS, MAX_SKILL_MD_BYTES)
-            .into_iter()
-            .map(|(slug, skill_md)| ExportedAppSkill { slug, skill_md })
-            .collect()
-    });
+    let app_skills = Vec::new();
     let schedules = storage
         .list_cron_jobs()?
         .into_iter()
@@ -166,8 +160,8 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
     serde_json::to_string_pretty(&bundle).map_err(|_| err_internal("export_settings_json"))
 }
 
-/// Imports either a v2 settings bundle or legacy v1 flat `AppSettings` JSON with strict field
-/// validation and fail-closed safety-loosening checks.
+/// Imports a v2 settings bundle JSON with direct `serde` deserialization, strict field
+/// validation, and fail-closed safety-loosening checks.
 pub fn import_settings_json(
     storage: &StorageHandle,
     raw_json: &str,
@@ -176,52 +170,16 @@ pub fn import_settings_json(
     if raw_json.len() > MAX_IMPORT_JSON_BYTES {
         return Err(err_invalid("import_too_large"));
     }
-    let invalid = || err_invalid("import_settings_invalid_json");
-    let mut value: Value = serde_json::from_str(raw_json).map_err(|_| invalid())?;
-    let obj = value.as_object_mut().ok_or_else(invalid)?;
-    if obj.contains_key("version") {
-        // Older v2 bundles may carry removed worldbook/card or legacy agent keys; ignore them cleanly.
-        obj.remove("worldbook_and_cards");
-        if let Some(agent) = obj.get_mut("agent").and_then(Value::as_object_mut) {
-            agent.remove("web_tools_enabled");
-        }
-        import_v2_bundle(storage, value, allow_loosening)
-    } else {
-        import_v1_flat(storage, value, allow_loosening)
-    }
-}
-
-fn import_v1_flat(
-    storage: &StorageHandle,
-    value: Value,
-    allow_loosening: bool,
-) -> BistreResult<AppSettings> {
-    let invalid = || err_invalid("import_settings_invalid_json");
-    let known = serde_json::to_value(AppSettings::default()).map_err(|_| invalid())?;
-    let (Some(fields), Some(known_fields)) = (value.as_object(), known.as_object()) else {
-        return Err(invalid());
-    };
-    if fields.keys().any(|k| !known_fields.contains_key(k)) {
-        return Err(err_invalid("import_unknown_field"));
-    }
-    let mut incoming: AppSettings = serde_json::from_value(value).map_err(|_| invalid())?;
-    let loosens = storage
-        .load_settings()
-        .map_or(true, |current| loosens_app_safety(&current, &incoming));
-    if loosens && !allow_loosening {
-        return Err(BistreError::new(DiagnosticKey::ImportLoosensSafety));
-    }
-    scrub_settings_paths(&mut incoming);
-    storage.save_settings(incoming)
+    let bundle: SettingsBundleV2 =
+        serde_json::from_str(raw_json).map_err(|_| err_invalid("import_settings_invalid_json"))?;
+    import_v2_bundle(storage, bundle, allow_loosening)
 }
 
 fn import_v2_bundle(
     storage: &StorageHandle,
-    value: Value,
+    bundle: SettingsBundleV2,
     allow_loosening: bool,
 ) -> BistreResult<AppSettings> {
-    let bundle: SettingsBundleV2 =
-        serde_json::from_value(value).map_err(|_| err_invalid("import_settings_invalid_json"))?;
     if bundle.version != BUNDLE_VERSION {
         return Err(err_invalid("import_unsupported_version"));
     }
@@ -276,21 +234,6 @@ fn import_v2_bundle(
     collect_agent_kv(storage, bundle.agent, &mut kv_sets)?;
     let assistants = collect_assistants_and_kv(bundle.assistants, &mut kv_sets, &mut kv_deletes)?;
 
-    // Pre-stage app skills BEFORE SQLite commit so invalid skills abort cleanly and SQLite
-    // commits BEFORE any installed skill directory changes on disk.
-    let mut staged_skills = Vec::new();
-    if let Some(data_dir) = storage.db_path().parent() {
-        for skill in bundle.app_skills {
-            if skill.skill_md.len() <= MAX_SKILL_MD_BYTES && !skill.skill_md.trim().is_empty() {
-                staged_skills.push(crate::tools::skill_archive::stage_skill_markdown(
-                    data_dir,
-                    &skill.slug,
-                    &skill.skill_md,
-                )?);
-            }
-        }
-    }
-
     // Commit every SQLite mutation in one atomic `BEGIN IMMEDIATE` transaction (`D3-05`).
     let saved = storage.import_settings_bundle_atomic(SettingsBundleTxInput {
         settings: incoming,
@@ -300,10 +243,6 @@ fn import_v2_bundle(
         memories: bundle.memories,
         cron_jobs: bundle.schedules,
     })?;
-
-    for staged in staged_skills {
-        crate::tools::skill_archive::promote_staged_skill(staged)?;
-    }
 
     Ok(saved)
 }
@@ -380,12 +319,11 @@ fn collect_assistants_and_kv(
 /// preserving chat history and configured provider profiles/keys.
 pub(crate) fn reset_user_settings(
     storage: &StorageHandle,
-    data_dir: &Path,
+    _data_dir: &Path,
 ) -> BistreResult<AppSettings> {
     let reset = storage.reset_user_settings_tables()?;
     storage.delete_kv_meta("settings.favorite_models".to_owned())?;
     storage.delete_kv_meta("settings.recent_models".to_owned())?;
-    crate::skill_install::clear_all_app_skills(data_dir)?;
     Ok(reset)
 }
 

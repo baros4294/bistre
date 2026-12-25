@@ -17,7 +17,6 @@ pub(crate) mod media;
 pub(crate) mod ota;
 pub(crate) mod platform;
 pub(crate) mod providers;
-pub(crate) mod sync;
 #[cfg(test)]
 mod tests;
 pub(crate) mod tools;
@@ -37,18 +36,17 @@ pub use ota::release_cli::run_ota_manifest_cli;
 pub use platform::{data_wipe, desktop_helpers, net, process_util, vault_key};
 pub use providers::{credentials, privacy_policy};
 pub use tools::{
-    ToolExecutionOutput, classify_tool_risk, rules, secret_paths, skill_archive, skills, tool_glob,
-    tool_grep, tool_read_with_media,
+    ToolExecutionOutput, classify_tool_risk, rules, secret_paths, skills, tool_glob, tool_grep,
+    tool_read_with_media,
 };
 
 pub(crate) use agent::{
-    agent_approvals, agent_context, agent_tools, approval, bg_tasks, delegate, reactive_wakeup,
-    tool_batch,
+    agent_approvals, agent_context, agent_tools, approval, bg_tasks, reactive_wakeup, tool_batch,
 };
 pub(crate) use catalog::{registry, registry_parse, settings_bundle, utility_chat, utility_tools};
 pub(crate) use context::{
-    context_breakdown, context_exclusion, context_prune, continuation, grounding, harness_prompt,
-    history_limit, history_recall, long_decode, reasoning_details, tokenizer, tps_metrics,
+    context_breakdown, context_exclusion, context_prune, grounding, harness_prompt, history_limit,
+    history_recall, long_decode, reasoning_details, token_estimate as tokenizer, tps_metrics,
     turn_context, wire_history, wire_history_gemini,
 };
 pub(crate) use daemon::off_worker;
@@ -89,8 +87,8 @@ pub(crate) use compile_static_regex;
 #[cfg(test)]
 pub(crate) use tests::{egress_tests, test_support, wallet_flow_tests};
 pub(crate) use tools::{
-    assistant_tools, computer_use, fs_tools, paid_tools, shell_progress, skill_install,
-    tool_call_ids, tool_spill, web_search, web_search_parse, web_tools,
+    assistant_tools, computer_use, fs_tools, paid_tools, shell_progress, tool_call_ids, tool_spill,
+    web_search, web_tools,
 };
 
 pub use bistre_crypto::VaultKey;
@@ -101,8 +99,8 @@ pub use context::grounding::extract_markdown_link_sources;
 #[doc(hidden)]
 pub(crate) use context::history_helpers as compaction;
 #[doc(hidden)]
-pub use context::tokenizer::count_tokens as bench_count_tokens;
-pub use context::tokenizer::is_initialized as tokenizer_is_initialized;
+pub use context::token_estimate::count_tokens as bench_count_tokens;
+pub use context::token_estimate::is_initialized as tokenizer_is_initialized;
 pub use context_breakdown::ContextBreakdown;
 pub use engine::engine_queries::{
     CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
@@ -213,14 +211,8 @@ pub struct InProcessEngine {
     live_voice: Arc<voice::LiveVoiceManager>,
     /// Native host-bridge coordinator and ephemeral screenshot buffer (`computer_use`).
     host_actions: Arc<computer_use::HostActionBroker>,
-    /// Event-driven background shell and async subagent task coordinator.
+    /// Event-driven background shell task coordinator.
     bg_tasks: Arc<BackgroundTaskManager>,
-    /// Per-child stop token registry for resumable dual-actor subagents.
-    subagent_registry: agent::subagent::SubagentRuntimeRegistry,
-    /// Adaptive host-RAM scheduler and build/test semaphore for worker subagents.
-    subagent_scheduler: agent::subagent::AdaptiveScheduler,
-    /// Parent-scoped negative-cache registry for workspace environment probes.
-    workspace_env: agent::subagent::WorkspaceEnvRegistry,
     /// Signaled whenever `settings.ui_prefs` or `settings.tray_labels` changes in `kv_meta`.
     tray_config_changed: Arc<Notify>,
     /// Bounded TTL cache for draft-invariant composer context breakdowns.
@@ -365,9 +357,6 @@ impl InProcessEngine {
             live_voice: Arc::new(voice::LiveVoiceManager::new()),
             host_actions: Arc::new(computer_use::HostActionBroker::new()),
             bg_tasks,
-            subagent_registry: agent::subagent::SubagentRuntimeRegistry::default(),
-            subagent_scheduler: agent::subagent::AdaptiveScheduler::new(data_dir.as_ref()),
-            workspace_env: agent::subagent::WorkspaceEnvRegistry::default(),
             tray_config_changed: Arc::new(Notify::new()),
             breakdown_cache: context_breakdown::InvariantBreakdownCache::default(),
             replay,

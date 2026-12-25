@@ -123,59 +123,6 @@ impl McpHttpTransport {
             .map(|resp| resp.status())
             .map_err(|_| mcp_err("mcp_connect"))
     }
-
-    /// SSRF-hardened form-encoded `POST` (OAuth 2.1 token refresh), failing closed on
-    /// redirects and post-decompression truncation.
-    pub(super) async fn post_form_strict(
-        &self,
-        url: &str,
-        form: &[(String, String)],
-        max_bytes: usize,
-        allow_loopback: bool,
-    ) -> BistreResult<(StatusCode, Vec<u8>)> {
-        let parsed = validate_remote_mcp_url(url, allow_loopback)?;
-        let mut headers = HeaderMap::new();
-        headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
-        if !allow_loopback || !crate::net::is_loopback_url(parsed.as_str()) {
-            return self
-                .public
-                .send_strict(
-                    Method::POST,
-                    parsed.as_str(),
-                    headers,
-                    PublicBody::Form(form),
-                    max_bytes,
-                )
-                .await
-                .map(|(status, _, body)| (status, body))
-                .map_err(map_too_large);
-        }
-        let resp = self
-            .local_client()?
-            .post(parsed)
-            .headers(headers)
-            .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(crate::ssrf::encode_form_urlencoded(form))
-            .send()
-            .await
-            .map_err(|_| mcp_err("mcp_connect"))?;
-        read_local_strict(resp, max_bytes).await
-    }
-}
-
-async fn read_local_strict(
-    resp: reqwest::Response,
-    max_bytes: usize,
-) -> BistreResult<(StatusCode, Vec<u8>)> {
-    let status = resp.status();
-    let bytes = crate::http_clients::read_body_capped(
-        resp,
-        max_bytes,
-        mcp_err("mcp_read"),
-        mcp_err("mcp_response_too_large"),
-    )
-    .await?;
-    Ok((status, bytes))
 }
 
 pub(super) struct McpHeaderSpec<'a> {
@@ -260,7 +207,7 @@ pub(super) fn text_signals_expired_session(text: &str) -> bool {
 
 pub(super) fn handle_http_error(
     status: StatusCode,
-    headers: &HeaderMap,
+    _headers: &HeaderMap,
     bytes: &[u8],
 ) -> BistreResult<Value> {
     if let Ok(val) = serde_json::from_slice::<Value>(bytes)
@@ -268,15 +215,6 @@ pub(super) fn handle_http_error(
         && val.pointer("/error/code").is_some_and(Value::is_i64)
     {
         return json_rpc_result(val);
-    }
-    if status == StatusCode::UNAUTHORIZED
-        && header_str(headers, reqwest::header::WWW_AUTHENTICATE.as_str()).is_some_and(|h| {
-            crate::mcp::oauth::parse_www_authenticate(h)
-                .resource_metadata
-                .is_some()
-        })
-    {
-        return Err(mcp_err("mcp_http_401;oauth_metadata_advertised"));
     }
     Err(mcp_err(format!("mcp_http_{}", status.as_u16())))
 }

@@ -166,9 +166,6 @@ impl StreamState {
     }
 
     pub(crate) fn capture_gemini(&mut self, val: &Value) {
-        if let Some(token) = crate::long_decode::extract_gemini_continuation_token(val) {
-            self.out.continuation_token = Some(token);
-        }
         if let Some(status) = val
             .pointer("/interaction/status")
             .or_else(|| val.get("status"))

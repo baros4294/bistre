@@ -3,10 +3,7 @@
 
 use std::collections::HashSet;
 
-pub(crate) use bistre_protocol::stage_handoff::{StageHandoffLedgers, format_subagent_task_prompt};
-use bistre_protocol::stage_handoff::{apply_ledgers_to_summary_body, collect_branch_ledgers};
-use bistre_protocol::{BistreResult, NodeRecord, NodeRole};
-use bistre_storage::StorageHandle;
+use bistre_protocol::{NodeRecord, NodeRole};
 use serde_json::Value;
 
 use crate::context::parsed_history::ParsedHistory;
@@ -26,7 +23,7 @@ pub(crate) fn estimate_tokens_for_model(text: &str, _model_id: Option<&str>) -> 
 }
 
 pub(crate) fn estimate_node_tokens_for_model(node: &NodeRecord, _model_id: Option<&str>) -> u64 {
-    count_node_tokens(node, replayed_meta_tokens)
+    count_node_tokens(node).saturating_add(replayed_meta_tokens(node))
 }
 
 pub(crate) fn estimate_history_tokens_for_model(
@@ -171,62 +168,4 @@ pub(crate) fn enforce_role_alternation_with(
     keep_assistant_tail: bool,
 ) -> Vec<NodeRecord> {
     enforce_role_alternation_parsed(ParsedHistory::from_vec(nodes), keep_assistant_tail)
-}
-
-fn load_thread_ledgers(
-    storage: &StorageHandle,
-    thread_id: &str,
-) -> BistreResult<StageHandoffLedgers> {
-    let Some(head_id) = storage
-        .get_thread(thread_id)?
-        .and_then(|t| t.active_head_node_id)
-    else {
-        return Ok(StageHandoffLedgers::default());
-    };
-    let branch = storage.list_branch(thread_id, &head_id)?;
-    let pin = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
-    Ok(collect_branch_ledgers(from_pin(&branch, pin.as_deref())))
-}
-
-#[must_use]
-pub(crate) fn prepare_subagent_handoff(
-    storage: &StorageHandle,
-    thread_id: &str,
-    args: &Value,
-    blind_verifier: bool,
-    tasks: Vec<String>,
-) -> (Vec<String>, StageHandoffLedgers) {
-    if blind_verifier {
-        let sanitized = tasks
-            .into_iter()
-            .map(|t| crate::agent::subagent::profiles::sanitize_blind_verifier_prompt(&t, &[]))
-            .collect();
-        return (sanitized, StageHandoffLedgers::default());
-    }
-    let mut ledgers = crate::events::ok_or_warn(
-        load_thread_ledgers(storage, thread_id),
-        "failed to load stage handoff ledgers",
-    )
-    .unwrap_or_default();
-    ledgers.merge_from(&StageHandoffLedgers::from_tool_args(args));
-    (tasks, ledgers)
-}
-
-#[must_use]
-pub(crate) fn compact_subagent_history_summary(
-    condensed: &[NodeRecord],
-    active_ledgers: &StageHandoffLedgers,
-) -> String {
-    let mut carried = active_ledgers.clone();
-    carried.merge_from(&collect_branch_ledgers(condensed));
-    let mut summary = String::from("Condensed subagent history:\n");
-    for node in condensed.iter().take(12) {
-        let snippet: String = node.content.chars().take(240).collect();
-        summary.push_str("- [");
-        summary.push_str(node.role.as_str());
-        summary.push_str("] ");
-        summary.push_str(&snippet);
-        summary.push('\n');
-    }
-    apply_ledgers_to_summary_body(summary, &carried).0
 }

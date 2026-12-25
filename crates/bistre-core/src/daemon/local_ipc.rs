@@ -6,11 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use bistre_ipc_client::DaemonRelauncher;
 use bistre_protocol::{
     BackgroundTaskRecord, BistreError, BootSnapshot, DaemonRpcRequest, DiagnosticKey,
-    IPC_PROTOCOL_VERSION, PurposeUsage, RestoreDatabaseResult, RpcMutabilityKind, RpcWaitKind,
-    SkillStateEntry, SubagentControlRequest, SubagentControlResult, SubagentInspectMode,
-    SubagentTranscriptSlice, SyncConfigInput, SyncConfigView, SyncPullResult, SyncPushResult,
-    SyncTestResult, ToolApprovalResponse, WalletSpendBreakdown, WorktreeConflictResult,
-    WorktreePreviewResult, classify_rpc_method, lock_or_recover,
+    IPC_PROTOCOL_VERSION, PurposeUsage, RpcMutabilityKind, RpcWaitKind, SkillStateEntry,
+    SubagentControlRequest, SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice,
+    ToolApprovalResponse, WalletSpendBreakdown, classify_rpc_method, lock_or_recover,
 };
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -253,10 +251,6 @@ macro_rules! rpc_client_methods {
             })
         })*
     };
-}
-
-impl crate::sync::engine_ops::EngineSyncClient for LocalIpcEngine {
-    crate::sync::engine_ops::with_sync_rpc_table!(rpc_client_methods);
 }
 
 impl crate::catalog::prompts::EnginePromptClient for LocalIpcEngine {

@@ -7,7 +7,7 @@
 use bistre_protocol::{
     BackgroundTaskRecord, BootSnapshot, PurposeUsage, SkillStateEntry, SubagentControlRequest,
     SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, ToolApprovalResponse,
-    WalletSpendBreakdown, WorktreeConflictResult, WorktreePreviewResult,
+    WalletSpendBreakdown,
 };
 
 use crate::chat_files::ChatFile;
@@ -26,7 +26,7 @@ use crate::{
     TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
     catalog::prompts::EnginePromptClient, catalog::settings_projection::EngineSettingsClient,
     engine::render_projection::EngineRenderClient, hooks, mcp, ota_install, skills,
-    sync::engine_ops::EngineSyncClient, tools::engine_ops::EngineRewindClient,
+    tools::engine_ops::EngineRewindClient,
 };
 
 /// Unified engine boundary implemented by:
@@ -97,7 +97,6 @@ macro_rules! with_engine_rpc_table {
             Work Mutating fn draft_next_message(thread_id: String, note: String) -> String;
             Reply Idempotent fn list_chat_files(thread_id: String) -> Vec<ChatFile>;
             Reply Idempotent fn list_app_skills() -> Vec<skills::SkillIndexEntry>;
-            Work Mutating fn install_skill(source: String) -> skills::SkillIndexEntry;
             Work Mutating fn save_reply_as_skill(thread_id: String, node_id: String) -> skills::SkillIndexEntry;
             Reply Mutating fn remove_app_skill(skill_path: String) -> ();
             Work Mutating fn export_chats_zip(dest_path: String) -> u32;
@@ -109,6 +108,7 @@ macro_rules! with_engine_rpc_table {
             Work Mutating fn reset_vault(confirm: bool, key_base64: Option<String>) -> bistre_protocol::VaultState;
             Work Idempotent fn export_thread(thread_id: String, format: String, branch_scope: Option<String>, include_thinking: Option<bool>, include_tools: Option<bool>) -> String;
             Work Mutating fn backup_database(dest_path: String) -> ();
+            Work Mutating fn restore_database(src_path: String) -> bistre_protocol::RestoreDatabaseResult;
             Reply Idempotent fn storage_stats() -> StorageStats;
             Reply Idempotent fn wallet_daily_spend_micros() -> MoneyMicros;
             Work Idempotent fn search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage;
@@ -178,8 +178,6 @@ macro_rules! with_engine_rpc_table {
             Work Idempotent fn inspect_next_request(thread_id: String, draft: String) -> InspectedRequest;
             Work Mutating fn generate_thread_title(thread_id: String) -> ThreadSummary;
             Work Mutating fn translate_node(thread_id: String, node_id: String, target_language: Option<String>) -> NodeRecord;
-            Reply Idempotent fn export_provider_share_code(provider_id: String, include_api_key: bool) -> String;
-            Reply Mutating fn import_provider_share_code(code: String) -> ProviderProfile;
             Reply Idempotent fn list_nodes_window(thread_id: String, before_node_id: Option<String>, limit: usize) -> Vec<NodeRecord>;
             Reply Idempotent fn list_nodes_window_around(thread_id: String, anchor_node_id: String, before: u32, after: u32) -> Vec<NodeRecord>;
             Reply Idempotent fn list_thread_summary(thread_id: String) -> ThreadNodeSummary;
@@ -189,10 +187,14 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent fn thread_history_rev(thread_id: String) -> i64;
             Reply Idempotent fn list_subagent_transcript(sub_run_id: String, cursor: Option<u32>, mode: SubagentInspectMode, step_range: Option<(u32, u32)>, max_chars: Option<u32>) -> SubagentTranscriptSlice;
             Reply Mutating fn control_subagent(request: SubagentControlRequest) -> SubagentControlResult;
-            Work Mutating fn manage_subagent_worktree(action: String, sub_run_id: Option<String>) -> WorktreeConflictResult;
-            Work Idempotent fn preview_subagent_worktree(sub_run_id: String) -> WorktreePreviewResult;
             Reply Idempotent fn list_skills_state(thread_id: Option<String>) -> Vec<SkillStateEntry>;
             Reply Mutating fn set_skill_enabled(slug: String, enabled: bool, thread_id: Option<String>) -> SkillStateEntry;
+            Work Idempotent fn resolve_context_mentions(thread_id: String, mentions: Vec<bistre_protocol::ContextMentionRequest>) -> bistre_protocol::ResolveContextResponse;
+            Reply Idempotent fn project_markdown_ast(markdown: String) -> bistre_protocol::MarkdownDocument;
+            Reply Idempotent fn list_todos_for_branch(thread_id: String, head_node_id: Option<String>) -> Vec<bistre_protocol::TodoItemRecord>;
+            Reply Mutating fn create_todo(input: bistre_protocol::CreateTodoInput) -> bistre_protocol::TodoItemRecord;
+            Reply Mutating fn update_todo(id: String, patch: bistre_protocol::UpdateTodoPatch) -> bistre_protocol::TodoItemRecord;
+            Reply Mutating fn delete_todo(id: String) -> bool;
         }
     };
 }
@@ -210,13 +212,7 @@ macro_rules! engine_client_trait_methods {
     reason = "Explicit provider creation fields map directly across EngineClient implementations."
 )]
 pub trait EngineClient:
-    EngineSyncClient
-    + EnginePromptClient
-    + EngineRewindClient
-    + EngineSettingsClient
-    + EngineRenderClient
-    + Send
-    + Sync
+    EnginePromptClient + EngineRewindClient + EngineSettingsClient + EngineRenderClient + Send + Sync
 {
     with_engine_rpc_table!(engine_client_trait_methods);
 

@@ -77,7 +77,10 @@ pub(crate) fn saved_memory_delta_section(
     if text.len() > MAX_SAVED_MEMORY_BYTES {
         text.truncate(text.floor_char_boundary(MAX_SAVED_MEMORY_BYTES));
     }
-    Some(text)
+    Some(crate::tools::untrusted::wrap_untrusted(
+        "saved_memory_update",
+        &text,
+    ))
 }
 
 /// Evaluates turn-scoped tool offers against a frozen manifest without mutating

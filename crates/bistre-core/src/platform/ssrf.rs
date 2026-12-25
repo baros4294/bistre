@@ -24,10 +24,8 @@ pub(crate) const MAX_REDIRECT_HOPS: usize = 6;
 pub(crate) const MAX_PUBLIC_DECOMPRESSED_BYTES: usize = 16 * 1024 * 1024;
 
 /// Request body payload sent through [`PublicWebTransport::send_strict`].
-pub(crate) enum PublicBody<'a> {
+pub(crate) enum PublicBody {
     Empty,
-    Json(&'a serde_json::Value),
-    Form(&'a [(String, String)]),
 }
 
 /// A fetched public page (body truncated at the caller's cap).
@@ -145,27 +143,14 @@ impl PublicWebTransport {
         Err(blocked("too_many_redirects"))
     }
 
-    /// Sends a JSON request with redirects disabled and a strict post-decompression body cap.
-    pub(crate) async fn send_json(
-        &self,
-        method: Method,
-        url: &str,
-        headers: reqwest::header::HeaderMap,
-        body: &serde_json::Value,
-        max_bytes: usize,
-    ) -> BistreResult<(StatusCode, reqwest::header::HeaderMap, Vec<u8>)> {
-        self.send_strict(method, url, headers, PublicBody::Json(body), max_bytes)
-            .await
-    }
-
-    /// Sends an empty, JSON, or form-encoded request with redirects disabled and a strict
+    /// Sends a request with redirects disabled and a strict
     /// post-decompression body cap, failing closed on truncation.
     pub(crate) async fn send_strict(
         &self,
         method: Method,
         url: &str,
         headers: reqwest::header::HeaderMap,
-        body: PublicBody<'_>,
+        body: PublicBody,
         max_bytes: usize,
     ) -> BistreResult<(StatusCode, reqwest::header::HeaderMap, Vec<u8>)> {
         let mut req = self
@@ -174,13 +159,6 @@ impl PublicWebTransport {
             .headers(headers);
         req = match body {
             PublicBody::Empty => req,
-            PublicBody::Json(v) => req.json(v),
-            PublicBody::Form(pairs) => req
-                .header(
-                    reqwest::header::CONTENT_TYPE,
-                    "application/x-www-form-urlencoded",
-                )
-                .body(encode_form_urlencoded(pairs)),
         };
         let resp = req.send().await.map_err(|_| {
             BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_connect")
@@ -216,14 +194,6 @@ impl PublicWebTransport {
             return Err(blocked("redirect_refused"));
         }
         Ok(resp)
-    }
-}
-
-/// Encodes `(key, value)` pairs as `application/x-www-form-urlencoded` without requiring extra reqwest features.
-pub(crate) fn encode_form_urlencoded(pairs: &[(String, String)]) -> String {
-    match Url::parse_with_params("https://x.invalid/", pairs) {
-        Ok(u) => u.query().unwrap_or_default().to_owned(),
-        Err(_) => String::new(),
     }
 }
 

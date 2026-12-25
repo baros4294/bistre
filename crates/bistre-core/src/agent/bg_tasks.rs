@@ -67,7 +67,6 @@ pub(crate) struct CompletedWakeup {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WakeupKind {
     Shell,
-    Subagent,
 }
 
 impl CompletedWakeup {
@@ -76,7 +75,6 @@ impl CompletedWakeup {
     pub(crate) fn format_prompt_block(&self) -> String {
         let kind_str = match self.kind {
             WakeupKind::Shell => "Background shell task",
-            WakeupKind::Subagent => "Background subagent",
         };
         let exit_part = self
             .exit_code
@@ -146,44 +144,6 @@ fn task_not_running_err() -> BistreError {
     crate::tool_spill::err_not_found("task_not_running")
 }
 
-/// RAII guard for one active async subagent on `thread_id`.
-/// Decrements `active_subagents` automatically on drop even if the spawned task panics or is aborted.
-pub(crate) struct AsyncSubagentGuard {
-    state: Arc<Mutex<ManagerState>>,
-    thread_id: String,
-    active: bool,
-}
-
-impl AsyncSubagentGuard {
-    /// Completes the async subagent, decrementing `active_subagents`, queuing `wakeup`, and notifying.
-    pub(crate) fn finish_with_wakeup(mut self, wakeup: CompletedWakeup) {
-        self.finish_inner("bg_subagent_done", Some(wakeup));
-    }
-
-    fn finish_inner(&mut self, tag: &'static str, wakeup: Option<CompletedWakeup>) {
-        if !core::mem::replace(&mut self.active, false) {
-            return;
-        }
-        let notify = {
-            let mut guard = lock_or_recover(&self.state, tag);
-            decrement_subagent_count(&mut guard, &self.thread_id);
-            match wakeup {
-                Some(w) => guard.push_wakeup(&self.thread_id, w),
-                None => guard.notifiers.get(&self.thread_id).cloned(),
-            }
-        };
-        if let Some(n) = notify {
-            n.notify_one();
-        }
-    }
-}
-
-impl Drop for AsyncSubagentGuard {
-    fn drop(&mut self) {
-        self.finish_inner("bg_subagent_drop", None);
-    }
-}
-
 fn persist_and_emit(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
@@ -202,16 +162,7 @@ fn send_kills(killers: Vec<oneshot::Sender<()>>, reason: &str) {
     }
 }
 
-fn decrement_subagent_count(guard: &mut ManagerState, thread_id: &str) {
-    if let Some(count) = guard.active_subagents.get_mut(thread_id) {
-        *count = count.saturating_sub(1);
-        if *count == 0 {
-            guard.active_subagents.remove(thread_id);
-        }
-    }
-}
-
-/// Process-wide coordinator for contained background shell commands and async subagents.
+/// Process-wide coordinator for contained background shell commands.
 pub struct BackgroundTaskManager {
     data_dir: PathBuf,
     storage: Arc<StorageHandle>,
@@ -274,48 +225,10 @@ impl BackgroundTaskManager {
             .is_ok_and(|rows| !rows.is_empty())
     }
 
-    /// Whether `thread_id` has completed background wakeups waiting to be drained.
-    pub(crate) fn has_pending_wakeups(&self, thread_id: &str) -> bool {
-        lock_or_recover(&self.state, "bg_tasks_peek_wakeups")
-            .wakeups
-            .get(thread_id)
-            .is_some_and(|w| !w.is_empty())
-    }
-
     /// Drains all completed background wakeups queued for `thread_id`.
     pub(crate) fn drain_wakeups(&self, thread_id: &str) -> Vec<CompletedWakeup> {
         let mut guard = lock_or_recover(&self.state, "bg_tasks_drain");
         guard.wakeups.remove(thread_id).unwrap_or_default()
-    }
-
-    /// Tracks one async subagent starting on `thread_id`, registering the wakeup notifier BEFORE
-    /// spawning and returning an RAII drop guard.
-    #[must_use]
-    pub(crate) fn track_async_subagent_start(&self, thread_id: &str) -> AsyncSubagentGuard {
-        {
-            let mut guard = lock_or_recover(&self.state, "bg_subagent_start");
-            guard.ensure_notifier(thread_id);
-            let count = guard
-                .active_subagents
-                .entry(thread_id.to_owned())
-                .or_insert(0);
-            *count = count.saturating_add(1);
-        }
-        AsyncSubagentGuard {
-            state: Arc::clone(&self.state),
-            thread_id: thread_id.to_owned(),
-            active: true,
-        }
-    }
-
-    /// Enqueues a structured reactive wakeup for `thread_id` (e.g., user subagent control event)
-    /// and notifies any waiting parent run immediately.
-    pub(crate) fn enqueue_external_wakeup(&self, thread_id: &str, wakeup: CompletedWakeup) {
-        let notify =
-            lock_or_recover(&self.state, "bg_external_wakeup").push_wakeup(thread_id, wakeup);
-        if let Some(n) = notify {
-            n.notify_waiters();
-        }
     }
 
     /// Spawns a contained shell command. If `!force_background` and the command exits within

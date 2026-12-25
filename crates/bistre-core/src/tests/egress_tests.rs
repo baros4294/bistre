@@ -564,7 +564,6 @@ async fn a_run_stopped_by_the_step_limit_says_so() -> TestResult {
         bistre_protocol::GenerationParams::default(),
         false,
         run.max_steps,
-        None,
         crate::engine::run_machine::interpreter::RunMachineHydration::default(),
     ))
     .await;

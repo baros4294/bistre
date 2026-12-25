@@ -158,18 +158,12 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
     }
 
     match tool_name {
-        "read" | "exit_plan_mode" | "grep" | "glob" | "fs_list" | "diff" | "web_fetch"
-        | "web_search" | "skill_load" | "skill_search" | "skill_unload" | "skill_resource"
-        | "mcp_schema" | "mcp_search" | "attachment_read" | "blob_grep" | "agent_delegate"
-        | "ask_user" | "history_search" | "history_open" | "goal_complete" | "context_prune" => {
+        "read" | "exit_plan_mode" | "grep" | "glob" | "diff" | "mcp_schema" | "mcp_search"
+        | "attachment_read" | "blob_grep" | "ask_user" | "history_search" | "history_open" => {
             ToolRiskTier::Tier0ReadOnly
         }
-        "subagent_control" => match args.get("action").and_then(Value::as_str) {
-            Some("inspect") | None => ToolRiskTier::Tier0ReadOnly,
-            _ => ToolRiskTier::Tier1ReversibleEdit,
-        },
-        "subagent_worktree" => match args.get("action").and_then(Value::as_str) {
-            Some("preview") | None => ToolRiskTier::Tier0ReadOnly,
+        "todo" => match args.get("action").and_then(Value::as_str) {
+            Some("list") | None => ToolRiskTier::Tier0ReadOnly,
             _ => ToolRiskTier::Tier1ReversibleEdit,
         },
         "task_control" => match args.get("action").and_then(Value::as_str) {
@@ -187,9 +181,9 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
                 ToolRiskTier::Tier1ReversibleEdit
             }
         }
-        "edit" | "write" | "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete" => {
-            ToolRiskTier::Tier1ReversibleEdit
-        }
+        "edit" | "write" | "fs_write" | "fs_move" | "fs_delete" | "skill_load" | "skill_unload"
+        | "context_prune" | "goal_complete" => ToolRiskTier::Tier1ReversibleEdit,
+        "web_fetch" | "web_search" | "spawn_subagent" => ToolRiskTier::Tier2ExternalSideEffect,
         "shell" => {
             if args
                 .get("command")
@@ -204,13 +198,11 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
     }
 }
 
-/// Whether `tool_name` works on the workspace folder it is given, so a worktree copy takes
-/// its changes: the file tools are confined to the folder handle, and the shell starts in
-/// the folder (a command can still reach outside it; Sandbox auto accepts that).
+/// Whether `tool_name` works on the workspace folder it is given.
 pub(crate) fn works_in_workspace(tool_name: &str) -> bool {
     matches!(
         tool_name,
-        "edit" | "write" | "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete" | "shell"
+        "edit" | "write" | "fs_write" | "fs_move" | "fs_delete" | "shell"
     )
 }
 
@@ -322,9 +314,7 @@ pub fn tool_read_with_media(
     }
     let text = String::from_utf8(raw).map_err(|_| err_invalid("invalid_utf8"))?;
     let (out, from, to, total) = format_numbered_read(trimmed, &text, start_line, end_line);
-    let wrapped = format!(
-        "<untrusted_workspace_file path=\"{trimmed}\">\n{out}\n</untrusted_workspace_file>"
-    );
+    let wrapped = crate::tools::untrusted::wrap_untrusted(&format!("read:{trimmed}"), &out);
     let summary = format!("read {trimmed} L{from}-{to} ({total} lines)");
     Ok(ToolExecutionOutput::readonly("read", summary, wrapped).with_duration(started))
 }
@@ -811,7 +801,8 @@ pub fn tool_grep(
             .push_str("\n[search bounded by workspace walk limit; narrow the path or pattern]");
     }
     let summary = format!("grep `{pattern}` ({count} matches)");
-    Ok(ToolExecutionOutput::readonly("grep", summary, output_text).with_duration(started))
+    let wrapped = crate::tools::untrusted::wrap_untrusted("grep", &output_text);
+    Ok(ToolExecutionOutput::readonly("grep", summary, wrapped).with_duration(started))
 }
 
 /// Zero-fork in-process workspace glob matcher honoring `.gitignore`.

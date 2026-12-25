@@ -280,7 +280,7 @@ async fn prepare_ready_with_state(
     run: &mut DurableRun<'_>,
     state: &RunMachineState,
 ) -> Result<Box<PreparedStep>, Box<dyn std::error::Error>> {
-    match run.prepare_step(state, None).await {
+    match run.prepare_step().await {
         StepPrep::Ready(p) => Ok(p),
         _ => Err("prepare_step did not return Ready".into()),
     }
@@ -418,48 +418,6 @@ async fn history_open_available_matches_compacted_non_compacted_and_disabled_per
             .history
             .iter()
             .all(|n| !n.content.contains("history_open"))
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn step_token_estimate_matches_fresh_bpe_across_goal_dynamic_tools_and_continuation()
--> Result<(), Box<dyn std::error::Error>> {
-    let harness = StepTestHarness::new(6, 4)?;
-    crate::goal::set_objective(
-        &harness.storage,
-        &harness.thread_id,
-        "Verify token estimates",
-    )?;
-    let mut run = harness.durable_run();
-    run.task_control_offered = true;
-    run.prune_offered = true;
-
-    reset_counters();
-    let step_normal = prepare_ready(&mut run).await?;
-    assert_eq!(read_counters().full_branch_tokens, 0);
-    assert_eq!(read_counters().schema_tokens, 1);
-    assert_eq!(
-        step_normal.estimated_input_tokens,
-        fresh_total_tokens(&step_normal)
-    );
-
-    let mut state = harness.machine_state();
-    state.auto_continue_count = 1;
-    state.incomplete_reason = Some(crate::continuation::IncompleteReason::StreamInterrupted);
-    run.accumulated_res = Some(crate::providers::StreamOutcome {
-        full_text: "Partial answer that stopped mid-sentence while explaining step prep."
-            .to_owned(),
-        ..crate::providers::StreamOutcome::default()
-    });
-    reset_counters();
-    let step_cont = prepare_ready_with_state(&mut run, &state).await?;
-    assert_eq!(read_counters().full_branch_tokens, 0);
-    assert_eq!(read_counters().schema_tokens, 1);
-    assert!(step_cont.hop_is_continuation);
-    assert_eq!(
-        step_cont.estimated_input_tokens,
-        fresh_total_tokens(&step_cont)
     );
     Ok(())
 }

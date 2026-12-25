@@ -734,7 +734,7 @@ fn is_provider_terminal_event(dialect: ProviderDialect, val: &Value) -> bool {
                         | "interaction.requires_continuation"
                         | "error"
                 )
-            ) || crate::long_decode::is_gemini_continuation_frame(val)
+            )
         }
         ProviderDialect::CustomOpenAi | ProviderDialect::Unknown => false,
     }

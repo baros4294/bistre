@@ -13,8 +13,7 @@ use bistre_storage::StorageHandle;
 use serde_json::Value;
 
 use crate::catalog::settings_bundle::{
-    ExportedAssistant, MAX_APP_SKILLS, MAX_SKILL_MD_BYTES, SettingsBundleV2, read_json_kv,
-    read_mcp_servers,
+    ExportedAssistant, SettingsBundleV2, read_json_kv, read_mcp_servers,
 };
 use crate::chat_extras::GREETING_KEY_PREFIX;
 use crate::mcp::McpServerConfig;
@@ -288,20 +287,8 @@ fn schedules_changed(storage: &StorageHandle, incoming: &[CronJobRecord]) -> boo
     )
 }
 
-fn skills_changed(storage: &StorageHandle, bundle: &SettingsBundleV2) -> bool {
-    if bundle.app_skills.is_empty() {
-        return false;
-    }
-    let existing_skills: HashMap<String, String> =
-        storage.db_path().parent().map_or_default(|dir| {
-            crate::skill_install::list_skill_sources(dir, MAX_APP_SKILLS, MAX_SKILL_MD_BYTES)
-                .into_iter()
-                .collect()
-        });
-    bundle
-        .app_skills
-        .iter()
-        .any(|skill| existing_skills.get(&skill.slug) != Some(&skill.skill_md))
+fn skills_changed(_storage: &StorageHandle, _bundle: &SettingsBundleV2) -> bool {
+    false
 }
 
 /// Scrubs credentials from exported MCP server URLs, CLI flags, and `env` overlay maps.

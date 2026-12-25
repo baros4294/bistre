@@ -181,7 +181,6 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 name = "bistre-core"
 version = "2.8.0"
 dependencies = [
- "aho-corasick",
  "base64",
  "bistre-crypto",
  "bistre-ipc-client",
@@ -200,12 +199,10 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "tiktoken",
  "tokio",
  "tokio-rustls",
  "tracing",
  "uuid",
- "zbus",
  "zeroize",
  "zip",
 ]
@@ -289,6 +286,7 @@ name = "bistre-protocol"
 version = "2.8.0"
 dependencies = [
  "blake3",
+ "pulldown-cmark",
  "serde",
  "serde_json",
  "tempfile",
@@ -1730,6 +1728,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulldown-cmark"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
+dependencies = [
+ "bitflags",
+ "memchr",
+ "unicase",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1997,15 +2006,6 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
-
-[[package]]
-name = "ruzstd"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
-dependencies = [
- "twox-hash",
-]
 
 [[package]]
 name = "same-file"
@@ -2322,22 +2322,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tiktoken"
-version = "5.7.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f85eb8b085745bf6fdb4fad0aa0aff05dec3ad06fa35f711d10235508571e336"
-dependencies = [
- "ruzstd",
- "tiktoken-vocab-openai",
-]
-
-[[package]]
-name = "tiktoken-vocab-openai"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "85976400a4532e23985f1107744c683cd02352bbb1e99d95eabef86706800953"
-
-[[package]]
 name = "tinystr"
 version = "0.8.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2527,12 +2511,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
-name = "twox-hash"
-version = "2.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
-
-[[package]]
 name = "typed-path"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2560,6 +2538,12 @@ name = "unarray"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eaea85b334db583fe3274d12b4cd1880032beab409c0d774be044d4480ab9a94"
+
+[[package]]
+name = "unicase"
+version = "2.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
 
 [[package]]
 name = "unicode-ident"

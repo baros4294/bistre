@@ -22,10 +22,19 @@ pub use atomic_io::{
     unique_sibling_tmp,
 };
 pub mod civil_date;
+pub mod context_resolve;
+pub use context_resolve::{
+    ContextMentionKind, ContextMentionRequest, ResolveContextResponse, ResolvedContextItem,
+};
 pub mod dag;
 pub use dag::{
     DagNode, DagRef, FoldBranchRequest, FoldBudget, FoldOutcome, FoldPlan, InMemoryDag, NodeId,
     NodeKind, NodePayload, PlanScope,
+};
+pub mod markdown_ast;
+pub use markdown_ast::{
+    MARKDOWN_AST_SCHEMA_VERSION, MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownListItem,
+    MarkdownTableAlignment, MarkdownTableRow, parse_markdown_ast,
 };
 pub mod todo;
 pub use todo::{
