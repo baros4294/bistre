@@ -541,19 +541,8 @@ static void create_main_window(MyApplication* self) {
   gtk_window_set_geometry_hints(window, nullptr, &min_hints, GDK_HINT_MIN_SIZE);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
-  // Strip --quick-ask when launching the main window after a quick-ask-only start.
-  GPtrArray* main_args = g_ptr_array_new();
-  if (self->dart_entrypoint_arguments != nullptr) {
-    for (char** p = self->dart_entrypoint_arguments; *p != nullptr; ++p) {
-      if (g_strcmp0(*p, "--quick-ask") != 0) {
-        g_ptr_array_add(main_args, g_strdup(*p));
-      }
-    }
-  }
-  g_ptr_array_add(main_args, nullptr);
-  g_auto(GStrv) filtered_args =
-      reinterpret_cast<gchar**>(g_ptr_array_free(main_args, FALSE));
-  fl_dart_project_set_dart_entrypoint_arguments(project, filtered_args);
+  fl_dart_project_set_dart_entrypoint_arguments(
+      project, self->dart_entrypoint_arguments);
   // Impeller by default, as on Windows; BISTRE_IMPELLER=off falls back to Skia on a GPU
   // or driver where Impeller misbehaves (for example some virtual machines).
   const gchar* impeller = g_getenv("BISTRE_IMPELLER");

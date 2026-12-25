@@ -8,12 +8,6 @@
 //! - Serves deterministic per-`data_dir` local IPC over Windows Named Pipe or Linux Unix Domain Socket
 //!   with lossless `resume_after_cursor` event replay.
 
-#[cfg(target_os = "linux")]
-mod hotkey_linux;
-#[cfg(any(target_os = "linux", test))]
-mod hotkey_spec;
-#[cfg(any(target_os = "linux", test))]
-mod hotkey_x11;
 mod housekeeping;
 mod ipc_server;
 #[cfg(any(target_os = "linux", test))]
@@ -379,12 +373,6 @@ async fn spawn_resident_tasks(
     );
     #[cfg(not(target_os = "linux"))]
     drop(tray_active_tx);
-    #[cfg(target_os = "linux")]
-    let hotkey_task = hotkey_linux::spawn_linux_hotkey_task(
-        Arc::clone(engine),
-        Arc::clone(&apps),
-        shutdown_tx.subscribe(),
-    );
     let idle_task = spawn_housekeeping_task(
         Arc::clone(engine),
         cli.data_dir.clone(),
@@ -406,7 +394,6 @@ async fn spawn_resident_tasks(
         #[cfg(target_os = "linux")]
         linux_tasks: [
             ("Linux tray", tray_task),
-            ("Linux global hotkey", hotkey_task),
             ("Linux sleep watcher", sleep_task),
         ],
     })
@@ -465,7 +452,7 @@ struct ResidentTasks {
     #[cfg(unix)]
     endpoint: String,
     #[cfg(target_os = "linux")]
-    linux_tasks: [(&'static str, JoinHandle<()>); 3],
+    linux_tasks: [(&'static str, JoinHandle<()>); 2],
 }
 
 async fn drain_daemon(
