@@ -294,15 +294,13 @@ pub fn tool_read_with_media(
     if trimmed.is_empty() || trimmed == "." {
         return crate::fs_tools::list_dir_at(workspace_root, "");
     }
-    let _canon = verify_no_reparse_ancestors(workspace_root, trimmed)?;
-    let dir = crate::fs_tools::open_root(workspace_root)?;
-    let meta = dir
-        .symlink_metadata(trimmed)
-        .map_err(|_| err_not_found("read_not_found"))?;
-    if meta.is_symlink() {
-        return Err(err_tier("tier3_symlink_escape_blocked"));
-    }
-    if meta.is_dir() {
+    if crate::fs_tools::open_root(workspace_root)
+        .and_then(|dir| {
+            dir.symlink_metadata(trimmed)
+                .map_err(|_| err_not_found("read_not_found"))
+        })
+        .is_ok_and(|meta| meta.is_dir() && !meta.is_symlink())
+    {
         return crate::fs_tools::list_dir_at(workspace_root, trimmed);
     }
     let raw = match read_confined_or_image(workspace_root, trimmed, data_dir, started)? {

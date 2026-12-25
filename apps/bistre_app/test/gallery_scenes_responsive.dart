@@ -3,6 +3,7 @@
 library;
 
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -90,6 +91,15 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     locale: 'ar',
     fixtures: seedExtraGalleryProviders,
     prepare: (s) => s.tap(find.textContaining('OpenAI')),
+  );
+  await g.shoot(
+    'rtl-popover-context-gauge-ar',
+    locale: 'ar',
+    theme: 'deep_sepia',
+    fixtures: seedContextAndSkills,
+    prepare: (s) async => s.ctrl.refreshMemorySkillsAndCron().then(
+      (_) => s.tap(find.byType(ContextGaugeRing)),
+    ),
   );
   await g.shoot(
     'rtl-modal-command-palette-ar',
