@@ -65,7 +65,7 @@ Bistre gives desktop and mobile users one fast, private AI workspace with zero c
 - Workspace and media tools: Attach, paste, or drop files and pictures, read workspace images in agent turns, review workspace diffs with 1-tap rewind, generate images and speech, dictate via OS speech or audio-provider fallback, and use opt-in desktop computer use or Android phone use that confirms before every action.
 
 ### Reading Experience
-- Calm pure-Widgets UI: Built on `package:flutter/widgets.dart` with zero Material/Cupertino kits or webviews. Ships with 9 light and dark presets, Bubbles and Document layouts, GFM tables, offline LaTeX math, Mermaid diagrams, inline SVG preview, 200% text scaling, and full RTL support (`en`, `vi`, `ar`).
+- Calm pure-Widgets UI: Built on `package:flutter/widgets.dart` with zero Material/Cupertino kits or webviews. Ships with 4 curated light and dark presets, Bubbles and Document layouts, GFM tables, offline LaTeX math, Mermaid diagrams, inline SVG preview, 200% text scaling, and full RTL support (`en`, `vi`, `ar`).
 - Borderless activity timeline and Studio workbench: Inspect agent work through a calm collapsible timeline (grouped reads, diffs, `Search web` URL dropdowns, inline tool images, collapsible thoughts) and a single-column collapsible Studio panel for goals, subagents, background tasks, files, and web sources.
 
 ## Architecture
@@ -77,7 +77,7 @@ apps/bistre_app           Thin pure-Widgets Flutter UI (zero HTTP, SQL, or domai
 crates/bistre-ffi         flutter_rust_bridge v2 DTO bridge & 16 ms delta coalescing (IPC-only on desktop)
 crates/bistre-ipc-client  Desktop Named Pipe / Unix domain socket mux client & daemon relaunch
 crates/bistre-core        Providers, SSE, tokenizer, compaction, tools, MCP, Wallet Shield
-crates/bistre-storage     Single-writer SQLite WAL actor, Expand-Contract migrations (v21), FTS5 search
+crates/bistre-storage     Single-writer SQLite WAL actor, Expand-Contract migrations (v24), FTS5 search
 crates/bistre-crypto      Offline Ed25519 signature verification & OS secret vault traits
 crates/bistre-protocol    Shared domain types, MoneyMicros, and typed DiagnosticKey codes
 crates/bistre-daemon      Active-scoped desktop daemon (IPC, housekeeping, OS sleep guard)
