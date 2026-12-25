@@ -195,6 +195,9 @@ bootGalleryController({
     clock: clock ?? DateTime.now,
   );
   await ctrl.bootstrap('memory');
+  if (gw.projects.isNotEmpty) {
+    ctrl.catalog.projects = List.unmodifiable(gw.projects);
+  }
   if (ctrl.settings.otaAutoCheck) {
     await ctrl.checkForUpdates(background: true);
   }

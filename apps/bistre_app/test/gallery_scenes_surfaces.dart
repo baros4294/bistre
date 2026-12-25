@@ -209,7 +209,7 @@ void _seedProjectWorkspace(GalleryGateway gw) {
   gw.threads[0] = gw.threads[0].withWorkspace(project.id);
   gw.threads[1] = gw.threads[1].withWorkspace(project.id);
   gw
-    ..on<List<EngineProject>>('listProjects', (_) => const [project])
+    ..projects.add(project)
     ..on<List<EngineMemoryEntry>>(
       'listMemoryEntries',
       (_) => <EngineMemoryEntry>[

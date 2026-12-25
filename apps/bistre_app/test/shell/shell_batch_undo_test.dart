@@ -45,9 +45,7 @@ Finder _headerSem(String label) => find.descendant(
 }
 
 void main() {
-  testWidgets('selection mode supports pin/unpin and select all', (
-    t,
-  ) async {
+  testWidgets('selection mode supports pin/unpin and select all', (t) async {
     final (gw, _, _) = _seedSidebarFixture();
     await withShell(t, gw: gw, (s) async {
       await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarSelectChats)));
@@ -135,9 +133,7 @@ void main() {
           () => s.controller.moveThreadToProject(loose.id, 'p1'),
         );
         expect(
-          s.controller.threads
-              .firstWhere((x) => x.id == loose.id)
-              .workspaceId,
+          s.controller.threads.firstWhere((x) => x.id == loose.id).workspaceId,
           'p1',
         );
 

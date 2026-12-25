@@ -363,9 +363,7 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<void> loadProjects() async {
-    catalog.projects = const [];
-  }
+  Future<void> loadProjects() async {}
 
   Future<EngineProject?> saveProject(EngineProject project) async => null;
 
