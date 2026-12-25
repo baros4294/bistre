@@ -11,10 +11,11 @@ workspace = true
 
 [features]
 failpoints = []
+markdown = ["dep:pulldown-cmark"]
 
 [dependencies]
 blake3.workspace = true
-pulldown-cmark.workspace = true
+pulldown-cmark = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
