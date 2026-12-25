@@ -95,16 +95,6 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     _ => L10nKey.chatContextCatOther,
   };
 
-  Color _colorFor(BistreThemeData theme, String kind) => switch (kind) {
-    'messages' => theme.inkSecondary,
-    'built_in_tools' => theme.statusWarn,
-    'mcp_tools' || 'attachments' || 'saved_memory' => theme.accentWax,
-    'system_prompt' || 'skills_index' => theme.accentBrass,
-    'project_instructions' => theme.inkPrimary,
-    'loaded_skills' || 'draft' => theme.statusOk,
-    _ => theme.inkMuted,
-  };
-
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape &&
@@ -139,14 +129,15 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         b = widget.breakdown,
         limit = b.limitTokens ?? widget.limitTokens,
         used = b.totalSent;
-    final sent = b.categories.where((c) => c.sent && c.tokens > 0).toList(),
+    final sent = contextSentSegments(theme, b),
         notSent = b.categories.where((c) => !c.sent && c.tokens > 0).toList();
     final reserve = limit == null ? 0 : math.min(b.reserveTokens, limit),
         free = limit == null ? 0 : math.max(0, limit - used - reserve);
+    final reserveColor = theme.contextSegmentColor('reserve');
     final hasDrill = b.mcp.isNotEmpty;
     final bar = [
-      for (final c in sent) (c.tokens, _colorFor(theme, c.kind)),
-      if (reserve > 0) (reserve, theme.inkMuted),
+      for (final s in sent) (s.tokens, s.color),
+      if (reserve > 0) (reserve, reserveColor),
       if (free > 0) (free, theme.bgSurface),
     ];
     final barTotal = bar.fold<int>(0, (sum, r) => sum + r.$1);
@@ -171,15 +162,15 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     );
     final tr = l10n.t;
     final primary = [
-      for (final c in sent)
+      for (final s in sent)
         mk(
-          tr(_labelFor(c.kind), {'count': c.count ?? 0}),
-          c.tokens,
-          _colorFor(theme, c.kind),
-          tap: c.kind == 'mcp_tools' && hasDrill ? () => _setPage(true) : null,
+          tr(_labelFor(s.kind), {'count': s.count ?? 0}),
+          s.tokens,
+          s.color,
+          tap: s.kind == 'mcp_tools' && hasDrill ? () => _setPage(true) : null,
         ),
       if (reserve > 0)
-        mk(tr(L10nKey.chatContextCatReserve), reserve, theme.inkMuted),
+        mk(tr(L10nKey.chatContextCatReserve), reserve, reserveColor),
       if (limit != null)
         mk(tr(L10nKey.chatContextCatFree), free, theme.bgSurface, brd: true),
     ];
@@ -188,7 +179,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         mk(
           tr(_labelFor(c.kind), {'count': c.count ?? 0}),
           c.tokens,
-          theme.inkMuted,
+          theme.contextSegmentColor(c.kind),
           p: noPct,
           tap: hasDrill ? () => _setPage(true) : null,
         ),
@@ -448,6 +439,29 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     ];
   }
 }
+
+/// Single canonical segment entry shared by [ContextGaugeRing] and [ContextBreakdownPanel].
+typedef ContextGaugeSegment = ({
+  String kind,
+  int tokens,
+  int? count,
+  Color color,
+});
+
+/// Builds ordered sent segments with canonical colors from [BistreThemeData.contextSegmentColor].
+List<ContextGaugeSegment> contextSentSegments(
+  BistreThemeData theme,
+  EngineContextBreakdown b,
+) => [
+  for (final c in b.categories)
+    if (c.sent && c.tokens > 0)
+      (
+        kind: c.kind,
+        tokens: c.tokens,
+        count: c.count,
+        color: theme.contextSegmentColor(c.kind),
+      ),
+];
 
 typedef _Row = ({
   String l,

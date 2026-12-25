@@ -45,6 +45,30 @@ abstract final class BistreContrast {
     return (0xFF << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
   }
 
+  /// Distinct WCAG-checked light/dark ARGB colors keyed by context breakdown segment kind.
+  static const Map<String, (int, int)> contextSegmentPalette =
+      <String, (int, int)>{
+        'messages': (0xFF2563EB, 0xFF60A5FA),
+        'system_prompt': (0xFF7C3AED, 0xFFC084FC),
+        'built_in_tools': (0xFFA16207, 0xFFF59E0B),
+        'mcp_tools': (0xFF0F766E, 0xFF2DD4BF),
+        'project_instructions': (0xFF1E3A8A, 0xFF818CF8),
+        'workspace_instructions': (0xFFDC2626, 0xFFF87171),
+        'workspace_rules': (0xFFC2410C, 0xFFFB923C),
+        'skills_index': (0xFF657A0C, 0xFFA3E635),
+        'loaded_skills': (0xFF15803D, 0xFF4ADE80),
+        'saved_memory': (0xFFC026A3, 0xFFF472B6),
+        'attachments': (0xFF0284C7, 0xFF38BDF8),
+        'draft': (0xFF831843, 0xFFFDE047),
+        'deferred_mcp_tools': (0xFF334155, 0xFF94A3B8),
+        'reserve': (0xFF64748B, 0xFFCBD5E1),
+      };
+
+  static int contextSegmentArgb(String kind, {required bool isDark}) {
+    final pair = contextSegmentPalette[kind] ?? (0xFF475569, 0xFFA8B3C2);
+    return isDark ? pair.$2 : pair.$1;
+  }
+
   /// Linear RGB blend of opaque [a] toward [b] by [t] in `0.0..1.0`.
   static int lerpArgb(int a, int b, double t) {
     final ct = t.clamp(0.0, 1.0);
@@ -273,16 +297,11 @@ abstract final class BistreContrast {
     final r = (primaryArgb >> 16) & 0xFF;
     final g = (primaryArgb >> 8) & 0xFF;
     final b = primaryArgb & 0xFF;
+    int ch(double v) => v.round().clamp(0, 255);
     // Gentle warm/cool hue rotation (~24 deg channel shift) keeping perceptual harmony.
-    final sr = ((r * 0.84 + g * 0.14 + b * 0.02) + (isDark ? 18 : -14))
-        .round()
-        .clamp(0, 255);
-    final sg = ((r * 0.04 + g * 0.86 + b * 0.14) + (isDark ? 12 : -8))
-        .round()
-        .clamp(0, 255);
-    final sb = ((r * 0.12 + g * 0.02 + b * 0.82) + (isDark ? 24 : -18))
-        .round()
-        .clamp(0, 255);
+    final sr = ch(r * 0.84 + g * 0.14 + b * 0.02 + (isDark ? 18 : -14));
+    final sg = ch(r * 0.04 + g * 0.86 + b * 0.14 + (isDark ? 12 : -8));
+    final sb = ch(r * 0.12 + g * 0.02 + b * 0.82 + (isDark ? 24 : -18));
     final shifted = (0xFF << 24) | (sr << 16) | (sg << 8) | sb;
     return ensureContrast(
       shifted,
