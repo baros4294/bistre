@@ -29,7 +29,7 @@ pub use bistre_protocol::DEFAULT_TITLE_PROMPT;
 const STORED_OLD_TITLE_PROMPT: &str = "Generate a concise, natural 3 to 6 word title summarizing this conversation. Return ONLY the title text without quotes or trailing punctuation.";
 /// Translation prompt; `{lang}` is the target language.
 const TRANSLATE_PROMPT: &str = "Translate the message into {lang} as a native speaker of {lang} writes. Keep its Markdown, code blocks, links, and meaning. Reply with the translation alone.";
-const SUMMARY_SYSTEM_PROMPT: &str = "Summarize the earlier conversation turns concisely, preserving decisions, open tasks, file paths, code identifiers, and constraints needed to continue accurately. When verified decisions/constraints or ruled-out approaches exist (including from any prior summary), preserve and merge them under compact `## Solved & Locked` and `## Dismissed / Working-as-Intended` bullet sections (with brief rationale). Return only the summary.";
+const SUMMARY_SYSTEM_PROMPT: &str = "Summarize the earlier turns plainly, keeping only verified decisions, open tasks, file paths, code identifiers, and constraints needed to continue. When verified decisions or ruled-out approaches exist (including from any prior summary), merge them under `## Solved & Locked` and `## Dismissed / Working-as-Intended` bullet sections with brief rationale. Return only the summary.";
 
 const MAX_TITLE_SOURCE_CHARS: usize = 1_500;
 const MAX_TITLE_OUTPUT_CHARS: usize = 60;

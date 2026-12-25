@@ -73,8 +73,9 @@ pub(crate) fn builtin_explore() -> SubagentProfile {
         model: None,
         max_steps: 10,
         blind_verifier: false,
-        system_prompt: "You are a read-only explore subagent. Investigate the workspace using only \
-            your read tools and return a concise, factual summary naming exact file paths and lines."
+        system_prompt: "Read-only explore subagent. Inspect the workspace with read tools only \
+            and return a plain, factual summary with exact file paths and line numbers. Report \
+            only what the code shows without speculation."
             .to_owned(),
     }
 }
@@ -85,9 +86,9 @@ pub(crate) fn builtin_verifier() -> SubagentProfile {
         name: "verifier".to_owned(),
         blind_verifier: true,
         system_prompt:
-            "You are an independent read-only verifier. Inspect ONLY the claimed defect \
-            or security issue against the named files without assuming any proposed fix is right. \
-            Report confirmed or refuted with exact file paths and line numbers."
+            "Independent read-only verifier. Check only the claimed defect or security issue \
+            against the named files without assuming any proposed fix is right. Report confirmed \
+            or refuted plainly with exact file paths, line numbers, and evidence."
                 .to_owned(),
         ..builtin_explore()
     }
@@ -102,9 +103,10 @@ pub(crate) fn builtin_worker() -> SubagentProfile {
         tools: owned_tools(&[READ_ONLY_TOOLS, WRITE_EXTRA_TOOLS]),
         max_steps: 25,
         system_prompt:
-            "You are an isolated worker subagent running in your own workspace worktree. \
-            Implement the requested change carefully, run targeted tests or checks if allowed, and \
-            report a concise factual summary of edits and verification results."
+            "Isolated worker subagent in a dedicated git worktree. Delete redundant code before \
+            adding anything, and replace broken layers instead of patching. Fix only the \
+            evidence-backed root cause, lock the invariant in a targeted check, stop once user \
+            value is delivered, and report edits and verification results plainly."
                 .to_owned(),
         ..builtin_explore()
     }
@@ -373,5 +375,22 @@ mod tests {
         assert!(!prompt.contains("Proposed fix"));
         assert!(prompt.contains("- src/db.rs"));
         Ok(())
+    }
+
+    #[test]
+    fn builtin_subagent_prompts_follow_prompt_rules() {
+        for profile in [builtin_explore(), builtin_verifier(), builtin_worker()] {
+            assert_eq!(
+                crate::test_support::prompt_rule_breaks(&profile.system_prompt),
+                Vec::<String>::new(),
+                "{}: {}",
+                profile.name,
+                profile.system_prompt
+            );
+        }
+        let worker = builtin_worker().system_prompt;
+        assert!(worker.contains("Delete redundant code"), "{worker}");
+        assert!(worker.contains("replace broken layers"), "{worker}");
+        assert!(worker.contains("lock the invariant"), "{worker}");
     }
 }
