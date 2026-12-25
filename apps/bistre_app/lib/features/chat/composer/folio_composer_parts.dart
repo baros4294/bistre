@@ -311,38 +311,38 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
             ),
         ]
       : <ComposerTriggerItem>[
-          const ComposerTriggerItem(
+          ComposerTriggerItem(
             token: '@file:',
             label: '@file',
-            description: 'Resolve workspace file into context',
+            description: l10n.t(L10nKey.composerMentionFileDesc),
             icon: BistreUiIcon.document,
             badge: 'file',
           ),
-          const ComposerTriggerItem(
+          ComposerTriggerItem(
             token: '@diff ',
             label: '@diff',
-            description: 'Include current git diff (or @diff:staged)',
+            description: l10n.t(L10nKey.composerMentionDiffDesc),
             icon: BistreUiIcon.code,
             badge: 'diff',
           ),
-          const ComposerTriggerItem(
+          ComposerTriggerItem(
             token: '@memory ',
             label: '@memory',
-            description: 'Include workspace memory & SOUL.md notes',
+            description: l10n.t(L10nKey.composerMentionMemoryDesc),
             icon: BistreUiIcon.bookOpen,
             badge: 'memory',
           ),
-          const ComposerTriggerItem(
+          ComposerTriggerItem(
             token: '@thread:',
             label: '@thread',
-            description: 'Reference another chat thread summary',
+            description: l10n.t(L10nKey.composerMentionThreadDesc),
             icon: BistreUiIcon.chat,
             badge: 'thread',
           ),
-          const ComposerTriggerItem(
+          ComposerTriggerItem(
             token: '@mcp:',
             label: '@mcp',
-            description: 'Reference an enabled MCP server toolset',
+            description: l10n.t(L10nKey.composerMentionMcpDesc),
             icon: BistreUiIcon.server,
             badge: 'mcp',
           ),

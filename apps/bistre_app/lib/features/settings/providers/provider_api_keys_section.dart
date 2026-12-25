@@ -110,8 +110,9 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
             final ok = await showBistreConfirmDialog(
               context,
               title: l10n.t(L10nKey.providerKeyRemove, keyArgs),
-              message:
-                  'Remove this API key from ${provider.name}? Requests using this key will stop working until a replacement is saved.',
+              message: l10n.t(L10nKey.providerKeyRemoveConfirm, {
+                'provider': provider.name,
+              }),
               confirmLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
               cancelLabel: l10n.t(L10nKey.threadCancel),
               reduceMotionOverride: controller.reduceMotionOverride,
@@ -165,8 +166,9 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
           final ok = await showBistreConfirmDialog(
             context,
             title: l10n.t(L10nKey.providerActionClearKey),
-            message:
-                'Clear the stored API key for ${provider.name}? You will need to enter a new key to send requests.',
+            message: l10n.t(L10nKey.providerActionClearKeyConfirm, {
+              'provider': provider.name,
+            }),
             confirmLabel: l10n.t(L10nKey.providerActionClearKey),
             cancelLabel: l10n.t(L10nKey.threadCancel),
             reduceMotionOverride: controller.reduceMotionOverride,
