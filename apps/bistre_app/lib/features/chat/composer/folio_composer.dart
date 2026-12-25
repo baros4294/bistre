@@ -127,7 +127,7 @@ class _FolioComposerState extends State<FolioComposer> {
       _textController.setTextCollapsed(
         replaceComposerMentionToken(_textController.text, ''),
       );
-      unawaited(chooseChatFolder(ctrl, token, add: false));
+      unawaited(chooseChatFolder(ctrl, token));
       return;
     }
     if (tryApplyPromptTriggerToken(ctrl, token, _promptHostKey)) return;
