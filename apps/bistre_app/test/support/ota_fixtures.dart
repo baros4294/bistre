@@ -3,8 +3,8 @@ import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/layout/label_control_layout.dart';
-import 'package:bistre_app/features/settings/providers/auto_compact_row.dart';
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
+import 'package:bistre_app/features/settings/shell/schema_settings_sheet.dart';
 import 'package:bistre_app/features/settings/shell/updates_storage_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';

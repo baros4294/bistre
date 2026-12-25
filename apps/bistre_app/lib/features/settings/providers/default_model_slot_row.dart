@@ -13,6 +13,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/composer/thinking_control.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_rows.dart';
 import 'model_picker_field.dart';
 
 /// Builds provider dropdown options with each provider's [LabIcon], optionally
@@ -133,5 +134,34 @@ class ThinkingLevelsChecklist extends StatelessWidget {
         ),
       ],
     ]);
+  }
+}
+
+/// How many of the latest messages a request sends (core cuts before a message you wrote).
+class HistoryLimitRow extends StatelessWidget {
+  const HistoryLimitRow({super.key, required this.controller});
+
+  final FolioController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = BistreLocalizations.of(context);
+    return settingsDropdownRow<int>(
+      anchorKey: 'providers.history_limit',
+      dropdownKey: const ValueKey<String>('history_limit_dropdown'),
+      label: l10n.t(L10nKey.settingsHistoryLimit),
+      description: l10n.t(L10nKey.settingsHistoryLimitHint),
+      selected: controller.historyMessageLimit,
+      onSelected: (v) => unawaited(controller.setHistoryMessageLimit(v)),
+      options: [
+        for (final limit in kHistoryLimits)
+          BistreDropdownOption(
+            value: limit,
+            label: limit == 0
+                ? l10n.t(L10nKey.settingsHistoryLimitAll)
+                : l10n.t(L10nKey.settingsHistoryLimitCount, {'count': limit}),
+          ),
+      ],
+    );
   }
 }

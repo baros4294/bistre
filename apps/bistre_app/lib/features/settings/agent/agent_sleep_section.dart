@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
-import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -12,6 +11,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/android_setup_modals.dart';
+import '../shell/schema_settings_sheet.dart';
 import '../shell/settings_rows.dart';
 import 'android_termux_bridge_card.dart';
 
@@ -22,55 +22,31 @@ Widget buildAgentSleepSection(
   required BistreLocalizationController l10n,
   required ValueChanged<bool> onTogglePhoneUse,
 }) {
-  final tr = l10n.t, s = ctrl.settings;
   final isAndroid = BistrePowerGuardHost.isAndroid;
-  void patch(EngineSettings next) =>
-      unawaited(ctrl.updateSettings(next, quiet: true));
-  return BistreSettingsSection(
-    title: tr(L10nKey.settingsSleepSectionTitle),
-    subtitle: tr(L10nKey.settingsSleepSectionSubtitle),
-    children: [
-      settingsToggleRow(
-        anchorKey: 'agent.keep_awake',
-        label: tr(L10nKey.settingsSleepKeepAwake),
-        value: s.keepAwakeWhileRunning,
-        reduceMotionOverride: ctrl.reduceMotionOverride,
-        onChanged: (v) => patch(s.copyWith(keepAwakeWhileRunning: v)),
-      ),
-      if (ctrl.powerStatus.daemonConnected)
-        settingsToggleRow(
-          label: tr(L10nKey.settingsSleepDaemonActive),
-          description: tr(L10nKey.settingsSleepDaemonActiveDesc),
-          value: s.daemonKeepAliveWhenActive,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          onChanged: (v) => patch(s.copyWith(daemonKeepAliveWhenActive: v)),
-        ),
-      if (Platform.isWindows)
-        settingsToggleRow(
-          anchorKey: 'agent.windows_battery',
-          label: tr(L10nKey.settingsSleepWindowsBattery),
-          description: tr(L10nKey.settingsSleepWindowsBatteryDesc),
-          value: s.windowsKeepAwakeOnBattery,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          onChanged: (v) => patch(s.copyWith(windowsKeepAwakeOnBattery: v)),
-        ),
-      settingsDropdownRow<String>(
-        anchorKey: 'agent.unattended_policy',
-        dropdownKey: const ValueKey('agent_unattended_policy_dropdown'),
-        label: tr(L10nKey.settingsSleepUnattendedPolicy),
-        selected: s.unattendedPolicy,
-        onSelected: (v) => patch(s.copyWith(unattendedPolicy: v)),
-        options: settingsDropdownOptions(l10n, const [
-          ('pause_and_notify', L10nKey.settingsSleepPolicyPause),
-          ('deny_tier2_and_continue', L10nKey.settingsSleepPolicyDeny),
-          ('sandbox_worktree_auto', L10nKey.settingsSleepPolicySandbox),
-        ]),
-      ),
-      if (!(Platform.isLinux &&
-          (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty))
-        _phoneUseRow(context, ctrl, l10n, isAndroid, onTogglePhoneUse),
-      if (isAndroid) ...buildAndroidPowerSettingsRows(ctrl, l10n),
-    ],
+  final exclude = <String>{
+    'persistent_mode',
+    if (!ctrl.powerStatus.daemonConnected) 'daemon_keep_alive_when_active',
+    if (isAndroid) ...const ['android_keep_ready', 'termux_bridge_enabled'],
+  };
+  final hideComputerUse =
+      Platform.isLinux &&
+      (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty;
+  return SchemaSettingsSheet(
+    controller: ctrl,
+    sectionIds: const ['agent.behavior'],
+    excludeRowIds: exclude,
+    customRowBuilders: {
+      if (!hideComputerUse)
+        'computer_use_enabled': (ctx) =>
+            _phoneUseRow(ctx, ctrl, l10n, isAndroid, onTogglePhoneUse),
+    },
+    sectionExtraChildren: {
+      if (isAndroid)
+        'agent.behavior': [
+          _phoneUseRow(context, ctrl, l10n, true, onTogglePhoneUse),
+          ...buildAndroidPowerSettingsRows(ctrl, l10n),
+        ],
+    },
   );
 }
 

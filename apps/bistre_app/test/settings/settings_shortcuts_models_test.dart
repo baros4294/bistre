@@ -10,7 +10,6 @@ import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
-import 'package:bistre_app/features/settings/providers/auto_compact_row.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/default_model_slot_row.dart';
 import 'package:bistre_app/features/settings/providers/default_models_settings_view.dart';

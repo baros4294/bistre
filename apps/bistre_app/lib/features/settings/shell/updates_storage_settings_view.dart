@@ -14,6 +14,7 @@ import '../../../platform/power_guard_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/screen/folio_shell_parts.dart' show updateProgressLabel;
 import 'diagnostic_log_card.dart';
+import 'schema_settings_sheet.dart';
 import 'settings_helpers.dart';
 import 'settings_rows.dart';
 import 'snapshot_sync_controller.dart';
@@ -425,25 +426,11 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
               ),
             ),
           ),
-        settingsToggleRow(
-          anchorKey: 'updates.auto_check',
-          label: tr(L10nKey.settingsOtaAutoCheck),
-          value: s.otaAutoCheck,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          onChanged: (v) =>
-              unawaited(ctrl.updateSettings(s.copyWith(otaAutoCheck: v))),
-        ),
-        settingsDropdownRow<String>(
-          anchorKey: 'updates.channel',
-          dropdownKey: const ValueKey('updates_ota_channel_dropdown'),
-          label: tr(L10nKey.settingsOtaChannel),
-          selected: s.otaChannel,
-          onSelected: (v) =>
-              unawaited(ctrl.updateSettings(s.copyWith(otaChannel: v))),
-          options: settingsDropdownOptions(l10n, const [
-            ('stable', L10nKey.settingsOtaChannelStable),
-            ('beta', L10nKey.settingsOtaChannelBeta),
-          ]),
+        SchemaSettingsSheet(
+          controller: ctrl,
+          sectionIds: const ['data.updates'],
+          excludeRowIds: const {'ota_feed_url'},
+          wrapInSection: false,
         ),
         SettingsInputRow(
           anchorKey: 'updates.feed_url',

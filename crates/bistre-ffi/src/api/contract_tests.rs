@@ -531,4 +531,55 @@ mod in_process_contract {
         );
         check
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn in_process_ffi_settings_projection_contract() -> TestResult {
+        let _lock = CONTRACT_LOCK.lock().await;
+        let dir = tempfile::tempdir()?;
+        init_runtime(dir_string(&dir)?, Some(vec![3_u8; 32])).await?;
+        let proj =
+            parse_json(&rpc_call("get_settings_projection".to_owned(), "null".to_owned()).await?)?;
+        let mutated = parse_json(
+            &rpc_call(
+                "apply_setting_mutation".to_owned(),
+                json!([{"id": "font_size_px", "value": {"kind": "int", "value": 21}}]).to_string(),
+            )
+            .await?,
+        )?;
+        let rejected = rpc_call(
+            "apply_setting_mutation".to_owned(),
+            json!([{"id": "font_size_px", "value": {"kind": "int", "value": 999}}]).to_string(),
+        )
+        .await;
+        let slashed = parse_json(
+            &rpc_call(
+                "apply_slash_setting".to_owned(),
+                json!(["/trust strict"]).to_string(),
+            )
+            .await?,
+        )?;
+        shutdown_runtime().await?;
+        assert!(proj.get("schema_version").and_then(Value::as_u64).is_some());
+        assert!(
+            proj.get("sections")
+                .and_then(Value::as_array)
+                .is_some_and(|s| !s.is_empty())
+        );
+        assert_eq!(
+            mutated
+                .get("settings")
+                .and_then(|s| s.get("font_size_px"))
+                .and_then(Value::as_u64),
+            Some(21)
+        );
+        assert!(rejected.is_err());
+        assert_eq!(
+            slashed
+                .get("settings")
+                .and_then(|s| s.get("trust_preset"))
+                .and_then(Value::as_str),
+            Some("strict")
+        );
+        Ok(())
+    }
 }

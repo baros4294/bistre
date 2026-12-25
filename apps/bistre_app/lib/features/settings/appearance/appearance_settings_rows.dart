@@ -325,41 +325,6 @@ Widget _themePreviewCard(
   );
 }
 
-/// A slider setting row showing its formatted value and optional Reset button.
-Widget appearanceSliderSettingRow({
-  required BistreThemeData theme,
-  required BistreLocalizationController l10n,
-  required String label,
-  required String valueText,
-  required double value,
-  required double min,
-  required double max,
-  required double step,
-  required VoidCallback? onReset,
-  required ValueChanged<double> onChanged,
-  String? anchorKey,
-}) => BistreSettingRow(
-  anchorKey: anchorKey,
-  label: label,
-  trailing: bistreRow([
-    InkText.caption(valueText, color: theme.inkSecondary),
-    if (onReset != null)
-      EngravedButton(
-        label: l10n.t(L10nKey.settingsAppearanceFontReset),
-        compact: true,
-        onPressed: onReset,
-      ),
-  ], spacing: 8),
-  bottom: BistreSlider(
-    value: value,
-    min: min,
-    max: max,
-    step: step,
-    semanticsLabel: label,
-    onChanged: onChanged,
-  ),
-);
-
 /// Localized label for a built-in accent preset identifier.
 String appearanceAccentLabel(BistreLocalizationController l10n, String id) =>
     l10n.t(switch (id) {

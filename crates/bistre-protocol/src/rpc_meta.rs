@@ -143,6 +143,7 @@ const IDEMPOTENT_RPCS: &[&str] = &[
     "list_nodes",
     "load_draft",
     "load_settings",
+    "get_settings_projection",
     "wallet_spend_micros",
     "search_nodes",
     "search_nodes_filtered",

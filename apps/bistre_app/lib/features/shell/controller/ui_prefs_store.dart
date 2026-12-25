@@ -24,6 +24,8 @@ class UiPrefsStore extends ChangeNotifier {
 
   EngineSettings settings = const EngineSettings();
   UiDisplayPrefs uiPrefs = const UiDisplayPrefs();
+  EngineSettingsProjection settingsProjection =
+      const EngineSettingsProjection();
   bool systemIsDark = false;
 
   String loadedProseFontFamily = BistreTypography.fontProse;

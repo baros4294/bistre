@@ -10,10 +10,10 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/schema_settings_sheet.dart';
 import '../shell/settings_helpers.dart'
     show SettingsTextFields, settingsScrollPage;
 import '../shell/settings_rows.dart';
-import 'auto_compact_row.dart';
 import 'default_model_slot_row.dart';
 import 'model_picker_field.dart';
 import 'usage_by_purpose_section.dart';
@@ -317,7 +317,12 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
         BistreSettingsSection(
           title: t(L10nKey.settingsDefaultModelsSummaryHeading),
           children: [
-            AutoCompactRow(controller: ctrl),
+            SchemaSettingsSheet(
+              controller: ctrl,
+              sectionIds: const ['default_models.behavior'],
+              excludeRowIds: const {'reasoning_effort'},
+              wrapInSection: false,
+            ),
             HistoryLimitRow(controller: ctrl),
             ...followSlotRows(
               followGlobal: dm.summaryFollowGlobal,

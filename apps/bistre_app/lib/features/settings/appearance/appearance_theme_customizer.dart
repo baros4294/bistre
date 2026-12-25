@@ -4,13 +4,67 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_color_picker.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../chat/markdown/markdown_folio_view.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_rows.dart';
+
+const String _kSyntaxSample =
+    'fn greet(name: &str) -> String { format!("Hello, {name}!") }';
+
+/// Code block syntax theme row displayed inside Custom surface colors.
+Widget buildSyntaxThemeRow(BuildContext context, FolioController ctrl) {
+  final theme = BistreTheme.of(context);
+  final l10n = BistreLocalizations.of(context);
+  final p = ctrl.uiPrefs;
+  final activeSyntaxId = theme.isDark
+      ? p.codeSyntaxThemeDark
+      : p.codeSyntaxThemeLight;
+  return BistreSettingRow(
+    anchorKey: 'appearance.prefs.syntax_theme',
+    label: l10n.t(L10nKey.settingsPrefsSyntaxTheme),
+    trailing: BistreDropdown<String>(
+      key: const ValueKey('prefs_syntax_theme_dropdown'),
+      semanticsLabel: l10n.t(L10nKey.settingsPrefsSyntaxTheme),
+      selected: activeSyntaxId,
+      preferAbove: true,
+      onSelected: (id) => unawaited(
+        ctrl.saveUiPrefs(
+          theme.isDark
+              ? p.copyWith(codeSyntaxThemeDark: id)
+              : p.copyWith(codeSyntaxThemeLight: id),
+          quiet: true,
+        ),
+      ),
+      options: settingsDropdownOptions(l10n, const [
+        ('', L10nKey.settingsPrefsSyntaxThemeAuto),
+        ('sepia_warm', L10nKey.settingsPrefsSyntaxThemeSepiaWarm),
+        ('github_light', L10nKey.settingsPrefsSyntaxThemeGithubLight),
+        ('espresso_amber', L10nKey.settingsPrefsSyntaxThemeEspressoAmber),
+        ('slate_dark', L10nKey.settingsPrefsSyntaxThemeSlateDark),
+      ]),
+    ),
+    bottom: bistrePanel(
+      theme.codeCardSurface,
+      radius: BistreRadius.control,
+      border: theme.borderHairline,
+      padding: const EdgeInsetsDirectional.all(10),
+      child: Text.rich(
+        highlightCodeSpans(
+          _kSyntaxSample,
+          theme,
+          syntaxThemeIdOverride: activeSyntaxId,
+        ),
+        textDirection: TextDirection.ltr,
+      ),
+    ),
+  );
+}
 
 typedef _TokenSpec = (String key, L10nKey labelKey, bool checkContrast);
 

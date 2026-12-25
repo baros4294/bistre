@@ -3,7 +3,6 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
-import 'package:bistre_app/features/settings/appearance/language_settings_view.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
@@ -688,14 +687,20 @@ void main() {
           find.byType(MemorySkillsSettingsView),
         );
         await openSettingsTab(t, c, SettingsTab.general);
-        expect(find.byType(LanguageSettingsView), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('setting_row_locale')),
+          findsOneWidget,
+        );
         await go(
           L10nKey.settingsTabShortcuts,
           find.byType(ShortcutsSettingsView),
         );
         await openSettingsTab(t, c, SettingsTab.appearance);
         expect(find.byType(AppearancePreviewCard), findsOneWidget);
-        expect(find.byType(LanguageSettingsView), findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('setting_row_locale')),
+          findsNothing,
+        );
         await openSettingsTab(t, c, SettingsTab.data);
         expect(
           find.text(s.t(L10nKey.settingsSubtabUpdatesStorageBackup)),

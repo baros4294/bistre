@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/settings/appearance/appearance_preferences_extra.dart';
+import 'package:bistre_app/features/settings/general/general_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -258,14 +258,7 @@ Future<FolioController> pumpAppearancePreview(
     await gw.shutdown();
   });
   await ctrl.bootstrap('memory');
-  await pumpThemed(
-    tester,
-    Builder(
-      builder: (ctx) =>
-          ListView(children: buildGeneralPreferenceSections(ctx, ctrl)),
-    ),
-    settle: true,
-  );
+  await pumpThemed(tester, GeneralSettingsView(controller: ctrl), settle: true);
   final previewFinder = find.widgetWithText(
     EngravedButton,
     l10n.t(L10nKey.settingsDesktopNotifyPreview),
