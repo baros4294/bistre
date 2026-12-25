@@ -21,6 +21,7 @@ import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart';
 import '../support/test_helpers.dart';
+import 'workspace_picker_cases.dart';
 
 Finder _k(String key) => find.byKey(ValueKey<String>(key));
 Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
@@ -553,6 +554,8 @@ void main() {
       });
     },
   );
+
+  registerWorkspacePickerCases();
 }
 
 Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
