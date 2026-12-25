@@ -53,6 +53,7 @@ jobs:
       rust_linux: ${{ steps.plan.outputs.rust_linux }}
       rust_windows: ${{ steps.plan.outputs.rust_windows }}
       rust_os_matrix: ${{ steps.plan.outputs.rust_os_matrix }}
+      rust_test_matrix: ${{ steps.plan.outputs.rust_test_matrix }}
       ffi_roundtrip: ${{ steps.plan.outputs.ffi_roundtrip }}
       flutter: ${{ steps.plan.outputs.flutter }}
       desktop_linux: ${{ steps.plan.outputs.desktop_linux }}
@@ -129,6 +130,7 @@ jobs:
               echo "rust_linux=true"
               echo "rust_windows=true"
               echo 'rust_os_matrix=["ubuntu-24.04","windows-2025"]'
+              echo 'rust_test_matrix=[{"os":"ubuntu-24.04","shard":1,"shards":2,"label":"ubuntu-24.04, shard 1/2"},{"os":"ubuntu-24.04","shard":2,"shards":2,"label":"ubuntu-24.04, shard 2/2"},{"os":"windows-2025","shard":1,"shards":1,"label":"windows-2025"}]'
               echo "ffi_roundtrip=true"
               echo "flutter=true"
               echo "desktop_linux=true"
@@ -276,30 +278,22 @@ jobs:
           echo "::group::Install Rust toolchain"
           bash .github/scripts/install-rust.sh
           echo "::endgroup::"
-      - name: Restore Rust AST linter cache
-        if: steps.ast-bin-cache.outputs.cache-hit != 'true'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: rust-ast-lint-v2-ubuntu-24.04
-          cache-workspace-crates: false
-          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
-          cache-bin: false
       - name: Restore cached bistre_guard binary
         id: guard-bin-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .dart_tool/bistre_tools
           key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
-      - name: Setup Flutter SDK
-        if: needs.plan.outputs.dart_guard == 'true' || steps.guard-bin-cache.outputs.cache-hit != 'true'
+      - name: Setup Flutter SDK (cache miss fallback)
+        if: steps.guard-bin-cache.outputs.cache-hit != 'true'
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
           pub-cache: true
-      - name: Resolve Dart workspace dependencies
-        if: needs.plan.outputs.dart_guard == 'true' || steps.guard-bin-cache.outputs.cache-hit != 'true'
+      - name: Resolve Dart workspace dependencies (cache miss fallback)
+        if: steps.guard-bin-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -308,18 +302,7 @@ jobs:
             bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
           fi
           echo "::endgroup::"
-      - name: Restore cached Dart analyzer driver
-        id: dart-analyzer-cache
-        if: needs.plan.outputs.dart_guard == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.dartServer/.analysis-driver
-            ~/.dartServer/.plugin_manager
-          key: dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'analysis_options.yaml', 'tools/bistre_lints/**') }}
-          restore-keys: |
-            dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
-      - name: Run guards, AST checks, dead-code, analysis, and tool tests
+      - name: Run native guards, AST checks, assertion-delta, and dead-code
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -328,8 +311,6 @@ jobs:
           PR_LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
           AST_BIN_CACHE_HIT: ${{ steps.ast-bin-cache.outputs.cache-hit }}
           GUARD_BIN_CACHE_HIT: ${{ steps.guard-bin-cache.outputs.cache-hit }}
-          DART_ANALYZER_CACHE_HIT: ${{ steps.dart-analyzer-cache.outputs.cache-hit }}
-          DART_GUARD: ${{ needs.plan.outputs.dart_guard }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -472,42 +453,6 @@ jobs:
           ids+=("dead_code")
           titles+=("Run strict dead-code check")
 
-          # 4. Dart format, static analysis, and tooling unit tests (Dart/Flutter/tools/docs/full runs)
-          if [ "$DART_GUARD" = "true" ]; then
-            if [ "${DART_ANALYZER_CACHE_HIT:-}" != "true" ]; then
-              # Drop stale bistre_lints plugin snapshot on partial cache restore while keeping .analysis-driver.
-              rm -rf "${HOME}/.dartServer/.plugin_manager"
-            fi
-            run_par_gate "dart_fmt" "Dart Format" "dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints tools/bistre_i18n tools/bistre_guard" \
-              dart format --output=none --set-exit-if-changed \
-                apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook \
-                tools/bistre_lints tools/bistre_i18n tools/bistre_guard &
-            pids+=("$!")
-            ids+=("dart_fmt")
-            titles+=("Check Dart formatting (dart format)")
-
-            run_par_gate "dart_analyze" "Dart & Flutter Static Analysis" "just lint-dart" \
-              dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints tools/bistre_i18n tools/bistre_guard &
-            pids+=("$!")
-            ids+=("dart_analyze")
-            titles+=("Analyze apps/bistre_app and tools/bistre_* in one workspace pass")
-
-            run_par_gate "tool_tests" "Tooling Unit Tests" "just test-tools" \
-              dart test tools/bistre_lints tools/bistre_i18n tools/bistre_guard &
-            pids+=("$!")
-            ids+=("tool_tests")
-            titles+=("Run Dart tooling unit tests")
-          else
-            printf 'Dart & Flutter Static Analysis\tskip\t0\tjust lint-dart\tno Dart/Flutter/tools changes\n' > "${par_dir}/dart_analyze.tsv"
-            ids+=("dart_analyze")
-            pids+=("")
-            titles+=("")
-            printf 'Tooling Unit Tests\tskip\t0\tjust test-tools\tno Dart/Flutter/tools changes\n' > "${par_dir}/tool_tests.tsv"
-            ids+=("tool_tests")
-            pids+=("")
-            titles+=("")
-          fi
-
           first_fail=0
           for i in "${!ids[@]}"; do
             id="${ids[$i]}"
@@ -553,21 +498,217 @@ jobs:
         with:
           path: .dart_tool/bistre_tools
           key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
+      - name: Publish Guard & Static Analysis summary
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set +e
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          python3 .github/scripts/ci_summary.py guard \
+            --gates "${ci_dir}/gates.tsv" \
+            --findings "${ci_dir}/guard_findings.jsonl" \
+            --log-tail "${ci_dir}/failure.log" \
+            --status "$JOB_STATUS" \
+            --emit-annotations \
+            --output "$GITHUB_STEP_SUMMARY" || true
+
+  dart-lint:
+    name: Dart & Flutter Static Analysis
+    needs: [plan]
+    if: needs.plan.outputs.dart_guard == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # checkout repository for Dart format, analyzer, and tooling unit tests
+    steps:
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Setup Flutter SDK
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+          pub-cache: true
+      - name: Resolve Dart workspace dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::flutter pub get --enforce-lockfile"
+          if ! flutter pub get --enforce-lockfile --offline; then
+            bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          fi
+          echo "::endgroup::"
+      - name: Restore cached Dart analyzer driver
+        id: dart-analyzer-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.dartServer/.analysis-driver
+            ~/.dartServer/.plugin_manager
+          key: dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'analysis_options.yaml', 'tools/bistre_lints/**') }}
+          restore-keys: |
+            dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
+      - name: Run Dart format, static analysis, and tooling unit tests
+        shell: bash
+        env:
+          DART_ANALYZER_CACHE_HIT: ${{ steps.dart-analyzer-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          par_dir="${ci_dir}/dart-lint-par"
+          rm -rf "$par_dir"
+          mkdir -p "$ci_dir" "$par_dir"
+          gates_tsv="${ci_dir}/gates.tsv"
+          fail_log="${ci_dir}/failure.log"
+          : > "$gates_tsv"
+          : > "$fail_log"
+
+          run_par_gate() {
+            local id="$1" name="$2" repro="$3"
+            shift 3
+            local t0 t1 dur rc=0
+            t0="$(date +%s)"
+            "$@" >"${par_dir}/${id}.log" 2>&1 || rc=$?
+            t1="$(date +%s)"
+            dur=$((t1 - t0))
+            if [ "$rc" -eq 0 ]; then
+              printf '%s\tpass\t%s\t%s\tok\n' "$name" "$dur" "$repro" > "${par_dir}/${id}.tsv"
+            else
+              printf '%s\tfail\t%s\t%s\texit %s\n' "$name" "$dur" "$repro" "$rc" > "${par_dir}/${id}.tsv"
+            fi
+            return "$rc"
+          }
+
+          if [ "${DART_ANALYZER_CACHE_HIT:-}" != "true" ]; then
+            # Drop stale bistre_lints plugin snapshot on partial cache restore while keeping .analysis-driver.
+            rm -rf "${HOME}/.dartServer/.plugin_manager"
+          fi
+
+          pids=()
+          ids=()
+          titles=()
+
+          run_par_gate "dart_fmt" "Dart Format" "dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints tools/bistre_i18n tools/bistre_guard" \
+            dart format --output=none --set-exit-if-changed \
+              apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook \
+              tools/bistre_lints tools/bistre_i18n tools/bistre_guard &
+          pids+=("$!")
+          ids+=("dart_fmt")
+          titles+=("Check Dart formatting (dart format)")
+
+          run_par_gate "dart_analyze" "Dart & Flutter Static Analysis" "just lint-dart" \
+            dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints tools/bistre_i18n tools/bistre_guard &
+          pids+=("$!")
+          ids+=("dart_analyze")
+          titles+=("Analyze apps/bistre_app and tools/bistre_* in one workspace pass")
+
+          run_par_gate "tool_tests" "Tooling Unit Tests" "just test-tools" \
+            dart test tools/bistre_lints tools/bistre_i18n tools/bistre_guard &
+          pids+=("$!")
+          ids+=("tool_tests")
+          titles+=("Run Dart tooling unit tests")
+
+          first_fail=0
+          for i in "${!ids[@]}"; do
+            id="${ids[$i]}"
+            pid="${pids[$i]}"
+            title="${titles[$i]}"
+            rc=0
+            wait "$pid" || rc=$?
+            echo "::group::${title}"
+            if [ -f "${par_dir}/${id}.log" ]; then
+              cat "${par_dir}/${id}.log"
+            fi
+            echo "::endgroup::"
+            if [ -f "${par_dir}/${id}.tsv" ]; then
+              cat "${par_dir}/${id}.tsv" >> "$gates_tsv"
+            fi
+            if [ "$rc" -ne 0 ] && [ "$first_fail" -eq 0 ]; then
+              first_fail="$rc"
+              if [ -f "${par_dir}/${id}.log" ]; then
+                tail -n 60 "${par_dir}/${id}.log" > "$fail_log"
+              fi
+            fi
+          done
+
+          if [ "$first_fail" -ne 0 ]; then
+            exit "$first_fail"
+          fi
       - name: Save cached Dart analyzer driver on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.dart_guard == 'true' && steps.dart-analyzer-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.dart-analyzer-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.dartServer/.analysis-driver
             ~/.dartServer/.plugin_manager
           key: dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'analysis_options.yaml', 'tools/bistre_lints/**') }}
-      - name: Install zizmor workflow auditor
-        if: needs.plan.outputs.security == 'true'
+      - name: Publish Dart & Flutter Static Analysis summary
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set +e
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          python3 .github/scripts/ci_summary.py guard \
+            --gates "${ci_dir}/gates.tsv" \
+            --log-tail "${ci_dir}/failure.log" \
+            --status "$JOB_STATUS" \
+            --emit-annotations \
+            --output "$GITHUB_STEP_SUMMARY" || true
+
+  workflow-security:
+    name: Workflow & CI Script Checks
+    needs: [plan]
+    if: needs.plan.outputs.security == 'true' || github.ref == 'refs/heads/main' || github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # checkout repository for workflow linting, zizmor, and CI script tests
+    steps:
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Restore cached workflow security tools
+        id: security-tools-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/bistre-ci-security-tools
+          key: ci-security-tools-v1-${{ runner.os }}-actionlint-1.7.12-zizmor-1.33.1
+      - name: Install zizmor workflow scanner (cache miss fallback)
+        if: steps.security-tools-cache.outputs.cache-hit != 'true'
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: zizmor@1.33.1
-      - name: Audit GitHub Actions workflows and CI scripts
-        if: needs.plan.outputs.security == 'true'
+      - name: Prepare actionlint and zizmor binaries
+        shell: bash
+        env:
+          TOOLS_CACHE_HIT: ${{ steps.security-tools-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          tools_dir="${HOME}/.local/share/bistre-ci-security-tools"
+          mkdir -p "$tools_dir"
+          if [ "${TOOLS_CACHE_HIT:-}" = "true" ] && [ -f "${tools_dir}/actionlint" ] && [ -f "${tools_dir}/zizmor" ]; then
+            chmod 0755 "${tools_dir}/actionlint" "${tools_dir}/zizmor"
+          else
+            echo "::group::Install pinned actionlint"
+            bash .github/scripts/install-actionlint.sh
+            echo "::endgroup::"
+            cp -f "${HOME}/.local/bin/actionlint" "${tools_dir}/actionlint"
+            zizmor_bin="$(command -v zizmor)"
+            cp -f "$zizmor_bin" "${tools_dir}/zizmor"
+            chmod 0755 "${tools_dir}/actionlint" "${tools_dir}/zizmor"
+          fi
+          echo "$tools_dir" >> "$GITHUB_PATH"
+      - name: Check GitHub Actions workflows and CI scripts
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -579,6 +720,8 @@ jobs:
           mkdir -p "$ci_dir" "$sec_dir"
           gates_tsv="${ci_dir}/gates.tsv"
           fail_log="${ci_dir}/failure.log"
+          : > "$gates_tsv"
+          : > "$fail_log"
 
           run_par_gate() {
             local id="$1" name="$2" repro="$3"
@@ -595,10 +738,6 @@ jobs:
             fi
             return "$rc"
           }
-
-          echo "::group::Install pinned actionlint"
-          bash .github/scripts/install-actionlint.sh
-          echo "::endgroup::"
 
           pids=()
           ids=()
@@ -654,7 +793,13 @@ jobs:
           if [ "$first_fail" -ne 0 ]; then
             exit "$first_fail"
           fi
-      - name: Publish Guard & Static Analysis summary
+      - name: Save cached workflow security tools on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.security-tools-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/bistre-ci-security-tools
+          key: ci-security-tools-v1-${{ runner.os }}-actionlint-1.7.12-zizmor-1.33.1
+      - name: Publish Workflow & CI Script Checks summary
         if: always()
         shell: bash
         env:
@@ -664,7 +809,6 @@ jobs:
           ci_dir="${RUNNER_TEMP}/bistre-ci"
           python3 .github/scripts/ci_summary.py guard \
             --gates "${ci_dir}/gates.tsv" \
-            --findings "${ci_dir}/guard_findings.jsonl" \
             --log-tail "${ci_dir}/failure.log" \
             --status "$JOB_STATUS" \
             --emit-annotations \
@@ -972,13 +1116,13 @@ jobs:
             --output "$GITHUB_STEP_SUMMARY" || true
 
   rust-test:
-    name: Rust Tests & FFI (${{ matrix.os }})
+    name: Rust Tests & FFI (${{ matrix.label }})
     needs: [plan]
     if: needs.plan.outputs.rust_linux == 'true' || needs.plan.outputs.rust_windows == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(needs.plan.outputs.rust_os_matrix) }}
+        include: ${{ fromJSON(needs.plan.outputs.rust_test_matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
@@ -991,15 +1135,43 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+      - name: Restore cached mold linker packages (Linux)
+        id: mold-cache
+        if: runner.os == 'Linux'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mold-debs
+          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
       - name: Install mold fast linker (Linux)
         if: runner.os == 'Linux'
         shell: bash
+        env:
+          MOLD_CACHE_HIT: ${{ steps.mold-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
+          mold_dir="${HOME}/.cache/bistre-mold-debs"
+          if [ "${MOLD_CACHE_HIT:-}" = "true" ] && compgen -G "${mold_dir}/*.deb" >/dev/null; then
+            echo "::group::Install mold from cached .deb packages"
+            if sudo dpkg -i "${mold_dir}/"*.deb; then
+              echo "::endgroup::"
+              exit 0
+            fi
+            echo "::warning::Cached mold .deb install failed; falling back to apt-get." >&2
+            echo "::endgroup::"
+          fi
           echo "::group::Install mold via apt-get"
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mold
+          mkdir -p "$mold_dir"
+          sudo apt-get install -y --no-install-recommends -o "Dir::Cache::archives=${mold_dir}" mold
+          sudo rm -rf "${mold_dir}/partial" "${mold_dir}/lock"
+          sudo chown -R "$(id -u):$(id -g)" "$mold_dir"
           echo "::endgroup::"
+      - name: Save cached mold linker packages on main
+        if: runner.os == 'Linux' && matrix.shard == 1 && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.mold-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mold-debs
+          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
       - name: Enable Windows symlink privilege (Developer Mode)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -1012,7 +1184,7 @@ jobs:
         shell: bash
         run: bash .github/scripts/ensure-windows-unzip.sh
       - name: Setup Flutter SDK (FFI round-trip only)
-        if: needs.plan.outputs.ffi_roundtrip == 'true'
+        if: needs.plan.outputs.ffi_roundtrip == 'true' && matrix.shard == 1
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -1020,7 +1192,7 @@ jobs:
           cache: true
           pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
       - name: Resolve Dart workspace dependencies (FFI round-trip only)
-        if: needs.plan.outputs.ffi_roundtrip == 'true'
+        if: needs.plan.outputs.ffi_roundtrip == 'true' && matrix.shard == 1
         shell: bash
         run: |
           set -euo pipefail
@@ -1041,7 +1213,7 @@ jobs:
         with:
           shared-key: rust-fortress-v3-${{ matrix.os }} # shared with mutants.yml, nightly-fuzz.yml, and release.yml (keep key version and Linux mold linker flags aligned)
           cache-workspace-crates: true
-          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && matrix.shard == 1 }}
           cache-bin: false
       - name: Install cargo-nextest
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
@@ -1053,6 +1225,8 @@ jobs:
           RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}
           IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}
           FFI_ROUNDTRIP: ${{ needs.plan.outputs.ffi_roundtrip }}
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ matrix.shards }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -1151,34 +1325,51 @@ jobs:
             fi
           fi
 
-          # Group default-feature commands (nextest, doctests, daemon/FFI build) before
-          # `--features in-process-engine` to avoid Cargo feature-unification recompilation.
-          run_nextest "Workspace Nextest" "just test-rust" "junit-workspace.xml" "${nextest_args[@]}"
-
-          if [ "$run_doctests" = "true" ]; then
-            run_gate "Rust Doctests" "cargo test --doc --locked --workspace" \
-              "Run workspace doctests" \
-              cargo test --doc --locked "${doctest_args[@]}"
-          else
-            printf 'Rust Doctests\tskip\t0\tcargo test --doc --locked --workspace\tbinary-only crate\n' >> "$gates_tsv"
+          partition_args=()
+          nextest_label="Workspace Nextest"
+          if [ "${SHARD_TOTAL:-1}" -gt 1 ]; then
+            partition_args=(--partition "count:${SHARD_INDEX}/${SHARD_TOTAL}")
+            nextest_label="Workspace Nextest (shard ${SHARD_INDEX}/${SHARD_TOTAL})"
           fi
 
-          if [ "${#build_pkgs[@]}" -gt 0 ]; then
-            run_gate "Build Daemon & FFI" "cargo build --locked -p bistre-daemon -p bistre-ffi" \
-              "Build bistre-daemon and bistre-ffi" \
-              cargo build --locked "${build_pkgs[@]}"
+          # Group default-feature commands (nextest, doctests, daemon/FFI build) on shard 1
+          # and run `--features in-process-engine` on shard 2 (when sharded) so feature
+          # unification never stalls the primary shard or bloats the main cache.
+          run_nextest "$nextest_label" "just test-rust" "junit-workspace.xml" "${partition_args[@]}" "${nextest_args[@]}"
+
+          if [ "${SHARD_INDEX:-1}" -eq 1 ]; then
+            if [ "$run_doctests" = "true" ]; then
+              run_gate "Rust Doctests" "cargo test --doc --locked --workspace" \
+                "Run workspace doctests" \
+                cargo test --doc --locked "${doctest_args[@]}"
+            else
+              printf 'Rust Doctests\tskip\t0\tcargo test --doc --locked --workspace\tbinary-only crate\n' >> "$gates_tsv"
+            fi
+
+            if [ "${#build_pkgs[@]}" -gt 0 ]; then
+              run_gate "Build Daemon & FFI" "cargo build --locked -p bistre-daemon -p bistre-ffi" \
+                "Build bistre-daemon and bistre-ffi" \
+                cargo build --locked "${build_pkgs[@]}"
+            else
+              printf 'Build Daemon & FFI\tskip\t0\tcargo build --locked -p bistre-daemon -p bistre-ffi\tnot impacted\n' >> "$gates_tsv"
+            fi
           else
-            printf 'Build Daemon & FFI\tskip\t0\tcargo build --locked -p bistre-daemon -p bistre-ffi\tnot impacted\n' >> "$gates_tsv"
+            printf 'Rust Doctests\tskip\t0\tcargo test --doc --locked --workspace\thandled by shard 1/%s\n' "${SHARD_TOTAL:-1}" >> "$gates_tsv"
+            printf 'Build Daemon & FFI\tskip\t0\tcargo build --locked -p bistre-daemon -p bistre-ffi\thandled by shard 1/%s\n' "${SHARD_TOTAL:-1}" >> "$gates_tsv"
           fi
 
-          if [ "$run_ffi_inproc" = "true" ]; then
-            run_nextest "FFI In-Process Nextest" "cargo nextest run --locked -p bistre-ffi --features in-process-engine" \
-              "junit-ffi-inproc.xml" -p bistre-ffi --features in-process-engine
+          if [ "${SHARD_TOTAL:-1}" -eq 1 ] || [ "${SHARD_INDEX:-1}" -eq "${SHARD_TOTAL:-1}" ]; then
+            if [ "$run_ffi_inproc" = "true" ]; then
+              run_nextest "FFI In-Process Nextest" "cargo nextest run --locked -p bistre-ffi --features in-process-engine" \
+                "junit-ffi-inproc.xml" -p bistre-ffi --features in-process-engine
+            else
+              printf 'FFI In-Process Nextest\tskip\t0\tcargo nextest run --locked -p bistre-ffi --features in-process-engine\tnot impacted\n' >> "$gates_tsv"
+            fi
           else
-            printf 'FFI In-Process Nextest\tskip\t0\tcargo nextest run --locked -p bistre-ffi --features in-process-engine\tnot impacted\n' >> "$gates_tsv"
+            printf 'FFI In-Process Nextest\tskip\t0\tcargo nextest run --locked -p bistre-ffi --features in-process-engine\thandled by shard %s/%s\n' "${SHARD_TOTAL:-1}" "${SHARD_TOTAL:-1}" >> "$gates_tsv"
           fi
       - name: Run live Rust FRB v2 Native Assets round-trip test
-        if: needs.plan.outputs.ffi_roundtrip == 'true'
+        if: needs.plan.outputs.ffi_roundtrip == 'true' && matrix.shard == 1
         working-directory: apps/bistre_app
         shell: bash
         env:
@@ -1218,7 +1409,7 @@ jobs:
         if: always()
         shell: bash
         env:
-          MATRIX_OS: ${{ matrix.os }}
+          MATRIX_LABEL: ${{ matrix.label }}
           JOB_STATUS: ${{ job.status }}
         run: |
           set +e
@@ -1232,7 +1423,7 @@ jobs:
           [ -n "$py" ] || exit 0
           ci_dir="${RUNNER_TEMP}/bistre-ci"
           "$py" .github/scripts/ci_summary.py rust \
-            --os "${MATRIX_OS} (test)" \
+            --os "${MATRIX_LABEL} (test)" \
             --junit-dir "${ci_dir}/junit" \
             --gates "${ci_dir}/gates.tsv" \
             --callgrind "${ci_dir}/callgrind.json" \
@@ -1839,13 +2030,16 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-            !~/.gradle/caches/**/*.lock
-            !~/.gradle/caches/**/gc.properties
-          key: setup-java-${{ runner.os }}-x64-gradle-v2-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+            !~/.gradle/caches/modules-2/**/*.lock
+            !~/.gradle/caches/modules-2/**/gc.properties
+            !~/.gradle/wrapper/dists/**/*.zip
+            !~/.gradle/wrapper/dists/**/*.lck
+            !~/.gradle/wrapper/dists/**/*.part
+          key: setup-java-${{ runner.os }}-x64-gradle-v3-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
           restore-keys: |
-            setup-java-${{ runner.os }}-x64-gradle-v2-
+            setup-java-${{ runner.os }}-x64-gradle-v3-
       - name: Install Gradle Maven Central mirror init script
         shell: bash
         run: |
@@ -2107,11 +2301,14 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-            !~/.gradle/caches/**/*.lock
-            !~/.gradle/caches/**/gc.properties
-          key: setup-java-${{ runner.os }}-x64-gradle-v2-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+            !~/.gradle/caches/modules-2/**/*.lock
+            !~/.gradle/caches/modules-2/**/gc.properties
+            !~/.gradle/wrapper/dists/**/*.zip
+            !~/.gradle/wrapper/dists/**/*.lck
+            !~/.gradle/wrapper/dists/**/*.part
+          key: setup-java-${{ runner.os }}-x64-gradle-v3-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
       - name: Publish Android arm64 APK & 16 KiB summary
         if: always()
         shell: bash
@@ -2152,13 +2349,16 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-            !~/.gradle/caches/**/*.lock
-            !~/.gradle/caches/**/gc.properties
-          key: setup-java-${{ runner.os }}-x64-gradle-v2-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+            !~/.gradle/caches/modules-2/**/*.lock
+            !~/.gradle/caches/modules-2/**/gc.properties
+            !~/.gradle/wrapper/dists/**/*.zip
+            !~/.gradle/wrapper/dists/**/*.lck
+            !~/.gradle/wrapper/dists/**/*.part
+          key: setup-java-${{ runner.os }}-x64-gradle-v3-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
           restore-keys: |
-            setup-java-${{ runner.os }}-x64-gradle-v2-
+            setup-java-${{ runner.os }}-x64-gradle-v3-
       - name: Install Gradle Maven Central mirror init script
         shell: bash
         run: |
@@ -2564,6 +2764,8 @@ jobs:
     needs:
       - plan
       - guard-and-lint
+      - dart-lint
+      - workflow-security
       - packaging-validate
       - rust-lint
       - rust-test
@@ -2575,6 +2777,8 @@ jobs:
       - android-emulator-perf
     env:
       RES_PLAN: ${{ needs.plan.result }}
+      PLAN_DART_LINT: ${{ needs.plan.outputs.dart_guard }}
+      PLAN_WORKFLOW_SECURITY: ${{ needs.plan.outputs.security == 'true' || github.ref == 'refs/heads/main' || github.event_name == 'merge_group' }}
       PLAN_PACKAGING: ${{ needs.plan.outputs.packaging }}
       PLAN_RUST: ${{ needs.plan.outputs.rust_linux == 'true' || needs.plan.outputs.rust_windows == 'true' }}
       PLAN_BENCH_STRESS: ${{ needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'push' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') }}
@@ -2582,6 +2786,8 @@ jobs:
       PLAN_DESKTOP: ${{ needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true' }}
       PLAN_ANDROID: ${{ needs.plan.outputs.android }}
       RES_GUARD: ${{ needs.guard-and-lint.result }}
+      RES_DART_LINT: ${{ needs.dart-lint.result }}
+      RES_WORKFLOW_SECURITY: ${{ needs.workflow-security.result }}
       RES_PACKAGING: ${{ needs.packaging-validate.result }}
       RES_RUST_LINT: ${{ needs.rust-lint.result }}
       RES_RUST_TEST: ${{ needs.rust-test.result }}
@@ -2603,6 +2809,8 @@ jobs:
           }
           require plan "$RES_PLAN"
           require guard-and-lint "$RES_GUARD"
+          optional dart-lint "$PLAN_DART_LINT" "$RES_DART_LINT"
+          optional workflow-security "$PLAN_WORKFLOW_SECURITY" "$RES_WORKFLOW_SECURITY"
           optional packaging-validate "$PLAN_PACKAGING" "$RES_PACKAGING"
           optional rust-lint "$PLAN_RUST" "$RES_RUST_LINT"
           optional rust-test "$PLAN_RUST" "$RES_RUST_TEST"
@@ -2624,6 +2832,8 @@ jobs:
           rows = [
               ("plan", True, os.environ.get("RES_PLAN", "")),
               ("guard-and-lint", True, os.environ.get("RES_GUARD", "")),
+              ("dart-lint", os.environ.get("PLAN_DART_LINT") == "true", os.environ.get("RES_DART_LINT", "")),
+              ("workflow-security", os.environ.get("PLAN_WORKFLOW_SECURITY") == "true", os.environ.get("RES_WORKFLOW_SECURITY", "")),
               ("packaging-validate", os.environ.get("PLAN_PACKAGING") == "true", os.environ.get("RES_PACKAGING", "")),
               ("rust-lint", os.environ.get("PLAN_RUST") == "true", os.environ.get("RES_RUST_LINT", "")),
               ("rust-test", os.environ.get("PLAN_RUST") == "true", os.environ.get("RES_RUST_TEST", "")),
@@ -2672,7 +2882,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
-      - name: Prune superseded and legacy CI caches (target <= 7.5 GiB)
+      - name: Prune superseded and legacy CI caches (target <= 9.5 GiB)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -2702,13 +2912,13 @@ jobs:
           after_b = int(plan.get("total_after", 0) or 0)
           reclaimed_b = max(0, before_b - after_b)
           deleted = int(os.environ.get("DELETED_COUNT", "0") or 0)
-          cap_b = int(7.5 * 1024 * 1024 * 1024)
+          cap_b = int(9.5 * 1024 * 1024 * 1024)
           ratio = after_b / cap_b if cap_b else 0.0
           fill = int(round(max(0.0, min(1.0, ratio)) * 10))
           mark = f" {FAIL}" if ratio > 1.0 else (f" {WARN}" if ratio >= 0.9 else "")
           gib = lambda b: f"{b / 1073741824:.2f} GiB"
           print(f"## Bistre CI {DASH} Cache Hygiene\n")
-          print(f"**Active Cache Budget:** `{FULL * fill}{EMPTY * (10 - fill)}` {ratio * 100:.0f}%{mark} (`{gib(after_b)}` / `7.50 GiB` cap)\n")
+          print(f"**Active Cache Budget:** `{FULL * fill}{EMPTY * (10 - fill)}` {ratio * 100:.0f}%{mark} (`{gib(after_b)}` / `9.50 GiB` cap)\n")
           print("| Metric | Value |")
           print("| :--- | ---: |")
           print(f"| Pruned Entries | `{deleted}` |")
