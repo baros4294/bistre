@@ -2,6 +2,8 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/primitives/ink_text_style.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
 import 'package:bistre_app/features/chat/timeline/live_run_status_bar.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
@@ -124,6 +126,15 @@ void registerTypographyTabularScalingTests() {
           ),
         );
 
+      const breakdown = EngineContextBreakdown(
+        totalSent: 4200,
+        limitTokens: 128000,
+        reserveTokens: 4000,
+        estimatedRequestCostMicros: 12500,
+        categories: [
+          EngineContextCategory(kind: 'messages', tokens: 4200, count: 3),
+        ],
+      );
       const usage = NodeUsageMeta(
         modelId: 'test-chat-model',
         inputTokens: 418,
@@ -142,6 +153,14 @@ void registerTypographyTabularScalingTests() {
                 summaryText: '↑418 ↓246 \$0.0031',
               ),
               Builder(builder: (ctx) => buildUsageBreakdownRows(ctx, usage)),
+              const ContextGaugeRing(usage: breakdown, limitTokens: 128000),
+              ContextBreakdownPanel(
+                breakdown: breakdown,
+                limitTokens: 128000,
+                sessionSpendMicros: 50000,
+                uploadedFilesCount: 0,
+                onClose: () {},
+              ),
               InlineLiveRunStatus(controller: ctrl),
               UnifiedThinkingToolDrawer(
                 steps: const [
@@ -165,6 +184,24 @@ void registerTypographyTabularScalingTests() {
 
       _expectTabularText(tester, find.text('↑418 ↓246 \$0.0031'));
       _expectTabularText(tester, find.text('418'));
+      _expectTabularText(
+        tester,
+        find
+            .descendant(
+              of: find.byType(ContextGaugeRing),
+              matching: find.byType(Text),
+            )
+            .first,
+      );
+      _expectTabularText(
+        tester,
+        find
+            .descendant(
+              of: find.byType(ContextBreakdownPanel),
+              matching: find.textContaining('%'),
+            )
+            .first,
+      );
       _expectTabularText(
         tester,
         find
