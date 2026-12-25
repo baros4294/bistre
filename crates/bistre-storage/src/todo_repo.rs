@@ -55,13 +55,14 @@ fn verify_anchor_in_thread(
     let Some(nid) = node_id else {
         return Ok(());
     };
-    let owner: Option<String> = query_opt(
+    let exists = query_opt(
         conn,
-        "SELECT thread_id FROM nodes WHERE id = ?1",
-        [nid],
-        |r| r.get(0),
-    )?;
-    if owner.as_deref() != Some(thread_id) {
+        "SELECT 1 FROM nodes WHERE thread_id = ?1 AND id = ?2",
+        params![thread_id, nid],
+        |_| Ok(()),
+    )?
+    .is_some();
+    if !exists {
         return Err(BistreError::new(DiagnosticKey::StorageParentThreadMismatch));
     }
     Ok(())

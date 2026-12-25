@@ -1,9 +1,11 @@
 //! Precomputed thread fork plan (`prepare_fork_plan_on` outside `BEGIN IMMEDIATE`) and batched
 //! row insertion (`insert_fork_plan_rows`) preserving attachment & metadata bindings.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use bistre_protocol::{BistreResult, IdRefRewriter, NodeRecord};
+use bistre_protocol::{
+    BistreResult, DagNode, DagRef, IdRefRewriter, NodeId, NodePayload, NodeRecord,
+};
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 
@@ -23,27 +25,18 @@ pub(crate) struct ForkAttachmentRow {
     pub(crate) created_at_ms: i64,
 }
 
-/// Precomputed node row prepared outside `BEGIN IMMEDIATE` for `fork_thread`.
-pub(crate) struct ForkNodeRow {
-    pub(crate) id: String,
-    pub(crate) parent_id: Option<String>,
-    pub(crate) role: &'static str,
-    pub(crate) content: String,
-    pub(crate) provider_meta_json: Option<String>,
-    pub(crate) created_at_ms: i64,
-}
-
 /// Full fork payload precomputed outside the SQLite write transaction.
 pub(crate) struct PreparedForkPlan {
     pub(crate) new_thread_id: String,
-    pub(crate) head_id: Option<String>,
-    pub(crate) nodes: Vec<ForkNodeRow>,
+    pub(crate) head_id: Option<NodeId>,
+    pub(crate) dag_nodes: Vec<DagNode>,
     pub(crate) attachments: Vec<ForkAttachmentRow>,
     pub(crate) carried_kv: Vec<(String, String)>,
 }
 
-/// Precomputes node IDs, attachment IDs, rewritten metadata, and carried `kv_meta` rows on one
-/// pooled reader outside `BEGIN IMMEDIATE` so `fork_thread` holds the write lock only for inserts.
+/// Precomputes content-addressed DAG nodes, attachment IDs, rewritten metadata, and carried
+/// `kv_meta` rows on one pooled reader outside `BEGIN IMMEDIATE` so `fork_thread` holds the write
+/// lock only for inserts.
 pub(crate) fn prepare_fork_plan_on(
     conn: &Connection,
     thread_id: &str,
@@ -51,47 +44,44 @@ pub(crate) fn prepare_fork_plan_on(
     carried_kv: &[&str],
 ) -> BistreResult<PreparedForkPlan> {
     let new_thread_id = Uuid::now_v7().to_string();
-    let new_node_ids: Vec<String> = (0..branch.len())
-        .map(|_| Uuid::now_v7().to_string())
-        .collect();
-    let node_id_map: HashMap<&str, &str> = branch
-        .iter()
-        .zip(&new_node_ids)
-        .map(|(old, new)| (old.id.as_str(), new.as_str()))
-        .collect();
-
-    let (attachments, att_replacements) =
-        load_remap_fork_attachments(conn, thread_id, &node_id_map)?;
+    let branch_ids: HashSet<&str> = branch.iter().map(|n| n.id.as_str()).collect();
+    let (mut attachments, att_replacements) = load_fork_attachments(conn, thread_id, &branch_ids)?;
 
     let mut replacements: Vec<(String, String)> =
         Vec::with_capacity(branch.len() + att_replacements.len() + 1);
     replacements.push((thread_id.to_owned(), new_thread_id.clone()));
-    replacements.extend(
-        branch
-            .iter()
-            .zip(&new_node_ids)
-            .map(|(o, n)| (o.id.clone(), n.clone())),
-    );
     replacements.extend(att_replacements);
-    let rewriter = IdRefRewriter::new(&replacements);
 
-    let head_id = new_node_ids.last().cloned();
-    let mut nodes = Vec::with_capacity(branch.len());
-    let mut prev_id: Option<String> = None;
-    for (node, new_id) in branch.into_iter().zip(new_node_ids) {
-        let provider_meta_json = node.provider_meta_json.map(|meta| rewriter.rewrite(meta));
-        let next_prev = Some(new_id.clone());
-        nodes.push(ForkNodeRow {
-            id: new_id,
-            parent_id: prev_id,
-            role: node.role.as_str(),
+    let mut node_id_map: HashMap<String, String> = HashMap::with_capacity(branch.len());
+    let mut dag_nodes = Vec::with_capacity(branch.len());
+    let mut prev_id: Option<NodeId> = None;
+    for node in branch {
+        let provider_meta_json = node
+            .provider_meta_json
+            .map(|meta| IdRefRewriter::new(&replacements).rewrite(meta));
+        let payload = NodePayload::Message {
+            role: node.role,
             content: node.content,
             provider_meta_json,
-            created_at_ms: node.created_at_ms,
-        });
-        prev_id = next_prev;
+            sub_run_id: None,
+            legacy_node_id: Some(Uuid::now_v7().to_string()),
+        };
+        let parents: Vec<NodeId> = prev_id.into_iter().collect();
+        let dag_node = DagNode::new(new_thread_id.clone(), parents, payload, node.created_at_ms)?;
+        let new_id_str = dag_node.id.as_str().to_owned();
+        replacements.push((node.id.clone(), new_id_str.clone()));
+        node_id_map.insert(node.id, new_id_str);
+        prev_id = Some(dag_node.id.clone());
+        dag_nodes.push(dag_node);
     }
 
+    for att in &mut attachments {
+        if let Some(new_node_id) = node_id_map.get(att.node_id.as_str()) {
+            new_node_id.clone_into(&mut att.node_id);
+        }
+    }
+
+    let rewriter = IdRefRewriter::new(&replacements);
     let mut carried_kv_out = Vec::new();
     for prefix in carried_kv {
         if let Some(val) =
@@ -100,22 +90,23 @@ pub(crate) fn prepare_fork_plan_on(
             carried_kv_out.push((format!("{prefix}{new_thread_id}"), rewriter.rewrite(val)));
         }
     }
+    let head_id = dag_nodes.last().map(|n| n.id.clone());
     Ok(PreparedForkPlan {
         new_thread_id,
         head_id,
-        nodes,
+        dag_nodes,
         attachments,
         carried_kv: carried_kv_out,
     })
 }
 
-type RemappedAttachments = (Vec<ForkAttachmentRow>, Vec<(String, String)>);
+type LoadedAttachments = (Vec<ForkAttachmentRow>, Vec<(String, String)>);
 
-fn load_remap_fork_attachments(
+fn load_fork_attachments(
     conn: &Connection,
     source_thread_id: &str,
-    node_id_map: &HashMap<&str, &str>,
-) -> BistreResult<RemappedAttachments> {
+    branch_ids: &HashSet<&str>,
+) -> BistreResult<LoadedAttachments> {
     let rows = crate::query_all(
         conn,
         "SELECT id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms FROM attachments WHERE thread_id = ?1 AND node_id IS NOT NULL",
@@ -139,38 +130,37 @@ fn load_remap_fork_attachments(
     let mut out = Vec::new();
     let mut att_replacements = Vec::new();
     for mut att in rows {
-        let Some(&new_node_id) = node_id_map.get(att.node_id.as_str()) else {
+        if !branch_ids.contains(att.node_id.as_str()) {
             continue;
-        };
+        }
         let new_att_id = Uuid::now_v7().to_string();
         att_replacements.push((att.id, new_att_id.clone()));
         att.id = new_att_id;
-        new_node_id.clone_into(&mut att.node_id);
         out.push(att);
     }
     Ok((out, att_replacements))
 }
 
-/// Inserts precomputed forked nodes, attachments, and carried `kv_meta` rows inside `tx`.
+/// Inserts precomputed forked DAG nodes, edges, `main` ref, attachments, and carried `kv_meta`
+/// rows inside `tx`.
 pub(crate) fn insert_fork_plan_rows(
     tx: &rusqlite::Transaction<'_>,
     plan: &PreparedForkPlan,
+    now: i64,
 ) -> BistreResult<()> {
-    for node in &plan.nodes {
-        exec_cached(
+    for node in &plan.dag_nodes {
+        crate::dag::insert_dag_node_in_tx(tx, node)?;
+    }
+    if let Some(ref head_id) = plan.head_id {
+        crate::dag::upsert_dag_ref_in_tx(
             tx,
-            "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                &node.id,
-                &plan.new_thread_id,
-                &node.parent_id,
-                node.role,
-                &node.content,
-                &node.provider_meta_json,
-                node.created_at_ms
-            ],
+            &DagRef {
+                thread_id: plan.new_thread_id.clone(),
+                ref_name: "main".to_owned(),
+                head_node_id: head_id.clone(),
+                updated_at_ms: now,
+            },
         )?;
-        crate::search::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
     }
     for att in &plan.attachments {
         exec_cached(
