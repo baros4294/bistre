@@ -78,7 +78,6 @@ class CatalogStore extends ChangeNotifier {
   final Map<String, AssistantToolConfig> assistantTools = {};
 
   List<EngineProject> projects = const [];
-  String? editingProjectId;
 
   int? contextLimit;
   String contextLimitModel = '';

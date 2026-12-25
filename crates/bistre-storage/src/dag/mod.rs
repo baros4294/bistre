@@ -4,6 +4,8 @@
 //! linked by `dag_edges` and lightweight named head pointers in `dag_refs`. Batch edge loading
 //! eliminates N+1 queries on `load_thread_dag` and `list_dag_nodes`.
 
+pub(crate) mod mutations;
+
 use std::collections::{HashMap, HashSet};
 
 use bistre_protocol::dag::compute_node_id_and_json;
@@ -45,7 +47,7 @@ fn extract_node_columns(payload: &NodePayload) -> (&'static str, &str, Option<&s
 
 pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> BistreResult<bool> {
     let (expected_id, payload_json) =
-        compute_node_id_and_json(node.kind, &node.parents, &node.payload)?;
+        compute_node_id_and_json(&node.thread_id, node.kind, &node.parents, &node.payload)?;
     if expected_id != node.id {
         return Err(err_detail(
             DiagnosticKey::InvalidInput,
@@ -75,8 +77,8 @@ pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> Bis
     }
     let primary_parent = node.parents.first().map(NodeId::as_str);
     let (role, content, provider_meta_json) = extract_node_columns(&node.payload);
-    let node_sql = "INSERT OR IGNORE INTO nodes (id, thread_id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
-    let changed = exec_cached(
+    let node_sql = "INSERT INTO nodes (id, thread_id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
+    exec_cached(
         tx,
         node_sql,
         params![
@@ -91,10 +93,11 @@ pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> Bis
             node.created_at_ms
         ],
     )?;
-    if changed > 0 && !content.is_empty() {
+    if !content.is_empty() {
         crate::search::sync_node_cjk_insert(tx, tx.last_insert_rowid(), content)?;
     }
-    let edge_sql = "INSERT OR IGNORE INTO dag_edges (thread_id, child_id, parent_id, ord) VALUES (?1, ?2, ?3, ?4)";
+    let edge_sql =
+        "INSERT INTO dag_edges (thread_id, child_id, parent_id, ord) VALUES (?1, ?2, ?3, ?4)";
     for (idx, parent) in node.parents.iter().enumerate() {
         let ord = i64::try_from(idx).unwrap_or(i64::MAX);
         exec_cached(
@@ -103,7 +106,7 @@ pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> Bis
             params![&node.thread_id, node.id.as_str(), parent.as_str(), ord],
         )?;
     }
-    Ok(changed > 0)
+    Ok(true)
 }
 
 pub(crate) fn upsert_dag_ref_in_tx(tx: &Transaction<'_>, dag_ref: &DagRef) -> BistreResult<()> {
@@ -140,7 +143,7 @@ type RawNodeRow = (
 );
 type RawRefRow = (String, String, String, i64);
 
-fn map_raw_node_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawNodeRow> {
+pub(super) fn map_raw_node_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawNodeRow> {
     Ok((
         r.get(0)?,
         r.get(1)?,
@@ -167,11 +170,11 @@ fn decode_dag_ref((thread_id, ref_name, head, updated_at_ms): RawRefRow) -> Bist
     })
 }
 
-const SELECT_DAG_NODE: &str = "SELECT thread_id, id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes";
+pub(super) const SELECT_DAG_NODE: &str = "SELECT thread_id, id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes";
 const SELECT_DAG_REF: &str =
     "SELECT thread_id, ref_name, head_node_id, updated_at_ms FROM dag_refs";
 
-fn load_thread_edges_map(
+pub(super) fn load_thread_edges_map(
     conn: &Connection,
     thread_id: &str,
 ) -> BistreResult<HashMap<String, Vec<NodeId>>> {
@@ -189,7 +192,10 @@ fn load_thread_edges_map(
     Ok(map)
 }
 
-fn decode_dag_node_with_parents(row: RawNodeRow, parents: Vec<NodeId>) -> BistreResult<DagNode> {
+pub(super) fn decode_dag_node_with_parents(
+    row: RawNodeRow,
+    parents: Vec<NodeId>,
+) -> BistreResult<DagNode> {
     let (
         thread_id,
         id_raw,
@@ -223,7 +229,7 @@ fn decode_dag_node_with_parents(row: RawNodeRow, parents: Vec<NodeId>) -> Bistre
     })
 }
 
-fn list_dag_refs_on(conn: &Connection, thread_id: &str) -> BistreResult<Vec<DagRef>> {
+pub(super) fn list_dag_refs_on(conn: &Connection, thread_id: &str) -> BistreResult<Vec<DagRef>> {
     let sql = format!("{SELECT_DAG_REF} WHERE thread_id = ?1 ORDER BY ref_name ASC");
     query_all(conn, &sql, [thread_id], map_dag_ref_row)?
         .into_iter()

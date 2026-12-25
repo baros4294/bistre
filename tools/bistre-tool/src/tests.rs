@@ -634,3 +634,86 @@ fn doc_refs_catches_deleted_repo_paths_and_handles_globs() -> Result<(), String>
     );
     Ok(())
 }
+
+#[test]
+fn flutter_test_shards_accepts_registered_and_excluded_files_and_catches_unregistered()
+-> Result<(), String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/bistre-flutter-shards-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let test_root = root.join("apps/bistre_app/test");
+
+    crate::io_util::write_string(
+        &test_root.join("shards/shard_1_test.dart"),
+        concat!(
+            "import '../chat/registered_test.dart' as s01;\n",
+            "import '../nested/bar_foo_test.dart' as s02;\n",
+            "const shard1Suites = [\n",
+            "  ShardSuite('chat/registered_test.dart', s01.main),\n",
+            "  ShardSuite('nested/bar_foo_test.dart', s02.main),\n",
+            "];\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &test_root.join("chat/registered_test.dart"),
+        "void main() {}\n",
+    )?;
+    crate::io_util::write_string(
+        &test_root.join("nested/bar_foo_test.dart"),
+        "void main() {}\n",
+    )?;
+    // Excluded suites should never trigger findings.
+    crate::io_util::write_string(&test_root.join("gallery_test.dart"), "void main() {}\n")?;
+    crate::io_util::write_string(
+        &test_root.join("ffi_roundtrip_test.dart"),
+        "void main() {}\n",
+    )?;
+    // Unregistered suites (including one whose name is a suffix of a registered suite) must fail.
+    crate::io_util::write_string(
+        &test_root.join("chat/unregistered_test.dart"),
+        "void main() {}\n",
+    )?;
+    crate::io_util::write_string(&test_root.join("foo_test.dart"), "void main() {}\n")?;
+
+    let mut findings = Vec::new();
+    crate::check_flutter_test_shards(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 2, "expected 2 findings, got: {findings:?}");
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "apps/bistre_app/test/chat/unregistered_test.dart"
+                && f.rule == "flutter-test-shard-registration"
+                && f.fix_hint.contains("apps/bistre_app/test/shards/")
+        }),
+        "expected unregistered chat test finding, got: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "apps/bistre_app/test/foo_test.dart"
+                && f.rule == "flutter-test-shard-registration"
+        }),
+        "expected foo_test.dart not to match bar_foo_test.dart, got: {findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn flutter_test_shards_normalizes_windows_separators() {
+    let shards = vec![
+        "import '../chat/registered_test.dart' as s01;\nShardSuite('chat/registered_test.dart', s01.main);\n"
+            .to_owned(),
+    ];
+    assert!(crate::is_registered_in_shards(
+        r"chat\registered_test.dart",
+        &shards
+    ));
+    assert!(!crate::is_registered_in_shards(
+        r"chat\missing_test.dart",
+        &shards
+    ));
+}

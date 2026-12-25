@@ -24,7 +24,7 @@ The Cargo workspace (Rust edition 2024, MSRV 1.100, version `2.8.0`) contains se
 
 `crates/bistre-storage/src/schema.rs` initializes fresh databases (`user_version = 0`) to canonical Schema v1 in a single `BEGIN IMMEDIATE` transaction verified by `PRAGMA integrity_check`. Downgrades (`user_version > 1`) fail closed.
 
-- **Core tables**: `threads`, `nodes`, `dag_edges`, `dag_refs`, `drafts`, `assistants`, `providers`, `kv_meta`, `prompt_templates`, `attachments`.
+- **Core tables**: `threads`, `nodes` (unique on `(thread_id, id)` with thread-scoped BLAKE3 content-addressed IDs), `dag_edges` (canonical ancestry without parent cascade deletes), `dag_refs` (canonical head pointers without target cascade deletes), `drafts`, `assistants`, `providers`, `kv_meta`, `prompt_templates`, `attachments`.
 - **Agent and harness tables**: `agent_runs`, `agent_run_chunks`, `run_steps`, `steering_queue`, `todo_items`, `workspace_checkpoints`, `memory_entries`, `cron_jobs`, `background_tasks`, `tool_execution_intents`, `subagent_transcript_nodes`, `subagent_mailbox`.
 - **Operations tables**: `wallet_ledger`, `ota_state`, `engine_events_log`, `pending_remote_deletions`.
 - **Durability and backups**: WAL mode with `synchronous = FULL`, single writer serialization, bounded reader pool, and atomic backups using `rusqlite::backup::Backup` to a temporary file followed by `sync_all` and atomic rename.
