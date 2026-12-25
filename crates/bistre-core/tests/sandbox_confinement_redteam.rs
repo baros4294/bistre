@@ -555,6 +555,34 @@ fn two_stage_env_scrubbing_host_profile() {
     assert!(!desktop_env.contains_key("OPENAI_API_KEY"));
 }
 
+async fn spawn_owned_background_task(
+    mgr: &BackgroundTaskManager,
+    dir: &Path,
+    thread_id: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let out = mgr
+        .run_or_background_shell(
+            dir,
+            thread_id,
+            "run-1",
+            "echo owned",
+            Some("Owned"),
+            0,
+            true,
+            false,
+            &cancel,
+        )
+        .await?;
+    let task_id = out
+        .output_text
+        .split_whitespace()
+        .find(|w| w.starts_with("task_"))
+        .ok_or("missing task_id")?
+        .to_owned();
+    Ok(task_id)
+}
+
 #[tokio::test]
 async fn strict_preset_nt_paths_fail_closed() -> TestResult {
     assert!(!shell_exec::should_auto_approve_tool(
@@ -601,26 +629,7 @@ async fn strict_preset_nt_paths_fail_closed() -> TestResult {
     let t2 = storage.create_thread(None, "T2", ThreadMode::Act, None, None)?;
     let (ev_tx, _ev_rx) = tokio::sync::broadcast::channel(16);
     let mgr = BackgroundTaskManager::new(tmp.path().to_path_buf(), Arc::clone(&storage), ev_tx);
-    let cancel = Arc::new(AtomicBool::new(false));
-    let out = mgr
-        .run_or_background_shell(
-            tmp.path(),
-            &t1.id,
-            "run-1",
-            "echo owned",
-            Some("Owned"),
-            0,
-            true,
-            false,
-            &cancel,
-        )
-        .await?;
-    let task_id = out
-        .output_text
-        .split_whitespace()
-        .find(|w| w.starts_with("task_"))
-        .ok_or("missing task_id")?
-        .to_owned();
+    let task_id = spawn_owned_background_task(&mgr, tmp.path(), &t1.id).await?;
     let cross_status = dispatch_task_control(
         &mgr,
         &t2.id,

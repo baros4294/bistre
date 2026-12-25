@@ -177,6 +177,42 @@ fn seed_corpus(storage: &StorageHandle, thread_count: usize, nodes_each: usize) 
     Ok(())
 }
 
+async fn run_concurrent_wal_rw(engine: Arc<InProcessEngine>) -> Result<(), String> {
+    let boot = engine
+        .boot_snapshot(300)
+        .await
+        .map_err(|e| format!("boot: {e}"))?;
+    if boot.active_nodes.is_empty() {
+        return Err("empty boot_snapshot".to_owned());
+    }
+    let hits = engine
+        .storage()
+        .search_nodes("wal_marker_0", None, 20)
+        .map_err(|e| format!("search: {e}"))?;
+    if hits.is_empty() {
+        return Err("empty search".to_owned());
+    }
+    let extra = engine
+        .storage()
+        .create_thread(None, "Concurrent Writer", ThreadMode::Act, None, None)
+        .map_err(|e| format!("create: {e}"))?;
+    engine
+        .storage()
+        .append_node(
+            extra.id.clone(),
+            None,
+            NodeRole::User,
+            "concurrent write".to_owned(),
+            None,
+        )
+        .map_err(|e| format!("append: {e}"))?;
+    engine
+        .storage()
+        .delete_thread(extra.id)
+        .map_err(|e| format!("delete: {e}"))?;
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn chaotic_sse_wal_contention_stays_clean() -> TestResult {
     let full = is_full_stress_run();
@@ -208,42 +244,7 @@ async fn chaotic_sse_wal_contention_stays_clean() -> TestResult {
     }
 
     // Concurrent SQLite readers + writers while chaotic SSE streams run.
-    let eng_rw = Arc::clone(&engine);
-    let db_task: tokio::task::JoinHandle<Result<(), String>> = tokio::spawn(async move {
-        let boot = eng_rw
-            .boot_snapshot(300)
-            .await
-            .map_err(|e| format!("boot: {e}"))?;
-        if boot.active_nodes.is_empty() {
-            return Err("empty boot_snapshot".to_owned());
-        }
-        let hits = eng_rw
-            .storage()
-            .search_nodes("wal_marker_0", None, 20)
-            .map_err(|e| format!("search: {e}"))?;
-        if hits.is_empty() {
-            return Err("empty search".to_owned());
-        }
-        let extra = eng_rw
-            .storage()
-            .create_thread(None, "Concurrent Writer", ThreadMode::Act, None, None)
-            .map_err(|e| format!("create: {e}"))?;
-        eng_rw
-            .storage()
-            .append_node(
-                extra.id.clone(),
-                None,
-                NodeRole::User,
-                "concurrent write".to_owned(),
-                None,
-            )
-            .map_err(|e| format!("append: {e}"))?;
-        eng_rw
-            .storage()
-            .delete_thread(extra.id)
-            .map_err(|e| format!("delete: {e}"))?;
-        Ok(())
-    });
+    let db_task = tokio::spawn(run_concurrent_wal_rw(Arc::clone(&engine)));
 
     let stall_count = consume_sse_stream(stall_addr).await?;
     let trickle_count = consume_sse_stream(trickle_addr).await?;

@@ -561,10 +561,9 @@ fn list_nodes_window_paginates_tracks_rev() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn branch_copies_chat_turn_deletes_tail() -> TestResult {
-    let dir = tempdir()?;
-    let storage = StorageHandle::open_test_ephemeral(dir.path().join("graph.db"))?;
+fn seed_branching_chat_graph(
+    storage: &StorageHandle,
+) -> Result<(String, NodeRecord, NodeRecord, NodeRecord), Box<dyn std::error::Error>> {
     let chat = storage.create_thread(None, "Trip", ThreadMode::Act, None, None)?;
     let tid = chat.id.clone();
     let q1 = storage.append_node(tid.clone(), None, NodeRole::User, "q1".to_owned(), None)?;
@@ -597,7 +596,15 @@ fn branch_copies_chat_turn_deletes_tail() -> TestResult {
         "a2".to_owned(),
         None,
     )?;
-    super::seed_attachment_row(&storage, &tid, Some(&q1.id), "abc", "files/map.txt", "")?;
+    super::seed_attachment_row(storage, &tid, Some(&q1.id), "abc", "files/map.txt", "")?;
+    Ok((tid, q1, a1, q2))
+}
+
+#[test]
+fn branch_copies_chat_turn_deletes_tail() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("graph.db"))?;
+    let (tid, q1, a1, q2) = seed_branching_chat_graph(&storage)?;
 
     // Branch at the first reply: two messages with new ids, the reference remapped, and the
     // carried per-chat values copied with the same rewrite (others stay behind).

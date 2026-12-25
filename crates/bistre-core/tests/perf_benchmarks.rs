@@ -296,24 +296,7 @@ fn run_sse_dialect_bench(
     Ok(())
 }
 
-#[test]
-fn bench_sse_tokenizer() -> TestResult {
-    let n_sse = iters(30, 4);
-    let sse_chunk = b"data: {\"choices\":[{\"delta\":{\"content\":\"sepia ink token \"}}]}\n\n";
-    let mut sse_us = Vec::with_capacity(n_sse);
-    for _ in 0..n_sse {
-        let mut framer = SseFramer::new();
-        let t0 = Instant::now();
-        let mut frame_count = 0_usize;
-        for _ in 0..1_000 {
-            frame_count = frame_count.saturating_add(framer.push_bytes(sse_chunk)?.len());
-        }
-        frame_count = frame_count.saturating_add(framer.finish().len());
-        sse_us.push(t0.elapsed().as_micros());
-        assert_eq!(frame_count, 1_000);
-    }
-    report_ms("sse_1000_deltas", &sse_us);
-
+fn run_all_sse_dialect_benches(n_sse: usize) -> TestResult {
     let openai_chunks: Vec<String> = (1..=1_000_u64)
         .map(|seq| {
             format!(
@@ -367,6 +350,28 @@ fn bench_sse_tokenizer() -> TestResult {
     ] {
         run_sse_dialect_bench(name, dialect, slices, n_sse)?;
     }
+    Ok(())
+}
+
+#[test]
+fn bench_sse_tokenizer() -> TestResult {
+    let n_sse = iters(30, 4);
+    let sse_chunk = b"data: {\"choices\":[{\"delta\":{\"content\":\"sepia ink token \"}}]}\n\n";
+    let mut sse_us = Vec::with_capacity(n_sse);
+    for _ in 0..n_sse {
+        let mut framer = SseFramer::new();
+        let t0 = Instant::now();
+        let mut frame_count = 0_usize;
+        for _ in 0..1_000 {
+            frame_count = frame_count.saturating_add(framer.push_bytes(sse_chunk)?.len());
+        }
+        frame_count = frame_count.saturating_add(framer.finish().len());
+        sse_us.push(t0.elapsed().as_micros());
+        assert_eq!(frame_count, 1_000);
+    }
+    report_ms("sse_1000_deltas", &sse_us);
+
+    run_all_sse_dialect_benches(n_sse)?;
 
     let tok_text = "fn tokenize_sample(x: usize) -> usize { x.saturating_add(1) }\n".repeat(40);
     let t_cold = Instant::now();

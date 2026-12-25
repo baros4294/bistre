@@ -159,13 +159,9 @@ fn v15_to_v16_indexes_triggers_downgrade() -> TestResult {
     Ok(())
 }
 
-/// `delete_node` removes node attachments, `fork_thread` rebinds attachment IDs inside
-/// metadata, `list_agent_runs` hydrates `agent_run_chunks`, and crash wallet sweep reconciles
-/// committed assistant spend instead of zeroing it.
-#[test]
-fn atomicity_attachments_fork_chunks_wallet() -> TestResult {
-    let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("atomicity.sqlite"))?;
+fn seed_attachment_thread_turn(
+    storage: &StorageHandle,
+) -> Result<(String, String, String, String), Box<dyn std::error::Error>> {
     let thread = storage.create_thread(None, "Atomicity", ThreadMode::Act, None, None)?;
     let u1 = storage.append_node(
         thread.id.clone(),
@@ -175,7 +171,7 @@ fn atomicity_attachments_fork_chunks_wallet() -> TestResult {
         None,
     )?;
     let att_id = super::seed_attachment_row(
-        &storage,
+        storage,
         &thread.id,
         Some(&u1.id),
         "sha",
@@ -199,9 +195,20 @@ fn atomicity_attachments_fork_chunks_wallet() -> TestResult {
             .to_string(),
         ),
     )?;
+    Ok((thread.id, u1.id, a1.id, att_id))
+}
+
+/// `delete_node` removes node attachments, `fork_thread` rebinds attachment IDs inside
+/// metadata, `list_agent_runs` hydrates `agent_run_chunks`, and crash wallet sweep reconciles
+/// committed assistant spend instead of zeroing it.
+#[test]
+fn atomicity_attachments_fork_chunks_wallet() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("atomicity.sqlite"))?;
+    let (thread_id, u1_id, a1_id, att_id) = seed_attachment_thread_turn(&storage)?;
 
     // Fork rebinds both node IDs and attachment IDs inside provider_meta_json.
-    let forked = storage.fork_thread(&thread.id, &a1.id, &[])?;
+    let forked = storage.fork_thread(&thread_id, &a1_id, &[])?;
     let forked_atts = super::list_attachment_nodes(&storage, &forked.id)?;
     let forked_nodes = storage.list_nodes(&forked.id)?;
     let new_att_id = &forked_atts.first().ok_or("missing forked attachment")?.0;
@@ -213,12 +220,12 @@ fn atomicity_attachments_fork_chunks_wallet() -> TestResult {
     assert!(forked_meta.contains(new_att_id) && !forked_meta.contains(&att_id));
 
     // delete_node cascades attachments for that node.
-    storage.delete_node(thread.id.clone(), u1.id)?;
-    assert_eq!(storage.list_attachment_refs(&thread.id)?, Vec::new());
+    storage.delete_node(thread_id.clone(), u1_id)?;
+    assert_eq!(storage.list_attachment_refs(&thread_id)?, Vec::new());
 
     // list_agent_runs hydrates agent_run_chunks consistently with get_agent_run.
     let run = storage.create_agent_run(CreateAgentRunParams {
-        thread_id: thread.id.clone(),
+        thread_id: thread_id.clone(),
         parent_run_id: None,
         root_node_id: None,
         mode: ThreadMode::Act,
@@ -232,7 +239,7 @@ fn atomicity_attachments_fork_chunks_wallet() -> TestResult {
         seq: 0,
         payload: "streamed-tail".to_owned(),
     }])?;
-    let listed = storage.list_agent_runs(Some(&thread.id), true, 10)?;
+    let listed = storage.list_agent_runs(Some(&thread_id), true, 10)?;
     assert_eq!(
         listed.first().map(|r| r.partial_text_buffer.as_str()),
         Some("streamed-tail")
@@ -240,7 +247,7 @@ fn atomicity_attachments_fork_chunks_wallet() -> TestResult {
 
     // Crash wallet recovery reconciles committed assistant node spend instead of zeroing it.
     let _res_id = storage.reserve_wallet_spend_with_chat_cap(
-        Some(thread.id.clone()),
+        Some(thread_id.clone()),
         "p1".to_owned(),
         "test-chat-model".to_owned(),
         MoneyMicros::from_micros(1_200),
@@ -251,7 +258,7 @@ fn atomicity_attachments_fork_chunks_wallet() -> TestResult {
     )?;
     assert_eq!(storage.release_all_wallet_reservations()?, 1);
     assert_eq!(
-        storage.thread_spend_micros(&thread.id)?,
+        storage.thread_spend_micros(&thread_id)?,
         MoneyMicros::from_micros(750)
     );
     Ok(())
