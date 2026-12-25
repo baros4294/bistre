@@ -219,12 +219,25 @@ void main() {
     expect(hostDrop, contains('DragAcceptFiles'));
     expect(hostDrop, isNot(contains('OleInitialize')));
 
-    // Media Foundation and OLE Automation are delay-loaded under MSVC.
+    // Media Foundation, OLE Automation, and WIC are delay-loaded under MSVC.
     expect(winCmake, contains('/DELAYLOAD:mfplat.dll'));
     expect(winCmake, contains('/DELAYLOAD:oleaut32.dll'));
+    expect(winCmake, contains('/DELAYLOAD:windowscodecs.dll'));
 
-    // Linux runner caps glibc malloc arenas to limit idle RSS fragmentation.
+    // Windows runner runs a one-shot post-boot heap compaction and working-set trim.
+    expect(flutterWindow, contains('kPostBootTrimTimerId'));
+    expect(flutterWindow, contains('_heapmin()'));
+    expect(flutterWindow, contains('HeapCompact(GetProcessHeap(), 0)'));
+    expect(flutterWindow, contains('SetProcessWorkingSetSize('));
+
+    // Linux runner caps glibc arenas/thresholds, bounds llvmpipe threads, and trims once post-boot.
+    final linuxApp = File('linux/runner/my_application.cc').readAsStringSync();
     expect(linuxMain, contains('mallopt(M_ARENA_MAX, 2)'));
+    expect(linuxMain, contains('mallopt(M_MMAP_THRESHOLD, 128 * 1024)'));
+    expect(linuxMain, contains('mallopt(M_TRIM_THRESHOLD, 128 * 1024)'));
+    expect(linuxMain, contains('setenv("LP_NUM_THREADS", "2", 0)'));
+    expect(linuxApp, contains('malloc_trim(0)'));
+    expect(linuxApp, contains('cancel_post_boot_trim'));
   });
 }
 
