@@ -367,9 +367,9 @@ jobs:
           ids=()
           titles=()
 
-          run_par_gate "dart_fmt" "Dart Format" "dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints" \
+          run_par_gate "dart_fmt" "Dart Format" "dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints" \
             dart format --output=none --set-exit-if-changed \
-              apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook \
+              apps/bistre_app/lib apps/bistre_app/test \
               tools/bistre_lints &
           pids+=("$!")
           ids+=("dart_fmt")

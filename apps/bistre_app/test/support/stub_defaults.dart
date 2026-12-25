@@ -222,6 +222,7 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
         c.named['draft'] as String? ?? '',
       ),
     ),
+    'pruneThreadContext' => g(() => EnginePruneThreadContextResult.empty),
     'getThreadSpendMicros' => g(
       () => gw
           .nodesOf(s(0))

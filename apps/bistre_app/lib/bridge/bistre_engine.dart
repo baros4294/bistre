@@ -531,6 +531,16 @@ class FrbBistreEngineGateway
     draft,
   ]);
   @override
+  Future<EnginePruneThreadContextResult> pruneThreadContext({
+    required String threadId,
+    int keepRecentTurns = 4,
+    int? targetTokens,
+  }) => _obj('prune_thread_context', EnginePruneThreadContextResult.fromJson, [
+    threadId,
+    keepRecentTurns,
+    targetTokens,
+  ]);
+  @override
   Future<void> allowUnpricedOnce(String threadId) =>
       _void('allow_unpriced_once', [threadId]);
   @override

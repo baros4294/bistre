@@ -398,9 +398,9 @@ pub(crate) async fn dispatch_with_progress(
                 .await
         }
         "spawn_subagent" => {
-            crate::agent::spawn_subagent::dispatch_spawn_subagent(
-                storage, services, catalog, helper, thread_id, run_id, args,
-            )
+            Box::pin(crate::agent::spawn_subagent::dispatch_spawn_subagent(
+                storage, services, catalog, helper, events_tx, thread_id, run_id, args,
+            ))
             .await
         }
         "todo" => crate::tools::todo_tools::execute_todo_tool(storage, thread_id, node_id, args),
