@@ -135,7 +135,7 @@ fn key_mismatch_preserves_vault_until_reset() -> TestResult {
         .any(|e| e.file_name().to_string_lossy().contains(".key-mismatch-"));
     assert!(!silently_renamed);
 
-    let reset_state = mismatched.archive_and_reset(Some(VaultKey::from_slice(&[2_u8; 32])?))?;
+    let reset_state = mismatched.reset_with_archive(Some(VaultKey::from_slice(&[2_u8; 32])?))?;
     assert_eq!(reset_state, VaultState::Unlocked);
     let archived = std::fs::read_dir(dir.path())?
         .flatten()
@@ -154,7 +154,7 @@ fn key_mismatch_preserves_vault_until_reset() -> TestResult {
     let fresh_dir = tempdir()?;
     let fresh = LocalSecretVault::open(fresh_dir.path(), None)?;
     assert_eq!(
-        fresh.archive_and_reset(Some(VaultKey::from_slice(&[8_u8; 32])?))?,
+        fresh.reset_with_archive(Some(VaultKey::from_slice(&[8_u8; 32])?))?,
         VaultState::Unlocked
     );
     Ok(())
@@ -232,7 +232,7 @@ fn corrupt_json_future_prefix_keeps_open() -> TestResult {
     assert!(!corrupt.contains("provider:openai")?);
     assert!(corrupt.put("provider:openai", b"sk-x").is_err());
     assert_eq!(
-        corrupt.archive_and_reset(Some(VaultKey::from_slice(&[3_u8; 32])?))?,
+        corrupt.reset_with_archive(Some(VaultKey::from_slice(&[3_u8; 32])?))?,
         VaultState::Unlocked
     );
     let quarantined = std::fs::read_dir(dir_json.path())?

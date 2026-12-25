@@ -416,3 +416,165 @@ fn workspace_scan_em_dash_rule() -> Result<(), Box<dyn std::error::Error>> {
     );
     Ok(())
 }
+
+fn write_test_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut file = std::fs::File::create(path)?;
+    file.write_all(bytes)
+}
+
+fn fresh_test_dir(prefix: &str) -> std::io::Result<std::path::PathBuf> {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/tmp")
+        .join(format!("{prefix}_{}", std::process::id()));
+    if let Err(err) = std::fs::remove_dir_all(&dir)
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(err);
+    }
+    Ok(dir)
+}
+
+#[test]
+fn banned_legacy_symbols_blocks_reintroduced_names() -> std::io::Result<()> {
+    let dir = fresh_test_dir("bistre_banned_sym")?;
+    write_test_file(
+        &dir.join("crates/bistre-core/src/clean.rs"),
+        b"pub fn bench_grounding_scaling() {}\n",
+    )?;
+    write_test_file(
+        &dir.join("crates/bistre-core/src/bad.rs"),
+        b"pub struct CompactionFrontier;\n",
+    )?;
+    write_test_file(
+        &dir.join("docs/specs/bad.md"),
+        b"See `bench_grounding_and_compaction_scaling`.\n",
+    )?;
+    let files = vec![
+        "crates/bistre-core/src/clean.rs".to_owned(),
+        "crates/bistre-core/src/bad.rs".to_owned(),
+        "docs/specs/bad.md".to_owned(),
+    ];
+    let mut findings = Vec::new();
+    crate::guard::gates::clean_sheet_gates::check_banned_legacy_symbols(
+        &dir,
+        &files,
+        None,
+        &mut findings,
+    );
+    std::fs::remove_dir_all(&dir)?;
+
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "crates/bistre-core/src/bad.rs"
+                && f.rule == "banned-legacy-symbol"
+                && f.message.contains("CompactionFrontier")
+        }),
+        "{findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "docs/specs/bad.md"
+                && f.rule == "banned-legacy-symbol"
+                && f.message.contains("bench_grounding_and_compaction_scaling")
+        }),
+        "{findings:?}"
+    );
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.file == "crates/bistre-core/src/clean.rs"),
+        "clean replacement should pass: {findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn doc_test_citation_flags_stale_refs() -> std::io::Result<()> {
+    let dir = fresh_test_dir("bistre_doc_cite")?;
+    write_test_file(
+        &dir.join("crates/bistre-core/src/sample.rs"),
+        b"pub fn estimate_cost() {}\n#[test]\nfn valid_case() {}\n#[test]\nfn bench_real_perf() {}\n",
+    )?;
+    write_test_file(
+        &dir.join("docs/specs/ok.md"),
+        b"Covers `bench_real_perf`, `sample::tests::valid_case`, and `crates/bistre-core/src/sample.rs::estimate_cost`.\n",
+    )?;
+    write_test_file(
+        &dir.join("docs/specs/stale.md"),
+        b"Covers `bench_missing_one`, `sample::tests::gone_case`, and `crates/bistre-core/src/sample.rs::missing_fn`.\n",
+    )?;
+    let files = vec![
+        "crates/bistre-core/src/sample.rs".to_owned(),
+        "docs/specs/ok.md".to_owned(),
+        "docs/specs/stale.md".to_owned(),
+    ];
+    let mut findings = Vec::new();
+    crate::guard::gates::clean_sheet_gates::check_doc_test_citations(&dir, &files, &mut findings);
+    std::fs::remove_dir_all(&dir)?;
+
+    assert!(
+        !findings.iter().any(|f| f.file == "docs/specs/ok.md"),
+        "valid citations should pass: {findings:?}"
+    );
+    for missing in ["bench_missing_one", "gone_case", "missing_fn"] {
+        assert!(
+            findings.iter().any(|f| {
+                f.file == "docs/specs/stale.md"
+                    && f.rule == "doc-test-citation"
+                    && f.message.contains(missing)
+            }),
+            "expected missing citation {missing}, got: {findings:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn settings_ui_boundary_blocks_handbuilt_sheets() -> std::io::Result<()> {
+    let dir = fresh_test_dir("bistre_settings_ui")?;
+    write_test_file(
+        &dir.join("apps/bistre_app/lib/features/settings/shell/schema_settings_sheet.dart"),
+        b"class SchemaSettingsSheet {}\n",
+    )?;
+    write_test_file(
+        &dir.join("apps/bistre_app/lib/features/settings/general/custom_settings_page.dart"),
+        b"class CustomSettingsPage {}\n",
+    )?;
+    write_test_file(
+        &dir.join("apps/bistre_app/lib/features/settings/general/extra_panel.dart"),
+        b"class ExtraSettingsSheet {}\n",
+    )?;
+    let files = vec![
+        "apps/bistre_app/lib/features/settings/shell/schema_settings_sheet.dart".to_owned(),
+        "apps/bistre_app/lib/features/settings/general/custom_settings_page.dart".to_owned(),
+        "apps/bistre_app/lib/features/settings/general/extra_panel.dart".to_owned(),
+    ];
+    let mut findings = Vec::new();
+    crate::guard::gates::clean_sheet_gates::check_settings_ui_boundary(&dir, &files, &mut findings);
+    std::fs::remove_dir_all(&dir)?;
+
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.file.ends_with("schema_settings_sheet.dart")),
+        "SchemaSettingsSheet must pass: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file.ends_with("custom_settings_page.dart") && f.rule == "settings-ui-boundary"
+        }),
+        "{findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.file.ends_with("extra_panel.dart") && f.rule == "settings-ui-boundary"),
+        "{findings:?}"
+    );
+    Ok(())
+}

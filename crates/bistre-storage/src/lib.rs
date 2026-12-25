@@ -101,7 +101,7 @@ pub use thread_commit::{
 pub use thread_queries::{
     CheckpointMetadata, LiveStorageRefSnapshot, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
-/// `kv_meta` prefix storing persisted incremental `CompactionFrontier` checkpoints per thread.
+/// Legacy `kv_meta` prefix cleaned up on thread deletion and branch metadata mutations.
 pub const COMPACTION_FRONTIER_KV_PREFIX: &str = "thread_compaction_frontier:";
 pub use tool_commit::{AtomicToolPostDispatch, AtomicToolPreDispatch, ToolStepSettlement};
 

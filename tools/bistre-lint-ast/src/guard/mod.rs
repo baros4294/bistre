@@ -46,6 +46,7 @@ use crate::Finding;
 use crate::guard::ast_runner::{resolve_cfg_test_targets, run_in_process_rust_ast};
 use crate::guard::cache::GuardCache;
 use crate::guard::fs_util::{list_workspace_files, run_cli_command};
+use crate::guard::gates::clean_sheet_gates::check_clean_sheet_guards;
 use crate::guard::gates::doc_indexes::check_doc_paths_and_indexes;
 use crate::guard::gates::doc_links::{check_doc_budgets, check_markdown_links_and_anchors};
 use crate::guard::gates::i18n_catalog::check_i18n_in_guard;
@@ -300,6 +301,7 @@ fn run_cross_and_i18n_gates(
         check_toolchain_and_version_sync(&opts.repo_root, &mut cross_out);
         check_renderer_security_and_handoffs(&opts.repo_root, files, &mut cross_out);
         check_workflow_security(&opts.repo_root, &mut cross_out);
+        check_clean_sheet_guards(&opts.repo_root, files, lock, &mut cross_out);
         if let Ok(doc_out) = doc_h.join() {
             cross_out.extend(doc_out);
         }
