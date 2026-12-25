@@ -186,6 +186,10 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
         "guard-and-lint",
         "workflow-security",
     },
+    ".github/scripts/test_ci_scripts.py": {
+        "guard-and-lint",
+        "workflow-security",
+    },
 }
 
 

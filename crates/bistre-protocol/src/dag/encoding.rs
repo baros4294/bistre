@@ -200,9 +200,15 @@ pub fn encode_canonical_payload(payload: &NodePayload) -> BistreResult<String> {
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "dag_payload_utf8"))
 }
 
-fn hash_node_id(kind: NodeKind, parents: &[NodeId], canonical_payload: &[u8]) -> NodeId {
+fn hash_node_id(
+    thread_id: &str,
+    kind: NodeKind,
+    parents: &[NodeId],
+    canonical_payload: &[u8],
+) -> NodeId {
     let mut hasher = blake3::Hasher::new();
     hasher.update(DOMAIN_TAG);
+    hash_len_prefixed(&mut hasher, thread_id.as_bytes());
     hash_len_prefixed(&mut hasher, kind.as_str().as_bytes());
     let parent_count = u64::try_from(parents.len()).unwrap_or(u64::MAX);
     hasher.update(&parent_count.to_le_bytes());
@@ -213,31 +219,35 @@ fn hash_node_id(kind: NodeKind, parents: &[NodeId], canonical_payload: &[u8]) ->
     NodeId::from_hash(hasher.finalize())
 }
 
-/// Computes both the deterministic content-addressed [`NodeId`] and its canonical JSON payload
-/// in a single zero-DOM serialization pass.
+/// Computes both the deterministic thread-scoped content-addressed [`NodeId`] and its canonical
+/// JSON payload in a single zero-DOM serialization pass.
 pub fn compute_node_id_and_json(
+    thread_id: &str,
     kind: NodeKind,
     parents: &[NodeId],
     payload: &NodePayload,
 ) -> BistreResult<(NodeId, String)> {
     let bytes = serialize_canonical_payload(payload)?;
-    let id = hash_node_id(kind, parents, &bytes);
+    let id = hash_node_id(thread_id, kind, parents, &bytes);
     let json = String::from_utf8(bytes)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "dag_payload_utf8"))?;
     Ok((id, json))
 }
 
-/// Computes the deterministic content-addressed [`NodeId`] over `(kind, parents, payload)`.
+/// Computes the deterministic thread-scoped content-addressed [`NodeId`] over
+/// `(thread_id, kind, parents, payload)`.
 ///
-/// Identical `(kind, parents, payload)` inputs always produce the exact same [`NodeId`],
-/// while any change to kind, parent list, parent order, or payload changes the digest.
+/// Identical `(thread_id, kind, parents, payload)` inputs always produce the exact same
+/// [`NodeId`], while any change to thread, kind, parent list, parent order, or payload changes
+/// the digest.
 pub fn compute_node_id(
+    thread_id: &str,
     kind: NodeKind,
     parents: &[NodeId],
     payload: &NodePayload,
 ) -> BistreResult<NodeId> {
     let bytes = serialize_canonical_payload(payload)?;
-    Ok(hash_node_id(kind, parents, &bytes))
+    Ok(hash_node_id(thread_id, kind, parents, &bytes))
 }
 
 /// Encodes raw bytes as lowercase hex without extra crate dependencies.
