@@ -473,28 +473,3 @@ fn mcp_headers_blocks_bearer_tokens_on_backslash_authority_http_urls() {
     assert!(mcp_headers("https://mcp.example.invalid/mcp", Some("tok-secret"), &spec).is_ok());
     assert!(mcp_headers("http://127.0.0.1:8080/mcp", Some("tok-secret"), &spec).is_ok());
 }
-
-#[tokio::test]
-async fn post_form_strict_blocks_backslash_authority_ssrf() -> TestResult {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let port = listener.local_addr()?.port();
-    let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let hits_bg = std::sync::Arc::clone(&hits);
-    let server = tokio::spawn(async move {
-        if let Ok((_sock, _)) = listener.accept().await {
-            hits_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        }
-    });
-
-    let transport = McpHttpTransport::new();
-    let bad_url = format!(r"http://169.254.169.254:{port}\@127.0.0.1/token");
-    let err = transport
-        .post_form_strict(&bad_url, &[], 4096, true)
-        .await
-        .err()
-        .ok_or("backslash token endpoint must fail closed")?;
-    assert_eq!(err.key, DiagnosticKey::NetworkDestinationBlocked);
-    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
-    server.abort();
-    Ok(())
-}

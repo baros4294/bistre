@@ -59,8 +59,14 @@ fn mcp_schema_deferral_activates_past_six_tools() -> Result<(), Box<dyn std::err
             .iter()
             .any(|s| s.get("name").and_then(Value::as_str) == Some("mcp_call"))
     );
-    // 6 direct MCP tools + `mcp_search` + `mcp_schema` + `mcp_call` = 9 schemas.
-    assert_eq!(catalog.canonical_schemas.len(), 9);
+    // 6 direct MCP tools + `mcp_search` + `mcp_schema` + `mcp_call` + `todo` = 10 schemas.
+    assert!(
+        catalog
+            .canonical_schemas
+            .iter()
+            .any(|s| s.get("name").and_then(Value::as_str) == Some("todo"))
+    );
+    assert_eq!(catalog.canonical_schemas.len(), 10);
     Ok(())
 }
 
@@ -209,8 +215,17 @@ fn mcp_catalog_sanitizes_input_schema_and_avoids_uuidv7_id_collisions()
 
     let catalog = resolve_active_tool_catalog(&storage, None, ThreadMode::Act)?;
     assert_eq!(catalog.mcp_dispatch.len(), 2);
-    assert_eq!(catalog.canonical_schemas.len(), 2);
-    for schema in &catalog.canonical_schemas {
+    let mcp_schemas: Vec<&Value> = catalog
+        .canonical_schemas
+        .iter()
+        .filter(|s| {
+            s.get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|n| n.starts_with("mcp__"))
+        })
+        .collect();
+    assert_eq!(mcp_schemas.len(), 2);
+    for schema in mcp_schemas {
         let name = schema.get("name").and_then(Value::as_str).unwrap_or("");
         assert!(name.starts_with("mcp__") && name.len() <= 64, "{name}");
         let params = schema.get("parameters").ok_or("missing parameters")?;

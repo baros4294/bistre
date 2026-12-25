@@ -24,9 +24,10 @@ use crate::{
     storage_files,
 };
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, PurposeUsage, SkillStateEntry, SubagentControlRequest,
-    SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, ToolApprovalResponse,
-    WalletSpendBreakdown, WorktreeConflictResult, WorktreePreviewResult, lock_or_recover,
+    BackgroundTaskRecord, BootSnapshot, ContextMentionRequest, CreateTodoInput, MarkdownDocument,
+    PurposeUsage, ResolveContextResponse, RestoreDatabaseResult, SkillStateEntry,
+    SubagentControlRequest, SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice,
+    TodoItemRecord, ToolApprovalResponse, UpdateTodoPatch, WalletSpendBreakdown, lock_or_recover,
 };
 
 /// Longest direction a guided Regenerate sends, in characters.
@@ -76,6 +77,7 @@ impl InProcessEngine {
         self.export_settings_json() -> String => off_worker(&self.storage, storage_files::export_settings_json).await;
         self.export_thread(thread_id: String, format: String, branch_scope: Option<String>, include_thinking: Option<bool>, include_tools: Option<bool>) -> String => off_worker(&self.storage, move |s| s.export_thread_with_options(&thread_id, &format, bistre_storage::ThreadExportOptions::from_rpc(branch_scope.as_deref(), include_thinking, include_tools))).await;
         self.backup_database(dest_path: String) -> () => { let _maint = self.maintenance_lock.lock().await; off_worker(&self.storage, move |s| s.backup_database(Path::new(&dest_path))).await };
+        self.restore_database(src_path: String) -> RestoreDatabaseResult => { let _maint = self.maintenance_lock.lock().await; let _barrier = self.maintenance_barrier.try_write().map_err(|_| crate::tool_spill::err_running("restore_active_runs"))?; let res = off_worker(&self.storage, move |s| s.restore_database(Path::new(&src_path))).await?; self.on_database_swapped(); Ok(res) };
         self.list_nodes(thread_id: String) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_nodes(&thread_id)).await;
         self.search_nodes(query: String, thread_id: Option<String>, limit: u32) -> Vec<SearchHit> => off_worker(&self.storage, move |s| s.search_nodes(&query, thread_id.as_deref(), limit)).await;
         self.list_providers() -> Vec<ProviderProfile> => self.hydrated_providers();
@@ -95,12 +97,19 @@ impl InProcessEngine {
         self.fork_thread(thread_id: String, node_id: String) -> ThreadSummary => { let data_dir = self.data_dir.clone(); off_worker(&self.storage, move |s| { let forked = s.fork_thread(&thread_id, &node_id, &[crate::context_exclusion::KEY_PREFIX, crate::context_prune::MASKED_TOOL_KEY_PREFIX, crate::goal::KEY_PREFIX])?; let copied = crate::tool_spill::copy_thread_blobs_for_fork(&data_dir, &thread_id, &forked.id); tracing::debug!(%thread_id, forked_id = %forked.id, copied, "fork blob copy completed"); Ok(forked) }).await };
         self.storage_stats() -> StorageStats => { let (data_dir, active_runs) = (self.data_dir.to_string_lossy().into_owned(), std::sync::Arc::clone(&self.active_runs)); off_worker(&self.storage, move |s| { let h = s.health()?; Ok(StorageStats { data_dir, db_size_bytes: s.storage_file_size_bytes(), core_version: CORE_VERSION.to_owned(), schema_version: h.schema_version, wal_mode_active: h.wal_mode_active, thread_count: h.thread_count, node_count: h.node_count, active_runs: active_runs.load(Ordering::Relaxed) }) }).await };
         self.install_staged_update() -> ota_install::StagedInstall => { let (dir, active) = (self.data_dir.clone(), self.active_runs.load(Ordering::Relaxed)); let install = crate::off_worker::blocking(move || ota_install::install_staged_update(&dir, CORE_VERSION, active)).await?; if install.android_apk_path.is_empty() { self.update_handed_over.store(true, Ordering::SeqCst); } Ok(install) };
-        self.cancel_active_run(thread_id: String) -> bool => { self.bg_tasks.kill_thread_tasks(&thread_id); let stopped_subs = self.subagent_registry.signal_thread(&thread_id); let guard = lock_or_recover(&self.cancellations, "cancellations"); if let Some(flag) = guard.get(&thread_id) { providers::trigger_cancel(flag); self.wake_run(&thread_id); return Ok(true); } Ok(stopped_subs > 0) };
+        self.cancel_active_run(thread_id: String) -> bool => { self.bg_tasks.kill_thread_tasks(&thread_id); let guard = lock_or_recover(&self.cancellations, "cancellations"); if let Some(flag) = guard.get(&thread_id) { providers::trigger_cancel(flag); self.wake_run(&thread_id); return Ok(true); } Ok(false) };
         self.save_settings(settings: AppSettings) -> AppSettings => { let saved = self.storage.save_settings(settings)?; self.revoke_approvals(); let status = self.power.update_policy(PowerLeasePolicy { keep_awake_while_running: saved.keep_awake_while_running, windows_keep_awake_on_battery: saved.windows_keep_awake_on_battery }); emit(&self.events_tx, EngineEvent::PowerStatusChanged { status }); Ok(saved) };
         self.update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile => { let sets_default = matches!(&patch.default_model, Some(m) if !m.trim().is_empty()); let updated = self.storage.update_provider(provider_id, patch)?; if crate::provider_prefs::drop_headers_if_origin_changed(&self.storage, &updated.id, &updated.base_url)? { crate::events::emit_diag(&self.events_tx, DiagnosticKey::ProviderHeadersCleared, None); }
             if sets_default { self.activate_provider_if_unset(&updated.id, &updated.default_model, false)?; } Ok(self.hydrate_provider(updated)) };
         self.set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile => { self.require_hydrated_provider(&provider_id)?; let updated = self.store_provider_keys(&provider_id, &api_key, true)?.ok_or_else(|| crate::tool_spill::err_invalid("empty_api_key"))?; self.activate_provider_if_unset(&provider_id, &updated.default_model, true)?; Ok(self.hydrate_provider(updated)) };
         self.check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult => { let settings = self.storage.load_settings()?; let feed_url = feed_url_override.map(|u| u.trim().to_owned()).filter(|u| !u.is_empty()).unwrap_or(settings.ota_feed_url); let ota_http = self.ota_http_client()?; let (summary, verified) = ota::check_for_updates_on_channel(&ota_http, &feed_url, CORE_VERSION, &settings.ota_channel, self.active_runs.load(Ordering::Relaxed), self.ota_release_key.get().map(String::as_str), *self.ota_target.get_or_init(crate::ota_manifest::OtaTarget::current)).await?; *lock_or_recover(&self.verified_update, "verified_update") = Some(verified); Ok(summary) };
+    }
+
+    fn on_database_swapped(&self) {
+        self.revoke_approvals();
+        crate::cron::notify_cron_scheduler();
+        self.tray_config_changed.notify_waiters();
+        emit(&self.events_tx, EngineEvent::EventStreamRestored);
     }
 
     pub(crate) fn revoke_approvals(&self) {
@@ -195,8 +204,14 @@ impl InProcessEngine {
     }
 
     async_methods! {
-        self.continue_turn(thread_id: String, assistant_node_id: String) -> String => { let turn = self.prepare_thread_turn(&thread_id, (None, None))?; let target = self.storage.get_node(&thread_id, &assistant_node_id)?.filter(|n| n.role == NodeRole::Assistant).ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?; let (parent_id, seed) = crate::continuation::build_continuation_seed(target)?; self.stop_previous_run(&thread_id).await; self.spawn_prepared_stream(turn, parent_id, crate::agent::RunApprovalPolicy::INTERACTIVE, Some(seed)) };
+        self.continue_turn(thread_id: String, assistant_node_id: String) -> String => { let turn = self.prepare_thread_turn(&thread_id, (None, None))?; let target = self.storage.get_node(&thread_id, &assistant_node_id)?.filter(|n| n.role == NodeRole::Assistant).ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?; let parent_id = target.parent_id.unwrap_or(target.id); self.stop_previous_run(&thread_id).await; self.spawn_prepared_stream(turn, parent_id, crate::agent::RunApprovalPolicy::INTERACTIVE) };
         self.edit_user_node_and_stream(thread_id: String, node_id: String, new_content: String) -> NodeRecord => { let original = self.storage.get_node(&thread_id, &node_id)?.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?; let preserved = crate::attachments::parse_node_attachments(original.provider_meta_json.as_deref()); self.stop_previous_run(&thread_id).await; self.send_with_stored_attachments_inner(thread_id, original.parent_id, &new_content, &preserved, crate::agent::RunApprovalPolicy::INTERACTIVE) };
+        self.resolve_context_mentions(thread_id: String, mentions: Vec<ContextMentionRequest>) -> ResolveContextResponse => crate::context::resolvers::resolve_context_mentions(&self.storage, &thread_id, mentions).await;
+        self.project_markdown_ast(markdown: String) -> MarkdownDocument => Ok(bistre_protocol::markdown_ast::parse_markdown_ast(&markdown));
+        self.list_todos_for_branch(thread_id: String, head_node_id: Option<String>) -> Vec<TodoItemRecord> => off_worker(&self.storage, move |s| s.list_todos_for_branch(&thread_id, head_node_id.as_deref())).await;
+        self.create_todo(input: CreateTodoInput) -> TodoItemRecord => off_worker(&self.storage, move |s| s.create_todo(input)).await;
+        self.update_todo(id: String, patch: UpdateTodoPatch) -> TodoItemRecord => off_worker(&self.storage, move |s| s.update_todo(id, patch)).await;
+        self.delete_todo(id: String) -> bool => off_worker(&self.storage, move |s| s.delete_todo(id)).await;
     }
 
     pub fn update_handed_over(&self) -> bool {

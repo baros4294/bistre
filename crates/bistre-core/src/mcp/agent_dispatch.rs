@@ -43,8 +43,9 @@ pub(crate) fn resolve_mcp_tool_permission(
         .copied()
 }
 
-/// Builds the static `mcp_schema` and `mcp_call` schemas emitted whenever any MCP tools are
-/// deferred past `MAX_DIRECT_MCP_TOOLS` (`3B-P0-1`).
+/// Builds the static `mcp_search`, `mcp_schema`, and `mcp_call` schemas emitted whenever any MCP
+/// tools are deferred past `MAX_DIRECT_MCP_TOOLS`. Deferred tool names are listed once in
+/// `mcp_schema` (never duplicated in `mcp_call`).
 pub(crate) fn deferred_mcp_meta_schemas(deferred: &HashMap<String, Value>) -> Vec<Value> {
     if deferred.is_empty() {
         return Vec::new();
@@ -61,7 +62,7 @@ pub(crate) fn deferred_mcp_meta_schemas(deferred: &HashMap<String, Value>) -> Ve
         }),
         json!({
             "name": "mcp_call",
-            "description": format!("Call any enabled MCP tool (including deferred tools) without changing the active tool schema prefix. Pass either {{\"tool\": \"mcp__...\", \"arguments\": {{...}}}} or {{\"server_id\": \"...\", \"tool_name\": \"...\", \"arguments\": {{...}}}}. Deferred tools: {listed}"),
+            "description": "Call any enabled MCP tool (including deferred tools discovered via mcp_search or mcp_schema) without changing the active tool schema prefix. Pass either {\"tool\": \"mcp__...\", \"arguments\": {...}} or {\"server_id\": \"...\", \"tool_name\": \"...\", \"arguments\": {...}}.",
             "parameters": crate::tools::parse_schema(r#"{"type":"object","properties":{"tool":{"type":"string","description":"Exposed MCP wire tool name (e.g. mcp__server__tool)."},"server_id":{"type":"string","description":"MCP server ID when calling by (server_id, tool_name)."},"tool_name":{"type":"string","description":"Remote MCP tool name when paired with server_id."},"arguments":{"type":"object","description":"JSON object of arguments for the target MCP tool."}}}"#)
         }),
     ]

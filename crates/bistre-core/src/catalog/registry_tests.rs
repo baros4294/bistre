@@ -270,11 +270,6 @@ fn the_catalog_lists_every_output_modality() {
             .iter()
             .any(|(name, url)| *name == "openrouter" && url.ends_with("?output_modalities=all"))
     );
-    assert!(
-        PRICING_SOURCES
-            .iter()
-            .any(|(name, _)| *name == "openrouter_videos")
-    );
 }
 
 /// Gemini reports thinking apart from the visible answer and bills both as output

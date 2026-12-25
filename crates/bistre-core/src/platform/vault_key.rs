@@ -1,41 +1,48 @@
-//! Resolves the key that seals the Linux secret vault (ADR-0010, `SECURITY.md`).
+//! Resolves the key that seals the local secret vault (ADR-0010, `SECURITY.md`).
 //!
 //! - Android: wrapped by Android Keystore in Kotlin and handed to `init_runtime` / `unlock_vault`.
 //! - Windows: DPAPI protects entries without a separate key.
-//! - Linux: `BISTRE_VAULT_PASSPHRASE` derives the key via Argon2id; otherwise Secret Service (`zbus` v5).
+//! - Linux: `BISTRE_VAULT_PASSPHRASE` derives the key via Argon2id; otherwise uses a
+//!   `0600` owner-only key file inside `<data_dir>`.
 
 use std::path::Path;
 
 use bistre_crypto::VaultKey;
-use bistre_protocol::{BistreError, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
-#[cfg(target_os = "linux")]
-#[path = "secret_service.rs"]
-mod secret_service;
-
-#[cfg(target_os = "linux")]
-pub(crate) use secret_service::delete_vault_key_blocking;
-#[cfg(target_os = "linux")]
-pub use secret_service::{resolve_vault_key, resolve_vault_key_interactive};
-
-/// Environment variable holding a passphrase for headless Linux hosts without a Secret Service.
+/// Environment variable holding a passphrase for headless Linux hosts.
 pub const VAULT_PASSPHRASE_ENV: &str = "BISTRE_VAULT_PASSPHRASE";
+
+#[cfg(target_os = "linux")]
+const LOCAL_KEY_FILE: &str = "bistre_vault.key";
 
 fn vault_err(detail: &'static str) -> BistreError {
     BistreError::with_detail(DiagnosticKey::CryptoVaultUnavailable, detail)
 }
 
 #[cfg(target_os = "linux")]
-pub(super) async fn resolve_key_from_passphrase_or_ss<F, Fut>(
-    data_dir: &Path,
-    passphrase: Option<std::ffi::OsString>,
-    secret_service_lookup: F,
-) -> bistre_protocol::BistreResult<VaultKey>
-where
-    F: FnOnce() -> Fut,
-    Fut: Future<Output = bistre_protocol::BistreResult<VaultKey>>,
-{
-    if let Some(passphrase) = passphrase.filter(|v| !v.is_empty()) {
+fn load_or_create_local_key_file(data_dir: &Path) -> BistreResult<VaultKey> {
+    let key_path = data_dir.join(LOCAL_KEY_FILE);
+    match std::fs::read(&key_path) {
+        Ok(raw) => VaultKey::from_slice(&raw),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            if bistre_crypto::local_vault_exists(data_dir) {
+                return Err(vault_err("vault_key_missing"));
+            }
+            let key = VaultKey::generate()?;
+            bistre_protocol::ensure_private_dir(data_dir)
+                .map_err(|_| vault_err("vault_dir_create_failed"))?;
+            bistre_protocol::atomic_write_bytes_private(&key_path, key.as_bytes())
+                .map_err(|_| vault_err("vault_key_write_failed"))?;
+            Ok(key)
+        }
+        Err(_) => Err(vault_err("vault_key_read_failed")),
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn resolve_key_linux(data_dir: &Path) -> BistreResult<VaultKey> {
+    if let Some(passphrase) = std::env::var_os(VAULT_PASSPHRASE_ENV).filter(|v| !v.is_empty()) {
         let passphrase = zeroize::Zeroizing::new(passphrase.into_encoded_bytes());
         let dir = data_dir.to_path_buf();
         return crate::off_worker::blocking(move || {
@@ -43,20 +50,15 @@ where
         })
         .await;
     }
-    secret_service_lookup().await
+    let dir = data_dir.to_path_buf();
+    crate::off_worker::blocking(move || load_or_create_local_key_file(&dir)).await
 }
 
+/// Resolves the vault key on Linux (passphrase env or `0600` key file); returns `None` on
+/// non-Linux platforms where DPAPI or Android Keystore manages sealing.
 #[cfg(target_os = "linux")]
-pub(super) async fn resolve_vault_key_inner<F, Fut>(
-    data_dir: &Path,
-    passphrase: Option<std::ffi::OsString>,
-    secret_service_lookup: F,
-) -> Option<VaultKey>
-where
-    F: FnOnce() -> Fut,
-    Fut: Future<Output = bistre_protocol::BistreResult<VaultKey>>,
-{
-    match resolve_key_from_passphrase_or_ss(data_dir, passphrase, secret_service_lookup).await {
+pub async fn resolve_vault_key(data_dir: &Path) -> Option<VaultKey> {
+    match resolve_key_linux(data_dir).await {
         Ok(key) => Some(key),
         Err(err) => {
             crate::events::warn_err(
@@ -68,51 +70,27 @@ where
     }
 }
 
+/// Resolves the vault key interactively (propagating errors on failure).
 #[cfg(target_os = "linux")]
-pub(super) fn run_blocking_isolated<F, Fut>(f: F)
-where
-    F: FnOnce() -> Fut + Send + 'static,
-    Fut: Future<Output = ()>,
-{
-    let run = move || match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
+pub async fn resolve_vault_key_interactive(data_dir: &Path) -> BistreResult<VaultKey> {
+    resolve_key_linux(data_dir).await
+}
+
+/// Deletes the local vault key file on Linux during data wipe / vault reset.
+#[cfg(target_os = "linux")]
+pub(crate) fn delete_vault_key_blocking(data_dir: &Path) {
+    let key_path = data_dir.join(LOCAL_KEY_FILE);
+    if let Err(err) = std::fs::remove_file(&key_path)
+        && err.kind() != std::io::ErrorKind::NotFound
     {
-        Ok(rt) => rt.block_on(f()),
-        Err(err) => {
-            tracing::warn!(error = %err, "failed to build isolated runtime for vault cleanup");
-        }
-    };
-    if tokio::runtime::Handle::try_current().is_ok() {
-        if std::thread::spawn(run).join().is_err() {
-            tracing::warn!("isolated vault cleanup thread panicked");
-        }
-    } else {
-        run();
+        tracing::warn!(error = %err, "failed to remove local vault key file");
     }
-}
-
-#[cfg(target_os = "linux")]
-pub(super) fn allow_secret_service_key_creation(
-    data_dir: &Path,
-) -> bistre_protocol::BistreResult<()> {
-    (!bistre_crypto::local_vault_exists(data_dir))
-        .then_some(())
-        .ok_or_else(|| vault_err("secret_service_key_missing"))
-}
-
-/// Canonical lookup path for Secret Service keyring attributes.
-#[cfg(any(target_os = "linux", test))]
-pub(crate) fn canonical_vault_dir_key(data_dir: &Path) -> String {
-    bistre_protocol::canonical_data_dir(data_dir)
-        .to_string_lossy()
-        .into_owned()
 }
 
 #[cfg(not(target_os = "linux"))]
 #[expect(
     clippy::unused_async,
-    reason = "Same async signature as the Linux Secret Service resolver."
+    reason = "Same async signature as the Linux vault key resolver."
 )]
 pub async fn resolve_vault_key(_data_dir: &Path) -> Option<VaultKey> {
     None
@@ -123,15 +101,24 @@ pub async fn resolve_vault_key(_data_dir: &Path) -> Option<VaultKey> {
     clippy::unused_async,
     reason = "Same async signature as the Linux interactive resolver."
 )]
-pub async fn resolve_vault_key_interactive(
-    _data_dir: &Path,
-) -> bistre_protocol::BistreResult<VaultKey> {
+pub async fn resolve_vault_key_interactive(_data_dir: &Path) -> BistreResult<VaultKey> {
     Err(vault_err("no_vault_key"))
 }
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn delete_vault_key_blocking(_data_dir: &Path) {}
 
-#[cfg(test)]
-#[path = "vault_key_tests.rs"]
-mod tests;
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn resolves_and_persists_local_key_file() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let first = resolve_vault_key_interactive(dir.path()).await?;
+        let second = resolve_vault_key_interactive(dir.path()).await?;
+        assert_eq!(first.as_bytes(), second.as_bytes());
+        delete_vault_key_blocking(dir.path());
+        Ok(())
+    }
+}

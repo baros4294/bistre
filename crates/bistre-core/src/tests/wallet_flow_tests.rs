@@ -306,8 +306,8 @@ async fn a_run_and_its_helpers_are_booked_under_their_own_purpose() -> TestResul
         "id": "call_1",
         "type": "function",
         "function": {
-            "name": "agent_delegate",
-            "arguments": serde_json::json!({ "tasks": ["look around"] }).to_string(),
+            "name": "spawn_subagent",
+            "arguments": serde_json::json!({ "task": "look around", "mode": "explore" }).to_string(),
         }
     }]});
     let server = MockServer::start(vec![
@@ -335,7 +335,7 @@ async fn a_run_and_its_helpers_are_booked_under_their_own_purpose() -> TestResul
         ("agent.workspace_root", root.to_string_lossy().into_owned()),
         (
             "agent.tool_permissions",
-            r#"{"agent_delegate":"allow"}"#.to_owned(),
+            r#"{"spawn_subagent":"allow"}"#.to_owned(),
         ),
     ] {
         chat.engine.set_kv_meta(key.to_owned(), value).await?;

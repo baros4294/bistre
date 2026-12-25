@@ -1,5 +1,4 @@
-//! Step preparation, continuation materialization, and budget reservation for
-//! [`super::engine_runs::DurableRun`].
+//! Step preparation and budget reservation for [`super::engine_runs::DurableRun`].
 
 use bistre_protocol::{
     BistreError, MoneyMicros, NodeRecord, SpendPurpose, ThreadMode, TrustPreset,
@@ -7,20 +6,15 @@ use bistre_protocol::{
 
 use super::engine_runs::{DurableRun, PreparedStep, StepPrep, TurnStepSnapshot};
 use crate::agent_tools::ActiveToolCatalog;
-use crate::engine::continuation_plan::{ContinuationPlan, ContinuationTier};
-use crate::engine::run_machine::RunMachineState;
-use crate::engine::run_machine::continuation::ContinuationDispatch;
-use crate::engine::run_machine::transitions::apply_run_metadata_update;
-use crate::events::note_write;
+use crate::compaction;
 use crate::provider_prefs::{ProviderAdvancedPrefs, load_provider_overrides};
 use crate::replay_policy::{ChainPlan, ReplayContext};
 use crate::turn_context::{
     PromptBudget, TurnHistoryOptions, apply_media_fallbacks, history_open_permitted,
     load_thread_mode, project_turn_history_with_mode, reserve_paid_request,
-    resolve_turn_tool_catalog_strict, utc_day_start_unix_ms, utc_now_unix_ms,
+    resolve_turn_tool_catalog_strict, utc_day_start_unix_ms,
 };
 use crate::wallet::{SpendReservation, estimate_preflight_surcharge};
-use crate::{AgentRunUpdate, compaction};
 
 struct LoadedStep {
     mode: ThreadMode,
@@ -88,11 +82,7 @@ impl DurableRun<'_> {
         tool_catalog.canonical_json()
     }
 
-    pub(super) async fn prepare_step(
-        &mut self,
-        state: &RunMachineState,
-        pending_continuation: Option<ContinuationPlan>,
-    ) -> StepPrep {
+    pub(super) async fn prepare_step(&mut self) -> StepPrep {
         let (prov_adv, ctx_window, mode, overrides, base_catalog) =
             match self.ensure_turn_snapshot() {
                 Ok(s) => (
@@ -108,7 +98,7 @@ impl DurableRun<'_> {
             Ok(v) => v,
             Err((err, run_id)) => return StepPrep::Fatal(err, run_id),
         };
-        let (tool_catalog, tools_wire, (mut branch_tokens, schema_tokens)) =
+        let (tool_catalog, tools_wire, (branch_tokens, schema_tokens)) =
             self.prepare_step_tools(base_catalog, &mut loaded, ctx_window);
         if !self.wait_shared_provider_backoff().await {
             return StepPrep::Cancelled;
@@ -126,17 +116,8 @@ impl DurableRun<'_> {
             self.stateless_default,
             self.provider.use_server_state_cache,
         );
-        let (active_continuation_plan, continuation_dispatch, hop_is_continuation, chain) = self
-            .plan_and_resolve_chain(
-                state,
-                pending_continuation,
-                &prov_adv,
-                ctx_window,
-                &mut loaded.history,
-                (&mut branch_tokens, schema_tokens),
-                &replay_ctx,
-                store_enabled,
-            );
+        let chain =
+            self.resolve_fresh_chain_plan(&prov_adv, &loaded.history, &replay_ctx, store_enabled);
         let (reservation, extra_reservations, estimated_input_tokens) = match self
             .reserve_step_budget(
                 &prov_adv,
@@ -164,9 +145,7 @@ impl DurableRun<'_> {
             estimated_input_tokens,
             reservation,
             extra_reservations,
-            active_continuation_plan,
-            continuation_dispatch,
-            hop_is_continuation,
+            hop_is_continuation: false,
         }))
     }
 
@@ -266,73 +245,6 @@ impl DurableRun<'_> {
         })
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Evaluates ContinuationPlan strictly before chain_plan_guarded."
-    )]
-    fn plan_and_resolve_chain(
-        &mut self,
-        state: &RunMachineState,
-        pending: Option<ContinuationPlan>,
-        prov_adv: &ProviderAdvancedPrefs,
-        ctx_window: Option<u64>,
-        history: &mut Vec<NodeRecord>,
-        (branch_tokens, schema_tokens): (&mut u64, u64),
-        replay_ctx: &ReplayContext,
-        store_enabled: bool,
-    ) -> (
-        Option<ContinuationPlan>,
-        ContinuationDispatch,
-        bool,
-        Option<ChainPlan>,
-    ) {
-        if let Some(ref acc) = self.accumulated_res {
-            let fallback = crate::run_commit::fallback_origin(
-                self.provider,
-                self.model,
-                replay_ctx.system_hash.clone(),
-                replay_ctx.tools_hash.clone(),
-            );
-            let reason = state
-                .incomplete_reason
-                .unwrap_or(crate::continuation::IncompleteReason::StreamInterrupted);
-            let can_chain = prov_adv.use_stateful_chaining
-                && !self.disable_chain_next_step
-                && acc.origin.as_ref().is_none_or(|o| *o == fallback);
-            let rem = ctx_window
-                .map(|win| win.saturating_sub(branch_tokens.saturating_add(schema_tokens)));
-            let inputs = self.continuation_inputs(
-                state,
-                acc,
-                reason,
-                prov_adv,
-                (
-                    state.auto_continue_count.saturating_sub(1),
-                    store_enabled,
-                    rem,
-                    can_chain,
-                ),
-            );
-            let (plan, dispatch, hop_is_continuation, tier_chain, delta) =
-                crate::engine::run_machine::continuation::resolve_accumulated_continuation(
-                    &inputs,
-                    pending,
-                    &fallback,
-                    self.thread_id,
-                    utc_now_unix_ms(),
-                    history,
-                );
-            if plan.tier == ContinuationTier::Tier1DCleanRetry {
-                self.clear_abandoned_wal_retry();
-                return (Some(plan), dispatch, false, None);
-            }
-            *branch_tokens = branch_tokens.saturating_add(delta);
-            return (Some(plan), dispatch, hop_is_continuation, tier_chain);
-        }
-        let chain = self.resolve_fresh_chain_plan(prov_adv, history, replay_ctx, store_enabled);
-        (None, ContinuationDispatch::None, false, chain)
-    }
-
     fn resolve_fresh_chain_plan(
         &mut self,
         prov_adv: &ProviderAdvancedPrefs,
@@ -359,17 +271,6 @@ impl DurableRun<'_> {
                 )
             })
             .flatten()
-    }
-
-    fn clear_abandoned_wal_retry(&mut self) {
-        self.reset_turn_wal();
-        let patch = AgentRunUpdate {
-            partial_text_buffer: Some(String::new()),
-            ..AgentRunUpdate::default()
-        };
-        let r = apply_run_metadata_update(self.storage, self.run_id, patch);
-        note_write("agent_run_clear_abandoned_wal", r);
-        self.accumulated_res = None;
     }
 
     async fn reserve_step_budget(

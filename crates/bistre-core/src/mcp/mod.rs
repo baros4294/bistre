@@ -11,8 +11,6 @@ pub(crate) mod mcp_stdio;
 pub(crate) mod mcp_support;
 pub(crate) mod mcp_tasks;
 pub(crate) mod mcp_vault;
-pub mod oauth;
-mod oauth_discovery;
 pub(crate) mod sanitize;
 mod stdio_io;
 

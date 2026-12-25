@@ -471,9 +471,13 @@ mod tests {
             Some(bistre_protocol::MoneyMicros::from_micros(1_000_000));
         storage.save_settings(current.clone())?;
 
+        let v2 = |s: &bistre_protocol::AppSettings| {
+            serde_json::json!({ "version": 2, "settings": s }).to_string()
+        };
+
         let mut looser = current.clone();
         looser.trust_preset = P::UnchainedSandbox;
-        let raw = serde_json::to_string(&looser)?;
+        let raw = v2(&looser);
         let res = import_settings_json(&storage, &raw, false);
         assert_eq!(
             res.err().map(|e| e.key),
@@ -483,23 +487,20 @@ mod tests {
 
         let mut uncapped = current.clone();
         uncapped.wallet_daily_ceiling_micros = None;
-        let raw_uncapped = serde_json::to_string(&uncapped)?;
+        let raw_uncapped = v2(&uncapped);
         assert!(import_settings_json(&storage, &raw_uncapped, false).is_err());
 
         let mut stricter = current.clone();
         stricter.trust_preset = P::Off;
-        assert!(import_settings_json(&storage, &serde_json::to_string(&stricter)?, false).is_ok());
+        assert!(import_settings_json(&storage, &v2(&stricter), false).is_ok());
 
         assert!(import_settings_json(&storage, &raw, true).is_ok());
         assert_eq!(storage.load_settings()?.trust_preset, P::UnchainedSandbox);
 
-        let mut extra: serde_json::Value = serde_json::to_value(&current)?;
-        if let Some(obj) = extra.as_object_mut() {
-            obj.insert("unknown_switch".to_owned(), serde_json::Value::Bool(true));
-        }
-        let res = import_settings_json(&storage, &extra.to_string(), true);
+        let unsupported = serde_json::json!({ "version": 99, "settings": &current });
+        let res = import_settings_json(&storage, &unsupported.to_string(), true);
         let code = res.err().and_then(|e| e.detail_code);
-        assert_eq!(code.as_deref(), Some("import_unknown_field"));
+        assert_eq!(code.as_deref(), Some("import_unsupported_version"));
         Ok(())
     }
 }

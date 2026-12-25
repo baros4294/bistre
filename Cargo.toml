@@ -33,13 +33,12 @@ minisign-verify = "0.3"
 sha2 = "0.11"
 hex = "0.4"
 blake3 = "1.8"
+pulldown-cmark = { version = "0.13", default-features = false }
 cap-std = "4.0"
 globset = "0.4"
 ignore = "0.4"
 imara-diff = "0.2"
-aho-corasick = "1.1"
 regex = { version = "1.11", default-features = false, features = ["std", "perf-cache", "perf-dfa", "perf-literal", "unicode-case", "unicode-perl"] }
-tiktoken = { version = "5.1.1", default-features = false, features = ["vocab-o200k_base"] }
 base64 = "0.23"
 zip = { version = "9.8", default-features = false, features = ["deflate-flate2"] }
 uuid = { version = "1.18", features = ["v7", "serde"] }

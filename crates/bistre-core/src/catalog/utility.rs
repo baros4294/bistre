@@ -357,7 +357,6 @@ impl InProcessEngine {
             extra_body_fields: overrides.body_fields,
             model_supports_reasoning: rates.as_ref().and_then(|r| r.reasoning),
             cached_caps,
-            disable_continuation: slot == UtilitySlot::Title,
             disable_prompt_cache: true,
             ..providers::StreamRequestOptions::default()
         };

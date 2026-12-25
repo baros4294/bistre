@@ -155,6 +155,7 @@ pub(crate) async fn tool_shell_with_progress_and_env(
     if combined.len() > MAX_SHELL_CAPTURE_BYTES {
         combined = crate::web_tools::truncate_head_tail(combined, MAX_SHELL_CAPTURE_BYTES, false);
     }
+    let wrapped = crate::tools::untrusted::wrap_untrusted("shell", &combined);
     Ok(crate::tools::ToolExecutionOutput::simple(
         "shell",
         ToolRiskTier::Tier2ExternalSideEffect,
@@ -163,7 +164,7 @@ pub(crate) async fn tool_shell_with_progress_and_env(
             "shell (exit {code}) {}",
             first_line_preview(command_str, 120)
         ),
-        combined,
+        wrapped,
     )
     .with_duration(started))
 }

@@ -3,15 +3,16 @@
 use std::path::Path;
 
 use bistre_protocol::{
-    BackgroundTaskStatus, BistreError, ChoicePresentation, DiagnosticKey, EngineEvent, GoalStatus,
-    MoneyMicros, NodeRole, PromptScope, ProviderDialect, RenderBadgeKind, RenderRowAction,
-    RenderRowKind, RenderRowRole, RenderStepKind, RenderTone, RewindFileAction, RewindMode,
-    RpcMutabilityKind, RunStatus, RunStepKind, ServiceTier, SettingId, SettingPlatform,
-    SettingTabId, SpendPurpose, SteeringLane, SubagentControlAction, SubagentInspectMode,
-    SyncBackendKind, ThreadMode, ToolApprovalDecision, ToolRiskTier, TrustPreset, UnattendedPolicy,
-    VaultState, atomic_write_bytes, build_search_snippet, classify_rpc_method, is_loopback_url,
-    normalize_path_lexical, project_node_meta_single_pass, relativize_under_data_dir,
-    resolve_base_url, resolve_endpoint, resolve_under_data_dir, run_machine::RunKind,
+    BackgroundTaskStatus, BistreError, ChoicePresentation, ContextMentionKind, DiagnosticKey,
+    EngineEvent, GoalStatus, MarkdownTableAlignment, MoneyMicros, NodeRole, PromptScope,
+    ProviderDialect, RenderBadgeKind, RenderRowAction, RenderRowKind, RenderRowRole,
+    RenderStepKind, RenderTone, RewindFileAction, RewindMode, RpcMutabilityKind, RunStatus,
+    RunStepKind, ServiceTier, SettingId, SettingPlatform, SettingTabId, SpendPurpose, SteeringLane,
+    SubagentControlAction, SubagentInspectMode, ThreadMode, ToolApprovalDecision, ToolRiskTier,
+    TrustPreset, UnattendedPolicy, VaultState, atomic_write_bytes, build_search_snippet,
+    classify_rpc_method, is_loopback_url, normalize_path_lexical, project_node_meta_single_pass,
+    relativize_under_data_dir, resolve_base_url, resolve_endpoint, resolve_under_data_dir,
+    run_machine::RunKind,
 };
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -218,8 +219,10 @@ fn unit_enums_declare_serde_other() -> TestResult {
     let expected = vec![
         "BackgroundTaskStatus",
         "ChoicePresentation",
+        "ContextMentionKind",
         "DiagnosticKey",
         "GoalStatus",
+        "MarkdownTableAlignment",
         "NodeKind",
         "NodeRole",
         "PlanScope",
@@ -244,7 +247,6 @@ fn unit_enums_declare_serde_other() -> TestResult {
         "SteeringLane",
         "SubagentControlAction",
         "SubagentInspectMode",
-        "SyncBackendKind",
         "ThreadMode",
         "TodoProofKind",
         "TodoStatus",
@@ -266,10 +268,6 @@ fn default_enums_decode_unknown_safely() -> TestResult {
         UnattendedPolicy::PauseAndNotify
     );
     assert_eq!(decode_unknown::<ServiceTier>()?, ServiceTier::Auto);
-    assert_eq!(
-        decode_unknown::<SyncBackendKind>()?,
-        SyncBackendKind::Disabled
-    );
     assert_eq!(
         decode_unknown::<ToolApprovalDecision>()?,
         ToolApprovalDecision::Deny
@@ -303,13 +301,20 @@ fn default_enums_decode_unknown_safely() -> TestResult {
         ThreadMode::Act
     );
     assert!(serde_json::from_str::<TrustPreset>("42").is_err());
-    assert!(serde_json::from_str::<SyncBackendKind>("[]").is_err());
     Ok(())
 }
 
 #[test]
 fn unknown_variant_enums_decode_fallback() -> TestResult {
     assert_eq!(decode_unknown::<DiagnosticKey>()?, DiagnosticKey::Unknown);
+    assert_eq!(
+        decode_unknown::<ContextMentionKind>()?,
+        ContextMentionKind::Unknown
+    );
+    assert_eq!(
+        decode_unknown::<MarkdownTableAlignment>()?,
+        MarkdownTableAlignment::Unknown
+    );
     assert_eq!(
         decode_unknown::<ProviderDialect>()?,
         ProviderDialect::Unknown

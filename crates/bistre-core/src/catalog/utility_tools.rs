@@ -71,8 +71,7 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
         schemas.extend(extra);
     }
     if allow_perm("skill_load")
-        && (crate::skill_install::has_app_skills(storage)
-            || (has_workspace && workspace_has_any_skills(storage))
+        && ((has_workspace && workspace_has_any_skills(storage))
             || crate::skills::user_global_has_any_skills(storage))
     {
         schemas.push(skill_load_schema());
@@ -87,8 +86,11 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
             r#"{"name":"exit_plan_mode","description":"Present the completed plan summary to the user for approval before switching to Act mode.","parameters":{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string"}},"required":["summary"]}}"#,
         ));
     }
-    if has_workspace && explicit_perm("agent_delegate") {
-        schemas.push(crate::delegate::schema());
+    if has_workspace && allow_perm("spawn_subagent") {
+        schemas.push(crate::agent::spawn_subagent::spawn_subagent_schema());
+    }
+    if allow_perm("todo") {
+        schemas.push(crate::tools::todo_tools::todo_tool_schema());
     }
     if allow_perm("agent_memory")
         && (explicit_perm("agent_memory")

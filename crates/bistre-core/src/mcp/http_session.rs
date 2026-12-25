@@ -23,8 +23,8 @@ use super::mcp_support::{
     mcp_err,
 };
 use crate::mcp_era::{
-    HttpEra, ProbeVerdict, cached_http_era, forget_http_era, http_era_key, http_init_lock,
-    init_params, parse_init_version, probe_verdict, remember_http_era, with_modern_meta,
+    HttpEra, ProbeVerdict, cached_http_era, forget_http_era, http_init_lock, init_params,
+    parse_init_version, probe_verdict, remember_http_era, with_modern_meta,
 };
 
 /// Maximum total duration for an active streaming SSE MCP tool call (`10 min`, `D2-4`).
@@ -102,37 +102,12 @@ impl<'a> McpSession<'a> {
         }
     }
 
-    async fn resolve_bearer(&self) -> BistreResult<Option<String>> {
+    fn resolve_bearer(&self) -> Option<String> {
         match &self.auth {
-            McpAuth::Static(tok) => Ok(tok.map(str::to_owned)),
+            McpAuth::Static(tok) => tok.map(str::to_owned),
             McpAuth::Vault { vault, server } => {
-                crate::mcp::oauth::resolve_mcp_http_auth(self.transport, vault, server).await
-            }
-        }
-    }
-
-    async fn try_refresh_on_401(&mut self, rejected_bearer: Option<&str>) -> bool {
-        let McpAuth::Vault { vault, server } = &self.auth else {
-            return false;
-        };
-        match crate::mcp::oauth::force_refresh_oauth_access_token(
-            self.transport,
-            vault,
-            self.server_id,
-            self.url,
-            rejected_bearer,
-            crate::engine_runs::utc_now_unix_ms(),
-        )
-        .await
-        {
-            Ok(Some(refreshed)) if !refreshed.trim().is_empty() => {
-                self.era_key = http_era_key(server);
-                true
-            }
-            Ok(_) => false,
-            Err(err) => {
-                crate::events::warn_err(&err, "mcp http 401 oauth refresh failed");
-                false
+                let key = crate::mcp::bearer_vault_key(&server.id);
+                crate::mcp::mcp_vault::read_vault_utf8(vault, &key, &server.id, "bearer")
             }
         }
     }
@@ -276,13 +251,12 @@ impl<'a> McpSession<'a> {
     ) -> BistreResult<Value> {
         let req_id = body.get("id").and_then(Value::as_u64);
         let mut renewed = false;
-        let mut auth_refreshed = false;
         loop {
             if cancel.is_cancelled() {
                 return Err(mcp_err("mcp_cancelled"));
             }
             let sent_sid = self.session_id.clone();
-            let sent_bearer = self.resolve_bearer().await?;
+            let sent_bearer = self.resolve_bearer();
             let headers =
                 self.build_headers(method, tool_name, sent_bearer.as_deref(), true, None)?;
             let resp = tokio::select! {
@@ -296,12 +270,6 @@ impl<'a> McpSession<'a> {
                 .filter(|v| !v.is_empty() && v.len() <= 256)
             {
                 self.session_id = Some(id.to_owned());
-            }
-            if status == StatusCode::UNAUTHORIZED && !auth_refreshed {
-                auth_refreshed = true;
-                if self.try_refresh_on_401(sent_bearer.as_deref()).await {
-                    continue;
-                }
             }
             if matches!(status, StatusCode::NOT_FOUND | StatusCode::GONE)
                 && let Some(stale) = sent_sid.as_deref()
@@ -377,7 +345,7 @@ impl<'a> McpSession<'a> {
                         )
                         && last_event_id.as_deref().is_some_and(|s| !s.is_empty()) =>
                 {
-                    let bearer = self.resolve_bearer().await?;
+                    let bearer = self.resolve_bearer();
                     let headers = self.build_headers(
                         method,
                         tool_name,
@@ -407,7 +375,7 @@ impl<'a> McpSession<'a> {
         let resp = Box::pin(self.rpc("initialize", None, &init_body)).await?;
         self.protocol_version = parse_init_version(&resp)?;
         let notif = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
-        let bearer = self.resolve_bearer().await.unwrap_or(None);
+        let bearer = self.resolve_bearer();
         if let Ok(headers) = self.build_headers(
             "notifications/initialized",
             None,
@@ -428,11 +396,7 @@ impl<'a> McpSession<'a> {
         if self.session_id.is_none() {
             return;
         }
-        let bearer = crate::events::ok_or_debug(
-            self.resolve_bearer().await,
-            "mcp session close auth skipped",
-        )
-        .flatten();
+        let bearer = self.resolve_bearer();
         let headers = self.build_headers("session/close", None, bearer.as_deref(), false, None);
         self.session_id = None;
         if let Some(h) = crate::events::ok_or_warn(headers, "mcp session close skipped")

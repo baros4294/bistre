@@ -22,7 +22,6 @@ use crate::mcp::mcp_era::{
     remember_http_era, wrap_mcp_result,
 };
 use crate::mcp::mcp_listen::{StreamEnd, listen_once};
-use crate::mcp::mcp_refresh::effective_bearer_token;
 use crate::mcp::mcp_stdio::{
     call_stdio_mcp_tool_with_env, close_stdio_session, mark_stdio_session_idle_for_test,
     protect_test_stdio_session, reset_stdio_restart_budget, unprotect_test_stdio_session,
@@ -31,7 +30,6 @@ use crate::mcp::mcp_support::{
     BoundedLru, HTTP_ERAS_TEST_LOCK, MAX_MCP_SCHEMA_DESCRIPTION_BYTES, MAX_MCP_SCHEMA_PATTERN_BYTES,
 };
 use crate::mcp::mcp_tasks::{TaskRpc, await_task};
-use crate::mcp::oauth::{OAuthTokenSet, force_refresh_oauth_access_token, save_oauth_tokens};
 use crate::mcp::sanitize::sanitize_mcp_input_schema;
 use crate::test_support::{MockServer, Scripted};
 
@@ -108,46 +106,6 @@ fn call_req<'a>(
         data_dir: None,
         cancel,
     }
-}
-
-fn oauth_token_resp(access: &str, refresh: &str) -> Scripted {
-    Scripted::json(
-        200,
-        &json!({
-            "access_token": access,
-            "refresh_token": refresh,
-            "token_type": "Bearer",
-            "expires_in": 3600
-        }),
-    )
-}
-
-struct TestOAuthSeed<'a> {
-    id: &'a str,
-    access: &'a str,
-    refresh: &'a str,
-    resource: &'a str,
-    base: &'a str,
-    expires_at_unix_ms: i64,
-}
-
-fn save_test_oauth(vault: &LocalSecretVault, seed: &TestOAuthSeed<'_>) -> TestResult {
-    save_oauth_tokens(
-        vault,
-        seed.id,
-        &OAuthTokenSet {
-            access_token: seed.access.to_owned(),
-            refresh_token: Some(seed.refresh.to_owned()),
-            token_type: "Bearer".to_owned(),
-            expires_at_unix_ms: Some(seed.expires_at_unix_ms),
-            scope: None,
-            resource: seed.resource.to_owned(),
-            issuer: seed.base.to_owned(),
-            token_endpoint: format!("{}/token", seed.base),
-            client_id: "https://client.example.test/meta.json".to_owned(),
-        },
-    )?;
-    Ok(())
 }
 
 fn modern_discover() -> Scripted {
@@ -305,104 +263,6 @@ async fn cancel_aborts_sse_task_poll_promptly() -> TestResult {
     );
     assert_eq!(cancel_calls.load(Ordering::SeqCst), 1);
     assert!(t0.elapsed() < Duration::from_millis(250));
-    Ok(())
-}
-
-#[tokio::test]
-async fn http_401_refreshes_oauth_retries_calls() -> TestResult {
-    let (_dir, vault) = open_vault()?;
-    let auth_mock = MockServer::start(vec![oauth_token_resp("tok-fresh-2", "ref-2")]).await?;
-    let mcp_mock = MockServer::start(vec![
-        modern_discover(),
-        Scripted::status(401),
-        Scripted::json(
-            200,
-            &json!({
-                "jsonrpc": "2.0",
-                "id": 3,
-                "result": { "resultType": "task", "taskId": "job-401", "status": "working", "pollIntervalMs": 250 }
-            }),
-        ),
-        Scripted::json(
-            200,
-            &json!({
-                "jsonrpc": "2.0",
-                "id": 4,
-                "result": { "resultType": "complete", "taskId": "job-401", "status": "completed",
-                    "result": { "content": [{ "type": "text", "text": "recovered-401" }] } }
-            }),
-        ),
-    ])
-    .await?;
-    let cfg = http_server("oauth-401-srv", mcp_mock.base());
-    let now = crate::engine_runs::utc_now_unix_ms();
-    save_test_oauth(
-        &vault,
-        &TestOAuthSeed {
-            id: &cfg.id,
-            access: "tok-stale-1",
-            refresh: "ref-1",
-            resource: &cfg.url,
-            base: auth_mock.base(),
-            expires_at_unix_ms: now + 300_000,
-        },
-    )?;
-    let empty = json!({});
-    let req = call_req("build", &empty, CancellationToken::new());
-    let out = call_mcp_tool_rich_with_vault(&McpHttpTransport::new(), &cfg, &vault, &req).await?;
-    assert_eq!(out.text, "recovered-401");
-    assert_eq!(auth_mock.finish().await.len(), 1);
-    let seen = mcp_mock.finish().await;
-    assert_eq!(
-        seen.last().and_then(|r| r.header("authorization")),
-        Some("Bearer tok-fresh-2")
-    );
-    // Fresher vault OAuth token takes precedence over stale static bearer arg.
-    assert_eq!(
-        effective_bearer_token(&vault, &cfg.id, Some("stale-static")).as_deref(),
-        Some("tok-fresh-2")
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn force_refresh_none_bearer_dedups_callers() -> TestResult {
-    let (_dir, vault) = open_vault()?;
-    let auth_mock = MockServer::start(vec![oauth_token_resp("tok-rotated", "ref-new")]).await?;
-    let server_url = format!("{}/mcp", auth_mock.base());
-    save_test_oauth(
-        &vault,
-        &TestOAuthSeed {
-            id: "oauth-none-dedup",
-            access: "tok-old",
-            refresh: "ref-old",
-            resource: &server_url,
-            base: auth_mock.base(),
-            expires_at_unix_ms: 9_000_000_000_000,
-        },
-    )?;
-    let transport = McpHttpTransport::new();
-    let (a, b) = tokio::join!(
-        force_refresh_oauth_access_token(
-            &transport,
-            &vault,
-            "oauth-none-dedup",
-            &server_url,
-            None,
-            1000
-        ),
-        force_refresh_oauth_access_token(
-            &transport,
-            &vault,
-            "oauth-none-dedup",
-            &server_url,
-            None,
-            1000
-        ),
-    );
-    assert_eq!(a?.as_deref(), Some("tok-rotated"));
-    assert_eq!(b?.as_deref(), Some("tok-rotated"));
-    assert_eq!(auth_mock.finish().await.len(), 1);
     Ok(())
 }
 

@@ -1,27 +1,20 @@
 //! Acceptance tests for the unified `AgentRunMachine` `RunEffect` interpreter,
 //! persisted `BackoffWait`, auto-resume branch/counter hydration, and boot recovery intents.
 
-use std::collections::HashMap;
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bistre_protocol::{
     BistreError, DiagnosticKey, MoneyMicros, NodeRole, ProviderDialect, RunStatus, RunStepKind,
-    ThreadMode, ToolRiskTier, TrustPreset, UnattendedPolicy,
+    ThreadMode, ToolRiskTier, UnattendedPolicy,
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, ToolExecutionIntent, ToolIntentState};
-use serde_json::{Value, json};
 use tempfile::tempdir;
 use tokio::sync::Notify;
 
 use crate::InProcessEngine;
-use crate::agent::agent_tools::{ActiveToolCatalog, ToolPermission};
-use crate::agent::delegate::{HelperConfig, HelperContext};
-use crate::agent::subagent::runner::Helper;
 use crate::agent::{RecoveryAction, reconcile_interrupted_runs};
-use crate::credentials::KeyRing;
 use crate::engine::durability::RecoveryReport;
 use crate::engine::run_machine::RunEvent;
 use crate::engine::run_machine::interpreter::wait_persisted_backoff;
@@ -30,49 +23,6 @@ use crate::tests::test_support::{MockServer, Scripted, TEST_LOCAL_MODEL};
 use crate::turn_context::utc_now_unix_ms;
 
 type TestRes = Result<(), Box<dyn std::error::Error>>;
-
-fn failing_tool_call_sse(call_id: &str) -> String {
-    let chunk = json!({
-        "choices": [{
-            "index": 0,
-            "delta": {
-                "tool_calls": [{
-                    "index": 0,
-                    "id": call_id,
-                    "type": "function",
-                    "function": {
-                        "name": "read",
-                        "arguments": "{\"path\":\"definitely_missing_file_for_breaker_test.txt\"}"
-                    }
-                }]
-            }
-        }]
-    });
-    let done = json!({ "choices": [{ "index": 0, "delta": {}, "finish_reason": "tool_calls" }] });
-    format!("data: {chunk}\n\ndata: {done}\n\ndata: [DONE]\n\n")
-}
-
-fn test_catalog(ws: &Path) -> ActiveToolCatalog {
-    let schemas: Vec<Value> = ["read", "grep", "glob", "fs_list"]
-        .into_iter()
-        .map(|n| json!({ "name": n, "description": n, "parameters": { "type": "object" } }))
-        .collect();
-    ActiveToolCatalog {
-        canonical_schemas: schemas,
-        permissions: HashMap::from([("read".to_owned(), ToolPermission::Allow)]),
-        trust_preset: TrustPreset::GuidedCraft,
-        policy_unreadable: false,
-        read_only: true,
-        workspace_root: Some(ws.to_path_buf()),
-        workspace_roots: vec![ws.to_path_buf()],
-        hook_roots: vec![ws.to_path_buf()],
-        mcp_dispatch: HashMap::new(),
-        deferred_mcp_schemas: HashMap::new(),
-        disabled_mcp_tools: Vec::new(),
-        web_search_endpoint: None,
-        manifest_frozen: false,
-    }
-}
 
 fn primary_run_params(
     thread_id: &str,
@@ -88,73 +38,6 @@ fn primary_run_params(
         unattended_policy: UnattendedPolicy::PauseAndNotify,
         worktree_path: None,
     }
-}
-
-#[tokio::test]
-async fn subagent_breaker_halts_at_limit() -> TestRes {
-    let dir = tempdir()?;
-    let engine =
-        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
-    let wake = Arc::new(Notify::new());
-    let services = engine.stream_services(&wake)?;
-    let thread =
-        engine
-            .storage
-            .create_thread(None, "Subagent breaker", ThreadMode::Act, None, None)?;
-    let server = MockServer::start(vec![
-        Scripted::sse(failing_tool_call_sse("call_1")),
-        Scripted::sse(failing_tool_call_sse("call_2")),
-        Scripted::sse(failing_tool_call_sse("call_3")),
-        Scripted::sse(
-            "data: {\"choices\":[{\"delta\":{\"content\":\"SHOULD_NOT_RUN\"}}]}\n\ndata: [DONE]\n\n",
-        ),
-    ])
-    .await?;
-    let provider = engine
-        .create_provider(
-            "Mock Local".to_owned(),
-            ProviderDialect::CustomOpenAi,
-            format!("{}/v1", server.base()),
-            TEST_LOCAL_MODEL.to_owned(),
-            String::new(),
-            String::new(),
-            None,
-        )
-        .await?;
-    let cancel = Arc::new(AtomicBool::new(false));
-    let keys = KeyRing::default();
-    let ctx = HelperContext {
-        provider: &provider,
-        keys: &keys,
-        model: TEST_LOCAL_MODEL,
-        cancel_flag: &cancel,
-    };
-    let tools = test_catalog(dir.path());
-    let helper = Helper {
-        storage: &engine.storage,
-        services: &services,
-        events_tx: &engine.events_tx,
-        ctx: &ctx,
-        tools: &tools,
-        cfg: HelperConfig {
-            system_prompt: "You are a test helper.".to_owned(),
-            max_steps: 8,
-            build_env: None,
-            handoff_ledgers: bistre_protocol::stage_handoff::StageHandoffLedgers::default(),
-            initial_cost: MoneyMicros::ZERO,
-            deadline: Some(Duration::from_secs(15)),
-        },
-        thread_id: &thread.id,
-        run_id: "parent-run-1",
-        sub_run_id: None,
-        child_run_id: "child-breaker-1".to_owned(),
-        index: 0,
-    };
-    let outcome = helper.run_task("Read the missing file").await;
-    assert!(outcome.result.is_err());
-    let reqs = server.finish().await;
-    assert_eq!(reqs.len(), 3);
-    Ok(())
 }
 
 #[tokio::test]

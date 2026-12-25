@@ -1,7 +1,6 @@
 //! Unit tests for `wire_stream.rs`.
 
 use super::*;
-use crate::providers::wire_fast::try_parse_fast_delta;
 use crate::tps_metrics::compute_decode_tokens;
 
 /// `OpenAI` Responses repeats a `function_call` in `response.completed` after
@@ -436,10 +435,9 @@ fn gemini_interactions_handles_prepopulated_step_start_string_args_and_empty_sum
 }
 
 #[test]
-fn openai_responses_fast_path_handles_sequence_numbers_and_suppresses_duplicates() {
+fn openai_responses_handles_sequence_numbers_and_suppresses_duplicates() {
     let f1 = r#"{"type":"response.output_text.delta","sequence_number":1,"item_id":"msg_1","output_index":0,"content_index":0,"delta":"Hello"}"#;
     let f2 = r#"{"type":"response.output_text.delta","sequence_number":2,"item_id":"msg_1","output_index":0,"content_index":0,"delta":" world"}"#;
-    assert!(try_parse_fast_delta(ProviderDialect::OpenAi, f1).is_some());
 
     let mut st = StreamState::default();
     let mut emitted = Vec::new();
@@ -459,17 +457,12 @@ fn openai_responses_fast_path_handles_sequence_numbers_and_suppresses_duplicates
 }
 
 #[test]
-fn gemini_fast_path_deduplicates_event_ids_and_terminal_summaries() {
+fn gemini_deduplicates_event_ids_and_terminal_summaries() {
     let d1 = r#"{"event_type":"step.delta","event_id":"ev_1","index":0,"delta":{"type":"thought","thought":"plan "}}"#;
     let d2 = r#"{"event_type":"step.delta","id":"ev_2","index":0,"delta":{"type":"thought","thought":"done"}}"#;
     let t1 = r#"{"event_type":"step.delta","event_id":"ev_3","index":1,"delta":{"type":"text","text":"Hello"}}"#;
     let t2 = r#"{"event_type":"content.delta","id":"ev_4","index":1,"delta":{"type":"text","text":" world"}}"#;
     let summary = r#"{"event_type":"interaction.completed","event_id":"ev_5","interaction":{"id":"int_9","status":"completed","steps":[{"type":"thought","text":"plan done"},{"type":"text","text":"Hello world"}]}}"#;
-
-    for fast_frame in [d1, d2, t1, t2] {
-        assert!(try_parse_fast_delta(ProviderDialect::GoogleGemini, fast_frame).is_some());
-    }
-    assert!(try_parse_fast_delta(ProviderDialect::GoogleGemini, summary).is_none());
 
     let mut st = StreamState::default();
     let mut text_deltas = Vec::new();
@@ -492,12 +485,9 @@ fn gemini_fast_path_deduplicates_event_ids_and_terminal_summaries() {
 }
 
 #[test]
-fn gemini_structural_metadata_frames_bypass_fast_path() {
+fn gemini_structural_metadata_frames_preserve_ids_and_continuation_token() {
     let with_interaction_id = r#"{"event_type":"step.delta","interaction_id":"int_bg_1","status":"in_progress","delta":{"type":"text","text":"Hi"}}"#;
     let with_cont_token = r#"{"candidates":[{"content":{"parts":[{"text":" there"}]},"continuationToken":"tok_abc_123"}]}"#;
-
-    assert!(try_parse_fast_delta(ProviderDialect::GoogleGemini, with_interaction_id).is_none());
-    assert!(try_parse_fast_delta(ProviderDialect::GoogleGemini, with_cont_token).is_none());
 
     let mut st = StreamState::default();
     for frame in [with_interaction_id, with_cont_token] {
@@ -512,59 +502,10 @@ fn gemini_structural_metadata_frames_bypass_fast_path() {
     assert_eq!(st.out.full_text, "Hi there");
     assert_eq!(st.out.provider_response_id.as_deref(), Some("int_bg_1"));
     assert!(st.out.background_in_progress);
-    assert_eq!(st.out.continuation_token.as_deref(), Some("tok_abc_123"));
 }
 
 #[test]
-fn chat_and_gemini_fast_path_accepts_null_finish_usage_and_default_tier() {
-    let chat_nulls = r#"{"id":"chatcmpl-1","object":"chat.completion.chunk","service_tier":"default","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}],"usage":null}"#;
-    let chat_spaced =
-        r#"{"choices":[{"delta":{"content":" world"},"finish_reason": null}],"usage": null}"#;
-    let gemini_nulls = r#"{"candidates":[{"content":{"parts":[{"text":"Hi"}],"role":"model"},"finishReason":null,"index":0}],"usageMetadata":null,"modelVersion":"test-chat-model"}"#;
-
-    let d1 = try_parse_fast_delta(ProviderDialect::CustomOpenAi, chat_nulls);
-    assert_eq!(d1.and_then(|d| d.text).as_deref(), Some("Hello"));
-    let d2 = try_parse_fast_delta(ProviderDialect::OpenAi, chat_spaced);
-    assert_eq!(d2.and_then(|d| d.text).as_deref(), Some(" world"));
-    let d3 = try_parse_fast_delta(ProviderDialect::GoogleGemini, gemini_nulls);
-    assert_eq!(d3.and_then(|d| d.text).as_deref(), Some("Hi"));
-}
-
-#[test]
-fn fast_path_rejects_non_null_finish_usage_billed_tier_and_gemini_usage_metadata() {
-    let cases = [
-        (
-            ProviderDialect::CustomOpenAi,
-            r#"{"choices":[{"index":0,"delta":{"content":"done"},"finish_reason":"stop"}]}"#,
-        ),
-        (
-            ProviderDialect::CustomOpenAi,
-            r#"{"choices":[{"index":0,"delta":{"content":"tok"},"finish_reason":null}],"usage":{"prompt_tokens":10,"completion_tokens":2}}"#,
-        ),
-        (
-            ProviderDialect::OpenAi,
-            r#"{"service_tier":"priority","choices":[{"index":0,"delta":{"content":"fast"},"finish_reason":null}]}"#,
-        ),
-        (
-            ProviderDialect::OpenAi,
-            r#"{"service_tier":"flex","choices":[{"index":0,"delta":{"content":"flex"},"finish_reason":null}]}"#,
-        ),
-        (
-            ProviderDialect::GoogleGemini,
-            r#"{"candidates":[{"content":{"parts":[{"text":"hi"}]},"index":0}],"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":2}}"#,
-        ),
-        (
-            ProviderDialect::GoogleGemini,
-            r#"{"candidates":[{"content":{"parts":[{"text":"end"}]},"finishReason":"STOP","index":0}]}"#,
-        ),
-    ];
-    for (dialect, payload) in cases {
-        assert!(
-            try_parse_fast_delta(dialect, payload).is_none(),
-            "expected fast path rejection for {payload}"
-        );
-    }
-
+fn stream_state_captures_finish_usage_and_billed_tier() {
     let mut st = StreamState::default();
     let stream = [
         r#"{"service_tier":"default","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":null}],"usage":null}"#,

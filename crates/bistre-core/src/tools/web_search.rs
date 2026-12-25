@@ -1,59 +1,36 @@
-//! Keyless universal web search router (`Free` cascade: Exa keyless MCP -> Tavily keyless REST
-//! -> public `SearXNG` pool -> paced `DuckDuckGo` HTML, plus self-hosted `SearXNG`, Custom URL,
-//! and legacy `DuckDuckGo` compatibility with bot-challenge detection).
+//! Lean single-backend web search tool (`web_search`).
+//!
+//! Replaces the 4-backend scraper cascade (~1.3k LOC) with one clean search path:
+//! - Configured `SearXNG` / custom JSON endpoint (loopback or public HTTPS), or
+//! - Direct `DuckDuckGo` HTML fallback when set to `auto` / `duckduckgo`.
+//!
+//! Every search result payload is wrapped with `wrap_untrusted`.
 
-use std::{
-    collections::{HashMap, VecDeque},
-    sync::{LazyLock, Mutex},
-    time::{Duration, Instant},
-};
+use std::time::Duration;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier, lock_or_recover};
-use reqwest::Method;
-use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
-use serde_json::json;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
+use reqwest::header::HeaderMap;
+use serde_json::Value;
 
-use crate::web_search_parse::{
-    ExaParseResult, format_hits, is_bot_challenge, parse_custom_json, parse_ddg_html,
-    parse_exa_mcp_response, parse_searx_directory, parse_searxng_json, parse_tavily_json,
-};
+use crate::http_clients::loopback_client;
+use crate::net::is_loopback_url;
+use crate::ssrf::PublicWebTransport;
+use crate::tools::ToolExecutionOutput;
+use crate::tools::untrusted::wrap_untrusted;
 use crate::web_tools::strip_html_tags;
-use crate::{
-    http_clients::loopback_client,
-    net::is_loopback_url,
-    ssrf::{PublicFetch, PublicWebTransport},
-    tools::ToolExecutionOutput,
-};
 
-const EXA_MCP_URL: &str = "https://mcp.exa.ai/mcp";
-const TAVILY_SEARCH_URL: &str = "https://api.tavily.com/search";
-const SEARX_DIRECTORY_URL: &str = "https://searx.space/data/instances.json";
-const DDG_HTML_BASE: &str = "https://html.duckduckgo.com/html/";
-const DDG_LITE_BASE: &str = "https://lite.duckduckgo.com/lite/";
-
-const SEARX_DIRECTORY_MAX_BYTES: usize = 2 * 1024 * 1024;
-const SEARCH_RESPONSE_MAX_BYTES: usize = 512 * 1024;
-const PROVIDER_REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
-const SEARX_PROBE_TIMEOUT: Duration = Duration::from_secs(4);
-const SEARX_CACHE_TTL: Duration = Duration::from_hours(6);
-const PROVIDER_RATE_LIMIT_COOLDOWN: Duration = Duration::from_mins(1);
-const PROVIDER_ERROR_COOLDOWN: Duration = Duration::from_mins(15);
-const MAX_SEARX_ATTEMPTS: usize = 3;
-const MAX_COOLDOWN_ENTRIES: usize = 128;
-const MAX_SEARCH_CACHE_ENTRIES: usize = 64;
-const SEARCH_CACHE_TTL: Duration = Duration::from_mins(10);
-const DDG_MIN_SPACING: Duration = Duration::from_millis(1_200);
+const DDG_HTML_URL: &str = "https://html.duckduckgo.com/html/";
+const SEARCH_MAX_BYTES: usize = 512 * 1024;
+const SEARCH_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Parsed search backend selected from `agent.web_search`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum WebSearchBackend {
-    /// Free keyless universal cascade: Exa MCP -> Tavily REST -> public `SearXNG` -> paced DDG.
+    /// Default direct `DuckDuckGo` HTML search.
     Auto,
-    /// User-configured `SearXNG` instance (`http://127.0.0.1:...` loopback or public HTTPS).
+    /// User-configured `SearXNG` JSON instance (`http://127.0.0.1:...` or public HTTPS).
     Searxng(String),
-    /// Legacy `"duckduckgo"` setting: paced DDG HTML, falling back to Free cascade on bot wall.
-    DuckDuckGo,
-    /// Custom HTTP(S) URL or `{query}` template (public or loopback; JSON or HTML).
+    /// Custom HTTP(S) URL or `{query}` template returning JSON results.
     Custom(String),
 }
 
@@ -69,11 +46,11 @@ impl WebSearchBackend {
     /// Parses `agent.web_search` into a validated backend variant.
     pub(crate) fn parse(raw: &str) -> BistreResult<Self> {
         let clean = raw.trim();
-        if clean.is_empty() || clean.eq_ignore_ascii_case("auto") {
+        if clean.is_empty()
+            || clean.eq_ignore_ascii_case("auto")
+            || clean.eq_ignore_ascii_case("duckduckgo")
+        {
             return Ok(Self::Auto);
-        }
-        if clean.eq_ignore_ascii_case("duckduckgo") {
-            return Ok(Self::DuckDuckGo);
         }
         if let Some(rest) = clean
             .strip_prefix("searxng:")
@@ -123,537 +100,180 @@ pub(crate) fn build_searxng_url(base_or_template: &str, encoded_query: &str) -> 
             format!("{with_q}&format=json")
         };
     }
-    let path = if clean.ends_with("/search") {
-        clean
-    } else {
-        &format!("{clean}/search")
-    };
-    format!("{path}?q={encoded_query}&format=json")
+    format!("{clean}/search?q={encoded_query}&format=json")
 }
 
-#[derive(Default)]
-struct SearchCacheState {
-    order: VecDeque<String>,
-    entries: HashMap<String, (Instant, &'static str, Vec<SearchHit>)>,
-}
-
-static SEARCH_CACHE: LazyLock<Mutex<SearchCacheState>> =
-    LazyLock::new(|| Mutex::new(SearchCacheState::default()));
-
-fn cache_lookup(key: &str) -> Option<(&'static str, Vec<SearchHit>)> {
-    let mut guard = lock_or_recover(&SEARCH_CACHE, "web_search_cache");
-    let now = Instant::now();
-    if let Some((stored_at, src, hits)) = guard.entries.get(key) {
-        if now.duration_since(*stored_at) < SEARCH_CACHE_TTL {
-            return Some((*src, hits.clone()));
-        }
-        guard.entries.remove(key);
-        guard.order.retain(|k| k != key);
-    }
-    None
-}
-
-fn cache_store(key: String, source: &'static str, hits: &[SearchHit]) {
-    if hits.is_empty() {
-        return;
-    }
-    let mut guard = lock_or_recover(&SEARCH_CACHE, "web_search_cache");
-    let now = Instant::now();
-    guard.order.retain(|k| k != &key);
-    while guard.order.len() >= MAX_SEARCH_CACHE_ENTRIES {
-        if let Some(evicted) = guard.order.pop_front() {
-            guard.entries.remove(&evicted);
-        }
-    }
-    guard.order.push_back(key.clone());
-    guard.entries.insert(key, (now, source, hits.to_vec()));
-}
-
-static PROVIDER_COOLDOWNS: LazyLock<Mutex<HashMap<&'static str, Instant>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-fn is_provider_cooling_down(provider: &'static str) -> bool {
-    let mut guard = lock_or_recover(&PROVIDER_COOLDOWNS, "search_provider_cooldowns");
-    let now = Instant::now();
-    guard.retain(|_, until| *until > now);
-    guard.contains_key(provider)
-}
-
-fn mark_provider_cooldown(provider: &'static str, duration: Duration) {
-    let mut guard = lock_or_recover(&PROVIDER_COOLDOWNS, "search_provider_cooldowns");
-    let now = Instant::now();
-    guard.retain(|_, until| *until > now);
-    guard.insert(provider, now + duration);
-}
-
-fn cooldown_for_status(status: u16, headers: &HeaderMap) -> Duration {
-    if status == 429 {
-        if let Some(val) = headers.get(reqwest::header::RETRY_AFTER)
-            && let Ok(raw) = val.to_str()
-            && let Ok(secs) = raw.trim().parse::<u64>()
-        {
-            return Duration::from_secs(secs.clamp(5, 900));
-        }
-        return PROVIDER_RATE_LIMIT_COOLDOWN;
-    }
-    PROVIDER_ERROR_COOLDOWN
-}
-
-fn search_output(
-    ok: bool,
-    summary: String,
-    output_text: String,
-    started: Instant,
-) -> ToolExecutionOutput {
-    ToolExecutionOutput::simple(
-        "web_search",
-        ToolRiskTier::Tier0ReadOnly,
-        ok,
-        summary,
-        output_text,
-    )
-    .with_duration(started)
-}
-
-/// Executes a keyless web search using the configured backend behind a bounded 10-minute cache.
-pub(crate) async fn execute_search(
+/// Executes a bounded web search through the configured backend and wraps results with `wrap_untrusted`.
+pub(crate) async fn tool_web_search(
     web: &PublicWebTransport,
+    backend_setting: &str,
     query: &str,
     max_results: usize,
-    endpoint: &str,
 ) -> BistreResult<ToolExecutionOutput> {
-    let started = Instant::now();
     let clean_query = query.trim();
     if clean_query.is_empty() {
         return Err(crate::tool_spill::err_invalid("empty_search_query"));
     }
     let limit = max_results.clamp(1, 10);
+    let backend = WebSearchBackend::parse(backend_setting)?;
     let encoded = encode_query_component(clean_query);
-    let backend = WebSearchBackend::parse(endpoint)?;
-    let is_auto = matches!(backend, WebSearchBackend::Auto);
-    let cache_key = format!("{endpoint}|{limit}|{}", clean_query.to_ascii_lowercase());
-    if is_auto && let Some((src, cached_hits)) = cache_lookup(&cache_key) {
-        let n = cached_hits.len();
-        let summary = format!("search `{clean_query}` ({n} cached results via {src})");
-        return Ok(search_output(
-            true,
-            summary,
-            format_hits(&cached_hits),
-            started,
-        ));
-    }
 
-    let (source_label, hits, raw_fallback) = match backend {
-        WebSearchBackend::Auto => run_cascade(web, clean_query, &encoded, limit, false).await,
-        WebSearchBackend::DuckDuckGo => run_cascade(web, clean_query, &encoded, limit, true).await,
-        WebSearchBackend::Searxng(base) => {
-            let url = build_searxng_url(&base, &encoded);
-            let fetched = fetch_checked_endpoint(web, &url).await?;
-            ("searxng", parse_searxng_json(&fetched.body, limit), None)
-        }
-        WebSearchBackend::Custom(template) => {
-            let url = crate::agent_context::build_web_search_url(&template, &encoded)?;
-            let fetched = fetch_checked_endpoint(web, &url).await?;
-            let body_str = String::from_utf8_lossy(&fetched.body);
-            let mut hits = parse_custom_json(&fetched.body, limit);
-            if hits.is_empty() {
-                hits = parse_ddg_html(&body_str, limit);
-            }
-            let fallback = if hits.is_empty() {
-                let clean: String = strip_html_tags(&body_str).chars().take(4_000).collect();
-                (!clean.is_empty()).then_some(clean)
+    let (url, parse_json) = match &backend {
+        WebSearchBackend::Auto => (format!("{DDG_HTML_URL}?q={encoded}"), false),
+        WebSearchBackend::Searxng(base) => (build_searxng_url(base, &encoded), true),
+        WebSearchBackend::Custom(tpl) => {
+            let built = if tpl.contains("{query}") {
+                tpl.replace("{query}", &encoded)
+            } else if tpl.contains('?') {
+                format!("{tpl}&q={encoded}")
             } else {
-                None
+                format!("{tpl}?q={encoded}")
             };
-            ("custom", hits, fallback)
+            (built, true)
         }
     };
 
-    if is_auto && !hits.is_empty() {
-        cache_store(cache_key, source_label, &hits);
-    }
-    let count = hits.len();
-    let ok = count > 0 || raw_fallback.as_deref().is_some_and(|s| !s.is_empty());
-    let output_text = if count > 0 {
-        format_hits(&hits)
-    } else if let Some(text) = raw_fallback {
-        text
+    let body = fetch_search_body(web, &url).await?;
+    let hits = if parse_json {
+        parse_json_hits(&body, limit)
     } else {
-        format!("No search results found for `{clean_query}` ({source_label}).")
+        parse_ddg_html_hits(&body, limit)
     };
-    let summary = format!("search `{clean_query}` ({count} results via {source_label})");
-    Ok(search_output(ok, summary, output_text, started))
+
+    let formatted = format_hits(clean_query, &hits);
+    Ok(ToolExecutionOutput {
+        tool_name: "web_search".to_owned(),
+        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
+        ok: true,
+        summary: format!("{} search result(s) for '{}'", hits.len(), clean_query),
+        output_text: wrap_untrusted("web_search", &formatted),
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: 0,
+        media_attachments: Vec::new(),
+    })
 }
 
-async fn fetch_checked_endpoint(web: &PublicWebTransport, url: &str) -> BistreResult<PublicFetch> {
-    let fetched = fetch_public_or_loopback(web, url, &json_headers()).await?;
-    check_endpoint_status(fetched.status, &String::from_utf8_lossy(&fetched.body))?;
-    Ok(fetched)
+async fn fetch_search_body(web: &PublicWebTransport, url: &str) -> BistreResult<String> {
+    if is_loopback_url(url) {
+        let client = loopback_client(SEARCH_TIMEOUT, SEARCH_TIMEOUT)?;
+        let resp = client
+            .get(url)
+            .timeout(SEARCH_TIMEOUT)
+            .send()
+            .await
+            .map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "search_http")
+            })?;
+        let bytes = resp.bytes().await.map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "search_read")
+        })?;
+        let slice = bytes
+            .get(..bytes.len().min(SEARCH_MAX_BYTES))
+            .unwrap_or(&bytes);
+        return Ok(String::from_utf8_lossy(slice).into_owned());
+    }
+    let headers = HeaderMap::new();
+    let fetched = web
+        .get_with_headers(url, &headers, SEARCH_MAX_BYTES)
+        .await?;
+    Ok(String::from_utf8_lossy(&fetched.body).into_owned())
 }
 
-fn check_endpoint_status(status: u16, body: &str) -> BistreResult<()> {
-    if is_bot_challenge(status, body) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRateLimited,
-            "search_rate_limited",
-        ));
-    }
-    if !(200..300).contains(&status) {
-        return Err(crate::tool_spill::err_provider("web_search_http_error"));
-    }
-    Ok(())
-}
-
-async fn run_keyless_non_ddg(
-    web: &PublicWebTransport,
-    clean_query: &str,
-    encoded_query: &str,
-    limit: usize,
-) -> Option<(&'static str, Vec<SearchHit>)> {
-    if !is_provider_cooling_down("exa") {
-        let hits = query_exa_mcp(web, clean_query, limit).await;
-        if !hits.is_empty() {
-            return Some(("exa", hits));
-        }
-    }
-    if !is_provider_cooling_down("tavily") {
-        let hits = query_tavily_keyless(web, clean_query, limit).await;
-        if !hits.is_empty() {
-            return Some(("tavily", hits));
-        }
-    }
-    let searx_hits = query_public_searxng_pool(web, encoded_query, limit).await;
-    (!searx_hits.is_empty()).then_some(("searxng", searx_hits))
-}
-
-async fn run_cascade(
-    web: &PublicWebTransport,
-    clean_query: &str,
-    encoded_query: &str,
-    limit: usize,
-    ddg_first: bool,
-) -> (&'static str, Vec<SearchHit>, Option<String>) {
-    if ddg_first
-        && let Some(hits) = query_ddg_paced(web, encoded_query, limit).await
-        && !hits.is_empty()
-    {
-        return ("duckduckgo", hits, None);
-    }
-    if let Some((src, hits)) = run_keyless_non_ddg(web, clean_query, encoded_query, limit).await {
-        return (src, hits, None);
-    }
-    if !ddg_first
-        && let Some(hits) = query_ddg_paced(web, encoded_query, limit).await
-        && !hits.is_empty()
-    {
-        return ("duckduckgo", hits, None);
-    }
-    (
-        if ddg_first { "duckduckgo" } else { "free" },
-        Vec::new(),
-        None,
-    )
-}
-
-async fn post_keyless_json(
-    web: &PublicWebTransport,
-    provider: &'static str,
-    url: &str,
-    headers: HeaderMap,
-    payload: &serde_json::Value,
-) -> Option<Vec<u8>> {
-    let req = web.send_json(
-        Method::POST,
-        url,
-        headers,
-        payload,
-        SEARCH_RESPONSE_MAX_BYTES,
-    );
-    let Ok(Ok((status, resp_headers, body))) =
-        tokio::time::timeout(PROVIDER_REQUEST_TIMEOUT, req).await
-    else {
-        return None;
-    };
-    if !status.is_success() {
-        mark_provider_cooldown(
-            provider,
-            cooldown_for_status(status.as_u16(), &resp_headers),
-        );
-        return None;
-    }
-    Some(body)
-}
-
-async fn query_exa_mcp(
-    web: &PublicWebTransport,
-    clean_query: &str,
-    limit: usize,
-) -> Vec<SearchHit> {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        ACCEPT,
-        HeaderValue::from_static("application/json, text/event-stream"),
-    );
-    let payload = json!({
-        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": {
-            "name": "web_search_exa",
-            "arguments": { "query": clean_query, "numResults": limit }
-        }
-    });
-    let Some(body) = post_keyless_json(web, "exa", EXA_MCP_URL, headers, &payload).await else {
+fn parse_json_hits(raw: &str, limit: usize) -> Vec<SearchHit> {
+    let Ok(val) = serde_json::from_str::<Value>(raw) else {
         return Vec::new();
     };
-    match parse_exa_mcp_response(&body, limit) {
-        ExaParseResult::Hits(hits) => hits,
-        ExaParseResult::Error => {
-            mark_provider_cooldown("exa", PROVIDER_ERROR_COOLDOWN);
-            Vec::new()
-        }
-        ExaParseResult::Empty => Vec::new(),
-    }
-}
-
-async fn query_tavily_keyless(
-    web: &PublicWebTransport,
-    clean_query: &str,
-    limit: usize,
-) -> Vec<SearchHit> {
-    let mut headers = json_headers();
-    headers.insert("X-Tavily-Access-Mode", HeaderValue::from_static("keyless"));
-    let payload = json!({ "query": clean_query, "max_results": limit });
-    post_keyless_json(web, "tavily", TAVILY_SEARCH_URL, headers, &payload)
-        .await
-        .map_or_else(Vec::new, |body| parse_tavily_json(&body, limit))
-}
-
-async fn probe_one_searx(
-    web: &PublicWebTransport,
-    base: &str,
-    encoded_query: &str,
-    limit: usize,
-) -> Option<Vec<SearchHit>> {
-    let url = build_searxng_url(base, encoded_query);
-    let headers = json_headers();
-    let req = web.get_with_headers(&url, &headers, SEARCH_RESPONSE_MAX_BYTES);
-    let Ok(Ok(fetched)) = tokio::time::timeout(SEARX_PROBE_TIMEOUT, req).await else {
-        return None;
-    };
-    if !(200..300).contains(&fetched.status) {
-        mark_searx_failed(base);
-        return None;
-    }
-    let hits = parse_searxng_json(&fetched.body, limit);
-    if hits.is_empty() {
-        mark_searx_failed(base);
-        None
-    } else {
-        promote_searx_host(base);
-        Some(hits)
-    }
-}
-
-async fn query_public_searxng_pool(
-    web: &PublicWebTransport,
-    encoded_query: &str,
-    limit: usize,
-) -> Vec<SearchHit> {
-    let candidates = load_searx_candidates(web).await;
-    if let [first, second, rest @ ..] = candidates.as_slice() {
-        let (a, b) = tokio::join!(
-            probe_one_searx(web, first, encoded_query, limit),
-            probe_one_searx(web, second, encoded_query, limit),
-        );
-        if let Some(hits) = a.or(b) {
-            return hits;
-        }
-        if let Some(third) = rest.first()
-            && let Some(hits) = probe_one_searx(web, third, encoded_query, limit).await
-        {
-            return hits;
-        }
+    let arr = val
+        .get("results")
+        .or_else(|| val.get("items"))
+        .and_then(Value::as_array)
+        .or_else(|| val.as_array());
+    let Some(items) = arr else {
         return Vec::new();
-    }
-    for base in candidates {
-        if let Some(hits) = probe_one_searx(web, &base, encoded_query, limit).await {
-            return hits;
-        }
-    }
-    Vec::new()
-}
-
-async fn pace_ddg_request() {
-    static DDG_GATE: tokio::sync::Mutex<Option<Instant>> = tokio::sync::Mutex::const_new(None);
-    let mut last = DDG_GATE.lock().await;
-    if let Some(prev) = *last {
-        let elapsed = prev.elapsed();
-        if elapsed < DDG_MIN_SPACING {
-            tokio::time::sleep(DDG_MIN_SPACING.saturating_sub(elapsed)).await;
-        }
-    }
-    *last = Some(Instant::now());
-}
-
-async fn query_ddg_paced(
-    web: &PublicWebTransport,
-    encoded_query: &str,
-    limit: usize,
-) -> Option<Vec<SearchHit>> {
-    if is_provider_cooling_down("duckduckgo") {
-        return None;
-    }
-    let mut headers = HeaderMap::new();
-    let accept = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8";
-    headers.insert(ACCEPT, HeaderValue::from_static(accept));
-    let mut challenged = false;
-    for base in [DDG_HTML_BASE, DDG_LITE_BASE] {
-        pace_ddg_request().await;
-        let url = format!("{base}?q={encoded_query}");
-        let req = web.get_with_headers(&url, &headers, SEARCH_RESPONSE_MAX_BYTES);
-        let Ok(Ok(fetched)) = tokio::time::timeout(PROVIDER_REQUEST_TIMEOUT, req).await else {
-            continue;
-        };
-        let body = String::from_utf8_lossy(&fetched.body);
-        if is_bot_challenge(fetched.status, &body) {
-            challenged = true;
-            tracing::info!(
-                status = fetched.status,
-                base,
-                "duckduckgo challenge; trying fallback"
-            );
-            continue;
-        }
-        if (200..300).contains(&fetched.status) {
-            let hits = parse_ddg_html(&body, limit);
-            if !hits.is_empty() {
-                return Some(hits);
+    };
+    let mut hits = Vec::with_capacity(items.len().min(limit));
+    for item in items {
+        let title = item
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_owned();
+        let url = item
+            .get("url")
+            .or_else(|| item.get("link"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_owned();
+        let snippet = item
+            .get("content")
+            .or_else(|| item.get("snippet"))
+            .or_else(|| item.get("description"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_owned();
+        if !url.is_empty() {
+            hits.push(SearchHit {
+                title: if title.is_empty() { url.clone() } else { title },
+                url,
+                snippet,
+            });
+            if hits.len() >= limit {
+                break;
             }
         }
     }
-    if challenged {
-        mark_provider_cooldown("duckduckgo", PROVIDER_RATE_LIMIT_COOLDOWN);
-    }
-    None
+    hits
 }
 
-async fn fetch_public_or_loopback(
-    web: &PublicWebTransport,
-    url: &str,
-    headers: &HeaderMap,
-) -> BistreResult<PublicFetch> {
-    let parsed = crate::net::parse_http_url_without_credentials(
-        url,
-        "web_search_url",
-        DiagnosticKey::NetworkDestinationBlocked,
-        "web_search_scheme",
-    )?;
-    if !is_loopback_url(parsed.as_str()) {
-        return web
-            .get_with_headers(parsed.as_str(), headers, SEARCH_RESPONSE_MAX_BYTES)
-            .await;
-    }
-    let client = loopback_client(Duration::from_secs(5), Duration::from_secs(20))?;
-    let final_url = parsed.to_string();
-    let resp = client
-        .get(parsed)
-        .headers(headers.clone())
-        .send()
-        .await
-        .map_err(|_| crate::tool_spill::err_provider("web_search"))?;
-    crate::ssrf::read_capped_mode(resp, &final_url, SEARCH_RESPONSE_MAX_BYTES, true).await
-}
-
-fn json_headers() -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
-    headers
-}
-
-#[derive(Default)]
-struct SearxPoolState {
-    instances: Vec<String>,
-    fetched_at: Option<Instant>,
-    cursor: usize,
-    cooldowns: HashMap<String, Instant>,
-}
-
-static SEARX_POOL: LazyLock<Mutex<SearxPoolState>> =
-    LazyLock::new(|| Mutex::new(SearxPoolState::default()));
-
-async fn load_searx_candidates(web: &PublicWebTransport) -> Vec<String> {
-    let now = Instant::now();
-    let needs_refresh = {
-        let guard = lock_or_recover(&SEARX_POOL, "searx_pool");
-        guard
-            .fetched_at
-            .is_none_or(|t| now.duration_since(t) >= SEARX_CACHE_TTL)
-            || guard.instances.is_empty()
-    };
-
-    if needs_refresh
-        && let Ok(fetched) = web
-            .get_with_headers(
-                SEARX_DIRECTORY_URL,
-                &json_headers(),
-                SEARX_DIRECTORY_MAX_BYTES,
-            )
-            .await
-        && (200..300).contains(&fetched.status)
-    {
-        let parsed = parse_searx_directory(&fetched.body);
-        if !parsed.is_empty() {
-            let mut guard = lock_or_recover(&SEARX_POOL, "searx_pool");
-            guard.instances = parsed;
-            guard.fetched_at = Some(Instant::now());
+fn parse_ddg_html_hits(html: &str, limit: usize) -> Vec<SearchHit> {
+    let mut hits = Vec::new();
+    for chunk in html.split("class=\"result__a\"").skip(1) {
+        let href = extract_attr(chunk, "href").unwrap_or_default();
+        let title = chunk
+            .split_once('>')
+            .and_then(|(_, rest)| rest.split_once("</a>"))
+            .map_or_default(|(inner, _)| strip_html_tags(inner));
+        let snippet = chunk
+            .split_once("class=\"result__snippet\"")
+            .and_then(|(_, rest)| rest.split_once('>'))
+            .and_then(|(_, after)| after.split_once("</"))
+            .map_or_default(|(inner, _)| strip_html_tags(inner));
+        if !href.is_empty() && !title.is_empty() {
+            hits.push(SearchHit {
+                title: title.trim().to_owned(),
+                url: href,
+                snippet: snippet.trim().to_owned(),
+            });
+            if hits.len() >= limit {
+                break;
+            }
         }
     }
-
-    let mut guard = lock_or_recover(&SEARX_POOL, "searx_pool");
-    let now = Instant::now();
-    guard.cooldowns.retain(|_, until| *until > now);
-    if guard.instances.is_empty() {
-        return Vec::new();
-    }
-    let len = guard.instances.len();
-    let start = guard.cursor % len;
-    guard.cursor = guard.cursor.wrapping_add(1);
-    (0..len)
-        .filter_map(|off| guard.instances.get((start + off) % len))
-        .filter(|host| !guard.cooldowns.contains_key(*host))
-        .take(MAX_SEARX_ATTEMPTS)
-        .cloned()
-        .collect()
+    hits
 }
 
-fn promote_searx_host(base_url: &str) {
-    let mut guard = lock_or_recover(&SEARX_POOL, "searx_pool");
-    if let Some(pos) = guard.instances.iter().position(|u| u == base_url)
-        && pos > 0
-    {
-        let host = guard.instances.remove(pos);
-        guard.instances.insert(0, host);
-        guard.cursor = 0;
-    }
+fn extract_attr(fragment: &str, attr: &str) -> Option<String> {
+    let needle = format!("{attr}=\"");
+    let (_, after) = fragment.split_once(&needle)?;
+    let (val, _) = after.split_once('"')?;
+    let trimmed = val.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
-fn mark_searx_failed(base_url: &str) {
-    let mut guard = lock_or_recover(&SEARX_POOL, "searx_pool");
-    let now = Instant::now();
-    guard.cooldowns.retain(|_, until| *until > now);
-    if guard.cooldowns.len() >= MAX_COOLDOWN_ENTRIES
-        && let Some(oldest) = guard
-            .cooldowns
-            .iter()
-            .min_by_key(|(_, until)| **until)
-            .map(|(k, _)| k.clone())
-    {
-        guard.cooldowns.remove(&oldest);
+fn format_hits(query: &str, hits: &[SearchHit]) -> String {
+    if hits.is_empty() {
+        return format!("No web search results found for '{query}'.");
     }
-    guard
-        .cooldowns
-        .insert(base_url.to_owned(), now + PROVIDER_ERROR_COOLDOWN);
+    let mut lines = Vec::new();
+    for (idx, hit) in hits.iter().enumerate() {
+        lines.push(format!("{}. {}\n   URL: {}", idx + 1, hit.title, hit.url));
+        if !hit.snippet.is_empty() {
+            lines.push(format!("   {}", hit.snippet));
+        }
+    }
+    lines.join("\n")
 }
-
-#[cfg(test)]
-#[path = "web_search_tests.rs"]
-mod tests;

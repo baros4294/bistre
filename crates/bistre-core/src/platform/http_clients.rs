@@ -260,20 +260,6 @@ pub(crate) fn loopback_client(
         .map_err(|_| err_internal("loopback_client_init"))
 }
 
-/// Builds the snapshot sync HTTP client (`WebDAV` and S3-compatible endpoints).
-/// Redirects are refused so Basic Auth and AWS `SigV4` credentials never leak cross-host.
-pub(crate) fn sync_client() -> BistreResult<reqwest::Client> {
-    ensure_tls_provider();
-    reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_mins(1))
-        .timeout(Duration::from_mins(5))
-        .build()
-        .map_err(|_| err_internal("sync_client_init"))
-}
-
 /// The public-web rules: a DNS resolver that admits only public addresses, no proxy, no
 /// redirects, and a 10 s connect timeout.
 fn public_builder(resolver: Arc<dyn Resolve>) -> reqwest::ClientBuilder {

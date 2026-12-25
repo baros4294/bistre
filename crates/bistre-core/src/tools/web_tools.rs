@@ -67,10 +67,10 @@ pub(crate) async fn tool_web_fetch(
     let url_out = &fetched.final_url;
     Ok(ToolExecutionOutput::simple(
         "web_fetch",
-        ToolRiskTier::Tier0ReadOnly,
+        ToolRiskTier::Tier2ExternalSideEffect,
         (200..300).contains(&fetched.status),
         format!("fetch {url_out} ({})", fetched.status),
-        format!("<untrusted_web_content url=\"{url_out}\">\n{rendered}\n</untrusted_web_content>"),
+        crate::tools::untrusted::wrap_untrusted(&format!("web_fetch:{url_out}"), &rendered),
     )
     .with_duration(started))
 }
@@ -143,27 +143,7 @@ pub(crate) async fn tool_web_search_with_endpoint(
     max_results: usize,
     endpoint: &str,
 ) -> BistreResult<ToolExecutionOutput> {
-    crate::web_search::execute_search(web, query, max_results, endpoint).await
-}
-
-pub(crate) fn percent_decode_url(raw: &str) -> String {
-    let bytes = raw.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while let Some(&b) = bytes.get(i) {
-        if b == b'%'
-            && let Some(pair) = bytes.get(i + 1..i + 3)
-            && let Ok(hex) = std::str::from_utf8(pair)
-            && let Ok(val) = u8::from_str_radix(hex, 16)
-        {
-            out.push(val);
-            i += 3;
-            continue;
-        }
-        out.push(b);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    crate::web_search::tool_web_search(web, endpoint, query, max_results).await
 }
 
 pub(crate) fn extract_html_title(raw: &str) -> Option<String> {

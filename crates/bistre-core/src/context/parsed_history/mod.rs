@@ -305,10 +305,7 @@ impl<'a> WireHistoryPrep<'a> {
         replay_ctx: Option<&ReplayContext>,
         max_tool_id_len: usize,
     ) -> Self {
-        let (history_cow, chain_skip) =
-            crate::engine::continuation_segments::expand_continuation_segments_with_skip(
-                history, chain_skip,
-            );
+        let history_cow = Cow::Borrowed(history);
         let slice = history_cow.as_ref();
         let metas = parse_metas(slice);
         Self {

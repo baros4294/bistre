@@ -505,7 +505,7 @@ async fn stream_completion_inner(
     cancel_flag: &AtomicBool,
     mut on_delta: &mut (dyn FnMut(&str) + Send),
     mut on_thinking: &mut (dyn FnMut(&str) + Send),
-    mut before_gemini_hop: &mut HopGuardFn<'_>,
+    _before_gemini_hop: &mut HopGuardFn<'_>,
 ) -> BistreResult<StreamOutcome> {
     let clean_model = model.trim();
     if clean_model.is_empty() {
@@ -623,8 +623,7 @@ async fn stream_completion_inner(
                     &uploaded.refs,
                     opts,
                 )
-            })
-            .with_continuation_token(opts, store_server_state);
+            });
             if let (Some(id), Some(body)) = (options.raw_request_id, &w.body) {
                 crate::raw_exchange::record_request_if_allowed(
                     id,
@@ -781,39 +780,7 @@ async fn stream_completion_inner(
             state.out.full_text.push_str(&tail);
             on_delta(&tail);
         }
-        let bg_ctx = crate::engine::background_resume::BackgroundResumeCtx {
-            client,
-            dialect: wire_dialect,
-            base,
-            auth: options.auth_mode,
-            keys: request_keys,
-            effort: &effort,
-            allow_insecure_http: options.allow_insecure_http,
-            include_gemini_api_revision: !options
-                .cached_caps
-                .contains(&crate::capability_cache::CachedCapability::NoGeminiApiRevision),
-            cancel_flag,
-        };
-        let gem_ctx = crate::long_decode::GeminiHopCtx {
-            client,
-            baseline_wire: &baseline_wire,
-            keys: request_keys,
-            store_server_state,
-            effort: &effort,
-            allowed_tool_names: allowed_tool_names.as_ref(),
-            cancel_flag,
-        };
-        crate::long_decode::finish_resumable_stream(
-            &bg_ctx,
-            &gem_ctx,
-            can_bg_resume,
-            options.disable_continuation,
-            &mut state,
-            &mut on_delta,
-            &mut on_thinking,
-            &mut before_gemini_hop,
-        )
-        .await?;
+        crate::long_decode::finish_stream(wire_dialect, &mut state)?;
 
         Ok(state.out)
     }

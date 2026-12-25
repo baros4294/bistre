@@ -655,8 +655,8 @@ async fn a_helper_reads_with_read_tools_only_and_reports_back() -> TestResult {
     let server = MockServer::start(vec![
         tool_turn(
             "call_1",
-            "agent_delegate",
-            &serde_json::json!({ "tasks": ["what does note.txt say?"] }),
+            "spawn_subagent",
+            &serde_json::json!({ "task": "what does note.txt say?", "mode": "explore" }),
         ),
         tool_turn("h_1", "read", &serde_json::json!({ "path": "note.txt" })),
         text_turn("note.txt says hello"),
@@ -668,7 +668,7 @@ async fn a_helper_reads_with_read_tools_only_and_reports_back() -> TestResult {
     ws.engine
         .set_kv_meta(
             "agent.tool_permissions".to_owned(),
-            r#"{"agent_delegate":"allow","edit_file":"allow"}"#.to_owned(),
+            r#"{"spawn_subagent":"allow","edit_file":"allow"}"#.to_owned(),
         )
         .await?;
     let mut rx = ws.engine.subscribe_events();
@@ -689,7 +689,7 @@ async fn a_helper_reads_with_read_tools_only_and_reports_back() -> TestResult {
             .map(str::to_owned)
             .collect())
     };
-    assert!(tool_names(0)?.contains(&"agent_delegate".to_owned()));
+    assert!(tool_names(0)?.contains(&"spawn_subagent".to_owned()));
     let mut helper_tools = tool_names(1)?;
     helper_tools.sort();
     assert_eq!(helper_tools, ["glob", "grep", "read"]);

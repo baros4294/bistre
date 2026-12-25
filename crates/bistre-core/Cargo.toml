@@ -28,10 +28,6 @@ name = "sandbox_confinement_redteam"
 required-features = ["heavy-tests"]
 
 [[test]]
-name = "skill_zip_fuzz"
-required-features = ["heavy-tests"]
-
-[[test]]
 name = "privacy_fail_closed_proptest"
 required-features = ["heavy-tests"]
 
@@ -62,9 +58,7 @@ cap-std.workspace = true
 globset.workspace = true
 ignore.workspace = true
 imara-diff.workspace = true
-aho-corasick.workspace = true
 regex.workspace = true
-tiktoken.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 tokio-rustls.workspace = true
@@ -76,9 +70,6 @@ tracing.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
 zip.workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
-zbus.workspace = true
 
 [dev-dependencies]
 bistre-storage = { workspace = true, features = ["test-support", "failpoints"] }

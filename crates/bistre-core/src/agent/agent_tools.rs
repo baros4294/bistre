@@ -351,14 +351,6 @@ pub(crate) fn resolve_active_tool_catalog(
     if workspace_root.is_some() && permissions.get("blob_grep") != Some(&ToolPermission::Off) {
         schemas.push(crate::tool_spill::blob_grep_schema());
     }
-    if schemas.iter().any(|s| schema_name(s) == "agent_delegate") {
-        if permissions.get("subagent_control") != Some(&ToolPermission::Off) {
-            schemas.push(crate::agent::subagent::control::subagent_control_schema());
-        }
-        if permissions.get("subagent_worktree") != Some(&ToolPermission::Off) {
-            schemas.push(crate::agent::subagent::worktree_ops::subagent_worktree_schema());
-        }
-    }
     schemas.sort_by(|a, b| schema_name(a).cmp(schema_name(b)));
 
     Ok(ActiveToolCatalog {
@@ -389,7 +381,7 @@ pub(crate) async fn dispatch_with_progress(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     catalog: &ActiveToolCatalog,
-    helper: &crate::delegate::HelperContext<'_>,
+    helper: &crate::agent::spawn_subagent::HelperContext<'_>,
     events_tx: &broadcast::Sender<EngineEvent>,
     thread_id: &str,
     run_id: &str,
@@ -405,21 +397,13 @@ pub(crate) async fn dispatch_with_progress(
                 .execute(events_tx, helper.cancel_flag, thread_id, run_id, args)
                 .await
         }
-        "agent_delegate" => {
-            crate::delegate::run_helpers(
-                storage, services, events_tx, catalog, helper, thread_id, run_id, args,
+        "spawn_subagent" => {
+            crate::agent::spawn_subagent::dispatch_spawn_subagent(
+                storage, services, catalog, helper, thread_id, run_id, args,
             )
             .await
         }
-        "subagent_control" => crate::agent::subagent::control::dispatch_subagent_control_tool(
-            storage, services, events_tx, helper, catalog, thread_id, run_id, args,
-        ),
-        "subagent_worktree" => {
-            crate::agent::subagent::worktree_ops::dispatch_subagent_worktree_tool(
-                storage, services, events_tx, thread_id, run_id, args,
-            )
-            .await
-        }
+        "todo" => crate::tools::todo_tools::execute_todo_tool(storage, thread_id, node_id, args),
         "task_control" => {
             crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args).await
         }
@@ -495,16 +479,8 @@ pub(crate) async fn dispatch_single_tool(
                 .ok_or_else(|| err_invalid("web_search_off"))?;
             crate::web_tools::tool_web_search_with_endpoint(&services.web, q, max, ep).await
         }
-        "skill_load" | "skill_search" | "skill_unload" | "skill_resource" => {
-            crate::context::skills::dispatch_skill_tool(
-                storage,
-                &services.data_dir,
-                &catalog.workspace_roots,
-                thread_id,
-                tool_name,
-                args,
-            )
-            .await
+        "skill_load" => {
+            crate::tools::skills::dispatch_skill_load(storage, &catalog.workspace_roots, args)
         }
         "blob_grep" => {
             let (blob, pat) = (

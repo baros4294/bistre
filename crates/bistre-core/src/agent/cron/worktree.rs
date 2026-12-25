@@ -20,11 +20,92 @@ use bistre_protocol::{BistreResult, ensure_private_dir};
 use bistre_storage::StorageHandle;
 use uuid::Uuid;
 
-use crate::{
-    agent::subagent::worktree::{add_detached_worktree, cleanup_subagent_worktree},
-    agent::subagent::worktree_overlay::overlay_dirty_tree,
-    process_util::resolve_trusted_system_exe,
-};
+use crate::process_util::{no_window_command, resolve_trusted_system_exe, run_bounded};
+
+async fn add_detached_worktree(
+    git_exe: &Path,
+    source_root: &Path,
+    target_dir: &Path,
+    err_detail: &'static str,
+) -> BistreResult<()> {
+    let mut cmd = no_window_command(git_exe);
+    cmd.current_dir(source_root)
+        .arg("worktree")
+        .arg("add")
+        .arg("--detach")
+        .arg(target_dir)
+        .arg("HEAD");
+    let out = run_bounded(cmd, std::time::Duration::from_secs(30)).await?;
+    if !out.status.success() {
+        return Err(crate::tool_spill::err_internal(err_detail));
+    }
+    Ok(())
+}
+
+async fn cleanup_subagent_worktree(source_root: &Path, target_dir: &Path) -> BistreResult<()> {
+    if let Some(git_exe) = resolve_trusted_system_exe("git") {
+        let mut cmd = no_window_command(&git_exe);
+        cmd.current_dir(source_root)
+            .arg("worktree")
+            .arg("remove")
+            .arg("--force")
+            .arg(target_dir);
+        if let Err(err) = run_bounded(cmd, std::time::Duration::from_secs(15)).await {
+            tracing::warn!(error = %err, "cron_worktree_git_remove_failed");
+        }
+    }
+    let dir = target_dir.to_path_buf();
+    crate::off_worker::blocking(move || match std::fs::remove_dir_all(&dir) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(crate::tool_spill::err_internal(
+            "cron_worktree_remove_failed",
+        )),
+    })
+    .await
+}
+
+fn overlay_dirty_tree(
+    src: &Path,
+    dst: &Path,
+    copied: &mut usize,
+    depth: usize,
+) -> BistreResult<()> {
+    const MAX_DEPTH: usize = 16;
+    const MAX_FILES: usize = 2_000;
+    if depth > MAX_DEPTH {
+        return Ok(());
+    }
+    ensure_private_dir(dst)
+        .map_err(|_| crate::tool_spill::err_internal("cron_worktree_dir_failed"))?;
+    let entries = std::fs::read_dir(src)
+        .map_err(|_| crate::tool_spill::err_internal("cron_worktree_read_failed"))?;
+    for entry in entries.flatten() {
+        if *copied >= MAX_FILES {
+            break;
+        }
+        let name = entry.file_name();
+        if name == OsStr::new(".git")
+            || name == OsStr::new("target")
+            || name == OsStr::new("node_modules")
+        {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let next_dst = dst.join(&name);
+        if meta.is_dir() {
+            overlay_dirty_tree(&entry.path(), &next_dst, copied, depth + 1)?;
+        } else if meta.is_file() && std::fs::copy(entry.path(), &next_dst).is_ok() {
+            *copied += 1;
+        }
+    }
+    Ok(())
+}
 
 /// SQLite `kv_meta` key holding the JSON array of registered cron-owned worktrees.
 pub const CRON_WORKTREES_META_KEY: &str = "cron.worktrees";
@@ -159,8 +240,7 @@ pub async fn create_isolated_cron_worktree(
     } else {
         let (src, dst) = (source_root.to_path_buf(), target_dir.clone());
         if let Err(err) =
-            crate::off_worker::blocking(move || overlay_dirty_tree(&src, &dst, &src, &mut 0, 0))
-                .await
+            crate::off_worker::blocking(move || overlay_dirty_tree(&src, &dst, &mut 0, 0)).await
         {
             crate::events::note_write(
                 "rollback_cron_worktree",

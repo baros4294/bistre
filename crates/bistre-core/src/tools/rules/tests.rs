@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use bistre_protocol::{DiagnosticKey, ThreadMode, TrustPreset};
+use bistre_protocol::{ThreadMode, TrustPreset};
 use bistre_storage::StorageHandle;
 use serde_json::json;
 use tempfile::tempdir;
@@ -8,10 +8,6 @@ use tempfile::tempdir;
 use super::*;
 use crate::agent_context::{
     WorkspaceToolRun, append_agent_prompt_context_with_home, run_workspace_file_tool,
-};
-use crate::context::skills::{
-    SkillToggleRequest, dispatch_skill_load_with_home, dispatch_skill_resource_with_home,
-    list_skills_state_with_home, set_skill_enabled_with_home,
 };
 use crate::tools::ReadLedger;
 
@@ -145,7 +141,6 @@ fn lazy_nested_rules_inject_once_per_thread_and_preserve_system_hash() -> TestRe
 
     let frozen_before =
         crate::turn_context::build_frozen_system_prompt(&storage, &t1.id, ThreadMode::Act, "Sys");
-    let hash_before = blake3::hash(frozen_before.as_bytes());
     assert!(!frozen_before.contains("CRATES_PARENT_RULE"));
     assert!(!frozen_before.contains("API_GLOB_RULE"));
 
@@ -171,7 +166,8 @@ fn lazy_nested_rules_inject_once_per_thread_and_preserve_system_hash() -> TestRe
     assert!(first.output_text.contains("CRATES_PARENT_RULE"));
     assert!(first.output_text.contains("API_LOCAL_RULE"));
     assert!(first.output_text.contains("API_GLOB_RULE"));
-    assert!(first.output_text.contains("<untrusted_workspace_file"));
+    assert!(first.output_text.contains("<untrusted_data_"));
+    assert!(first.output_text.contains("source=\"workspace_file:"));
     assert!(!first.output_text.contains("WEB_GLOB_RULE"));
 
     let second = run_read(&t1.id)?;
@@ -185,8 +181,24 @@ fn lazy_nested_rules_inject_once_per_thread_and_preserve_system_hash() -> TestRe
 
     let frozen_after =
         crate::turn_context::build_frozen_system_prompt(&storage, &t1.id, ThreadMode::Act, "Sys");
-    assert_eq!(frozen_before, frozen_after);
-    assert_eq!(hash_before, blake3::hash(frozen_after.as_bytes()));
+    let normalize_nonces = |s: &str| {
+        let mut out = String::with_capacity(s.len());
+        let mut rest = s;
+        while let Some((before, after)) = rest.split_once("untrusted_data_") {
+            out.push_str(before);
+            out.push_str("untrusted_data_<NONCE>");
+            rest = after.trim_start_matches(|c: char| c.is_ascii_hexdigit());
+        }
+        out.push_str(rest);
+        out
+    };
+    let norm_before = normalize_nonces(&frozen_before);
+    let norm_after = normalize_nonces(&frozen_after);
+    assert_eq!(norm_before, norm_after);
+    assert_eq!(
+        blake3::hash(norm_before.as_bytes()),
+        blake3::hash(norm_after.as_bytes())
+    );
     Ok(())
 }
 
@@ -229,175 +241,6 @@ fn lazy_rules_trigger_on_write_grep_and_glob() -> TestResult {
 
     let glob_out = run_workspace_file_tool(&ctx, "glob", &json!({ "pattern": "pkg/c/*.rs" }))?;
     assert!(glob_out.output_text.contains("PKG_C_AGENTS"));
-    Ok(())
-}
-
-#[test]
-fn cross_harness_workspace_skills_dedup_and_load_with_opaque_slugs() -> TestResult {
-    let tmp = tempdir()?;
-    let data_dir = tmp.path().join("data");
-    let home = tmp.path().join("home");
-    let ws = tmp.path().join("ws");
-    std::fs::create_dir_all(&data_dir)?;
-
-    write_file(
-        &ws.join(".agents/skills/dup/SKILL.md"),
-        "---\nname: dup\ndescription: Agents copy wins\n---\nAGENTS_DUP_BODY",
-    )?;
-    write_file(
-        &ws.join(".claude/skills/dup/SKILL.md"),
-        "---\nname: dup\ndescription: Claude duplicate\n---\nCLAUDE_DUP_BODY",
-    )?;
-    write_file(
-        &ws.join(".claude/skills/claude-only/SKILL.md"),
-        "---\nname: claude-only\ndescription: Claude workspace skill\n---\nCLAUDE_WS_BODY",
-    )?;
-    write_file(
-        &ws.join(".claude/skills/claude-only/notes.txt"),
-        "WS_RESOURCE_OK",
-    )?;
-    write_file(
-        &ws.join(concat!(".open", "code/skills/oc-only/SKILL.md")),
-        "---\nname: oc-only\ndescription: Cross-harness skill\n---\nOC_WS_BODY",
-    )?;
-
-    let storage = StorageHandle::open_test_ephemeral(data_dir.join("ws_skills.sqlite"))?;
-    storage.set_kv_meta("agent.workspace_root".to_owned(), ws.display().to_string())?;
-    let thread = storage.create_thread(None, "s", ThreadMode::Act, None, None)?;
-    let roots = vec![ws];
-
-    let state =
-        list_skills_state_with_home(&storage, &data_dir, &roots, Some(&thread.id), Some(&home))?;
-    let slugs: Vec<&str> = state.iter().map(|s| s.slug.as_str()).collect();
-    assert!(slugs.contains(&"ws0:dup"));
-    assert!(slugs.contains(&"ws0:claude-only"));
-    assert!(slugs.contains(&"ws0:oc-only"));
-
-    let dup_entry = state
-        .iter()
-        .find(|s| s.slug == "ws0:dup")
-        .ok_or("missing dup")?;
-    assert_eq!(dup_entry.description, "Agents copy wins");
-
-    let loaded_ws = dispatch_skill_load_with_home(
-        &storage,
-        &data_dir,
-        &roots,
-        &thread.id,
-        &json!({ "slug": "ws0:oc-only" }),
-        Some(&home),
-    )?;
-    assert!(loaded_ws.output_text.contains("OC_WS_BODY"));
-
-    let ws_res = dispatch_skill_resource_with_home(
-        &storage,
-        &data_dir,
-        &roots,
-        &thread.id,
-        &json!({ "slug": "ws0:claude-only", "rel_path": "notes.txt" }),
-        Some(&home),
-    )?;
-    assert_eq!(ws_res.output_text, "WS_RESOURCE_OK");
-    Ok(())
-}
-
-fn seed_user_global_skills(home: &Path) -> TestResult {
-    write_file(
-        &home.join(".agents/skills/user-agents/SKILL.md"),
-        "---\nname: user-agents\ndescription: User agents skill\n---\nUSER_AGENTS_BODY",
-    )?;
-    write_file(
-        &home.join(".claude/skills/user-claude/SKILL.md"),
-        "---\nname: user-claude\ndescription: User claude skill\n---\nUSER_CLAUDE_BODY",
-    )?;
-    write_file(
-        &home.join(".claude/skills/user-claude/ref.txt"),
-        "USER_RESOURCE_OK",
-    )
-}
-
-#[test]
-fn opt_in_user_global_skills_respect_toggle_and_load_with_opaque_slugs() -> TestResult {
-    let tmp = tempdir()?;
-    let data_dir = tmp.path().join("data");
-    let home = tmp.path().join("home");
-    let ws = tmp.path().join("ws");
-    std::fs::create_dir_all(&data_dir)?;
-    std::fs::create_dir_all(&ws)?;
-    seed_user_global_skills(&home)?;
-
-    let storage = StorageHandle::open_test_ephemeral(data_dir.join("user_skills.sqlite"))?;
-    storage.set_kv_meta("agent.workspace_root".to_owned(), ws.display().to_string())?;
-    let thread = storage.create_thread(None, "s", ThreadMode::Act, None, None)?;
-    let roots = vec![ws];
-
-    let default_state =
-        list_skills_state_with_home(&storage, &data_dir, &roots, Some(&thread.id), Some(&home))?;
-    assert!(!default_state.iter().any(|s| s.slug.starts_with("user:")));
-
-    let denied = dispatch_skill_load_with_home(
-        &storage,
-        &data_dir,
-        &roots,
-        &thread.id,
-        &json!({ "slug": "user:user-claude" }),
-        Some(&home),
-    );
-    assert_eq!(
-        denied.err().map(|e| e.key),
-        Some(DiagnosticKey::ToolPathDenied)
-    );
-
-    storage.set_kv_meta(EXTERNAL_USER_DIRS_META_KEY.to_owned(), "true".to_owned())?;
-    let opt_in_state =
-        list_skills_state_with_home(&storage, &data_dir, &roots, Some(&thread.id), Some(&home))?;
-    let opt_in_slugs: Vec<&str> = opt_in_state.iter().map(|s| s.slug.as_str()).collect();
-    assert!(opt_in_slugs.contains(&"user:user-agents"));
-    assert!(opt_in_slugs.contains(&"user:user-claude"));
-
-    let disabled = set_skill_enabled_with_home(
-        &storage,
-        &data_dir,
-        &roots,
-        &SkillToggleRequest {
-            slug: "user:user-agents",
-            enabled: false,
-            thread_id: Some(&thread.id),
-        },
-        Some(&home),
-    )?;
-    assert!(disabled.not_sent);
-
-    let mut prompt = "Base".to_owned();
-    append_agent_prompt_context_with_home(
-        &storage,
-        &thread.id,
-        ThreadMode::Act,
-        &mut prompt,
-        Some(&home),
-    );
-    assert!(prompt.contains("slug: user:user-claude"), "{prompt}");
-    assert!(!prompt.contains("slug: user:user-agents"), "{prompt}");
-
-    let loaded_user = dispatch_skill_load_with_home(
-        &storage,
-        &data_dir,
-        &roots,
-        &thread.id,
-        &json!({ "slug": "user:user-claude" }),
-        Some(&home),
-    )?;
-    assert!(loaded_user.output_text.contains("USER_CLAUDE_BODY"));
-
-    let user_res = dispatch_skill_resource_with_home(
-        &storage,
-        &data_dir,
-        &roots,
-        &thread.id,
-        &json!({ "slug": "user:user-claude", "rel_path": "ref.txt" }),
-        Some(&home),
-    )?;
-    assert_eq!(user_res.output_text, "USER_RESOURCE_OK");
     Ok(())
 }
 

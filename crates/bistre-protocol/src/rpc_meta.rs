@@ -59,7 +59,6 @@ fn is_work_rpc(method: &str) -> bool {
             | "regenerate_reply_guided"
             | "continue_turn"
             | "draft_next_message"
-            | "install_skill"
             | "save_reply_as_skill"
             | "export_chats_zip"
             | "import_chats_zip"
@@ -71,15 +70,13 @@ fn is_work_rpc(method: &str) -> bool {
             | "export_wallet_ledger"
             | "backup_database"
             | "restore_database"
-            | "test_sync_connection"
-            | "push_sync_snapshot"
-            | "pull_sync_snapshot"
             | "search_mcp_registry"
             | "check_for_updates"
             | "stage_update"
             | "reinstall_update"
             | "install_staged_update"
             | "context_breakdown"
+            | "resolve_context_mentions"
             | "refresh_prices"
             | "rewind_checkpoint"
             | "preview_rewind"
@@ -94,12 +91,6 @@ fn is_work_rpc(method: &str) -> bool {
             | "generate_thread_title"
             | "translate_node"
             | "synthesize_speech"
-            | "manage_subagent_worktree"
-            | "preview_subagent_worktree"
-            | "apply_subagent_worktree"
-            | "discard_subagent_worktree"
-            | "gc_subagent_worktrees"
-            | "get_subagent_conflict_diff"
             | "_host_linux_call"
     )
 }
@@ -127,8 +118,6 @@ const IDEMPOTENT_RPCS: &[&str] = &[
     "data_wipe_pending",
     "export_thread",
     "storage_stats",
-    "get_sync_config",
-    "test_sync_connection",
     "wallet_daily_spend_micros",
     "search_mcp_registry",
     "thread_spend_micros",
@@ -171,18 +160,18 @@ const IDEMPOTENT_RPCS: &[&str] = &[
     "workspace_hooks_status",
     "list_cron_jobs",
     "inspect_next_request",
-    "export_provider_share_code",
     "list_nodes_window",
     "list_nodes_window_around",
     "list_thread_summary",
     "list_pinned_nodes",
     "list_tree_outline",
-    "get_subagent_conflict_diff",
     "list_unread_done_summary",
     "thread_history_rev",
     "list_subagent_transcript",
-    "preview_subagent_worktree",
     "list_skills_state",
+    "resolve_context_mentions",
+    "project_markdown_ast",
+    "list_todos_for_branch",
     "_host_linux_clipboard",
 ];
 
@@ -221,7 +210,11 @@ mod tests {
             (RpcWaitKind::Reply, RpcMutabilityKind::Idempotent)
         );
         assert_eq!(
-            classify_rpc_method("preview_subagent_worktree"),
+            classify_rpc_method("project_markdown_ast"),
+            (RpcWaitKind::Reply, RpcMutabilityKind::Idempotent)
+        );
+        assert_eq!(
+            classify_rpc_method("resolve_context_mentions"),
             (RpcWaitKind::Work, RpcMutabilityKind::Idempotent)
         );
         assert_eq!(

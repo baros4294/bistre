@@ -8,28 +8,20 @@ mod eval_support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bistre_core::run_machine::continuation::{
-    ContinuationDispatch, materialize_continuation_dispatch,
-};
 use bistre_core::run_machine::transitions::{transition_agent_run, validate_run_status_transition};
-use bistre_core::run_machine::{
-    ContinuationPlan, ContinuationTier, FinishKind, IncompleteReason, ManualClock, StoredToolCall,
-    StreamOutcome, TurnOriginMeta,
-};
+use bistre_core::run_machine::{FinishKind, ManualClock, StoredToolCall, StreamOutcome};
 use bistre_core::{InProcessEngine, VaultKey};
 use bistre_protocol::{
-    DiagnosticKey, EngineEvent, NodeRole, ProviderDialect, RunStatus, SteeringLane,
-    SubagentControlAction, SubagentControlRequest, SubagentInspectMode, SystemPowerEvent,
-    ThreadMode, ToolApprovalDecision, TrustPreset,
+    DiagnosticKey, EngineEvent, NodeRole, RunStatus, SteeringLane, SystemPowerEvent, ThreadMode,
+    ToolApprovalDecision, TrustPreset,
 };
 use bistre_storage::{AgentRunUpdate, ToolIntentState};
 use eval_support::{
-    ContinuationFixture, CrashPowerFixture, EvalResult, McpFailoverFixture, PlanModeFixture,
-    PrefetchFixture, ReleaseGate, ReplayEngineSpec, ReplayEnv, RunFixture, ScriptedTransport,
-    SteerFixture, SubagentDelegationFixture, ToolFailureBreakerFixture, WaitingApprovalFixture,
-    WorktreeConflictFixture, build_replay_engine, build_turns, configure_provider_continuation,
-    has_run_status, init_git_repo, latest_assistant_text, load_fixture, parse_dialect,
-    spawn_mcp_failover_server, wait_for_run_finished, write_sandbox_file, write_workspace_files,
+    CrashPowerFixture, EvalResult, McpFailoverFixture, PlanModeFixture, PrefetchFixture,
+    ReplayEngineSpec, ReplayEnv, RunFixture, ScriptedTransport, SteerFixture,
+    ToolFailureBreakerFixture, WaitingApprovalFixture, build_replay_engine, build_turns,
+    latest_assistant_text, load_fixture, spawn_mcp_failover_server, wait_for_run_finished,
+    write_sandbox_file, write_workspace_files,
 };
 
 async fn run_multistep_once(
@@ -96,205 +88,6 @@ async fn eval_tool_loop_deterministic() -> EvalResult {
         (status_a, text_a, norm(&reqs_a, &run_id_a)),
         (status_b, text_b, norm(&reqs_b, &run_id_b))
     );
-    Ok(())
-}
-
-#[tokio::test]
-async fn eval_subagent_delegation_end_to_end() -> EvalResult {
-    let fx: SubagentDelegationFixture = load_fixture("v1_subagent_delegation.json")?;
-    assert_eq!(fx.schema_version, 1);
-    let gate = ReleaseGate::new();
-    let transport = ScriptedTransport::with_subagents(
-        build_turns(&fx.parent_turns),
-        vec![build_turns(&fx.subagent_turns)],
-        Some(Arc::clone(&gate)),
-    );
-    let env = ReplayEnv::open(
-        transport,
-        &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model),
-    )
-    .await?;
-    write_workspace_files(env.ws_path()?, &fx.workspace_files)?;
-    env.engine.storage().set_kv_meta(
-        "agent.tool_permissions".to_owned(),
-        r#"{"agent_delegate":"on"}"#.to_owned(),
-    )?;
-    let mut gate_rx = env.engine.subscribe_events();
-    let (tid, gate_clone) = (env.thread_id.clone(), Arc::clone(&gate));
-    let releaser = tokio::spawn(async move {
-        while let Ok(ev) = gate_rx.recv().await {
-            if matches!(&ev, EngineEvent::RunStateChanged { run } if run.thread_id == tid && run.status == RunStatus::WaitingForTasks)
-            {
-                gate_clone.release();
-            }
-            if matches!(&ev, EngineEvent::RunFinished { thread_id, .. } if thread_id == &tid) {
-                break;
-            }
-        }
-    });
-    let (cancelled, failed, events) = env.run_prompt(fx.user_prompt.clone()).await?;
-    releaser.await?;
-    assert!(!cancelled && !failed);
-    assert_eq!(
-        has_run_status(&events, RunStatus::WaitingForTasks),
-        fx.expected.expect_waiting_for_tasks
-    );
-    assert_eq!(env.primary_run()?.status.as_str(), fx.expected.final_status);
-    assert_eq!(env.assistant_text()?, fx.expected.final_assistant_text);
-    let runs = env
-        .engine
-        .storage()
-        .list_agent_runs(Some(&env.thread_id), false, 20)?;
-    let child = runs
-        .iter()
-        .find(|r| r.parent_run_id.is_some())
-        .ok_or("missing child run")?;
-    assert_eq!(child.status.as_str(), fx.expected.expected_subagent_status);
-    let states: Vec<String> = env
-        .engine
-        .storage()
-        .list_tool_execution_intents(&child.id)?
-        .iter()
-        .map(|i| format!("{:?}", i.state))
-        .collect();
-    assert_eq!(states, fx.expected.expected_subagent_intent_states);
-    let inspect = env
-        .engine
-        .control_subagent(SubagentControlRequest {
-            sub_run_id: child.id.clone(),
-            action: SubagentControlAction::Inspect,
-            message: None,
-            interrupt: false,
-            mode: SubagentInspectMode::Index,
-            step_range: None,
-            max_chars: None,
-        })
-        .await?;
-    assert!(inspect.ok);
-    env.shutdown().await
-}
-
-#[tokio::test]
-async fn eval_continuation_tiers_single_pass() -> EvalResult {
-    let fx: ContinuationFixture = load_fixture("v1_continuation_tiers.json")?;
-    assert_eq!(fx.schema_version, 1);
-    for case in &fx.cases {
-        let mut hop1 = StreamOutcome::default();
-        hop1.full_text.clone_from(&case.hop1_text);
-        hop1.provider_response_id.clone_from(&case.hop1_response_id);
-        hop1.last_sequence_number = case.hop1_seq;
-        hop1.continuation_token
-            .clone_from(&case.hop1_continuation_token);
-        hop1.background_in_progress = case.background_long_decode;
-        hop1.store_enabled = case.store_enabled;
-        hop1.dispatched = true;
-        if case.background_long_decode {
-            hop1.interrupted = true;
-        } else if case.hop1_continuation_token.is_some() {
-            hop1.finish = Some(FinishKind::Continuation);
-        } else {
-            hop1.finish = Some(FinishKind::Length);
-        }
-        let mut hop2 = StreamOutcome::default();
-        hop2.full_text.clone_from(&case.hop2_text);
-        hop2.finish = Some(FinishKind::Stop);
-        hop2.dispatched = true;
-        let transport = ScriptedTransport::primary_only(vec![Ok(hop1), Ok(hop2)]);
-        let env = ReplayEnv::open(
-            transport,
-            &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model)
-                .with_dialect(parse_dialect(&case.dialect))
-                .with_trust(TrustPreset::Off)
-                .without_ws(),
-        )
-        .await?;
-        configure_provider_continuation(
-            &env.engine,
-            &env.provider_id,
-            case.store_enabled,
-            case.background_long_decode,
-            case.use_stateful_chaining,
-        )
-        .await?;
-        env.engine.storage().set_kv_meta(
-            format!(
-                "{}{}",
-                bistre_core::goal::PERSISTENT_KEY_PREFIX,
-                env.thread_id
-            ),
-            "1".to_owned(),
-        )?;
-        let (cancelled, failed, _) = env.run_prompt(case.name.clone()).await?;
-        assert!(!cancelled && !failed);
-        assert_eq!(env.primary_run()?.status, RunStatus::Completed);
-        let tiers: Vec<String> = env
-            .transport
-            .recorded_requests()
-            .await
-            .into_iter()
-            .filter_map(|r| r.continuation_tier)
-            .collect();
-        assert_eq!(u32::try_from(tiers.len())?, case.expected_plan_calls);
-        assert_eq!(tiers, vec![case.expected_tier.clone()]);
-        env.shutdown().await?;
-    }
-    Ok(())
-}
-
-#[test]
-fn eval_continuation_dispatch_first_class_variants() -> EvalResult {
-    let fx: ContinuationFixture = load_fixture("v1_continuation_tiers.json")?;
-    let mut history = Vec::new();
-    let acc = StreamOutcome::default();
-    let origin = TurnOriginMeta {
-        dialect: ProviderDialect::OpenAi,
-        provider_id: fx.provider_id,
-        model_id: fx.model,
-        system_hash: "sys".to_owned(),
-        tools_hash: "tools".to_owned(),
-    };
-    let tier0 = materialize_continuation_dispatch(
-        &mut history,
-        "eval-thread",
-        &acc,
-        &ContinuationPlan {
-            tier: ContinuationTier::Tier0TransportResume {
-                server_id: "resp-1".to_owned(),
-                last_sequence_number: Some(7),
-                last_event_id: None,
-            },
-            reason: IncompleteReason::LengthTruncated,
-            hop_index: 1,
-        },
-        &origin,
-        fx.initial_clock_ms,
-    );
-    assert!(matches!(
-        tier0,
-        ContinuationDispatch::Tier0TransportResume {
-            last_sequence_number: Some(7),
-            ..
-        }
-    ));
-    let gemini = materialize_continuation_dispatch(
-        &mut history,
-        "eval-thread",
-        &acc,
-        &ContinuationPlan {
-            tier: ContinuationTier::GeminiContinuationToken {
-                token: "tok-1".to_owned(),
-                previous_interaction_id: Some("int-1".to_owned()),
-            },
-            reason: IncompleteReason::LengthTruncated,
-            hop_index: 1,
-        },
-        &origin,
-        fx.initial_clock_ms,
-    );
-    assert!(matches!(
-        gemini,
-        ContinuationDispatch::GeminiContinuationToken { .. }
-    ));
     Ok(())
 }
 
@@ -506,63 +299,6 @@ async fn eval_tool_failure_breaker() -> EvalResult {
         EngineEvent::DiagnosticRaised { key: DiagnosticKey::InternalError, detail_code: Some(code) }
             if code == &fx.expected.expected_error_detail
     )));
-    env.shutdown().await
-}
-
-#[tokio::test]
-async fn eval_subagent_worktree_conflict_merging() -> EvalResult {
-    let fx: WorktreeConflictFixture = load_fixture("v1_subagent_worktree_conflict.json")?;
-    assert_eq!(fx.schema_version, 1);
-    let transport = ScriptedTransport::with_subagents(
-        build_turns(&fx.parent_turns),
-        vec![
-            build_turns(&fx.worker_a_turns),
-            build_turns(&fx.worker_b_turns),
-        ],
-        None,
-    );
-    let env = ReplayEnv::open(
-        transport,
-        &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model),
-    )
-    .await?;
-    init_git_repo(env.ws_path()?, &fx.base_file_path, &fx.base_file_content).await?;
-    env.engine.storage().set_kv_meta(
-        "agent.tool_permissions".to_owned(),
-        r#"{"agent_delegate":"on"}"#.to_owned(),
-    )?;
-    let (cancelled, failed, _) = env.run_prompt(fx.user_prompt.clone()).await?;
-    assert!(!cancelled && !failed);
-    assert_eq!(env.primary_run()?.status.as_str(), fx.expected.final_status);
-    let workers: Vec<_> = env
-        .engine
-        .storage()
-        .list_agent_runs(Some(&env.thread_id), false, 20)?
-        .into_iter()
-        .filter(|r| r.parent_run_id.is_some())
-        .collect();
-    assert_eq!(workers.len(), fx.expected.expected_worker_count);
-    let w0 = workers.first().ok_or("missing worker 0")?;
-    let w1 = workers.get(1).ok_or("missing worker 1")?;
-    assert!(
-        env.engine
-            .apply_subagent_worktree(w0.id.clone())
-            .await?
-            .applied
-    );
-    let second = env.engine.apply_subagent_worktree(w1.id.clone()).await?;
-    assert_eq!(
-        !second.applied,
-        fx.expected.expected_conflict_on_second_apply
-    );
-    let content = std::fs::read_to_string(env.ws_path()?.join(&fx.base_file_path))?;
-    assert!(!content.contains("<<<<<<<"));
-    assert!(
-        env.engine
-            .discard_subagent_worktree(w1.id.clone())
-            .await?
-            .discarded
-    );
     env.shutdown().await
 }
 

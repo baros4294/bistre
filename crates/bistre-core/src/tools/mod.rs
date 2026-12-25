@@ -8,13 +8,12 @@ pub(crate) mod rewind;
 pub mod rules;
 pub mod secret_paths;
 pub(crate) mod shell_progress;
-pub mod skill_archive;
-pub(crate) mod skill_install;
 pub mod skills;
+pub(crate) mod todo_tools;
 pub(crate) mod tool_call_ids;
 pub(crate) mod tool_spill;
+pub(crate) mod untrusted;
 pub(crate) mod web_search;
-pub(crate) mod web_search_parse;
 pub(crate) mod web_tools;
 
 pub(crate) use dispatch::*;

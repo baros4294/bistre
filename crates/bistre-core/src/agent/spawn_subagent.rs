@@ -1,0 +1,342 @@
+//! Stateless `spawn_subagent` runner (~240 LOC).
+//!
+//! Replaces the legacy 7.9kL dual-actor / git-worktree apparatus with a single,
+//! bounded, stateless child turn that inherits clean read/write permissions from
+//! the parent, never deadlocks on unserviced approval channels, and returns a
+//! structured summary back to the parent turn.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use bistre_protocol::{
+    BistreError, BistreResult, DiagnosticKey, GenerationParams, NodeRecord, NodeRole,
+    ProviderProfile, ReasoningEffort, ThreadMode, ToolRiskTier,
+};
+use bistre_storage::StorageHandle;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::agent_tools::{ActiveToolCatalog, ToolPermission, dispatch_single_tool};
+use crate::credentials::KeyRing;
+use crate::engine_runs::StreamServices;
+use crate::providers::{StreamRequestOptions, stream_completion_with_options};
+use crate::tools::ToolExecutionOutput;
+use crate::tools::untrusted::wrap_untrusted;
+
+/// Hard ceiling on steps a stateless subagent may execute.
+const MAX_SUBAGENT_STEPS: u32 = 12;
+/// Hard wall-clock ceiling per stateless subagent invocation.
+const SUBAGENT_TIMEOUT: Duration = Duration::from_secs(90);
+/// Maximum characters returned from a subagent back to its parent turn.
+const MAX_SUBAGENT_OUTPUT_CHARS: usize = 16_000;
+
+const READ_ONLY_TOOLS: &[&str] = &["read", "grep", "glob", "diff"];
+const READ_WRITE_TOOLS: &[&str] = &["read", "grep", "glob", "diff", "edit", "write", "shell"];
+
+/// Shared parent-turn provider/cancellation context passed through tool dispatch.
+pub(crate) struct HelperContext<'a> {
+    pub(crate) provider: &'a ProviderProfile,
+    pub(crate) keys: &'a KeyRing,
+    pub(crate) model: &'a str,
+    pub(crate) cancel_flag: &'a Arc<AtomicBool>,
+}
+
+/// Subagent capability profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SubagentMode {
+    Explore,
+    Verifier,
+    Worker,
+}
+
+impl SubagentMode {
+    pub(crate) fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "verifier" | "verify" => Self::Verifier,
+            "worker" | "edit" | "write" => Self::Worker,
+            _ => Self::Explore,
+        }
+    }
+
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Explore => "explore",
+            Self::Verifier => "verifier",
+            Self::Worker => "worker",
+        }
+    }
+
+    pub(crate) const fn is_read_only(self) -> bool {
+        !matches!(self, Self::Worker)
+    }
+
+    fn system_prompt(self) -> &'static str {
+        match self {
+            Self::Explore => {
+                "Read-only explore subagent. Inspect files with read/grep/glob/diff and return a concise, factual summary with exact file paths and line numbers."
+            }
+            Self::Verifier => {
+                "Independent read-only verifier. Verify the claim directly against workspace files and return confirmed or refuted with exact file paths and evidence."
+            }
+            Self::Worker => {
+                "Focused worker subagent. Complete the requested task using the allowed workspace tools, verify your changes, and return a concise summary of edits and test results."
+            }
+        }
+    }
+}
+
+/// Canonical tool schema for `spawn_subagent`.
+#[must_use]
+pub(crate) fn spawn_subagent_schema() -> Value {
+    json!({
+        "name": "spawn_subagent",
+        "description": "Spawn a stateless bounded subagent to inspect files or perform a focused task, returning a structured result to this turn.",
+        "parameters": crate::tools::parse_schema(
+            r#"{"type":"object","properties":{"task":{"type":"string","description":"Clear, self-contained task prompt for the subagent."},"mode":{"type":"string","enum":["explore","verifier","worker"],"description":"Capability mode: explore (read-only), verifier (read-only), or worker (read/write if parent allows)."},"max_steps":{"type":"integer","description":"Optional step budget (1..=12, default 6)."}},"required":["task"]}"#
+        )
+    })
+}
+
+/// Computes the monotonically attenuated tool allowlist for a stateless subagent.
+#[must_use]
+pub(crate) fn allowed_tools_for_subagent(
+    mode: SubagentMode,
+    parent_thread_mode: ThreadMode,
+    parent_catalog: &ActiveToolCatalog,
+) -> Vec<String> {
+    let effective_read_only = mode.is_read_only() || parent_thread_mode == ThreadMode::Plan;
+    let candidates = if effective_read_only {
+        READ_ONLY_TOOLS
+    } else {
+        READ_WRITE_TOOLS
+    };
+    candidates
+        .iter()
+        .filter(|&&name| {
+            parent_catalog
+                .permissions
+                .get(name)
+                .copied()
+                .is_none_or(|p| p != ToolPermission::Off)
+        })
+        .map(|&name| name.to_owned())
+        .collect()
+}
+
+/// Entry point called by `agent_tools::dispatch_with_progress` for `spawn_subagent`.
+pub(crate) async fn dispatch_spawn_subagent(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    parent_catalog: &ActiveToolCatalog,
+    helper: &HelperContext<'_>,
+    thread_id: &str,
+    run_id: &str,
+    args: &Value,
+) -> BistreResult<ToolExecutionOutput> {
+    let task = args
+        .get("task")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_task"))?;
+
+    let mode = args
+        .get("mode")
+        .and_then(Value::as_str)
+        .map_or(SubagentMode::Explore, SubagentMode::parse);
+    let max_steps = args
+        .get("max_steps")
+        .and_then(Value::as_u64)
+        .and_then(|v| match u32::try_from(v) {
+            Ok(n) => Some(n),
+            Err(_) => None,
+        })
+        .map_or(6, |v| v.clamp(1, MAX_SUBAGENT_STEPS));
+
+    let parent_mode = if parent_catalog.read_only {
+        ThreadMode::Plan
+    } else {
+        ThreadMode::Act
+    };
+    let allowed = allowed_tools_for_subagent(mode, parent_mode, parent_catalog);
+    let child_schemas: Vec<Value> = parent_catalog
+        .canonical_schemas
+        .iter()
+        .filter(|schema| {
+            schema
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|n| allowed.iter().any(|a| a == n))
+        })
+        .cloned()
+        .collect();
+    let sub_catalog = ActiveToolCatalog {
+        canonical_schemas: child_schemas,
+        workspace_root: parent_catalog.workspace_root.clone(),
+        workspace_roots: parent_catalog.workspace_roots.clone(),
+        permissions: parent_catalog.permissions.clone(),
+        trust_preset: parent_catalog.trust_preset,
+        read_only: mode.is_read_only() || parent_catalog.read_only,
+        ..ActiveToolCatalog::default()
+    };
+    let tools_wire = sub_catalog.wire_tools_for_dialect(helper.provider.dialect);
+
+    let mut history = vec![synthetic_node(thread_id, NodeRole::User, task.to_owned())];
+    let system_prompt = mode.system_prompt().to_owned();
+    let prov_adv = crate::provider_prefs::load_provider_advanced(storage, &helper.provider.id);
+    let (cancel_tok, _guard) =
+        crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(helper.cancel_flag);
+    let fut = async {
+        let mut final_text = String::new();
+        for _step in 0..max_steps {
+            if helper.cancel_flag.load(Ordering::Relaxed) {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::ProviderRequestFailed,
+                    "subagent_cancelled",
+                ));
+            }
+            let gen_params = GenerationParams {
+                reasoning_effort: ReasoningEffort::Low,
+                ..GenerationParams::default()
+            };
+            let opts = StreamRequestOptions {
+                tools_wire: (!tools_wire.is_empty()).then_some(tools_wire.as_slice()),
+                private_requests: true,
+                allow_insecure_http: prov_adv.allow_insecure_http,
+                storage: Some(storage),
+                endpoint_path: prov_adv.endpoint_path.as_deref(),
+                auth_mode: prov_adv.auth_mode,
+                disable_legacy_fallback: !prov_adv.use_legacy_fallback,
+                ..StreamRequestOptions::default()
+            };
+            let outcome = stream_completion_with_options(
+                &services.http,
+                helper.provider,
+                helper.keys,
+                helper.model,
+                &system_prompt,
+                &history,
+                gen_params,
+                Some(&services.data_dir),
+                &opts,
+                helper.cancel_flag,
+                |_| {},
+                |_| {},
+            )
+            .await?;
+
+            let rates = prov_adv.resolve_rates(
+                helper.model,
+                services
+                    .pricing
+                    .snapshot()
+                    .lookup(&crate::registry::CatalogScope::ANY, helper.model),
+            );
+            let cost =
+                crate::providers::estimate_cost_micros(helper.provider, rates, &outcome.usage)
+                    .unwrap_or(bistre_protocol::MoneyMicros::ZERO);
+            if let Err(err) = storage.record_wallet_entry_with_usage(
+                Some(thread_id.to_owned()),
+                helper.provider.id.clone(),
+                helper.model.to_owned(),
+                cost,
+                outcome.usage.input_tokens,
+                outcome.usage.output_tokens,
+                "settled".to_owned(),
+                bistre_protocol::SpendPurpose::Helper,
+            ) {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "subagent wallet spend record failed"
+                );
+            }
+
+            if !outcome.full_text.trim().is_empty() {
+                final_text = outcome.full_text.clone();
+            }
+            if outcome.tool_calls.is_empty() {
+                break;
+            }
+            history.push(synthetic_node(
+                thread_id,
+                NodeRole::Assistant,
+                outcome.full_text,
+            ));
+
+            let mut tool_outputs = Vec::new();
+            for call in outcome.tool_calls {
+                if !allowed.iter().any(|a| a == &call.name) {
+                    tool_outputs.push(format!(
+                        "[tool {} denied: outside subagent allowlist]",
+                        call.name
+                    ));
+                    continue;
+                }
+                let parsed: Value =
+                    serde_json::from_str(&call.arguments_json).unwrap_or_else(|_| json!({}));
+                let res = dispatch_single_tool(
+                    storage,
+                    services,
+                    &sub_catalog,
+                    thread_id,
+                    run_id,
+                    None,
+                    &call.name,
+                    &parsed,
+                    None,
+                    &cancel_tok,
+                )
+                .await;
+                match res {
+                    Ok(out) => tool_outputs.push(format!("[{}]: {}", call.name, out.output_text)),
+                    Err(err) => {
+                        tool_outputs.push(format!("[{} error]: {}", call.name, err.key.as_key()));
+                    }
+                }
+            }
+            history.push(synthetic_node(
+                thread_id,
+                NodeRole::User,
+                tool_outputs.join("\n\n"),
+            ));
+        }
+        Ok(final_text)
+    };
+
+    let raw_summary = match tokio::time::timeout(SUBAGENT_TIMEOUT, fut).await {
+        Ok(Ok(text)) => text,
+        Ok(Err(err)) => return Err(err),
+        Err(_) => {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ProviderRequestFailed,
+                "subagent_timeout",
+            ));
+        }
+    };
+
+    let bounded: String = raw_summary
+        .chars()
+        .take(MAX_SUBAGENT_OUTPUT_CHARS)
+        .collect();
+    let wrapped = wrap_untrusted(&format!("subagent:{}", mode.as_str()), &bounded);
+    Ok(ToolExecutionOutput::simple(
+        "spawn_subagent",
+        ToolRiskTier::Tier2ExternalSideEffect,
+        true,
+        format!("subagent ({}) completed", mode.as_str()),
+        wrapped,
+    ))
+}
+
+fn synthetic_node(thread_id: &str, role: NodeRole, content: String) -> NodeRecord {
+    NodeRecord {
+        id: Uuid::now_v7().to_string(),
+        thread_id: thread_id.to_owned(),
+        parent_id: None,
+        role,
+        content,
+        provider_meta_json: None,
+        created_at_ms: crate::turn_context::utc_now_unix_ms(),
+    }
+}

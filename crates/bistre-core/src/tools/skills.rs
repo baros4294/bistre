@@ -248,9 +248,8 @@ fn relative_skill_path(
 /// boundary tags (`D1-04`).
 #[must_use]
 pub(crate) fn format_untrusted_instruction(file_name: &str, text: &str) -> String {
-    format!(
-        "<untrusted_workspace_file name=\"{file_name}\">\n[Workspace instructions from {file_name}]\n{text}\n</untrusted_workspace_file>"
-    )
+    let body = format!("[Workspace instructions from {file_name}]\n{text}");
+    crate::tools::untrusted::wrap_untrusted(&format!("workspace_file:{file_name}"), &body)
 }
 
 pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult<String> {
@@ -319,8 +318,216 @@ pub fn discover_workspace_instructions(workspace_root: &Path) -> Vec<(PathBuf, S
 }
 
 pub(crate) fn parse_skill_frontmatter(raw: &str, fallback_name: &str) -> (String, String) {
-    let fm = crate::context::skills::parse_full_frontmatter(raw, fallback_name);
-    (fm.name, fm.description)
+    let mut name = fallback_name.to_owned();
+    let mut description = String::new();
+    let trimmed = raw.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("---")
+        && let Some(end) = rest.find("\n---")
+        && let Some(block) = rest.get(..end)
+    {
+        for line in block.lines() {
+            if let Some((k, v)) = line.split_once(':') {
+                let key = k.trim();
+                let val = v.trim().trim_matches('"').trim_matches('\'').trim();
+                if key.eq_ignore_ascii_case("name") && !val.is_empty() {
+                    val.clone_into(&mut name);
+                } else if key.eq_ignore_ascii_case("description") && !val.is_empty() {
+                    val.clone_into(&mut description);
+                }
+            }
+        }
+    }
+    (name, description)
+}
+
+const DISABLED_SKILLS_KV_PREFIX: &str = "skills.disabled:";
+
+fn load_disabled_skill_slugs(
+    storage: &bistre_storage::StorageHandle,
+    thread_id: Option<&str>,
+) -> std::collections::HashSet<String> {
+    let key = match thread_id {
+        Some(tid) if !tid.trim().is_empty() => format!("{DISABLED_SKILLS_KV_PREFIX}{}", tid.trim()),
+        _ => format!("{DISABLED_SKILLS_KV_PREFIX}global"),
+    };
+    let raw = match storage.get_kv_meta(&key) {
+        Ok(Some(raw)) => raw,
+        Ok(None) => return std::collections::HashSet::new(),
+        Err(err) => {
+            tracing::warn!(key = %key, error = %err, "skills_disabled_kv_read_failed");
+            return std::collections::HashSet::new();
+        }
+    };
+    match serde_json::from_str::<std::collections::HashSet<String>>(&raw) {
+        Ok(set) => set,
+        Err(err) => {
+            tracing::warn!(key = %key, error = %err, "skills_disabled_kv_parse_failed");
+            std::collections::HashSet::new()
+        }
+    }
+}
+
+fn discover_all_skills_entries(
+    storage: &bistre_storage::StorageHandle,
+    workspace_roots: &[PathBuf],
+) -> Vec<SkillIndexEntry> {
+    let mut all = Vec::new();
+    for root in workspace_roots {
+        all.extend(discover_workspace_skills(root));
+    }
+    if let Some(home) = crate::tools::rules::resolve_user_home_dir() {
+        for user_root in user_global_skill_roots(storage, Some(&home)) {
+            all.extend(discover_skills_in(&user_root));
+        }
+    }
+    all
+}
+
+/// Builds the prompt index section listing discovered markdown skills across workspace + user folders.
+pub(crate) fn build_skills_index_section(
+    storage: &bistre_storage::StorageHandle,
+    workspace_roots: &[PathBuf],
+) -> String {
+    let disabled = load_disabled_skill_slugs(storage, None);
+    let entries: Vec<_> = discover_all_skills_entries(storage, workspace_roots)
+        .into_iter()
+        .filter(|e| !disabled.contains(&e.name))
+        .collect();
+    if entries.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from(
+        "[Available workspace skills]\nCall `skill_load(name)` when a skill applies:\n",
+    );
+    for entry in entries.into_iter().take(48) {
+        out.push_str("- ");
+        out.push_str(&entry.name);
+        if !entry.description.is_empty() {
+            out.push_str(": ");
+            out.push_str(&entry.description);
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Dispatches `skill_load` against workspace and user-global markdown skill folders,
+/// wrapping the returned skill body in a randomized-nonce `wrap_untrusted` envelope.
+pub(crate) fn dispatch_skill_load(
+    storage: &bistre_storage::StorageHandle,
+    workspace_roots: &[PathBuf],
+    args: &serde_json::Value,
+) -> BistreResult<crate::ToolExecutionOutput> {
+    let requested = args
+        .get("name")
+        .or_else(|| args.get("skill"))
+        .or_else(|| args.get("path"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| crate::tool_spill::err_invalid("missing_skill_name"))?;
+
+    let entries = discover_all_skills_entries(storage, workspace_roots);
+    let found = entries
+        .into_iter()
+        .find(|e| e.name.eq_ignore_ascii_case(requested) || e.path == requested)
+        .ok_or_else(|| crate::tool_spill::err_not_found("skill_not_found"))?;
+
+    let skill_path = PathBuf::from(&found.path);
+    let body = workspace_roots
+        .iter()
+        .find_map(|root| match load_skill_body(root, &skill_path) {
+            Ok(text) => Some(text),
+            Err(_) => None,
+        })
+        .or_else(|| {
+            let parent = skill_path.parent()?.parent()?;
+            match load_skill_body(parent, &skill_path) {
+                Ok(text) => Some(text),
+                Err(_) => None,
+            }
+        })
+        .ok_or_else(|| crate::tool_spill::err_not_found("skill_read"))?;
+
+    Ok(crate::ToolExecutionOutput::simple(
+        "skill_load",
+        bistre_protocol::ToolRiskTier::Tier1ReversibleEdit,
+        true,
+        format!("loaded skill {}", found.name),
+        crate::tools::untrusted::wrap_untrusted(&format!("skill:{}", found.name), &body),
+    ))
+}
+
+/// Lists discovered markdown skills with their enabled state for Settings / IPC.
+pub(crate) fn list_skills_state_entries(
+    storage: &bistre_storage::StorageHandle,
+    thread_id: Option<&str>,
+) -> Vec<bistre_protocol::SkillStateEntry> {
+    let roots = crate::agent_context::workspace_roots_for(storage, thread_id);
+    let disabled_global = load_disabled_skill_slugs(storage, None);
+    let disabled_thread = thread_id.map_or_else(std::collections::HashSet::new, |tid| {
+        load_disabled_skill_slugs(storage, Some(tid))
+    });
+    discover_all_skills_entries(storage, &roots)
+        .into_iter()
+        .map(|entry| {
+            let enabled_global = !disabled_global.contains(&entry.name);
+            let enabled_thread = thread_id.map(|_| !disabled_thread.contains(&entry.name));
+            let effective_enabled = enabled_global && enabled_thread.unwrap_or(true);
+            bistre_protocol::SkillStateEntry {
+                slug: entry.name.clone(),
+                name: entry.name,
+                description: entry.description,
+                source: "markdown".to_owned(),
+                enabled_global,
+                enabled_thread,
+                effective_enabled,
+                loaded: false,
+                not_sent: !effective_enabled,
+                read_only: false,
+                disable_model_invocation: false,
+            }
+        })
+        .collect()
+}
+
+/// Toggles enabled state for a skill slug in `kv_meta`.
+pub(crate) fn set_skill_enabled_state(
+    storage: &bistre_storage::StorageHandle,
+    slug: &str,
+    enabled: bool,
+    thread_id: Option<&str>,
+) -> BistreResult<bistre_protocol::SkillStateEntry> {
+    let clean = slug.trim();
+    if clean.is_empty() {
+        return Err(crate::tool_spill::err_invalid("empty_skill_slug"));
+    }
+    let key = match thread_id {
+        Some(tid) if !tid.trim().is_empty() => format!("{DISABLED_SKILLS_KV_PREFIX}{}", tid.trim()),
+        _ => format!("{DISABLED_SKILLS_KV_PREFIX}global"),
+    };
+    let mut disabled = load_disabled_skill_slugs(storage, thread_id);
+    if enabled {
+        disabled.remove(clean);
+    } else {
+        disabled.insert(clean.to_owned());
+    }
+    let encoded = serde_json::to_string(&disabled)
+        .map_err(|_| crate::tool_spill::err_internal("skill_state_encode"))?;
+    storage.set_kv_meta(key, encoded)?;
+    Ok(bistre_protocol::SkillStateEntry {
+        slug: clean.to_owned(),
+        name: clean.to_owned(),
+        description: String::new(),
+        source: "markdown".to_owned(),
+        enabled_global: if thread_id.is_none() { enabled } else { true },
+        enabled_thread: thread_id.map(|_| enabled),
+        effective_enabled: enabled,
+        loaded: false,
+        not_sent: !enabled,
+        read_only: false,
+        disable_model_invocation: false,
+    })
 }
 
 #[cfg(test)]

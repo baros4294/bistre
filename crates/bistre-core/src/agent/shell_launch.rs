@@ -236,7 +236,7 @@ async fn dispatch_android_shell(
     storage: &std::sync::Arc<bistre_storage::StorageHandle>,
     services: &crate::engine_runs::StreamServices,
     catalog: &super::agent_tools::ActiveToolCatalog,
-    helper: &crate::delegate::HelperContext<'_>,
+    helper: &crate::agent::spawn_subagent::HelperContext<'_>,
     events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
     thread_id: &str,
     run_id: &str,
@@ -278,7 +278,7 @@ pub(super) async fn dispatch_shell_tool(
     storage: &std::sync::Arc<bistre_storage::StorageHandle>,
     services: &crate::engine_runs::StreamServices,
     catalog: &super::agent_tools::ActiveToolCatalog,
-    helper: &crate::delegate::HelperContext<'_>,
+    helper: &crate::agent::spawn_subagent::HelperContext<'_>,
     events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
     thread_id: &str,
     run_id: &str,
@@ -289,14 +289,6 @@ pub(super) async fn dispatch_shell_tool(
 ) -> bistre_protocol::BistreResult<crate::ToolExecutionOutput> {
     use bistre_protocol::{BistreError, DiagnosticKey};
     use serde_json::Value;
-
-    let _build_permit = if let Some(cmd) = args.get("command").and_then(Value::as_str)
-        && crate::agent::subagent::scheduler::AdaptiveScheduler::is_heavy_build_command(cmd)
-    {
-        Some(services.subagent_scheduler.acquire_build_permit().await)
-    } else {
-        None
-    };
 
     if !cfg!(target_os = "android") {
         let force_bg = args

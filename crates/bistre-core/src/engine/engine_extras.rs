@@ -22,7 +22,7 @@ use crate::{
     media_fallback::transcribe_ephemeral_wav,
     off_worker::blocking,
     voice::{SpeechOptions, settle_tts_cost_micros, synthesize_speech_with_privacy},
-    {BoxFuture, InProcessEngine, attachments, providers, storage_files},
+    {BoxFuture, InProcessEngine, attachments, storage_files},
 };
 
 impl InProcessEngine {
@@ -111,7 +111,7 @@ impl InProcessEngine {
             "draft_clear",
             self.storage.save_draft(thread_id, String::new()),
         );
-        self.spawn_prepared_stream(turn, user_node.id.clone(), origin, None)?;
+        self.spawn_prepared_stream(turn, user_node.id.clone(), origin)?;
         Ok(user_node)
     }
 
@@ -280,54 +280,6 @@ impl InProcessEngine {
             headers_json,
             body_json,
         )
-    }
-
-    /// Encodes a provider profile and its advanced settings as an `ai-provider:v1:` share code.
-    /// API keys are excluded unless `include_api_key` is explicitly `true`.
-    pub(crate) fn export_provider_share_code_inner(
-        &self,
-        provider_id: &str,
-        include_api_key: bool,
-    ) -> BistreResult<String> {
-        let profile = self.require_hydrated_provider(provider_id)?;
-        let adv = crate::provider_prefs::load_provider_advanced(&self.storage, provider_id);
-        let key_opt = if include_api_key {
-            self.load_key_ring(provider_id)?
-                .rotation()
-                .first()
-                .copied()
-                .filter(|k| !k.is_empty())
-                .map(str::to_owned)
-        } else {
-            None
-        };
-        crate::provider_prefs::export_provider_share_code(&profile, &adv, key_opt.as_deref())
-    }
-
-    /// Imports an `ai-provider:v1:` share code as a brand-new provider profile (fresh UUID,
-    /// HTTP(S)-validated base URL, advanced settings preserved).
-    pub(crate) fn import_provider_share_code_inner(
-        &self,
-        code: &str,
-    ) -> BistreResult<bistre_protocol::ProviderProfile> {
-        let payload = crate::provider_prefs::import_provider_share_code(code)?;
-        let dialect = bistre_protocol::ProviderDialect::parse(&payload.dialect);
-        let created = self.storage.create_provider(
-            payload.name.trim(),
-            dialect,
-            payload.base_url.trim(),
-            payload.default_model.trim(),
-            "",
-            "",
-        )?;
-        let adv_json = providers::provider_share::adv_json_for_payload(&payload);
-        self.storage
-            .set_kv_meta(format!("provider.adv:{}", created.id), adv_json)?;
-        let updated = match payload.api_key.as_deref() {
-            Some(key) => self.store_provider_keys(&created.id, key, true)?,
-            None => None,
-        };
-        Ok(self.hydrate_provider(updated.unwrap_or(created)))
     }
 
     /// Transcribes a desktop dictation WAV clip through the configured or discovered STT provider

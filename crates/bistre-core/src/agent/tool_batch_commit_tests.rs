@@ -9,9 +9,9 @@ use tempfile::tempdir;
 use tokio::sync::Notify;
 
 use crate::agent::RunApprovalPolicy;
+use crate::agent::spawn_subagent::HelperContext;
 use crate::agent_tools::{ActiveToolCatalog, execute_tool_batch, resolve_active_tool_catalog};
 use crate::credentials::KeyRing;
-use crate::delegate::HelperContext;
 use crate::replay_policy::StoredToolCall;
 
 struct BatchFixture {
