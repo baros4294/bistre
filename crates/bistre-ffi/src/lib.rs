@@ -36,6 +36,32 @@ pub mod api;
 pub mod frb_generated;
 mod state;
 
+/// Returns freed native heap pages back to Android via Bionic Scudo `mallopt`.
+/// No-op on non-Android platforms.
+pub(crate) fn purge_android_allocator_caches() {
+    #[cfg(target_os = "android")]
+    {
+        const M_DECAY_TIME: core::ffi::c_int = -100;
+        const M_PURGE: core::ffi::c_int = -101;
+        #[expect(
+            unsafe_code,
+            reason = "Standard Android Bionic libc mallopt(M_DECAY_TIME/M_PURGE) returns freed native heap pages to the OS."
+        )]
+        unsafe extern "C" {
+            fn mallopt(param: core::ffi::c_int, value: core::ffi::c_int) -> core::ffi::c_int;
+        }
+        #[expect(
+            unsafe_code,
+            reason = "mallopt with documented Android Bionic M_DECAY_TIME and M_PURGE constants is thread-safe and returns 0/1 without side effects on unsupported APIs."
+        )]
+        // SAFETY: `mallopt` is a thread-safe Bionic libc function taking integer option codes.
+        unsafe {
+            let _decay_rc = mallopt(M_DECAY_TIME, 1);
+            let _purge_rc = mallopt(M_PURGE, 0);
+        }
+    }
+}
+
 /// Initializes `rustls-platform-verifier` with the Android application context and class loader.
 /// Must be called from `MainActivity` before the first HTTPS request on Android.
 #[cfg(target_os = "android")]

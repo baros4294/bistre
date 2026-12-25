@@ -26,6 +26,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.profileinstaller.ProfileInstaller
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.BinaryMessenger
@@ -256,6 +257,9 @@ class MainActivity : FlutterActivity() {
             }
         })
         lifecycleCoordinator.executeIo {
+            runCatching {
+                installBaselineProfileIfNeeded(appContext)
+            }
             runCatching {
                 SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_PICKED_DIR))
                 SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_EXPORTS_DIR))
@@ -1282,6 +1286,9 @@ class MainActivity : FlutterActivity() {
         @Volatile
         internal var tlsVerifierInitHook: ((Context) -> Boolean)? = null
 
+        @Volatile
+        internal var profileInstallHook: ((Context) -> Unit)? = null
+
         @JvmStatic
         private external fun nativeInitTlsVerifier(context: Context): Boolean
 
@@ -1289,7 +1296,24 @@ class MainActivity : FlutterActivity() {
             synchronized(this) {
                 tlsVerifierInitialized = false
                 tlsVerifierInitHook = null
+                profileInstallHook = null
             }
+        }
+
+        private fun installBaselineProfileIfNeeded(appContext: Context) {
+            val hook = profileInstallHook
+            if (hook != null) {
+                hook(appContext)
+                return
+            }
+            ProfileInstaller.writeProfile(
+                appContext,
+                { it.run() },
+                object : ProfileInstaller.DiagnosticsCallback {
+                    override fun onDiagnosticReceived(code: Int, data: Any?) {}
+                    override fun onResultReceived(code: Int, data: Any?) {}
+                },
+            )
         }
 
         internal fun setActivePowerChannelForTest(channel: MethodChannel?) {

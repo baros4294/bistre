@@ -5121,7 +5121,7 @@
       "placeholders": {}
     },
     "plan.approval.approve": {
-      "message": "Duyệt & chạy",
+      "message": "Duyệt",
       "context": "Primary button on plan approval card: switches to Act mode and begins execution",
       "tone": "concise_action",
       "max_chars": 24,

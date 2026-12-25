@@ -6,9 +6,11 @@ import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Callable
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -20,10 +22,20 @@ internal class AndroidLifecycleCoordinator(
     private val injectedExecutor: ExecutorService? = null,
 ) {
     private val lazyExecutor = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        Executors.newSingleThreadExecutor { r ->
+        ThreadPoolExecutor(
+            1,
+            1,
+            IDLE_IO_THREAD_KEEP_ALIVE_SECONDS,
+            TimeUnit.SECONDS,
+            LinkedBlockingQueue(),
+        ) { r ->
             Thread(r, "bistre-android-io").apply { isDaemon = true }
+        }.apply {
+            allowCoreThreadTimeOut(true)
         }
     }
+    internal val defaultIoPoolForTest: ThreadPoolExecutor
+        get() = lazyExecutor.value
     private val ioExecutor: ExecutorService
         get() = injectedExecutor ?: lazyExecutor.value
     private val destroyed = AtomicBoolean(false)
@@ -195,5 +207,9 @@ internal class AndroidLifecycleCoordinator(
         } else if (lazyExecutor.isInitialized()) {
             lazyExecutor.value.shutdownNow()
         }
+    }
+
+    companion object {
+        internal const val IDLE_IO_THREAD_KEEP_ALIVE_SECONDS = 3L
     }
 }

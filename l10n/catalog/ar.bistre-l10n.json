@@ -5121,7 +5121,7 @@
       "placeholders": {}
     },
     "plan.approval.approve": {
-      "message": "موافقة وتنفيذ",
+      "message": "موافقة",
       "context": "Primary button on plan approval card: switches to Act mode and begins execution",
       "tone": "concise_action",
       "max_chars": 24,
