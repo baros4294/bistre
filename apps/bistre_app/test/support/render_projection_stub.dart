@@ -243,15 +243,16 @@ List<EngineRenderStep> _collectSteps(
           hasSignature: m.hasSignature,
         ),
       );
-    } else if (n.role == 'tool' && showTools && m.toolResultName != null) {
+    } else if (n.role == 'tool' && showTools) {
+      final name = m.toolResultName ?? '';
       final call = callsById[m.toolResultId];
       out.add(
         EngineRenderStep(
           id: m.toolResultId?.isNotEmpty == true ? m.toolResultId! : n.id,
           kind: 'tool_call',
           index: stepIdx++,
-          toolName: m.toolResultName!,
-          summary: _toolSummary(m.toolResultName!, call?.argsJson),
+          toolName: name,
+          summary: _toolSummary(name, call?.argsJson),
           status: m.isError ? 'failed' : 'completed',
           text: n.content,
           argumentsJson: call?.argsJson ?? '',
@@ -445,11 +446,14 @@ class _Meta {
           if (c is Map)
             _Call(
               (c['call_id'] as String?) ?? (c['id'] as String?) ?? '',
-              c['arguments_json'] as String? ?? '',
+              (c['arguments_json'] as String?) ??
+                  (c['arguments'] as String?) ??
+                  '',
             ),
       ],
-      toolResultId: tr?['call_id'] as String?,
-      toolResultName: tr?['name'] as String?,
+      toolResultId:
+          (tr?['call_id'] as String?) ?? (j['tool_call_id'] as String?),
+      toolResultName: (tr?['name'] as String?) ?? (j['name'] as String?),
       isError: tr?['is_error'] as bool? ?? false,
       thinking:
           (j['thinking_text'] as String?) ??
