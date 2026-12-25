@@ -84,6 +84,7 @@ void main() {
         await gw.shutdown();
       });
       await ctrl.bootstrap('/tmp/bistre_schema_synthetic');
+      await tester.pumpAndSettle();
       await ctrl.refreshSettingsProjection();
 
       final actions = <String>[];
