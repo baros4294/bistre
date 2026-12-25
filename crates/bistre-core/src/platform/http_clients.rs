@@ -33,7 +33,7 @@ const USER_AGENT: &str = concat!("Bistre/", env!("CARGO_PKG_VERSION"));
 /// Hard global ceiling on bodies read through [`read_body_capped`].
 pub(crate) const MAX_CAPPED_BODY_BYTES: usize = 256 * 1024 * 1024;
 
-/// Monotonic generation bumped on OS wake / network restoration so idle TCP/HTTP2 pools drop.
+/// Monotonic generation bumped on OS wake / network restoration so idle TCP/HTTP pools drop.
 static HTTP_POOL_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// Process-wide swappable provider pool cleared immediately on OS sleep/wake (`D5-4`).
@@ -152,9 +152,6 @@ fn provider_client_builder() -> reqwest::ClientBuilder {
         .read_timeout(INITIAL_LINE_TIMEOUT)
         .tcp_keepalive(Duration::from_secs(15))
         .pool_idle_timeout(Duration::from_mins(1))
-        .http2_keep_alive_interval(Some(Duration::from_secs(20)))
-        .http2_keep_alive_timeout(Duration::from_secs(10))
-        .http2_keep_alive_while_idle(false)
 }
 
 /// Most redirects an OTA feed or artifact request follows.

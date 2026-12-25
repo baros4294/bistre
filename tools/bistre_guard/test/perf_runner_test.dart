@@ -230,4 +230,12 @@ void main() {
     expect(linuxIdleThreadsBudget, 26);
     expect(daemonIdleThreadsBudget, 6);
   });
+
+  test('locks tightened desktop daemon and FFI binary size budgets', () {
+    expect(desktopDaemonBudgetKib, 13312);
+    expect(desktopDaemonHardFailKib, 14848);
+    expect(desktopFfiLibBudgetKib, 2048);
+    expect(desktopFfiLibHardFailKib, 2355);
+    expect(desktopBundleBudgetMb, 33);
+  });
 }
