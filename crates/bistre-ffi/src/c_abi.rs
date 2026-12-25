@@ -4,7 +4,9 @@
 //! invoked from the shared bounded Tokio runtime. Heap buffers returned across FFI
 //! must be released by Dart via [`bistre_free_bytes`].
 
+use std::borrow::Cow;
 use std::future::Future;
+use std::mem::MaybeUninit;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 
@@ -76,12 +78,18 @@ unsafe fn read_utf8(ptr: *const u8, len: usize) -> Result<String, String> {
 
 #[expect(
     unsafe_code,
-    reason = "Audited C-ABI boundary decoding caller-owned UTF-8 strings lossily for pure helpers."
+    reason = "Audited C-ABI boundary borrowing caller-owned UTF-8 slices without copying."
 )]
-unsafe fn read_utf8_lossy(ptr: *const u8, len: usize) -> String {
-    // SAFETY: Caller guarantees `ptr` is valid for `len` bytes for the duration of the call.
-    let bytes = unsafe { read_bytes(ptr, len) };
-    String::from_utf8_lossy(&bytes).into_owned()
+unsafe fn borrow_utf8_lossy<'a>(ptr: *const u8, len: usize) -> Cow<'a, str> {
+    if ptr.is_null() || len == 0 {
+        return Cow::Borrowed("");
+    }
+    // SAFETY: Caller guarantees `ptr` is valid for `len` bytes for the duration of `'a`.
+    let bytes = unsafe { core::slice::from_raw_parts(ptr, len) };
+    std::str::from_utf8(bytes).map_or_else(
+        |_| Cow::Owned(String::from_utf8_lossy(bytes).into_owned()),
+        Cow::Borrowed,
+    )
 }
 
 fn report_panic(req_id: u64, cb: BistreAsyncCallback) {
@@ -138,8 +146,8 @@ fn encode_event_payload(frame: &EventFrame) -> Vec<u8> {
     out
 }
 
-/// Allocates a zeroed byte buffer of length `len` for passing inputs across C-ABI.
-/// Must be freed with [`bistre_free_bytes`].
+/// Allocates an uninitialized byte buffer of length `len` for passing inputs across C-ABI.
+/// Caller must initialize bytes before reading and free with [`bistre_free_bytes`].
 #[expect(
     unsafe_code,
     reason = "Audited C-ABI allocator matching bistre_free_bytes."
@@ -149,7 +157,11 @@ pub extern "C" fn bistre_alloc_bytes(len: usize) -> *mut u8 {
     if len == 0 {
         return ptr::null_mut();
     }
-    catch_unwind(|| into_raw_buf(vec![0u8; len]).ptr).unwrap_or(ptr::null_mut())
+    catch_unwind(|| {
+        let boxed: Box<[MaybeUninit<u8>]> = Box::new_uninit_slice(len);
+        Box::into_raw(boxed).cast::<u8>()
+    })
+    .unwrap_or(ptr::null_mut())
 }
 
 /// Frees a byte buffer previously allocated and returned by a `bistre_*` C-ABI function.
@@ -166,8 +178,9 @@ pub unsafe extern "C" fn bistre_free_bytes(ptr: *mut u8, len: usize) {
         return;
     }
     if catch_unwind(AssertUnwindSafe(|| {
-        let slice_ptr = ptr::slice_from_raw_parts_mut(ptr, len);
-        // SAFETY: `ptr` and `len` originate from `into_raw_buf` via `Box<[u8]>::into_raw`.
+        let slice_ptr = ptr::slice_from_raw_parts_mut(ptr.cast::<MaybeUninit<u8>>(), len);
+        // SAFETY: `ptr` and `len` originate from `into_raw_buf` or `bistre_alloc_bytes`,
+        // both backed by `Box<[u8]>` / `Box<[MaybeUninit<u8>]>` with identical layout.
         drop(unsafe { Box::from_raw(slice_ptr) });
     }))
     .is_err()
@@ -206,9 +219,9 @@ pub unsafe extern "C" fn bistre_resolve_provider_endpoint_json(
 ) -> BistreBuf {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
-        let dialect = unsafe { read_utf8_lossy(dialect_ptr, dialect_len) };
+        let dialect = unsafe { borrow_utf8_lossy(dialect_ptr, dialect_len) };
         // SAFETY: Caller upholds valid slice bounds for the call duration.
-        let base_url = unsafe { read_utf8_lossy(base_url_ptr, base_url_len) };
+        let base_url = unsafe { borrow_utf8_lossy(base_url_ptr, base_url_len) };
         string_to_buf(api::resolve_provider_endpoint_json(&dialect, &base_url))
     }))
     .unwrap_or_else(|_| string_to_buf("{}".to_owned()))
@@ -234,7 +247,7 @@ pub unsafe extern "C" fn bistre_parse_markdown_ast_json(
 ) -> BistreBuf {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
-        let md = unsafe { read_utf8_lossy(md_ptr, md_len) };
+        let md = unsafe { borrow_utf8_lossy(md_ptr, md_len) };
         string_to_buf(api::parse_markdown_ast_json(&md))
     }))
     .unwrap_or_else(|_| string_to_buf(r#"{"schema_version":1,"blocks":[]}"#.to_owned()))
@@ -583,5 +596,64 @@ pub extern "C" fn bistre_linux_clipboard_attachments(req_id: u64, cb: BistreAsyn
     .is_err()
     {
         report_panic(req_id, cb);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[expect(unsafe_code, reason = "Testing C-ABI UTF-8 borrow helper.")]
+    fn borrow_utf8_lossy_zero_copy_valid() {
+        let valid = "hello **world**";
+        // SAFETY: `valid` is a live `&str` slice valid for `valid.len()` bytes.
+        let borrowed = unsafe { borrow_utf8_lossy(valid.as_ptr(), valid.len()) };
+        assert!(matches!(borrowed, Cow::Borrowed(_)));
+        assert_eq!(borrowed.as_ref(), valid);
+        assert_eq!(borrowed.as_ptr(), valid.as_ptr());
+
+        let invalid = [b'a', 0xFF, b'b'];
+        // SAFETY: `invalid` is a live stack array valid for `invalid.len()` bytes.
+        let owned = unsafe { borrow_utf8_lossy(invalid.as_ptr(), invalid.len()) };
+        assert!(matches!(owned, Cow::Owned(_)));
+        assert_eq!(owned.as_ref(), "a\u{FFFD}b");
+
+        // SAFETY: Null pointer with length 0 is explicitly handled as empty.
+        let empty = unsafe { borrow_utf8_lossy(ptr::null(), 0) };
+        assert!(matches!(empty, Cow::Borrowed("")));
+    }
+
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "Testing C-ABI alloc, parse, and free roundtrip."
+    )]
+    fn alloc_parse_free_roundtrip() {
+        assert!(bistre_alloc_bytes(0).is_null());
+
+        let md = b"# Heading\n\nBody text\n";
+        let ptr = bistre_alloc_bytes(md.len());
+        assert!(!ptr.is_null());
+        // SAFETY: `ptr` was allocated for `md.len()` bytes and does not overlap `md`.
+        unsafe {
+            ptr::copy_nonoverlapping(md.as_ptr(), ptr, md.len());
+        }
+        // SAFETY: `ptr` now holds `md.len()` initialized UTF-8 bytes.
+        let out = unsafe { bistre_parse_markdown_ast_json(ptr, md.len()) };
+        // SAFETY: `ptr` and `md.len()` came from `bistre_alloc_bytes` and are freed once.
+        unsafe {
+            bistre_free_bytes(ptr, md.len());
+        }
+        assert!(!out.ptr.is_null());
+        assert!(out.len > 0);
+        // SAFETY: `out.ptr` is valid for `out.len` bytes until freed below.
+        let json = unsafe { borrow_utf8_lossy(out.ptr, out.len) }.into_owned();
+        // SAFETY: `out.ptr` and `out.len` came from `bistre_parse_markdown_ast_json` and are freed once.
+        unsafe {
+            bistre_free_bytes(out.ptr, out.len);
+        }
+        assert!(json.contains("\"kind\":\"heading\""));
+        assert!(json.contains("\"kind\":\"paragraph\""));
     }
 }

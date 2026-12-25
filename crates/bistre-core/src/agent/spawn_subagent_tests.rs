@@ -1,0 +1,401 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
+
+use bistre_protocol::{
+    AppSettings, DiagnosticKey, EngineEvent, MoneyMicros, NodeRole, ProviderDialect,
+    ProviderProfile, ThreadMode, ToolApprovalDecision, TrustPreset, UnattendedPolicy,
+};
+use bistre_storage::CreateAgentRunParams;
+use serde_json::json;
+use tempfile::tempdir;
+use tokio::sync::Notify;
+
+use super::{HelperContext, SubagentMode, allowed_tools_for_subagent, dispatch_spawn_subagent};
+use crate::agent::RunApprovalPolicy;
+use crate::agent_tools::{ActiveToolCatalog, ToolPermission, resolve_active_tool_catalog};
+use crate::credentials::KeyRing;
+use crate::registry::{CatalogEntry, ModelExtras, ModelRates};
+use crate::test_support::{MockServer, Scripted};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+const TEST_MODEL: &str = "test-chat-model";
+
+fn tool_turn(call_id: &str, name: &str, args: &serde_json::Value) -> Scripted {
+    let item = json!({
+        "type": "response.output_item.added",
+        "item": {
+            "type": "function_call",
+            "call_id": call_id,
+            "name": name,
+            "arguments": args.to_string(),
+        }
+    });
+    Scripted::sse(format!(
+        "data: {item}\n\ndata: {{\"type\":\"response.completed\",\"response\":{{\"id\":\"resp_{call_id}\",\"usage\":{{\"input_tokens\":10,\"output_tokens\":5}}}}}}\n\n"
+    ))
+}
+
+fn text_turn(text: &str) -> Scripted {
+    let delta = json!({ "type": "response.output_text.delta", "delta": text });
+    Scripted::sse(format!(
+        "data: {delta}\n\ndata: {{\"type\":\"response.completed\",\"response\":{{\"id\":\"resp_done\",\"usage\":{{\"input_tokens\":8,\"output_tokens\":4}}}}}}\n\n"
+    ))
+}
+
+struct SubagentFixture {
+    _dir: tempfile::TempDir,
+    ws: PathBuf,
+    engine: Arc<crate::InProcessEngine>,
+    thread_id: String,
+    run_id: String,
+    provider: ProviderProfile,
+}
+
+impl SubagentFixture {
+    async fn open(
+        server: &MockServer,
+        paid_host: Option<&str>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let dir = tempdir()?;
+        let ws = dir.path().join("workspace");
+        std::fs::create_dir_all(&ws)?;
+        bistre_protocol::atomic_write_bytes(&ws.join("note.txt"), b"hello world\n")?;
+
+        let (engine, base_url) = if let Some(host) = paid_host {
+            let addr: std::net::SocketAddr = server.base().trim_start_matches("http://").parse()?;
+            let http = crate::http_clients::provider_client_resolving(host, addr)?;
+            let engine = crate::InProcessEngine::open_for_test(dir.path(), http)?;
+            (engine, format!("http://{host}:{}/v1", addr.port()))
+        } else {
+            let engine = crate::InProcessEngine::open(
+                dir.path(),
+                Some(bistre_crypto::VaultKey::from_slice(&[9_u8; 32])?),
+            )?;
+            (engine, format!("{}/v1", server.base()))
+        };
+
+        engine
+            .set_kv_meta(
+                "agent.workspace_root".to_owned(),
+                ws.to_string_lossy().into_owned(),
+            )
+            .await?;
+        let provider = engine
+            .create_provider(
+                "Mock".to_owned(),
+                ProviderDialect::OpenAi,
+                base_url,
+                TEST_MODEL.to_owned(),
+                "openai".to_owned(),
+                String::new(),
+                Some("sk-test".to_owned()),
+            )
+            .await?;
+        engine
+            .set_kv_meta(
+                format!("provider.adv:{}", provider.id),
+                r#"{"allowInsecureHttp":true}"#.to_owned(),
+            )
+            .await?;
+        let thread =
+            engine
+                .storage
+                .create_thread(None, "subagent-test", ThreadMode::Act, None, None)?;
+        let run = engine.storage.create_agent_run(CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: None,
+            mode: ThreadMode::Act,
+            max_steps: 12,
+            unattended_policy: UnattendedPolicy::PauseAndNotify,
+            worktree_path: None,
+        })?;
+        Ok(Self {
+            _dir: dir,
+            ws,
+            engine,
+            thread_id: thread.id,
+            run_id: run.id,
+            provider,
+        })
+    }
+
+    async fn run_worker(
+        &self,
+        catalog: &ActiveToolCatalog,
+        cancel_flag: &Arc<AtomicBool>,
+        run_policy: &RunApprovalPolicy,
+    ) -> bistre_protocol::BistreResult<crate::tools::ToolExecutionOutput> {
+        let wake = Arc::new(Notify::new());
+        let services = self.engine.stream_services(&wake)?;
+        let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
+        let helper = HelperContext {
+            provider: &self.provider,
+            keys: &keys,
+            model: TEST_MODEL,
+            cancel_flag,
+            run_policy,
+        };
+        dispatch_spawn_subagent(
+            &self.engine.storage,
+            &services,
+            catalog,
+            &helper,
+            &self.engine.events_tx,
+            &self.thread_id,
+            &self.run_id,
+            &json!({ "task": "apply requested change", "mode": "worker" }),
+        )
+        .await
+    }
+}
+
+#[test]
+fn edit_off_excludes_edit_and_write_and_read_only_modes_stay_read_only() {
+    let mut catalog = ActiveToolCatalog::default();
+    catalog
+        .permissions
+        .insert("edit".to_owned(), ToolPermission::Off);
+
+    let worker = allowed_tools_for_subagent(SubagentMode::Worker, ThreadMode::Act, &catalog);
+    assert!(!worker.contains(&"edit".to_owned()));
+    assert!(!worker.contains(&"write".to_owned()));
+    assert!(worker.contains(&"read".to_owned()));
+    assert!(worker.contains(&"shell".to_owned()));
+
+    let explore = allowed_tools_for_subagent(SubagentMode::Explore, ThreadMode::Act, &catalog);
+    let verifier = allowed_tools_for_subagent(SubagentMode::Verifier, ThreadMode::Act, &catalog);
+    let plan = allowed_tools_for_subagent(SubagentMode::Worker, ThreadMode::Plan, &catalog);
+    for tools in [&explore, &verifier, &plan] {
+        assert_eq!(tools, &["read", "grep", "glob", "diff"]);
+    }
+
+    let unreadable = ActiveToolCatalog {
+        policy_unreadable: true,
+        ..ActiveToolCatalog::default()
+    };
+    let restricted = allowed_tools_for_subagent(SubagentMode::Worker, ThreadMode::Act, &unreadable);
+    assert_eq!(restricted, ["read", "grep", "glob", "diff"]);
+}
+
+#[tokio::test]
+async fn worker_subagent_strict_ask_triggers_approval_and_unattended_skip_denies() -> TestResult {
+    let server = MockServer::start(vec![
+        tool_turn(
+            "sub_1",
+            "write",
+            &json!({ "path": "approved.txt", "content": "ok\n" }),
+        ),
+        text_turn("wrote approved"),
+        tool_turn(
+            "sub_2",
+            "write",
+            &json!({ "path": "skipped.txt", "content": "nope\n" }),
+        ),
+        text_turn("could not write"),
+    ])
+    .await?;
+    let fx = SubagentFixture::open(&server, None).await?;
+    fx.engine.storage.save_settings(AppSettings {
+        trust_preset: TrustPreset::Strict,
+        ..AppSettings::default()
+    })?;
+    fx.engine
+        .set_kv_meta(
+            "agent.tool_permissions".to_owned(),
+            r#"{"edit":"ask","shell":"ask"}"#.to_owned(),
+        )
+        .await?;
+    let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let mut rx = fx.engine.subscribe_events();
+
+    let engine_for_approver = Arc::clone(&fx.engine);
+    let expected_ws = fx.ws.clone();
+    let approver = tokio::spawn(async move {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while let Ok(Ok(ev)) = tokio::time::timeout_at(deadline, rx.recv()).await {
+            if let EngineEvent::ToolApprovalRequested {
+                thread_id,
+                run_id,
+                call_id,
+                tool_name,
+                ..
+            } = ev
+            {
+                assert_eq!(tool_name, "write");
+                assert!(std::fs::symlink_metadata(expected_ws.join("approved.txt")).is_err());
+                let delivered = engine_for_approver
+                    .respond_tool_approval(
+                        thread_id,
+                        run_id,
+                        call_id,
+                        ToolApprovalDecision::ApproveOnce.into(),
+                    )
+                    .await;
+                return delivered.is_ok_and(|ok| ok);
+            }
+        }
+        false
+    });
+
+    let out = fx
+        .run_worker(&catalog, &cancel_flag, &RunApprovalPolicy::INTERACTIVE)
+        .await?;
+    assert!(approver.await?);
+    assert!(out.ok);
+    assert_eq!(std::fs::read_to_string(fx.ws.join("approved.txt"))?, "ok\n");
+    assert_eq!(fx.engine.pending_tool_approvals().await?.len(), 0);
+    let nodes = fx.engine.storage.list_nodes(&fx.thread_id)?;
+    assert!(!nodes.iter().any(|n| n.role == NodeRole::Tool));
+
+    let skip_policy = RunApprovalPolicy {
+        policy: UnattendedPolicy::DenyTier2AndContinue,
+        sandbox: None,
+    };
+    let out_skip = fx.run_worker(&catalog, &cancel_flag, &skip_policy).await?;
+    assert!(out_skip.ok);
+    assert!(std::fs::symlink_metadata(fx.ws.join("skipped.txt")).is_err());
+    assert_eq!(fx.engine.pending_tool_approvals().await?.len(), 0);
+    assert_eq!(server.finish().await.len(), 4);
+    Ok(())
+}
+
+#[tokio::test]
+async fn pre_tool_use_workspace_hook_blocks_subagent_tool_call() -> TestResult {
+    let server = MockServer::start(vec![
+        tool_turn(
+            "sub_h1",
+            "write",
+            &json!({ "path": "blocked.txt", "content": "nope\n" }),
+        ),
+        text_turn("blocked by hook"),
+    ])
+    .await?;
+    let fx = SubagentFixture::open(&server, None).await?;
+    let hooks_dir = fx.ws.join(".bistre");
+    std::fs::create_dir_all(&hooks_dir)?;
+    let hook_cmd = if cfg!(windows) {
+        "echo hook_denied & exit /b 2"
+    } else {
+        "echo hook_denied >&2; exit 2"
+    };
+    let hooks_json = json!([{
+        "event": "pre_tool_use",
+        "command": hook_cmd,
+        "tool_filter": "write",
+        "timeout_secs": 5
+    }]);
+    bistre_protocol::atomic_write_bytes(
+        &hooks_dir.join("hooks.json"),
+        serde_json::to_string(&hooks_json)?.as_bytes(),
+    )?;
+    let ws_str = fx.ws.to_string_lossy().into_owned();
+    let status = fx
+        .engine
+        .workspace_hooks_status(ws_str.clone())
+        .await?
+        .ok_or("hooks file should exist")?;
+    fx.engine
+        .approve_workspace_hooks(ws_str, status.digest)
+        .await?;
+
+    fx.engine.storage.save_settings(AppSettings {
+        trust_preset: TrustPreset::UnchainedSandbox,
+        ..AppSettings::default()
+    })?;
+    let mut catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    catalog.hook_roots = vec![fx.ws.clone()];
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let out = fx
+        .run_worker(&catalog, &cancel_flag, &RunApprovalPolicy::INTERACTIVE)
+        .await?;
+    assert!(out.ok);
+    assert!(std::fs::symlink_metadata(fx.ws.join("blocked.txt")).is_err());
+    let requests = server.finish().await;
+    assert_eq!(requests.len(), 2);
+    let second_body = requests
+        .get(1)
+        .ok_or("missing second request")?
+        .body_json()?
+        .to_string();
+    assert!(second_body.contains("blocked"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn daily_wallet_ceiling_zero_halts_subagent_before_llm_request() -> TestResult {
+    let server = MockServer::start(vec![text_turn("should never be called")]).await?;
+    let fx = SubagentFixture::open(&server, Some("paid.test")).await?;
+    fx.engine.pricing.publish(vec![CatalogEntry {
+        namespace: None,
+        id: TEST_MODEL.to_owned(),
+        rates: ModelRates {
+            input_per_mtok: 1_000_000_000,
+            output_per_mtok: 2_000_000_000,
+            ..ModelRates::default()
+        },
+        extras: ModelExtras::default(),
+    }]);
+    fx.engine.storage.save_settings(AppSettings {
+        wallet_daily_ceiling_micros: Some(MoneyMicros::ZERO),
+        ..AppSettings::default()
+    })?;
+    let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let err = fx
+        .run_worker(&catalog, &cancel_flag, &RunApprovalPolicy::INTERACTIVE)
+        .await
+        .err()
+        .ok_or("expected wallet ceiling error")?;
+    assert_eq!(err.key, DiagnosticKey::WalletCeilingExceeded);
+    assert_eq!(server.finish().await.len(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancelling_during_subagent_shell_sleep_aborts_promptly() -> TestResult {
+    let sleep_cmd = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >nul"
+    } else {
+        "sleep 30"
+    };
+    let server = MockServer::start(vec![
+        tool_turn(
+            "sub_shell",
+            "shell",
+            &json!({ "command": sleep_cmd, "timeout_secs": 60 }),
+        ),
+        text_turn("should not reach"),
+    ])
+    .await?;
+    let fx = SubagentFixture::open(&server, None).await?;
+    fx.engine.storage.save_settings(AppSettings {
+        trust_preset: TrustPreset::UnchainedSandbox,
+        ..AppSettings::default()
+    })?;
+    let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_clone = Arc::clone(&cancel_flag);
+    let canceller = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        crate::providers::trigger_cancel(&cancel_clone);
+    });
+    let started = Instant::now();
+    let res = fx
+        .run_worker(&catalog, &cancel_flag, &RunApprovalPolicy::INTERACTIVE)
+        .await;
+    let elapsed = started.elapsed();
+    canceller.await?;
+    let err = res.err().ok_or("expected cancellation error")?;
+    assert_eq!(err.detail_code.as_deref(), Some("subagent_cancelled"));
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "cancellation took too long: {elapsed:?}"
+    );
+    assert_eq!(server.finish().await.len(), 1);
+    Ok(())
+}

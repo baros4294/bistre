@@ -97,6 +97,7 @@ fn tool_cycle_breaker_triggers_finalizing() {
                 incomplete_reason: None,
                 continuation_plan: None,
                 check_steering: false,
+                commit_failed_key: None,
             }),
         );
         assert!(matches!(
@@ -129,6 +130,7 @@ fn tool_cycle_breaker_triggers_finalizing() {
             incomplete_reason: None,
             continuation_plan: None,
             check_steering: false,
+            commit_failed_key: None,
         }),
     );
     assert_eq!(s2.phase, RunPhase::Finalizing);
@@ -156,6 +158,7 @@ fn steering_wakeup_advances_step_or_finalizes() {
             incomplete_reason: None,
             continuation_plan: None,
             check_steering: true,
+            commit_failed_key: None,
         }),
     );
     assert_eq!(s2.phase, RunPhase::WaitingForTasks);
@@ -189,4 +192,74 @@ fn steering_wakeup_advances_step_or_finalizes() {
             ..
         }]
     ));
+}
+
+#[test]
+fn disposition_maps_incomplete_to_resumable_interrupted() {
+    assert_eq!(
+        RunDisposition::classify(false, None, None).run_status(),
+        RunStatus::Completed
+    );
+    assert_eq!(
+        RunDisposition::classify(true, Some("err".to_owned()), None).run_status(),
+        RunStatus::Cancelled
+    );
+    assert_eq!(
+        RunDisposition::classify(false, Some("provider_request_failed".to_owned()), None)
+            .run_status(),
+        RunStatus::Failed
+    );
+    let incomplete =
+        RunDisposition::classify(false, None, Some(IncompleteReason::StreamInterrupted));
+    assert_eq!(incomplete.run_status(), RunStatus::Interrupted);
+    assert!(
+        validate_run_status_transition("r1", RunStatus::Interrupted, RunStatus::Running).is_ok()
+    );
+    assert!(
+        validate_run_status_transition("r1", RunStatus::Completed, RunStatus::Running).is_err()
+    );
+
+    let state = RunMachineState::new(test_config(RunKind::Primary, 10, 2));
+    let (s1, _) = AgentRunMachine::step(state, RunEvent::StartStep);
+    let (s2, fx) = AgentRunMachine::step(
+        s1,
+        RunEvent::StreamInterruptedPartial {
+            reason: IncompleteReason::StreamInterrupted,
+        },
+    );
+    assert_eq!(s2.phase, RunPhase::Finalizing);
+    assert!(matches!(
+        fx.as_slice(),
+        [RunEffect::FinalizeRun {
+            final_status: RunStatus::Interrupted,
+            error_key: Some(_),
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn commit_failure_preserves_cost_delta_and_finalizes_failed() {
+    let mut state = RunMachineState::new(test_config(RunKind::Primary, 10, 2));
+    state.total_cost = MoneyMicros::from_micros(1_000);
+    let (s1, _) = AgentRunMachine::step(state, RunEvent::StartStep);
+    let (s2, fx) = AgentRunMachine::step(
+        s1,
+        RunEvent::StreamCompleted(StreamHopResult {
+            cost_delta: MoneyMicros::from_micros(2_500),
+            commit_failed_key: Some("storage_write_failed".to_owned()),
+            ..StreamHopResult::default()
+        }),
+    );
+    assert_eq!(s2.phase, RunPhase::Finalizing);
+    assert_eq!(s2.total_cost, MoneyMicros::from_micros(3_500));
+    assert_eq!(
+        fx,
+        vec![RunEffect::FinalizeRun {
+            final_status: RunStatus::Failed,
+            error_key: Some("storage_write_failed".to_owned()),
+            step_index: 0,
+            total_cost: MoneyMicros::from_micros(3_500),
+        }]
+    );
 }

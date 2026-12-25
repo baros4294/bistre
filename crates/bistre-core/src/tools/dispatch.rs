@@ -835,7 +835,8 @@ pub fn tool_glob(workspace_root: &Path, pattern: &str) -> BistreResult<ToolExecu
         output_text.push_str("[glob bounded by workspace walk limit; narrow the pattern]");
     }
     let summary = format!("glob `{pattern}` ({count} files)");
-    Ok(ToolExecutionOutput::readonly("glob", summary, output_text).with_duration(started))
+    let wrapped = crate::tools::untrusted::wrap_untrusted("glob", &output_text);
+    Ok(ToolExecutionOutput::readonly("glob", summary, wrapped).with_duration(started))
 }
 
 /// Computes a pure-Rust unified diff via `imara-diff 0.2`.
