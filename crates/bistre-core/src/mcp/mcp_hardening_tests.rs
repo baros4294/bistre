@@ -22,7 +22,6 @@ use crate::mcp::mcp_era::{
     remember_http_era, wrap_mcp_result,
 };
 use crate::mcp::mcp_listen::{StreamEnd, listen_once};
-use crate::mcp::mcp_refresh::effective_bearer_token;
 use crate::mcp::mcp_stdio::{
     call_stdio_mcp_tool_with_env, close_stdio_session, mark_stdio_session_idle_for_test,
     protect_test_stdio_session, reset_stdio_restart_budget, unprotect_test_stdio_session,
@@ -107,15 +106,6 @@ fn call_req<'a>(
         data_dir: None,
         cancel,
     }
-}
-
-struct TestOAuthSeed<'a> {
-    id: &'a str,
-    access: &'a str,
-    refresh: &'a str,
-    resource: &'a str,
-    base: &'a str,
-    expires_at_unix_ms: i64,
 }
 
 fn modern_discover() -> Scripted {
@@ -273,47 +263,6 @@ async fn cancel_aborts_sse_task_poll_promptly() -> TestResult {
     );
     assert_eq!(cancel_calls.load(Ordering::SeqCst), 1);
     assert!(t0.elapsed() < Duration::from_millis(250));
-    Ok(())
-}
-
-#[tokio::test]
-async fn force_refresh_none_bearer_dedups_callers() -> TestResult {
-    let (_dir, vault) = open_vault()?;
-    let auth_mock = MockServer::start(vec![oauth_token_resp("tok-rotated", "ref-new")]).await?;
-    let server_url = format!("{}/mcp", auth_mock.base());
-    save_test_oauth(
-        &vault,
-        &TestOAuthSeed {
-            id: "oauth-none-dedup",
-            access: "tok-old",
-            refresh: "ref-old",
-            resource: &server_url,
-            base: auth_mock.base(),
-            expires_at_unix_ms: 9_000_000_000_000,
-        },
-    )?;
-    let transport = McpHttpTransport::new();
-    let (a, b) = tokio::join!(
-        force_refresh_oauth_access_token(
-            &transport,
-            &vault,
-            "oauth-none-dedup",
-            &server_url,
-            None,
-            1000
-        ),
-        force_refresh_oauth_access_token(
-            &transport,
-            &vault,
-            "oauth-none-dedup",
-            &server_url,
-            None,
-            1000
-        ),
-    );
-    assert_eq!(a?.as_deref(), Some("tok-rotated"));
-    assert_eq!(b?.as_deref(), Some("tok-rotated"));
-    assert_eq!(auth_mock.finish().await.len(), 1);
     Ok(())
 }
 

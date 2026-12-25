@@ -34,8 +34,7 @@ pub(crate) fn execute_todo_tool(
     let action = args
         .get("action")
         .and_then(Value::as_str)
-        .map(str::trim)
-        .unwrap_or("list");
+        .map_or("list", str::trim);
 
     match action {
         "list" => {
@@ -178,8 +177,7 @@ fn parse_proof_links(raw: Option<&Value>) -> Vec<TodoProofLink> {
         let kind = match entry
             .get("kind")
             .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("note")
+            .map_or("note", str::trim)
         {
             "node" => TodoProofKind::Node,
             "file" => TodoProofKind::File,
@@ -206,7 +204,7 @@ fn format_todo_list(items: &[TodoItemRecord]) -> String {
     if items.is_empty() {
         return "No todo items on this branch.".to_owned();
     }
-    let mut out = String::new();
+    let mut lines = Vec::new();
     for item in items {
         let mark = match item.status {
             TodoStatus::Completed => "[x]",
@@ -214,15 +212,15 @@ fn format_todo_list(items: &[TodoItemRecord]) -> String {
             TodoStatus::Cancelled => "[-]",
             TodoStatus::Pending | TodoStatus::Unknown => "[ ]",
         };
-        out.push_str(&format!("{mark} {} (id: {})\n", item.title, item.id));
+        lines.push(format!("{mark} {} (id: {})", item.title, item.id));
         if !item.details.is_empty() {
-            out.push_str(&format!("    {}\n", item.details));
+            lines.push(format!("    {}", item.details));
         }
         for link in &item.proof_links {
-            out.push_str(&format!("    proof({:?}): {}\n", link.kind, link.target));
+            lines.push(format!("    proof({:?}): {}", link.kind, link.target));
         }
     }
-    out.trim_end().to_owned()
+    lines.join("\n")
 }
 
 #[cfg(test)]

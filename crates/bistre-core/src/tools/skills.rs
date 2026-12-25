@@ -350,12 +350,21 @@ fn load_disabled_skill_slugs(
         Some(tid) if !tid.trim().is_empty() => format!("{DISABLED_SKILLS_KV_PREFIX}{}", tid.trim()),
         _ => format!("{DISABLED_SKILLS_KV_PREFIX}global"),
     };
-    storage
-        .get_kv_meta(&key)
-        .ok()
-        .flatten()
-        .and_then(|raw| serde_json::from_str::<std::collections::HashSet<String>>(&raw).ok())
-        .unwrap_or_default()
+    let raw = match storage.get_kv_meta(&key) {
+        Ok(Some(raw)) => raw,
+        Ok(None) => return std::collections::HashSet::new(),
+        Err(err) => {
+            tracing::warn!(key = %key, error = %err, "skills_disabled_kv_read_failed");
+            return std::collections::HashSet::new();
+        }
+    };
+    match serde_json::from_str::<std::collections::HashSet<String>>(&raw) {
+        Ok(set) => set,
+        Err(err) => {
+            tracing::warn!(key = %key, error = %err, "skills_disabled_kv_parse_failed");
+            std::collections::HashSet::new()
+        }
+    }
 }
 
 fn discover_all_skills_entries(
@@ -391,11 +400,13 @@ pub(crate) fn build_skills_index_section(
         "[Available workspace skills]\nCall `skill_load(name)` when a skill applies:\n",
     );
     for entry in entries.into_iter().take(48) {
-        if entry.description.is_empty() {
-            out.push_str(&format!("- {}\n", entry.name));
-        } else {
-            out.push_str(&format!("- {}: {}\n", entry.name, entry.description));
+        out.push_str("- ");
+        out.push_str(&entry.name);
+        if !entry.description.is_empty() {
+            out.push_str(": ");
+            out.push_str(&entry.description);
         }
+        out.push('\n');
     }
     out
 }
@@ -425,10 +436,16 @@ pub(crate) fn dispatch_skill_load(
     let skill_path = PathBuf::from(&found.path);
     let body = workspace_roots
         .iter()
-        .find_map(|root| load_skill_body(root, &skill_path).ok())
+        .find_map(|root| match load_skill_body(root, &skill_path) {
+            Ok(text) => Some(text),
+            Err(_) => None,
+        })
         .or_else(|| {
             let parent = skill_path.parent()?.parent()?;
-            load_skill_body(parent, &skill_path).ok()
+            match load_skill_body(parent, &skill_path) {
+                Ok(text) => Some(text),
+                Err(_) => None,
+            }
         })
         .ok_or_else(|| crate::tool_spill::err_not_found("skill_read"))?;
 
@@ -448,9 +465,9 @@ pub(crate) fn list_skills_state_entries(
 ) -> Vec<bistre_protocol::SkillStateEntry> {
     let roots = crate::agent_context::workspace_roots_for(storage, thread_id);
     let disabled_global = load_disabled_skill_slugs(storage, None);
-    let disabled_thread = thread_id
-        .map(|tid| load_disabled_skill_slugs(storage, Some(tid)))
-        .unwrap_or_default();
+    let disabled_thread = thread_id.map_or_else(std::collections::HashSet::new, |tid| {
+        load_disabled_skill_slugs(storage, Some(tid))
+    });
     discover_all_skills_entries(storage, &roots)
         .into_iter()
         .map(|entry| {

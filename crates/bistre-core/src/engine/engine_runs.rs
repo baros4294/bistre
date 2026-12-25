@@ -203,10 +203,7 @@ impl DurableRun<'_> {
         let step_id = step_rec.as_ref().map(|s| s.id.as_str());
         let (outcome, ms) = self.stream_one_llm_call(&mut step, &request_id).await;
         match outcome {
-            Ok(res) => {
-                self.handle_stream_ok(state, &mut step, (&request_id, step_id, ms), res)
-                    .await
-            }
+            Ok(res) => self.handle_stream_ok(state, &mut step, (&request_id, step_id, ms), res),
             Err(err) => self.handle_stream_err(state, &mut step, (&request_id, step_id, ms), err),
         }
     }
@@ -424,8 +421,7 @@ impl RunEffectAdapter for DurableRun<'_> {
                 total_cost,
                 ..
             } => {
-                self.finalize_from_machine(state, step_index, total_cost)
-                    .await;
+                self.finalize_from_machine(state, step_index, total_cost);
                 Ok(None)
             }
         }

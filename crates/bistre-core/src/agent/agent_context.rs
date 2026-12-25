@@ -499,7 +499,7 @@ pub(crate) fn opt_usize(args: &Value, key: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_web_search_url, load_workspace_roots};
+    use super::load_workspace_roots;
     use bistre_storage::StorageHandle;
     use std::path::PathBuf;
 

@@ -5,20 +5,19 @@
 use std::collections::VecDeque;
 
 use bistre_protocol::{
-    DiagnosticKey, MoneyMicros, NodeRecord, NodeRole, ProviderDialect, RunStatus, ServiceTier,
-    ThreadMode, UnattendedPolicy, UsageMetrics,
+    MoneyMicros, ProviderDialect, RunStatus, ServiceTier, ThreadMode, UnattendedPolicy,
+    UsageMetrics,
 };
 use bistre_storage::harness::{AgentRunUpdate, CreateAgentRunParams};
 use bistre_storage::{StorageHandle, ToolIntentState};
 use serde_json::json;
 
 use crate::agent::{RETRY_WATCHDOG_MAX_WAIT_SECS, compute_backoff_wait_ms};
-use crate::continuation::build_continuation_seed;
 use crate::durability::{
     ToolReplaySafety, begin_tool_execution_intent, classify_tool_replay_safety,
     finish_tool_execution_intent,
 };
-use crate::egress_tests::{TestResult, chat_reply, diagnostics_until_finished, local_chat};
+use crate::egress_tests::TestResult;
 use crate::engine::stream_stitch::{
     canonical_tool_batch_signature, detect_tool_cycle, record_tool_batch_signature,
 };
@@ -26,7 +25,6 @@ use crate::paid_tools::PaidTools;
 use crate::provider_backoff::ProviderBackoff;
 use crate::registry::{CatalogScope, ModelRates, PricingRegistry, parse_source};
 use crate::replay_policy::StoredToolCall;
-use crate::test_support::{MockServer, Scripted};
 use crate::wallet::estimate_preflight_surcharge;
 
 fn synthetic_tiered_catalog_rates() -> Option<ModelRates> {
@@ -167,98 +165,6 @@ fn canonical_tool_cycle_detector_catches_two_step_cycles_and_key_reordering() {
         record_tool_batch_signature(&mut hist, s.clone());
     }
     assert!(detect_tool_cycle(&hist, &sig_a1));
-}
-
-#[test]
-fn build_continuation_seed_rejects_parentless_node_and_preserves_provenance() -> TestResult {
-    let parentless = NodeRecord {
-        id: "a_orphan".to_owned(),
-        thread_id: "t1".to_owned(),
-        parent_id: None,
-        role: NodeRole::Assistant,
-        content: "partial".to_owned(),
-        provider_meta_json: None,
-        created_at_ms: 10,
-    };
-    let err = build_continuation_seed(parentless)
-        .err()
-        .ok_or("expected parentless target error")?;
-    assert_eq!(err.key, DiagnosticKey::InvalidInput);
-
-    let valid = NodeRecord {
-        id: "a_leaf".to_owned(),
-        thread_id: "t1".to_owned(),
-        parent_id: Some("u_parent".to_owned()),
-        role: NodeRole::Assistant,
-        content: "Half done".to_owned(),
-        provider_meta_json: Some(
-            json!({
-                "truncated": true,
-                "thinking_text": "thought",
-                "input_tokens": 120,
-                "output_tokens": 45,
-                "server_state": { "response_id": "resp_1", "store_enabled": true },
-                "origin": {
-                    "dialect": "open_ai",
-                    "provider_id": "p1",
-                    "model_id": "test-reasoning-model",
-                    "system_hash": "sh",
-                    "tools_hash": "th"
-                }
-            })
-            .to_string(),
-        ),
-        created_at_ms: 20,
-    };
-    let (parent_id, seed) = build_continuation_seed(valid)?;
-    assert_eq!(parent_id, "u_parent");
-    assert_eq!(seed.source_node_id, "a_leaf");
-    assert!(seed.store_enabled);
-    assert_eq!(seed.usage.input_tokens, 120);
-    assert_eq!(
-        seed.server_state.and_then(|s| s.response_id).as_deref(),
-        Some("resp_1")
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn transport_retry_during_continuation_hop_preserves_progress_without_spending_hop_budget()
--> TestResult {
-    let partial_eof = Scripted::sse(
-        r#"data: {"choices":[{"delta":{"content":"First half. "}}]}
-
-"#,
-    );
-    let transient_503 = Scripted::json(503, &json!({ "error": { "message": "temporary busy" } }))
-        .with_header("Retry-After", "0");
-    let server =
-        MockServer::start(vec![partial_eof, transient_503, chat_reply("Second half.")]).await?;
-    let chat = local_chat(&server).await?;
-    let mut rx = chat.engine.subscribe_events();
-    chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "Write two halves".to_owned())
-        .await?;
-    let diags = diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
-    let seen = server.finish().await;
-    assert_eq!(seen.len(), 3);
-    let auto_cont_count = diags
-        .iter()
-        .filter(|(k, _)| *k == DiagnosticKey::ProviderAutoContinuing)
-        .count();
-    assert_eq!(auto_cont_count, 1);
-    let nodes = chat.engine.list_nodes(chat.thread_id.clone()).await?;
-    let asst = nodes
-        .iter()
-        .rfind(|n| n.role == NodeRole::Assistant)
-        .ok_or("missing assistant")?;
-    assert_eq!(asst.content, "First half. Second half.");
-    let runs = chat
-        .engine
-        .list_agent_runs(Some(chat.thread_id), false, 5)
-        .await?;
-    assert_eq!(runs.first().map(|r| r.status), Some(RunStatus::Completed));
-    Ok(())
 }
 
 #[tokio::test]

@@ -10,7 +10,7 @@ use crate::{DiagnosticKey, MoneyMicros, providers};
 use bistre_protocol::run_machine::IncompleteReason;
 
 impl DurableRun<'_> {
-    pub(super) async fn handle_stream_ok(
+    pub(super) fn handle_stream_ok(
         &mut self,
         state: &RunMachineState,
         step: &mut PreparedStep,
@@ -275,7 +275,7 @@ impl DurableRun<'_> {
     pub(super) fn terminal_completion_for_step(
         &self,
         state: &RunMachineState,
-        step: &PreparedStep,
+        _step: &PreparedStep,
         pending_tool_calls: &[crate::replay_policy::StoredToolCall],
         effective_paused: bool,
         abnormal_stop: bool,
@@ -293,7 +293,6 @@ impl DurableRun<'_> {
         if has_steering && !cancelled && !abnormal_stop {
             return None;
         }
-        let _ = step;
         Some(Self::current_atomic_completion(
             state,
             cancelled,
@@ -302,7 +301,7 @@ impl DurableRun<'_> {
         ))
     }
 
-    pub(super) async fn finalize_from_machine(
+    pub(super) fn finalize_from_machine(
         &mut self,
         state: &RunMachineState,
         step_index: u32,

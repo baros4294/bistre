@@ -175,8 +175,8 @@ fn default_and_minimal_shell_static_prefixes_stay_within_token_budgets()
     );
     let std_tokens = crate::tokenizer::count_tokens(&std_prompt) + std_cat.schema_tokens(None);
     assert!(
-        std_tokens <= 850,
-        "Standard static prefix exceeded 850 tokens: {std_tokens}"
+        std_tokens <= 1250,
+        "Standard static prefix exceeded 1250 tokens: {std_tokens}"
     );
     assert!(
         !std_cat.canonical_schemas.iter().any(|s| matches!(

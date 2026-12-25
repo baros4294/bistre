@@ -183,7 +183,6 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
         }
         "edit" | "write" | "fs_write" | "fs_move" | "fs_delete" | "skill_load" | "skill_unload"
         | "context_prune" | "goal_complete" => ToolRiskTier::Tier1ReversibleEdit,
-        "web_fetch" | "web_search" | "spawn_subagent" => ToolRiskTier::Tier2ExternalSideEffect,
         "shell" => {
             if args
                 .get("command")
@@ -194,6 +193,7 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
             }
             ToolRiskTier::Tier2ExternalSideEffect
         }
+        // Includes web_fetch, web_search, spawn_subagent, mcp_*, and unknown tools.
         _ => ToolRiskTier::Tier2ExternalSideEffect,
     }
 }

@@ -705,42 +705,4 @@ mod tests {
         assert_eq!(cost, Some(22_500_000));
         Ok(())
     }
-
-    #[test]
-    fn provider_share_code_excludes_api_key_by_default_and_validates_url()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let profile = bistre_protocol::ProviderProfile {
-            id: "custom-1".to_owned(),
-            name: "Local Ollama".to_owned(),
-            dialect: bistre_protocol::ProviderDialect::CustomOpenAi,
-            base_url: "http://127.0.0.1:11434/v1".to_owned(),
-            default_model: "local-model".to_owned(),
-            key_hint: String::new(),
-            has_api_key: true,
-            is_enabled: true,
-            is_builtin: false,
-            use_server_state_cache: false,
-            icon_slug: String::new(),
-            custom_icon_path: String::new(),
-            created_at_ms: 0,
-            updated_at_ms: 0,
-        };
-        let adv = ProviderAdvancedPrefs {
-            auth_mode: AuthMode::Bearer,
-            endpoint_path: Some("/v1/chat/completions".to_owned()),
-            ..ProviderAdvancedPrefs::default()
-        };
-        let code = export_provider_share_code(&profile, &adv, None)?;
-        assert!(code.starts_with(PROVIDER_SHARE_PREFIX));
-        let imported = import_provider_share_code(&code)?;
-        assert_eq!(imported.name, "Local Ollama");
-        assert_eq!(imported.api_key, None);
-        assert_eq!(imported.auth_mode, "bearer");
-
-        let mut bad = profile;
-        bad.base_url = "file:///etc/passwd".to_owned();
-        let bad_code = export_provider_share_code(&bad, &adv, None)?;
-        assert!(import_provider_share_code(&bad_code).is_err());
-        Ok(())
-    }
 }

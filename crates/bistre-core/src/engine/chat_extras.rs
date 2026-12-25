@@ -243,7 +243,7 @@ impl InProcessEngine {
         self.list_app_skills() -> Vec<crate::skills::SkillIndexEntry> => { let dir = self.data_dir.join("skills"); crate::off_worker::blocking(move || Ok(crate::skills::discover_skills_in(&dir))).await };
         self.save_reply_as_skill(thread_id: String, node_id: String) -> crate::skills::SkillIndexEntry => {
             let node = self.storage.get_node(&thread_id, &node_id)?.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let slug = format!("skill-{}", &node.id.chars().take(8).collect::<String>());
+            let slug = format!("skill-{}", node.id.chars().take(8).collect::<String>());
             let dir = self.data_dir.join("skills").join(&slug);
             let content = format!("---\nname: {slug}\ndescription: Saved from reply\n---\n\n{}\n", node.content.trim());
             let path = dir.join("SKILL.md");

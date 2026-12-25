@@ -148,7 +148,10 @@ pub(crate) async fn dispatch_spawn_subagent(
     let max_steps = args
         .get("max_steps")
         .and_then(Value::as_u64)
-        .and_then(|v| u32::try_from(v).ok())
+        .and_then(|v| match u32::try_from(v) {
+            Ok(n) => Some(n),
+            Err(_) => None,
+        })
         .map_or(6, |v| v.clamp(1, MAX_SUBAGENT_STEPS));
 
     let parent_mode = if parent_catalog.read_only {
@@ -181,6 +184,7 @@ pub(crate) async fn dispatch_spawn_subagent(
 
     let mut history = vec![synthetic_node(thread_id, NodeRole::User, task.to_owned())];
     let system_prompt = mode.system_prompt().to_owned();
+    let prov_adv = crate::provider_prefs::load_provider_advanced(storage, &helper.provider.id);
     let (cancel_tok, _guard) =
         crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(helper.cancel_flag);
     let fut = async {
@@ -199,6 +203,11 @@ pub(crate) async fn dispatch_spawn_subagent(
             let opts = StreamRequestOptions {
                 tools_wire: (!tools_wire.is_empty()).then_some(tools_wire.as_slice()),
                 private_requests: true,
+                allow_insecure_http: prov_adv.allow_insecure_http,
+                storage: Some(storage),
+                endpoint_path: prov_adv.endpoint_path.as_deref(),
+                auth_mode: prov_adv.auth_mode,
+                disable_legacy_fallback: !prov_adv.use_legacy_fallback,
                 ..StreamRequestOptions::default()
             };
             let outcome = stream_completion_with_options(
@@ -216,6 +225,32 @@ pub(crate) async fn dispatch_spawn_subagent(
                 |_| {},
             )
             .await?;
+
+            let rates = prov_adv.resolve_rates(
+                helper.model,
+                services
+                    .pricing
+                    .snapshot()
+                    .lookup(&crate::registry::CatalogScope::ANY, helper.model),
+            );
+            let cost =
+                crate::providers::estimate_cost_micros(helper.provider, rates, &outcome.usage)
+                    .unwrap_or(bistre_protocol::MoneyMicros::ZERO);
+            if let Err(err) = storage.record_wallet_entry_with_usage(
+                Some(thread_id.to_owned()),
+                helper.provider.id.clone(),
+                helper.model.to_owned(),
+                cost,
+                outcome.usage.input_tokens,
+                outcome.usage.output_tokens,
+                "settled".to_owned(),
+                bistre_protocol::SpendPurpose::Helper,
+            ) {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "subagent wallet spend record failed"
+                );
+            }
 
             if !outcome.full_text.trim().is_empty() {
                 final_text = outcome.full_text.clone();
@@ -256,7 +291,7 @@ pub(crate) async fn dispatch_spawn_subagent(
                 match res {
                     Ok(out) => tool_outputs.push(format!("[{}]: {}", call.name, out.output_text)),
                     Err(err) => {
-                        tool_outputs.push(format!("[{} error]: {}", call.name, err.key.as_key()))
+                        tool_outputs.push(format!("[{} error]: {}", call.name, err.key.as_key()));
                     }
                 }
             }

@@ -7,9 +7,6 @@ use bistre_protocol::{NodeRecord, NodeRole, ProviderDialect, UsageMetrics};
 use reqwest::header::{HeaderMap, HeaderValue};
 use serde_json::{Value, json};
 
-use crate::engine::background_resume::{
-    build_background_cancel_request, build_background_resume_request,
-};
 use crate::error_policy::{Http400Heal, try_apply_wire_heal};
 use crate::finish::FinishKind;
 use crate::providers::{AuthMode, WireRequest};
@@ -288,33 +285,6 @@ fn openai_and_gemini_stream_dedup_enforces_monotonic_sequence_and_event_ids() {
     }
     assert_eq!(gem.out.full_text, "XY");
     assert_eq!(gem.out.last_event_id.as_deref(), Some("ev_2"));
-
-    let cancel = build_background_cancel_request(
-        ProviderDialect::OpenAi,
-        "https://api.openai.com/v1",
-        AuthMode::Native,
-        "resp_42",
-        false,
-        false,
-    );
-    assert_eq!(
-        cancel.map(|r| (r.method, r.url)),
-        Some((
-            reqwest::Method::POST,
-            "https://api.openai.com/v1/responses/resp_42/cancel".to_owned()
-        ))
-    );
-    let resume = build_background_resume_request(
-        ProviderDialect::GoogleGemini,
-        "https://generativelanguage.googleapis.com",
-        AuthMode::Native,
-        "int_9",
-        Some("ev/1+2"),
-        None,
-        false,
-        true,
-    );
-    assert!(resume.is_some_and(|r| r.url.contains("last_event_id=ev%2F1%2B2")));
 }
 
 #[test]

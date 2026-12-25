@@ -608,20 +608,20 @@ fn push_inline(
         }
         return;
     }
-    match block_stack.last_mut() {
-        Some(
-            BlockFrame::Heading { inlines, .. }
-            | BlockFrame::Paragraph(inlines)
-            | BlockFrame::ListItem {
-                pending_inlines: inlines,
-                ..
-            }
-            | BlockFrame::Table {
-                current_cell: inlines,
-                ..
-            },
-        ) => inlines.push(node),
-        _ => {}
+    if let Some(
+        BlockFrame::Heading { inlines, .. }
+        | BlockFrame::Paragraph(inlines)
+        | BlockFrame::ListItem {
+            pending_inlines: inlines,
+            ..
+        }
+        | BlockFrame::Table {
+            current_cell: inlines,
+            ..
+        },
+    ) = block_stack.last_mut()
+    {
+        inlines.push(node);
     }
 }
 

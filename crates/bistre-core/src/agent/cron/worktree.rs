@@ -50,7 +50,9 @@ async fn cleanup_subagent_worktree(source_root: &Path, target_dir: &Path) -> Bis
             .arg("remove")
             .arg("--force")
             .arg(target_dir);
-        let _ = run_bounded(cmd, std::time::Duration::from_secs(15)).await;
+        if let Err(err) = run_bounded(cmd, std::time::Duration::from_secs(15)).await {
+            tracing::warn!(error = %err, "cron_worktree_git_remove_failed");
+        }
     }
     let dir = target_dir.to_path_buf();
     crate::off_worker::blocking(move || match std::fs::remove_dir_all(&dir) {
@@ -66,7 +68,6 @@ async fn cleanup_subagent_worktree(source_root: &Path, target_dir: &Path) -> Bis
 fn overlay_dirty_tree(
     src: &Path,
     dst: &Path,
-    _root: &Path,
     copied: &mut usize,
     depth: usize,
 ) -> BistreResult<()> {
@@ -98,11 +99,9 @@ fn overlay_dirty_tree(
         }
         let next_dst = dst.join(&name);
         if meta.is_dir() {
-            overlay_dirty_tree(&entry.path(), &next_dst, _root, copied, depth + 1)?;
-        } else if meta.is_file() {
-            if std::fs::copy(entry.path(), &next_dst).is_ok() {
-                *copied += 1;
-            }
+            overlay_dirty_tree(&entry.path(), &next_dst, copied, depth + 1)?;
+        } else if meta.is_file() && std::fs::copy(entry.path(), &next_dst).is_ok() {
+            *copied += 1;
         }
     }
     Ok(())
@@ -241,8 +240,7 @@ pub async fn create_isolated_cron_worktree(
     } else {
         let (src, dst) = (source_root.to_path_buf(), target_dir.clone());
         if let Err(err) =
-            crate::off_worker::blocking(move || overlay_dirty_tree(&src, &dst, &src, &mut 0, 0))
-                .await
+            crate::off_worker::blocking(move || overlay_dirty_tree(&src, &dst, &mut 0, 0)).await
         {
             crate::events::note_write(
                 "rollback_cron_worktree",

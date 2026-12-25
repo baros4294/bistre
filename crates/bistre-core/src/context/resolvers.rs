@@ -187,10 +187,13 @@ fn resolve_thread(storage: &StorageHandle, target: &str) -> ResolvedContextItem 
         Err(err) => return error_item(ContextMentionKind::Thread, thread_id, err.key.as_key()),
     };
     let start = nodes.len().saturating_sub(20);
-    let mut out = String::new();
-    for node in nodes.get(start..).unwrap_or(&[]) {
-        out.push_str(&format!("[{}]: {}\n\n", node.role.as_str(), node.content));
-    }
+    let parts: Vec<String> = nodes
+        .get(start..)
+        .unwrap_or(&[])
+        .iter()
+        .map(|node| format!("[{}]: {}", node.role.as_str(), node.content))
+        .collect();
+    let out = parts.join("\n\n");
     let body = if out.trim().is_empty() {
         "(empty thread)".to_owned()
     } else {
@@ -210,7 +213,10 @@ fn resolve_thread(storage: &StorageHandle, target: &str) -> ResolvedContextItem 
 
 fn resolve_mcp(storage: &StorageHandle, target: &str) -> ResolvedContextItem {
     let clean = target.trim();
-    let servers = crate::settings_bundle::read_mcp_servers(storage).unwrap_or_default();
+    let servers = match crate::settings_bundle::read_mcp_servers(storage) {
+        Ok(list) => list,
+        Err(err) => return error_item(ContextMentionKind::Mcp, clean, err.key.as_key()),
+    };
     let matched: Vec<_> = servers
         .into_iter()
         .filter(|s| {
@@ -290,6 +296,7 @@ mod tests {
             String::new(),
             "style".into(),
             "prefer concise answers".into(),
+            None,
             false,
         )?;
         storage.append_node(

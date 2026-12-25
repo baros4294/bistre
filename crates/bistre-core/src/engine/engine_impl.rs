@@ -77,7 +77,7 @@ impl InProcessEngine {
         self.export_settings_json() -> String => off_worker(&self.storage, storage_files::export_settings_json).await;
         self.export_thread(thread_id: String, format: String, branch_scope: Option<String>, include_thinking: Option<bool>, include_tools: Option<bool>) -> String => off_worker(&self.storage, move |s| s.export_thread_with_options(&thread_id, &format, bistre_storage::ThreadExportOptions::from_rpc(branch_scope.as_deref(), include_thinking, include_tools))).await;
         self.backup_database(dest_path: String) -> () => { let _maint = self.maintenance_lock.lock().await; off_worker(&self.storage, move |s| s.backup_database(Path::new(&dest_path))).await };
-        self.restore_database(src_path: String) -> RestoreDatabaseResult => { let _maint = self.maintenance_lock.lock().await; let res = off_worker(&self.storage, move |s| s.restore_database(Path::new(&src_path))).await?; self.revoke_approvals(); Ok(res) };
+        self.restore_database(src_path: String) -> RestoreDatabaseResult => { let _maint = self.maintenance_lock.lock().await; let _barrier = self.maintenance_barrier.try_write().map_err(|_| crate::tool_spill::err_running("restore_active_runs"))?; let res = off_worker(&self.storage, move |s| s.restore_database(Path::new(&src_path))).await?; self.on_database_swapped(); Ok(res) };
         self.list_nodes(thread_id: String) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_nodes(&thread_id)).await;
         self.search_nodes(query: String, thread_id: Option<String>, limit: u32) -> Vec<SearchHit> => off_worker(&self.storage, move |s| s.search_nodes(&query, thread_id.as_deref(), limit)).await;
         self.list_providers() -> Vec<ProviderProfile> => self.hydrated_providers();
@@ -103,6 +103,13 @@ impl InProcessEngine {
             if sets_default { self.activate_provider_if_unset(&updated.id, &updated.default_model, false)?; } Ok(self.hydrate_provider(updated)) };
         self.set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile => { self.require_hydrated_provider(&provider_id)?; let updated = self.store_provider_keys(&provider_id, &api_key, true)?.ok_or_else(|| crate::tool_spill::err_invalid("empty_api_key"))?; self.activate_provider_if_unset(&provider_id, &updated.default_model, true)?; Ok(self.hydrate_provider(updated)) };
         self.check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult => { let settings = self.storage.load_settings()?; let feed_url = feed_url_override.map(|u| u.trim().to_owned()).filter(|u| !u.is_empty()).unwrap_or(settings.ota_feed_url); let ota_http = self.ota_http_client()?; let (summary, verified) = ota::check_for_updates_on_channel(&ota_http, &feed_url, CORE_VERSION, &settings.ota_channel, self.active_runs.load(Ordering::Relaxed), self.ota_release_key.get().map(String::as_str), *self.ota_target.get_or_init(crate::ota_manifest::OtaTarget::current)).await?; *lock_or_recover(&self.verified_update, "verified_update") = Some(verified); Ok(summary) };
+    }
+
+    fn on_database_swapped(&self) {
+        self.revoke_approvals();
+        crate::cron::notify_cron_scheduler();
+        self.tray_config_changed.notify_waiters();
+        emit(&self.events_tx, EngineEvent::EventStreamRestored);
     }
 
     pub(crate) fn revoke_approvals(&self) {

@@ -7,7 +7,6 @@ use bistre_protocol::{MoneyMicros, ThreadMode, TrustPreset, UnattendedPolicy};
 
 fn seed_full_source_storage(
     src: &StorageHandle,
-    root: &Path,
 ) -> Result<AssistantRecord, Box<dyn std::error::Error>> {
     let mut s = src.load_settings()?;
     s.user_display_name = "Alice".to_owned();
@@ -55,11 +54,6 @@ fn seed_full_source_storage(
         None,
         true,
     )?;
-    let _skill = crate::skill_install::install_skill_markdown(
-        root,
-        "audit",
-        "---\nname: audit\ndescription: Checks code\n---\nRun checks.",
-    )?;
     Ok(asst)
 }
 
@@ -68,7 +62,7 @@ fn v2_bundle_round_trips_all_non_provider_settings_and_excludes_providers()
 -> Result<(), Box<dyn std::error::Error>> {
     let src_dir = tempfile::tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("bistre.sqlite"))?;
-    let asst = seed_full_source_storage(&src, src_dir.path())?;
+    let asst = seed_full_source_storage(&src)?;
 
     let json = export_settings_json(&src)?;
     assert!(
@@ -108,14 +102,12 @@ fn v2_bundle_round_trips_all_non_provider_settings_and_excludes_providers()
     assert_eq!(ov.web_search_endpoint.as_deref(), Some("duckduckgo"));
     assert_eq!(ov.workspace_root, None);
     assert_eq!(dst.list_memory_entries(None)?.len(), 1);
-    assert_eq!(crate::skill_install::list(dst_dir.path()).len(), 1);
 
     // Reset restores defaults while preserving local active provider selection.
     let reset = reset_user_settings(&dst, dst_dir.path())?;
     assert_eq!(reset.user_display_name, "");
     assert_eq!(reset.active_provider_id, "local_prov");
     assert_eq!(dst.list_memory_entries(None)?.len(), 0);
-    assert_eq!(crate::skill_install::list(dst_dir.path()).len(), 0);
     Ok(())
 }
 
@@ -316,17 +308,10 @@ fn import_guards_unattended_policy_loosening() -> Result<(), Box<dyn std::error:
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
     let v2_auto = r#"{"version":2,"settings":{"unattended_policy":"sandbox_worktree_auto"}}"#;
-    let v1_auto = r#"{"unattended_policy":"sandbox_worktree_auto"}"#;
     let v2_pause = r#"{"version":2,"settings":{"unattended_policy":"pause_and_notify"}}"#;
-    let v1_pause = r#"{"unattended_policy":"pause_and_notify"}"#;
     let v2_deny = r#"{"version":2,"settings":{"unattended_policy":"deny_tier2_and_continue"}}"#;
 
     assert_import_loosens_safety(&storage, v2_auto);
-    assert_eq!(
-        storage.load_settings()?.unattended_policy,
-        UnattendedPolicy::PauseAndNotify
-    );
-    assert_import_loosens_safety(&storage, v1_auto);
     assert_eq!(
         storage.load_settings()?.unattended_policy,
         UnattendedPolicy::PauseAndNotify
@@ -342,7 +327,6 @@ fn import_guards_unattended_policy_loosening() -> Result<(), Box<dyn std::error:
 
     // Escalating DenyTier2AndContinue -> PauseAndNotify fails closed.
     assert_import_loosens_safety(&storage, v2_pause);
-    assert_import_loosens_safety(&storage, v1_pause);
     assert_eq!(
         storage.load_settings()?.unattended_policy,
         UnattendedPolicy::DenyTier2AndContinue
@@ -366,13 +350,9 @@ fn import_guards_termux_bridge_enabling() -> Result<(), Box<dyn std::error::Erro
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
     let v2_on = r#"{"version":2,"settings":{"termux_bridge_enabled":true}}"#;
-    let v1_on = r#"{"termux_bridge_enabled":true}"#;
     let v2_off = r#"{"version":2,"settings":{"termux_bridge_enabled":false}}"#;
-    let v1_off = r#"{"termux_bridge_enabled":false}"#;
 
     assert_import_loosens_safety(&storage, v2_on);
-    assert!(!storage.load_settings()?.termux_bridge_enabled);
-    assert_import_loosens_safety(&storage, v1_on);
     assert!(!storage.load_settings()?.termux_bridge_enabled);
     assert!(import_settings_json(&storage, v2_off, false).is_ok());
 
@@ -382,9 +362,6 @@ fn import_guards_termux_bridge_enabling() -> Result<(), Box<dyn std::error::Erro
     assert!(import_settings_json(&storage, v2_on, false).is_ok());
     assert!(import_settings_json(&storage, v2_off, false).is_ok());
     assert!(!storage.load_settings()?.termux_bridge_enabled);
-
-    assert!(import_settings_json(&storage, v1_on, true)?.termux_bridge_enabled);
-    assert!(!import_settings_json(&storage, v1_off, false)?.termux_bridge_enabled);
     Ok(())
 }
 

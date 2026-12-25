@@ -196,17 +196,6 @@ impl StepTestHarness {
             pending_steering: None,
         }
     }
-
-    fn machine_state(&self) -> RunMachineState {
-        RunMachineState::new(RunMachineConfig {
-            run_id: "run-step-bench".to_owned(),
-            thread_id: self.thread_id.clone(),
-            kind: RunKind::Primary,
-            max_steps: 20,
-            max_transport_retries: 6,
-            max_consecutive_tool_failures: 5,
-        })
-    }
 }
 
 fn seed_mcp_cache(
@@ -278,7 +267,7 @@ fn seed_history(
 
 async fn prepare_ready_with_state(
     run: &mut DurableRun<'_>,
-    state: &RunMachineState,
+    _state: &RunMachineState,
 ) -> Result<Box<PreparedStep>, Box<dyn std::error::Error>> {
     match run.prepare_step().await {
         StepPrep::Ready(p) => Ok(p),
@@ -298,15 +287,6 @@ async fn prepare_ready(
         max_consecutive_tool_failures: 5,
     });
     prepare_ready_with_state(run, &state).await
-}
-
-fn fresh_total_tokens(step: &PreparedStep) -> u64 {
-    crate::compaction::estimate_branch_tokens_for_model(
-        &step.effective_system_prompt,
-        &step.history,
-        Some(TEST_CHAT_MODEL),
-    )
-    .saturating_add(step.tool_catalog.schema_tokens(Some(TEST_CHAT_MODEL)))
 }
 
 #[tokio::test]

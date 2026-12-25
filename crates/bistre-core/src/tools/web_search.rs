@@ -2,7 +2,8 @@
 //!
 //! Replaces the 4-backend scraper cascade (~1.3k LOC) with one clean search path:
 //! - Configured `SearXNG` / custom JSON endpoint (loopback or public HTTPS), or
-//! - Direct DuckDuckGo HTML fallback when set to `auto` / `duckduckgo`.
+//! - Direct `DuckDuckGo` HTML fallback when set to `auto` / `duckduckgo`.
+//!
 //! Every search result payload is wrapped with `wrap_untrusted`.
 
 use std::time::Duration;
@@ -25,7 +26,7 @@ const SEARCH_TIMEOUT: Duration = Duration::from_secs(10);
 /// Parsed search backend selected from `agent.web_search`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum WebSearchBackend {
-    /// Default direct DuckDuckGo HTML search.
+    /// Default direct `DuckDuckGo` HTML search.
     Auto,
     /// User-configured `SearXNG` JSON instance (`http://127.0.0.1:...` or public HTTPS).
     Searxng(String),
@@ -235,14 +236,12 @@ fn parse_ddg_html_hits(html: &str, limit: usize) -> Vec<SearchHit> {
         let title = chunk
             .split_once('>')
             .and_then(|(_, rest)| rest.split_once("</a>"))
-            .map(|(inner, _)| strip_html_tags(inner))
-            .unwrap_or_default();
+            .map_or_default(|(inner, _)| strip_html_tags(inner));
         let snippet = chunk
             .split_once("class=\"result__snippet\"")
             .and_then(|(_, rest)| rest.split_once('>'))
             .and_then(|(_, after)| after.split_once("</"))
-            .map(|(inner, _)| strip_html_tags(inner))
-            .unwrap_or_default();
+            .map_or_default(|(inner, _)| strip_html_tags(inner));
         if !href.is_empty() && !title.is_empty() {
             hits.push(SearchHit {
                 title: title.trim().to_owned(),
@@ -269,17 +268,12 @@ fn format_hits(query: &str, hits: &[SearchHit]) -> String {
     if hits.is_empty() {
         return format!("No web search results found for '{query}'.");
     }
-    let mut out = String::new();
+    let mut lines = Vec::new();
     for (idx, hit) in hits.iter().enumerate() {
-        out.push_str(&format!(
-            "{}. {}\n   URL: {}\n",
-            idx + 1,
-            hit.title,
-            hit.url
-        ));
+        lines.push(format!("{}. {}\n   URL: {}", idx + 1, hit.title, hit.url));
         if !hit.snippet.is_empty() {
-            out.push_str(&format!("   {}\n", hit.snippet));
+            lines.push(format!("   {}", hit.snippet));
         }
     }
-    out.trim_end().to_owned()
+    lines.join("\n")
 }

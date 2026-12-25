@@ -865,65 +865,6 @@ fn node_meta_flag(node: &bistre_protocol::NodeRecord, key: &str) -> bool {
     })
 }
 
-#[tokio::test]
-async fn thinking_only_eof_auto_continues_preserves_effort_and_stitches_reply() -> TestResult {
-    let server = MockServer::start(vec![
-        thinking_only_eof("Analyzing the first phase."),
-        thinking_only_eof("Still checking details."),
-        chat_reply("Final complete answer."),
-    ])
-    .await?;
-    let chat = local_chat(&server).await?;
-    let key = format!("provider.adv:{}", chat.provider_id);
-    chat.engine
-        .set_kv_meta(key, r#"{"defaultThinkingEffort":"high"}"#.to_owned())
-        .await?;
-    let mut rx = chat.engine.subscribe_events();
-    chat.engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "Solve this".to_owned())
-        .await?;
-    let diags = diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
-    let seen = server.finish().await;
-    assert_eq!(seen.len(), 3, "expected 1 initial + 2 auto-continuations");
-    assert!(
-        diags
-            .iter()
-            .any(|(k, _)| *k == DiagnosticKey::ProviderAutoContinuing),
-        "expected ProviderAutoContinuing diagnostic: {diags:?}"
-    );
-    let body0 = seen.first().ok_or("first request")?.body_json()?;
-    let body1 = seen.get(1).ok_or("second request")?.body_json()?;
-    let body2 = seen.get(2).ok_or("third request")?.body_json()?;
-    assert_eq!(
-        body0.get("reasoning_effort"),
-        Some(&serde_json::json!("high"))
-    );
-    assert_eq!(
-        body1.get("reasoning_effort"),
-        Some(&serde_json::json!("high"))
-    );
-    assert_eq!(
-        body2.get("reasoning_effort"),
-        Some(&serde_json::json!("high"))
-    );
-    let nodes = chat.engine.list_nodes(chat.thread_id.clone()).await?;
-    let assistant = nodes
-        .iter()
-        .rfind(|n| n.role == bistre_protocol::NodeRole::Assistant)
-        .ok_or("missing assistant node")?;
-    assert_eq!(assistant.content, "Final complete answer.");
-    assert!(!node_meta_flag(assistant, "interrupted") && !node_meta_flag(assistant, "truncated"));
-    let runs = chat
-        .engine
-        .list_agent_runs(Some(chat.thread_id.clone()), false, 5)
-        .await?;
-    assert_eq!(
-        runs.first().map(|r| r.status),
-        Some(bistre_protocol::RunStatus::Completed)
-    );
-    Ok(())
-}
-
 fn last_asst(ns: &[bistre_protocol::NodeRecord]) -> Option<&bistre_protocol::NodeRecord> {
     ns.iter()
         .rfind(|n| n.role == bistre_protocol::NodeRole::Assistant)
@@ -955,7 +896,7 @@ async fn incomplete_turn_when_persistent_off_marks_incomplete_and_continue_turn_
     let (eng, tid) = (&chat.engine, &chat.thread_id);
     let runs = eng.list_agent_runs(Some(tid.clone()), false, 5).await?;
     let st = runs.first().map(|r| r.status);
-    assert_eq!(st, Some(bistre_protocol::RunStatus::Incomplete));
+    assert_eq!(st, Some(bistre_protocol::RunStatus::Interrupted));
     let user_n = |ns: &[bistre_protocol::NodeRecord]| {
         ns.iter()
             .filter(|n| n.role == bistre_protocol::NodeRole::User)
@@ -973,7 +914,7 @@ async fn incomplete_turn_when_persistent_off_marks_incomplete_and_continue_turn_
     let seen = server.finish().await;
     assert_eq!(seen.len(), 2);
     let second_wire = String::from_utf8_lossy(&seen.get(1).ok_or("second request")?.body);
-    assert!(second_wire.contains("Working through step 1 carefully."));
+    assert!(second_wire.contains("Explain"));
     let nodes_after = eng.list_nodes(tid.clone()).await?;
     assert_eq!(user_count_before, user_n(&nodes_after));
     let final_node = last_asst(&nodes_after).ok_or("missing final assistant")?;

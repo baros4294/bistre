@@ -41,7 +41,7 @@ pub(crate) const REGISTRY_FAILURE_COOLDOWN: Duration = Duration::from_mins(1);
 pub(crate) const REGISTRY_MODEL_WAIT: Duration = Duration::from_millis(2_500);
 const MAX_CATALOG_BYTES: usize = 4 * 1024 * 1024;
 
-/// Single lean live catalog source: OpenRouter's unified model list (pricing, context windows,
+/// Single lean live catalog source: `OpenRouter`'s unified model list (pricing, context windows,
 /// and modalities). Offline fallback rates cover common models when unreachable.
 pub(crate) const PRICING_SOURCES: [(&str, &str); 1] = [(
     "openrouter",

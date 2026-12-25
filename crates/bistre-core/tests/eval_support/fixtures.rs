@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use bistre_core::run_machine::{FinishKind, StoredToolCall, StreamOutcome};
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ProviderDialect};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use serde::Deserialize;
 
 pub(crate) type EvalResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -59,31 +59,6 @@ pub(crate) struct RunExpected {
 }
 
 #[derive(Debug, Deserialize)]
-pub(crate) struct ContinuationFixture {
-    pub(crate) schema_version: u32,
-    pub(crate) model: String,
-    pub(crate) provider_id: String,
-    pub(crate) initial_clock_ms: i64,
-    pub(crate) cases: Vec<ContinuationCase>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct ContinuationCase {
-    pub(crate) name: String,
-    pub(crate) dialect: String,
-    pub(crate) store_enabled: bool,
-    pub(crate) background_long_decode: bool,
-    pub(crate) use_stateful_chaining: bool,
-    pub(crate) hop1_text: String,
-    pub(crate) hop1_response_id: Option<String>,
-    pub(crate) hop1_seq: Option<u64>,
-    pub(crate) hop1_continuation_token: Option<String>,
-    pub(crate) hop2_text: String,
-    pub(crate) expected_tier: String,
-    pub(crate) expected_plan_calls: u32,
-}
-
-#[derive(Debug, Deserialize)]
 pub(crate) struct PrefetchFixture {
     pub(crate) schema_version: u32,
     pub(crate) model: String,
@@ -96,27 +71,6 @@ pub(crate) struct PrefetchFixture {
 pub(crate) struct PrefetchExpected {
     pub(crate) illegal_transition_error: String,
     pub(crate) expected_intent_count: usize,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct SubagentDelegationFixture {
-    pub(crate) schema_version: u32,
-    pub(crate) model: String,
-    pub(crate) initial_clock_ms: i64,
-    pub(crate) user_prompt: String,
-    pub(crate) workspace_files: HashMap<String, String>,
-    pub(crate) parent_turns: Vec<ScriptedLlmTurn>,
-    pub(crate) subagent_turns: Vec<ScriptedLlmTurn>,
-    pub(crate) expected: SubagentDelegationExpected,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct SubagentDelegationExpected {
-    pub(crate) final_status: String,
-    pub(crate) final_assistant_text: String,
-    pub(crate) expect_waiting_for_tasks: bool,
-    pub(crate) expected_subagent_status: String,
-    pub(crate) expected_subagent_intent_states: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -216,27 +170,6 @@ pub(crate) struct BreakerExpected {
 }
 
 #[derive(Debug, Deserialize)]
-pub(crate) struct WorktreeConflictFixture {
-    pub(crate) schema_version: u32,
-    pub(crate) model: String,
-    pub(crate) initial_clock_ms: i64,
-    pub(crate) base_file_path: String,
-    pub(crate) base_file_content: String,
-    pub(crate) user_prompt: String,
-    pub(crate) parent_turns: Vec<ScriptedLlmTurn>,
-    pub(crate) worker_a_turns: Vec<ScriptedLlmTurn>,
-    pub(crate) worker_b_turns: Vec<ScriptedLlmTurn>,
-    pub(crate) expected: WorktreeConflictExpected,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct WorktreeConflictExpected {
-    pub(crate) final_status: String,
-    pub(crate) expected_worker_count: usize,
-    pub(crate) expected_conflict_on_second_apply: bool,
-}
-
-#[derive(Debug, Deserialize)]
 pub(crate) struct McpFailoverFixture {
     pub(crate) schema_version: u32,
     pub(crate) model: String,
@@ -255,15 +188,6 @@ pub(crate) struct McpFailoverExpected {
     pub(crate) final_status: String,
     pub(crate) final_assistant_text: String,
     pub(crate) expected_negotiated_protocol: String,
-}
-
-pub(crate) fn parse_dialect(raw: &str) -> ProviderDialect {
-    match raw {
-        "gemini" | "google_gemini" => ProviderDialect::GoogleGemini,
-        "anthropic" => ProviderDialect::Anthropic,
-        "custom_openai" => ProviderDialect::CustomOpenAi,
-        _ => ProviderDialect::OpenAi,
-    }
 }
 
 pub(crate) fn build_turns(turns: &[ScriptedLlmTurn]) -> Vec<BistreResult<StreamOutcome>> {

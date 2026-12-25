@@ -505,7 +505,7 @@ async fn stream_completion_inner(
     cancel_flag: &AtomicBool,
     mut on_delta: &mut (dyn FnMut(&str) + Send),
     mut on_thinking: &mut (dyn FnMut(&str) + Send),
-    mut before_gemini_hop: &mut HopGuardFn<'_>,
+    _before_gemini_hop: &mut HopGuardFn<'_>,
 ) -> BistreResult<StreamOutcome> {
     let clean_model = model.trim();
     if clean_model.is_empty() {
@@ -781,7 +781,6 @@ async fn stream_completion_inner(
             on_delta(&tail);
         }
         crate::long_decode::finish_stream(wire_dialect, &mut state)?;
-        let _ = (can_bg_resume, &baseline_wire, &mut before_gemini_hop);
 
         Ok(state.out)
     }

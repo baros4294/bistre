@@ -5,14 +5,12 @@ use std::sync::{Arc, Barrier};
 use std::time::{Duration, SystemTime};
 
 use base64::Engine as _;
-use bistre_crypto::LocalSecretVault;
 use bistre_protocol::{AttachmentInput, DiagnosticKey, ThreadMode, atomic_write_bytes};
 use bistre_storage::StorageHandle;
 
 use crate::InProcessEngine;
 use crate::platform::storage_gc::{GC_MTIME_GRACE_WINDOW, clean_unused_storage_files_at};
 use crate::storage_files::{clean_unused_storage_files, delete_storage_file, list_storage_files};
-use crate::sync::archive::{package_sync_archive, unpack_sync_archive};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -247,7 +245,6 @@ fn concurrent_maintenance_ops_survive_gc() -> TestResult {
     let dir = tempfile::tempdir()?;
     let backup_dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
-    let vault = LocalSecretVault::open(dir.path(), Some(bistre_crypto::VaultKey::generate()?))?;
     let thread = storage.create_thread(None, "Sync", ThreadMode::Act, None, None)?;
     storage.append_node(
         thread.id,
@@ -284,10 +281,6 @@ fn concurrent_maintenance_ops_survive_gc() -> TestResult {
 
     let restore_res = storage.restore_database(&backup_path)?;
     assert_eq!(restore_res.thread_count, 1);
-
-    let (archive, _schema) = package_sync_archive(dir.path(), &storage, &vault, false, 1_700_000)?;
-    let unpack_res = unpack_sync_archive(dir.path(), &storage, &vault, &archive, false, &[])?;
-    assert_eq!(unpack_res.thread_count, 1);
 
     let gc_runs = gc_thread.join().map_err(|_| "gc thread panicked")?;
     assert_eq!(gc_runs, 10);

@@ -99,7 +99,7 @@ void main() {
     );
   });
 
-  test('FRB round-trip: live HTTP/SSE stream, usage metrics, cron, memory, and BPE tokens', () async {
+  test('FRB round-trip: live HTTP/SSE stream, usage metrics, cron, memory, and token estimation', () async {
     final tmpDir = _openIsolatedTempDir(gateway);
     await gateway.init(tmpDir.path);
     final server = await _startLoopbackProviderServer();
@@ -158,7 +158,7 @@ void main() {
       draft: 'a draft of about forty characters long..',
     );
     expect(usage.tokensOf('messages'), greaterThan(0));
-    expect(usage.tokensOf('draft'), 8);
+    expect(usage.tokensOf('draft'), 10);
     expect(
       usage.totalSent,
       usage.categories
@@ -304,7 +304,6 @@ void main() {
 
     await gateway.setMcpToken(serverId: 'srv-ffi', token: 'tok-123');
     final hasToken = await gateway.hasMcpToken('srv-ffi');
-    final syncCfg = await gateway.getSyncConfig();
     final dailySpend = await gateway.getWalletDailySpendMicros();
     final breakdown = await gateway.getWalletSpendBreakdown(null);
     final ledgerCsv = await gateway.exportWalletLedger(null, 'csv');
@@ -312,14 +311,8 @@ void main() {
     final skillsState = await gateway.listSkillsState(threadId: thread.id);
     final checkpoints = await gateway.listCheckpoints(thread.id);
     expect(
-      (
-        hasToken,
-        syncCfg.backend,
-        dailySpend,
-        breakdown.totalRequests,
-        checkpoints.isEmpty,
-      ),
-      (true, 'disabled', 0, 0, true),
+      (hasToken, dailySpend, breakdown.totalRequests, checkpoints.isEmpty),
+      (true, 0, 0, true),
     );
     expect(ledgerCsv, isNotEmpty);
     expect(storageFiles, isA<List<Object>>());

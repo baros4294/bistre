@@ -13,78 +13,25 @@ use bistre_core::run_machine::{
 };
 use bistre_core::{BoxFuture, InProcessEngine, VaultKey};
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRole, ProviderDialect,
-    ProviderPatch, RunStatus, TrustPreset,
+    BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRole, ProviderDialect, TrustPreset,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::{Mutex, Notify, broadcast};
+use tokio::sync::{Mutex, broadcast};
 
 pub(crate) use fixtures::*;
 
-/// Sticky one-way gate that blocks until released, then lets all callers pass immediately.
-pub(crate) struct ReleaseGate {
-    released: std::sync::atomic::AtomicBool,
-    notify: Notify,
-}
-
-impl ReleaseGate {
-    pub(crate) fn new() -> Arc<Self> {
-        Arc::new(Self {
-            released: std::sync::atomic::AtomicBool::new(false),
-            notify: Notify::new(),
-        })
-    }
-
-    pub(crate) fn release(&self) {
-        self.released
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        self.notify.notify_waiters();
-    }
-
-    pub(crate) async fn wait(&self) {
-        while !self.released.load(std::sync::atomic::Ordering::SeqCst) {
-            let fut = self.notify.notified();
-            if self.released.load(std::sync::atomic::Ordering::SeqCst) {
-                return;
-            }
-            fut.await;
-        }
-    }
-}
-
-/// Scripted offline provider transport for primary and subagent replay turns.
+/// Scripted offline provider transport for primary replay turns.
 pub(crate) struct ScriptedTransport {
     primary_turns: Mutex<VecDeque<BistreResult<StreamOutcome>>>,
-    subagent_queues: Mutex<VecDeque<VecDeque<BistreResult<StreamOutcome>>>>,
-    subagent_assigned: Mutex<HashMap<String, VecDeque<BistreResult<StreamOutcome>>>>,
     recorded: Mutex<Vec<ProviderStreamRequest>>,
-    subagent_gate: Option<Arc<ReleaseGate>>,
 }
 
 impl ScriptedTransport {
     pub(crate) fn primary_only(turns: Vec<BistreResult<StreamOutcome>>) -> Arc<Self> {
         Arc::new(Self {
             primary_turns: Mutex::new(turns.into()),
-            subagent_queues: Mutex::new(VecDeque::new()),
-            subagent_assigned: Mutex::new(HashMap::new()),
             recorded: Mutex::new(Vec::new()),
-            subagent_gate: None,
-        })
-    }
-
-    pub(crate) fn with_subagents(
-        primary: Vec<BistreResult<StreamOutcome>>,
-        subagents: Vec<Vec<BistreResult<StreamOutcome>>>,
-        subagent_gate: Option<Arc<ReleaseGate>>,
-    ) -> Arc<Self> {
-        let queues = subagents.into_iter().map(VecDeque::from).collect();
-        Arc::new(Self {
-            primary_turns: Mutex::new(primary.into()),
-            subagent_queues: Mutex::new(queues),
-            subagent_assigned: Mutex::new(HashMap::new()),
-            recorded: Mutex::new(Vec::new()),
-            subagent_gate,
         })
     }
 
@@ -100,28 +47,6 @@ impl ProviderStreamTransport for ScriptedTransport {
     ) -> BoxFuture<'a, BistreResult<StreamOutcome>> {
         Box::pin(async move {
             self.recorded.lock().await.push(request.clone());
-            if request.is_subagent {
-                if let Some(gate) = &self.subagent_gate {
-                    gate.wait().await;
-                }
-                let mut assigned = self.subagent_assigned.lock().await;
-                if !assigned.contains_key(&request.run_id) {
-                    let next_q = self
-                        .subagent_queues
-                        .lock()
-                        .await
-                        .pop_front()
-                        .unwrap_or_default();
-                    assigned.insert(request.run_id.clone(), next_q);
-                }
-                let turn = assigned
-                    .get_mut(&request.run_id)
-                    .and_then(VecDeque::pop_front)
-                    .ok_or_else(|| {
-                        BistreError::with_detail(DiagnosticKey::InvalidInput, "no_subagent_turn")
-                    })?;
-                return turn;
-            }
             self.primary_turns
                 .lock()
                 .await
@@ -167,11 +92,6 @@ impl<'a> ReplayEngineSpec<'a> {
             mode: bistre_protocol::ThreadMode::Act,
             with_ws: true,
         }
-    }
-
-    pub(crate) const fn with_dialect(mut self, dialect: ProviderDialect) -> Self {
-        self.dialect = dialect;
-        self
     }
 
     pub(crate) const fn with_trust(mut self, trust: TrustPreset) -> Self {
@@ -227,37 +147,6 @@ pub(crate) async fn build_replay_engine<T: ProviderStreamTransport + 'static>(
     spec.model.clone_into(&mut settings.active_model_id);
     engine.storage().save_settings(settings)?;
     Ok((engine, provider.id))
-}
-
-pub(crate) async fn configure_provider_continuation(
-    engine: &InProcessEngine,
-    provider_id: &str,
-    store_enabled: bool,
-    background_long_decode: bool,
-    use_stateful_chaining: bool,
-) -> EvalResult {
-    let mut settings = engine.storage().load_settings()?;
-    settings.provider_stateless_default = !store_enabled;
-    engine.storage().save_settings(settings)?;
-    engine
-        .update_provider(
-            provider_id.to_owned(),
-            ProviderPatch {
-                use_server_state_cache: Some(store_enabled),
-                ..ProviderPatch::default()
-            },
-        )
-        .await?;
-    let adv = serde_json::json!({
-        "backgroundLongDecode": background_long_decode,
-        "useStatefulChaining": use_stateful_chaining,
-        "allowInsecureHttp": true
-    })
-    .to_string();
-    engine
-        .storage()
-        .set_kv_meta(format!("provider.adv:{provider_id}"), adv)?;
-    Ok(())
 }
 
 pub(crate) async fn wait_for_run_finished(
@@ -321,7 +210,6 @@ pub(crate) struct ReplayEnv {
     pub(crate) _data_dir: tempfile::TempDir,
     pub(crate) ws_dir: Option<tempfile::TempDir>,
     pub(crate) engine: Arc<InProcessEngine>,
-    pub(crate) provider_id: String,
     pub(crate) thread_id: String,
     pub(crate) transport: Arc<ScriptedTransport>,
 }
@@ -337,7 +225,7 @@ impl ReplayEnv {
         } else {
             None
         };
-        let (engine, provider_id) = build_replay_engine(
+        let (engine, _provider_id) = build_replay_engine(
             data_dir.path(),
             ws_dir.as_ref().map(tempfile::TempDir::path),
             Arc::clone(&transport),
@@ -352,7 +240,6 @@ impl ReplayEnv {
             _data_dir: data_dir,
             ws_dir,
             engine,
-            provider_id,
             thread_id: thread.id,
             transport,
         })
@@ -388,34 +275,6 @@ impl ReplayEnv {
         self.engine.shutdown().await?;
         Ok(())
     }
-}
-
-pub(crate) async fn init_git_repo(ws: &Path, file_rel: &str, content: &str) -> EvalResult {
-    write_sandbox_file(ws, file_rel, content)?;
-    for args in [
-        &["init", "-b", "main"][..],
-        &["config", "user.name", "Replay Eval"][..],
-        &["config", "user.email", "replay@example.test"][..],
-        &["add", "."][..],
-        &["commit", "-m", "initial"][..],
-    ] {
-        let mut cmd = bistre_core::process_util::no_window_command("git");
-        cmd.args(args).current_dir(ws);
-        let out = bistre_core::process_util::run_bounded(cmd, Duration::from_secs(10)).await?;
-        if !out.status.success() {
-            return Err(format!("git {args:?}: {}", String::from_utf8_lossy(&out.stderr)).into());
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn has_run_status(events: &[EngineEvent], expected: RunStatus) -> bool {
-    events.iter().any(|ev| {
-        matches!(
-            ev,
-            EngineEvent::RunStateChanged { run } if run.status == expected
-        )
-    })
 }
 
 /// Spawns a local loopback MCP server that rejects `2026` `server/discover` (HTTP 404)
