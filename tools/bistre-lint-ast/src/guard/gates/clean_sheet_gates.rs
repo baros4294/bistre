@@ -43,8 +43,6 @@ const BANNED_SYMBOL_SKIP_PATHS: &[&str] = &[
     "tools/bistre-lint-ast/src/tests.rs",
 ];
 
-const STAGE4_PARALLEL_PROTOCOL_EXEMPT: &str = "crates/bistre-protocol/src/compaction/mod.rs";
-
 const LEGACY_SETTINGS_VIEW_ALLOWLIST: &[&str] = &[
     "apps/bistre_app/lib/features/settings/agent/agent_tools_settings_view.dart",
     "apps/bistre_app/lib/features/settings/agent/memory_skills_settings_view.dart",
@@ -126,9 +124,6 @@ fn scan_banned_symbols_in_text(
 ) {
     for (idx, line) in text.split('\n').enumerate() {
         for &sym in symbols {
-            if sym == "CompactionFrontier" && rel == STAGE4_PARALLEL_PROTOCOL_EXEMPT {
-                continue;
-            }
             if contains_whole_ident(line, sym) {
                 findings.push(Finding::error(
                     rel,
