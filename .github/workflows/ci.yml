@@ -33,6 +33,7 @@ concurrency:
 env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
   PROPTEST_CASES: "8"
   RUST_VERSION: "1.100.0"
   FLUTTER_VERSION: "3.50.1"
@@ -150,7 +151,7 @@ jobs:
                 echo "rust_windows=false"
                 echo "rust_test=true"
                 echo 'rust_os_matrix=["ubuntu-24.04"]'
-                echo 'rust_test_matrix=[{"os":"ubuntu-24.04","shard":1,"shards":4,"label":"ubuntu-24.04, shard 1/4"},{"os":"ubuntu-24.04","shard":2,"shards":4,"label":"ubuntu-24.04, shard 2/4"},{"os":"ubuntu-24.04","shard":3,"shards":4,"label":"ubuntu-24.04, shard 3/4"},{"os":"ubuntu-24.04","shard":4,"shards":4,"label":"ubuntu-24.04, shard 4/4"}]'
+                echo 'rust_test_matrix=[{"os":"ubuntu-24.04","shard":1,"shards":2,"label":"ubuntu-24.04, shard 1/2"},{"os":"ubuntu-24.04","shard":2,"shards":2,"label":"ubuntu-24.04, shard 2/2"}]'
                 echo "ffi_roundtrip=false"
                 echo "flutter=true"
                 echo "desktop_linux=false"
@@ -165,7 +166,7 @@ jobs:
               printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","dart_guard":"true","rust_full_workspace":"true","impacted_crates":"[]"}}\n' > "$plan_json"
               exit 0
             fi
-            local fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":4,"label":"ubuntu-24.04, shard 1/4"},{"os":"ubuntu-24.04","shard":2,"shards":4,"label":"ubuntu-24.04, shard 2/4"},{"os":"ubuntu-24.04","shard":3,"shards":4,"label":"ubuntu-24.04, shard 3/4"},{"os":"ubuntu-24.04","shard":4,"shards":4,"label":"ubuntu-24.04, shard 4/4"},{"os":"windows-2025","shard":1,"shards":4,"label":"windows-2025, shard 1/4"},{"os":"windows-2025","shard":2,"shards":4,"label":"windows-2025, shard 2/4"},{"os":"windows-2025","shard":3,"shards":4,"label":"windows-2025, shard 3/4"},{"os":"windows-2025","shard":4,"shards":4,"label":"windows-2025, shard 4/4"}]'
+            local fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":2,"label":"ubuntu-24.04, shard 1/2"},{"os":"ubuntu-24.04","shard":2,"shards":2,"label":"ubuntu-24.04, shard 2/2"},{"os":"windows-2025","shard":1,"shards":4,"label":"windows-2025, shard 1/4"},{"os":"windows-2025","shard":2,"shards":4,"label":"windows-2025, shard 2/4"},{"os":"windows-2025","shard":3,"shards":4,"label":"windows-2025, shard 3/4"},{"os":"windows-2025","shard":4,"shards":4,"label":"windows-2025, shard 4/4"}]'
             {
               echo "security=true"
               echo "packaging=true"
@@ -267,136 +268,12 @@ jobs:
             --output "$GITHUB_STEP_SUMMARY" || true
 
   guard-and-lint:
-    name: Guard & Static Analysis (Rust AST)
+    name: Guard & Static Analysis
     needs: [plan]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: read # checkout repository for native Rust AST and policy guards
-    steps:
-      - name: Checkout repository (shallow)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - name: Restore cached bistre-lint-ast binary
-        id: ast-bin-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/release/bistre-lint-ast
-          key: bistre-lint-ast-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock') }}
-      - name: Setup Rust toolchain (cache miss fallback)
-        if: steps.ast-bin-cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-      - name: Run native Rust AST and policy guards
-        shell: bash
-        env:
-          AST_BIN_CACHE_HIT: ${{ steps.ast-bin-cache.outputs.cache-hit }}
-        run: |
-          set -euo pipefail
-          ci_dir="${RUNNER_TEMP}/bistre-ci"
-          mkdir -p "$ci_dir"
-          gates_tsv="${ci_dir}/gates.tsv"
-          fail_log="${ci_dir}/failure.log"
-          findings="${ci_dir}/guard_findings.jsonl"
-          : > "$gates_tsv"
-          : > "$fail_log"
-          : > "$findings"
-
-          run_gate() {
-            local name="$1" repro="$2" title="$3"
-            shift 3
-            local t0 t1 dur rc log_tmp
-            t0="$(date +%s)"
-            log_tmp="$(mktemp)"
-            echo "::group::${title}"
-            set +e
-            "$@" 2>&1 | tee "$log_tmp"
-            rc="${PIPESTATUS[0]}"
-            set -e
-            echo "::endgroup::"
-            t1="$(date +%s)"
-            dur=$((t1 - t0))
-            if [ "$rc" -eq 0 ]; then
-              printf '%s\tpass\t%s\t%s\tok\n' "$name" "$dur" "$repro" >> "$gates_tsv"
-              rm -f "$log_tmp"
-            else
-              printf '%s\tfail\t%s\t%s\texit %s\n' "$name" "$dur" "$repro" "$rc" >> "$gates_tsv"
-              tail -n 60 "$log_tmp" > "$fail_log"
-              rm -f "$log_tmp"
-              return "$rc"
-            fi
-          }
-
-          if [ "$AST_BIN_CACHE_HIT" = "true" ] && [ -x "./target/release/bistre-lint-ast" ]; then
-            printf 'Build bistre-lint-ast\tskip\t0\tcargo build --locked --release -p bistre-lint-ast\tcached binary\n' >> "$gates_tsv"
-          else
-            run_gate "Build bistre-lint-ast" "cargo build --locked --release -p bistre-lint-ast" \
-              "Build bistre-lint-ast (release)" \
-              cargo build --locked --release -p bistre-lint-ast
-          fi
-
-          if [ "$AST_BIN_CACHE_HIT" = "true" ] && [ -x "./target/release/bistre-lint-ast" ]; then
-            printf 'AST Linter Unit Tests\tskip\t0\tcargo test --locked -p bistre-lint-ast\tunchanged (cached)\n' >> "$gates_tsv"
-          else
-            run_gate "AST Linter Unit Tests" "cargo test --locked -p bistre-lint-ast" \
-              "Test bistre-lint-ast" \
-              cargo test --locked -p bistre-lint-ast
-          fi
-
-          run_gate "Policy Lock Verification" "just policy-verify" \
-            "Verify .guard/policy.lock.json" \
-            ./target/release/bistre-lint-ast --guard --policy-verify
-
-          t0="$(date +%s)"
-          rc=0
-          repo_log="${ci_dir}/repo_guards.log"
-          ./target/release/bistre-lint-ast --guard --format jsonl > "$findings" 2>"$repo_log" || rc=$?
-          t1="$(date +%s)"
-          dur=$((t1 - t0))
-          echo "::group::Repository guards (native Rust engine: policy, AST, SLOC, i18n)"
-          if [ "$rc" -ne 0 ]; then
-            cat "$findings" >&2 || true
-          fi
-          cat "$repo_log"
-          echo "::endgroup::"
-          if [ "$rc" -eq 0 ]; then
-            printf 'Repository Guards\tpass\t%s\tjust guard\t0 violations\n' "$dur" >> "$gates_tsv"
-          else
-            vcount="$(wc -l < "$findings" | tr -d ' ')"
-            printf 'Repository Guards\tfail\t%s\tjust guard\t%s violation(s)\n' "$dur" "$vcount" >> "$gates_tsv"
-            tail -n 60 "$repo_log" > "$fail_log"
-            exit "$rc"
-          fi
-      - name: Save cached bistre-lint-ast binary on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.ast-bin-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/release/bistre-lint-ast
-          key: bistre-lint-ast-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock') }}
-      - name: Publish Guard & Static Analysis summary
-        if: always()
-        shell: bash
-        env:
-          JOB_STATUS: ${{ job.status }}
-        run: |
-          set +e
-          ci_dir="${RUNNER_TEMP}/bistre-ci"
-          python3 .github/scripts/ci_summary.py guard \
-            --gates "${ci_dir}/gates.tsv" \
-            --findings "${ci_dir}/guard_findings.jsonl" \
-            --log-tail "${ci_dir}/failure.log" \
-            --status "$JOB_STATUS" \
-            --emit-annotations \
-            --output "$GITHUB_STEP_SUMMARY" || true
-
-  guard-dart:
-    name: Guard & Dead-Code (Dart)
-    needs: [plan]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read # checkout repository for assertion-delta and strict dead-code checks
+      contents: read # checkout repository for native Rust AST, policy, assertion-delta, and strict dead-code guards
     steps:
       - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -410,35 +287,47 @@ jobs:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
           token: ${{ github.token }}
+      - name: Restore cached bistre-lint-ast binary
+        id: ast-bin-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/release/bistre-lint-ast
+          key: bistre-lint-ast-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock') }}
       - name: Restore cached bistre_guard binary
         id: guard-bin-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .dart_tool/bistre_tools
           key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
+      - name: Setup Rust toolchain (cache miss fallback)
+        if: steps.ast-bin-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
       - name: Setup Flutter SDK (cache miss fallback)
         if: steps.guard-bin-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-      - name: Run assertion-delta and strict dead-code checks
+      - name: Run Rust AST, policy, assertion-delta, and strict dead-code checks
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
+          AST_BIN_CACHE_HIT: ${{ steps.ast-bin-cache.outputs.cache-hit }}
           GUARD_BIN_CACHE_HIT: ${{ steps.guard-bin-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
-          par_dir="${ci_dir}/guard-dart-par"
+          par_dir="${ci_dir}/guard-par"
           rm -rf "$par_dir"
           mkdir -p "$ci_dir" "$par_dir"
           gates_tsv="${ci_dir}/gates.tsv"
           fail_log="${ci_dir}/failure.log"
+          findings="${ci_dir}/guard_findings.jsonl"
           : > "$gates_tsv"
           : > "$fail_log"
+          : > "$findings"
 
           run_par_gate() {
             local id="$1" name="$2" repro="$3"
@@ -456,6 +345,37 @@ jobs:
             return "$rc"
           }
 
+          # Track A: native Rust AST and policy guards
+          (
+            if [ "$AST_BIN_CACHE_HIT" = "true" ] && [ -x "./target/release/bistre-lint-ast" ]; then
+              printf 'Build bistre-lint-ast\tskip\t0\tcargo build --locked --release -p bistre-lint-ast\tcached binary\n' > "${par_dir}/ast_build.tsv"
+              printf 'AST Linter Unit Tests\tskip\t0\tcargo test --locked -p bistre-lint-ast\tunchanged (cached)\n' > "${par_dir}/ast_test.tsv"
+            else
+              run_par_gate "ast_build" "Build bistre-lint-ast" "cargo build --locked --release -p bistre-lint-ast" \
+                cargo build --locked --release -p bistre-lint-ast || exit $?
+              run_par_gate "ast_test" "AST Linter Unit Tests" "cargo test --locked -p bistre-lint-ast" \
+                cargo test --locked -p bistre-lint-ast || exit $?
+            fi
+
+            run_par_gate "policy_verify" "Policy Lock Verification" "just policy-verify" \
+              ./target/release/bistre-lint-ast --guard --policy-verify || exit $?
+
+            t0="$(date +%s)"
+            rc=0
+            ./target/release/bistre-lint-ast --guard --format jsonl > "$findings" 2>"${par_dir}/repo_guards.log" || rc=$?
+            t1="$(date +%s)"
+            dur=$((t1 - t0))
+            if [ "$rc" -eq 0 ]; then
+              printf 'Repository Guards\tpass\t%s\tjust guard\t0 violations\n' "$dur" > "${par_dir}/repo_guards.tsv"
+            else
+              vcount="$(wc -l < "$findings" | tr -d ' ')"
+              printf 'Repository Guards\tfail\t%s\tjust guard\t%s violation(s)\n' "$dur" "$vcount" > "${par_dir}/repo_guards.tsv"
+              exit "$rc"
+            fi
+          ) &
+          pid_ast=$!
+
+          # Track B: Dart assertion-delta and strict dead-code checks (parallel with Track A)
           guard_bin=".dart_tool/bistre_tools/bistre_guard"
           if [ -f "$guard_bin" ] && [ ! -x "$guard_bin" ]; then
             chmod 0755 "$guard_bin" || true
@@ -476,11 +396,6 @@ jobs:
             guard_cmd=(dart run tools/bistre_guard/bin/bistre_guard.dart)
           fi
 
-          pids=()
-          ids=()
-          titles=()
-
-          # 1. Assertion delta check (PRs)
           if [ "$EVENT_NAME" = "pull_request" ] && [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             allow_flag=()
             if grep -q '"allow-assertion-reduction"' <<<"$PR_LABELS_JSON"; then
@@ -488,37 +403,29 @@ jobs:
             fi
             run_par_gate "assertion_delta" "Assertion Delta Check" "just guard" \
               "${guard_cmd[@]}" assertion-delta --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" "${allow_flag[@]}" &
-            pids+=("$!")
-            ids+=("assertion_delta")
-            titles+=("Verify PR assertion-count delta")
+            pid_delta=$!
           else
             printf 'Assertion Delta Check\tskip\t0\tjust guard\tnon-PR event\n' > "${par_dir}/assertion_delta.tsv"
-            ids+=("assertion_delta")
-            pids+=("")
-            titles+=("")
+            pid_delta=""
           fi
 
-          # 2. Strict dead-code check
           run_par_gate "dead_code" "Dead-Code Check (--strict)" "just dead-code --strict" \
             "${guard_cmd[@]}" dead-code --strict &
-          pids+=("$!")
-          ids+=("dead_code")
-          titles+=("Run strict dead-code check")
+          pid_dead=$!
+
+          rc_ast=0; wait "$pid_ast" || rc_ast=$?
+          rc_delta=0; if [ -n "$pid_delta" ]; then wait "$pid_delta" || rc_delta=$?; fi
+          rc_dead=0; wait "$pid_dead" || rc_dead=$?
 
           first_fail=0
-          for i in "${!ids[@]}"; do
-            id="${ids[$i]}"
-            pid="${pids[$i]}"
-            title="${titles[$i]}"
-            rc=0
-            if [ -n "$pid" ]; then
-              wait "$pid" || rc=$?
-            fi
-            if [ -n "$title" ]; then
+          emit_par() {
+            local id="$1" title="$2" rc="$3"
+            if [ -f "${par_dir}/${id}.log" ]; then
               echo "::group::${title}"
-              if [ -f "${par_dir}/${id}.log" ]; then
-                cat "${par_dir}/${id}.log"
+              if [ "$id" = "repo_guards" ] && [ "$rc" -ne 0 ] && [ -s "$findings" ]; then
+                cat "$findings" >&2 || true
               fi
+              cat "${par_dir}/${id}.log"
               echo "::endgroup::"
             fi
             if [ -f "${par_dir}/${id}.tsv" ]; then
@@ -530,18 +437,31 @@ jobs:
                 tail -n 60 "${par_dir}/${id}.log" > "$fail_log"
               fi
             fi
-          done
+          }
+
+          emit_par "ast_build" "Build bistre-lint-ast (release)" "$rc_ast"
+          emit_par "ast_test" "Test bistre-lint-ast" "$rc_ast"
+          emit_par "policy_verify" "Verify .guard/policy.lock.json" "$rc_ast"
+          emit_par "repo_guards" "Repository guards (native Rust engine: policy, AST, SLOC, i18n)" "$rc_ast"
+          emit_par "assertion_delta" "Verify PR assertion-count delta" "$rc_delta"
+          emit_par "dead_code" "Run strict dead-code check" "$rc_dead"
 
           if [ "$first_fail" -ne 0 ]; then
             exit "$first_fail"
           fi
+      - name: Save cached bistre-lint-ast binary on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.ast-bin-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/release/bistre-lint-ast
+          key: bistre-lint-ast-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock') }}
       - name: Save cached bistre_guard binary on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.guard-bin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .dart_tool/bistre_tools
           key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', 'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', 'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}
-      - name: Publish Guard & Dead-Code (Dart) summary
+      - name: Publish Guard & Static Analysis summary
         if: always()
         shell: bash
         env:
@@ -551,6 +471,7 @@ jobs:
           ci_dir="${RUNNER_TEMP}/bistre-ci"
           python3 .github/scripts/ci_summary.py guard \
             --gates "${ci_dir}/gates.tsv" \
+            --findings "${ci_dir}/guard_findings.jsonl" \
             --log-tail "${ci_dir}/failure.log" \
             --status "$JOB_STATUS" \
             --emit-annotations \
@@ -980,24 +901,15 @@ jobs:
           fi
 
           clippy_pkg_args=()
-          doctest_args=(--workspace)
-          run_doctests="true"
           run_ffi_inproc="true"
           if [ "${#impacted_list[@]}" -gt 0 ]; then
-            doctest_args=()
             run_ffi_inproc="false"
             for crate in "${impacted_list[@]}"; do
               clippy_pkg_args+=(-p "$crate")
-              if [ -f "crates/${crate}/src/lib.rs" ] || [ -f "tools/${crate}/src/lib.rs" ]; then
-                doctest_args+=(-p "$crate")
-              fi
               if [ "$crate" = "bistre-ffi" ]; then
                 run_ffi_inproc="true"
               fi
             done
-            if [ "${#doctest_args[@]}" -eq 0 ]; then
-              run_doctests="false"
-            fi
           fi
 
           # Run non-building lints/audits in parallel with Clippy checks (which share target/ lock).
@@ -1035,17 +947,6 @@ jobs:
             else
               printf 'Clippy (FFI In-Process)\tskip\t0\tjust lint-rust\tnot impacted\n' > "${par_dir}/clippy_ffi.tsv"
             fi
-            if [ "$rc_clippy" -ne 0 ]; then
-              exit "$rc_clippy"
-            fi
-            if [ "$RUNNER_OS_NAME" = "Linux" ] && [ "$run_doctests" = "true" ]; then
-              run_par_gate "rust_doctest" "Rust Doctests" "cargo test --doc --locked --workspace" \
-                cargo test --doc --locked "${doctest_args[@]}" || rc_clippy=$?
-            elif [ "$RUNNER_OS_NAME" != "Linux" ]; then
-              printf 'Rust Doctests\tskip\t0\tcargo test --doc --locked --workspace\tLinux only\n' > "${par_dir}/rust_doctest.tsv"
-            else
-              printf 'Rust Doctests\tskip\t0\tcargo test --doc --locked --workspace\tbinary-only crate\n' > "${par_dir}/rust_doctest.tsv"
-            fi
             exit "$rc_clippy"
           ) &
           pid_clippy=$!
@@ -1078,7 +979,6 @@ jobs:
           emit_par "rust_fmt" "Check Rust formatting (rustfmt)" "$rc_fmt"
           emit_par "clippy_ws" "Clippy workspace complexity & warnings" "$rc_clippy"
           emit_par "clippy_ffi" "Clippy bistre-ffi (in-process-engine)" "$rc_clippy"
-          emit_par "rust_doctest" "Run workspace doctests" "$rc_clippy"
           emit_par "cargo_deny" "Supply-chain audit (cargo deny)" "$rc_deny"
           emit_par "crate_bounds" "Check forbidden dependency leaks (cargo tree)" "$rc_bounds"
           emit_par "ffi_iso" "Verify desktop IPC-only FFI isolation" "$rc_ffi_iso"
@@ -1184,15 +1084,17 @@ jobs:
       - name: Setup Rust toolchain, cargo cache, and cargo-nextest
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          cache-shared-key: rust-fortress-v3-${{ matrix.os }} # shared with mutants.yml, nightly-fuzz.yml, and release.yml (keep key version and Linux mold linker flags aligned)
+          cache-shared-key: rust-fortress-v4-${{ matrix.os }} # shared with mutants.yml, nightly-fuzz.yml, and release.yml (keep key version and Linux mold linker flags aligned)
           cache-workspace-crates: "true"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && matrix.shard == 1 }}
           install-tools: cargo-nextest@0.9.152
       - name: Run sharded Rust nextest suite
         shell: bash
         env:
+          RUNNER_OS_NAME: ${{ runner.os }}
           EVENT_NAME: ${{ github.event_name }}
           GITHUB_REF: ${{ github.ref }}
+          PR_SCOPED_DISPATCH: ${{ needs.plan.outputs.pr_scoped_dispatch }}
           RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}
           IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}
           SHARD_INDEX: ${{ matrix.shard }}
@@ -1270,24 +1172,43 @@ jobs:
           fi
 
           nextest_args=(--workspace)
-          run_ffi_inproc="true"
+          doctest_args=(--workspace)
+          run_doctests="true"
+          heavy_feature_args=()
           need_daemon_before_nextest="false"
 
           if [ "${#impacted_list[@]}" -gt 0 ]; then
             nextest_args=()
-            run_ffi_inproc="false"
+            doctest_args=()
             has_daemon="false"
+            has_ffi="false"
+            heavy_feats=()
             for crate in "${impacted_list[@]}"; do
               nextest_args+=(-p "$crate")
+              if [ -f "crates/${crate}/src/lib.rs" ] || [ -f "tools/${crate}/src/lib.rs" ]; then
+                doctest_args+=(-p "$crate")
+              fi
               if [ "$crate" = "bistre-daemon" ]; then
                 has_daemon="true"
               elif [ "$crate" = "bistre-ffi" ]; then
-                run_ffi_inproc="true"
+                has_ffi="true"
+              fi
+              if [ "$nextest_profile" = "ci" ] && { [ "$crate" = "bistre-core" ] || [ "$crate" = "bistre-storage" ]; }; then
+                heavy_feats+=("${crate}/heavy-tests")
               fi
             done
-            if [ "$run_ffi_inproc" = "true" ] && [ "$has_daemon" != "true" ]; then
+            if [ "${#doctest_args[@]}" -eq 0 ]; then
+              run_doctests="false"
+            fi
+            if [ "$has_ffi" = "true" ] && [ "$has_daemon" != "true" ]; then
               need_daemon_before_nextest="true"
             fi
+            if [ "${#heavy_feats[@]}" -gt 0 ]; then
+              IFS=, heavy_joined="${heavy_feats[*]}"
+              heavy_feature_args=(--features "$heavy_joined")
+            fi
+          elif [ "$nextest_profile" = "ci" ]; then
+            heavy_feature_args=(--features "bistre-core/heavy-tests,bistre-storage/heavy-tests")
           fi
 
           partition_args=()
@@ -1303,19 +1224,22 @@ jobs:
               cargo build --locked -p bistre-daemon
           fi
 
-          # Run `--features in-process-engine` on the final shard (when sharded) so feature
-          # unification never stalls shard 1 or bloats the main cache saved by shard 1.
-          run_nextest "$nextest_label" "just test-rust" "junit-workspace.xml" "${partition_args[@]}" "${nextest_args[@]}"
+          run_nextest "$nextest_label" "just test-rust" "junit-workspace.xml" "${partition_args[@]}" "${heavy_feature_args[@]}" "${nextest_args[@]}"
 
-          if [ "${SHARD_TOTAL:-1}" -eq 1 ] || [ "${SHARD_INDEX:-1}" -eq "${SHARD_TOTAL:-1}" ]; then
-            if [ "$run_ffi_inproc" = "true" ]; then
-              run_nextest "FFI In-Process Nextest" "cargo nextest run --locked -p bistre-ffi --features in-process-engine" \
-                "junit-ffi-inproc.xml" -p bistre-ffi --features in-process-engine
+          # Run doctests on main/nightly/merge_group/main-dispatch only, on the final Linux shard
+          # where .rlib artifacts are already compiled (never inside rust-lint's .rmeta-only cache).
+          is_main_or_nightly="false"
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "${GITHUB_REF:-}" = "refs/heads/main" ] && [ "${PR_SCOPED_DISPATCH:-false}" != "true" ] && { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; }; }; then
+            is_main_or_nightly="true"
+          fi
+          if [ "$is_main_or_nightly" = "true" ] && [ "$RUNNER_OS_NAME" = "Linux" ] && { [ "${SHARD_TOTAL:-1}" -eq 1 ] || [ "${SHARD_INDEX:-1}" -eq "${SHARD_TOTAL:-1}" ]; }; then
+            if [ "$run_doctests" = "true" ]; then
+              run_gate "Rust Doctests" "cargo test --doc --locked --workspace" \
+                "Run workspace doctests" \
+                cargo test --doc --locked "${doctest_args[@]}"
             else
-              printf 'FFI In-Process Nextest\tskip\t0\tcargo nextest run --locked -p bistre-ffi --features in-process-engine\tnot impacted\n' >> "$gates_tsv"
+              printf 'Rust Doctests\tskip\t0\tcargo test --doc --locked --workspace\tbinary-only crate\n' >> "$gates_tsv"
             fi
-          else
-            printf 'FFI In-Process Nextest\tskip\t0\tcargo nextest run --locked -p bistre-ffi --features in-process-engine\thandled by shard %s/%s\n' "${SHARD_TOTAL:-1}" "${SHARD_TOTAL:-1}" >> "$gates_tsv"
           fi
       - name: Publish Rust Tests summary
         if: always()
@@ -1407,12 +1331,13 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')) }}
-      - name: Setup Rust toolchain and cargo cache
+      - name: Setup Rust toolchain, cargo cache, and cargo-nextest
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          cache-shared-key: rust-fortress-v3-${{ matrix.os }} # read-only reuse of rust-test cache (saved by rust-test shard 1 on main)
+          cache-shared-key: rust-fortress-v4-${{ matrix.os }} # read-only reuse of rust-test cache (saved by rust-test shard 1 on main)
           cache-workspace-crates: "true"
           cache-save-if: "false"
+          install-tools: cargo-nextest@0.9.152
       - name: Build daemon and FFI library for round-trip test
         shell: bash
         run: |
@@ -1479,6 +1404,42 @@ jobs:
             rm -f "$log_tmp"
             exit "$rc"
           fi
+      - name: Run FFI in-process nextest suite
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          junit_dir="${ci_dir}/junit"
+          mkdir -p "$junit_dir"
+          gates_tsv="${ci_dir}/gates.tsv"
+          fail_log="${ci_dir}/failure.log"
+
+          nextest_profile="ci-fast"
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "${GITHUB_REF:-}" = "refs/heads/main" ]; }; then
+            nextest_profile="ci"
+          fi
+
+          t0="$(date +%s)"
+          log_tmp="$(mktemp)"
+          set +e
+          cargo nextest run --locked --profile "$nextest_profile" -p bistre-ffi --features in-process-engine 2>&1 | tee "$log_tmp"
+          rc="${PIPESTATUS[0]}"
+          set -e
+          cp -f "target/nextest/${nextest_profile}/junit.xml" "${junit_dir}/junit-ffi-inproc.xml" 2>/dev/null || true
+          t1="$(date +%s)"
+          dur=$((t1 - t0))
+          if [ "$rc" -eq 0 ]; then
+            printf 'FFI In-Process Nextest\tpass\t%s\tcargo nextest run --locked -p bistre-ffi --features in-process-engine\tok\n' "$dur" >> "$gates_tsv"
+            rm -f "$log_tmp"
+          else
+            printf 'FFI In-Process Nextest\tfail\t%s\tcargo nextest run --locked -p bistre-ffi --features in-process-engine\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
+            tail -n 60 "$log_tmp" > "$fail_log"
+            rm -f "$log_tmp"
+            exit "$rc"
+          fi
       - name: Publish FFI Round-Trip summary
         if: always()
         shell: bash
@@ -1498,6 +1459,7 @@ jobs:
           ci_dir="${RUNNER_TEMP}/bistre-ci"
           "$py" .github/scripts/ci_summary.py rust \
             --os "${MATRIX_OS} (ffi round-trip)" \
+            --junit-dir "${ci_dir}/junit" \
             --gates "${ci_dir}/gates.tsv" \
             --log-tail "${ci_dir}/failure.log" \
             --status "$JOB_STATUS" \
@@ -2579,7 +2541,7 @@ jobs:
       - name: Setup Rust toolchain, cargo cache, and cargo-nextest
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          cache-shared-key: rust-fortress-v3-ubuntu-24.04
+          cache-shared-key: rust-fortress-v4-ubuntu-24.04
           cache-workspace-crates: "false"
           cache-save-if: "false"
           install-tools: cargo-nextest@0.9.152
@@ -2598,7 +2560,7 @@ jobs:
           if [ -f "crates/bistre-core/tests/callgrind_harness.rs" ]; then
             t0="$(date +%s)"
             echo "::group::Build and run valgrind --tool=callgrind harness"
-            cg_bin="$(cargo test --locked --profile bench-callgrind -p bistre-core --test callgrind_harness --no-run --message-format=json \
+            cg_bin="$(cargo test --locked --profile bench-callgrind -p bistre-core --features heavy-tests --test callgrind_harness --no-run --message-format=json \
               | jq -r 'select(.executable != null) | .executable' | tail -n 1)"
             if [ -z "$cg_bin" ] || [ ! -x "$cg_bin" ]; then
               echo "ERROR: failed to resolve callgrind_harness test executable" >&2
@@ -2664,10 +2626,10 @@ jobs:
           stress_archive="${ci_dir}/stress-tests.tar.zst"
           echo "::group::Build bistre-daemon and archive stress test binaries outside cgroup"
           cargo build --locked -p bistre-daemon
-          cargo nextest archive --locked -p bistre-core --test stress_contention --test office_text_alloc \
+          cargo nextest archive --locked -p bistre-core --features heavy-tests --test stress_contention --test office_text_alloc \
             --archive-file "$stress_archive"
           echo "::endgroup::"
-          printf 'Build Daemon & Stress Tests (Debug)\tpass\t%s\tcargo build --locked -p bistre-daemon && cargo nextest archive --locked -p bistre-core --test stress_contention --test office_text_alloc\tok\n' "$(($(date +%s) - t0))" >> "$gates_tsv"
+          printf 'Build Daemon & Stress Tests (Debug)\tpass\t%s\tcargo build --locked -p bistre-daemon && cargo nextest archive --locked -p bistre-core --features heavy-tests --test stress_contention --test office_text_alloc\tok\n' "$(($(date +%s) - t0))" >> "$gates_tsv"
 
           # Bounded-memory stress check: run pre-archived binaries inside systemd-run cgroup v2 scope
           # (or prlimit fallback) so cargo/rustc never compiles inside the 256M/1-vCPU cgroup and
@@ -2726,7 +2688,6 @@ jobs:
     needs:
       - plan
       - guard-and-lint
-      - guard-dart
       - dart-lint
       - workflow-security
       - packaging-validate
@@ -2753,7 +2714,6 @@ jobs:
       PLAN_ANDROID: ${{ needs.plan.outputs.android == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       PLAN_ANDROID_PERF: ${{ needs.plan.outputs.android == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       RES_GUARD: ${{ needs.guard-and-lint.result }}
-      RES_GUARD_DART: ${{ needs.guard-dart.result }}
       RES_DART_LINT: ${{ needs.dart-lint.result }}
       RES_WORKFLOW_SECURITY: ${{ needs.workflow-security.result }}
       RES_PACKAGING: ${{ needs.packaging-validate.result }}
@@ -2778,7 +2738,6 @@ jobs:
           }
           require plan "$RES_PLAN"
           require guard-and-lint "$RES_GUARD"
-          require guard-dart "$RES_GUARD_DART"
           optional dart-lint "$PLAN_DART_LINT" "$RES_DART_LINT"
           optional workflow-security "$PLAN_WORKFLOW_SECURITY" "$RES_WORKFLOW_SECURITY"
           optional packaging-validate "$PLAN_PACKAGING" "$RES_PACKAGING"
@@ -2803,7 +2762,6 @@ jobs:
           rows = [
               ("plan", True, os.environ.get("RES_PLAN", "")),
               ("guard-and-lint", True, os.environ.get("RES_GUARD", "")),
-              ("guard-dart", True, os.environ.get("RES_GUARD_DART", "")),
               ("dart-lint", os.environ.get("PLAN_DART_LINT") == "true", os.environ.get("RES_DART_LINT", "")),
               ("workflow-security", os.environ.get("PLAN_WORKFLOW_SECURITY") == "true", os.environ.get("RES_WORKFLOW_SECURITY", "")),
               ("packaging-validate", os.environ.get("PLAN_PACKAGING") == "true", os.environ.get("RES_PACKAGING", "")),

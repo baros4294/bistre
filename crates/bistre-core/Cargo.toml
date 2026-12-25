@@ -17,6 +17,35 @@ path = "src/bin/ota_manifest.rs"
 default = ["desktop-ipc"]
 desktop-ipc = ["dep:bistre-ipc-client"]
 failpoints = ["bistre-storage/failpoints"]
+heavy-tests = []
+
+[[test]]
+name = "office_text_alloc"
+required-features = ["heavy-tests"]
+
+[[test]]
+name = "sandbox_confinement_redteam"
+required-features = ["heavy-tests"]
+
+[[test]]
+name = "skill_zip_fuzz"
+required-features = ["heavy-tests"]
+
+[[test]]
+name = "privacy_fail_closed_proptest"
+required-features = ["heavy-tests"]
+
+[[test]]
+name = "stress_contention"
+required-features = ["heavy-tests"]
+
+[[test]]
+name = "perf_benchmarks"
+required-features = ["heavy-tests"]
+
+[[test]]
+name = "callgrind_harness"
+required-features = ["heavy-tests"]
 
 [dependencies]
 bistre-protocol.workspace = true

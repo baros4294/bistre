@@ -6112,20 +6112,16 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn("fetch-depth: 1", plan_job)
         self.assertNotIn("fetch-depth: 0", plan_job)
 
-        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  guard-dart:\n", 1)[0]
+        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  dart-lint:\n", 1)[0]
+        self.assertNotIn("\n  guard-dart:\n", ci_yml)
         self.assertIn("fetch-depth: 1", guard_job)
         self.assertNotIn("fetch-depth: 0", guard_job)
         self.assertIn("bistre-lint-ast-bin-v1-", guard_job)
         self.assertIn("hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock')", guard_job)
         self.assertNotIn("rust-ast-lint-v2", guard_job)
-        self.assertNotIn("bistre-guard-bin-v1-", guard_job)
-
-        guard_dart_job = ci_yml.split("  guard-dart:\n", 1)[1].split("\n  dart-lint:\n", 1)[0]
-        self.assertIn("fetch-depth: 1", guard_dart_job)
-        self.assertIn("bistre-guard-bin-v1-", guard_dart_job)
-        self.assertIn("assertion-delta", guard_dart_job)
-        self.assertIn("dead-code --strict", guard_dart_job)
-        self.assertNotIn("bistre-lint-ast", guard_dart_job)
+        self.assertIn("bistre-guard-bin-v1-", guard_job)
+        self.assertIn("assertion-delta", guard_job)
+        self.assertIn("dead-code --strict", guard_job)
 
         dart_lint_job = ci_yml.split("  dart-lint:\n", 1)[1].split("\n  workflow-security:\n", 1)[0]
         self.assertIn("if: needs.plan.outputs.dart_guard == 'true'", dart_lint_job)
@@ -6139,29 +6135,34 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn('cache-workspace-crates: "true"', rust_lint_job)
         self.assertIn("cargo fmt --all -- --check", rust_lint_job)
         self.assertIn("ffi-isolation", rust_lint_job)
-        self.assertIn('cargo test --doc --locked "${doctest_args[@]}"', rust_lint_job)
+        self.assertNotIn("cargo test --doc", rust_lint_job)
         self.assertNotIn("valgrind --tool=callgrind", rust_lint_job)
 
         rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  ffi-roundtrip:\n", 1)[0]
         self.assertIn("if: needs.plan.outputs.rust_test == 'true'", rust_test_job)
+        self.assertIn("cache-shared-key: rust-fortress-v4-${{ matrix.os }}", rust_test_job)
         self.assertIn('cache-workspace-crates: "true"', rust_test_job)
         self.assertIn("include: ${{ fromJSON(needs.plan.outputs.rust_test_matrix) }}", rust_test_job)
         self.assertIn("mold-debs-v1-${{ runner.os }}-ubuntu-24.04", rust_test_job)
         self.assertIn("github.event_name == 'schedule'", rust_test_job)
         self.assertIn('nextest_profile="ci-fast"', rust_test_job)
         self.assertIn('--profile "$nextest_profile"', rust_test_job)
+        self.assertIn('cargo test --doc --locked "${doctest_args[@]}"', rust_test_job)
+        self.assertIn('is_main_or_nightly="true"', rust_test_job)
         self.assertNotIn("setup-flutter", rust_test_job)
-        self.assertNotIn("cargo test --doc", rust_test_job)
+        self.assertNotIn("in-process-engine", rust_test_job)
         self.assertNotIn("ffi_roundtrip_test.dart", rust_test_job)
         self.assertNotIn("valgrind --tool=callgrind", rust_test_job)
         self.assertNotIn("Bounded-Memory Stress", rust_test_job)
 
         ffi_roundtrip_job = ci_yml.split("  ffi-roundtrip:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
         self.assertIn("if: needs.plan.outputs.ffi_roundtrip == 'true'", ffi_roundtrip_job)
+        self.assertIn("cache-shared-key: rust-fortress-v4-${{ matrix.os }}", ffi_roundtrip_job)
         self.assertIn('cache-workspace-crates: "true"', ffi_roundtrip_job)
         self.assertIn('cache-save-if: "false"', ffi_roundtrip_job)
         self.assertIn("mold-debs-v1-${{ runner.os }}-ubuntu-24.04", ffi_roundtrip_job)
         self.assertIn("ffi_roundtrip_test.dart", ffi_roundtrip_job)
+        self.assertIn("-p bistre-ffi --features in-process-engine", ffi_roundtrip_job)
         self.assertNotIn("cargo test --doc", ffi_roundtrip_job)
 
         android_apk_job = ci_yml.split("  android-apk-verify:\n", 1)[1].split("\n  android-emulator-perf:\n", 1)[0]
@@ -6203,7 +6204,7 @@ class CiTieringAndPlannerTests(unittest.TestCase):
 
         gate_job = ci_yml.split("  ci-gate:\n", 1)[1].split("\n  prune-caches:\n", 1)[0]
         for needed in (
-            "- guard-dart",
+            "- guard-and-lint",
             "- dart-lint",
             "- workflow-security",
             "- rust-lint",
@@ -6216,13 +6217,15 @@ class CiTieringAndPlannerTests(unittest.TestCase):
             "- android-emulator-perf",
         ):
             self.assertIn(needed, gate_job)
+        self.assertNotIn("- guard-dart", gate_job)
         self.assertIn(
             "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
             gate_job,
         )
         self.assertIn("PLAN_RUST_TEST: ${{ needs.plan.outputs.rust_test }}", gate_job)
         self.assertIn("PLAN_ANDROID_PERF:", gate_job)
-        self.assertIn('require guard-dart "$RES_GUARD_DART"', gate_job)
+        self.assertIn('require guard-and-lint "$RES_GUARD"', gate_job)
+        self.assertNotIn('require guard-dart', gate_job)
         self.assertIn('optional dart-lint "$PLAN_DART_LINT" "$RES_DART_LINT"', gate_job)
         self.assertIn('optional workflow-security "$PLAN_WORKFLOW_SECURITY" "$RES_WORKFLOW_SECURITY"', gate_job)
         self.assertIn('optional rust-lint "$PLAN_RUST" "$RES_RUST_LINT"', gate_job)
@@ -6470,7 +6473,7 @@ sys.exit(0)
             )
             main_data = json.loads(main_dispatch.stdout)
             self.assertEqual(main_data["plan"]["selected_jobs"], list(ci_planner.ALL_JOBS))
-            self.assertEqual(len(json.loads(main_data["outputs"]["rust_test_matrix"])), 8)
+            self.assertEqual(len(json.loads(main_data["outputs"]["rust_test_matrix"])), 6)
             self.assertEqual(main_data["outputs"]["rust_test"], "true")
 
             schedule_main = subprocess.run(
@@ -6489,7 +6492,7 @@ sys.exit(0)
             )
             schedule_data = json.loads(schedule_main.stdout)
             self.assertEqual(schedule_data["plan"]["selected_jobs"], list(ci_planner.ALL_JOBS))
-            self.assertEqual(len(json.loads(schedule_data["outputs"]["rust_test_matrix"])), 8)
+            self.assertEqual(len(json.loads(schedule_data["outputs"]["rust_test_matrix"])), 6)
 
             main_full = subprocess.run(
                 [
@@ -6512,7 +6515,7 @@ sys.exit(0)
             self.assertEqual(main_full_data["plan"]["selected_jobs"], list(ci_planner.ALL_JOBS))
             self.assertEqual(main_full_data["outputs"]["dart_guard"], "true")
             self.assertEqual(main_full_data["outputs"]["rust_full_workspace"], "true")
-            self.assertEqual(len(json.loads(main_full_data["outputs"]["rust_test_matrix"])), 8)
+            self.assertEqual(len(json.loads(main_full_data["outputs"]["rust_test_matrix"])), 6)
 
             manifest_changed = pathlib.Path(td) / "manifest.txt"
             manifest_changed.write_text("pubspec.yaml\n", encoding="utf-8")
@@ -6537,7 +6540,7 @@ sys.exit(0)
             self.assertEqual(manifest_data["outputs"]["rust_windows"], "true")
             self.assertEqual(manifest_data["outputs"]["rust_os_matrix"], '["ubuntu-24.04","windows-2025"]')
             self.assertEqual(manifest_data["outputs"]["rust_test"], "true")
-            self.assertEqual(len(json.loads(manifest_data["outputs"]["rust_test_matrix"])), 8)
+            self.assertEqual(len(json.loads(manifest_data["outputs"]["rust_test_matrix"])), 6)
 
             win_script_changed = pathlib.Path(td) / "win_script.txt"
             win_script_changed.write_text(".github/scripts/ensure-windows-unzip.sh\n", encoding="utf-8")
@@ -6639,25 +6642,29 @@ sys.exit(0)
     def test_ci_workflow_duration_optimizations_and_main_diff_planning(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
-        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  guard-dart:\n", 1)[0]
+        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  dart-lint:\n", 1)[0]
         self.assertLess(
             guard_job.index("id: ast-bin-cache"),
             guard_job.index("name: Setup Rust toolchain (cache miss fallback)"),
+        )
+        self.assertLess(
+            guard_job.index("id: guard-bin-cache"),
+            guard_job.index("name: Setup Flutter SDK (cache miss fallback)"),
         )
         self.assertIn(
             "if: steps.ast-bin-cache.outputs.cache-hit != 'true'",
             guard_job,
         )
+        self.assertIn(
+            "if: steps.guard-bin-cache.outputs.cache-hit != 'true'",
+            guard_job,
+        )
         self.assertNotIn("|| needs.plan.outputs.rust_linux == 'true'", guard_job)
         self.assertNotIn("|| github.event_name != 'pull_request'", guard_job)
         self.assertNotIn("cargo fmt --all -- --check", guard_job)
-        self.assertNotIn("bistre-guard-bin-v1-", guard_job)
+        self.assertIn("bistre-guard-bin-v1-", guard_job)
         self.assertNotIn("dart analyze", guard_job)
-
-        guard_dart_job = ci_yml.split("  guard-dart:\n", 1)[1].split("\n  dart-lint:\n", 1)[0]
-        self.assertIn("bistre-guard-bin-v1-", guard_dart_job)
-        self.assertIn("if: steps.guard-bin-cache.outputs.cache-hit != 'true'", guard_dart_job)
-        self.assertNotIn("bistre-lint-ast", guard_dart_job)
+        self.assertNotIn("\n  guard-dart:\n", ci_yml)
 
         dart_lint_job = ci_yml.split("  dart-lint:\n", 1)[1].split("\n  workflow-security:\n", 1)[0]
         self.assertIn("if: needs.plan.outputs.dart_guard == 'true'", dart_lint_job)
@@ -6673,6 +6680,7 @@ sys.exit(0)
         self.assertIn("ci-security-tools-v1-${{ runner.os }}-actionlint-1.7.12-zizmor-1.33.1", workflow_sec_job)
 
         self.assertIn('PROPTEST_CASES: "8"', ci_yml)
+        self.assertIn('CARGO_PROFILE_TEST_DEBUG: "0"', ci_yml)
         nextest_toml = (REPO_ROOT / ".config" / "nextest.toml").read_text(encoding="utf-8")
         self.assertIn("[profile.fast]", nextest_toml)
         self.assertIn("[profile.ci-fast]", nextest_toml)
@@ -6688,6 +6696,13 @@ sys.exit(0)
         ):
             self.assertIn(heavy_bin, nextest_toml)
 
+        core_toml = (REPO_ROOT / "crates" / "bistre-core" / "Cargo.toml").read_text(encoding="utf-8")
+        storage_toml = (REPO_ROOT / "crates" / "bistre-storage" / "Cargo.toml").read_text(encoding="utf-8")
+        self.assertIn("heavy-tests = []", core_toml)
+        self.assertIn("heavy-tests = []", storage_toml)
+        self.assertIn('required-features = ["heavy-tests"]', core_toml)
+        self.assertIn('required-features = ["heavy-tests"]', storage_toml)
+
         rust_lint_job = ci_yml.split("  rust-lint:\n", 1)[1].split("\n  rust-test:\n", 1)[0]
         self.assertNotIn("apt-get install -y --no-install-recommends mold", rust_lint_job)
         self.assertIn("cache-shared-key: rust-lint-v2-${{ matrix.os }}", rust_lint_job)
@@ -6695,7 +6710,7 @@ sys.exit(0)
         self.assertIn("if: steps.guard-bin-cache.outputs.cache-hit != 'true'", rust_lint_job)
         self.assertIn("IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}", rust_lint_job)
         self.assertIn("cargo fmt --all -- --check", rust_lint_job)
-        self.assertIn('cargo test --doc --locked "${doctest_args[@]}"', rust_lint_job)
+        self.assertNotIn("cargo test --doc", rust_lint_job)
 
         rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  ffi-roundtrip:\n", 1)[0]
         self.assertIn("RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}", rust_test_job)
@@ -6835,7 +6850,7 @@ sys.exit(0)
             self.assertEqual(scoped_main["rust_linux"], "true")
             self.assertEqual(scoped_main["rust_windows"], "true")
             self.assertEqual(scoped_main["rust_test"], "true")
-            self.assertEqual(len(json.loads(scoped_main["rust_test_matrix"])), 8)
+            self.assertEqual(len(json.loads(scoped_main["rust_test_matrix"])), 6)
             self.assertEqual(scoped_main["dart_guard"], "false")
             self.assertEqual(scoped_main["rust_full_workspace"], "false")
             self.assertEqual(scoped_main["flutter"], "false")
@@ -6866,7 +6881,7 @@ sys.exit(0)
             self.assertEqual(multi_commit_selective["dart_guard"], "true")
             self.assertEqual(multi_commit_selective["android"], "false")
             self.assertEqual(multi_commit_selective["rust_windows"], "true")
-            self.assertEqual(len(json.loads(multi_commit_selective["rust_test_matrix"])), 8)
+            self.assertEqual(len(json.loads(multi_commit_selective["rust_test_matrix"])), 6)
 
             # Release commit push on main triggers full push:main checks including 4-way Windows nextest.
             (repo / "Cargo.toml").write_text('[workspace.package]\nversion = "2.9.1"\n', encoding="utf-8")
@@ -6888,7 +6903,7 @@ sys.exit(0)
             self.assertEqual(release_push["android"], "true")
             self.assertEqual(release_push["packaging"], "true")
             self.assertEqual(release_push["rust_test"], "true")
-            self.assertEqual(len(json.loads(release_push["rust_test_matrix"])), 8)
+            self.assertEqual(len(json.loads(release_push["rust_test_matrix"])), 6)
 
             # workflow_dispatch on main and nightly schedule run the unconditional full matrix including 4-way Windows nextest.
             for event_name in ("workflow_dispatch", "schedule"):
@@ -6904,7 +6919,7 @@ sys.exit(0)
                 self.assertEqual(full_unconditional["dart_guard"], "true")
                 self.assertEqual(full_unconditional["rust_full_workspace"], "true")
                 self.assertEqual(full_unconditional["rust_test"], "true")
-                self.assertEqual(len(json.loads(full_unconditional["rust_test_matrix"])), 8)
+                self.assertEqual(len(json.loads(full_unconditional["rust_test_matrix"])), 6)
 
             # push: main falls back to full push:main matrix when before is zero, missing, or unreachable.
             for label, bad_before in (
@@ -6923,7 +6938,7 @@ sys.exit(0)
                 self.assertEqual(fallback_push["rust_windows"], "true", msg=label)
                 self.assertEqual(fallback_push["android"], "true", msg=label)
                 self.assertEqual(fallback_push["rust_test"], "true", msg=label)
-                self.assertEqual(len(json.loads(fallback_push["rust_test_matrix"])), 8, msg=label)
+                self.assertEqual(len(json.loads(fallback_push["rust_test_matrix"])), 6, msg=label)
 
             pr_fallback = run_plan(
                 {
@@ -6941,7 +6956,7 @@ sys.exit(0)
             self.assertEqual(pr_fallback["android"], "false")
             self.assertEqual(pr_fallback["packaging"], "false")
             self.assertEqual(pr_fallback["ffi_roundtrip"], "false")
-            self.assertEqual(len(json.loads(pr_fallback["rust_test_matrix"])), 4)
+            self.assertEqual(len(json.loads(pr_fallback["rust_test_matrix"])), 2)
 
             pr_dispatch_fallback = run_plan(
                 {
@@ -7133,7 +7148,8 @@ sys.exit(0)
         self.assertIn("~/.gradle/caches/modules-2", android_perf_job)
 
         bench_job = ci_yml.split("  rust-bench-stress:\n", 1)[1].split("\n  ci-gate:\n", 1)[0]
-        self.assertIn("cargo nextest archive --locked -p bistre-core --test stress_contention --test office_text_alloc", bench_job)
+        self.assertIn("cargo nextest archive --locked -p bistre-core --features heavy-tests --test stress_contention --test office_text_alloc", bench_job)
+        self.assertIn("--features heavy-tests --test callgrind_harness", bench_job)
         self.assertIn('--archive-file "$stress_archive" --workspace-remap . --profile ci', bench_job)
         self.assertNotIn("sudo -n env BISTRE_STRESS_RUN=1 systemd-run --scope -p MemoryHigh=256M", bench_job)
 
@@ -7171,10 +7187,8 @@ sys.exit(0)
         self.assertEqual(
             linux_matrix,
             [
-                {"os": "ubuntu-24.04", "shard": 1, "shards": 4, "label": "ubuntu-24.04, shard 1/4"},
-                {"os": "ubuntu-24.04", "shard": 2, "shards": 4, "label": "ubuntu-24.04, shard 2/4"},
-                {"os": "ubuntu-24.04", "shard": 3, "shards": 4, "label": "ubuntu-24.04, shard 3/4"},
-                {"os": "ubuntu-24.04", "shard": 4, "shards": 4, "label": "ubuntu-24.04, shard 4/4"},
+                {"os": "ubuntu-24.04", "shard": 1, "shards": 2, "label": "ubuntu-24.04, shard 1/2"},
+                {"os": "ubuntu-24.04", "shard": 2, "shards": 2, "label": "ubuntu-24.04, shard 2/2"},
             ],
         )
 
@@ -7182,7 +7196,7 @@ sys.exit(0)
             ["crates/bistre-ffi/src/lib.rs"], {**empty_flags, "touches_ffi_abi": True}
         )
         ffi_pr_matrix = json.loads(ci_planner.format_outputs(ffi_pr_plan)["rust_test_matrix"])
-        self.assertEqual(len(ffi_pr_matrix), 4)
+        self.assertEqual(len(ffi_pr_matrix), 2)
         self.assertTrue(all(entry["os"] == "ubuntu-24.04" for entry in ffi_pr_matrix))
 
         ffi_main_plan = ci_planner.plan_single_pr(
@@ -7194,8 +7208,8 @@ sys.exit(0)
         self.assertEqual(ffi_main_out["rust_os_matrix"], '["ubuntu-24.04","windows-2025"]')
         self.assertEqual(ffi_main_out["rust_test"], "true")
         ffi_main_matrix = json.loads(ffi_main_out["rust_test_matrix"])
-        self.assertEqual(len(ffi_main_matrix), 8)
-        self.assertEqual(sum(1 for entry in ffi_main_matrix if entry["os"] == "ubuntu-24.04"), 4)
+        self.assertEqual(len(ffi_main_matrix), 6)
+        self.assertEqual(sum(1 for entry in ffi_main_matrix if entry["os"] == "ubuntu-24.04"), 2)
         self.assertEqual(sum(1 for entry in ffi_main_matrix if entry["os"] == "windows-2025"), 4)
 
         nightly_full_out = ci_planner.format_outputs(
@@ -7207,9 +7221,9 @@ sys.exit(0)
             }
         )
         nightly_matrix = json.loads(nightly_full_out["rust_test_matrix"])
-        self.assertEqual(len(nightly_matrix), 8)
+        self.assertEqual(len(nightly_matrix), 6)
         self.assertEqual(
-            nightly_matrix[4:],
+            nightly_matrix[2:],
             [
                 {"os": "windows-2025", "shard": 1, "shards": 4, "label": "windows-2025, shard 1/4"},
                 {"os": "windows-2025", "shard": 2, "shards": 4, "label": "windows-2025, shard 2/4"},

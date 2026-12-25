@@ -443,3 +443,35 @@ String _relativeDirPrefix(Directory repoRoot, String workDir) {
   final sub = work.substring(root.length + 1);
   return sub.endsWith('/') ? sub : '$sub/';
 }
+
+/// Builds `cargo nextest run` arguments for Phase 2 Rust checks.
+///
+/// Heavy integration test targets in `bistre-core` and `bistre-storage` are
+/// gated behind the `heavy-tests` Cargo feature so fast runs (`just check-all` /
+/// `pre-push`) never compile or link them, while `just check-full` enables them.
+List<String> buildRustNextestArgs({
+  required bool full,
+  required List<String>? rustPackages,
+}) {
+  final scoped = rustPackages != null && rustPackages.isNotEmpty;
+  final heavyFeatures = <String>[
+    if (full && (!scoped || rustPackages.contains('bistre-core')))
+      'bistre-core/heavy-tests',
+    if (full && (!scoped || rustPackages.contains('bistre-storage')))
+      'bistre-storage/heavy-tests',
+  ];
+  return <String>[
+    'nextest',
+    'run',
+    '--locked',
+    if (!full) ...<String>['--profile', 'fast'],
+    if (heavyFeatures.isNotEmpty) ...<String>[
+      '--features',
+      heavyFeatures.join(','),
+    ],
+    if (scoped)
+      for (final pkg in rustPackages) ...<String>['-p', pkg]
+    else
+      '--workspace',
+  ];
+}
