@@ -442,3 +442,78 @@ fn extended_parity_supports_mutants_target_manifest_mode() -> Result<(), String>
     rm_dir(&tmp);
     Ok(())
 }
+
+#[test]
+fn schema_version_pr_lint_count_parity() -> Result<(), String> {
+    let tmp = make_tmp_dir("schema_pr_lint_parity")?;
+    atomic_write_bytes(
+        &tmp.join("crates/bistre-storage/src/lib.rs"),
+        b"pub const CURRENT_SCHEMA_VERSION: u32 = 24;\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join("docs/specs/01-canonical-history-and-storage.md"),
+        b"# Spec 01\n## 18. Schema v24 (`CURRENT_SCHEMA_VERSION = 24`)\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join("README.md"),
+        b"crates/bistre-storage Single-writer SQLite WAL actor, Expand-Contract migrations (v24)\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join(".github/PULL_REQUEST_TEMPLATE.md"),
+        b"- [ ] all 2 `bistre_lints` rules pass\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join("tools/bistre_lints/lib/src/rule_one.dart"),
+        b"const code = LintCode(name: 'bistre_rule_one');\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join("tools/bistre_lints/lib/src/rule_two.dart"),
+        b"const code = LintCode(name: 'bistre_rule_two');\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join("tools/bistre_lints/lib/src/ast_helpers.dart"),
+        b"// helper without rule definition\n",
+    )?;
+    let files = vec![
+        "tools/bistre_lints/lib/src/rule_one.dart".to_owned(),
+        "tools/bistre_lints/lib/src/rule_two.dart".to_owned(),
+        "tools/bistre_lints/lib/src/ast_helpers.dart".to_owned(),
+    ];
+
+    let mut pass_findings = Vec::new();
+    check_spec_parity(&tmp, &files, &mut pass_findings);
+    assert!(
+        pass_findings.is_empty(),
+        "expected clean schema/lint parity, got: {pass_findings:?}"
+    );
+
+    atomic_write_bytes(
+        &tmp.join("docs/specs/01-canonical-history-and-storage.md"),
+        b"# Spec 01\n## 17. Schema v23 (`CURRENT_SCHEMA_VERSION = 23`)\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join("README.md"),
+        b"crates/bistre-storage Single-writer SQLite WAL actor, Expand-Contract migrations (v23)\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join(".github/PULL_REQUEST_TEMPLATE.md"),
+        b"- [ ] all 1 `bistre_lints` rules pass\n",
+    )?;
+
+    let mut fail_findings = Vec::new();
+    check_spec_parity(&tmp, &files, &mut fail_findings);
+    assert!(
+        fail_findings
+            .iter()
+            .any(|f| f.file == "docs/specs/01-canonical-history-and-storage.md")
+    );
+    assert!(fail_findings.iter().any(|f| f.file == "README.md"));
+    assert!(
+        fail_findings
+            .iter()
+            .any(|f| f.file == ".github/PULL_REQUEST_TEMPLATE.md")
+    );
+
+    rm_dir(&tmp);
+    Ok(())
+}

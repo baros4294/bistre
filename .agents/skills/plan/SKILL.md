@@ -14,23 +14,23 @@ writes:
 
 ## Procedure
 
-1. Verify the requirement is genuinely open: inspect targeted files, callers, tests, fixtures, config, and exports. If current code already satisfies every acceptance criterion under a verified check, report `NO-OP` and stop with zero diff.
-2. Clarify early: when requirements conflict or a product, schema, or trust-boundary choice is ambiguous, batch blocking questions before writing code.
+1. Verify the requirement is genuinely open: inspect targeted files, callers, tests, fixtures, config, and exports. Act only on real, evidence-backed friction or flaws; if current code already satisfies every acceptance criterion under a verified check, report `NO-OP` and stop with zero diff.
+2. Clarify early and challenge flawed premises plainly: when requirements conflict, logic is flawed, or a product, schema, or trust-boundary choice is ambiguous, push back directly without softening and batch blocking questions before writing code.
 3. Assign a risk tier:
    - `R1 (Low)`: isolated local change with no schema, API, security, or data-loss impact.
    - `R2 (Production)`: multi-file change, public interface edit, state migration, or shared utility edit.
    - `R3 (High Assurance)`: auth/permissions, cryptography, Wallet Shield, concurrency, or process/safety paths.
-4. Challenge the design before decomposing: if the existing flow, UI surface, or subsystem is awkward or fragmented, plan a clean replacement from first principles rather than a local patch or compatibility shim, while preserving layer boundaries.
-5. Decompose the chosen design into an ordered sequence of atomic edits. List exact file paths, symbols to touch, what to delete or reuse (existing helper, stdlib, installed dependency), and the verification command for each step.
+4. Subtract first and challenge the layer: before adding anything, ask what can be deleted; before patching anything, ask what whole layer should be replaced. Plan a clean first-principles replacement over local patches or compatibility shims while preserving layer boundaries.
+5. Decompose into an ordered sequence of atomic edits. List exact file paths, symbols to touch, what to delete or reuse, the automated check that locks the invariant permanently, and the verification command for each step. Stop scope the moment extra polish stops moving real user value.
 6. Summarize scope, file map, abstention/repro status, decisions, rejected alternatives, and risk tier before editing.
 
 ## Guardrails
 
 - Do not edit production code, tests, or dependencies while executing this skill.
-- Do not invent unrequested requirements, flags, or speculative layers.
+- Do not invent unrequested requirements, flags, polish, or speculative layers.
 - Flag any irreversible operation (destructive migration, external API write, credential change) for explicit approval first.
 
 ## Exit Check
 
-- Every file in the plan has an explicit reason to change and every caller of modified signatures is listed.
+- Every file in the plan has an evidence-backed reason to change and every caller of modified signatures is listed.
 - An executable verification command (`just check-all`, plus `just ui-gallery` for UI edits) is named before implementation starts.

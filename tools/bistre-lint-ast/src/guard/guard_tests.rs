@@ -552,7 +552,7 @@ fn just_recipe_parity_accepts_valid_and_rejects_missing_recipes() -> Result<(), 
         b"repro = \"just check-all\"\n",
     )?;
     let mut ok_findings = Vec::new();
-    crate::guard::gates::doc_indexes::check_just_recipe_parity(&tmp, &mut ok_findings);
+    crate::guard::gates::doc_indexes::check_just_recipe_parity(&tmp, &[], &mut ok_findings);
     assert!(ok_findings.is_empty(), "{ok_findings:?}");
 
     atomic_write_bytes(
@@ -560,7 +560,7 @@ fn just_recipe_parity_accepts_valid_and_rejects_missing_recipes() -> Result<(), 
         b"repro = \"just dead-recipe\"\n",
     )?;
     let mut bad_findings = Vec::new();
-    crate::guard::gates::doc_indexes::check_just_recipe_parity(&tmp, &mut bad_findings);
+    crate::guard::gates::doc_indexes::check_just_recipe_parity(&tmp, &[], &mut bad_findings);
     assert_eq!(bad_findings.len(), 1, "{bad_findings:?}");
     let first = bad_findings
         .first()
@@ -732,4 +732,48 @@ fn i18n_arabic_plural_validation_enforces_six_cldr_categories() {
         &mut exact_ok,
     );
     assert!(exact_ok.is_empty(), "{exact_ok:?}");
+}
+
+#[test]
+fn i18n_rejects_ampersand_in_messages() {
+    use crate::guard::gates::i18n_catalog::EntryRef;
+    use crate::guard::gates::i18n_icu::validate_plain_words;
+
+    for (locale, sample) in [
+        ("en", "Approve & run"),
+        ("vi", "Duyệt & chạy"),
+        ("ar", "موافقة & تنفيذ"),
+    ] {
+        let ctx = EntryRef {
+            rel: "l10n/catalog/sample.bistre-l10n.json",
+            locale,
+            key: "plan.approval.approve",
+        };
+        let mut hits = Vec::new();
+        validate_plain_words(&ctx, sample, &mut hits);
+        assert_eq!(
+            hits.len(),
+            1,
+            "expected ampersand hit for [{locale}] '{sample}': {hits:?}"
+        );
+        assert!(
+            hits.first()
+                .is_some_and(|hit| hit.rule == "i18n" && hit.message.contains("SOUL.md")),
+            "expected i18n SOUL.md finding for [{locale}] '{sample}', got {hits:?}"
+        );
+    }
+
+    for (locale, sample) in [("en", "Approve"), ("vi", "Duyệt"), ("ar", "موافقة")] {
+        let ctx = EntryRef {
+            rel: "l10n/catalog/sample.bistre-l10n.json",
+            locale,
+            key: "plan.approval.approve",
+        };
+        let mut ok_hits = Vec::new();
+        validate_plain_words(&ctx, sample, &mut ok_hits);
+        assert!(
+            ok_hits.is_empty(),
+            "unexpected hits for [{locale}] '{sample}': {ok_hits:?}"
+        );
+    }
 }

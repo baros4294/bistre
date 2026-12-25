@@ -668,3 +668,125 @@ fn doc_indexes_catches_missing_spec_or_adr_entries_in_agents_md() -> Result<(), 
     rm_dir(&tmp);
     Ok(())
 }
+
+#[test]
+fn doc_paths_recipes_ui_spec_gate() -> Result<(), String> {
+    let tmp = make_tmp_dir("doc_paths_recipes_ui_spec")?;
+    atomic_write_bytes(
+        &tmp.join("AGENTS.md"),
+        b"# AGENTS\nUpdate documentation in the same change.\n- `08-sepia-book-ui`\n",
+    )?;
+    atomic_write_bytes(&tmp.join("justfile"), b"check-fast:\n    echo ok\n")?;
+    atomic_write_bytes(
+        &tmp.join("apps/bistre_app/lib/live_widget.dart"),
+        b"// ok\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join("docs/specs/08-sepia-book-ui.md"),
+        b"# UI\n## 1. Rules\nUses `live_widget.dart`, `tools/list`, and `just check-fast`.\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join("docs/STACK.md"),
+        b"# Stack\nNot just for us; run `just check-fast`.\n",
+    )?;
+    let files = vec![
+        "AGENTS.md".to_owned(),
+        "justfile".to_owned(),
+        "apps/bistre_app/lib/live_widget.dart".to_owned(),
+        "docs/specs/08-sepia-book-ui.md".to_owned(),
+        "docs/STACK.md".to_owned(),
+    ];
+    let mut pass_findings = Vec::new();
+    check_doc_paths_and_indexes(&tmp, &files, &mut pass_findings);
+    assert!(
+        pass_findings.is_empty(),
+        "expected clean doc index check, got: {pass_findings:?}"
+    );
+
+    atomic_write_bytes(
+        &tmp.join("docs/specs/08-sepia-book-ui.md"),
+        b"# UI\n## 1. Rules\nStale `gone_widget.dart`, `crates/bistre-core/src/missing.rs`, and `just bogus-cmd`.\n",
+    )?;
+    let mut fail_findings = Vec::new();
+    check_doc_paths_and_indexes(&tmp, &files, &mut fail_findings);
+    assert!(
+        fail_findings
+            .iter()
+            .any(|f| f.rule == "doc-path" && f.message.contains("gone_widget.dart"))
+    );
+    assert!(
+        fail_findings
+            .iter()
+            .any(|f| f.rule == "doc-path" && f.message.contains("missing.rs"))
+    );
+    assert!(
+        fail_findings
+            .iter()
+            .any(|f| f.rule == "just-parity" && f.message.contains("just bogus-cmd"))
+    );
+
+    rm_dir(&tmp);
+    Ok(())
+}
+
+#[test]
+fn doc_audit_ids_relative_links_gate() -> Result<(), String> {
+    let tmp = make_tmp_dir("doc_audit_ids_links")?;
+    atomic_write_bytes(
+        &tmp.join("CONTRIBUTING.md"),
+        b"# Contributing\nClean invariant.\n",
+    )?;
+    atomic_write_bytes(&tmp.join("CHANGELOG.md"), b"# Changelog\nFixed A-105.\n")?;
+    atomic_write_bytes(
+        &tmp.join("docs/adr/adr-0001-old.md"),
+        b"# ADR-0001\n- Status: Superseded\nLegacy A-099.\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join(".agents/skills/demo/SKILL.md"),
+        b"---\nname: demo\ndescription: test\n---\nSee [contrib](../../../CONTRIBUTING.md).\n",
+    )?;
+    let files = vec![
+        "CONTRIBUTING.md".to_owned(),
+        "CHANGELOG.md".to_owned(),
+        "docs/adr/adr-0001-old.md".to_owned(),
+        ".agents/skills/demo/SKILL.md".to_owned(),
+    ];
+    let mut budget_pass = Vec::new();
+    check_doc_budgets(&tmp, &files, None, &mut budget_pass);
+    assert!(
+        budget_pass.is_empty(),
+        "expected clean doc budgets, got: {budget_pass:?}"
+    );
+    let mut link_pass = Vec::new();
+    check_markdown_links_and_anchors(&tmp, &files, &mut link_pass);
+    assert!(
+        link_pass.is_empty(),
+        "expected clean relative links, got: {link_pass:?}"
+    );
+
+    atomic_write_bytes(
+        &tmp.join("CONTRIBUTING.md"),
+        b"# Contributing\nFix (`A-105`).\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join(".agents/skills/demo/SKILL.md"),
+        b"---\nname: demo\ndescription: test\n---\nSee [missing](nope.md).\n",
+    )?;
+    let mut budget_fail = Vec::new();
+    check_doc_budgets(&tmp, &files, None, &mut budget_fail);
+    assert!(
+        budget_fail
+            .iter()
+            .any(|f| f.rule == "doc-hygiene" && f.message.contains("A-105"))
+    );
+    let mut link_fail = Vec::new();
+    check_markdown_links_and_anchors(&tmp, &files, &mut link_fail);
+    assert!(
+        link_fail
+            .iter()
+            .any(|f| f.rule == "doc-link" && f.file.ends_with("SKILL.md"))
+    );
+
+    rm_dir(&tmp);
+    Ok(())
+}

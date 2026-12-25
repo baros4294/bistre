@@ -234,6 +234,18 @@ pub(crate) fn validate_plain_words(ctx: &EntryRef<'_>, message: &str, findings: 
             ));
         }
     }
+    if visible.contains('&') {
+        findings.push(Finding::error(
+            ctx.rel,
+            1,
+            "i18n",
+            format!(
+                "[{}][{}] bundles UI copy with \"&\" (SOUL.md)",
+                ctx.locale, ctx.key
+            ),
+            "Use plain, unbundled UI copy without \"&\" (SOUL.md).",
+        ));
+    }
     let lower = visible.to_lowercase();
     for &(term, plain) in PLAIN_WORD_GLOSSARY {
         if contains_word_exact(&lower, term) {

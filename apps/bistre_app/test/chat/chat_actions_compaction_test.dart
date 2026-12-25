@@ -529,7 +529,7 @@ void main() {
         L10nKey.chatInspectorTitle,
         L10nKey.chatInspectorProject,
         L10nKey.chatInspectorOverridePrompt,
-        L10nKey.chatInspectorUsageSpendLimit,
+        L10nKey.settingsBudgetChatLimit,
       ]) {
         final label = l10n.t(key);
         final finder = find
@@ -551,6 +551,60 @@ void main() {
       handle.dispose();
     }
   });
+
+  testWidgets(
+    'Studio Chat tab separates Chat usage readout from USD spending limit control',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final th = gw.seedThread(title: 'Usage Chat', updatedAtMs: 2000);
+      gw.seedNode(threadId: th.id, role: 'assistant', content: 'Done.');
+      gw.on<EngineThreadSummary>(
+        'listThreadSummary',
+        (_) => EngineThreadSummary(
+          threadId: th.id,
+          totalNodes: 1,
+          userTurns: 0,
+          assistantTurns: 1,
+          pinnedCount: 0,
+          totalInputTokens: 730,
+          totalOutputTokens: 342,
+          settledCostMicros: 4600,
+          historyRev: 1,
+        ),
+      );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_inspector_usage_sep');
+      await ctrl.refreshThreadSummary();
+      final l10n = loadShellCatalogs();
+      await pumpFresh(
+        tester,
+        ChatInspectorDrawer(controller: ctrl),
+        size: const Size(340, 1400),
+        settle: true,
+      );
+      final usageHdr = find.text(l10n.t(L10nKey.chatInspectorUsageTitle));
+      final tokensTxt = find.text(
+        l10n.t(L10nKey.chatTokensMeta, {'input': 730, 'output': 342}),
+      );
+      final limitHdr = find.text(l10n.t(L10nKey.settingsBudgetChatLimit));
+      expect(usageHdr, findsOneWidget);
+      expect(tokensTxt, findsOneWidget);
+      expect(limitHdr, findsOneWidget);
+      expect(find.text('Spend limit'), findsNothing);
+      expect(
+        tester.getTopLeft(usageHdr).dy,
+        lessThan(tester.getTopLeft(tokensTxt).dy),
+      );
+      expect(
+        tester.getTopLeft(tokensTxt).dy,
+        lessThan(tester.getTopLeft(limitHdr).dy),
+      );
+    },
+  );
 
   testWidgets('empty prompt library renders empty state without tag bar', (
     t,
