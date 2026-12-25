@@ -1,7 +1,8 @@
 import '../chat/chat_compaction_directives_test.dart' as s08;
 import '../chat/chat_streaming_perf_test.dart' as s07;
 import '../chat/chat_timeline_test.dart' as s05;
-import '../chat/living_folio_context_todo_test.dart' as s12;
+import '../chat/context_breakdown_skills_suite.dart' as s12;
+import '../chat/living_folio_context_todo_test.dart' as s13;
 import '../feed_paging_test.dart' as s04;
 import '../feed_reveal_nav_rail_test.dart' as s10;
 import '../markdown/markdown_parser_scaling_test.dart' as s02;
@@ -12,7 +13,7 @@ import '../shell/pasted_attachment_privacy_test.dart' as s03;
 import '../shell/shell_mobile_nav_test.dart' as s09;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (12 suites, lightweight warmup first).
+/// Balanced Flutter test shard 3 (13 suites, lightweight warmup first).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_selection_copy_test.dart', s01.main),
   ShardSuite('markdown/markdown_parser_scaling_test.dart', s02.main),
@@ -25,7 +26,8 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('shell/shell_mobile_nav_test.dart', s09.main),
   ShardSuite('feed_reveal_nav_rail_test.dart', s10.main),
   ShardSuite('settings/settings_search_focus_test.dart', s11.main),
-  ShardSuite('chat/living_folio_context_todo_test.dart', s12.main),
+  ShardSuite('chat/context_breakdown_skills_suite.dart', s12.main),
+  ShardSuite('chat/living_folio_context_todo_test.dart', s13.main),
 ];
 
 void main() => runShard(shard3Suites);
