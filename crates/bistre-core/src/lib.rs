@@ -195,6 +195,8 @@ pub struct InProcessEngine {
     power: Arc<PowerCoordinator>,
     events_tx: broadcast::Sender<EngineEvent>,
     active_runs: Arc<AtomicU32>,
+    /// Serializes storage GC, database backup/restore, and snapshot sync operations.
+    maintenance_lock: Arc<tokio::sync::Mutex<()>>,
     /// Set once a desktop installer took over; the daemon then exits as the app leaves.
     update_handed_over: Arc<AtomicBool>,
     cancellations: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
@@ -354,6 +356,7 @@ impl InProcessEngine {
             power,
             events_tx,
             active_runs: Arc::new(AtomicU32::new(0)),
+            maintenance_lock: Arc::new(tokio::sync::Mutex::new(())),
             update_handed_over: Arc::new(AtomicBool::new(false)),
             cancellations: Arc::new(Mutex::new(HashMap::new())),
             run_done: Arc::new(Mutex::new(HashMap::new())),

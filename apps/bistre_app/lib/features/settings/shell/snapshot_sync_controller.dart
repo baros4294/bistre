@@ -197,7 +197,7 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
     EngravedButton btn(L10nKey k, VoidCallback? onTap, [Key? key]) =>
         EngravedButton(key: key, label: tr(k), compact: true, onPressed: onTap);
     return ListenableBuilder(
-      listenable: _sync,
+      listenable: Listenable.merge([_sync, ctrl.session]),
       builder: (context, _) {
         final blocked = _sync.busy || ctrl.hasAnyActiveRun;
         return BistreActionBar(
@@ -232,7 +232,8 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
               ),
             btn(
               L10nKey.settingsStorageCleanUnused,
-              () => unawaited(ctrl.cleanUnusedStorageFiles()),
+              blocked ? null : () => unawaited(ctrl.cleanUnusedStorageFiles()),
+              const Key('storage.cleanUnused'),
             ),
           ],
         );
