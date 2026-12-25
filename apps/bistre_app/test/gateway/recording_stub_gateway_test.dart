@@ -276,13 +276,25 @@ void main() {
     );
     await configureGpuResourceCacheCap(lowMemory: false);
     await configureGpuResourceCacheCap(lowMemory: true);
+    await configureGpuResourceCacheCap(
+      lowMemory: false,
+      isAndroidOverride: true,
+    );
+    await configureGpuResourceCacheCap(
+      lowMemory: true,
+      isAndroidOverride: true,
+    );
     expect(skiaCalls.map((c) => c.method), [
+      'Skia.setResourceCacheMaxBytes',
+      'Skia.setResourceCacheMaxBytes',
       'Skia.setResourceCacheMaxBytes',
       'Skia.setResourceCacheMaxBytes',
     ]);
     expect(skiaCalls.map((c) => c.arguments), [
       kGpuResourceCacheNormalBytes,
       kGpuResourceCacheLowMemoryBytes,
+      kAndroidGpuResourceCacheNormalBytes,
+      kAndroidGpuResourceCacheLowMemoryBytes,
     ]);
   });
 
