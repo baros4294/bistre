@@ -16,7 +16,6 @@ import re
 import sys
 from typing import Dict, List, Optional, Sequence, Tuple
 
-EM_DASH = "\u2014"
 CHUNK_BYTES = 65536
 
 
@@ -242,7 +241,7 @@ def render_release_notes(
     lines: List[str] = [
         f"# Bistre {tag}",
         "",
-        f"Local-first, zero-telemetry AI workspace {EM_DASH} **{channel}** release "
+        f"Local-first, zero-telemetry AI workspace: **{channel}** release "
         f"(`{len(primary)}` platform packages, signed OTA manifest v2, CycloneDX SBOMs, "
         "and Sigstore build-provenance attestations).",
         "",

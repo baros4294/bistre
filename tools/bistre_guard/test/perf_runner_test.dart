@@ -204,4 +204,30 @@ void main() {
     expect(line, contains('total_pss_kb=98304'));
     expect(line, contains('total_pss_mib=96.00'));
   });
+
+  test('parses Linux smaps_rollup breakdown and enforces tightened desktop idle ratchets', () {
+    const sample =
+        '55d200000000-7fff00000000 ---p 00000000 00:00 0 [rollup]\n'
+        'Rss:              112640 kB\n'
+        'Pss:               86016 kB\n'
+        'Shared_Clean:      30720 kB\n'
+        'Shared_Dirty:       2048 kB\n'
+        'Private_Clean:     10240 kB\n'
+        'Private_Dirty:     69632 kB\n'
+        'Anonymous:         65536 kB\n';
+    final rollup = parseLinuxSmapsRollup(sample);
+    expect(rollup, isNotNull);
+    expect(rollup!.rssBytes, 112640 * 1024);
+    expect(rollup.pssBytes, 86016 * 1024);
+    expect(rollup.privateTotalBytes, (10240 + 69632) * 1024);
+    expect(rollup.sharedTotalBytes, (30720 + 2048) * 1024);
+    expect(rollup.anonymousBytes, 65536 * 1024);
+    expect(parseLinuxSmapsRollup('Name: empty\n'), isNull);
+
+    expect(windowsIdleRssBudgetBytes, 75 * 1024 * 1024);
+    expect(linuxIdleRssBudgetBytes, 120 * 1024 * 1024);
+    expect(windowsIdleThreadsBudget, 22);
+    expect(linuxIdleThreadsBudget, 26);
+    expect(daemonIdleThreadsBudget, 6);
+  });
 }

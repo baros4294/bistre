@@ -74,6 +74,7 @@ class FlutterWindow : public Win32Window {
   UINT taskbar_created_msg_ = 0;
   UINT activate_instance_msg_ = 0;
   bool shutting_down_ = false;
+  bool post_boot_trim_armed_ = false;
 
   // The Flutter view accepts dropped files while this is set (`RegisterFileDrop`).
   HWND file_drop_hwnd_ = nullptr;

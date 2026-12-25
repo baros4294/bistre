@@ -74,9 +74,8 @@ impl ShutdownBudget {
         Self::with_total(WIN32_ENDSESSION_BUDGET, NORMAL_WAL_RESERVE)
     }
     pub(crate) fn with_total(total: Duration, wal_reserve: Duration) -> Self {
-        let deadline = Instant::now() + total;
         Self {
-            deadline,
+            deadline: Instant::now() + total,
             wal_reserve,
         }
     }
@@ -174,16 +173,16 @@ fn parse_cli() -> Result<DaemonCli, ExitCode> {
 }
 
 fn seed_synthetic_chats(engine: &InProcessEngine, count: u32) -> BistreResult<()> {
-    let storage = engine.storage();
+    let db = engine.storage();
     for i in 0..count {
         let title = format!("Synthetic chat {i:03}");
-        let tid = storage
+        let tid = db
             .create_thread(None, &title, ThreadMode::Act, None, None)?
             .id;
         let mut parent = None;
         for turn in 0..6_u32 {
-            let (role, body) = if turn % 2 == 0 {
-                let q = format!("Question {turn} for chat {i}: how should we keep the WAL small?");
+            let (role, body) = if turn.is_multiple_of(2) {
+                let q = format!("Question {turn} for chat {i}: keep WAL small?");
                 (NodeRole::User, q)
             } else {
                 let a = format!(
@@ -191,8 +190,7 @@ fn seed_synthetic_chats(engine: &InProcessEngine, count: u32) -> BistreResult<()
                 );
                 (NodeRole::Assistant, a)
             };
-            let node = storage.append_node(tid.clone(), parent, role, body, None)?;
-            parent = Some(node.id);
+            parent = Some(db.append_node(tid.clone(), parent, role, body, None)?.id);
         }
     }
     Ok(())
@@ -253,10 +251,9 @@ async fn bootstrap_daemon(data_dir: &Path) -> Result<(WriterLock, Arc<InProcessE
                 ExitCode::FAILURE
             })?;
     engine.power_coordinator().set_daemon_connected(true);
-    if let Err(err) = bistre_protocol::atomic_write_bytes_private(
-        &data_dir.join("daemon.pid"),
-        std::process::id().to_string().as_bytes(),
-    ) {
+    let pid = std::process::id().to_string();
+    let pid_path = data_dir.join("daemon.pid");
+    if let Err(err) = bistre_protocol::atomic_write_bytes_private(&pid_path, pid.as_bytes()) {
         tracing::debug!(error = %err, "writing daemon.pid skipped");
     }
     Ok((lock, engine))
@@ -285,17 +282,28 @@ async fn wait_for_os_shutdown_signal() {
             () = wait_sig(SignalKind::interrupt(), "SIGINT") => {}
         }
     }
-    #[cfg(not(any(windows, unix)))]
-    if tokio::signal::ctrl_c().await.is_err() {
-        tracing::warn!("ctrl_c handler unavailable");
-    }
 }
 
-// Two workers: enough for IPC plus one run, and far less idle RSS than one per core.
-#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
-async fn main() -> ExitCode {
-    match run_main().await {
-        Ok(code) | Err(code) => code,
+// `(worker_threads, max_blocking_threads, blocking_keep_alive)`: 2 workers, capped blocking pool,
+// and 2 s idle reclaim so startup bursts exit before 10 s idle.
+const DAEMON_RUNTIME_LIMITS: (usize, usize, Duration) = (2, 8, Duration::from_secs(2));
+
+fn build_daemon_runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(DAEMON_RUNTIME_LIMITS.0)
+        .max_blocking_threads(DAEMON_RUNTIME_LIMITS.1)
+        .thread_keep_alive(DAEMON_RUNTIME_LIMITS.2)
+        .thread_name("bistre-daemon-rt")
+        .enable_all()
+        .build()
+}
+
+fn main() -> ExitCode {
+    match build_daemon_runtime() {
+        Ok(rt) => match rt.block_on(run_main()) {
+            Ok(code) | Err(code) => code,
+        },
+        Err(err) => cli_fail(&format!("error: runtime init failed ({err})"), 1),
     }
 }
 
@@ -349,8 +357,7 @@ async fn spawn_resident_tasks(
         Arc::clone(shutdown_tx),
     );
     if ipc_ready_rx.await.is_err() {
-        let outcome = ipc_task.await;
-        tracing::error!(?outcome, "IPC listener failed before signaling readiness");
+        tracing::error!(outcome = ?ipc_task.await, "IPC listener failed before readiness");
         return Err(ExitCode::FAILURE);
     }
     let eng_resume = Arc::clone(engine);
@@ -503,9 +510,7 @@ fn platform_power_backend() -> Arc<dyn PowerGuardBackend> {
     #[cfg(windows)]
     return power_win32::Win32PowerGuard::new();
     #[cfg(target_os = "linux")]
-    return power_linux::LinuxPowerGuard::new();
-    #[cfg(not(any(windows, target_os = "linux")))]
-    Arc::new(bistre_core::power::NoopPowerGuardBackend)
+    power_linux::LinuxPowerGuard::new()
 }
 
 #[cfg(target_os = "linux")]
@@ -593,5 +598,14 @@ mod cli_tests {
 
         let non_utf8_seed = OsString::from_vec(vec![0xff]);
         assert!(parse_cli_args([OsString::from("--seed-synthetic"), non_utf8_seed]).is_err());
+    }
+
+    #[test]
+    fn daemon_runtime_bounds_workers_blocking_pool() -> std::io::Result<()> {
+        assert_eq!(DAEMON_RUNTIME_LIMITS, (2, 8, Duration::from_secs(2)));
+        let rt = build_daemon_runtime()?;
+        let val = rt.block_on(async { spawn_blocking(|| 42_u32).await });
+        assert!(matches!(val, Ok(42)));
+        Ok(())
     }
 }

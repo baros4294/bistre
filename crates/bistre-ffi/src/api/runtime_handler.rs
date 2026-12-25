@@ -28,19 +28,28 @@ const fn runtime_thread_limits(is_android: bool, in_process_engine: bool) -> (us
     }
 }
 
-/// Returns idle blocking-thread keep-alive duration tuned per target OS.
-/// Android uses 2 s so boot/hydration blocking threads exit before idle PSS settles.
-const fn runtime_blocking_keep_alive(is_android: bool) -> Duration {
-    if is_android {
+/// Idle keep-alive before Tokio reclaims unused blocking-pool threads.
+/// Android and IPC-only desktop builds use 2 s so boot/hydration blocking threads
+/// exit before idle memory settles.
+const fn runtime_blocking_keep_alive(is_android: bool, in_process_engine: bool) -> Duration {
+    if is_android || !in_process_engine {
         Duration::from_secs(2)
     } else {
         Duration::from_secs(10)
     }
 }
 
-/// Returns Tokio worker/blocking thread stack size override (`Some(1 MiB)` on Android).
-const fn runtime_thread_stack_size(is_android: bool) -> Option<usize> {
-    if is_android { Some(1024 * 1024) } else { None }
+/// Optional worker/blocking thread stack cap tuned per target:
+/// - Android: 1 MiB (matching Bionic default instead of Rust's 2 MiB default).
+/// - IPC-only desktop: 512 KiB (framing + JSON only, no in-process SQLite).
+const fn runtime_thread_stack_size(is_android: bool, in_process_engine: bool) -> Option<usize> {
+    if is_android {
+        Some(1024 * 1024)
+    } else if !in_process_engine {
+        Some(512 * 1024)
+    } else {
+        None
+    }
 }
 
 const RUNTIME_LIMITS: (usize, usize) = runtime_thread_limits(
@@ -51,8 +60,16 @@ const RUNTIME_LIMITS: (usize, usize) = runtime_thread_limits(
 const TOKIO_WORKERS: usize = RUNTIME_LIMITS.0;
 /// Maximum blocking-pool threads for `off_worker` file and backup work.
 const MAX_BLOCKING_THREADS: usize = RUNTIME_LIMITS.1;
-const BLOCKING_KEEP_ALIVE: Duration = runtime_blocking_keep_alive(cfg!(target_os = "android"));
-const THREAD_STACK_SIZE: Option<usize> = runtime_thread_stack_size(cfg!(target_os = "android"));
+/// Idle timeout for blocking-pool threads so boot bursts exit before 10 s idle.
+const BLOCKING_KEEP_ALIVE: Duration = runtime_blocking_keep_alive(
+    cfg!(target_os = "android"),
+    cfg!(feature = "in-process-engine"),
+);
+/// Optional worker/blocking stack size cap for Android and IPC-only desktop builds.
+const THREAD_STACK_SIZE: Option<usize> = runtime_thread_stack_size(
+    cfg!(target_os = "android"),
+    cfg!(feature = "in-process-engine"),
+);
 
 /// Zero-thread fallback pool for FRB `wrap_normal` calls.
 ///
@@ -113,10 +130,21 @@ mod tests {
         assert_eq!(runtime_thread_limits(false, false), (1, 2));
         assert_eq!(runtime_thread_limits(false, true), (4, 16));
         assert_eq!(runtime_thread_limits(true, true), (2, 4));
-        assert_eq!(runtime_blocking_keep_alive(true), Duration::from_secs(2));
-        assert_eq!(runtime_blocking_keep_alive(false), Duration::from_secs(10));
-        assert_eq!(runtime_thread_stack_size(true), Some(1024 * 1024));
-        assert_eq!(runtime_thread_stack_size(false), None);
+        assert_eq!(
+            runtime_blocking_keep_alive(false, false),
+            Duration::from_secs(2)
+        );
+        assert_eq!(
+            runtime_blocking_keep_alive(false, true),
+            Duration::from_secs(10)
+        );
+        assert_eq!(
+            runtime_blocking_keep_alive(true, true),
+            Duration::from_secs(2)
+        );
+        assert_eq!(runtime_thread_stack_size(false, false), Some(512 * 1024));
+        assert_eq!(runtime_thread_stack_size(false, true), None);
+        assert_eq!(runtime_thread_stack_size(true, true), Some(1024 * 1024));
         crate::purge_android_allocator_caches();
         if cfg!(target_os = "android") {
             assert_eq!((TOKIO_WORKERS, MAX_BLOCKING_THREADS), (2, 4));
@@ -126,6 +154,8 @@ mod tests {
             assert_eq!((TOKIO_WORKERS, MAX_BLOCKING_THREADS), (4, 16));
         } else {
             assert_eq!((TOKIO_WORKERS, MAX_BLOCKING_THREADS), (1, 2));
+            assert_eq!(BLOCKING_KEEP_ALIVE, Duration::from_secs(2));
+            assert_eq!(THREAD_STACK_SIZE, Some(512 * 1024));
         }
     }
 
