@@ -455,9 +455,11 @@ class FolioFeedScrollCoordinator {
   void _onRevealRequested() {
     final raw = controller.revealRequest.value;
     if (raw == null) return;
-    final isCompare = raw.startsWith(FolioController.compareRevealPrefix);
+    final isCompare = raw.startsWith(
+      BranchCompareController.compareRevealPrefix,
+    );
     final nodeId = isCompare
-        ? raw.substring(FolioController.compareRevealPrefix.length)
+        ? raw.substring(BranchCompareController.compareRevealPrefix.length)
         : raw;
     final rows = matchingProjection.rows;
     final rowIdx = rows.indexWhere((r) => r.matchesNodeId(nodeId));

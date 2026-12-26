@@ -9134,6 +9134,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "settings.storage.active_runs_notice": {
+      "message": "Không khả dụng khi các cuộc trò chuyện đang trả lời.",
+      "context": "Inline notice below Storage database actions explaining why Restore and Clean unused are disabled during active runs",
+      "tone": "diagnostic",
+      "max_chars": 100,
+      "placeholders": {}
+    },
     "settings.storage.backup_db": {
       "message": "Sao lưu cơ sở dữ liệu...",
       "context": "Button invoking WAL-safe VACUUM INTO backup",

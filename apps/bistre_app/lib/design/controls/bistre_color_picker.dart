@@ -71,8 +71,21 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
                     child: bistreDot(
                       widget.color,
                       28,
-                      border: open ? theme.accentBrass : theme.borderControl,
-                      borderWidth: open ? 2 : 1.2,
+                      border: open
+                          ? theme.accentBrass
+                          : (BistreAccentOption.contrastRatio(
+                                          theme.borderControl,
+                                          theme.bgElevated,
+                                        ) >=
+                                        3.0 &&
+                                    BistreAccentOption.contrastRatio(
+                                          theme.borderControl,
+                                          widget.color,
+                                        ) >=
+                                        3.0
+                                ? theme.borderControl
+                                : theme.inkSecondary),
+                      borderWidth: open ? 2 : 1.5,
                     ),
                   ),
                 ),

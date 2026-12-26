@@ -102,12 +102,12 @@ impl StorageHandle {
             return scan();
         }
 
-        let needle = terms.first().map_or_else(String::new, |t| t.to_lowercase());
+        let terms_lower: Vec<String> = terms.iter().map(|t| t.to_lowercase()).collect();
         if !trimmed.chars().any(is_cjk_char) {
             let sq = sanitize_fts_query(&trimmed);
             if !sq.is_empty() {
                 let ctx = (thread_id, filter, &[][..]);
-                match run_fts_query(conn, FtsIndex::Word, &sq, ctx, capped_limit, &needle) {
+                match run_fts_query(conn, FtsIndex::Word, &sq, ctx, capped_limit, &terms_lower) {
                     Ok(words) if !words.is_empty() => return Ok(words),
                     Ok(_) => {}
                     Err(e) => return self.or_scan_on_fts_corrupt(Err(e), scan),
@@ -115,7 +115,7 @@ impl StorageHandle {
             }
         }
         self.or_scan_on_fts_corrupt(
-            search_nodes_cjk_or_scan(conn, &terms, thread_id, filter, capped_limit, &needle),
+            search_nodes_cjk_or_scan(conn, &terms, thread_id, filter, capped_limit, &terms_lower),
             scan,
         )
     }
@@ -178,7 +178,7 @@ fn search_nodes_cjk_or_scan(
     thread_id: Option<&str>,
     filter: &SearchNodesFilter,
     limit: i64,
-    needle: &str,
+    terms_lower: &[String],
 ) -> BistreResult<Vec<SearchHit>> {
     if let Some((q, verify)) = build_cjk_fts_query(terms) {
         return run_fts_query(
@@ -187,7 +187,7 @@ fn search_nodes_cjk_or_scan(
             &q,
             (thread_id, filter, &verify),
             limit,
-            needle,
+            terms_lower,
         );
     }
     search_nodes_by_scan(conn, terms, thread_id, filter, limit)
@@ -199,7 +199,7 @@ fn run_fts_query(
     fts_query: &str,
     (thread_id, filter, short_terms): (Option<&str>, &SearchNodesFilter, &[&str]),
     limit: i64,
-    needle_lower: &str,
+    terms_lower: &[String],
 ) -> BistreResult<Vec<SearchHit>> {
     let (fts, in_thread_sql, all_sql) = match index {
         FtsIndex::Cjk => (
@@ -209,7 +209,7 @@ fn run_fts_query(
         ),
         FtsIndex::Word => ("nodes_fts", SEARCH_IN_THREAD_SQL, SEARCH_ALL_SQL),
     };
-    let mapper = |row: &rusqlite::Row<'_>| map_search_hit(row, needle_lower, true);
+    let mapper = |row: &rusqlite::Row<'_>| map_search_hit(row, terms_lower);
     if short_terms.is_empty() && filter.is_empty() {
         return match thread_id {
             Some(tid) => {
@@ -239,17 +239,18 @@ fn run_fts_query(
 
 pub(crate) fn map_search_hit(
     row: &rusqlite::Row<'_>,
-    needle_lower: &str,
-    bracket_match: bool,
+    terms_lower: &[String],
 ) -> rusqlite::Result<SearchHit> {
     let content: String = row.get(3)?;
+    let snippet = build_search_snippet(&content, terms_lower);
     Ok(SearchHit {
         node_id: row.get(0)?,
         thread_id: row.get(1)?,
         thread_title: row.get(5)?,
         workspace_id: row.get(6)?,
         role: NodeRole::parse(&row.get::<_, String>(2)?),
-        snippet: build_search_snippet(&content, needle_lower, bracket_match),
+        snippet: snippet.text,
+        highlight_ranges: snippet.highlight_ranges,
         created_at_ms: row.get(4)?,
     })
 }
