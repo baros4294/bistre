@@ -274,5 +274,49 @@ pub(crate) fn dpapi_unprotect_bytes(
     Ok(plain)
 }
 
+/// Returns freed native heap pages back to the OS via Android Bionic Scudo `mallopt`
+/// (`M_DECAY_TIME` + `M_PURGE`) or glibc Linux `malloc_trim(0)`. No-op on other platforms.
+pub fn purge_os_allocator() {
+    #[cfg(target_os = "android")]
+    {
+        const M_DECAY_TIME: core::ffi::c_int = -100;
+        const M_PURGE: core::ffi::c_int = -101;
+        #[expect(
+            unsafe_code,
+            reason = "Standard Android Bionic libc mallopt(M_DECAY_TIME/M_PURGE) returns freed native heap pages to the OS."
+        )]
+        unsafe extern "C" {
+            fn mallopt(param: core::ffi::c_int, value: core::ffi::c_int) -> core::ffi::c_int;
+        }
+        #[expect(
+            unsafe_code,
+            reason = "mallopt with documented Android Bionic M_DECAY_TIME and M_PURGE constants is thread-safe."
+        )]
+        // SAFETY: `mallopt` is a thread-safe Bionic libc function taking integer option codes.
+        unsafe {
+            let _decay_rc = mallopt(M_DECAY_TIME, 1);
+            let _purge_rc = mallopt(M_PURGE, 0);
+        }
+    }
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        #[expect(
+            unsafe_code,
+            reason = "Standard glibc malloc_trim(0) returns freed native heap pages back to Linux."
+        )]
+        unsafe extern "C" {
+            fn malloc_trim(pad: usize) -> core::ffi::c_int;
+        }
+        #[expect(
+            unsafe_code,
+            reason = "malloc_trim(0) is a thread-safe glibc function that releases free heap pages to the OS."
+        )]
+        // SAFETY: `malloc_trim(0)` takes a byte padding count and is safe to call from any thread.
+        unsafe {
+            let _trimmed = malloc_trim(0);
+        }
+    }
+}
+
 #[cfg(test)]
 mod vault_tests;

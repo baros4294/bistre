@@ -25,10 +25,12 @@ impl StorageHandle {
     /// transaction so a failure mid-import rolls back every thread cleanly (`D3-05`).
     pub fn import_threads_atomic(&self, threads: Vec<ImportedThreadInput>) -> BistreResult<u32> {
         let now = now_unix_ms();
+        let cjk_index_active = std::sync::Arc::clone(&self.cjk_index_active);
         self.write_node_change_tx(move |tx| {
+            let cjk_active = cjk_index_active.load(std::sync::atomic::Ordering::Acquire);
             let mut imported_count = 0_u32;
             for bundle in &threads {
-                insert_imported_thread(tx, bundle, now)?;
+                insert_imported_thread(tx, bundle, now, cjk_active)?;
                 imported_count = imported_count.saturating_add(1);
             }
             Ok(imported_count)
@@ -63,6 +65,7 @@ fn insert_imported_thread(
     tx: &Transaction<'_>,
     bundle: &ImportedThreadInput,
     now: i64,
+    cjk_active: bool,
 ) -> BistreResult<()> {
     let title = if bundle.title.trim().is_empty() {
         "Imported chat"
@@ -120,7 +123,7 @@ fn insert_imported_thread(
         last_inserted_id = Some(dag_node.id);
         prepared.push((dag_node, payload_json));
     }
-    crate::dag::insert_verified_dag_nodes_batch_in_tx(tx, &prepared)?;
+    crate::dag::insert_verified_dag_nodes_batch_in_tx(tx, &prepared, cjk_active)?;
     let head_id = bundle
         .active_head_old_id
         .as_deref()

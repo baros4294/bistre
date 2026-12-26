@@ -8,8 +8,8 @@
 //! ahead of `2E-Finalizer-Build`.
 
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use bistre_protocol::{
@@ -111,6 +111,48 @@ pub(crate) fn init_http_lock(
 /// Idle delay before running the deferred read-only integrity check after a clean boot.
 const DEFERRED_INTEGRITY_IDLE_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
 
+static ALLOCATOR_RECLAIM_HOOK: OnceLock<fn()> = OnceLock::new();
+
+#[cfg(test)]
+static RECLAIM_CALL_COUNT_FOR_TEST: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+/// Registers the process-level SQLite + OS allocator memory reclaim callback (called by
+/// `bistre-ffi` in `in-process-engine` builds to run `sqlite3_release_memory` + `mallopt`).
+pub fn register_allocator_reclaim_hook(hook: fn()) {
+    let _registered = ALLOCATOR_RECLAIM_HOOK.set(hook);
+}
+
+/// Releases SQLite page caches (when registered by `bistre-ffi`) and purges freed OS allocator
+/// arenas (`mallopt(M_PURGE)` on Android, `malloc_trim(0)` on glibc Linux).
+pub(crate) fn reclaim_allocator_memory() {
+    #[cfg(test)]
+    RECLAIM_CALL_COUNT_FOR_TEST.fetch_add(1, Ordering::SeqCst);
+    if let Some(hook) = ALLOCATOR_RECLAIM_HOOK.get() {
+        hook();
+    } else {
+        bistre_crypto::purge_os_allocator();
+    }
+}
+
+struct PostIntegrityReclaim<'a>(&'a StorageHandle);
+
+impl Drop for PostIntegrityReclaim<'_> {
+    fn drop(&mut self) {
+        if let Err(err) = self.0.reclaim_idle_memory() {
+            tracing::debug!(error = %err, "post-integrity idle memory reclaim skipped");
+        }
+        reclaim_allocator_memory();
+    }
+}
+
+fn run_background_integrity_with_reclaim(
+    storage: &StorageHandle,
+) -> BistreResult<bistre_storage::BackgroundIntegrityOutcome> {
+    let _reclaim = PostIntegrityReclaim(storage);
+    storage.verify_integrity_background()
+}
+
 /// Runs interrupted-run recovery during engine open, logging any non-fatal failure,
 /// and schedules deferred background storage verification on clean-booted databases.
 pub(crate) fn recover_interrupted_on_boot(
@@ -150,7 +192,9 @@ fn spawn_deferred_integrity_check(
         if storage.is_shutting_down() {
             return;
         }
-        match tokio::task::spawn_blocking(move || storage.verify_integrity_background()).await {
+        match tokio::task::spawn_blocking(move || run_background_integrity_with_reclaim(&storage))
+            .await
+        {
             Ok(Ok(bistre_storage::BackgroundIntegrityOutcome::Verified)) => {
                 tracing::debug!("deferred background storage integrity check passed");
             }
@@ -284,5 +328,37 @@ impl InProcessEngine {
         self.get_background_task_output(task_id: String) -> Option<BackgroundTaskRecord> => { let bg_tasks = Arc::clone(&self.bg_tasks); blocking(move || bg_tasks.read_task_output(&task_id)).await };
         self.export_wallet_ledger(since_unix_ms: i64, format: String) -> String => off_worker(&self.storage, move |s| s.export_wallet_ledger(since_unix_ms, &format)).await;
         self.search_nodes_filtered(query: String, thread_id: Option<String>, limit: u32, filter: SearchNodesFilter) -> Vec<SearchHit> => off_worker(&self.storage, move |s| s.search_nodes_filtered(&query, thread_id.as_deref(), limit, &filter)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn background_integrity_reclaims_memory_on_success_and_error() -> BistreResult<()> {
+        let dir =
+            tempfile::tempdir().map_err(|_| BistreError::new(DiagnosticKey::StorageIoError))?;
+        let db_path = dir.path().join("reclaim_check.sqlite");
+        let storage = StorageHandle::open(&db_path)?;
+
+        let before_ok = RECLAIM_CALL_COUNT_FOR_TEST.load(Ordering::SeqCst);
+        let outcome = run_background_integrity_with_reclaim(&storage)?;
+        assert_eq!(
+            outcome,
+            bistre_storage::BackgroundIntegrityOutcome::Verified
+        );
+        assert!(RECLAIM_CALL_COUNT_FOR_TEST.load(Ordering::SeqCst) > before_ok);
+
+        // Corrupt the database file on disk to exercise the error path of verify_integrity_background.
+        std::fs::remove_file(&db_path)
+            .map_err(|_| BistreError::new(DiagnosticKey::StorageIoError))?;
+        let before_err = RECLAIM_CALL_COUNT_FOR_TEST.load(Ordering::SeqCst);
+        let err_outcome = run_background_integrity_with_reclaim(&storage);
+        assert!(err_outcome.is_err());
+        assert!(RECLAIM_CALL_COUNT_FOR_TEST.load(Ordering::SeqCst) > before_err);
+
+        let _shutdown = storage.shutdown();
+        Ok(())
     }
 }

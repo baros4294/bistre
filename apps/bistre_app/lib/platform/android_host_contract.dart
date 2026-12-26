@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'vault_key_host.dart';
+
 /// Invokes [method] on [channel], returning [fallback] on null/platform/missing-plugin errors.
 Future<T> invokeHostChannel<T>(
   MethodChannel channel,
@@ -53,6 +55,13 @@ class AndroidHostContract {
   static const methodConsumePendingSharedText = 'consumePendingSharedText',
       methodConsumePendingHandoffs = 'consumePendingHandoffs',
       methodWaitForFirstFrameDisplayed = 'waitForFirstFrameDisplayed';
+
+  // `onFlutterUiDisplayed` direct bootstrap prewarm payload keys.
+  static const bootstrapKeyDataDir = 'dataDir',
+      bootstrapKeyVaultKey = 'vaultKey',
+      bootstrapKeyVaultErrorCode = 'vaultErrorCode',
+      bootstrapKeyVaultErrorPermanent = 'vaultErrorPermanent',
+      bootstrapKeyVaultErrorMessage = 'vaultErrorMessage';
 
   // Typed `HostHandoff` envelope keys, kinds, and payload keys.
   static const handoffKeyId = 'id',
@@ -271,10 +280,45 @@ class AndroidWorkspaceSyncReport {
       : [for (final item in raw) ?tryParse(item)];
 }
 
+/// Pre-warmed Android bootstrap payload delivered directly by `onFlutterUiDisplayed`.
+class AndroidBootstrapPrewarm {
+  const AndroidBootstrapPrewarm({this.dataDir, this.vaultKey});
+
+  final String? dataDir;
+  final AndroidVaultKeyResult? vaultKey;
+
+  static AndroidBootstrapPrewarm? tryParse(Object? raw) {
+    if (raw is! Map<Object?, Object?>) return null;
+    final dataDir = _str(raw, _C.bootstrapKeyDataDir);
+    final keyBytes = raw[_C.bootstrapKeyVaultKey];
+    final errCode = _str(raw, _C.bootstrapKeyVaultErrorCode);
+    AndroidVaultKeyResult? vaultKey;
+    if (keyBytes is Uint8List && keyBytes.isNotEmpty) {
+      vaultKey = AndroidVaultKeyReady(keyBytes);
+    } else if (errCode.isNotEmpty) {
+      final permanent =
+          raw[_C.bootstrapKeyVaultErrorPermanent] == true ||
+          errCode == 'vault_key_permanently_invalidated';
+      vaultKey = AndroidVaultKeyFailure(
+        code: errCode,
+        permanent: permanent,
+        message: raw[_C.bootstrapKeyVaultErrorMessage] as String?,
+      );
+    }
+    return dataDir.isEmpty && vaultKey == null
+        ? null
+        : AndroidBootstrapPrewarm(
+            dataDir: dataDir.isEmpty ? null : dataDir,
+            vaultKey: vaultKey,
+          );
+  }
+}
+
 /// Listener registry and dispatcher for Android-specific `bistre/desktop_host` callbacks.
 class BistreAndroidHostCallbacks {
   const BistreAndroidHostCallbacks._();
 
+  static AndroidBootstrapPrewarm? _bootstrapPrewarm;
   static final _flutterUiDisplayed = <VoidCallback>{};
   static final _sharedText = <void Function(String)>{};
   static final _workspaceSync =
@@ -289,9 +333,28 @@ class BistreAndroidHostCallbacks {
     for (final cb in List<VoidCallback>.of(listeners)) cb();
   }
 
+  static AndroidBootstrapPrewarm? takeBootstrapPrewarm() {
+    final prewarm = _bootstrapPrewarm;
+    _bootstrapPrewarm = null;
+    return prewarm;
+  }
+
+  @visibleForTesting
+  static void resetBootstrapPrewarmForTest() {
+    final prev = _bootstrapPrewarm?.vaultKey;
+    if (prev is AndroidVaultKeyReady) wipeVaultKeyBytes(prev.bytes);
+    _bootstrapPrewarm = null;
+  }
+
   static bool handleHostCall(MethodCall call) {
     switch (call.method) {
       case _C.callbackFlutterUiDisplayed:
+        final parsed = AndroidBootstrapPrewarm.tryParse(call.arguments);
+        if (parsed != null) {
+          final prev = _bootstrapPrewarm?.vaultKey;
+          if (prev is AndroidVaultKeyReady) wipeVaultKeyBytes(prev.bytes);
+          _bootstrapPrewarm = parsed;
+        }
         _notifyVoid(_flutterUiDisplayed);
       case _C.callbackSharedText:
         if (call.arguments case final String t when t.trim().isNotEmpty) {

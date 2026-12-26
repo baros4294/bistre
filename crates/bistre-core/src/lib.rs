@@ -119,6 +119,7 @@ pub use context_breakdown::ContextBreakdown;
 pub use context_prune::PruneThreadContextResult;
 pub use engine::engine_queries::{
     CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
+    register_allocator_reclaim_hook,
 };
 pub use engine::run_machine;
 pub use engine::thread_snapshot::ThreadSnapshot;

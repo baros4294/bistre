@@ -81,7 +81,8 @@ class FrbBistreEngineGateway
   Future<EngineHealth> init(String dataDir) async {
     AndroidVaultKeyResult? preloadedKey;
     if (!_libInitialized) {
-      preloadedKey = await obtainAndroidVaultKey();
+      preloadedKey =
+          takePrewarmedAndroidVaultKey() ?? await obtainAndroidVaultKey();
       final dlopenWatch = Stopwatch()..start();
       try {
         ffi_api.BistreNativeBridge.ensureInitialized(libraryPath: _libraryPath);
