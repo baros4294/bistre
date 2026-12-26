@@ -61,6 +61,7 @@ class FolioMessageFeed extends StatefulWidget {
 
 class _FolioMessageFeedState extends State<FolioMessageFeed> {
   static const Duration _kNavRailScrollCooldown = Duration(seconds: 5);
+  static const Duration _kNavRailCooldownTick = Duration(milliseconds: 500);
 
   final _scrollController = ScrollController();
   final _codeWrapOverrides = CodeWrapOverrides();
@@ -70,6 +71,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   ]);
   bool _autoFollow = true,
       _liveScrollScheduled = false,
+      _autoFollowOnlyIfBelowMax = true,
       _programmaticScroll = false,
       _jumpingToLatest = false,
       _navRailHovering = false,
@@ -79,6 +81,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       _navRailScrollActive = ValueNotifier<bool>(false),
       _completionNotice = ValueNotifier<bool>(false);
   Timer? _navRailHideTimer, _wheelIdleTimer;
+  Duration _navRailRemaining = Duration.zero;
   double? _lastViewport, _lastMaxExtent;
   late int _lastNodeCount, _lastStreamLen;
   String? _lastHeadId, _lastTailId, _lastThreadId;
@@ -131,21 +134,35 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   void _cancelNavRailHideTimer() {
     _navRailHideTimer?.cancel();
     _navRailHideTimer = null;
+    _navRailRemaining = Duration.zero;
   }
 
-  /// Shows the message nav rail in `while_scrolling` mode and schedules auto-hide after 5 s
-  /// of scroll inactivity (paused while hovered or focused).
+  void _onNavRailCooldownTick(Timer timer) {
+    if (!mounted || _navRailHovering || _navRailFocused) {
+      _cancelNavRailHideTimer();
+      return;
+    }
+    _navRailRemaining -= _kNavRailCooldownTick;
+    if (_navRailRemaining <= Duration.zero) {
+      _cancelNavRailHideTimer();
+      _navRailScrollActive.value = false;
+    }
+  }
+
+  /// Shows the message nav rail in `while_scrolling` mode and extends its 5 s
+  /// inactivity deadline in O(1) without cancelling/recreating timers per delta.
   void _bumpNavRailScrollCooldown() {
     if (widget.controller.messageNavVisibility != 'while_scrolling') return;
     _navRailScrollActive.value = true;
-    _cancelNavRailHideTimer();
-    if (_navRailHovering || _navRailFocused) return;
-    _navRailHideTimer = Timer(_kNavRailScrollCooldown, () {
-      _navRailHideTimer = null;
-      if (mounted && !_navRailHovering && !_navRailFocused) {
-        _navRailScrollActive.value = false;
-      }
-    });
+    if (_navRailHovering || _navRailFocused) {
+      _cancelNavRailHideTimer();
+      return;
+    }
+    _navRailRemaining = _kNavRailScrollCooldown;
+    _navRailHideTimer ??= Timer.periodic(
+      _kNavRailCooldownTick,
+      _onNavRailCooldownTick,
+    );
   }
 
   void _setNavRailHeld({bool? hovering, bool? focused}) {
@@ -170,10 +187,17 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   }
 
   void _scheduleAutoFollowJump({bool onlyIfBelowMax = false}) {
-    if (_liveScrollScheduled) return;
+    if (!_autoFollow || _jumpingToLatest) return;
+    if (_liveScrollScheduled) {
+      _autoFollowOnlyIfBelowMax = _autoFollowOnlyIfBelowMax && onlyIfBelowMax;
+      return;
+    }
     _liveScrollScheduled = true;
+    _autoFollowOnlyIfBelowMax = onlyIfBelowMax;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      final requireBelowMax = _autoFollowOnlyIfBelowMax;
       _liveScrollScheduled = false;
+      _autoFollowOnlyIfBelowMax = true;
       if (!mounted ||
           !_autoFollow ||
           _jumpingToLatest ||
@@ -181,7 +205,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         return;
       }
       final pos = _scrollController.position;
-      if (!onlyIfBelowMax || pos.pixels < pos.maxScrollExtent) {
+      final gap = pos.maxScrollExtent - pos.pixels;
+      if (!requireBelowMax || gap > 0.5) {
         _jumpProgrammatically(pos.maxScrollExtent);
       }
     });
@@ -212,7 +237,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (!grew ||
         !widget.controller.uiPrefs.followWhileStreaming ||
         !_autoFollow ||
-        _liveScrollScheduled ||
         _jumpingToLatest) {
       return;
     }
@@ -286,13 +310,18 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final shrank =
         _lastViewport != null && m.viewportDimension < _lastViewport!;
     final grew =
+        !_programmaticScroll &&
         _lastMaxExtent != null &&
         m.maxScrollExtent > _lastMaxExtent! + 0.5 &&
         widget.controller.isStreaming &&
         widget.controller.uiPrefs.followWhileStreaming;
     _lastViewport = m.viewportDimension;
     _lastMaxExtent = m.maxScrollExtent;
-    if ((shrank || grew) && _autoFollow) _scheduleAutoFollowJump();
+    if (shrank && _autoFollow) {
+      _scheduleAutoFollowJump();
+    } else if (grew && _autoFollow && m.maxScrollExtent - m.pixels > 0.5) {
+      _scheduleAutoFollowJump(onlyIfBelowMax: true);
+    }
     return false;
   }
 

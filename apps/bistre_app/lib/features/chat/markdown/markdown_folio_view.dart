@@ -218,6 +218,9 @@ class MarkdownFolioView extends StatefulWidget {
 }
 
 class _MarkdownFolioViewState extends State<MarkdownFolioView> {
+  static final Expando<Map<Object, List<double>>> _tableMeasuredWidths =
+      Expando<Map<Object, List<double>>>('tableMeasuredWidths');
+
   final StreamingMarkdownTracker _tracker = StreamingMarkdownTracker();
   final List<Widget> _committedWidgets = <Widget>[];
   int _builtCommittedCount = 0;
@@ -246,21 +249,50 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     _committedVisualKey = null;
   }
 
-  Widget _buildRopeCodeCard(CodeDisplayBlock block) => RepaintBoundary(
-    key: ValueKey<int>(block.codeStartUtf16),
-    child: FencedCodeCard(
-      language: block.language,
-      code: '',
-      sourceRope: widget.streamRope,
-      sourceBuffer: widget.streamRope == null ? widget.markdown : null,
-      codeStart: block.codeStartUtf16,
-      codeEnd: block.codeEndUtf16,
-      onCopyCode: widget.onCopyCode,
-      onSave: widget.onSaveCode,
-      startFolded: widget.foldCodeBlocks,
-      isOpen: block.isOpen,
-    ),
-  );
+  Widget _buildRopeCodeCard(CodeDisplayBlock block, {Key? key}) =>
+      RepaintBoundary(
+        key: key,
+        child: FencedCodeCard(
+          language: block.language,
+          code: '',
+          sourceRope: widget.streamRope,
+          sourceBuffer: widget.streamRope == null ? widget.markdown : null,
+          codeStart: block.codeStartUtf16,
+          codeEnd: block.codeEndUtf16,
+          onCopyCode: widget.onCopyCode,
+          onSave: widget.onSaveCode,
+          startFolded: widget.foldCodeBlocks,
+          isOpen: block.isOpen,
+        ),
+      );
+
+  Widget? _buildStreamingBlock(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController? l10n,
+    DisplayBlock block,
+    TextStyle baseStyle, {
+    required double gap,
+    required Key key,
+  }) {
+    if (block is CodeDisplayBlock) {
+      return block.isRopeBacked
+          ? _buildRopeCodeCard(block, key: key)
+          : RepaintBoundary(
+              key: key,
+              child: FencedCodeCard(
+                language: block.language,
+                code: block.code,
+                onCopyCode: widget.onCopyCode,
+                onSave: widget.onSaveCode,
+                startFolded: widget.foldCodeBlocks,
+                isOpen: block.isOpen,
+              ),
+            );
+    }
+    final w = _buildBlock(context, theme, l10n, block, baseStyle, gap: gap);
+    return w == null ? null : RepaintBoundary(key: key, child: w);
+  }
 
   Widget _buildStreamingBody(
     BuildContext context,
@@ -303,45 +335,53 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
             }
             final blocks = _tracker.blocks;
             for (var i = _builtCommittedCount; i < committedCount; i++) {
-              final w = _buildBlock(
+              final block = blocks[i];
+              final blockKey = ValueKey<String>(
+                'streaming_block:$i:${block.runtimeType}',
+              );
+              final w = _buildStreamingBlock(
                 innerContext,
                 theme,
                 l10n,
-                blocks[i],
+                block,
                 baseStyle,
                 gap: gap,
+                key: blockKey,
               );
               if (w == null) continue;
               if (_committedWidgets.isNotEmpty) {
-                _committedWidgets.add(SizedBox(height: gap));
+                _committedWidgets.add(
+                  SizedBox(key: ValueKey<String>('gap:$i'), height: gap),
+                );
               }
               _committedWidgets.add(w);
             }
             _builtCommittedCount = committedCount;
 
-            final tailWidgets = <Widget>[];
+            final children = List<Widget>.of(_committedWidgets);
             for (var i = committedCount; i < blocks.length; i++) {
-              final w = _buildBlock(
+              final block = blocks[i];
+              final blockKey = ValueKey<String>(
+                'streaming_block:$i:${block.runtimeType}',
+              );
+              final w = _buildStreamingBlock(
                 innerContext,
                 theme,
                 l10n,
-                blocks[i],
+                block,
                 baseStyle,
                 gap: gap,
+                key: blockKey,
               );
               if (w == null) continue;
-              if (tailWidgets.isNotEmpty) {
-                tailWidgets.add(SizedBox(height: gap));
+              if (children.isNotEmpty) {
+                children.add(
+                  SizedBox(key: ValueKey<String>('gap:$i'), height: gap),
+                );
               }
-              tailWidgets.add(w);
+              children.add(w);
             }
 
-            final children = <Widget>[
-              ..._committedWidgets,
-              if (_committedWidgets.isNotEmpty && tailWidgets.isNotEmpty)
-                SizedBox(height: gap),
-              ...tailWidgets,
-            ];
             return LineSelection(
               key: ValueKey<String?>(l10n?.activeLocale),
               child: Column(
@@ -680,8 +720,19 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       theme.inkPrimary,
       config: theme.typography,
     );
-    final maxCellWidth =
-        300.0 * MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final textScale = textScaler.scale(1.0).clamp(1.0, 2.0);
+    final maxCellWidth = 300.0 * textScale;
+    final baseWidths = _cachedTableColumnWidths(
+      block,
+      theme: theme,
+      l10n: l10n,
+      headerStyle: headerStyle,
+      cellStyle: cellStyle,
+      textScaler: textScaler,
+      textDirection: Directionality.of(context),
+      maxCellWidth: maxCellWidth,
+    );
     final cardBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
     final altRowDec = BoxDecoration(
       color: theme.bgSurface.withValues(alpha: 0.25),
@@ -731,58 +782,172 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         ),
         const FolioDivider(),
         LayoutBuilder(
-          builder: (_, c) => FocusableHorizontalScroller(
-            fadeColor: cardBg,
-            borderRadius: BistreRadius.card,
-            child: Table(
-              defaultColumnWidth: const IntrinsicColumnWidth(flex: 1.0),
-              border: TableBorder(
-                horizontalInside: BorderSide(
-                  color: theme.borderHairline.withValues(alpha: 0.72),
-                ),
-              ),
-              children: [
-                TableRow(
-                  decoration: BoxDecoration(
-                    color: theme.bgSurface.withValues(alpha: 0.60),
+          builder: (_, c) {
+            final columnWidths = _resolveTableColumnWidths(
+              baseWidths,
+              textScale: textScale,
+              maxColWidth: maxCellWidth + 28.0,
+              availableWidth: c.hasBoundedWidth ? c.maxWidth : 0.0,
+            );
+            return FocusableHorizontalScroller(
+              fadeColor: cardBg,
+              borderRadius: BistreRadius.card,
+              child: Table(
+                columnWidths: columnWidths,
+                defaultColumnWidth: FixedColumnWidth(120.0 * textScale),
+                border: TableBorder(
+                  horizontalInside: BorderSide(
+                    color: theme.borderHairline.withValues(alpha: 0.72),
                   ),
-                  children: [
-                    for (var col = 0; col < colCount; col++)
-                      Semantics(
-                        header: true,
-                        child: cellWidget(block.header[col], headerStyle, col),
-                      ),
-                  ],
                 ),
-                for (var r = 0; r < block.rows.length; r++)
+                children: [
                   TableRow(
-                    decoration: r.isOdd ? altRowDec : null,
+                    decoration: BoxDecoration(
+                      color: theme.bgSurface.withValues(alpha: 0.60),
+                    ),
                     children: [
                       for (var col = 0; col < colCount; col++)
                         Semantics(
-                          container: true,
-                          label: block.header[col].plain.isEmpty
-                              ? null
-                              : block.header[col].plain,
+                          header: true,
                           child: cellWidget(
-                            col < block.rows[r].length
-                                ? block.rows[r][col]
-                                : const DisplayTableCell(
-                                    runs: <DisplayRun>[],
-                                    plain: '',
-                                  ),
-                            cellStyle,
+                            block.header[col],
+                            headerStyle,
                             col,
                           ),
                         ),
                     ],
                   ),
-              ],
-            ).constrain(minWidth: c.hasBoundedWidth ? c.maxWidth : 0.0),
-          ),
+                  for (var r = 0; r < block.rows.length; r++)
+                    TableRow(
+                      decoration: r.isOdd ? altRowDec : null,
+                      children: [
+                        for (var col = 0; col < colCount; col++)
+                          Semantics(
+                            container: true,
+                            label: block.header[col].plain.isEmpty
+                                ? null
+                                : block.header[col].plain,
+                            child: cellWidget(
+                              col < block.rows[r].length
+                                  ? block.rows[r][col]
+                                  : const DisplayTableCell(
+                                      runs: <DisplayRun>[],
+                                      plain: '',
+                                    ),
+                              cellStyle,
+                              col,
+                            ),
+                          ),
+                      ],
+                    ),
+                ],
+              ).constrain(minWidth: c.hasBoundedWidth ? c.maxWidth : 0.0),
+            );
+          },
         ),
       ],
     );
+  }
+
+  List<double> _cachedTableColumnWidths(
+    TableDisplayBlock block, {
+    required BistreThemeData theme,
+    required BistreLocalizationController? l10n,
+    required TextStyle headerStyle,
+    required TextStyle cellStyle,
+    required TextScaler textScaler,
+    required TextDirection textDirection,
+    required double maxCellWidth,
+  }) {
+    final scale = textScaler.scale(1.0);
+    final localeTag = l10n?.activeLocale;
+    final cacheKey = (
+      headerStyle.fontSize,
+      headerStyle.fontFamily,
+      cellStyle.fontSize,
+      cellStyle.fontFamily,
+      scale,
+      textDirection,
+      localeTag,
+    );
+    final perBlock = _tableMeasuredWidths[block] ??= <Object, List<double>>{};
+    final existing = perBlock[cacheKey];
+    if (existing != null) return existing;
+
+    final locale = localeTag == null ? null : Locale(localeTag);
+    final colCount = block.header.length;
+    final widths = List<double>.filled(colCount, 28.0);
+    TextSpan measureSpan(DisplayTableCell cell, TextStyle style) => TextSpan(
+      style: style,
+      children: <InlineSpan>[
+        for (final run in cell.runs)
+          TextSpan(
+            text: run.text,
+            style: switch (run.kind) {
+              'code' => BistreTypography.codeBlock(
+                theme.inkPrimary,
+                config: theme.typography,
+              ),
+              'strong' => style.copyWith(fontWeight: FontWeight.w600),
+              'em' => style.copyWith(fontStyle: FontStyle.italic),
+              _ => null,
+            },
+          ),
+      ],
+    );
+
+    double measureCell(DisplayTableCell cell, TextStyle style) {
+      if (cell.runs.isEmpty) return 28.0;
+      final tp = TextPainter(
+        text: measureSpan(cell, style),
+        textDirection: cell.dir ?? textDirection,
+        textScaler: textScaler,
+        locale: locale,
+      );
+      try {
+        tp.layout();
+        final textW = tp.width > maxCellWidth ? maxCellWidth : tp.width;
+        return textW + 28.0;
+      } finally {
+        tp.dispose();
+      }
+    }
+
+    for (var col = 0; col < colCount; col++) {
+      var best = measureCell(block.header[col], headerStyle);
+      for (final row in block.rows) {
+        if (col >= row.length) continue;
+        final w = measureCell(row[col], cellStyle);
+        if (w > best) best = w;
+      }
+      widths[col] = best.clamp(28.0, maxCellWidth + 28.0);
+    }
+    if (perBlock.length >= 8) perBlock.clear();
+    perBlock[cacheKey] = widths;
+    return widths;
+  }
+
+  static Map<int, TableColumnWidth> _resolveTableColumnWidths(
+    List<double> measuredWidths, {
+    required double textScale,
+    required double maxColWidth,
+    required double availableWidth,
+  }) {
+    final count = measuredWidths.length;
+    if (count == 0) return const <int, TableColumnWidth>{};
+    var total = 0.0;
+    for (final w in measuredWidths) {
+      total += w;
+    }
+    final flexShare = availableWidth > 0.0 && total < availableWidth
+        ? availableWidth / count
+        : 0.0;
+    return <int, TableColumnWidth>{
+      for (var i = 0; i < count; i++)
+        i: FixedColumnWidth(
+          measuredWidths[i] < flexShare ? flexShare : measuredWidths[i],
+        ),
+    };
   }
 
   Widget _buildRunRichText(

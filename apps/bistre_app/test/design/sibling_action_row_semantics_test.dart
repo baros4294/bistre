@@ -418,7 +418,7 @@ void main() {
           tester,
           Center(
             child: ContextMenuRegion(
-              entries: [
+              entriesBuilder: () => [
                 ContextMenuEntry(
                   label: 'Copy',
                   icon: BistreUiIcon.copy,

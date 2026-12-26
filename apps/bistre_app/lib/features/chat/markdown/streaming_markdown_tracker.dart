@@ -12,6 +12,7 @@ import '../../../bridge/api.dart'
 import '../../../bridge/display_frame.dart';
 import '../feed/content_direction.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
+import 'streaming_markdown_fallback.dart';
 
 /// Thin Dart consumer of Rust's `bistre_protocol::StreamFrameProjector`.
 ///
@@ -30,6 +31,7 @@ final class StreamingMarkdownTracker {
   TextDirection? _contentDir;
 
   final List<DisplayBlock> _blocks = <DisplayBlock>[];
+  final DartStreamFallback _fallback = DartStreamFallback();
 
   @visibleForTesting
   static int debugLastTailSliceLength = 0;
@@ -63,6 +65,7 @@ final class StreamingMarkdownTracker {
     _committedCount = 0;
     _contentDir = null;
     _blocks.clear();
+    _fallback.reset();
     final handle = _handle;
     if (handle != null) {
       streamProjectorResetIfAvailable(handle);
@@ -76,6 +79,7 @@ final class StreamingMarkdownTracker {
       streamProjectorDestroyIfAvailable(handle);
     }
     _blocks.clear();
+    _fallback.reset();
   }
 
   /// Synchronizes with the latest streaming snapshot and returns whether the
@@ -114,18 +118,14 @@ final class StreamingMarkdownTracker {
       }
     }
 
-    // Minimal fallback only when running pure-Dart tests without libbistre_ffi.so.
-    final full = rope?.sliceFrom(0) ?? markdown;
-    final frame = projectDisplayFrame(full, isStreaming: true);
-    _blocks
-      ..clear()
-      ..addAll(frame.blocks);
-    _committedCount = 0;
-    _committedOffset = 0;
-    _contentDir ??= frame.contentDir;
-    debugLastTailSliceLength = full.length;
-    if (full.length > debugMaxTailSliceLength) {
-      debugMaxTailSliceLength = full.length;
+    if (delta.isEmpty && !didReset) return false;
+    final tailLen = _fallback.pushDelta(delta, _blocks);
+    _committedCount = _fallback.committedCount;
+    _committedOffset = _fallback.committedUtf16;
+    _contentDir ??= _fallback.contentDir;
+    debugLastTailSliceLength = tailLen;
+    if (tailLen > debugMaxTailSliceLength) {
+      debugMaxTailSliceLength = tailLen;
     }
     return didReset;
   }

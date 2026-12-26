@@ -181,7 +181,8 @@ void main() {
 
       final del = s.t(L10nKey.chatActionDelete);
       bool hasDel(Widget w) =>
-          w is ContextMenuRegion && w.entries.any((e) => e.label == del);
+          w is ContextMenuRegion &&
+          w.entriesBuilder().any((e) => e.label == del);
       final msg = find
           .descendant(
             of: find.byType(FolioMessageFeed),
@@ -431,7 +432,7 @@ void main() {
           OverlayEntry(
             builder: (_) => Center(
               child: ContextMenuRegion(
-                entries: [
+                entriesBuilder: () => [
                   ContextMenuEntry(
                     label: 'Copy',
                     icon: BistreUiIcon.copy,

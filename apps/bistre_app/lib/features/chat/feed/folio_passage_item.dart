@@ -414,7 +414,7 @@ class _PassageItemState extends State<PassageItem>
       onShowHoverHighlight: (v) => _hovered.value = v,
       onShowFocusHighlight: (v) => setState(() => _focused = v),
       child: ContextMenuRegion(
-        entries: editing
+        entriesBuilder: () => editing
             ? const <ContextMenuEntry>[]
             : buildPassageMenuEntries(
                 w: widget,
