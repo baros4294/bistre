@@ -184,9 +184,13 @@ class _RenderSidebarDock extends RenderBox
       return;
     }
 
+    const kDockedPanelMaxWidth = 600.0;
+    final panelMaxWidth = shouldOverlay
+        ? size.width
+        : math.min(size.width, kDockedPanelMaxWidth);
     panel.layout(
       BoxConstraints(
-        maxWidth: size.width,
+        maxWidth: panelMaxWidth,
         minHeight: size.height,
         maxHeight: size.height,
       ),

@@ -342,17 +342,20 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
   Widget _buildRopeCodeCard(CodeDisplayBlock block, {Key? key}) =>
       RepaintBoundary(
         key: key,
-        child: FencedCodeCard(
-          language: block.language,
-          code: '',
-          sourceRope: widget.streamRope,
-          sourceBuffer: widget.streamRope == null ? widget.markdown : null,
-          codeStart: block.codeStartUtf16,
-          codeEnd: block.codeEndUtf16,
-          onCopyCode: widget.onCopyCode,
-          onSave: widget.onSaveCode,
-          startFolded: widget.foldCodeBlocks,
-          isOpen: block.isOpen,
+        child: Semantics(
+          container: true,
+          child: FencedCodeCard(
+            language: block.language,
+            code: '',
+            sourceRope: widget.streamRope,
+            sourceBuffer: widget.streamRope == null ? widget.markdown : null,
+            codeStart: block.codeStartUtf16,
+            codeEnd: block.codeEndUtf16,
+            onCopyCode: widget.onCopyCode,
+            onSave: widget.onSaveCode,
+            startFolded: widget.foldCodeBlocks,
+            isOpen: block.isOpen,
+          ),
         ),
       );
 
@@ -370,18 +373,26 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
           ? _buildRopeCodeCard(block, key: key)
           : RepaintBoundary(
               key: key,
-              child: FencedCodeCard(
-                language: block.language,
-                code: block.code,
-                onCopyCode: widget.onCopyCode,
-                onSave: widget.onSaveCode,
-                startFolded: widget.foldCodeBlocks,
-                isOpen: block.isOpen,
+              child: Semantics(
+                container: true,
+                child: FencedCodeCard(
+                  language: block.language,
+                  code: block.code,
+                  onCopyCode: widget.onCopyCode,
+                  onSave: widget.onSaveCode,
+                  startFolded: widget.foldCodeBlocks,
+                  isOpen: block.isOpen,
+                ),
               ),
             );
     }
     final w = _buildBlock(context, theme, l10n, block, baseStyle, gap: gap);
-    return w == null ? null : RepaintBoundary(key: key, child: w);
+    return w == null
+        ? null
+        : RepaintBoundary(
+            key: key,
+            child: Semantics(container: true, child: w),
+          );
   }
 
   Widget _buildStreamingBody(

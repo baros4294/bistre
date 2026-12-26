@@ -171,65 +171,72 @@ Widget buildStreamingPassageCard(
     controller: controller,
     compactMetaOnly: true,
   );
-  return ValueListenableBuilder(
-    valueListenable: controller.liveTurn,
-    child: staticHeaderRow,
-    builder: (context, turn, cachedHeaderRow) {
-      final hasText = turn?.hasText ?? false,
-          hasLiveThinking =
-              prefs.showThinkingCards && (turn?.hasThinking ?? false);
-      final liveThinkingRope = hasLiveThinking ? turn!.thinkingRope : null;
-      final liveThinking = hasLiveThinking && liveThinkingRope == null
-          ? turn!.thinking
-          : '';
-      final hasActivity = combinedSteps.isNotEmpty || hasLiveThinking;
-      final headerRow = hasActivity
-          ? Row(children: [staticHeaderPrefix.flexible])
-          : cachedHeaderRow!;
-      final contentChildren = <Widget>[
-        if (hasActivity)
-          UnifiedThinkingToolDrawer(
-            steps: combinedSteps,
-            liveThinking: liveThinking,
-            liveThinkingRope: liveThinkingRope,
-            liveThinkingVersion: hasLiveThinking ? turn!.thinkingVersion : 0,
-            liveThinkingStreamId: hasLiveThinking ? turn?.nodeId : null,
-            totalDurationMs: committedDurationMs,
-            isStreaming: true,
-            hasSignature: hasSignature,
-            autoCollapse: prefs.autoCollapseThinking,
-            renderMath: prefs.renderMathFormulas,
-            foldCodeBlocks: prefs.autoCollapseCodeBlocks,
-            reduceMotionOverride: reduceMotionOverride,
-            liveStatusWidget: liveStatusWidget,
-            peekFadeColor: theme.bgCanvas,
-            onCopyCode: onCopyCode,
-            onQuoteThinking: onQuoteThinking,
-            onToolApproval: onToolApproval,
-            onRewindCheckpoint: onRewindCheckpoint,
-            onOpenLink: onOpenLink ?? controller.openLink,
-            onOpenAttachment: controller.openSentAttachment,
-            attachmentPathResolver: controller.sentAttachmentPath,
-          ),
-        if (hasText)
-          MarkdownFolioView(
-            markdown: turn?.textRope == null ? (turn?.text ?? '') : '',
-            streamRope: turn?.textRope,
-            streamId: turn?.nodeId,
-            streamVersion: turn?.textVersion ?? 0,
-            onCopyCode: onCopyCode,
-            onOpenLink: onOpenLink ?? controller.openLink,
-            renderMath: prefs.renderMathFormulas,
-            foldCodeBlocks: prefs.autoCollapseCodeBlocks,
-            isStreaming: true,
-          ),
-      ];
-      final body = contentChildren.isEmpty
-          ? null
-          : bistreColumn(contentChildren, spacing: 8, max: true);
-      return BistreSpacing.symV(BistreSpacing.s12)
-          .pad(bistreColumn([headerRow, ?body], spacing: 10));
-    },
+  return RepaintBoundary(
+    child: Semantics(
+      container: true,
+      child: ValueListenableBuilder(
+        valueListenable: controller.liveTurn,
+        child: staticHeaderRow,
+        builder: (context, turn, cachedHeaderRow) {
+          final hasText = turn?.hasText ?? false,
+              hasLiveThinking =
+                  prefs.showThinkingCards && (turn?.hasThinking ?? false);
+          final liveThinkingRope = hasLiveThinking ? turn!.thinkingRope : null;
+          final liveThinking = hasLiveThinking && liveThinkingRope == null
+              ? turn!.thinking
+              : '';
+          final hasActivity = combinedSteps.isNotEmpty || hasLiveThinking;
+          final headerRow = hasActivity
+              ? Row(children: [staticHeaderPrefix.flexible])
+              : cachedHeaderRow!;
+          final contentChildren = <Widget>[
+            if (hasActivity)
+              UnifiedThinkingToolDrawer(
+                steps: combinedSteps,
+                liveThinking: liveThinking,
+                liveThinkingRope: liveThinkingRope,
+                liveThinkingVersion: hasLiveThinking
+                    ? turn!.thinkingVersion
+                    : 0,
+                liveThinkingStreamId: hasLiveThinking ? turn?.nodeId : null,
+                totalDurationMs: committedDurationMs,
+                isStreaming: true,
+                hasSignature: hasSignature,
+                autoCollapse: prefs.autoCollapseThinking,
+                renderMath: prefs.renderMathFormulas,
+                foldCodeBlocks: prefs.autoCollapseCodeBlocks,
+                reduceMotionOverride: reduceMotionOverride,
+                liveStatusWidget: liveStatusWidget,
+                peekFadeColor: theme.bgCanvas,
+                onCopyCode: onCopyCode,
+                onQuoteThinking: onQuoteThinking,
+                onToolApproval: onToolApproval,
+                onRewindCheckpoint: onRewindCheckpoint,
+                onOpenLink: onOpenLink ?? controller.openLink,
+                onOpenAttachment: controller.openSentAttachment,
+                attachmentPathResolver: controller.sentAttachmentPath,
+              ),
+            if (hasText)
+              MarkdownFolioView(
+                markdown: turn?.textRope == null ? (turn?.text ?? '') : '',
+                streamRope: turn?.textRope,
+                streamId: turn?.nodeId,
+                streamVersion: turn?.textVersion ?? 0,
+                onCopyCode: onCopyCode,
+                onOpenLink: onOpenLink ?? controller.openLink,
+                renderMath: prefs.renderMathFormulas,
+                foldCodeBlocks: prefs.autoCollapseCodeBlocks,
+                isStreaming: true,
+              ),
+          ];
+          final body = contentChildren.isEmpty
+              ? null
+              : bistreColumn(contentChildren, spacing: 8, max: true);
+          return BistreSpacing.symV(BistreSpacing.s12)
+              .pad(bistreColumn([headerRow, ?body], spacing: 10));
+        },
+      ),
+    ),
   );
 }
 
