@@ -9,9 +9,12 @@ import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
+import 'bistre_dropdown_menu.dart';
 import 'bistre_interactive.dart';
 import 'bistre_keyboard_listbox.dart';
 import 'press_feedback.dart';
+
+export 'bistre_dropdown_menu.dart' show filterDropdownOptions;
 
 /// One choice inside a [BistreDropdown].
 class BistreDropdownOption<T> {
@@ -19,11 +22,15 @@ class BistreDropdownOption<T> {
     required this.value,
     required this.label,
     this.leading,
+    this.badge,
+    this.searchTerms = const <String>[],
   });
 
   final T value;
   final String label;
   final Widget? leading;
+  final String? badge;
+  final List<String> searchTerms;
 }
 
 /// Compact vertical dropdown picker composed strictly from Bistre's Ink Primitives.
@@ -44,6 +51,9 @@ class BistreDropdown<T> extends StatefulWidget {
     this.expand = false,
     this.pill = false,
     this.active = false,
+    this.searchable = false,
+    this.searchPlaceholder,
+    this.searchFieldKey,
     this.reduceMotionOverride = false,
     this.restoreFocusOnlyIfUnclaimed = false,
   });
@@ -51,7 +61,8 @@ class BistreDropdown<T> extends StatefulWidget {
   final List<BistreDropdownOption<T>> options;
   final T selected;
   final ValueChanged<T> onSelected;
-  final String? semanticsLabel;
+  final String? semanticsLabel, searchPlaceholder;
+  final Key? searchFieldKey;
   final double minMenuWidth;
 
   final bool alignStart,
@@ -59,6 +70,7 @@ class BistreDropdown<T> extends StatefulWidget {
       expand,
       pill,
       active,
+      searchable,
       reduceMotionOverride,
       restoreFocusOnlyIfUnclaimed;
 
@@ -111,7 +123,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       _keyboardFocus = keyboard;
     });
     _popover.show();
-    _roving.focusAndReveal(context, initialIndex);
+    if (!widget.searchable) _roving.focusAndReveal(context, initialIndex);
   }
 
   void _closeMenu({bool restoreFocus = false, bool immediate = false}) {
@@ -162,7 +174,10 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     final triggerW = triggerBox is RenderBox && triggerBox.hasSize
         ? triggerBox.size.width
         : 0.0;
-    final preferred = math.max(widget.minMenuWidth, math.max(triggerW, widest));
+    final minW = widget.searchable
+        ? math.max(widget.minMenuWidth, 224.0)
+        : widget.minMenuWidth;
+    final preferred = math.max(minW, math.max(triggerW, widest));
     return PopoverPlacement.popoverWidthFor(context, math.min(preferred, 280));
   }
 
@@ -277,6 +292,13 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                               singleLine: true,
                             ),
                           ),
+                          if (current?.badge case final badge?
+                              when badge.isNotEmpty)
+                            InkText.caption(
+                              badge,
+                              color: theme.inkSecondary,
+                              singleLine: true,
+                            ),
                           BistreIcon(
                             _open
                                 ? BistreUiIcon.chevronUp
@@ -316,19 +338,28 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       padding: const EdgeInsetsDirectional.all(5),
       borderRadius: BistreRadius.r10,
       verticalGap: 4,
-      child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onKeyEvent: _handleMenuKey,
-        child: ScrollEdgeFade(
-          child: SingleChildScrollView(
-            child: bistreColumn([
-              for (var i = 0; i < widget.options.length; i++)
-                _buildOptionRow(theme, i),
-            ]),
-          ),
-        ),
-      ),
+      child: widget.searchable
+          ? BistreSearchableDropdownBody<T>(
+              options: widget.options,
+              selected: widget.selected,
+              onSelected: _selectOption,
+              onDismiss: () => _closeMenu(restoreFocus: true),
+              searchPlaceholder: widget.searchPlaceholder,
+              searchFieldKey: widget.searchFieldKey,
+            )
+          : Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: _handleMenuKey,
+              child: ScrollEdgeFade(
+                child: SingleChildScrollView(
+                  child: bistreColumn([
+                    for (var i = 0; i < widget.options.length; i++)
+                      _buildOptionRow(theme, i),
+                  ]),
+                ),
+              ),
+            ),
     );
   }
 

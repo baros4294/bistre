@@ -1,9 +1,9 @@
 use std::collections::HashSet;
 
 use crate::{
-    AppSettings, ControlSpec, MoneyMicros, SettingId, SettingMutation, SettingValue, TrustPreset,
-    UiPrefsRecord, apply_setting_mutation_in_memory, normalize_theme_id, parse_slash_setting,
-    project_settings,
+    AppSettings, ChoicePresentation, ControlSpec, MoneyMicros, SettingId, SettingMutation,
+    SettingValue, TrustPreset, UiPrefsRecord, apply_setting_mutation_in_memory, normalize_theme_id,
+    parse_slash_setting, project_settings,
 };
 
 #[test]
@@ -339,7 +339,21 @@ fn reasoning_effort_uses_localized_keys_and_locale_keeps_autonyms()
         );
     }
 
-    let locale_choices = find_choices(SettingId::Locale).ok_or("locale row")?;
+    let locale_row = proj
+        .sections
+        .iter()
+        .flat_map(|s| s.rows.iter())
+        .find(|r| r.id == SettingId::Locale)
+        .ok_or("locale row")?;
+    let ControlSpec::SegmentedChoice {
+        choices: locale_choices,
+        presentation,
+        ..
+    } = &locale_row.control
+    else {
+        return Err("locale control must be SegmentedChoice".into());
+    };
+    assert_eq!(*presentation, ChoicePresentation::SearchableDropdown);
     let autonyms: Vec<Option<&str>> = locale_choices
         .iter()
         .map(|c| c.literal_label.as_deref())
@@ -347,6 +361,12 @@ fn reasoning_effort_uses_localized_keys_and_locale_keeps_autonyms()
     assert_eq!(
         autonyms,
         vec![Some("English"), Some("Tiếng Việt"), Some("العربية")]
+    );
+    assert!(
+        locale_choices
+            .iter()
+            .all(|c| !c.search_terms.is_empty() && c.search_terms.contains(&c.value)),
+        "locale choices must project searchable terms including locale code"
     );
     Ok(())
 }
