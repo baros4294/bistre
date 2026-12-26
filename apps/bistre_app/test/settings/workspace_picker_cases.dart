@@ -56,8 +56,10 @@ Future<void> _drainBranch(
   FolioController ctrl,
   String expected,
 ) async {
-  for (var i = 0; i < 20 && ctrl.activeGitBranch != expected; i++) {
-    await t.runAsync(() => Future<void>(() {}));
+  final deadline = Stopwatch()..start();
+  while (ctrl.activeGitBranch != expected &&
+      deadline.elapsed < const Duration(seconds: 5)) {
+    await t.runAsync(() => Future<void>.delayed(Duration.zero));
     await t.pump();
   }
   await t.pumpAndSettle();
