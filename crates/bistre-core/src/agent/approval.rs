@@ -81,9 +81,12 @@ impl ToolApprovalBroker {
         &self.authority
     }
 
-    /// Mints a short-lived, per-turn capability token from the active workspace roots, network
-    /// host rules, trust policy, tool permissions, and remaining Wallet Shield spend budget.
-    pub(crate) fn mint_turn_capability(
+    /// Returns the active capability policy revision.
+    pub(crate) fn current_revision(&self) -> u64 {
+        self.authority.current_revision()
+    }
+
+    fn build_turn_capability_claims(
         &self,
         storage: &StorageHandle,
         catalog: &ActiveToolCatalog,
@@ -91,7 +94,7 @@ impl ToolApprovalBroker {
         run_id: &str,
         turn_id: String,
         now_ms: i64,
-    ) -> BistreResult<CapabilityToken> {
+    ) -> CapabilityClaims {
         let read_only = catalog.read_only || catalog.policy_unreadable;
         let max_risk_tier = if read_only {
             ToolRiskTier::Tier0ReadOnly
@@ -101,7 +104,7 @@ impl ToolApprovalBroker {
         let tool_scope = build_tool_scope(catalog);
         let network_hosts = build_network_hosts(catalog);
         let spend_budget_micros = compute_remaining_spend_budget(storage, thread_id);
-        let claims = CapabilityClaims {
+        CapabilityClaims {
             turn_id,
             thread_id: thread_id.to_owned(),
             run_id: run_id.to_owned(),
@@ -115,8 +118,52 @@ impl ToolApprovalBroker {
             network_hosts,
             tool_scope,
             spend_budget_micros,
-        };
+        }
+    }
+
+    /// Mints a short-lived, per-turn capability token from the active workspace roots, network
+    /// host rules, trust policy, tool permissions, and remaining Wallet Shield spend budget.
+    pub(crate) fn mint_turn_capability(
+        &self,
+        storage: &StorageHandle,
+        catalog: &ActiveToolCatalog,
+        thread_id: &str,
+        run_id: &str,
+        turn_id: String,
+        now_ms: i64,
+    ) -> BistreResult<CapabilityToken> {
+        let claims =
+            self.build_turn_capability_claims(storage, catalog, thread_id, run_id, turn_id, now_ms);
         self.authority.mint(claims).map_err(BistreError::from)
+    }
+
+    /// Reissues an existing capability token at the current policy revision by monotonically
+    /// intersecting its claims with freshly resolved parent policy claims.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Mirrors mint_turn_capability plus the existing token being monotonically reissued."
+    )]
+    pub(crate) fn reissue_approved_capability(
+        &self,
+        storage: &StorageHandle,
+        fresh_catalog: &ActiveToolCatalog,
+        existing: &CapabilityToken,
+        thread_id: &str,
+        run_id: &str,
+        turn_id: String,
+        now_ms: i64,
+    ) -> BistreResult<CapabilityToken> {
+        let fresh_claims = self.build_turn_capability_claims(
+            storage,
+            fresh_catalog,
+            thread_id,
+            run_id,
+            turn_id,
+            now_ms,
+        );
+        self.authority
+            .reissue_monotonic(existing, fresh_claims, now_ms)
+            .map_err(BistreError::from)
     }
 
     /// Verifies that `catalog.capability_token` is authentic, active, scoped to `(thread_id, run_id)`,
@@ -390,14 +437,12 @@ fn verify_tool_network(
         && let Some(url) = args.get("url").and_then(Value::as_str)
     {
         verified.check_network_url(url).map_err(BistreError::from)?;
-    } else if tool_name == "web_search"
-        && let Some(ep) = catalog.web_search_endpoint.as_deref()
-    {
-        let trimmed = ep.trim();
-        if !matches!(trimmed, "auto" | "duckduckgo") {
-            let raw = trimmed.strip_prefix("searxng:").unwrap_or(trimmed);
-            verified.check_network_url(raw).map_err(BistreError::from)?;
-        }
+    } else if tool_name == "web_search" {
+        let raw_ep = catalog.web_search_endpoint.as_deref().unwrap_or("");
+        let resolved_url = crate::web_search::resolve_search_endpoint_url(raw_ep)?;
+        verified
+            .check_network_url(&resolved_url)
+            .map_err(BistreError::from)?;
     } else if let Some((srv, _)) = catalog.mcp_dispatch.get(tool_name)
         && !srv.url.trim().is_empty()
     {
@@ -565,5 +610,111 @@ mod tests {
                 .is_err()
         );
         Ok(())
+    }
+
+    #[test]
+    fn verify_tool_network_rejects_default_web_search_under_deny_all_and_restricted_hosts()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("net.sqlite"))?;
+        let broker = ToolApprovalBroker::new();
+        let now_ms = 1_700_000_000_000;
+        let args = json!({"query": "bistre security"});
+
+        for backend in ["auto", "duckduckgo"] {
+            let mut catalog = ActiveToolCatalog {
+                trust_preset: TrustPreset::GuidedCraft,
+                web_search_endpoint: Some(backend.to_owned()),
+                ..ActiveToolCatalog::default()
+            };
+            let parent = broker.mint_turn_capability(
+                &storage,
+                &catalog,
+                "t1",
+                "r1",
+                "r1:turn:1".to_owned(),
+                now_ms,
+            )?;
+
+            for scope in [
+                NetworkHostScope::DenyAll,
+                NetworkHostScope::allow_hosts(["example.com"]),
+            ] {
+                let narrowed = broker.authority().narrow(
+                    &parent,
+                    &bistre_protocol::CapabilityNarrowRequest {
+                        network_hosts: Some(scope),
+                        ..Default::default()
+                    },
+                    now_ms,
+                )?;
+                catalog.capability_token = Some(narrowed);
+                let err = broker
+                    .verify_tool_capability(
+                        &catalog,
+                        "t1",
+                        "r1",
+                        "web_search",
+                        ToolRiskTier::Tier2ExternalSideEffect,
+                        &args,
+                        now_ms,
+                    )
+                    .err()
+                    .ok_or("expected web_search host denial")?;
+                assert_eq!(
+                    err.key,
+                    bistre_protocol::DiagnosticKey::NetworkDestinationBlocked
+                );
+            }
+
+            let allowed = broker.authority().narrow(
+                &parent,
+                &bistre_protocol::CapabilityNarrowRequest {
+                    network_hosts: Some(NetworkHostScope::allow_hosts(["html.duckduckgo.com"])),
+                    ..Default::default()
+                },
+                now_ms,
+            )?;
+            catalog.capability_token = Some(allowed);
+            assert!(
+                broker
+                    .verify_tool_capability(
+                        &catalog,
+                        "t1",
+                        "r1",
+                        "web_search",
+                        ToolRiskTier::Tier2ExternalSideEffect,
+                        &args,
+                        now_ms,
+                    )
+                    .is_ok()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn structural_capability_and_sandbox_invariants_hold() {
+        let tool_batch_src = include_str!("tool_batch.rs");
+        assert!(
+            !tool_batch_src.contains("mint_turn_capability"),
+            "tool_batch.rs must use monotonic reissue instead of calling mint_turn_capability directly"
+        );
+        let subagent_src = include_str!("spawn_subagent.rs");
+        assert!(
+            subagent_src.contains(".check_spend_budget("),
+            "spawn_subagent.rs must enforce VerifiedCapability::check_spend_budget in production code"
+        );
+        let approval_src = include_str!("approval.rs");
+        let fn_start = approval_src
+            .find("fn verify_tool_network(")
+            .unwrap_or(approval_src.len());
+        let fn_tail = approval_src.get(fn_start..).unwrap_or("");
+        let fn_end = fn_tail.find("#[cfg(test)]").unwrap_or(fn_tail.len());
+        let verify_net_body = fn_tail.get(..fn_end).unwrap_or("");
+        assert!(
+            !verify_net_body.contains("\"auto\"") && !verify_net_body.contains("\"duckduckgo\""),
+            "verify_tool_network must not exempt auto or duckduckgo web_search backends"
+        );
     }
 }

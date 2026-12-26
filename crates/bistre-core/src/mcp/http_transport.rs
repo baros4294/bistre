@@ -111,6 +111,7 @@ impl McpHttpTransport {
     pub(super) async fn delete(&self, url: &str, headers: HeaderMap) -> BistreResult<StatusCode> {
         let parsed = validate_remote_mcp_url(url, true)?;
         if !crate::net::is_loopback_url(parsed.as_str()) {
+            let scope = bistre_protocol::NetworkHostScope::allow_hosts(parsed.host_str());
             return self
                 .public
                 .send_strict(
@@ -119,6 +120,7 @@ impl McpHttpTransport {
                     headers,
                     PublicBody::Empty,
                     MAX_MCP_HTTP_RESPONSE_BYTES,
+                    &scope,
                 )
                 .await
                 .map(|(status, _, _)| status)

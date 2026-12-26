@@ -29,7 +29,11 @@ impl DurableRun<'_> {
         &mut self,
     ) -> Result<&mut TurnStepSnapshot, (BistreError, Option<String>)> {
         let mode = self.map_fatal(load_thread_mode(self.storage, self.thread_id), false)?;
-        let needs_init = self.turn_snapshot.as_ref().is_none_or(|s| s.mode != mode);
+        let policy_revision = self.services.broker.current_revision();
+        let needs_init = self
+            .turn_snapshot
+            .as_ref()
+            .is_none_or(|s| s.mode != mode || s.policy_revision != policy_revision);
         if needs_init {
             let prov_adv =
                 crate::provider_prefs::load_provider_advanced(self.storage, &self.provider.id);
@@ -49,6 +53,7 @@ impl DurableRun<'_> {
                 prov_adv,
                 ctx_window,
                 mode,
+                policy_revision,
                 overrides,
                 base_catalog,
                 cached_tools_key: Vec::new(),

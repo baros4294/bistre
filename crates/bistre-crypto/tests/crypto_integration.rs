@@ -298,3 +298,42 @@ fn open_confined_rejects_workspace_symlinks() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn resolve_confined_dir_canonicalizes_child_and_rejects_symlink_escape() -> TestResult {
+    use bistre_crypto::fs_confinement::{normalize_windows_verbatim, resolve_confined_dir};
+    use std::io::ErrorKind;
+    use std::path::Path;
+
+    let parent = tempdir()?;
+    let outside = tempdir()?;
+    let nested = parent.path().join("packages").join("api");
+    std::fs::create_dir_all(&nested)?;
+
+    let resolved = resolve_confined_dir(parent.path(), Path::new("packages/api"))?;
+    let expected = normalize_windows_verbatim(std::fs::canonicalize(&nested)?);
+    assert_eq!(resolved, expected);
+
+    let escape_link = parent.path().join("escape");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(outside.path(), &escape_link)?;
+    #[cfg(windows)]
+    if let Err(err) = std::os::windows::fs::symlink_dir(outside.path(), &escape_link) {
+        if err.raw_os_error() == Some(1314) {
+            return Ok(());
+        }
+        return Err(err.into());
+    }
+
+    let err = resolve_confined_dir(parent.path(), Path::new("escape"));
+    assert_eq!(
+        err.err().map(|e| e.kind()),
+        Some(ErrorKind::PermissionDenied)
+    );
+    let abs_err = resolve_confined_dir(parent.path(), &escape_link);
+    assert_eq!(
+        abs_err.err().map(|e| e.kind()),
+        Some(ErrorKind::PermissionDenied)
+    );
+    Ok(())
+}
