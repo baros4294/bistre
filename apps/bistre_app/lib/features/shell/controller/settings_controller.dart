@@ -738,6 +738,7 @@ class SettingsController {
     unawaited(_folio.refreshCheckpoints());
     _prefs.workbenchOpen = true;
     _prefs.workbenchTab = WorkbenchTab.files;
+    _prefs.inspectedSubagentRun = null;
     unawaited(_folio.refreshThreadSummary());
     _folio.notify(StoreMask.prefs);
   }
@@ -755,6 +756,19 @@ class SettingsController {
   bool get workbenchOpen => _prefs.workbenchOpen;
   WorkbenchTab get workbenchTab => _prefs.workbenchTab;
   bool get studioPaneOpen => _prefs.studioPaneOpen;
+  EngineAgentRun? get inspectedSubagentRun => _prefs.inspectedSubagentRun;
+
+  void openSubagentDrawer(EngineAgentRun run) {
+    _prefs.inspectedSubagentRun = run;
+    _prefs.workbenchOpen = false;
+    _folio.notify(StoreMask.panel | dismissSettingsForChatMask());
+  }
+
+  void closeSubagentDrawer() {
+    if (_prefs.inspectedSubagentRun == null) return;
+    _prefs.inspectedSubagentRun = null;
+    _folio.notify(StoreMask.panel);
+  }
 
   void _refreshForWorkbenchTab(WorkbenchTab tab) {
     if (tab == WorkbenchTab.work)
@@ -808,6 +822,7 @@ class SettingsController {
         (_prefs.settingsOpen, closeSettings),
         (_ts.quotedExcerpt != null, _folio.composerDraftController.clearQuote),
         (_prefs.searchPanelOpen, toggleSearchPanel),
+        (_prefs.inspectedSubagentRun != null, closeSubagentDrawer),
         (
           _prefs.workbenchOpen,
           () {
@@ -980,6 +995,11 @@ extension SettingsControllerFacade on FolioController {
   bool get workbenchOpen => settingsController.workbenchOpen;
   WorkbenchTab get workbenchTab => settingsController.workbenchTab;
   bool get studioPaneOpen => settingsController.studioPaneOpen;
+  EngineAgentRun? get inspectedSubagentRun =>
+      settingsController.inspectedSubagentRun;
+  void openSubagentDrawer(EngineAgentRun run) =>
+      settingsController.openSubagentDrawer(run);
+  void closeSubagentDrawer() => settingsController.closeSubagentDrawer();
   void toggleWorkbench({WorkbenchTab? tab}) =>
       settingsController.toggleWorkbench(tab: tab);
   void openWorkbenchTab(WorkbenchTab tab) =>

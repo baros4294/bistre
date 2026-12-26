@@ -410,6 +410,26 @@ void main() {
       EngineRenderProjectionRequest(threadId: thread.id),
     );
     expect(proj.threadId, thread.id);
+
+    await gateway.setKvMeta(
+      'settings.ui_prefs',
+      '{"chatDensity":"compact","sidebarTab":"assistant","customTheme":{"bgCanvas":"#1A2B3C","autoContrast":false}}',
+    );
+    await gateway.setKvMeta(
+      'settings.default_models',
+      '{"globalProviderId":"openai","globalModelId":"test-chat-model","titleFollowGlobal":false,"translationTargetLanguage":"French","sttModelId":"test-stt-model"}',
+    );
+    final boot = await gateway.loadBootSnapshot();
+    expect(boot, isNotNull);
+    expect(boot!.uiPrefs.chatDensity.name, 'compact');
+    expect(boot.uiPrefs.customTheme.bgCanvas, '#1A2B3C');
+    expect(boot.uiPrefs.customTheme.autoContrast, isFalse);
+    expect(boot.uiSidebarTab, 'assistant');
+    expect(boot.defaultModels.globalProviderId, 'openai');
+    expect(boot.defaultModels.globalModelId, 'test-chat-model');
+    expect(boot.defaultModels.titleFollowGlobal, isFalse);
+    expect(boot.defaultModels.translationTargetLanguage, 'French');
+    expect(boot.defaultModels.sttModelId, 'test-stt-model');
   });
 }
 

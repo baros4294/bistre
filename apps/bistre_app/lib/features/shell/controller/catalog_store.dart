@@ -138,15 +138,6 @@ class CatalogStore extends ChangeNotifier {
 
   bool _disposed = false;
 
-  void applyDefaultModelsJson(
-    String? raw,
-    void Function(Object error) onError,
-  ) {
-    if (tryDecodeJsonMap(raw, onError) case final m?) {
-      defaultModels = DefaultModelsConfig.fromJson(m);
-    }
-  }
-
   void notifyComposer() {
     if (!_disposed) composerRevision.value++;
   }

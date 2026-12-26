@@ -12,6 +12,8 @@ import '../../chat/overlays/chat_overlays.dart';
 import '../../chat/overlays/turn_rewind_overlay.dart';
 import '../../settings/shell/settings_helpers.dart' show rebindListenable;
 import '../../studio/runs_dock_panel.dart';
+import '../../subagents/subagent_live_drawer.dart';
+import '../../subagents/subagent_overlay_coordinator.dart';
 import '../chrome/command_palette.dart';
 import '../chrome/global_search_modal.dart';
 import '../chrome/thread_export_sheet.dart';
@@ -124,6 +126,7 @@ Widget buildFolioModalOverlays({
   selector: () => (
     controller.settingsOpen,
     controller.workbenchOpen,
+    controller.inspectedSubagentRun,
     controller.commandPaletteOpen,
     controller.prefs.globalSearchOpen,
     controller.rewindMenuOpen,
@@ -176,6 +179,18 @@ List<Widget> _buildNavigationOverlays(
       child: ListenableBuilder(
         listenable: ctrl,
         builder: (_, _) => RunsDockPanel(controller: ctrl),
+      ),
+    ),
+  if (!ctrl.settingsOpen &&
+      !canDockInspector &&
+      ctrl.inspectedSubagentRun != null)
+    SubagentLiveDrawer(
+      key: ValueKey<String>(effectiveSubRunId(ctrl.inspectedSubagentRun!)),
+      controller: ctrl,
+      run: ctrl.inspectedSubagentRun!,
+      onClose: ctrl.closeSubagentDrawer,
+      onOpenConflict: (liveRun) => unawaited(
+        SubagentOverlayCoordinator.openConflictSheet(context, liveRun),
       ),
     ),
   if (ctrl.commandPaletteOpen)

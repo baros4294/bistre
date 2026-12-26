@@ -389,6 +389,7 @@ void _seedSubagentRunsAndTranscript(GalleryGateway gw) {
           status: 'completed',
           charLen: 120,
           errorFlag: false,
+          targetSummary: 'crates/bistre-storage/src/wal.rs',
         ),
         EngineSubagentTranscriptIndexRow(
           step: 2,
@@ -397,6 +398,7 @@ void _seedSubagentRunsAndTranscript(GalleryGateway gw) {
           status: 'completed',
           charLen: 260,
           errorFlag: false,
+          targetSummary: 'crates/bistre-storage/src/wal.rs',
         ),
       ],
       entries: <EngineSubagentTranscriptEntry>[
