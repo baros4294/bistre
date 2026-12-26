@@ -474,68 +474,47 @@ void main() {
   });
 
   group('automatic syntax theme preset matching', () {
-    test(
-      'UiDisplayPrefs defaults to automatic and migrates legacy defaults',
-      () {
-        const fresh = UiDisplayPrefs();
-        expect(
-          (fresh.codeSyntaxThemeLight, fresh.codeSyntaxThemeDark),
-          ('', ''),
-        );
+    test('UiDisplayPrefs defaults to automatic and preserves explicit syntax themes', () {
+      const fresh = UiDisplayPrefs();
+      expect((fresh.codeSyntaxThemeLight, fresh.codeSyntaxThemeDark), ('', ''));
 
-        final emptyJson = UiDisplayPrefs.fromJson(const <String, Object?>{});
-        expect(
-          (emptyJson.codeSyntaxThemeLight, emptyJson.codeSyntaxThemeDark),
-          ('', ''),
-        );
+      final emptyJson = UiDisplayPrefs.fromJson(const <String, Object?>{});
+      expect(
+        (emptyJson.codeSyntaxThemeLight, emptyJson.codeSyntaxThemeDark),
+        ('', ''),
+      );
 
-        final legacyUnmodified = UiDisplayPrefs.fromJson(
-          const <String, Object?>{
-            'codeSyntaxThemeLight': 'sepia_warm',
-            'codeSyntaxThemeDark': 'espresso_amber',
-            'showUserTimestamp': true,
-          },
-        );
-        expect(
-          (
-            legacyUnmodified.codeSyntaxThemeLight,
-            legacyUnmodified.codeSyntaxThemeDark,
-            legacyUnmodified.showUserTimestamp,
-          ),
-          ('', '', true),
-        );
+      final explicitFromJson = UiDisplayPrefs.fromJson(const <String, Object?>{
+        'codeSyntaxThemeLight': 'sepia_warm',
+        'codeSyntaxThemeDark': 'espresso_amber',
+        'chatDensity': 'detailed',
+      });
+      expect(
+        (
+          explicitFromJson.codeSyntaxThemeLight,
+          explicitFromJson.codeSyntaxThemeDark,
+          explicitFromJson.showUserTimestamp,
+        ),
+        ('sepia_warm', 'espresso_amber', true),
+      );
 
-        final legacyCustom = UiDisplayPrefs.fromJson(const <String, Object?>{
-          'codeSyntaxThemeLight': 'github_light',
-          'codeSyntaxThemeDark': 'espresso_amber',
-        });
-        expect(
-          (legacyCustom.codeSyntaxThemeLight, legacyCustom.codeSyntaxThemeDark),
-          ('github_light', 'espresso_amber'),
-        );
+      const explicitWarm = UiDisplayPrefs(
+        codeSyntaxThemeLight: 'sepia_warm',
+        codeSyntaxThemeDark: 'espresso_amber',
+      );
+      final roundTrip = UiDisplayPrefs.fromJson(explicitWarm.toJson());
+      expect(
+        (roundTrip.codeSyntaxThemeLight, roundTrip.codeSyntaxThemeDark),
+        ('sepia_warm', 'espresso_amber'),
+      );
+    });
 
-        const explicitWarm = UiDisplayPrefs(
-          codeSyntaxThemeLight: 'sepia_warm',
-          codeSyntaxThemeDark: 'espresso_amber',
-        );
-        final roundTrip = UiDisplayPrefs.fromJson(explicitWarm.toJson());
-        expect(
-          (roundTrip.codeSyntaxThemeLight, roundTrip.codeSyntaxThemeDark),
-          ('sepia_warm', 'espresso_amber'),
-        );
-      },
-    );
-
-    test('curated presets and migrated legacy IDs resolve harmonized code surfaces and palettes', () {
+    test('curated presets resolve harmonized code surfaces and palettes', () {
       const cases = <(String, bool, String, int)>[
         ('day', false, '', 0xFFEBE4D8),
         ('deep_sepia', false, '', 0xFFDFD1B7),
         ('night', true, '', 0xFF201914),
         ('pure_black', true, '', 0xFF11100F),
-        ('dark_slate', true, '', 0xFF201914),
-        ('night_blue', true, '', 0xFF201914),
-        ('clean_paper', false, '', 0xFFEBE4D8),
-        ('blue_cream', false, '', 0xFFEBE4D8),
       ];
       for (final (id, isDark, expectedSyntax, expectedSurface) in cases) {
         final resolved = BistreThemeData.resolve(isDark: isDark, themeId: id);

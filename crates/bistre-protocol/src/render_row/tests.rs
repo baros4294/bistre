@@ -271,7 +271,7 @@ fn branch_fold_banner_projects_turns() -> crate::BistreResult<()> {
 }
 
 #[test]
-fn user_rows_project_structured_and_legacy_context_chips_with_clean_prose() {
+fn user_rows_project_structured_context_chips_with_clean_prose() {
     let structured = make_node(
         "u1",
         None,
@@ -288,17 +288,11 @@ fn user_rows_project_structured_and_legacy_context_chips_with_clean_prose() {
             }]
         })),
     );
-    let legacy = make_node(
-        "u2",
-        Some("u1"),
-        NodeRole::User,
-        "<context kind=\"diff\" label=\"@diff\">\n+line\n</context>\n\nCheck this diff",
-        None,
-    );
+    let plain = make_node("u2", Some("u1"), NodeRole::User, "Check this diff", None);
     let req = default_request(false);
     let input = RenderProjectionInput {
         request: &req,
-        nodes: &[structured, legacy],
+        nodes: &[structured, plain],
         branch_folds: &[],
         excluded_node_ids: &[],
         pinned_context_node_id: None,
@@ -322,13 +316,7 @@ fn user_rows_project_structured_and_legacy_context_chips_with_clean_prose() {
         proj.rows.get(1).map(|r| r.body.as_str()),
         Some("Check this diff")
     );
-    assert_eq!(
-        proj.rows
-            .get(1)
-            .and_then(|r| r.context_chips.first())
-            .map(|c| c.label.as_str()),
-        Some("@diff")
-    );
+    assert!(proj.rows.get(1).is_some_and(|r| r.context_chips.is_empty()));
 }
 
 #[test]
@@ -455,8 +443,16 @@ fn message_rows_carry_complete_display_fields() {
         "u1",
         None,
         NodeRole::User,
-        "<context kind=\"file\" label=\"@file:src/lib.rs\">\nfn f() {}\n</context>\n\nExplain this",
+        "Explain this",
         Some(json!({
+            "context_attachments": [{
+                "kind": "file",
+                "target": "src/lib.rs",
+                "label": "@file:src/lib.rs",
+                "content": "fn f() {}",
+                "truncated": false,
+                "ok": true
+            }],
             "attachments": [{
                 "id": "att-1",
                 "name": "notes.txt",

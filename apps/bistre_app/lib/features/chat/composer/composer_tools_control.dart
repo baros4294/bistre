@@ -18,9 +18,7 @@ import 'composer_phone_controls.dart';
 
 L10nKey trustPresetDescriptionKey(String preset) => switch (preset) {
   'off' => L10nKey.settingsTrustDescOff,
-  'strict' ||
-  'parchment' ||
-  'parchment_safe' => L10nKey.settingsTrustDescStrict,
+  'strict' => L10nKey.settingsTrustDescStrict,
   'unchained_sandbox' => L10nKey.settingsTrustDescSandbox,
   _ => L10nKey.settingsTrustDescGuided,
 };

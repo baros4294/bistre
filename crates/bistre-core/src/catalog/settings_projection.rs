@@ -30,7 +30,7 @@ fn load_pair(
 ) -> BistreResult<(bistre_protocol::AppSettings, UiPrefsRecord)> {
     let settings = storage.load_settings()?;
     let raw_ui = storage.get_kv_meta(KV_UI_PREFS_KEY)?;
-    let ui_prefs = UiPrefsRecord::from_legacy_json(raw_ui.as_deref());
+    let ui_prefs = UiPrefsRecord::from_json(raw_ui.as_deref());
     Ok((settings, ui_prefs))
 }
 

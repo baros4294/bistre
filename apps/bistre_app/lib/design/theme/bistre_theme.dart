@@ -556,11 +556,9 @@ class BistreThemePreset {
         ),
       ]);
 
-  /// Maps any stored or legacy preset ID to one of the 4 curated Sepia Book presets.
+  /// Maps a stored preset ID to one of the 4 curated Sepia Book presets.
   static String migratePresetId(String id) => switch (id) {
     'day' || 'deep_sepia' || 'night' || 'pure_black' => id,
-    'night_blue' || 'dark_slate' => 'night',
-    'blue_cream' || 'warm_ivory' || 'clean_paper' => 'day',
     _ => 'day',
   };
 

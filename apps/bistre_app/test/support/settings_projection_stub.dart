@@ -1121,7 +1121,7 @@ EngineSettingRowSpec _sliderRow(
 String _normalizeThemeId(String raw) => switch (raw.trim()) {
   'system' => 'system',
   'deep_sepia' => 'deep_sepia',
-  'night' || 'night_blue' || 'dark_slate' => 'night',
+  'night' => 'night',
   'pure_black' => 'pure_black',
   _ => 'day',
 };
