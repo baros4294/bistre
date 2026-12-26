@@ -1,0 +1,154 @@
+//! Power-event reconciliation and worker quiescing for `InProcessEngine`.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::engine_runs::{utc_day_start_unix_ms, utc_now_unix_ms};
+use crate::events::emit;
+use crate::{BistreResult, EngineEvent, InProcessEngine, SystemPowerEvent, agent, broadcast};
+
+const SUSPEND_QUIESCE_TIMEOUT: Duration = Duration::from_secs(2);
+
+impl InProcessEngine {
+    pub(super) async fn notify_power_event_inner(
+        &self,
+        event: SystemPowerEvent,
+    ) -> BistreResult<u32> {
+        if matches!(
+            event,
+            SystemPowerEvent::WillSuspend | SystemPowerEvent::OsTimeoutImminent
+        ) {
+            self.quiesce_workers_for_suspend_async().await;
+        }
+        let (power, storage, events_tx) = (
+            Arc::clone(&self.power),
+            Arc::clone(&self.storage),
+            self.events_tx.clone(),
+        );
+        let live_threads = self.live_worker_threads();
+        let actions = crate::off_worker::blocking(move || {
+            reconcile_power_event_parts(&power, &storage, &events_tx, event, &live_threads)
+        })
+        .await?;
+        Ok(self.finish_power_reconcile(&actions))
+    }
+
+    /// Reconciles durable runs and publishes `PowerStatusChanged` without re-broadcasting to
+    /// `PowerCoordinator::subscribe()` so OS watcher tasks never feed back into themselves.
+    pub fn reconcile_power_event(&self, event: SystemPowerEvent) -> BistreResult<u32> {
+        if matches!(
+            event,
+            SystemPowerEvent::WillSuspend | SystemPowerEvent::OsTimeoutImminent
+        ) {
+            self.quiesce_workers_for_suspend_sync();
+        }
+        let live_threads = self.live_worker_threads();
+        let actions = reconcile_power_event_parts(
+            &self.power,
+            &self.storage,
+            &self.events_tx,
+            event,
+            &live_threads,
+        )?;
+        Ok(self.finish_power_reconcile(&actions))
+    }
+
+    pub(super) fn live_worker_threads(&self) -> HashSet<String> {
+        self.run_registry.live_thread_ids()
+    }
+
+    fn suspendable_live_threads(&self) -> Vec<String> {
+        let live = self.live_worker_threads();
+        if live.is_empty() {
+            return Vec::new();
+        }
+        let now_ms = utc_now_unix_ms();
+        match self.storage.list_agent_runs(None, true, 100) {
+            Ok(runs) => runs
+                .into_iter()
+                .filter(|run| {
+                    live.contains(&run.thread_id)
+                        && (run.status == bistre_protocol::RunStatus::Running
+                            || (run.status == bistre_protocol::RunStatus::BackoffWait
+                                && run.retry_after_ms.is_none_or(|t| t <= now_ms)))
+                })
+                .map(|run| run.thread_id)
+                .collect(),
+            Err(_) => live.into_iter().collect(),
+        }
+    }
+
+    async fn quiesce_workers_for_suspend_async(&self) {
+        let threads = self.suspendable_live_threads();
+        let waiters = self.run_registry.signal_suspend_workers(&threads);
+        wait_for_quiesce(waiters).await;
+    }
+
+    fn quiesce_workers_for_suspend_sync(&self) {
+        let threads = self.suspendable_live_threads();
+        let waiters = self.run_registry.signal_suspend_workers(&threads);
+        #[cfg(target_os = "android")]
+        drop(waiters);
+        #[cfg(not(target_os = "android"))]
+        if !waiters.is_empty()
+            && let Ok(handle) = tokio::runtime::Handle::try_current()
+            && handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
+        {
+            tokio::task::block_in_place(|| {
+                handle.block_on(wait_for_quiesce(waiters));
+            });
+        }
+    }
+
+    fn finish_power_reconcile(&self, actions: &[agent::RecoveryAction]) -> u32 {
+        for action in actions {
+            if let agent::RecoveryAction::AutoResume { run_id, thread_id } = action {
+                self.resume_auto_resumed_run(run_id, thread_id);
+            }
+        }
+        emit(
+            &self.events_tx,
+            EngineEvent::PowerStatusChanged {
+                status: self.power.status(),
+            },
+        );
+        u32::try_from(actions.len()).unwrap_or(u32::MAX)
+    }
+}
+
+async fn wait_for_quiesce(waiters: Vec<tokio::sync::watch::Receiver<bool>>) {
+    if waiters.is_empty() {
+        return;
+    }
+    let deadline = tokio::time::Instant::now() + SUSPEND_QUIESCE_TIMEOUT;
+    for mut done in waiters {
+        if tokio::time::timeout_at(deadline, done.wait_for(|d| *d))
+            .await
+            .is_err()
+        {
+            tracing::warn!("live run worker did not quiesce before suspend grace elapsed");
+            break;
+        }
+    }
+}
+
+fn reconcile_power_event_parts(
+    power: &crate::PowerCoordinator,
+    storage: &bistre_storage::StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    event: SystemPowerEvent,
+    live_worker_threads: &HashSet<String>,
+) -> BistreResult<Vec<agent::RecoveryAction>> {
+    power.record_system_event(event);
+    let settings = storage.load_settings()?;
+    let spent = storage.sum_wallet_spend_since_micros(utc_day_start_unix_ms())?;
+    agent::handle_power_event(
+        storage,
+        &settings,
+        events_tx,
+        event,
+        spent,
+        live_worker_threads,
+    )
+}

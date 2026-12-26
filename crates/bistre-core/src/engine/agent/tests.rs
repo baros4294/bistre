@@ -1,0 +1,700 @@
+//! Unit tests and structural SLOC budget checks for `engine::agent`.
+
+use std::path::Path;
+
+use super::run_guard::ActiveRunGuard;
+use super::*;
+
+#[tokio::test]
+async fn discover_and_load_skill_body_confines_thread_roots()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let ws1 = tempfile::tempdir()?;
+    let ws2 = tempfile::tempdir()?;
+    let outside = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+
+    let app_skill_dir = data.path().join("skills").join("app-notes");
+    std::fs::create_dir_all(&app_skill_dir)?;
+    let app_skill_file = app_skill_dir.join("SKILL.md");
+    bistre_protocol::atomic_write_bytes(
+        &app_skill_file,
+        b"---\nname: app-notes\ndescription: App notes\n---\nApp changelog body.",
+    )?;
+
+    let outside_skill = outside.path().join("SKILL.md");
+    bistre_protocol::atomic_write_bytes(&outside_skill, b"Should never load")?;
+
+    let app_path = app_skill_file.to_string_lossy().into_owned();
+    let outside_path = outside_skill.to_string_lossy().into_owned();
+
+    // App skill discovers and loads even when no workspace root is mounted.
+    let discovered_no_ws = engine.discover_skills(None).await?;
+    assert!(discovered_no_ws.iter().any(|s| s.name == "app-notes"));
+    let app_body = engine.load_skill_body(None, app_path).await?;
+    assert!(app_body.contains("App changelog body."));
+
+    // Outside path is rejected with ToolPathDenied even with no workspace root.
+    let err_outside = engine
+        .load_skill_body(None, outside_path.clone())
+        .await
+        .map_err(|e| e.key);
+    assert_eq!(
+        err_outside,
+        Err(bistre_protocol::DiagnosticKey::ToolPathDenied)
+    );
+
+    // Mounting primary + secondary workspace roots discovers and loads both.
+    let ws2_skill_dir = ws2.path().join(".agents").join("skills").join("ws2-check");
+    std::fs::create_dir_all(&ws2_skill_dir)?;
+    let ws2_skill_file = ws2_skill_dir.join("SKILL.md");
+    bistre_protocol::atomic_write_bytes(
+        &ws2_skill_file,
+        b"---\nname: ws2-check\ndescription: Secondary\n---\nSecondary workspace body.",
+    )?;
+    engine
+        .set_kv_meta(
+            "agent.workspace_root".to_owned(),
+            ws1.path().display().to_string(),
+        )
+        .await?;
+    engine
+        .set_kv_meta(
+            "agent.workspace_folders".to_owned(),
+            serde_json::to_string(&[ws1.path(), ws2.path()])?,
+        )
+        .await?;
+
+    let discovered_ws = engine.discover_skills(None).await?;
+    assert!(discovered_ws.iter().any(|s| s.name == "ws2-check"));
+    let ws2_body = engine
+        .load_skill_body(None, ws2_skill_file.to_string_lossy().into_owned())
+        .await?;
+    assert!(ws2_body.contains("Secondary workspace body."));
+    assert_eq!(
+        engine
+            .load_skill_body(None, outside_path)
+            .await
+            .map_err(|e| e.key),
+        Err(bistre_protocol::DiagnosticKey::ToolPathDenied)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn spawn_stream_rolls_back_setup_error() -> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let provider = engine
+        .create_provider(
+            "Mock".to_owned(),
+            bistre_protocol::ProviderDialect::OpenAi,
+            "http://127.0.0.1:1/v1".to_owned(),
+            "test-chat-model".to_owned(),
+            "openai".to_owned(),
+            String::new(),
+            Some("sk-test".to_owned()),
+        )
+        .await?;
+    let thread = engine.storage.create_thread(
+        None,
+        "spawn-rollback",
+        bistre_protocol::ThreadMode::Act,
+        Some(&provider.id),
+        Some("test-chat-model"),
+    )?;
+    let user_node = engine.storage.append_node(
+        thread.id.clone(),
+        None,
+        bistre_protocol::NodeRole::User,
+        "hello".to_owned(),
+        None,
+    )?;
+    let turn = engine.prepare_thread_turn(&thread.id, (None, None))?;
+    let active_before = engine.active_runs.load(std::sync::atomic::Ordering::SeqCst);
+
+    engine.http.set_fail_get_for_test(true);
+    let err = engine
+        .spawn_prepared_stream(turn, user_node.id, agent::RunApprovalPolicy::INTERACTIVE)
+        .err()
+        .ok_or("expected spawn_prepared_stream failure")?;
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        active_before
+    );
+    assert!(engine.run_registry.is_empty());
+    let runs = engine
+        .storage
+        .list_agent_runs(Some(&thread.id), false, 10)?;
+    assert_eq!(runs.len(), 1);
+    let run = runs.first().ok_or("missing agent_runs row")?;
+    assert_eq!(run.status, bistre_protocol::RunStatus::Failed);
+    assert_eq!(run.error_key.as_deref(), Some(err.key.as_key()));
+    Ok(())
+}
+
+fn setup_guard_test_run(
+    engine: &InProcessEngine,
+    title: &str,
+    node_id: &str,
+) -> Result<(String, String, Box<ActiveRunGuard>), Box<dyn std::error::Error>> {
+    let thread =
+        engine
+            .storage
+            .create_thread(None, title, bistre_protocol::ThreadMode::Act, None, None)?;
+    let run = engine
+        .storage
+        .create_agent_run(crate::CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: None,
+            mode: bistre_protocol::ThreadMode::Act,
+            max_steps: 4,
+            unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+            worktree_path: None,
+        })?;
+    let run_id = run.id.clone();
+    let permit = engine.try_acquire_maintenance_read("test_guard")?;
+    let guard = engine.acquire_active_run_guard(
+        (&thread.id, &thread.title),
+        run,
+        node_id.to_owned(),
+        permit,
+    )?;
+    Ok((thread.id, run_id, guard))
+}
+
+fn has_run_finished_event(
+    rx: &mut broadcast::Receiver<EngineEvent>,
+    thread_id: &str,
+    node_id: &str,
+    cancelled: bool,
+    failed: bool,
+) -> bool {
+    let mut matched = false;
+    while let Ok(ev) = rx.try_recv() {
+        if matches!(
+            ev,
+            EngineEvent::RunFinished {
+                thread_id: ref tid,
+                node_id: ref nid,
+                cancelled: c,
+                failed: f,
+            } if tid == thread_id && nid == node_id && c == cancelled && f == failed
+        ) {
+            matched = true;
+        }
+    }
+    matched
+}
+
+#[tokio::test]
+async fn active_run_guard_unregisters_on_drop() -> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let mut events_rx = engine.subscribe_events();
+    let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-drop", "node-drop")?;
+    let mut done_rx = engine
+        .run_registry
+        .done_receiver(&thread_id)
+        .ok_or("missing done_rx")?;
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+    drop(guard);
+    done_rx.wait_for(|d| *d).await?;
+
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    assert!(engine.run_registry.is_empty());
+    assert!(engine.live_worker_threads().is_empty());
+    assert!(has_run_finished_event(
+        &mut events_rx,
+        &thread_id,
+        "node-drop",
+        false,
+        true
+    ));
+    let stored = engine
+        .storage
+        .get_agent_run(&run_id)?
+        .ok_or("missing agent_run row")?;
+    assert_eq!(stored.status, bistre_protocol::RunStatus::Failed);
+    assert_eq!(engine.clean_unused_storage_files().await?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn active_run_guard_finish_cleans_up() -> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let mut events_rx = engine.subscribe_events();
+    let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-finish", "node-fin")?;
+    (*guard).finish(("node-final".to_owned(), false, false));
+
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    assert!(engine.run_registry.is_empty());
+    assert!(has_run_finished_event(
+        &mut events_rx,
+        &thread_id,
+        "node-final",
+        false,
+        false
+    ));
+    let stored = engine
+        .storage
+        .get_agent_run(&run_id)?
+        .ok_or("missing agent_run row")?;
+    assert_eq!(stored.status, bistre_protocol::RunStatus::Running);
+    Ok(())
+}
+
+#[tokio::test]
+async fn active_run_guard_panic_cleans_up() -> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let mut events_rx = engine.subscribe_events();
+    let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-panic", "node-panic")?;
+    let mut done_rx = engine
+        .run_registry
+        .done_receiver(&thread_id)
+        .ok_or("missing done_rx")?;
+    let handle = tokio::spawn(async move {
+        let _guard = guard;
+        std::panic::resume_unwind(Box::new("simulated worker panic"));
+    });
+    let join_err = handle.await.err().ok_or("expected panic join error")?;
+    assert!(join_err.is_panic());
+    done_rx.wait_for(|d| *d).await?;
+
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    assert!(engine.run_registry.is_empty());
+    assert!(engine.live_worker_threads().is_empty());
+    assert!(has_run_finished_event(
+        &mut events_rx,
+        &thread_id,
+        "node-panic",
+        false,
+        true
+    ));
+    let stored = engine
+        .storage
+        .get_agent_run(&run_id)?
+        .ok_or("missing agent_run row")?;
+    assert_eq!(stored.status, bistre_protocol::RunStatus::Failed);
+    assert_eq!(engine.clean_unused_storage_files().await?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn active_run_guard_abort_cleans_up() -> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let mut events_rx = engine.subscribe_events();
+    let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-abort", "node-abort")?;
+    let mut done_rx = engine
+        .run_registry
+        .done_receiver(&thread_id)
+        .ok_or("missing done_rx")?;
+    let started = std::sync::Arc::new(tokio::sync::Notify::new());
+    let started_tx = std::sync::Arc::clone(&started);
+    let mut set = tokio::task::JoinSet::new();
+    set.spawn(async move {
+        let _guard = guard;
+        started_tx.notify_one();
+        std::future::pending::<()>().await;
+    });
+    started.notified().await;
+    set.shutdown().await;
+    done_rx.wait_for(|d| *d).await?;
+
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    assert!(engine.run_registry.is_empty());
+    assert!(engine.live_worker_threads().is_empty());
+    assert!(has_run_finished_event(
+        &mut events_rx,
+        &thread_id,
+        "node-abort",
+        false,
+        true
+    ));
+    let stored = engine
+        .storage
+        .get_agent_run(&run_id)?
+        .ok_or("missing agent_run row")?;
+    assert_eq!(stored.status, bistre_protocol::RunStatus::Failed);
+    assert_eq!(engine.clean_unused_storage_files().await?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn active_run_guard_preserves_newer_run() -> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let (thread_id, _run1_id, guard1) = setup_guard_test_run(&engine, "guard-race", "node-old")?;
+    let mut done1_rx = engine
+        .run_registry
+        .done_receiver(&thread_id)
+        .ok_or("missing done1_rx")?;
+    let run2 = engine
+        .storage
+        .create_agent_run(crate::CreateAgentRunParams {
+            thread_id: thread_id.clone(),
+            parent_run_id: None,
+            root_node_id: None,
+            mode: bistre_protocol::ThreadMode::Act,
+            max_steps: 4,
+            unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+            worktree_path: None,
+        })?;
+    let permit2 = engine.try_acquire_maintenance_read("test_guard_2")?;
+    let guard2 = engine.acquire_active_run_guard(
+        (&thread_id, "guard-race"),
+        run2,
+        "node-new".to_owned(),
+        permit2,
+    )?;
+    drop(guard1);
+    done1_rx.wait_for(|d| *d).await?;
+
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+    assert!(engine.run_registry.is_active(&thread_id));
+
+    (*guard2).finish(("node-new".to_owned(), false, false));
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    assert!(engine.run_registry.is_empty());
+    Ok(())
+}
+
+struct SqliteWriteBarrier {
+    release_tx: std::sync::mpsc::Sender<()>,
+    thread: std::thread::JoinHandle<BistreResult<()>>,
+}
+
+impl SqliteWriteBarrier {
+    fn spawn(
+        storage: std::sync::Arc<bistre_storage::StorageHandle>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            storage.hold_write_barrier_for_test(
+                move || {
+                    if entered_tx.send(()).is_err() {
+                        tracing::debug!("barrier test receiver dropped early");
+                    }
+                },
+                move || {
+                    if release_rx.recv().is_err() {
+                        tracing::debug!("barrier test sender dropped early");
+                    }
+                },
+            )
+        });
+        entered_rx.recv()?;
+        Ok(Self { release_tx, thread })
+    }
+
+    fn release_and_join(self) -> Result<(), Box<dyn std::error::Error>> {
+        self.release_tx.send(())?;
+        self.thread
+            .join()
+            .map_err(|_| "barrier thread panicked")??;
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn teardown_sqlite_write_barrier_blocks_overlapping_workers()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let mut events_rx = engine.subscribe_events();
+    let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "barrier-race", "node-barrier")?;
+    let done_rx = engine
+        .run_registry
+        .done_receiver(&thread_id)
+        .ok_or("missing done_rx")?;
+
+    let barrier = SqliteWriteBarrier::spawn(std::sync::Arc::clone(&engine.storage))?;
+    drop(guard);
+
+    let engine_for_stop = std::sync::Arc::clone(&engine);
+    let tid_for_stop = thread_id.clone();
+    let stop_task = tokio::spawn(async move {
+        engine_for_stop.stop_previous_run(&tid_for_stop).await;
+    });
+    tokio::task::yield_now().await;
+
+    assert!(engine.run_registry.is_active(&thread_id));
+    assert!(!*done_rx.borrow());
+    assert!(!stop_task.is_finished());
+    engine.resume_auto_resumed_run(&run_id, &thread_id);
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+
+    barrier.release_and_join()?;
+    stop_task.await?;
+
+    assert!(engine.run_registry.is_empty());
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    assert!(has_run_finished_event(
+        &mut events_rx,
+        &thread_id,
+        "node-barrier",
+        false,
+        true
+    ));
+    let stored = engine
+        .storage
+        .get_agent_run(&run_id)?
+        .ok_or("missing agent_run row")?;
+    assert_eq!(stored.status, bistre_protocol::RunStatus::Failed);
+    Ok(())
+}
+
+#[tokio::test]
+async fn abort_preserves_resumable_parked_statuses() -> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let parked_statuses = [
+        bistre_protocol::RunStatus::SleepPaused,
+        bistre_protocol::RunStatus::WaitingApproval,
+        bistre_protocol::RunStatus::BackoffWait,
+    ];
+    for parked in parked_statuses {
+        let label = format!("parked-{}", parked.as_str());
+        let (thread_id, run_id, guard) = setup_guard_test_run(&engine, &label, &label)?;
+        let mut done_rx = engine
+            .run_registry
+            .done_receiver(&thread_id)
+            .ok_or("missing done_rx")?;
+        crate::run_machine::transitions::transition_agent_run(
+            &engine.storage,
+            &run_id,
+            crate::AgentRunUpdate {
+                status: Some(parked),
+                ..crate::AgentRunUpdate::default()
+            },
+        )?;
+        let started = std::sync::Arc::new(tokio::sync::Notify::new());
+        let started_tx = std::sync::Arc::clone(&started);
+        let mut set = tokio::task::JoinSet::new();
+        set.spawn(async move {
+            let _guard = guard;
+            started_tx.notify_one();
+            std::future::pending::<()>().await;
+        });
+        started.notified().await;
+        set.shutdown().await;
+        done_rx.wait_for(|d| *d).await?;
+
+        let stored = engine
+            .storage
+            .get_agent_run(&run_id)?
+            .ok_or("missing agent_run row")?;
+        assert_eq!(stored.status, parked);
+        assert!(engine.run_registry.is_empty());
+    }
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancel_flag_drop_records_cancelled() -> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let mut events_rx = engine.subscribe_events();
+    let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-cancel", "node-cancel")?;
+    let mut done_rx = engine
+        .run_registry
+        .done_receiver(&thread_id)
+        .ok_or("missing done_rx")?;
+
+    assert!(engine.cancel_active_run(thread_id.clone()).await?);
+    drop(guard);
+    done_rx.wait_for(|d| *d).await?;
+
+    let stored = engine
+        .storage
+        .get_agent_run(&run_id)?
+        .ok_or("missing agent_run row")?;
+    assert_eq!(stored.status, bistre_protocol::RunStatus::Cancelled);
+    assert_eq!(stored.error_key, None);
+    assert!(has_run_finished_event(
+        &mut events_rx,
+        &thread_id,
+        "node-cancel",
+        true,
+        false
+    ));
+    assert!(engine.run_registry.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn abnormal_drop_runs_off_tokio_worker_and_signals_after_commit()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let mut events_rx = engine.subscribe_events();
+    let (thread_id, run_id, guard) =
+        setup_guard_test_run(&engine, "guard-offload", "node-offload")?;
+    let mut done_rx = engine
+        .run_registry
+        .done_receiver(&thread_id)
+        .ok_or("missing done_rx")?;
+
+    let barrier = SqliteWriteBarrier::spawn(std::sync::Arc::clone(&engine.storage))?;
+
+    // On a current_thread runtime, synchronous SQLite I/O inside Drop would deadlock here.
+    drop(guard);
+
+    assert!(engine.run_registry.is_active(&thread_id));
+    assert!(!*done_rx.borrow());
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+
+    barrier.release_and_join()?;
+    done_rx.wait_for(|d| *d).await?;
+
+    assert!(engine.run_registry.is_empty());
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    assert!(has_run_finished_event(
+        &mut events_rx,
+        &thread_id,
+        "node-offload",
+        false,
+        true
+    ));
+    let stored = engine
+        .storage
+        .get_agent_run(&run_id)?
+        .ok_or("missing agent_run row")?;
+    assert_eq!(stored.status, bistre_protocol::RunStatus::Failed);
+    Ok(())
+}
+
+fn count_prod_sloc(source: &str) -> usize {
+    let mut sloc = 0usize;
+    let mut in_block_comment = false;
+    for raw_line in source.lines() {
+        let mut line = raw_line.trim();
+        let mut has_code = false;
+        while !line.is_empty() {
+            if in_block_comment {
+                if let Some((_, rest)) = line.split_once("*/") {
+                    in_block_comment = false;
+                    line = rest.trim();
+                } else {
+                    line = "";
+                }
+                continue;
+            }
+            if line.starts_with("//") {
+                break;
+            }
+            if let Some((before, after)) = line.split_once("/*") {
+                if !before.trim().is_empty() {
+                    has_code = true;
+                }
+                in_block_comment = true;
+                line = after.trim();
+            } else {
+                has_code = true;
+                break;
+            }
+        }
+        if has_code {
+            sloc += 1;
+        }
+    }
+    sloc
+}
+
+#[test]
+fn agent_production_submodules_stay_within_sloc_budget() -> Result<(), Box<dyn std::error::Error>> {
+    const MIN_PROD_SLOC: usize = 30;
+    const MAX_PROD_SLOC: usize = 450;
+
+    let agent_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("engine")
+        .join("agent");
+    let mut checked = 0usize;
+    let mut violations = Vec::new();
+    for entry in std::fs::read_dir(&agent_dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let is_rs = Path::new(name_str)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"));
+        if !is_rs || name_str == "tests.rs" || name_str.ends_with("_tests.rs") {
+            continue;
+        }
+        let source = std::fs::read_to_string(entry.path())?;
+        let sloc = count_prod_sloc(&source);
+        checked += 1;
+        if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {
+            violations.push(format!(
+                "{name_str}: {sloc} prod SLOC (expected {MIN_PROD_SLOC}..={MAX_PROD_SLOC})"
+            ));
+        }
+    }
+    assert!(
+        checked > 0,
+        "expected production files under {}",
+        agent_dir.display()
+    );
+    assert!(
+        violations.is_empty(),
+        "engine/agent submodule SLOC budget violations: {}",
+        violations.join("; ")
+    );
+    Ok(())
+}
