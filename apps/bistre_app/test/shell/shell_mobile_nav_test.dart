@@ -13,11 +13,13 @@ import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/settings/shell/settings_error_banner.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/file_transfer_host.dart';
@@ -749,6 +751,49 @@ void main() {
         );
         expect(find.byType(CommandPalette), findsNothing);
         expect(find.byType(FolioSidebar), findsNothing);
+      });
+    },
+  );
+
+  testWidgets(
+    'Pinned tab Open button dismisses mobile sidebar drawer before opening pinned panel',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final th = gw.seedThread(title: 'Mobile Pins', updatedAtMs: 2000);
+      final reply = gw.seedNode(
+        threadId: th.id,
+        role: 'assistant',
+        content: 'Pinned mobile reply summary',
+      );
+      await withShell(t, gw: gw, layout: ShellLayout.phone, (s) async {
+        await s.controller.togglePinNode(reply.id);
+        s.controller.dismissToast();
+        await t.pumpAndSettle();
+
+        await tapSettled(t, _sem(s.t(L10nKey.sidebarToggle)));
+        expect(find.byType(FolioSidebar), findsOneWidget);
+
+        await tapSettled(
+          t,
+          _in(find.byType(FolioSidebar), _txt(s.t(L10nKey.sidebarTabPinned))),
+        );
+        final openBtn = _in(
+          find.byType(SidebarPinnedList),
+          _btn(s.t(L10nKey.chatPinnedRepliesOpen)),
+        );
+        expect(openBtn, findsOneWidget);
+
+        await tapSettled(t, openBtn);
+        expect(find.byType(FolioSidebar), findsNothing);
+        expect(s.controller.pinnedPanelOpen, isTrue);
+        expect(find.byType(PinnedRepliesModal), findsOneWidget);
+        expect(
+          _in(
+            find.byType(PinnedRepliesModal),
+            _txt('Pinned mobile reply summary'),
+          ),
+          findsOneWidget,
+        );
       });
     },
   );

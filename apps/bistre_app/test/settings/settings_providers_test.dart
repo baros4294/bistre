@@ -615,6 +615,126 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'ProviderCreatePanel validates empty name and invalid URL with inline error and focus',
+    (t) async {
+      final gw = RecordingStubGateway();
+      final (_, l) = await _pumpProviders(t, gw: gw);
+      await _tap(t, find.text(l.t(L10nKey.providerAddButton)).first);
+      final panel = find.byType(ProviderCreatePanel);
+      Finder quillByLabel(L10nKey k) => find.descendant(
+        of: panel,
+        matching: find.byWidgetPredicate(
+          (w) => w is QuillInput && w.semanticsLabel == l.t(k),
+        ),
+      );
+      Finder editableIn(Finder q) =>
+          find.descendant(of: q, matching: find.byType(EditableText));
+      final nameField = quillByLabel(L10nKey.providerFieldName);
+      final urlField = quillByLabel(L10nKey.providerFieldBaseUrl);
+      final submit = find.byKey(const Key('provider_create_submit'));
+
+      await t.enterText(editableIn(nameField), '   ');
+      await t.pump();
+      await tapScrolled(t, submit);
+      expect(gw.callsTo('createProvider'), isEmpty);
+      expect(
+        t.widget<QuillInput>(nameField).errorText,
+        l.t(L10nKey.providerSetupErrorName),
+      );
+      expect(t.widget<QuillInput>(nameField).focusNode.hasFocus, isTrue);
+
+      await t.enterText(editableIn(nameField), 'Local Proxy');
+      await t.enterText(editableIn(urlField), 'not-a-url');
+      await t.pump();
+      expect(t.widget<QuillInput>(nameField).errorText, isNull);
+
+      await tapScrolled(t, submit);
+      expect(gw.callsTo('createProvider'), isEmpty);
+      expect(
+        t.widget<QuillInput>(urlField).errorText,
+        l.t(L10nKey.providerSetupErrorUrl),
+      );
+      expect(t.widget<QuillInput>(urlField).focusNode.hasFocus, isTrue);
+
+      await t.enterText(editableIn(urlField), 'http://127.0.0.1:11434/v1');
+      await t.pump();
+      expect(t.widget<QuillInput>(urlField).errorText, isNull);
+    },
+  );
+
+  testWidgets(
+    'ProviderCreatePanel verifies live connectivity and offers Save without verifying fallback',
+    (t) async {
+      final gw = RecordingStubGateway();
+      var reachable = false;
+      gw.on<List<EngineProviderModel>>('fetchProviderModels', (_) {
+        if (!reachable) throw StateError('diag.network.unreachable');
+        return const <EngineProviderModel>[
+          EngineProviderModel(id: kTestLocalModel, displayName: 'Local Model'),
+        ];
+      });
+      gw.gate('fetchProviderModels');
+
+      final (c, l) = await _pumpProviders(t, gw: gw);
+      await _tap(t, find.text(l.t(L10nKey.providerAddButton)).first);
+      final panel = find.byType(ProviderCreatePanel);
+      Finder editableFor(L10nKey k) => find.descendant(
+        of: find.descendant(
+          of: panel,
+          matching: find.byWidgetPredicate(
+            (w) => w is QuillInput && w.semanticsLabel == l.t(k),
+          ),
+        ),
+        matching: find.byType(EditableText),
+      );
+      final submit = find.byKey(const Key('provider_create_submit'));
+      final saveAnyway = find.byKey(const Key('provider_create_save_anyway'));
+
+      await t.enterText(editableFor(L10nKey.providerFieldName), 'Ollama');
+      await t.enterText(
+        editableFor(L10nKey.providerFieldBaseUrl),
+        'http://127.0.0.1:11434/v1',
+      );
+      await t.pump();
+      await t.ensureVisible(submit);
+      await t.tap(submit);
+      await t.pump();
+      expect(find.text(l.t(L10nKey.providerSetupVerifying)), findsOneWidget);
+
+      gw.release('fetchProviderModels');
+      await t.pumpAndSettle();
+      expect(gw.callsTo('deleteProvider'), isNotEmpty);
+      expect(find.byKey(const Key('provider_create_error_banner')), findsOne);
+      expect(saveAnyway, findsOneWidget);
+
+      await tapScrolled(t, saveAnyway);
+      expect(c.providers.any((p) => p.name == 'Ollama'), isTrue);
+      expect(panel, findsNothing);
+
+      reachable = true;
+      gw.gate('fetchProviderModels');
+      await _tap(t, find.text(l.t(L10nKey.providerAddButton)).first);
+      await t.enterText(editableFor(L10nKey.providerFieldName), 'Local vLLM');
+      await t.enterText(
+        editableFor(L10nKey.providerFieldBaseUrl),
+        'http://127.0.0.1:8000/v1',
+      );
+      await t.pump();
+      await t.ensureVisible(submit);
+      await t.tap(submit);
+      await t.pump();
+      gw.release('fetchProviderModels');
+      await t.pumpAndSettle();
+
+      final created = c.providers.firstWhere((p) => p.name == 'Local vLLM');
+      expect(c.modelsForProvider(created.id).map((m) => m.id), [
+        kTestLocalModel,
+      ]);
+      expect(panel, findsNothing);
+    },
+  );
 }
 
 Future<void> _openProviderAdvanced(

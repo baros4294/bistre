@@ -140,8 +140,9 @@ class ChatHeaderActions extends StatelessWidget {
     if (thread == null) return const [];
     final hasMsg = ctrl.visibleBranchNodes.isNotEmpty;
     final canRegen = !ctrl.isStreaming && !ctrl.isGeneratingTitle(thread.id);
+    final compact = isCompactViewport(hostContext);
     return [
-      if (thread.isPinned || hasMsg) ...[
+      if (compact && (thread.isPinned || hasMsg)) ...[
         _menuDivider,
         _menuRow(
           ctx,
@@ -151,7 +152,7 @@ class ChatHeaderActions extends StatelessWidget {
           active: thread.isPinned,
         ),
       ],
-      if (hasMsg) ...[
+      if (compact && hasMsg)
         _menuRow(
           ctx,
           BistreUiIcon.refresh,
@@ -160,6 +161,7 @@ class ChatHeaderActions extends StatelessWidget {
               ? () => unawaited(ctrl.regenerateThreadTitle(thread.id))
               : null,
         ),
+      if (hasMsg) ...[
         _menuDivider,
         _menuRow(
           ctx,
