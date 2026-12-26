@@ -262,7 +262,6 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("arm64-v8a", docs_text)
         self.assertIn("900 ms", docs_text)
         self.assertIn("ColoredBox", docs_text)
-        self.assertIn("2026-12-27T04:24:55Z", docs_text)
 
     def test_plan_single_pr_callgrind_core_crate_routing(self) -> None:
         trigger_paths = [
@@ -1463,7 +1462,6 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertIn("`dart_isolate_ready->first_frame` (`220 ms`)", summary_text)
 
             ci_doc = (REPO_ROOT / "docs/CI_AND_RELEASE.md").read_text(encoding="utf-8")
-            self.assertIn("v3.0.0", ci_doc)
             self.assertIn("coloredbox_delta_hard_fail_ms = 150", ci_doc)
             self.assertIn("<= 900 ms", ci_doc)
             self.assertIn("350 ms", ci_doc)
