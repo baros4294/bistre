@@ -12,7 +12,6 @@ import '../../../platform/power_guard_host.dart';
 import '../../chat/markdown/markdown_folio_view.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
-import 'kv_persistence_helper.dart';
 
 /// Manages boot, event-stream reconnect, safe mode, post-boot metadata
 /// hydration, app resume, and engine shutdown.
@@ -124,15 +123,11 @@ class SessionLifecycleController {
   }) async {
     _ses.health = snap.health;
     _ses.bootEventCursor = snap.eventCursor;
-    applyUiPrefsKvBootstrap(
-      _prefs,
-      snap.uiPrefsJson,
-      (e) => _folio.noteNonFatal('ui_prefs_at_launch', e),
-    );
-    _cat.applyDefaultModelsJson(
-      snap.defaultModelsJson,
-      (e) => _folio.noteNonFatal('default_models_at_launch', e),
-    );
+    _prefs.uiPrefs = snap.uiPrefs;
+    if (snap.uiSidebarTab case final tab?) {
+      _prefs.sidebarTab = SidebarTab.fromStorage(tab);
+    }
+    _cat.defaultModels = snap.defaultModels;
     _prefs.settings = snap.settings;
     _prefs.disabledThinkingLevels = _prefs.settings.disabledThinkingLevels
         .toSet();

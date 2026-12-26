@@ -394,3 +394,23 @@ List<EngineSearchHit>? readOptSearchHitsBin(BinReader r) =>
       }(),
       _ => throw const FormatException('binary_opt_search_hits_tag'),
     };
+
+DefaultModelsConfig readDefaultModelsBin(BinReader r) => DefaultModelsConfig(
+  globalProviderId: r.readString(),
+  globalModelId: r.readString(),
+  titleFollowGlobal: r.readBool(),
+  titleProviderId: r.readString(),
+  titleModelId: r.readString(),
+  titlePromptTemplate: r.readString(),
+  summaryFollowGlobal: r.readBool(),
+  summaryProviderId: r.readString(),
+  summaryModelId: r.readString(),
+  translationFollowGlobal: r.readBool(),
+  translationProviderId: r.readString(),
+  translationModelId: r.readString(),
+  translationTargetLanguage: r.readString(),
+  speechProviderId: r.readString(),
+  speechModelId: r.readString(),
+  sttProviderId: r.readString(),
+  sttModelId: r.readString(),
+);
