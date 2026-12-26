@@ -7,6 +7,7 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/shell/chrome/inline_title_editor.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
@@ -561,7 +562,7 @@ void main() {
         await tapSettled(t, find.byKey(const Key('bistre_confirm_accept')));
         expect(s.controller.assistants.length, 2);
 
-        // Delete the duplicated copy via the editor dialog two-press confirm.
+        // Delete the duplicated copy via the editor dialog confirm modal.
         final copyName = s.t(L10nKey.settingsAssistantsCopyName, {
           'name': 'Copy Editor',
         });
@@ -584,16 +585,270 @@ void main() {
           t,
           find.byKey(const Key('assistant_editor_delete_btn')),
         );
-        await tapSettled(
-          t,
-          find.byKey(const Key('assistant_editor_delete_btn')),
-        );
+        await tapSettled(t, find.byKey(const Key('bistre_confirm_accept')));
         expect(s.controller.assistants.length, 1);
         expect(
           iconButtonByLabel(
             s.t(L10nKey.settingsAssistantsDeleteNamed, {'name': 'Default'}),
           ),
           findsNothing,
+        );
+      });
+    },
+  );
+
+  testWidgets(
+    'deleting active assistant refreshes cached threads, keeps fallback selection, and guards createNewFolio',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.assistants.add(
+        const EngineAssistant(
+          id: 'custom_active',
+          name: 'Active Custom',
+          roleSubtitle: 'Owned active chat',
+          systemPrompt: 'Be concise.',
+          defaultMode: 'act',
+          badgeCode: 'AC',
+          iconSlug: 'assistant',
+          isBuiltin: false,
+          createdAtMs: 20,
+        ),
+      );
+      gw.threads
+        ..clear()
+        ..addAll(const <EngineThread>[
+          EngineThread(
+            id: 'thread-active',
+            workspaceId: 'ws-default',
+            title: 'Active custom thread',
+            mode: 'act',
+            assistantId: 'custom_active',
+            createdAtMs: 10,
+            updatedAtMs: 20,
+          ),
+          EngineThread(
+            id: 'thread-other',
+            workspaceId: 'ws-default',
+            title: 'Other custom thread',
+            mode: 'act',
+            assistantId: 'custom_active',
+            createdAtMs: 5,
+            updatedAtMs: 10,
+          ),
+        ]);
+      await withShell(t, gw: gw, (s) async {
+        final ctrl = s.controller;
+        await tapSettled(t, _txt(s.t(L10nKey.sidebarTabAssistant)));
+        expect(ctrl.activeThread?.assistantId, 'custom_active');
+        expect(ctrl.activeAssistantId, 'custom_active');
+
+        expect(await ctrl.deleteAssistant('custom_active'), isTrue);
+        await t.pumpAndSettle();
+
+        expect(ctrl.activeThread?.assistantId, 'default_assistant');
+        expect(ctrl.activeAssistantId, 'default_assistant');
+        final defaultTile = t.widget<AssistantListTile>(
+          find.byType(AssistantListTile).first,
+        );
+        expect(defaultTile.isSelected, isTrue);
+
+        // Switching to another cached thread previously owned by the deleted assistant
+        // must not restore the deleted assistantId.
+        await ctrl.selectThread('thread-other');
+        await t.pumpAndSettle();
+        expect(ctrl.activeThread?.assistantId, 'default_assistant');
+        expect(ctrl.activeAssistantId, 'default_assistant');
+
+        // Creating a new folio persists the fallback ID, and explicit missing IDs are guarded.
+        await ctrl.createNewFolio();
+        expect(ctrl.activeThread?.assistantId, 'default_assistant');
+        await ctrl.createNewFolio(assistantId: 'missing_deleted_id');
+        expect(ctrl.activeThread?.assistantId, 'default_assistant');
+      });
+    },
+  );
+
+  testWidgets(
+    'AssistantEditorDialog scopes ModelPickerField, clears stale model, validates inline, and shows controller diagnostic',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..providers.add(
+          const EngineProvider(
+            id: 'prov-alt',
+            name: 'Alt Provider',
+            dialect: 'openai_compatible',
+            baseUrl: 'https://alt.example/v1',
+            defaultModel: 'test-reasoning-model',
+            keyHint: '••••alt1',
+            hasApiKey: true,
+            isEnabled: true,
+            isBuiltin: false,
+            useServerStateCache: false,
+            createdAtMs: 10,
+            updatedAtMs: 10,
+          ),
+        )
+        ..assistants.add(
+          const EngineAssistant(
+            id: 'custom_stale',
+            name: 'Stale Bot',
+            roleSubtitle: 'Stale provider',
+            systemPrompt: '',
+            defaultMode: 'act',
+            badgeCode: 'SB',
+            iconSlug: 'assistant',
+            defaultProviderId: 'deleted-provider',
+            defaultModelId: 'stale-model',
+            isBuiltin: false,
+            createdAtMs: 25,
+          ),
+        )
+        ..on<List<EngineProviderModel>>(
+          'listCachedModels',
+          (c) => c.arg(0) == 'prov-alt'
+              ? const <EngineProviderModel>[
+                  EngineProviderModel(
+                    id: 'test-reasoning-model',
+                    displayName: 'Test Reasoning',
+                  ),
+                ]
+              : const <EngineProviderModel>[
+                  EngineProviderModel(
+                    id: 'test-chat-model',
+                    displayName: 'Test Chat',
+                  ),
+                ],
+        );
+      await withShell(t, gw: gw, (s) async {
+        await tapSettled(t, _txt(s.t(L10nKey.sidebarTabAssistant)));
+        // Editing an assistant whose saved provider no longer exists clears its model.
+        final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer();
+        await mouse.moveTo(
+          t.getCenter(
+            find.descendant(
+              of: find.byType(FolioSidebar),
+              matching: _txt('Stale Bot'),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        await tapSettled(
+          t,
+          iconButtonByLabel(
+            s.t(L10nKey.settingsAssistantsEditNamed, {'name': 'Stale Bot'}),
+          ),
+        );
+        final stalePicker = t.widget<ModelPickerField>(
+          find.byType(ModelPickerField),
+        );
+        expect(stalePicker.providerId, isEmpty);
+        expect(stalePicker.textController.text, isEmpty);
+        await tapSettled(
+          t,
+          find.byKey(const Key('assistant_editor_cancel_btn')),
+        );
+
+        // Create flow: inline validation instead of silent save disabling.
+        await tapSettled(t, find.byKey(const Key('sidebar_add_assistant_btn')));
+        await tapSettled(t, find.byKey(const Key('assistant_editor_save_btn')));
+        expect(
+          _txt(s.t(L10nKey.settingsAssistantsNameRequired)),
+          findsOneWidget,
+        );
+
+        await t.enterText(
+          find.descendant(
+            of: find.byKey(const Key('assistant_editor_temp_input')),
+            matching: find.byType(EditableText),
+          ),
+          '3.5',
+        );
+        await t.enterText(
+          find.descendant(
+            of: find.byKey(const Key('assistant_editor_max_tokens_input')),
+            matching: find.byType(EditableText),
+          ),
+          '0',
+        );
+        await t.enterText(
+          find.descendant(
+            of: find.byKey(const Key('assistant_editor_top_p_input')),
+            matching: find.byType(EditableText),
+          ),
+          '1.5',
+        );
+        await t.pumpAndSettle();
+        expect(
+          _txt(s.t(L10nKey.settingsAssistantsTemperatureInvalid)),
+          findsOneWidget,
+        );
+        expect(
+          _txt(s.t(L10nKey.settingsAssistantsMaxTokensInvalid)),
+          findsOneWidget,
+        );
+        expect(
+          _txt(s.t(L10nKey.settingsAssistantsTopPInvalid)),
+          findsOneWidget,
+        );
+
+        // Fix fields, pick provider + model, then switch provider and verify model clears.
+        await t.enterText(
+          find.descendant(
+            of: find.byKey(const Key('assistant_editor_name_input')),
+            matching: find.byType(EditableText),
+          ),
+          'Validated Bot',
+        );
+        for (final k in const [
+          'assistant_editor_temp_input',
+          'assistant_editor_max_tokens_input',
+          'assistant_editor_top_p_input',
+        ]) {
+          await t.enterText(
+            find.descendant(
+              of: find.byKey(Key(k)),
+              matching: find.byType(EditableText),
+            ),
+            '',
+          );
+        }
+        await tapVisible(
+          t,
+          find.byKey(const Key('assistant_editor_provider_dropdown')),
+        );
+        await tapSettled(t, _txt('OpenAI').last);
+        final pickerAfterP1 = t.widget<ModelPickerField>(
+          find.byType(ModelPickerField),
+        );
+        expect(pickerAfterP1.providerId, 'openai');
+        pickerAfterP1.textController.text = 'test-chat-model';
+        await t.pumpAndSettle();
+
+        await tapVisible(
+          t,
+          find.byKey(const Key('assistant_editor_provider_dropdown')),
+        );
+        await tapSettled(t, _txt('Alt Provider').last);
+        final pickerAfterP2 = t.widget<ModelPickerField>(
+          find.byType(ModelPickerField),
+        );
+        expect(pickerAfterP2.providerId, 'prov-alt');
+        expect(pickerAfterP2.textController.text, isEmpty);
+
+        // Save failure renders controller.lastDiagnosticKey instead of hardcoded storage error.
+        gw.on<EngineAssistant>(
+          'createAssistant',
+          (_) => throw StateError('diag.provider.rate_limited'),
+        );
+        await tapSettled(t, find.byKey(const Key('assistant_editor_save_btn')));
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('assistant_editor_error_banner')),
+            matching: _txt(s.t(L10nKey.diagProviderRateLimited)),
+          ),
+          findsOneWidget,
         );
       });
     },
@@ -677,6 +932,55 @@ void main() {
           findsOneWidget,
         );
       });
+    },
+  );
+
+  testWidgets(
+    'AssistantEditorDialog stacks sampling fields on narrow viewport and high text scale',
+    (t) async {
+      for (final scenario in const [
+        (layout: ShellLayout.phone, scale: 1.0),
+        (layout: ShellLayout.desktop, scale: 1.6),
+      ]) {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        await withShell(
+          t,
+          gw: gw,
+          layout: scenario.layout,
+          scale: scenario.scale,
+          (s) async {
+            if (_txt(s.t(L10nKey.sidebarTabAssistant)).evaluate().isEmpty) {
+              await tapSettled(
+                t,
+                iconButtonByLabel(s.t(L10nKey.sidebarToggle)).first,
+              );
+            }
+            await tapSettled(t, _txt(s.t(L10nKey.sidebarTabAssistant)));
+            await tapSettled(
+              t,
+              find.byKey(const Key('sidebar_add_assistant_btn')),
+            );
+            final tempTop = t
+                .getTopLeft(
+                  find.byKey(const Key('assistant_editor_temp_input')),
+                )
+                .dy;
+            final maxTop = t
+                .getTopLeft(
+                  find.byKey(const Key('assistant_editor_max_tokens_input')),
+                )
+                .dy;
+            final topPTop = t
+                .getTopLeft(
+                  find.byKey(const Key('assistant_editor_top_p_input')),
+                )
+                .dy;
+            expect(tempTop, lessThan(maxTop));
+            expect(maxTop, lessThan(topPTop));
+            expect(t.takeException(), isNull);
+          },
+        );
+      }
     },
   );
 

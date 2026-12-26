@@ -7208,13 +7208,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.assistants.delete_confirm": {
-      "message": "Nhấn lần nữa để xóa",
-      "context": "Settings > Assistants: delete button label after first press while awaiting confirmation",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
     "settings.assistants.delete_named": {
       "message": "Xóa {name}",
       "context": "Accessible label for deleting a specific assistant row in the sidebar",
@@ -7267,6 +7260,20 @@
       "max_chars": 44,
       "placeholders": {}
     },
+    "settings.assistants.max_tokens_hint": {
+      "message": "> 0",
+      "context": "Range hint placeholder for assistant max output tokens",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.max_tokens_invalid": {
+      "message": "Nhập số nguyên lớn hơn 0.",
+      "context": "Inline validation error for assistant max output tokens",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "settings.assistants.name_label": {
       "message": "Tên",
       "context": "Settings > Assistants > editor: label of the name field",
@@ -7281,11 +7288,11 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "settings.assistants.params_default": {
-      "message": "Mặc định",
-      "context": "Value label when numeric generation parameter is unset",
-      "tone": "concise_action",
-      "max_chars": 24,
+    "settings.assistants.name_required": {
+      "message": "Nhập tên cho trợ lý này.",
+      "context": "Inline validation error when assistant name is empty",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "settings.assistants.prompt_placeholder": {
@@ -7323,11 +7330,39 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "settings.assistants.temperature_hint": {
+      "message": "0 đến 2",
+      "context": "Range hint placeholder for assistant temperature",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.temperature_invalid": {
+      "message": "Nhập số từ 0 đến 2.",
+      "context": "Inline validation error for assistant temperature",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "settings.assistants.top_p": {
       "message": "Top P",
       "context": "Nucleus sampling top-p parameter label",
       "tone": "calm_editorial",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.top_p_hint": {
+      "message": "0 đến 1",
+      "context": "Range hint placeholder for assistant top P",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.top_p_invalid": {
+      "message": "Nhập số từ 0 đến 1.",
+      "context": "Inline validation error for assistant top P",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "settings.assistants.use_global_default": {
