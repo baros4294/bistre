@@ -190,11 +190,11 @@ impl InProcessEngine {
     fn quiesce_workers_for_suspend_sync(&self) {
         let threads = self.suspendable_live_threads();
         let waiters = self.signal_suspend_workers(&threads);
-        #[cfg(target_os = "android")]
-        drop(waiters);
+        if waiters.is_empty() {
+            return;
+        }
         #[cfg(not(target_os = "android"))]
-        if !waiters.is_empty()
-            && let Ok(handle) = tokio::runtime::Handle::try_current()
+        if let Ok(handle) = tokio::runtime::Handle::try_current()
             && handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
         {
             tokio::task::block_in_place(|| {
