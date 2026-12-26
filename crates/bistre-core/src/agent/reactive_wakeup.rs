@@ -6,8 +6,7 @@ use std::{
 };
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, GoalStatus, MoneyMicros, RunStatus,
-    ToolRiskTier,
+    BistreError, BistreResult, DiagnosticKey, EngineEvent, GoalStatus, MoneyMicros, ToolRiskTier,
 };
 use bistre_storage::StorageHandle;
 use serde_json::Value;
@@ -15,7 +14,7 @@ use tokio::sync::broadcast;
 
 use crate::{
     bg_tasks::{BackgroundTaskManager, MAX_REACTIVE_WAKEUPS},
-    engine::run_machine::interpreter::persist_live_status,
+    engine::run_machine::{RunEvent, interpreter::LiveRunStepper},
     providers::until_cancelled,
     tools::ToolExecutionOutput,
     turn_context::{RunTurn, Steering, StreamServices, take_steering},
@@ -119,7 +118,8 @@ pub(crate) async fn resolve_turn_continuation(
     goal_complete_offered: bool,
     abnormal_stop: bool,
     persistent_mode: bool,
-) -> (Steering, bool) {
+    run_stepper: Option<&LiveRunStepper<'_>>,
+) -> (Steering, bool, bool) {
     let mut policy = crate::goal::GoalCheckPolicy {
         goal_complete_offered,
         abnormal_stop,
@@ -130,24 +130,22 @@ pub(crate) async fn resolve_turn_continuation(
         let st = take_steering(
             storage, events_tx, thread_id, run_id, parent_id, step_index, total_cost, policy,
         );
-        return (st, false);
+        return (st, false, false);
     }
     let mut wakeups = if *reactive_wakeups < MAX_REACTIVE_WAKEUPS {
         services.bg_tasks.drain_wakeups(thread_id)
     } else {
         Vec::new()
     };
+    let mut waited_for_tasks = false;
     if wakeups.is_empty()
         && *reactive_wakeups < MAX_REACTIVE_WAKEUPS
         && services.bg_tasks.has_active_non_daemon_tasks(thread_id)
     {
-        persist_live_status(
-            storage,
-            Some((events_tx, None)),
-            run_id,
-            RunStatus::WaitingForTasks,
-            None,
-        );
+        waited_for_tasks = true;
+        if let Some(stepper) = run_stepper {
+            stepper.step_event(RunEvent::WaitingForTasksEntered);
+        }
         crate::goal::update_live_status(
             storage,
             events_tx,
@@ -158,7 +156,7 @@ pub(crate) async fn resolve_turn_continuation(
         let notifier = services.bg_tasks.wakeup_notifier(thread_id);
         loop {
             if cancel_flag.load(Ordering::SeqCst) {
-                return (Steering::Done, true);
+                return (Steering::Done, true, true);
             }
             if has_pending_steering(storage, thread_id) {
                 break;
@@ -169,21 +167,14 @@ pub(crate) async fn resolve_turn_continuation(
             }
             tokio::select! {
                 biased;
-                () = until_cancelled(cancel_flag) => return (Steering::Done, true),
+                () = until_cancelled(cancel_flag) => return (Steering::Done, true, true),
                 () = notifier.notified() => {}
                 () = services.wake.notified() => {}
             }
         }
         if cancel_flag.load(Ordering::SeqCst) {
-            return (Steering::Done, true);
+            return (Steering::Done, true, true);
         }
-        persist_live_status(
-            storage,
-            Some((events_tx, None)),
-            run_id,
-            RunStatus::Running,
-            None,
-        );
         if wakeups.is_empty() {
             wakeups = services.bg_tasks.drain_wakeups(thread_id);
         }
@@ -214,13 +205,14 @@ pub(crate) async fn resolve_turn_continuation(
         return (
             turn.continue_with(parent_id, &text, meta, "bg_task_wakeup", step_index),
             false,
+            waited_for_tasks,
         );
     }
     policy.has_active_tasks = services.bg_tasks.has_active_non_daemon_tasks(thread_id);
     let st = take_steering(
         storage, events_tx, thread_id, run_id, parent_id, step_index, total_cost, policy,
     );
-    (st, false)
+    (st, false, waited_for_tasks)
 }
 
 #[cfg(test)]

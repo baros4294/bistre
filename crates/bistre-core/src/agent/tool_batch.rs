@@ -13,7 +13,8 @@ use crate::agent_tools::{
 use crate::durability::{
     PostDispatchCommit, ToolPreDispatchInput, begin_tool_pre_dispatch, finish_tool_post_dispatch,
 };
-use crate::engine::run_machine::transitions::transition_agent_run;
+use crate::engine::run_machine::RunEvent;
+use crate::engine::run_machine::interpreter::LiveRunStepper;
 use crate::engine_runs::StreamServices;
 use crate::events::{emit, emit_logged, note_write};
 use crate::replay_policy::StoredToolCall;
@@ -21,9 +22,9 @@ use crate::tool_spill::err_stream;
 use crate::tool_spill::spill_off_worker;
 use crate::tools::classify_tool_risk;
 use bistre_protocol::{
-    EngineEvent, RunStatus, ToolApprovalDecision, ToolRiskTier, TrustPreset, lock_or_recover,
+    EngineEvent, ToolApprovalDecision, ToolRiskTier, TrustPreset, lock_or_recover,
 };
-use bistre_storage::{AgentRunUpdate, StorageHandle, ToolIntentState, ToolStepSettlement};
+use bistre_storage::{StorageHandle, ToolIntentState, ToolStepSettlement};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -85,41 +86,44 @@ pub(crate) struct SubagentToolBatchOutcome {
     pub cancelled: bool,
 }
 
-/// Ensures a pending approval map entry is removed and the parent run is restored to
-/// `RunStatus::Running` even if `wait_for_decision` is dropped by cancellation or
+/// Ensures a pending approval map entry is removed and the parent run's approval wait state is
+/// resolved through `AgentRunMachine` even if `wait_for_decision` is dropped by cancellation or
 /// `SUBAGENT_TIMEOUT`.
-struct PendingApprovalGuard<'a> {
+struct PendingApprovalGuard<'a, 'b> {
     pending: &'a crate::agent_approvals::PendingApprovalMap,
-    storage: &'a StorageHandle,
     events_tx: &'a broadcast::Sender<EngineEvent>,
     power: &'a crate::power::PowerCoordinator,
-    thread_id: &'a str,
-    run_id: &'a str,
+    run_stepper: Option<&'a LiveRunStepper<'b>>,
     key: Option<crate::agent_approvals::ApprovalKey>,
     entered_waiting: bool,
 }
 
-impl Drop for PendingApprovalGuard<'_> {
+impl PendingApprovalGuard<'_, '_> {
+    fn resolve(mut self, cancelled: bool) {
+        if let Some(key) = self.key.take() {
+            lock_or_recover(self.pending, "pending_approvals").remove(&key);
+        }
+        if self.entered_waiting {
+            self.entered_waiting = false;
+            if let Some(stepper) = self.run_stepper {
+                stepper.step_event(RunEvent::ToolApprovalResolved { cancelled });
+            }
+            let status = self.power.status();
+            emit(self.events_tx, EngineEvent::PowerStatusChanged { status });
+        }
+    }
+}
+
+impl Drop for PendingApprovalGuard<'_, '_> {
     fn drop(&mut self) {
         if let Some(key) = self.key.take() {
             lock_or_recover(self.pending, "pending_approvals").remove(&key);
         }
         if self.entered_waiting {
             self.entered_waiting = false;
-            note_write(
-                "agent_run_resume_running",
-                crate::engine::run_machine::transitions::transition_agent_run_emitting(
-                    self.storage,
-                    self.events_tx,
-                    Some(self.thread_id.to_owned()),
-                    self.run_id,
-                    AgentRunUpdate {
-                        status: Some(RunStatus::Running),
-                        ..AgentRunUpdate::default()
-                    },
-                    false,
-                ),
-            );
+            if let Some(stepper) = self.run_stepper {
+                stepper.step_event(RunEvent::ToolApprovalResolved { cancelled: false });
+            }
             let status = self.power.status();
             emit(self.events_tx, EngineEvent::PowerStatusChanged { status });
         }
@@ -160,6 +164,7 @@ async fn authorize_tool_call<'a>(
     parsed_args: &Value,
     risk: ToolRiskTier,
     run_policy: &RunApprovalPolicy,
+    run_stepper: Option<&LiveRunStepper<'_>>,
     skip_approval_for_prefetch: bool,
 ) -> ToolAuthOutcome<'a> {
     if catalog.read_only && risk != ToolRiskTier::Tier0ReadOnly {
@@ -244,25 +249,15 @@ async fn authorize_tool_call<'a>(
                 );
             let mut pending_guard = PendingApprovalGuard {
                 pending: &services.pending_approvals,
-                storage,
                 events_tx,
                 power: &services.power,
-                thread_id,
-                run_id,
+                run_stepper,
                 key: Some(key),
                 entered_waiting: false,
             };
-            note_write(
-                "agent_run_waiting_approval",
-                transition_agent_run(
-                    storage,
-                    run_id,
-                    AgentRunUpdate {
-                        status: Some(RunStatus::WaitingApproval),
-                        ..AgentRunUpdate::default()
-                    },
-                ),
-            );
+            if let Some(stepper) = run_stepper {
+                stepper.step_event(RunEvent::ToolApprovalRequested);
+            }
             pending_guard.entered_waiting = true;
             emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
             let (response, cancelled_while_waiting) = {
@@ -272,7 +267,8 @@ async fn authorize_tool_call<'a>(
                 wait_for_decision(rx, cancel_flag, &services.wake).await
             };
             cancelled |= cancelled_while_waiting;
-            drop(pending_guard);
+            let resolved_cancelled = cancelled || response.decision == ToolApprovalDecision::Stop;
+            pending_guard.resolve(resolved_cancelled);
             match response.decision {
                 ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
                     record_approval_grants(
@@ -421,6 +417,7 @@ pub(crate) async fn execute_subagent_tool_batch(
             &parsed_args,
             risk,
             run_policy,
+            helper.run_stepper,
             false,
         )
         .await
@@ -478,17 +475,13 @@ pub(crate) async fn execute_subagent_tool_batch(
             ) => r,
         };
         match exec_res {
-            Ok(out) => {
+            Ok(mut out) => {
                 for ws in &hook_roots {
                     run_post_tool_hooks(storage, ws, tool_name, cancel_flag).await;
                 }
-                let spilled = spill_off_worker(
-                    &services.data_dir,
-                    thread_id,
-                    &call.call_id,
-                    &out.output_text,
-                )
-                .await;
+                let spilled =
+                    finalize_tool_output(&services.data_dir, thread_id, &call.call_id, &mut out)
+                        .await;
                 let text = append_approval_feedback(spilled, approval_feedback.as_deref());
                 outputs.push(format!("[{}]: {text}", call.name));
             }
@@ -498,6 +491,18 @@ pub(crate) async fn execute_subagent_tool_batch(
         }
     }
     SubagentToolBatchOutcome { outputs, cancelled }
+}
+
+/// Enforces truncate-before-wrap untrusted framing at the tool batch boundary before spilling
+/// oversized output to disk or persisting to `NodeRole::Tool`.
+pub(crate) async fn finalize_tool_output(
+    data_dir: &std::path::Path,
+    thread_id: &str,
+    call_id: &str,
+    out: &mut crate::tools::ToolExecutionOutput,
+) -> String {
+    out.ensure_framed();
+    spill_off_worker(data_dir, thread_id, call_id, &out.output_text).await
 }
 
 /// Executes every tool call emitted by an assistant turn, enforcing `TrustPreset`,
@@ -648,6 +653,7 @@ pub(crate) async fn execute_tool_batch(
             &parsed_args,
             risk,
             run_policy,
+            helper.run_stepper,
             prefetched_hit.is_some(),
         )
         .await
@@ -837,19 +843,15 @@ pub(crate) async fn execute_tool_batch(
         };
 
         match exec_res {
-            Ok(out) => {
+            Ok(mut out) => {
                 crate::diag_log::record(
                     if out.ok { "info" } else { "warn" },
                     "tool",
                     &format!("name={} ok={} duration_ms={duration_ms}", call.name, out.ok),
                 );
-                let spilled = spill_off_worker(
-                    &services.data_dir,
-                    thread_id,
-                    &call.call_id,
-                    &out.output_text,
-                )
-                .await;
+                let spilled =
+                    finalize_tool_output(&services.data_dir, thread_id, &call.call_id, &mut out)
+                        .await;
                 let committed_text =
                     append_approval_feedback(spilled.clone(), approval_feedback.as_deref());
                 if out.ok {

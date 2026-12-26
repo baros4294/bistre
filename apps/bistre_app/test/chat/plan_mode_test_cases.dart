@@ -21,23 +21,23 @@ import '../support/studio_fixtures.dart' show tapSettled;
 import '../support/test_helpers.dart';
 
 void registerPlanModeTests() {
-  test('ShortcutCombo supports Shift+Tab, refuses bare Tab and Ctrl+Tab', () {
-    final parsed = ShortcutCombo.parse('Shift+Tab');
+  test('ShortcutCombo refuses bare Tab, Shift+Tab, and Ctrl+Tab and defaults toggle_plan_mode to Ctrl+Shift+P', () {
+    final parsed = ShortcutCombo.parse('Ctrl+Shift+P');
     expect(parsed, isA<SingleActivator>());
     final act = parsed!;
-    expect(act.trigger, LogicalKeyboardKey.tab);
+    expect(act.trigger, LogicalKeyboardKey.keyP);
     expect(
       (act.shift, act.control, act.meta, act.alt),
-      (true, false, false, false),
+      (true, true, false, false),
     );
 
-    final lower = ShortcutCombo.parse('shift+tab')!;
-    expect(lower.trigger, LogicalKeyboardKey.tab);
-    expect(lower.shift, isTrue);
+    final lower = ShortcutCombo.parse('ctrl+shift+p')!;
+    expect(lower.trigger, LogicalKeyboardKey.keyP);
+    expect((lower.control, lower.shift), (true, true));
 
     expect(ShortcutCombo.record(LogicalKeyboardKey.tab, shift: true), (
-      combo: 'Shift+Tab',
-      refusal: null,
+      combo: null,
+      refusal: ShortcutRefusal.needsModifier,
     ));
     expect(ShortcutCombo.record(LogicalKeyboardKey.tab), (
       combo: null,
@@ -52,12 +52,12 @@ void registerPlanModeTests() {
     final spec = ShortcutActionSpec.defaults.firstWhere(
       (s) => s.id == 'toggle_plan_mode',
     );
-    expect(spec.defaultCombo, 'Shift+Tab');
+    expect(spec.defaultCombo, 'Ctrl+Shift+P');
     expect(spec.labelKey, L10nKey.shortcutTogglePlanMode);
   });
 
   testWidgets(
-    'Tools popover Act/Plan switch, Shift+Tab toggle, slash Tab completion, and shortcut customization',
+    'Tools popover Act/Plan switch, Ctrl+Shift+P toggle, slash Tab completion, and shortcut customization',
     (t) async {
       await withShell(t, (s) async {
         final ctrl = s.controller;
@@ -92,16 +92,23 @@ void registerPlanModeTests() {
         await t.sendKeyEvent(LogicalKeyboardKey.escape);
         await t.pumpAndSettle();
 
-        // Shift+Tab toggles Plan -> Act -> Plan and updates Tools chip active state.
+        // Shift+Tab no longer toggles Plan mode; Ctrl+Shift+P toggles Plan -> Act -> Plan.
         await sendKeyChord(t, const [
           LogicalKeyboardKey.shiftLeft,
         ], LogicalKeyboardKey.tab);
+        expect(ctrl.activeThreadMode, 'plan');
+
+        await sendKeyChord(t, const [
+          LogicalKeyboardKey.controlLeft,
+          LogicalKeyboardKey.shiftLeft,
+        ], LogicalKeyboardKey.keyP);
         expect(ctrl.activeThreadMode, 'act');
         expect(toolsChip().active, isFalse);
 
         await sendKeyChord(t, const [
+          LogicalKeyboardKey.controlLeft,
           LogicalKeyboardKey.shiftLeft,
-        ], LogicalKeyboardKey.tab);
+        ], LogicalKeyboardKey.keyP);
         expect(ctrl.activeThreadMode, 'plan');
         expect(toolsChip().active, isTrue);
 
@@ -120,8 +127,8 @@ void registerPlanModeTests() {
         expect(find.byType(ComposerTriggerMenu), findsNothing);
 
         // ShortcutsSettingsView lists toggle_plan_mode and supports rebinding + reset.
-        await ctrl.setShortcutBinding('toggle_plan_mode', 'Ctrl+Shift+P');
-        expect(ctrl.shortcutFor('toggle_plan_mode'), 'Ctrl+Shift+P');
+        await ctrl.setShortcutBinding('toggle_plan_mode', 'Alt+P');
+        expect(ctrl.shortcutFor('toggle_plan_mode'), 'Alt+P');
         ctrl.openSettingsAt(SettingsTab.general, sectionKey: 'shortcuts');
         await t.pumpAndSettle();
         expect(find.byType(ShortcutsSettingsView), findsOneWidget);
@@ -130,7 +137,7 @@ void registerPlanModeTests() {
           findsOneWidget,
         );
         await ctrl.resetShortcuts();
-        expect(ctrl.shortcutFor('toggle_plan_mode'), 'Shift+Tab');
+        expect(ctrl.shortcutFor('toggle_plan_mode'), 'Ctrl+Shift+P');
       });
     },
   );

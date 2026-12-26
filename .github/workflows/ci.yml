@@ -2327,22 +2327,50 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Restore cached mold and valgrind packages (Linux)
+        id: valgrind-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mold-valgrind-debs
+          key: mold-valgrind-debs-v1-${{ runner.os }}-ubuntu-24.04
       - name: Install mold fast linker and valgrind (Linux)
         shell: bash
+        env:
+          VALGRIND_CACHE_HIT: ${{ steps.valgrind-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
+          debs_dir="${HOME}/.cache/bistre-mold-valgrind-debs"
+          if [ "${VALGRIND_CACHE_HIT:-}" = "true" ] && compgen -G "${debs_dir}/*.deb" >/dev/null; then
+            echo "::group::Install mold and valgrind from cached .deb packages"
+            if sudo dpkg -i "${debs_dir}/"*.deb; then
+              echo "::endgroup::"
+              exit 0
+            fi
+            echo "::warning::Cached mold/valgrind .deb install failed; falling back to apt-get." >&2
+            echo "::endgroup::"
+          fi
           echo "::group::Install mold and valgrind via apt-get"
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mold valgrind
+          rm -rf "$debs_dir"
+          mkdir -p "$debs_dir"
+          sudo apt-get install -y --no-install-recommends -o "Dir::Cache::archives=${debs_dir}" mold valgrind
+          sudo rm -rf "${debs_dir}/partial" "${debs_dir}/lock"
+          sudo chown -R "$(id -u):$(id -g)" "$debs_dir"
           echo "::endgroup::"
-      - name: Setup Rust toolchain, cargo cache, and cargo-nextest
+      - name: Save cached mold and valgrind packages on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') && steps.valgrind-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mold-valgrind-debs
+          key: mold-valgrind-debs-v1-${{ runner.os }}-ubuntu-24.04
+      - name: Setup Rust toolchain, Callgrind cargo cache, and cargo-nextest
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          cache-shared-key: rust-fortress-v4-ubuntu-24.04
+          cache-shared-key: rust-callgrind-v1-ubuntu-24.04
           cache-workspace-crates: "false"
-          cache-save-if: "false"
-          install-tools: cargo-nextest@0.9.152
-      - name: Run Linux Callgrind Ir benchmark and bounded-memory cgroup stress check
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') }}
+          install-tools: ${{ (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')))) && 'cargo-nextest@0.9.152' || '' }}
+      - name: Run Linux Callgrind Ir benchmark
         shell: bash
         run: |
           set -euo pipefail
@@ -2434,9 +2462,19 @@ jobs:
           else
             printf 'Callgrind Ir Benchmark\tskip\t0\tcargo test --profile bench-callgrind -p bistre-core --test callgrind_harness\tharness absent\n' >> "$gates_tsv"
           fi
-
+      - name: Run bounded-memory cgroup stress check (main, merge_group, schedule)
+        if: github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')))
+        shell: bash
+        run: |
+          set -euo pipefail
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          mkdir -p "$ci_dir"
+          gates_tsv="${ci_dir}/gates.tsv"
           t0="$(date +%s)"
           stress_archive="${ci_dir}/stress-tests.tar.zst"
+          tmp_stress="${RUNNER_TEMP}/bistre-cgroup-stress"
+          # Clean target/debug on exit so Swatinem/rust-cache saves only bench-callgrind dependencies.
+          trap 'rm -rf "$tmp_stress" "$stress_archive" target/debug' EXIT
           echo "::group::Build perf benchmarks, bistre-daemon, and archive stress test binaries outside cgroup"
           cargo test --locked -p bistre-core --features heavy-tests --test perf_benchmarks --no-run
           cargo test --locked -p bistre-ipc-client --features heavy-tests --test ipc_pool_bench --no-run
@@ -2448,13 +2486,11 @@ jobs:
 
           # Bounded-memory stress check: run pre-archived binaries inside systemd-run cgroup v2 scope
           # (or prlimit fallback) so cargo/rustc never compiles inside the 256M/1-vCPU cgroup and
-          # sudo env_reset cannot invalidate the restored rust-fortress cache.
+          # sudo env_reset cannot invalidate the restored cargo cache.
           t0="$(date +%s)"
           echo "::group::Bounded-memory stress check (cgroup v2 / prlimit)"
-          tmp_stress="${RUNNER_TEMP}/bistre-cgroup-stress"
           rm -rf "$tmp_stress"
           mkdir -p "$tmp_stress"
-          trap 'rm -rf "$tmp_stress" "$stress_archive"' EXIT
           nextest_bin="$(command -v cargo-nextest)"
           stress_mode="prlimit"
           if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --scope -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- true >/dev/null 2>&1; then

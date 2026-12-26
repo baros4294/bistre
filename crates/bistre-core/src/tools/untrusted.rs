@@ -69,6 +69,121 @@ fn sanitize_source(source: &str) -> String {
     }
 }
 
+fn parse_data_envelope(rest: &str) -> Option<(&str, &str, &str)> {
+    let after_prefix = rest.strip_prefix("<untrusted_data_")?;
+    let (header, after_header) = after_prefix.split_once(">\n")?;
+    let (nonce, src_attr) = header.split_once(" source=\"")?;
+    let src = src_attr.strip_suffix('"')?;
+    let close_marker = format!("\n</untrusted_data_{nonce}>");
+    let close_idx = after_header.find(&close_marker)?;
+    let body = after_header.get(..close_idx)?;
+    let tail = after_header.get(close_idx + close_marker.len()..)?;
+    Some((src, body, tail))
+}
+
+fn parse_mcp_envelope(rest: &str) -> Option<(&str, &str, &str)> {
+    let after_prefix = rest.strip_prefix("<untrusted_mcp_result ")?;
+    let (header, after_header) = after_prefix.split_once(">\n")?;
+    let nonce_rest = header.strip_prefix("nonce=\"")?;
+    let (nonce, attrs) = nonce_rest.split_once('"')?;
+    let close_marker = format!("\n</untrusted_mcp_result nonce=\"{nonce}\">");
+    let close_idx = after_header.find(&close_marker)?;
+    let body = after_header.get(..close_idx)?;
+    let tail = after_header.get(close_idx + close_marker.len()..)?;
+    let src = attrs
+        .split_once(" tool=\"")
+        .and_then(|(_, t)| t.split_once('"'))
+        .map_or("mcp", |(tool, _)| tool);
+    Some((src, body, tail))
+}
+
+fn next_envelope_start(rest: &str) -> Option<(usize, bool)> {
+    match (
+        rest.find("<untrusted_data_"),
+        rest.find("<untrusted_mcp_result "),
+    ) {
+        (Some(d), Some(m)) if d <= m => Some((d, false)),
+        (_, Some(m)) => Some((m, true)),
+        (Some(d), None) => Some((d, false)),
+        (None, None) => None,
+    }
+}
+
+/// Unwraps balanced `<untrusted_data_NONCE source="...">` and `<untrusted_mcp_result nonce="...">`
+/// envelopes before slicing so head/tail previews, search snippets, and paginated history recall
+/// never sever a nonce boundary.
+pub(crate) fn unwrap_untrusted_envelopes(
+    text: &str,
+    fallback_source: &str,
+) -> Option<(String, String)> {
+    let has_marker = text.contains("<untrusted_data_")
+        || text.contains("</untrusted_data_")
+        || text.contains("<untrusted_mcp_result ")
+        || text.contains("</untrusted_mcp_result");
+    if !has_marker {
+        return None;
+    }
+    let mut plain = String::with_capacity(text.len());
+    let mut source: Option<String> = None;
+    let mut rest = text;
+    while let Some((open_idx, is_mcp)) = next_envelope_start(rest) {
+        let Some(candidate) = rest.get(open_idx..) else {
+            break;
+        };
+        let parsed = if is_mcp {
+            parse_mcp_envelope(candidate)
+        } else {
+            parse_data_envelope(candidate)
+        };
+        let Some((src, body, tail)) = parsed else {
+            break;
+        };
+        plain.push_str(rest.get(..open_idx).unwrap_or(""));
+        plain.push_str(body);
+        match &source {
+            None => source = Some(src.to_owned()),
+            Some(prev) if prev != src => source = Some(fallback_source.to_owned()),
+            Some(_) => {}
+        }
+        rest = tail;
+    }
+    plain.push_str(rest);
+    Some((source.unwrap_or_else(|| fallback_source.to_owned()), plain))
+}
+
+fn strip_severed_tags(text: &str) -> String {
+    const MARKERS: [&str; 4] = [
+        "<untrusted_data_",
+        "</untrusted_data_",
+        "<untrusted_mcp_result",
+        "</untrusted_mcp_result",
+    ];
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(idx) = MARKERS.iter().filter_map(|m| rest.find(m)).min() {
+        out.push_str(rest.get(..idx).unwrap_or(""));
+        let after = rest.get(idx..).unwrap_or("");
+        rest = match after.find('>') {
+            Some(end) => after.get(end + 1..).unwrap_or(""),
+            None => "",
+        };
+    }
+    out.push_str(rest);
+    out.trim().to_owned()
+}
+
+/// Unwraps any stored envelopes (and strips any severed tags left by SQLite snippet slicing)
+/// before re-wrapping `text` with a fresh randomized nonce.
+#[must_use]
+pub(crate) fn rewrap_untrusted_snippet(text: &str, fallback_source: &str) -> String {
+    let (source, plain) = match unwrap_untrusted_envelopes(text, fallback_source) {
+        Some((src, body)) => (src, body),
+        None => (fallback_source.to_owned(), text.to_owned()),
+    };
+    let clean = strip_severed_tags(&plain);
+    wrap_untrusted(&source, &clean)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
