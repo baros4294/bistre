@@ -854,3 +854,323 @@ fn chained_requests_preserve_server_owned_reused_call_id() {
     assert_eq!(at(&gemini, 0, "/type"), "function_result");
     assert_eq!(at(&gemini, 0, "/call_id"), "call_0");
 }
+
+const TINY_TEST_PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+    0x42, 0x60, 0x82,
+];
+
+fn store_test_png(dir: &Path, name: &str) -> Result<StoredAttachment, Box<dyn std::error::Error>> {
+    Ok(crate::attachments::store_attachment_bytes(
+        dir,
+        name.to_owned(),
+        "image/png".to_owned(),
+        TINY_TEST_PNG,
+    )?)
+}
+
+fn tool_media_node(
+    id: &str,
+    call_id: &str,
+    tool_name: &str,
+    content: &str,
+    media: Vec<StoredAttachment>,
+    at_ms: i64,
+) -> NodeRecord {
+    let call = StoredToolCall {
+        call_id: call_id.to_owned(),
+        name: tool_name.to_owned(),
+        arguments_json: "{}".to_owned(),
+        thought_signature: None,
+    };
+    let meta_json = crate::durability::build_tool_result_meta(
+        "run_1",
+        &call,
+        bistre_protocol::ToolRiskTier::Tier0ReadOnly,
+        false,
+        media,
+        None,
+        None,
+        5,
+        at_ms,
+    );
+    NodeRecord {
+        id: id.to_owned(),
+        thread_id: "t1".to_owned(),
+        parent_id: None,
+        role: NodeRole::Tool,
+        content: content.to_owned(),
+        provider_meta_json: Some(meta_json),
+        created_at_ms: at_ms,
+    }
+}
+
+fn build_all_five_dialects(
+    history: &[NodeRecord],
+    data_dir: &Path,
+    reads: Option<crate::registry::ModalitySet>,
+    has_tools: bool,
+) -> [(&'static str, Vec<Value>); 5] {
+    let empty: HashMap<String, String> = HashMap::new();
+    let opts = StreamRequestOptions {
+        reads,
+        ..Default::default()
+    };
+    [
+        (
+            "openai_responses",
+            build_openai_responses_input_with_opts(
+                history,
+                Some(data_dir),
+                &empty,
+                None,
+                0,
+                reads,
+                has_tools,
+            ),
+        ),
+        (
+            "anthropic",
+            build_anthropic_messages_with_opts(
+                history,
+                Some(data_dir),
+                &empty,
+                None,
+                reads,
+                has_tools,
+            ),
+        ),
+        (
+            "openai_compat",
+            build_openai_compat_messages_with_opts(
+                history,
+                Some(data_dir),
+                None,
+                false,
+                reads,
+                has_tools,
+            ),
+        ),
+        (
+            "gemini_interactions",
+            build_gemini_interactions_input_with_opts(
+                history,
+                Some(data_dir),
+                &empty,
+                0,
+                has_tools,
+                &opts,
+            ),
+        ),
+        (
+            "gemini_generate_content",
+            build_gemini_generate_contents_with_opts(
+                history,
+                Some(data_dir),
+                &empty,
+                None,
+                reads,
+                has_tools,
+            ),
+        ),
+    ]
+}
+
+fn contains_binary_image_payload(wire_json: &str) -> bool {
+    wire_json.contains("\"input_image\"")
+        || wire_json.contains("\"inline_data\"")
+        || wire_json.contains("\"image_url\"")
+        || wire_json.contains("\"type\":\"image\"")
+        || wire_json.contains("data:image/png;base64,")
+}
+
+#[test]
+fn build_tool_result_meta_stores_media_only_under_tool_result()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let att = store_test_png(dir.path(), "capture.png")?;
+    let node = tool_media_node("t1", "call_1", "screenshot", "captured", vec![att], 10);
+    let raw = node
+        .provider_meta_json
+        .as_deref()
+        .ok_or("missing provider_meta_json")?;
+    let parsed: Value = serde_json::from_str(raw)?;
+    assert!(parsed.get("attachments").is_none());
+    assert_eq!(
+        parsed.pointer("/tool_result/media_attachments/0/name"),
+        Some(&json!("capture.png"))
+    );
+    Ok(())
+}
+
+#[test]
+fn tool_media_text_only_model_switch_omits_binary_payloads_across_all_five_dialects()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::registry::{Modality, ModalitySet};
+    let dir = tempfile::tempdir()?;
+    let att = store_test_png(dir.path(), "shot.png")?;
+    let history = vec![
+        rec("u1", NodeRole::User, "Take a screenshot", None, 1),
+        rec(
+            "a1",
+            NodeRole::Assistant,
+            "",
+            Some(json!({
+                "tool_calls": [{ "call_id": "c1", "name": "screenshot", "arguments_json": "{}" }]
+            })),
+            2,
+        ),
+        tool_media_node("t1", "c1", "screenshot", "captured ok", vec![att], 3),
+    ];
+    let text_only = Some(ModalitySet::of(&[Modality::Text]));
+    let expected_note = "[Attachment omitted: target model does not read images (shot.png)]";
+    for (dialect, wire) in build_all_five_dialects(&history, dir.path(), text_only, true) {
+        let serialized = Value::Array(wire).to_string();
+        assert!(
+            !contains_binary_image_payload(&serialized),
+            "{dialect} leaked binary image payload on text-only switch: {serialized}"
+        );
+        assert!(
+            serialized.contains(expected_note),
+            "{dialect} missing omission note: {serialized}"
+        );
+        assert!(
+            serialized.contains("captured ok") && serialized.contains("c1"),
+            "{dialect} lost tool text or call_id pairing: {serialized}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn mixed_user_and_tool_image_cap_evicts_older_media_across_all_five_dialects()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::registry::{Modality, ModalitySet};
+    let dir = tempfile::tempdir()?;
+    let mut history = Vec::new();
+    let mut ts = 1_i64;
+    for i in 0..10_usize {
+        if i % 2 == 0 {
+            let att = store_test_png(dir.path(), &format!("user_{i}.png"))?;
+            history.push(rec(
+                &format!("u{i}"),
+                NodeRole::User,
+                &format!("user turn {i}"),
+                Some(json!({ "attachments": [att] })),
+                ts,
+            ));
+            ts += 1;
+        } else {
+            let cid = format!("c{i}");
+            let att = store_test_png(dir.path(), &format!("tool_{i}.png"))?;
+            history.push(rec(
+                &format!("a{i}"),
+                NodeRole::Assistant,
+                "",
+                Some(json!({
+                    "tool_calls": [{ "call_id": cid, "name": "screenshot", "arguments_json": "{}" }]
+                })),
+                ts,
+            ));
+            ts += 1;
+            history.push(tool_media_node(
+                &format!("t{i}"),
+                &cid,
+                "screenshot",
+                &format!("tool out {i}"),
+                vec![att],
+                ts,
+            ));
+            ts += 1;
+        }
+    }
+    let retained = crate::compaction::plan_image_retention(&history, MAX_REPLAYED_IMAGE_TURNS);
+    assert_eq!(retained.len(), MAX_REPLAYED_IMAGE_TURNS);
+    assert!(!retained.contains("u0") && !retained.contains("t1"));
+    assert!(retained.contains("u8") && retained.contains("t9"));
+
+    let vision = Some(ModalitySet::of(&[Modality::Text, Modality::Image]));
+    for (dialect, wire) in build_all_five_dialects(&history, dir.path(), vision, true) {
+        let serialized = Value::Array(wire).to_string();
+        assert!(
+            serialized.contains("[Earlier image omitted: user_0.png]")
+                && serialized.contains("[Earlier image omitted: tool_1.png]"),
+            "{dialect} failed to evict oldest user/tool images: {serialized}"
+        );
+        assert!(
+            !serialized.contains("[Earlier image omitted: tool_9.png]"),
+            "{dialect} erroneously evicted newest tool image"
+        );
+        if dialect == "openai_compat" {
+            assert!(serialized.contains(
+                "[Attachment omitted: tool result media not supported in chat completions (tool_9.png)]"
+            ));
+        } else {
+            assert!(
+                contains_binary_image_payload(&serialized),
+                "{dialect} dropped retained image payloads"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn openai_compat_tool_media_emits_omission_note_and_preserves_plain_fallback()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::registry::{Modality, ModalitySet};
+    let dir = tempfile::tempdir()?;
+    let att = store_test_png(dir.path(), "cap.png")?;
+    let history = vec![
+        rec("u1", NodeRole::User, "Inspect screen", None, 1),
+        rec(
+            "a1",
+            NodeRole::Assistant,
+            "",
+            Some(json!({
+                "tool_calls": [
+                    { "call_id": "c1", "name": "screenshot", "arguments_json": "{}" },
+                    { "call_id": "c2", "name": "read", "arguments_json": "{}" }
+                ]
+            })),
+            2,
+        ),
+        tool_media_node("t1", "c1", "screenshot", "ok-media", vec![att], 3),
+        tool_media_node("t2", "c2", "read", "ok-plain", Vec::new(), 4),
+    ];
+    let vision = Some(ModalitySet::of(&[Modality::Text, Modality::Image]));
+    let with_tools = build_openai_compat_messages_with_opts(
+        &history,
+        Some(dir.path()),
+        None,
+        false,
+        vision,
+        true,
+    );
+    assert_eq!(
+        at(&with_tools, 2, "/content"),
+        "[Attachment omitted: tool result media not supported in chat completions (cap.png)]\nok-media"
+    );
+    assert_eq!(at(&with_tools, 3, "/content"), "ok-plain");
+
+    let no_tools = build_openai_compat_messages_with_opts(
+        &history,
+        Some(dir.path()),
+        None,
+        false,
+        vision,
+        false,
+    );
+    assert_eq!(
+        at(&no_tools, 2, "/content"),
+        "[Tool result (screenshot)]\nok-media"
+    );
+    assert_eq!(
+        at(&no_tools, 3, "/content"),
+        "[Tool result (read)]\nok-plain"
+    );
+    Ok(())
+}

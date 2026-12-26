@@ -739,3 +739,74 @@ async fn alias_path_spellings_record_only_final_digest_in_read_ledger() -> TestR
     );
     Ok(())
 }
+
+fn count_prod_sloc(src: &str) -> usize {
+    let mut in_block_comment = false;
+    let mut count = 0;
+    for line in src.lines() {
+        let trimmed = line.trim();
+        if in_block_comment {
+            if let Some(idx) = trimmed.find("*/") {
+                in_block_comment = false;
+                let rest = trimmed.get(idx + 2..).unwrap_or("").trim();
+                if !rest.is_empty() && !rest.starts_with("//") {
+                    count += 1;
+                }
+            }
+            continue;
+        }
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            continue;
+        }
+        if trimmed.starts_with("/*") {
+            if !trimmed.contains("*/") {
+                in_block_comment = true;
+            }
+            continue;
+        }
+        count += 1;
+    }
+    count
+}
+
+#[test]
+fn speculative_edit_prod_submodules_stay_within_sloc_budget() -> TestResult {
+    const MIN_PROD_SLOC: usize = 30;
+    const MAX_PROD_SLOC: usize = 450;
+
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tools/speculative_edit");
+    let mut checked = 0usize;
+    let mut violations = Vec::new();
+    for entry in std::fs::read_dir(&dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let is_rs = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"));
+        if !is_rs || name == "tests.rs" || name.ends_with("_tests.rs") {
+            continue;
+        }
+        let src = std::fs::read_to_string(&path)?;
+        let sloc = count_prod_sloc(&src);
+        checked += 1;
+        if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {
+            violations.push(format!(
+                "{name}: {sloc} prod SLOC (expected {MIN_PROD_SLOC}..={MAX_PROD_SLOC})"
+            ));
+        }
+    }
+    assert!(
+        checked >= 4,
+        "expected at least 4 production submodules under {}, found {checked}",
+        dir.display()
+    );
+    assert!(
+        violations.is_empty(),
+        "tools/speculative_edit submodule SLOC budget violations: {}",
+        violations.join("; ")
+    );
+    Ok(())
+}

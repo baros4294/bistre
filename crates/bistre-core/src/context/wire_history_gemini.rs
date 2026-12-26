@@ -19,7 +19,8 @@ use crate::replay_policy::{
 };
 use crate::tool_call_ids::{MAX_TOOL_CALL_ID_LEN, ToolIdPlan};
 use crate::wire_history::{
-    format_plain_tool_result, prepare_user_turn_attachments, replay_tool_input,
+    format_plain_tool_result, prepare_tool_result_media, prepare_user_turn_attachments,
+    replay_tool_input,
 };
 
 fn text_step(kind: &str, text: &str) -> Value {
@@ -83,12 +84,15 @@ pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHashe
                         let txt = format_plain_tool_result(&res.name, &node.content, res.is_error);
                         out.push(text_step("user_input", &txt));
                     } else if let Some(wire_id) = prep.ids.result(idx) {
-                        out.push(json!({ "type": "function_result", "call_id": wire_id, "name": res.name, "is_error": res.is_error, "result": node.content }));
-                        let media = encode_gemini_interactions_atts(
-                            data_dir,
-                            gemini_uris,
+                        let (text, atts) = prepare_tool_result_media(
+                            node,
                             &res.media_attachments,
+                            &prep.retained_images,
+                            options.reads,
+                            data_dir,
                         );
+                        out.push(json!({ "type": "function_result", "call_id": wire_id, "name": res.name, "is_error": res.is_error, "result": text }));
+                        let media = encode_gemini_interactions_atts(data_dir, gemini_uris, &atts);
                         if !media.is_empty() {
                             out.push(json!({ "type": "user_input", "content": media }));
                         }
@@ -463,7 +467,7 @@ pub(crate) fn build_gemini_generate_contents_with_opts<S: std::hash::BuildHasher
             }
             NodeRole::Tool => {
                 if has_tools {
-                    append_gemini_tool_response(&mut out, &prep, idx, data_dir, gemini_uris);
+                    append_gemini_tool_response(&mut out, &prep, idx, reads, data_dir, gemini_uris);
                 } else if let Some(res) = meta.tool_result.as_ref() {
                     let txt = format_plain_tool_result(&res.name, &node.content, res.is_error);
                     push_gemini_turn(&mut out, "user", vec![json!({ "text": txt })]);
@@ -535,6 +539,7 @@ fn append_gemini_tool_response<S: std::hash::BuildHasher>(
     out: &mut Vec<Value>,
     prep: &WireHistoryPrep<'_>,
     idx: usize,
+    reads: Option<crate::registry::ModalitySet>,
     data_dir: Option<&Path>,
     gemini_uris: &HashMap<String, String, S>,
 ) {
@@ -544,14 +549,17 @@ fn append_gemini_tool_response<S: std::hash::BuildHasher>(
     let (Some(res), Some(wire_id)) = (meta.tool_result.as_ref(), prep.ids.result(idx)) else {
         return;
     };
-    let mut parts = vec![
-        json!({ "functionResponse": { "id": wire_id, "name": res.name, "response": { "output": node.content, "is_error": res.is_error } } }),
-    ];
-    parts.extend(encode_gemini_generate_atts(
-        data_dir,
-        gemini_uris,
+    let (text, atts) = prepare_tool_result_media(
+        node,
         &res.media_attachments,
-    ));
+        &prep.retained_images,
+        reads,
+        data_dir,
+    );
+    let mut parts = vec![
+        json!({ "functionResponse": { "id": wire_id, "name": res.name, "response": { "output": text, "is_error": res.is_error } } }),
+    ];
+    parts.extend(encode_gemini_generate_atts(data_dir, gemini_uris, &atts));
     // Gemini generateContent requires adjacent user/functionResponse parts inside one turn.
     push_gemini_turn(out, "user", parts);
 }
