@@ -10,6 +10,7 @@ import 'package:bistre_app/features/chat/composer/composer_prompts_control.dart'
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -155,12 +156,19 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     theme: 'day',
     fixtures: _seedBranchFoldBanner,
     prepare: (s) async {
+      final hover = await s.tester.createGesture(kind: PointerDeviceKind.mouse);
+      await hover.addPointer(location: Offset.zero);
+      await hover.moveTo(
+        s.tester.getCenter(find.text('Clean Single-Writer WAL Pattern')),
+      );
+      await s.tester.pumpAndSettle();
       final moreBtn = find.byWidgetPredicate(
         (w) =>
             w is BistreIconButton &&
             w.semanticsLabel == s.t(L10nKey.chatActionMore),
       );
       await s.tester.tap(moreBtn.last);
+      await hover.removePointer();
       await s.tester.pumpAndSettle();
       await _scrollFeedToTop(s);
     },

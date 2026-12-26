@@ -244,11 +244,15 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       DisclosureReveal(
         open: effectiveOpen,
         reduceMotionOverride: widget.reduceMotionOverride,
-        childBuilder: (_) => BistreSpacing.only(s: 6, t: 4, b: 4).pad(
-          hasTools
-              ? _buildExpandedToolRail(_allSteps())
-              : _buildDirectThoughtBody(),
-        ),
+        childBuilder: (_) =>
+            (_hasPendingApproval
+                    ? BistreSpacing.only(t: 8, b: 2)
+                    : BistreSpacing.only(s: 6, t: 4, b: 4))
+                .pad(
+                  hasTools
+                      ? _buildExpandedToolRail(_allSteps())
+                      : _buildDirectThoughtBody(),
+                ),
       ),
     ]);
     return BistreSpacing.only(b: BistreSpacing.s8).pad(
@@ -258,9 +262,9 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               radius: BistreRadius.surface,
               border: _t.reducedEffects
                   ? _t.accentWax
-                  : _t.accentWax.withValues(alpha: _t.isDark ? 0.42 : 0.32),
+                  : _t.accentWax.withValues(alpha: _t.isDark ? 0.36 : 0.28),
               boxShadow: _t.cardShadow,
-              padding: BistreSpacing.xy(14, 12),
+              padding: BistreSpacing.xy(16, 12),
               child: bodyCol,
             )
           : bodyCol,
@@ -558,12 +562,11 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       i++;
     }
 
-    return _railBody(
-      bistreColumn([
-        ...rows,
-        if (rows.length > 4 && !_hasPendingApproval)
-          _collapseBtn().align(AlignmentDirectional.centerEnd),
-      ], spacing: 6),
-    );
+    final content = bistreColumn([
+      ...rows,
+      if (rows.length > 4 && !_hasPendingApproval)
+        _collapseBtn().align(AlignmentDirectional.centerEnd),
+    ], spacing: 6);
+    return _hasPendingApproval ? content : _railBody(content);
   }
 }

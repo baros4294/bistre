@@ -660,7 +660,7 @@ class _FolioComposerState extends State<FolioComposer> {
         ),
       if (ctrl.attachments.isNotEmpty) buildComposerAttachments(context, ctrl),
       if (!compact && ctrl.hasConfiguredProvider && ctrl.activeProvider != null)
-        BistreSpacing.steb(hPad - 4, 6, hPad, 0).pad(
+        BistreSpacing.steb(hPad - 4, 8, hPad, 0).pad(
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: ComposerModelPill(controller: ctrl),
@@ -671,10 +671,10 @@ class _FolioComposerState extends State<FolioComposer> {
         compact
             ? 10
             : (ctrl.hasConfiguredProvider && ctrl.activeProvider != null
-                  ? 4
+                  ? 6
                   : 14),
         hPad,
-        6,
+        compact ? 6 : 10,
       ).pad(
         compact
             ? _buildCompactRow(context, info, composerField)
@@ -683,23 +683,33 @@ class _FolioComposerState extends State<FolioComposer> {
       if (compact)
         _buildCompactTray(context, l10n, info)
       else
-        BistreSpacing.steb(10, 0, 10, 10).pad(
-          ComposerToolbar(
-            // The model decides which chips show (Model pill, Thinking, Format). Streaming
-            // stays out of the key so starting a reply never bounces the toolbar
-            // back through form 0 -> 1 -> 2 across the first streaming frames.
-            measureKey: (
-              scale,
-              l10n.activeLocale,
-              ctrl.activeProviderModelDisplay,
-              ctrl.activeThreadMode == 'plan',
-              info?.writesText,
-              info?.reasoning,
-              info?.hasMediaChoices,
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: theme.reducedEffects
+                ? theme.bgSurface
+                : theme.bgSurface.withValues(alpha: theme.isDark ? 0.36 : 0.44),
+            borderRadius: const BorderRadius.vertical(
+              bottom: Radius.circular(BistreRadius.r16 - 1),
             ),
-            gauge: _gauge,
-            leading: leadingFor,
-            trailing: trailingFor,
+          ),
+          child: BistreSpacing.steb(10, 6, 10, 8).pad(
+            ComposerToolbar(
+              // The model decides which chips show (Model pill, Thinking, Format). Streaming
+              // stays out of the key so starting a reply never bounces the toolbar
+              // back through form 0 -> 1 -> 2 across the first streaming frames.
+              measureKey: (
+                scale,
+                l10n.activeLocale,
+                ctrl.activeProviderModelDisplay,
+                ctrl.activeThreadMode == 'plan',
+                info?.writesText,
+                info?.reasoning,
+                info?.hasMediaChoices,
+              ),
+              gauge: _gauge,
+              leading: leadingFor,
+              trailing: trailingFor,
+            ),
           ),
         ),
     ]);

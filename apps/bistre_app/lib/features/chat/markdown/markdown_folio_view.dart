@@ -493,7 +493,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
             theme.inkPrimary,
             config: theme.typography,
           );
-    final gap = widget.compact ? 6.0 : 10.0;
+    final gap = widget.compact ? 6.0 : 12.0;
     if (widget.isStreaming) {
       return _buildStreamingBody(context, theme, l10n, baseStyle, gap);
     }
@@ -567,7 +567,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     HeadingDisplayBlock(:final level, :final runs, :final dir) => Semantics(
       header: true,
       child: Padding(
-        padding: EdgeInsetsDirectional.only(top: level <= 2 ? 6 : 2),
+        padding: EdgeInsetsDirectional.only(top: level <= 2 ? 10 : 5),
         child: _buildRunRichText(
           context,
           theme,
@@ -682,15 +682,15 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       _ => theme.accentBrass,
     };
     final quoteFill = calloutKey != null
-        ? accent.withValues(alpha: theme.isDark ? 0.10 : 0.06)
-        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.44 : 0.52);
+        ? accent.withValues(alpha: theme.isDark ? 0.11 : 0.065)
+        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.52 : 0.62);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: quoteFill,
         border: BorderDirectional(start: BorderSide(color: accent, width: 3)),
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 10),
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -723,7 +723,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
   }) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
-    spacing: 4,
+    spacing: 5,
     children: [
       for (var i = 0; i < items.length; i++)
         _buildListItem(

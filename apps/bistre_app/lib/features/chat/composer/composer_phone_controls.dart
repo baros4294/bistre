@@ -20,13 +20,28 @@ Widget bistreComposerSheet(
   Key? key,
   required bool focused,
   required Widget child,
-}) => bistrePanel(
-  theme.bgElevated,
+}) => EaseDecoration(
   key: key,
-  radius: BistreRadius.sheet,
-  border: focused ? theme.accentBrass : theme.borderControl,
-  borderWidth: focused ? 1.5 : 1,
-  boxShadow: theme.floatingShadow,
+  decoration: BoxDecoration(
+    color: theme.bgElevated,
+    borderRadius: BistreRadius.sheet,
+    border: Border.all(
+      color: focused ? theme.accentBrass : theme.borderControl,
+      width: focused ? (theme.reducedEffects ? 2.0 : 1.5) : 1.0,
+    ),
+    boxShadow: focused && !theme.reducedEffects
+        ? <BoxShadow>[
+            ...theme.floatingShadow,
+            BoxShadow(
+              color: theme.accentBrass.withValues(
+                alpha: theme.isDark ? 0.16 : 0.11,
+              ),
+              blurRadius: 14,
+              offset: const Offset(0, 2),
+            ),
+          ]
+        : theme.floatingShadow,
+  ),
   child: child,
 );
 

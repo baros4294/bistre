@@ -6,6 +6,7 @@ pub mod recovery;
 pub mod replay;
 pub mod transitions;
 pub mod wire_replay;
+pub(crate) mod wire_tap;
 
 pub use replay::{
     ManualClock, ProviderStreamRequest, ProviderStreamTransport, ReplayEngineBuilder, RuntimeClock,
@@ -14,6 +15,7 @@ pub use wire_replay::{
     ToolExecutionTransport, WireReplayDriver, fingerprint_history_request,
     replay_turn_through_wire_parser,
 };
+pub use wire_tap::hash_tools_wire;
 
 #[doc(hidden)]
 pub use crate::durability::{

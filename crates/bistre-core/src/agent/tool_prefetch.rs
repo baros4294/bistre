@@ -64,8 +64,6 @@ pub(crate) async fn prefetch_parallel_reads(
         return out;
     };
     if calls.len() < 2
-        || services.tool_transport.is_some()
-        || services.replay_recorder.is_some()
         || catalog.policy_unreadable
         || verified.claims().trust_preset == TrustPreset::Off
         || verified.claims().trust_preset == TrustPreset::Strict
@@ -176,6 +174,104 @@ impl Drop for PrefetchSettlementGuard<'_> {
 type PrefetchTaskResult = (usize, BistreResult<crate::tools::ToolExecutionOutput>, i64);
 
 async fn execute_ready_prefetch(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    catalog: &ActiveToolCatalog,
+    cancel_flag: &Arc<AtomicBool>,
+    thread_id: &str,
+    run_id: &str,
+    ready: Vec<(usize, StoredToolCall, Value, u32, ToolPreDispatchOutcome)>,
+) -> HashMap<usize, PrefetchedToolCall> {
+    let record_meta: Vec<(usize, StoredToolCall, Value)> = if services.replay_recorder.is_some() {
+        ready
+            .iter()
+            .map(|(idx, call, args, _, _)| (*idx, call.clone(), args.clone()))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let out = if let Some(transport) = &services.tool_transport {
+        execute_prefetch_via_transport(storage, transport.as_ref(), cancel_flag, run_id, ready)
+            .await
+    } else {
+        execute_prefetch_concurrent(
+            storage,
+            services,
+            catalog,
+            cancel_flag,
+            thread_id,
+            run_id,
+            ready,
+        )
+        .await
+    };
+    if let Some(rec) = &services.replay_recorder {
+        let private_requests = crate::privacy_policy::load_private_requests_fail_closed(storage);
+        let is_cancelled = cancel_flag.load(Ordering::SeqCst);
+        for (idx, call, args) in &record_meta {
+            if let Some(prefetched) = out.get(idx) {
+                crate::run_machine::wire_replay::record_tool_outcome(
+                    rec,
+                    call,
+                    args,
+                    ToolRiskTier::Tier0ReadOnly,
+                    &prefetched.outcome,
+                    is_cancelled,
+                    private_requests,
+                );
+            }
+        }
+    }
+    out
+}
+
+async fn execute_prefetch_via_transport(
+    storage: &Arc<StorageHandle>,
+    transport: &dyn crate::run_machine::ToolExecutionTransport,
+    cancel_flag: &Arc<AtomicBool>,
+    run_id: &str,
+    ready: Vec<(usize, StoredToolCall, Value, u32, ToolPreDispatchOutcome)>,
+) -> HashMap<usize, PrefetchedToolCall> {
+    let mut guard = PrefetchSettlementGuard::new(storage, run_id, ready.len());
+    let mut ordered = Vec::with_capacity(ready.len());
+    for (idx, call, args, step_seq, pre_dispatch) in ready {
+        guard.insert(
+            idx,
+            PendingPrefetch {
+                call_id: call.call_id.clone(),
+                step_seq,
+                pre_dispatch,
+            },
+        );
+        ordered.push((idx, call, args));
+    }
+    let mut out = HashMap::with_capacity(ordered.len());
+    for (idx, call, args) in ordered {
+        let started = Instant::now();
+        let outcome = if cancel_flag.load(Ordering::SeqCst) {
+            Err(crate::tool_spill::err_stream("cancelled"))
+        } else {
+            transport
+                .execute_tool(&call, &args, ToolRiskTier::Tier0ReadOnly, cancel_flag)
+                .await
+        };
+        let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(0);
+        if let Some(item) = guard.remove(idx) {
+            out.insert(
+                idx,
+                PrefetchedToolCall {
+                    outcome,
+                    duration_ms,
+                    pre_dispatch: item.pre_dispatch,
+                    step_seq: item.step_seq,
+                },
+            );
+        }
+    }
+    out
+}
+
+async fn execute_prefetch_concurrent(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     catalog: &ActiveToolCatalog,

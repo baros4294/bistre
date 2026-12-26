@@ -251,7 +251,10 @@ class SubagentStepRow extends StatelessWidget {
                 ).constrain(minHeight: 40),
               ),
             ),
-            DisclosureReveal(open: open, child: _buildDisclosureBody(t, l)),
+            DisclosureReveal(
+              open: open,
+              child: _buildDisclosureBody(t, l, sColor),
+            ),
           ]),
         ),
       ),
@@ -261,23 +264,36 @@ class SubagentStepRow extends StatelessWidget {
   Widget _buildDisclosureBody(
     BistreThemeData t,
     BistreLocalizationController l,
-  ) => BistreSpacing.steb(12, 2, 2, 8).pad(
-    bistreColumn([
-      if (loading)
-        BistreLiveStatus(
-          announcement: l.t(L10nKey.asyncPanelLoading),
-          child: const FolioProgressBar(progress: null),
-        )
-      else if (errorMessage case final err? when err.isNotEmpty)
-        SubagentInlineErrorBanner(message: err, onRetry: onRetry)
-      else if (entries == null)
-        InkText.caption(
-          l.t(L10nKey.subagentDrawerExpandStep),
-          color: t.inkMuted,
-        )
-      else
-        for (final entry in entries!) _buildEntrySlice(t, l, entry),
-    ], spacing: 6),
+    Color accentColor,
+  ) => BistreSpacing.steb(4, 2, 2, 8).pad(
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(
+          start: BorderSide(
+            color: accentColor.withValues(alpha: t.reducedEffects ? 0.8 : 0.36),
+            width: 1.5,
+          ),
+        ),
+      ),
+      child: BistreSpacing.only(s: 10).pad(
+        bistreColumn([
+          if (loading)
+            BistreLiveStatus(
+              announcement: l.t(L10nKey.asyncPanelLoading),
+              child: const FolioProgressBar(progress: null),
+            )
+          else if (errorMessage case final err? when err.isNotEmpty)
+            SubagentInlineErrorBanner(message: err, onRetry: onRetry)
+          else if (entries == null)
+            InkText.caption(
+              l.t(L10nKey.subagentDrawerExpandStep),
+              color: t.inkMuted,
+            )
+          else
+            for (final entry in entries!) _buildEntrySlice(t, l, entry),
+        ], spacing: 6),
+      ),
+    ),
   );
 
   Widget _buildEntrySlice(
@@ -344,10 +360,13 @@ class SubagentDirectComposer extends StatelessWidget {
           ? L10nKey.subagentComposerPlaceholderRunning
           : L10nKey.subagentComposerPlaceholderStopped,
     );
-    return ColoredBox(
-      color: theme.reducedEffects
-          ? theme.bgSurface
-          : theme.bgSurface.withValues(alpha: 0.45),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.reducedEffects
+            ? theme.bgSurface
+            : theme.bgSurface.withValues(alpha: 0.45),
+        border: Border(top: BorderSide(color: theme.borderHairline)),
+      ),
       child: BistreSpacing.steb(16, 12, 16, 14).pad(
         bistreColumn([
           QuillInput(

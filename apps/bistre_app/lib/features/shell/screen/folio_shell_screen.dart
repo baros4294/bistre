@@ -691,7 +691,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     );
     final scale = textScaleOf(context);
 
-    return BistreSpacing.xy(14, 8).pad(
+    return BistreSpacing.xy(16, 7).pad(
       bistreColumn([
         if (scale >= kHeaderStackTextScale)
           LayoutBuilder(

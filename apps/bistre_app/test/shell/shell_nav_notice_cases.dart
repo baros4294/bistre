@@ -103,7 +103,7 @@ void registerShellNoticeActionTests() {
             gw.callsTo('regenerateReply').last.args['userNodeId'],
             userNode.id,
           );
-          ctrl.session.startingRuns.remove(thread.id);
+          ctrl.session.clearPendingRunStart(thread.id);
           ctrl.notify();
           await t.pump();
         }

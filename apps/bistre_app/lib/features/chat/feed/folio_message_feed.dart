@@ -867,8 +867,11 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             branchInfo: branchInfo,
             showBottomDivider: index + 1 < itemCount && isAst,
             reduceMotionOverride: ctrl.reduceMotionOverride,
-            // No hover on touch: the newest turns show their actions.
-            showActionsAtRest: isTouchPlatform && index + 2 >= itemCount,
+            // No hover on touch phones: the newest turns show their actions; desktop uses hover/focus reveal.
+            showActionsAtRest:
+                isTouchPlatform &&
+                isPhoneWidth(context) &&
+                index + 2 >= itemCount,
             onCopy: () => unawaited(ctrl.copyText(text)),
             onCopyPlain: when(
               hasBody,

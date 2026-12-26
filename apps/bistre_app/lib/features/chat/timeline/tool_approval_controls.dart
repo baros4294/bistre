@@ -179,8 +179,8 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
         if (_can('deny')) b('deny', kNo, null, 0, BistreUiIcon.close),
         if (_can('stop')) b('stop', kSt, null, 2, BistreUiIcon.stop),
       ],
-      spacing: 8,
-      runSpacing: 8,
+      spacing: 6,
+      runSpacing: 6,
     );
   }
 
@@ -263,6 +263,8 @@ class ToolApprovalPreview extends StatelessWidget {
         diffText: diff,
         callId: entry.id,
         maxHeight: compact ? 140 : 210,
+        frameless: true,
+        showLineCounts: false,
       );
     if (d.shellCmd.isNotEmpty)
       return toolShellCommandBox(
