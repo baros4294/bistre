@@ -264,8 +264,9 @@ jobs:
             if [ "$RUNNER_OS_NAME" = "Linux" ]; then
               cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
               CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
-              RUSTFLAGS="${RUSTFLAGS} -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
+              RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
                 cargo build --locked --profile release-ffi -p bistre-ffi
+              objcopy -R .eh_frame -R .gcc_except_table target/release-ffi/libbistre_ffi.so
               cp -f target/release-ffi/libbistre_ffi.so target/release/libbistre_ffi.so
             else
               cp -f target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe

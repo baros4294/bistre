@@ -168,10 +168,12 @@ opt-level = 2
 [profile.release]
 lto = "thin"
 codegen-units = 4
-# `panic = "unwind"` keeps `std::panic::catch_unwind` active at FFI boundaries (`A-084`).
-# Desktop `bistre-daemon` uses `[profile.release-daemon]` (`panic = "abort"`, `opt-level = "z"`),
-# and Android release builds override `CARGO_PROFILE_RELEASE_PANIC=abort` in `.github/scripts/build-android-ffi.sh`
-# alongside workspace-wide static denial of `panic`/`unwrap_used`/`expect_used`/`indexing_slicing`.
+# `[profile.release]` (and dev/test profiles) keep `panic = "unwind"` so `std::panic::catch_unwind`
+# tests and `bistre-tool` `ffi-safety` AST checks remain intact (`A-084`).
+# Shipped desktop `bistre-daemon` (`[profile.release-daemon]`), desktop `bistre-ffi`
+# (`[profile.release-ffi]`), and Android release builds (`CARGO_PROFILE_RELEASE_PANIC=abort` in
+# `.github/scripts/build-android-ffi.sh`) use `panic = "abort"` alongside workspace-wide static
+# denial of `panic`/`unwrap_used`/`expect_used`/`indexing_slicing`.
 panic = "unwind"
 strip = "symbols"
 opt-level = 3
@@ -189,8 +191,8 @@ inherits = "release"
 opt-level = "z"
 lto = "fat"
 codegen-units = 1
-panic = "unwind"
-strip = "symbols"
+panic = "abort"
+strip = true
 
 [profile.bench-callgrind]
 inherits = "release"
