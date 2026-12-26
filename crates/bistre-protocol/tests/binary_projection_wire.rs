@@ -3,15 +3,21 @@
 use std::collections::BTreeMap;
 
 use bistre_protocol::{
-    AppSettings, NodeRecord, NodeRole, RenderProjectionInput, RenderProjectionRequest, SettingId,
-    SettingMutation, SettingMutationResult, SettingValue, ShellBootState, ShellCommand,
-    ShellDiagnosticScope, ShellModelCapabilityInput, ShellProviderInput, ShellReducer,
-    ShellSidebarTab, UiPrefsRecord, apply_setting_mutation_in_memory, decode_diff_display_frame,
-    decode_render_projection, decode_setting_mutation_result, decode_settings_projection,
-    decode_shell_state_delta, decode_shell_state_snapshot, encode_diff_display_frame,
+    ActionItemInput, ActionQueryRequest, ActionSourceKind, ActionTriggerKind, AppSettings,
+    BranchCompareRequest, BranchSiblingInput, NodeRecord, NodeRole, RenderProjectionInput,
+    RenderProjectionRequest, SettingId, SettingMutation, SettingMutationResult, SettingValue,
+    ShellBootState, ShellCommand, ShellDiagnosticScope, ShellModelCapabilityInput,
+    ShellProviderInput, ShellReducer, ShellSidebarTab, UiPrefsRecord,
+    apply_setting_mutation_in_memory, decode_action_query_request, decode_action_stream_projection,
+    decode_action_trigger_route, decode_branch_compare_frame, decode_branch_compare_request,
+    decode_diff_display_frame, decode_render_projection, decode_setting_mutation_result,
+    decode_settings_projection, decode_shell_state_delta, decode_shell_state_snapshot,
+    encode_action_query_request, encode_action_stream_projection, encode_action_trigger_route,
+    encode_branch_compare_frame, encode_branch_compare_request, encode_diff_display_frame,
     encode_render_projection, encode_setting_mutation_result, encode_settings_projection,
-    encode_shell_state_delta, encode_shell_state_snapshot, project_diff_frame, project_settings,
-    project_thread_render_rows,
+    encode_shell_state_delta, encode_shell_state_snapshot, parse_action_trigger,
+    project_branch_compare, project_diff_frame, project_settings, project_thread_render_rows,
+    query_action_stream,
 };
 
 #[cfg(feature = "markdown")]
@@ -222,5 +228,152 @@ fn shell_state_snapshot_and_delta_binary_roundtrip() -> Result<(), Box<dyn std::
             .and_then(|b| b.attempt),
         Some(2)
     );
+    Ok(())
+}
+
+#[test]
+fn action_stream_binary_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+    let route = parse_action_trigger("check @file:src/lib.rs");
+    let decoded_route = decode_action_trigger_route(&encode_action_trigger_route(&route)?)?;
+    assert_eq!(decoded_route, route);
+
+    let req = ActionQueryRequest {
+        trigger: ActionTriggerKind::Slash,
+        query: "comp".to_owned(),
+        raw_input: Some("  /comp".to_owned()),
+        limit: 32,
+        items: vec![
+            ActionItemInput {
+                id: "cmd-compare".to_owned(),
+                trigger: ActionTriggerKind::Slash,
+                source: ActionSourceKind::SlashCommand,
+                command_text: "/compare".to_owned(),
+                label: "Compare Branches".to_owned(),
+                description: "Inspect sibling DAG branches".to_owned(),
+                section: "Branching".to_owned(),
+                badge: "DAG".to_owned(),
+                shortcut: "Ctrl+Shift+B".to_owned(),
+                keywords: vec!["diff".to_owned(), "fork".to_owned()],
+                usage_count: 7,
+                recency_ms: -42,
+                is_key_combo: true,
+                icon_key: "git_compare".to_owned(),
+            },
+            ActionItemInput {
+                id: "cmd-clear".to_owned(),
+                trigger: ActionTriggerKind::Palette,
+                source: ActionSourceKind::BuiltinCommand,
+                command_text: "/clear".to_owned(),
+                label: "Clear".to_owned(),
+                description: String::new(),
+                section: String::new(),
+                badge: String::new(),
+                shortcut: String::new(),
+                keywords: Vec::new(),
+                usage_count: 0,
+                recency_ms: 1_700_000_000_000,
+                is_key_combo: false,
+                icon_key: String::new(),
+            },
+        ],
+    };
+    let decoded_req = decode_action_query_request(&encode_action_query_request(&req)?)?;
+    assert_eq!(decoded_req, req);
+
+    let proj = query_action_stream(&req);
+    let decoded_proj = decode_action_stream_projection(&encode_action_stream_projection(&proj)?)?;
+    assert_eq!(decoded_proj, proj);
+    assert_eq!(decoded_proj.total_matches, 1);
+    Ok(())
+}
+
+#[test]
+fn branch_compare_binary_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+    let req = BranchCompareRequest {
+        parent_key: "u-root".to_owned(),
+        active_index: 1,
+        compare_index: Some(0),
+        siblings: vec![
+            BranchSiblingInput {
+                id: "b-1".to_owned(),
+                role: "assistant".to_owned(),
+                model_id: "test-chat-model".to_owned(),
+                content: "Line one\nLine two\n".to_owned(),
+                created_at_ms: 1_700_000_000_100,
+                descendant_count: 2,
+                input_tokens: 120,
+                output_tokens: 45,
+            },
+            BranchSiblingInput {
+                id: "b-2".to_owned(),
+                role: "assistant".to_owned(),
+                model_id: "test-chat-model".to_owned(),
+                content: "Line one\nLine three\nLine four\n".to_owned(),
+                created_at_ms: 1_700_000_000_200,
+                descendant_count: 4,
+                input_tokens: 150,
+                output_tokens: 90,
+            },
+        ],
+    };
+    let decoded_req = decode_branch_compare_request(&encode_branch_compare_request(&req)?)?;
+    assert_eq!(decoded_req, req);
+
+    let frame = project_branch_compare(&req);
+    let decoded_frame = decode_branch_compare_frame(&encode_branch_compare_frame(&frame)?)?;
+    assert_eq!(decoded_frame, frame);
+    assert_eq!(decoded_frame.word_delta, -2);
+    Ok(())
+}
+
+#[test]
+fn action_stream_and_branch_compare_malformed_inputs_fail_closed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let route_bytes = encode_action_trigger_route(&parse_action_trigger("/comp"))?;
+    let mut route_trailing = route_bytes.clone();
+    route_trailing.push(0);
+    let route_trunc = route_bytes
+        .get(..route_bytes.len().saturating_sub(1))
+        .ok_or("route_bytes non-empty")?;
+    assert!(decode_action_trigger_route(&[]).is_err());
+    assert!(decode_action_trigger_route(&[2, 0]).is_err());
+    assert!(decode_action_trigger_route(route_trunc).is_err());
+    assert!(decode_action_trigger_route(&route_trailing).is_err());
+    assert!(decode_action_trigger_route(&[1, 99, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).is_err());
+
+    let empty_req = ActionQueryRequest {
+        trigger: ActionTriggerKind::Palette,
+        query: String::new(),
+        raw_input: None,
+        limit: 10,
+        items: Vec::new(),
+    };
+    let req_bytes = encode_action_query_request(&empty_req)?;
+    let mut req_trailing = req_bytes.clone();
+    req_trailing.push(1);
+    let req_trunc = req_bytes
+        .get(..req_bytes.len().saturating_sub(1))
+        .ok_or("req_bytes non-empty")?;
+    assert!(decode_action_query_request(&[]).is_err());
+    assert!(decode_action_query_request(req_trunc).is_err());
+    assert!(decode_action_query_request(&req_trailing).is_err());
+    assert!(decode_action_stream_projection(&[1, 1, 0, 0, 0, 99]).is_err());
+
+    let cmp_req = BranchCompareRequest {
+        parent_key: "u1".to_owned(),
+        active_index: 0,
+        compare_index: None,
+        siblings: Vec::new(),
+    };
+    let cmp_bytes = encode_branch_compare_request(&cmp_req)?;
+    let mut cmp_trailing = cmp_bytes.clone();
+    cmp_trailing.push(0);
+    let cmp_trunc = cmp_bytes
+        .get(..cmp_bytes.len().saturating_sub(1))
+        .ok_or("cmp_bytes non-empty")?;
+    assert!(decode_branch_compare_request(&[]).is_err());
+    assert!(decode_branch_compare_request(cmp_trunc).is_err());
+    assert!(decode_branch_compare_request(&cmp_trailing).is_err());
+    assert!(decode_branch_compare_frame(&[2, 1, 0, 0, 0]).is_err());
     Ok(())
 }

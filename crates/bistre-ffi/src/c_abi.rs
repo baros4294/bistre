@@ -78,6 +78,18 @@ unsafe fn read_utf8(ptr: *const u8, len: usize) -> Result<String, String> {
 
 #[expect(
     unsafe_code,
+    reason = "Audited C-ABI boundary borrowing caller-owned byte slices without copying."
+)]
+unsafe fn borrow_bytes<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
+    if ptr.is_null() || len == 0 {
+        return &[];
+    }
+    // SAFETY: Caller guarantees `ptr` is valid for `len` bytes for the duration of `'a`.
+    unsafe { core::slice::from_raw_parts(ptr, len) }
+}
+
+#[expect(
+    unsafe_code,
     reason = "Audited C-ABI boundary borrowing caller-owned UTF-8 slices without copying."
 )]
 unsafe fn borrow_utf8_lossy<'a>(ptr: *const u8, len: usize) -> Cow<'a, str> {
@@ -778,73 +790,58 @@ pub extern "C" fn bistre_shell_reducer_destroy(handle: u64) {
     }
 }
 
-/// Parses raw composer or palette input into a serialized `ActionTriggerRoute` JSON payload.
+/// Parses raw composer or palette input into a compact binary `ActionTriggerRoute` payload.
 ///
 /// # Safety
 /// `input_ptr` must be valid for `input_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_parse_action_trigger_json(
+pub unsafe extern "C" fn bistre_parse_action_trigger_bin(
     input_ptr: *const u8,
     input_len: usize,
 ) -> BistreBuf {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let input = unsafe { borrow_utf8_lossy(input_ptr, input_len) };
-        string_to_buf(api::parse_action_trigger_json(&input))
+        into_raw_buf(api::parse_action_trigger_bin(&input))
     }))
-    .unwrap_or_else(|_| {
-        string_to_buf(
-            r#"{"trigger":"palette","prefix":"","query":"","replace_start":0,"replace_end":0}"#
-                .to_owned(),
-        )
-    })
+    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
 
-/// Queries and ranks candidate actions from a JSON-serialized `ActionQueryRequest`.
+/// Queries and ranks candidate actions from a compact binary `ActionQueryRequest` payload.
 ///
 /// # Safety
 /// `req_ptr` must be valid for `req_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_query_action_stream_json(
+pub unsafe extern "C" fn bistre_query_action_stream_bin(
     req_ptr: *const u8,
     req_len: usize,
 ) -> BistreBuf {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
-        let req = unsafe { borrow_utf8_lossy(req_ptr, req_len) };
-        string_to_buf(api::query_action_stream_json(&req))
+        let req = unsafe { borrow_bytes(req_ptr, req_len) };
+        into_raw_buf(api::query_action_stream_bin(req))
     }))
-    .unwrap_or_else(|_| {
-        string_to_buf(
-            r#"{"schema_version":1,"route":{"trigger":"palette","prefix":"","query":"","replace_start":0,"replace_end":0},"total_matches":0,"items":[]}"#
-                .to_owned(),
-        )
-    })
+    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
 
-/// Projects inline DAG branch comparison metadata from a JSON-serialized `BranchCompareRequest`.
+/// Projects inline DAG branch comparison metadata from a compact binary `BranchCompareRequest`.
 ///
 /// # Safety
 /// `req_ptr` must be valid for `req_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_project_branch_compare_json(
+pub unsafe extern "C" fn bistre_project_branch_compare_bin(
     req_ptr: *const u8,
     req_len: usize,
 ) -> BistreBuf {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
-        let req = unsafe { borrow_utf8_lossy(req_ptr, req_len) };
-        string_to_buf(api::project_branch_compare_json(&req))
+        let req = unsafe { borrow_bytes(req_ptr, req_len) };
+        into_raw_buf(api::project_branch_compare_bin(req))
     }))
-    .unwrap_or_else(|_| {
-        string_to_buf(
-            r#"{"schema_version":1,"parent_key":"","active_index":0,"compare_index":0,"siblings":[],"added_lines":0,"removed_lines":0,"unchanged_lines":0,"word_delta":0}"#
-                .to_owned(),
-        )
-    })
+    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
 
 #[cfg(test)]
