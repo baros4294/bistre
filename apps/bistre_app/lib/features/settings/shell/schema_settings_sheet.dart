@@ -91,7 +91,10 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
       unawaited(widget.controller.applySettingMutation(m, quiet: quiet));
 
   String _tr(BistreLocalizationController l10n, String key) =>
-      L10nKey.byKey[key] == null ? key : l10n.t(L10nKey.byKey[key]!);
+      switch (L10nKey.tryFromKey(key)) {
+        final k? => l10n.t(k),
+        null => key,
+      };
 
   String _choiceLabel(
     BistreLocalizationController l10n,

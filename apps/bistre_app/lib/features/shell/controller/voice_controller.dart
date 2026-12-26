@@ -99,7 +99,7 @@ class VoiceController {
     } catch (e) {
       _folio.noteNonFatal('dictate_audio_fallback', e);
       _folio.showToast(
-        L10nKey.byKey[FolioControllerBase.extractDiagKey(e)] ??
+        L10nKey.tryFromKey(FolioControllerBase.extractDiagKey(e)) ??
             L10nKey.voiceDictateMicUnavailable,
         tone: ToastTone.error,
       );

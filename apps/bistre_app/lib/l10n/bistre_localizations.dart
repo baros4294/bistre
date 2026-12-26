@@ -182,7 +182,8 @@ int _findMatchingBrace(String text, int openIndex) {
   return -1;
 }
 
-/// Single-locale catalog backed by compile-time generated `const` Dart tables.
+/// Single-locale catalog backed by compile-time generated `const` Dart tables
+/// aligned 1-to-1 with [L10nKey.values].
 class BistreLocaleCatalog {
   const BistreLocaleCatalog({
     required this.locale,
@@ -192,7 +193,15 @@ class BistreLocaleCatalog {
 
   final String locale;
   final TextDirection direction;
-  final Map<String, String> messages;
+  final List<String> messages;
+
+  /// Returns the non-empty message for [key], or `null` if absent or empty.
+  String? lookup(L10nKey key) {
+    final idx = key.index;
+    if (idx >= messages.length) return null;
+    final msg = messages[idx];
+    return msg.isEmpty ? null : msg;
+  }
 }
 
 /// Live localization controller supporting instant zero-I/O locale switching over
@@ -209,15 +218,17 @@ class BistreLocalizationController extends ChangeNotifier {
              },
        _desiredLocale = normalizeLocaleCode(initialLocale ?? 'en'),
        _activeLocale = 'en' {
+    _enCatalog = _catalogs['en'];
     if (_catalogs.containsKey(_desiredLocale)) {
       _activeLocale = _desiredLocale;
     }
+    _currentCatalog = _catalogs[_activeLocale] ?? _enCatalog ?? _emptyFallback;
   }
 
   static const BistreLocaleCatalog _emptyFallback = BistreLocaleCatalog(
     locale: 'en',
     direction: TextDirection.ltr,
-    messages: <String, String>{},
+    messages: <String>[],
   );
 
   /// Creates a zero-I/O controller initialized from the platform locale.
@@ -229,13 +240,14 @@ class BistreLocalizationController extends ChangeNotifier {
   );
 
   final Map<String, BistreLocaleCatalog> _catalogs;
+  late final BistreLocaleCatalog? _enCatalog;
+  late BistreLocaleCatalog _currentCatalog;
   String _activeLocale, _desiredLocale;
   bool _disposed = false;
 
   String get activeLocale => _activeLocale;
 
-  BistreLocaleCatalog get currentCatalog =>
-      _catalogs[_activeLocale] ?? _catalogs['en'] ?? _emptyFallback;
+  BistreLocaleCatalog get currentCatalog => _currentCatalog;
 
   TextDirection get textDirection {
     final cat = _catalogs[_activeLocale];
@@ -251,8 +263,10 @@ class BistreLocalizationController extends ChangeNotifier {
     final norm = normalizeLocaleCode(locale);
     _desiredLocale = norm;
     if (_activeLocale == norm) return;
-    if (_catalogs.containsKey(norm)) {
+    final next = _catalogs[norm];
+    if (next != null) {
       _activeLocale = norm;
+      _currentCatalog = next;
       notifyListeners();
     }
   }
@@ -270,21 +284,25 @@ class BistreLocalizationController extends ChangeNotifier {
   }
 
   /// Whether [dotKey] exists in the active catalog or English fallback.
-  bool hasKey(String dotKey) =>
-      currentCatalog.messages.containsKey(dotKey) ||
-      (_catalogs['en']?.messages.containsKey(dotKey) ?? false);
+  bool hasKey(String dotKey) {
+    final key = L10nKey.tryFromKey(dotKey);
+    if (key == null) return false;
+    return _currentCatalog.lookup(key) != null ||
+        _enCatalog?.lookup(key) != null;
+  }
 
-  /// Resolves a compile-time checked `L10nKey` with optional ICU arguments.
-  String t(L10nKey key, [Map<String, Object?> args = const {}]) =>
-      tRawKey(key.key, args);
+  /// Resolves a compile-time checked `L10nKey` with optional ICU arguments in O(1).
+  String t(L10nKey key, [Map<String, Object?> args = const {}]) {
+    final pattern =
+        _currentCatalog.lookup(key) ?? _enCatalog?.lookup(key) ?? key.key;
+    return evaluateIcuMessage(pattern, _activeLocale, args);
+  }
 
   /// Resolves a Rust-emitted `DiagnosticKey` dot-key (e.g. `diag.storage.disk_full`) safely.
   String tRawKey(String dotKey, [Map<String, Object?> args = const {}]) {
-    final pattern =
-        currentCatalog.messages[dotKey] ??
-        _catalogs['en']?.messages[dotKey] ??
-        dotKey;
-    return evaluateIcuMessage(pattern, _activeLocale, args);
+    final key = L10nKey.tryFromKey(dotKey);
+    if (key != null) return t(key, args);
+    return evaluateIcuMessage(dotKey, _activeLocale, args);
   }
 
   /// Joins short meta fragments (`Inter · 15px`) with the locale's separator. Each fragment is

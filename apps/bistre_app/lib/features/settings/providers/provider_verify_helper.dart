@@ -103,7 +103,9 @@ String resolveProviderVerifyError(
       'host': l10n.isolateLtr(serverHost.trim()),
     });
   }
-  return l10n.t(L10nKey.byKey[diagnosticKey] ?? L10nKey.providerSetupErrorSave);
+  return l10n.t(
+    L10nKey.tryFromKey(diagnosticKey) ?? L10nKey.providerSetupErrorSave,
+  );
 }
 
 /// Validates custom HTTP headers JSON before calling `saveProviderOverrides`.
