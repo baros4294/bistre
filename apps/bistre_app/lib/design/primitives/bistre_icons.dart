@@ -12,8 +12,6 @@ import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'ink_primitives.dart';
 
-export 'assistant_icons.dart';
-
 /// Bistre's offline-compiled `.vec` UI icons (`assets/icons/ui/*.vec`).
 enum BistreUiIcon {
   sidebar('sidebar'),
@@ -253,6 +251,22 @@ class _BistreIconButtonState extends State<BistreIconButton> {
     );
   }
 }
+
+/// Standard close/dismiss icon button using [BistreUiIcon.close].
+BistreIconButton bistreCloseButton(
+  String semanticsLabel,
+  VoidCallback? onPressed, {
+  Key? key,
+  double size = 13,
+  double dimension = 28,
+}) => BistreIconButton(
+  key: key,
+  icon: BistreUiIcon.close,
+  size: size,
+  dimension: dimension,
+  semanticsLabel: semanticsLabel,
+  onPressed: onPressed,
+);
 
 /// Whether this is a touch-first platform (phone or tablet), where keyboard hints are noise.
 bool get isTouchPlatform =>

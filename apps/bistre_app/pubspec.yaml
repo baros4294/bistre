@@ -28,7 +28,6 @@ flutter:
     - assets/l10n/
     - assets/icons/bistre_icon.vec
     - assets/icons/ui/
-    - assets/icons/assistants/
     - assets/icons/labs/
     # Registered lazily on the first math block (lib/design/theme/math_font_gate.dart).
     - assets/fonts/noto-sans-math-regular.ttf
