@@ -72,7 +72,7 @@ void registerColdStartHandoffsCases() {
       expect(gw.callsTo('listThreads'), isEmpty);
 
       // Complete bootstrap and let post-boot metadata hydration finish.
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       await tester.pumpAndSettle();
 
       expect(ctrl.bootState, BootState.ready);
@@ -151,7 +151,7 @@ void registerColdStartHandoffsCases() {
       await tester.pump();
       expect(consumeCalls, 1);
 
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       await tester.pumpAndSettle();
 
       final attached = ctrl.media
@@ -178,7 +178,10 @@ void registerColdStartHandoffsCases() {
     );
     addTearDown(ctrl.dispose);
 
-    final bootFuture = ctrl.bootstrap('memory', l10nReady: l10nReady.future);
+    final bootFuture = ctrl.lifecycleController.bootstrap(
+      'memory',
+      l10nReady: l10nReady.future,
+    );
     await Future<void>.delayed(Duration.zero);
 
     expect(gw.callsTo('init'), hasLength(1));

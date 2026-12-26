@@ -629,10 +629,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
     return ThreadListTile(
       thread: thread,
       focusNode: _threadFocusNodes.nodeFor(thread.id),
-      runState: ctrl.threadRunState(thread.id),
+      runState: ctrl.agentRunController.threadRunState(thread.id),
       isSelected: isSelected,
       isConfirmingDelete: isConfirmingDelete,
-      isGeneratingTitle: ctrl.isGeneratingTitle(thread.id),
+      isGeneratingTitle: ctrl.sessionOpsController.isGeneratingTitle(thread.id),
       subtitle: subtitle,
       confirmBeforeDelete: ctrl.uiPrefs.confirmBeforeDeletingChat,
       onCancelDelete: isConfirmingDelete

@@ -41,7 +41,7 @@ Future<FolioController> _makeController({RecordingStubGateway? gateway}) async {
     ctrl.dispose();
     await gw.shutdown();
   });
-  await ctrl.bootstrap('memory');
+  await ctrl.lifecycleController.bootstrap('memory');
   return ctrl;
 }
 
@@ -92,7 +92,7 @@ Future<FolioController> _bootTestController(
     onLocaleSynced: l10n.setLocale,
     isDevEnvironment: true,
   );
-  await ctrl.bootstrap('memory');
+  await ctrl.lifecycleController.bootstrap('memory');
   addTearDown(() async {
     ctrl.dispose();
     await gw.shutdown();

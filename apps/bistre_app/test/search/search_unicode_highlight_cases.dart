@@ -131,7 +131,7 @@ void registerSearchUnicodeHighlightTests() {
           final gw = RecordingStubGateway(seedConnectedOpenAi: true);
           final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
           addTearDown(ctrl.dispose);
-          await ctrl.bootstrap('memory');
+          await ctrl.lifecycleController.bootstrap('memory');
           const theme = BistreThemeData.warmSepia;
           const hits = <(String, String, String)>[
             ('\u0130stanbul ferry terminal', 'terminal', 'terminal'),
@@ -192,7 +192,7 @@ void registerSearchUnicodeHighlightTests() {
           final gw = RecordingStubGateway(seedConnectedOpenAi: true);
           final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
           addTearDown(ctrl.dispose);
-          await ctrl.bootstrap('memory');
+          await ctrl.lifecycleController.bootstrap('memory');
           const title = 'Refactor SQLite WAL actor checkpoints';
           final hit = EngineSearchHit(
             nodeId: 'n-wrap',
@@ -245,7 +245,7 @@ void registerSearchUnicodeHighlightTests() {
           final gw = RecordingStubGateway(seedConnectedOpenAi: true);
           final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
           addTearDown(ctrl.dispose);
-          await ctrl.bootstrap('memory');
+          await ctrl.lifecycleController.bootstrap('memory');
           const theme = BistreThemeData.warmSepia;
 
           await pumpFresh(

@@ -37,7 +37,7 @@ void main() {
 
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
     addTearDown(ctrl.dispose);
-    await ctrl.bootstrap('/tmp/test');
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
     await _drainMicrotasks();
     expect(ctrl.activeThread?.id, t1.id);
 
@@ -115,7 +115,7 @@ void main() {
 
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
     addTearDown(ctrl.dispose);
-    await ctrl.bootstrap('/tmp/test');
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
     await _drainMicrotasks();
 
     expect(ctrl.activeThread?.id, t1.id);
@@ -138,7 +138,7 @@ void main() {
 
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
     addTearDown(ctrl.dispose);
-    await ctrl.bootstrap('/tmp/test');
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
     await _drainMicrotasks();
 
     ctrl.session.upsertStartedRun(t1.id, a1.id, 100);
@@ -190,7 +190,7 @@ void main() {
 
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
     addTearDown(ctrl.dispose);
-    await ctrl.bootstrap('/tmp/test');
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
     await _drainMicrotasks();
 
     MarkdownFolioView.parseBlocks('# Cached on thread 1\n\nHello world.');

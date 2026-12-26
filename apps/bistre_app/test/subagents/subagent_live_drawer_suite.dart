@@ -79,7 +79,7 @@ Future<FolioController> _bootDrawerController(
     return onlyActive ? runs.where((r) => r.isActive).toList() : runs;
   });
   final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Untitled');
-  await ctrl.bootstrap('memory');
+  await ctrl.lifecycleController.bootstrap('memory');
   return ctrl;
 }
 
@@ -486,7 +486,7 @@ void registerSubagentLiveDrawerTests() {
       final run = _drawerSubRun(id: 'sub-complete', threadId: thread.id);
       final ctrl = await _bootDrawerController(gw, [run]);
       addTearDown(ctrl.dispose);
-      await ctrl.ensureAgentRunsLoaded();
+      await ctrl.agentRunController.ensureAgentRunsLoaded();
 
       final l10n = await pumpThemed(
         t,
@@ -545,7 +545,7 @@ void registerSubagentLiveDrawerTests() {
       );
       final ctrl = await _bootDrawerController(gw, [run]);
       addTearDown(ctrl.dispose);
-      await ctrl.ensureAgentRunsLoaded();
+      await ctrl.agentRunController.ensureAgentRunsLoaded();
 
       final l10n = await pumpThemed(
         t,

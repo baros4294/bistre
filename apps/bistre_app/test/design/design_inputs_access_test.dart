@@ -459,7 +459,7 @@ void main() {
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
           await tester.pumpAndSettle();
 
-          desk.controller.addAttachment(
+          desk.controller.attachmentController.addAttachment(
             const ComposerAttachment(
               id: 'a1',
               name: 'notes.txt',

@@ -139,7 +139,9 @@ class ChatHeaderActions extends StatelessWidget {
     final ctrl = controller, thread = ctrl.activeThread;
     if (thread == null) return const [];
     final hasMsg = ctrl.visibleBranchNodes.isNotEmpty;
-    final canRegen = !ctrl.isStreaming && !ctrl.isGeneratingTitle(thread.id);
+    final canRegen =
+        !ctrl.isStreaming &&
+        !ctrl.sessionOpsController.isGeneratingTitle(thread.id);
     final compact = isCompactViewport(hostContext);
     return [
       if (compact && (thread.isPinned || hasMsg)) ...[

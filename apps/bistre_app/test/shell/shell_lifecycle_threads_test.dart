@@ -96,7 +96,7 @@ void main() {
   test('deleteThread on only chat and clearAllThreads keep 1 active thread; failed boot recovers', () async {
     final gw = RecordingStubGateway();
     final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    await c.bootstrap('/tmp/test');
+    await c.lifecycleController.bootstrap('/tmp/test');
     expect(c.threads.length, 1);
     final onlyId = c.threads.first.id;
     await c.deleteThread(onlyId);
@@ -117,9 +117,9 @@ void main() {
       isDevEnvironment: true,
     );
     expect(c2.bootState, BootState.loading);
-    await c2.bootstrap('memory');
+    await c2.lifecycleController.bootstrap('memory');
     expect(c2.bootState, BootState.failed);
-    await c2.retryBootstrap();
+    await c2.lifecycleController.retryBootstrap();
     expect((c2.bootState, c2.threads.isNotEmpty), (BootState.ready, true));
     c2.dispose();
     await gw2.shutdown();
@@ -271,7 +271,7 @@ void main() {
       defaultThreadTitle: 'New chat',
       isDevEnvironment: true,
     );
-    await c.bootstrap('memory');
+    await c.lifecycleController.bootstrap('memory');
     addTearDown(() async {
       c.dispose();
       await gw.shutdown();
@@ -477,7 +477,7 @@ void main() {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       await withShell(t, gw: gw, (s) async {
         final ctrl = s.controller;
-        await ctrl.bootstrap(tempDir.path);
+        await ctrl.lifecycleController.bootstrap(tempDir.path);
         await t.pump();
         await t.pump(const Duration(milliseconds: 250));
         expect(ctrl.safeMode, isTrue);

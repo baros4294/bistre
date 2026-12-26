@@ -103,7 +103,7 @@ Widget _phoneUseRow(
     onChanged: onTogglePhoneUse,
     bottom: !isAndroid
         ? null
-        : (ctrl.androidAccessibilityStatus.enabled
+        : (ctrl.hostHandoffController.androidAccessibilityStatus.enabled
                   ? BistreStatusNote(
                       label: tr(L10nKey.settingsAgentPhoneUseEnabled),
                     )

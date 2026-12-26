@@ -264,7 +264,7 @@ void registerControlContrastCases() {
           ctrl.dispose();
           await gw.shutdown();
         });
-        await ctrl.bootstrap('memory');
+        await ctrl.lifecycleController.bootstrap('memory');
         await ctrl.selectThread(th.id);
 
         for (final theme in _allResolvedThemes()) {

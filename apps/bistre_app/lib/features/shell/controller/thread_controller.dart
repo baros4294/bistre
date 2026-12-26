@@ -80,7 +80,7 @@ class ThreadController {
     final tid = _ts.activeThread?.id;
     if (tid == null || items.isEmpty) return;
     for (final att in items) {
-      _folio.sessionController.addAttachment(
+      _folio.attachmentController.addAttachment(
         buildSentAttachmentPreview(_folio, att),
         threadId: tid,
       );
@@ -101,7 +101,8 @@ class ThreadController {
     String body,
     List<ComposerAttachment> threadAttachments,
   ) async {
-    if (!_folio.sessionController.isStillOn(threadId, generation)) return null;
+    if (!_folio.threadActivationController.isStillOn(threadId, generation))
+      return null;
     final inlineRefs = [
       for (final a in threadAttachments)
         if (a.inlineReference.isNotEmpty) a.inlineReference,
@@ -124,7 +125,7 @@ class ThreadController {
         () => _gw.resolveContextMentions(threadId, mentions),
         const EngineResolveContextResponse(),
       );
-      if (!_folio.sessionController.isStillOn(threadId, generation)) {
+      if (!_folio.threadActivationController.isStillOn(threadId, generation)) {
         return null;
       }
       final partitioned = partitionResolvedContextItems(resolved.items);
@@ -176,7 +177,7 @@ class ThreadController {
     }
 
     if (_folio.isThreadStreaming(active.id)) {
-      final queued = await _folio.sessionController.enqueueSteeringMessage(
+      final queued = await _folio.sessionOpsController.enqueueSteeringMessage(
         fullPrompt,
         lane: lane,
         attachments: fileAttachments,
@@ -185,7 +186,10 @@ class ThreadController {
       if (_ses.disposed) return false;
       if (queued) {
         _med.clearAttachmentsFor(active.id);
-        if (_folio.sessionController.isStillOn(active.id, generation)) {
+        if (_folio.threadActivationController.isStillOn(
+          active.id,
+          generation,
+        )) {
           _ts.quotedExcerpt = null;
           _folio.draftSavedState.value = false;
         }
@@ -205,7 +209,7 @@ class ThreadController {
         (_folio.isDefaultThreadTitle(active.title) ||
             active.title.trim().isEmpty);
     if (willAutoTitle) _ts.manuallyRenamedThreads.remove(active.id);
-    unawaited(_folio.sessionController.syncAndroidService());
+    unawaited(_folio.hostHandoffController.syncAndroidService());
     _folio.notify(
       failedMentions.isNotEmpty
           ? StoreMask.run | StoreMask.sessionComposer
@@ -248,7 +252,10 @@ class ThreadController {
             threadId: active.id,
             title: shortTitle,
           );
-          if (_folio.sessionController.isStillOn(active.id, generation)) {
+          if (_folio.threadActivationController.isStillOn(
+            active.id,
+            generation,
+          )) {
             _ts.activeThread = renamed;
           }
         }
@@ -266,7 +273,7 @@ class ThreadController {
       if (_ses.disposed) return false;
       _med.clearAttachmentsFor(active.id);
       _ts.bumpThreadRevision(active.id);
-      if (_folio.sessionController.isStillOn(active.id, generation)) {
+      if (_folio.threadActivationController.isStillOn(active.id, generation)) {
         _ts.appendOptimisticNode(committed);
         _ts.quotedExcerpt = null;
         _folio.draftSavedState.value = false;
@@ -286,7 +293,7 @@ class ThreadController {
       return true;
     } catch (e) {
       _ses.clearPendingRunStart(active.id, generation: startGen);
-      unawaited(_folio.sessionController.syncAndroidService());
+      unawaited(_folio.hostHandoffController.syncAndroidService());
       _folio.fail(e, threadId: active.id);
       return false;
     }
@@ -385,7 +392,7 @@ class ThreadController {
       final fork = await _gw.forkThread(threadId: tid, nodeId: nodeId);
       if (_ses.disposed) return;
       _ts.upsertThread(fork, reorder: true);
-      await _folio.sessionController.activateThread(fork);
+      await _folio.threadActivationController.activateThread(fork);
       if (_ses.disposed) return;
       _folio.showToast(L10nKey.toastBranched);
       _folio.notify(StoreMask.threadSwitch);
@@ -494,7 +501,7 @@ class ThreadController {
           if (_folio.isThreadStreaming(tid)) {
             unawaited(cancelStreamingFor(tid));
           }
-          if (_folio.sessionController.isStillOn(tid, gen)) {
+          if (_folio.threadActivationController.isStillOn(tid, gen)) {
             _folio.selectSiblingNodeById(parentUserId, previousNodeId);
           }
         },
@@ -596,7 +603,7 @@ class ThreadController {
     if (target == null) return;
     if (_ts.activeThread?.id != target.id) _ses.chatState.dictationSeq++;
     await _folio.guardVoid(() async {
-      await _folio.sessionController.activateThread(target);
+      await _folio.threadActivationController.activateThread(target);
       _folio.notify(
         StoreMask.threadSwitch |
             _folio.settingsController.dismissSettingsForChatMask(),
@@ -626,7 +633,7 @@ class ThreadController {
     if (_ses.disposed) return;
     _ts.upsertThread(created, reorder: true);
     final (_, health, stats) = await (
-      _folio.sessionController.activateThread(created),
+      _folio.threadActivationController.activateThread(created),
       _gw.getHealth(),
       _gw.getStorageStats(),
     ).wait;
@@ -662,7 +669,9 @@ class ThreadController {
       } else if (_ts.activeThread?.id == threadId) {
         await (_prefs.uiPrefs.newChatAfterDelete
             ? createNewFolio()
-            : _folio.sessionController.activateThread(_ts.threads.first));
+            : _folio.threadActivationController.activateThread(
+                _ts.threads.first,
+              ));
       }
       if (_ses.disposed) return;
       await refreshStorageHealth(_folio);
@@ -1388,7 +1397,7 @@ class ThreadController {
     );
     if (_ses.disposed) return false;
     _ts.upsertThread(created, reorder: true);
-    await _folio.sessionController.activateThread(created);
+    await _folio.threadActivationController.activateThread(created);
     if (_ses.disposed) return false;
     await _refreshContextBreakdownNow(created.id);
     _folio.showToast(L10nKey.toastResumedFromSummary);

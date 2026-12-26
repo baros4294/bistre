@@ -22,11 +22,11 @@ class FloatingVoicePill extends StatelessWidget {
   final FolioController controller;
 
   static bool shows(FolioController ctrl) =>
-      ctrl.dictatingActive ||
-      ctrl.dictationPaused ||
-      ctrl.liveVoiceActive ||
-      ctrl.liveVoiceConnecting ||
-      ctrl.liveVoiceError != null;
+      ctrl.voiceController.dictatingActive ||
+      ctrl.voiceController.dictationPaused ||
+      ctrl.voiceController.liveVoiceActive ||
+      ctrl.voiceController.liveVoiceConnecting ||
+      ctrl.voiceController.liveVoiceError != null;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -42,21 +42,25 @@ class FloatingVoicePill extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final mediaWidth = MediaQuery.sizeOf(context).width;
     final scaledBody = MediaQuery.textScalerOf(context).scale(14);
-    final hasError = ctrl.liveVoiceError != null;
-    final isLive = ctrl.liveVoiceActive || ctrl.liveVoiceConnecting || hasError;
-    final isActivelyListening = !hasError && !ctrl.dictationPaused;
+    final hasError = ctrl.voiceController.liveVoiceError != null;
+    final isLive =
+        ctrl.voiceController.liveVoiceActive ||
+        ctrl.voiceController.liveVoiceConnecting ||
+        hasError;
+    final isActivelyListening =
+        !hasError && !ctrl.voiceController.dictationPaused;
     final showHandsFreeSeal =
         isLive &&
-        ctrl.liveVoiceHandsFree &&
+        ctrl.voiceController.liveVoiceHandsFree &&
         mediaWidth >= 480 &&
         scaledBody <= 20;
 
     final fallbackStatusText = hasError
-        ? l10n.tRawKey(ctrl.liveVoiceError!)
+        ? l10n.tRawKey(ctrl.voiceController.liveVoiceError!)
         : l10n.t(
-            isLive && ctrl.liveVoiceState == 'connecting'
+            isLive && ctrl.voiceController.liveVoiceState == 'connecting'
                 ? L10nKey.composerLiveVoiceConnecting
-                : !isLive && ctrl.dictationPaused
+                : !isLive && ctrl.voiceController.dictationPaused
                 ? L10nKey.voicePillPaused
                 : L10nKey.voicePillListening,
           );
@@ -79,16 +83,20 @@ class FloatingVoicePill extends StatelessWidget {
         Flexible(
           flex: 2,
           child: ValueListenableBuilder<int>(
-            valueListenable: ctrl.liveVoiceTranscriptNotifier,
+            valueListenable: ctrl.voiceController.liveVoiceTranscriptNotifier,
             builder: (_, _, _) => BistreLiveStatus.text(
-              !hasError && isLive && ctrl.liveVoiceTranscript.isNotEmpty
+              !hasError &&
+                      isLive &&
+                      ctrl.voiceController.liveVoiceTranscript.isNotEmpty
                   ? l10n.t(L10nKey.composerLiveVoiceLine, {
                       'speaker': l10n.t(
-                        ctrl.liveVoiceTranscriptIsUser
+                        ctrl.voiceController.liveVoiceTranscriptIsUser
                             ? L10nKey.shellRoleUser
                             : L10nKey.shellRoleAssistant,
                       ),
-                      'text': l10n.isolate(ctrl.liveVoiceTranscript),
+                      'text': l10n.isolate(
+                        ctrl.voiceController.liveVoiceTranscript,
+                      ),
                     })
                   : fallbackStatusText,
               color: hasError ? theme.statusErr : theme.inkPrimary,
@@ -112,14 +120,14 @@ class FloatingVoicePill extends StatelessWidget {
             child: _pillTextAction(
               theme,
               l10n.t(
-                ctrl.dictationPaused
+                ctrl.voiceController.dictationPaused
                     ? L10nKey.voicePillResumeMic
                     : L10nKey.voicePillPauseMic,
               ),
               () => unawaited(
-                ctrl.dictationPaused
-                    ? ctrl.resumeDictation()
-                    : ctrl.pauseDictation(),
+                ctrl.voiceController.dictationPaused
+                    ? ctrl.voiceController.resumeDictation()
+                    : ctrl.voiceController.pauseDictation(),
               ),
             ),
           ),
@@ -129,15 +137,18 @@ class FloatingVoicePill extends StatelessWidget {
             BistreUiIcon.audioLines,
             theme.accentWax,
             l10n.t(L10nKey.voicePillStartLive),
-            () => unawaited(ctrl.escalateDictationToLiveVoice()),
+            () =>
+                unawaited(ctrl.voiceController.escalateDictationToLiveVoice()),
           ),
           const SizedBox(width: 2),
           _pillIconBtn(
             theme,
-            ctrl.dictationPaused ? BistreUiIcon.close : BistreUiIcon.stop,
+            ctrl.voiceController.dictationPaused
+                ? BistreUiIcon.close
+                : BistreUiIcon.stop,
             theme.inkPrimary,
             l10n.t(L10nKey.voicePillStop),
-            () => unawaited(ctrl.stopDictation()),
+            () => unawaited(ctrl.voiceController.stopDictation()),
             circled: true,
           ),
         ] else ...[
@@ -145,7 +156,7 @@ class FloatingVoicePill extends StatelessWidget {
             _pillTextAction(
               theme,
               l10n.t(L10nKey.commonRetry),
-              () => unawaited(ctrl.toggleLiveVoiceSession()),
+              () => unawaited(ctrl.voiceController.toggleLiveVoiceSession()),
             ).flexible,
             const SizedBox(width: 2),
             _pillIconBtn(
@@ -154,18 +165,18 @@ class FloatingVoicePill extends StatelessWidget {
               theme.inkSecondary,
               l10n.t(L10nKey.sidebarSettings),
               () {
-                unawaited(ctrl.stopLiveVoice());
+                unawaited(ctrl.voiceController.stopLiveVoice());
                 ctrl.openSettings(SettingsTab.providers);
               },
             ),
             const SizedBox(width: 2),
-          ] else if (ctrl.liveVoiceHandsFree) ...[
+          ] else if (ctrl.voiceController.liveVoiceHandsFree) ...[
             _pillIconBtn(
               theme,
               BistreUiIcon.mic,
               theme.accentWax,
               l10n.t(L10nKey.voicePillContinue),
-              () => unawaited(ctrl.runHandsFreeVoiceTurn()),
+              () => unawaited(ctrl.voiceController.runHandsFreeVoiceTurn()),
             ),
             const SizedBox(width: 2),
           ],
@@ -174,7 +185,7 @@ class FloatingVoicePill extends StatelessWidget {
             BistreUiIcon.stop,
             theme.statusErr,
             l10n.t(L10nKey.voicePillEndLive),
-            () => unawaited(ctrl.stopLiveVoice()),
+            () => unawaited(ctrl.voiceController.stopLiveVoice()),
             circled: true,
           ),
         ],

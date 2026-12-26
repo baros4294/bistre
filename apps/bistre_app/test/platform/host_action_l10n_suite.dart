@@ -163,10 +163,10 @@ void main() {
         defaultThreadTitle: 'Untitled',
         translateKey: vi.t,
       );
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       addTearDown(ctrl.dispose);
 
-      await ctrl.handleHostActionRequested(
+      await ctrl.hostHandoffController.handleHostActionRequested(
         const HostActionRequestedEvent(
           threadId: 'thread-1',
           runId: 'run-1',
@@ -174,7 +174,7 @@ void main() {
           actionJson: '{not json',
         ),
       );
-      await ctrl.handleHostActionRequested(
+      await ctrl.hostHandoffController.handleHostActionRequested(
         const HostActionRequestedEvent(
           threadId: 'thread-1',
           runId: 'run-1',
@@ -580,18 +580,18 @@ void main() {
       isAndroidOverride: true,
     );
     expect(replayed, 'Shared before boot');
-    ctrl.handleSharedText(replayed!);
+    ctrl.hostHandoffController.handleSharedText(replayed!);
     expect(ctrl.draftInsert, isNull);
 
-    await ctrl.bootstrap('memory');
+    await ctrl.lifecycleController.bootstrap('memory');
     await Future<void>.delayed(Duration.zero);
     expect(ctrl.draftInsert?.text, 'Shared before boot');
 
     // Warm-start share, workspace sync conflict/error, and picker recovery callbacks.
     final detachAll = BistreAndroidHostCallbacks.attachAll(
-      onSharedText: ctrl.handleSharedText,
-      onWorkspaceSync: ctrl.handleWorkspaceSyncResult,
-      onPendingPicker: ctrl.handlePendingPickerResult,
+      onSharedText: ctrl.hostHandoffController.handleSharedText,
+      onWorkspaceSync: ctrl.hostHandoffController.handleWorkspaceSyncResult,
+      onPendingPicker: ctrl.hostHandoffController.handlePendingPickerResult,
     );
     addTearDown(detachAll);
 
@@ -854,7 +854,10 @@ void main() {
         await gw.shutdown();
       });
 
-      await ctrl.bootstrap('/tmp/bistre_defer_test', deferPostBoot: true);
+      await ctrl.lifecycleController.bootstrap(
+        '/tmp/bistre_defer_test',
+        deferPostBoot: true,
+      );
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 50));
 

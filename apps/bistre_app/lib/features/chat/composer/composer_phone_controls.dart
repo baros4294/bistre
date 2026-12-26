@@ -440,7 +440,7 @@ Widget buildComposerSendActions(
   final theme = BistreTheme.of(context),
       l10n = BistreLocalizations.of(context),
       streaming = ctrl.isStreaming,
-      dictating = ctrl.dictatingActive;
+      dictating = ctrl.voiceController.dictatingActive;
   return bistreWrap(
     [
       if (streaming && hasText)

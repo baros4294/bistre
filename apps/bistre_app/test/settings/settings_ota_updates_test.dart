@@ -417,7 +417,7 @@ void main() {
           ctrl.dispose();
           await gw.shutdown();
         });
-        await ctrl.bootstrap('memory');
+        await ctrl.lifecycleController.bootstrap('memory');
         final l10n = await pumpFresh(
           tester,
           Center(
@@ -470,7 +470,7 @@ void main() {
           }
           await gw.shutdown();
         });
-        await ctrl.bootstrap('memory');
+        await ctrl.lifecycleController.bootstrap('memory');
         final l10n = await pumpFresh(
           tester,
           StatefulBuilder(
@@ -528,7 +528,7 @@ void main() {
           await t.pump(const Duration(seconds: 1));
         }
         expect(gw.callsTo('checkForUpdates'), isEmpty);
-        await t.runAsync<void>(s.controller.shutdownEngine);
+        await t.runAsync<void>(s.controller.lifecycleController.shutdownEngine);
         expect(s.controller.session.otaAutoCheckTimer, isNull);
         await t.pump(SessionStore.kDeferredOtaCheckDelay);
         expect(gw.callsTo('checkForUpdates'), isEmpty);

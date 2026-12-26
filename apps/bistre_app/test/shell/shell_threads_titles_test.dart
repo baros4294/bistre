@@ -42,7 +42,7 @@ void main() {
     (t) async {
       final (gw, unseen, never, seen) = await seedUnreadRunsGateway();
       await withShell(t, gw: gw, (s) async {
-        final c = s.controller, rs = c.threadRunState;
+        final c = s.controller, rs = c.agentRunController.threadRunState;
         const idle = ThreadRunState.idle;
         expect(
           (c.activeThread?.id, rs(unseen.id), rs(seen.id), rs(never.id)),
@@ -285,7 +285,10 @@ void main() {
         );
 
         // Deleting a thread clears its live streaming state.
-        c.attachLocalFile('/tmp/alpha.txt', threadId: a.id);
+        c.attachmentController.attachLocalFile(
+          '/tmp/alpha.txt',
+          threadId: a.id,
+        );
         await c.deleteThread(a.id);
         await pumpFrames(t);
         expect(c.isThreadStreaming(a.id), isFalse);
@@ -585,7 +588,7 @@ void main() {
           EngineSettingMutation.boolValue('sidebar_open', nextSidebar),
           quiet: true,
         );
-        await c.shutdownEngine();
+        await c.lifecycleController.shutdownEngine();
         expect(s.gateway.settings.sidebarOpen, nextSidebar);
         expect(s.gateway.settings.windowBoundsJson, contains('1100'));
       });
@@ -605,7 +608,7 @@ void main() {
         c.dispose();
         await gw.shutdown();
       });
-      await c.bootstrap('/tmp/bistre_quick_setup_err');
+      await c.lifecycleController.bootstrap('/tmp/bistre_quick_setup_err');
       final l = await pumpFresh(
         t,
         SingleChildScrollView(

@@ -624,7 +624,9 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_mcp_token_two_press');
+      await ctrl.lifecycleController.bootstrap(
+        '/tmp/bistre_mcp_token_two_press',
+      );
 
       final l10n = await pumpFresh(
         t,
@@ -679,7 +681,7 @@ Future<(RecordingStubGateway, FolioController, String)> _bootedBudgetChat({
     gw.kvMeta['thread_spend_limit:${thread.id}'] = chatCapMicros.toString();
   }
   final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-  await ctrl.bootstrap('/tmp/bistre_budget_test');
+  await ctrl.lifecycleController.bootstrap('/tmp/bistre_budget_test');
   await ctrl.selectThread(thread.id);
   return (gw, ctrl, user.id);
 }

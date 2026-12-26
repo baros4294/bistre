@@ -283,7 +283,7 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_a11y_labels');
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_a11y_labels');
 
       final l10n = await pumpFresh(
         tester,
@@ -374,7 +374,7 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_test');
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_test');
 
       final ollama = await ctrl.createProvider(
         name: 'Ollama',
@@ -455,7 +455,7 @@ void main() {
         c.dispose();
         await gw.shutdown();
       });
-      await c.bootstrap('/tmp/bistre_test');
+      await c.lifecycleController.bootstrap('/tmp/bistre_test');
 
       await c.fetchModelsForProvider('openai');
       expect(
@@ -491,7 +491,7 @@ void main() {
         c.dispose();
         await gw.shutdown();
       });
-      await c.bootstrap('/tmp/bistre_test');
+      await c.lifecycleController.bootstrap('/tmp/bistre_test');
 
       ModelConfigOverride? saved;
       final provider = c.providers.firstWhere((p) => p.id == 'openai');
@@ -635,7 +635,7 @@ void main() {
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('/tmp/bistre_enter_save_key');
+    await ctrl.lifecycleController.bootstrap('/tmp/bistre_enter_save_key');
 
     await pumpFresh(
       t,
@@ -688,7 +688,9 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_adv_json_validation');
+      await ctrl.lifecycleController.bootstrap(
+        '/tmp/bistre_adv_json_validation',
+      );
 
       final provider = ctrl.providers.firstWhere((p) => p.id == 'openai');
       final l10n = await pumpFresh(
@@ -775,7 +777,7 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_key_two_press');
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_key_two_press');
 
       Future<BistreLocalizationController> mountCard(
         List<String> keys, {

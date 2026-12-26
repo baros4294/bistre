@@ -126,7 +126,7 @@ bootSlowFastController() async {
   final (gw, slow, fast) = seedThreadPair('Slow', 'Fast', firstMsg: 'slow msg');
   gw.seedNode(threadId: fast.id, role: 'user', content: 'fast msg');
   final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-  await c.bootstrap('memory');
+  await c.lifecycleController.bootstrap('memory');
   final gate = Completer<void>();
   gw.on<EngineThreadSnapshot>('loadThreadSnapshot', (call) async {
     final req = call.arg(0)! as EngineThreadSnapshotRequest;
@@ -430,7 +430,7 @@ pumpMobileSettingsWorkspace(WidgetTester t) async {
   addTearDown(t.view.resetViewInsets);
   final gw = RecordingStubGateway(seedConnectedOpenAi: true);
   final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-  await ctrl.bootstrap('/tmp/bistre_test');
+  await ctrl.lifecycleController.bootstrap('/tmp/bistre_test');
   final l10n = await pumpFresh(
     t,
     MediaQuery.fromView(

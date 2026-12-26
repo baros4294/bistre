@@ -346,7 +346,7 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_studio_headers');
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_studio_headers');
       final l10n = loadShellCatalogs();
       Finder ink(String s) =>
           find.byWidgetPredicate((w) => w is InkText && w.data == s);

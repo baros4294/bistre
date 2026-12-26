@@ -67,7 +67,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       : null;
 
   Object _currentKey(FolioController c) {
-    final a = c.allThreadNodes, v = c.visibleBranchNodes, p = c.checkpoints;
+    final a = c.visibleBranchNodes, v = c.visibleBranchNodes, p = c.checkpoints;
     return (a, a.length, v, v.length, p, p.length);
   }
 
@@ -77,7 +77,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     if (key == _cacheKey) return _cachedTurns;
     _cacheKey = key;
     return _cachedTurns = buildRewindTurnEntries(
-      c.allThreadNodes,
+      c.visibleBranchNodes,
       c.visibleBranchNodes,
       c.checkpoints,
     );

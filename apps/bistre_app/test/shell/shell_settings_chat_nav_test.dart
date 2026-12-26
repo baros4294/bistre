@@ -244,7 +244,7 @@ void main() {
     ctrl
       ..closeWorkbench()
       ..prefs.settingsOpen = false;
-    await ctrl.bootstrap('memory');
+    await ctrl.lifecycleController.bootstrap('memory');
     expect(ctrl.bootState, BootState.ready);
 
     var panelBumps = 0;

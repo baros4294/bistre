@@ -78,7 +78,7 @@ void registerLivingFolioContextTodoTests() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       await ctrl.submitPassage('Review @file:src/lib.rs and @file:.env please');
 
       expect(gw.callsTo('resolveContextMentions'), hasLength(1));
@@ -126,7 +126,7 @@ void registerLivingFolioContextTodoTests() {
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('memory');
+    await ctrl.lifecycleController.bootstrap('memory');
     await ctrl.addWorkspaceFolder(rootA.path);
     await ctrl.addWorkspaceFolder(rootB.path);
     await ctrl.setActiveWorkspaceFolder(rootA.path);
@@ -160,7 +160,7 @@ void registerLivingFolioContextTodoTests() {
         await gw.shutdown();
       });
       await tester.runAsync(() async {
-        await ctrl.bootstrap('memory');
+        await ctrl.lifecycleController.bootstrap('memory');
         await ctrl.addWorkspaceFolder(root.path);
         await ctrl.loadWorkspaceEntries();
       });
@@ -266,7 +266,7 @@ void registerLivingFolioContextTodoTests() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       final l10n = loadShellCatalogs();
       final items = buildComposerTriggerItems('/', '', l10n, ctrl);
       final triggers = items.map((e) => e.token.trim()).toSet();
@@ -346,7 +346,7 @@ void registerLivingFolioContextTodoTests() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
 
       Future<void> pressEscape() async {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -459,7 +459,7 @@ void registerLivingFolioContextTodoTests() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       final beforeCalls = gw.callsTo('listTodosForBranch').length;
 
       // Running or read-only todo calls must not trigger a refresh.
@@ -599,7 +599,7 @@ void registerLivingFolioContextTodoTests() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       await pumpEventQueue();
       expect(ctrl.activeTodos.single.title, 'Task B');
 
@@ -670,7 +670,7 @@ void registerLivingFolioContextTodoTests() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('memory');
+      await ctrl.lifecycleController.bootstrap('memory');
       await pumpEventQueue();
       expect(ctrl.activeTodos.single.title, 'Fresh B');
 

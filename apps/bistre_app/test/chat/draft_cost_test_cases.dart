@@ -42,7 +42,7 @@ void registerDraftCostTests() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_composer_debounce');
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_composer_debounce');
       await pumpFresh(
         tester,
         FolioComposer(controller: ctrl, focusNode: focus),

@@ -120,7 +120,9 @@ void main() {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_settings_parity_platform');
+      await ctrl.lifecycleController.bootstrap(
+        '/tmp/bistre_settings_parity_platform',
+      );
       await ctrl.refreshSettingsProjection();
 
       await pumpFresh(

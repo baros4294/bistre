@@ -245,7 +245,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   int _liveSize() {
     final turn = widget.controller.liveTurn.value;
     var size = (turn?.textLength ?? 0) + (turn?.thinkingLength ?? 0);
-    for (final row in widget.controller.toolActivities) {
+    for (final row in widget.controller.toolApprovalController.toolActivities) {
       size += 1 + row.outputText.length + (row.diffText?.length ?? 0);
     }
     return size;
@@ -759,7 +759,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           committedDurationMs: proj.trailingDurationMs,
           hasSignature: proj.trailingHasSignature,
           toolActivities: uncommittedToolRows(
-            ctrl.toolActivities,
+            ctrl.toolApprovalController.toolActivities,
             proj.committedToolCallIds,
           ),
           prefs: ctrl.uiPrefs,
@@ -767,7 +767,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           onCopyCode: ctrl.copyCode,
           onOpenLink: ctrl.openLink,
           onQuoteThinking: widget.onReplyToPassage,
-          onToolApproval: ctrl.respondToolApproval,
+          onToolApproval: ctrl.toolApprovalController.respondToolApproval,
           onRewindCheckpoint: rewindCp,
         ),
       );
@@ -942,7 +942,10 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             renderTurn: row.turn,
             onRewindCheckpoint: rewindCp,
             speakingNodeIdListenable: ctrl.speakingNodeIdNotifier,
-            onSpeak: when(isAst, () => ctrl.speakAssistantMessage(id, text)),
+            onSpeak: when(
+              isAst,
+              () => ctrl.voiceController.speakAssistantMessage(id, text),
+            ),
             onEditResend: row.role == 'user' && idle
                 ? (e) => ctrl.editUserMessageAndResend(id, e)
                 : null,

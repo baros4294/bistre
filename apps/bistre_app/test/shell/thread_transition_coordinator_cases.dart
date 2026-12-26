@@ -24,7 +24,7 @@ void registerThreadTransitionCoordinatorTests() {
       ..seedNode(threadId: threadB.id, role: 'user', content: 'Message B')
       ..seedNode(threadId: threadC.id, role: 'user', content: 'Message C');
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    await ctrl.bootstrap('/tmp/test');
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
     await _drainMicrotasks();
     expect(ctrl.activeThread?.id, threadA.id);
 
@@ -80,7 +80,7 @@ void registerThreadTransitionCoordinatorTests() {
     final threadA = gw.seedThread(title: 'Thread A', updatedAtMs: 200);
     final threadB = gw.seedThread(title: 'Thread B', updatedAtMs: 100);
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    await ctrl.bootstrap('/tmp/test');
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
     await _drainMicrotasks();
     expect(ctrl.activeThread?.id, threadA.id);
 
@@ -89,7 +89,9 @@ void registerThreadTransitionCoordinatorTests() {
       ..gate('saveDraft')
       ..gate('loadThreadSnapshot');
 
-    final switchFuture = ctrl.activateThread(threadB);
+    final switchFuture = ctrl.threadActivationController.activateThread(
+      threadB,
+    );
     expect(ctrl.isSwitchingThread, isTrue);
     final sent = await ctrl.submitPassage('should be blocked');
     expect(sent, isFalse);
@@ -114,12 +116,12 @@ void registerThreadTransitionCoordinatorTests() {
     final threadA = gw.seedThread(title: 'Thread A', updatedAtMs: 200);
     final threadB = gw.seedThread(title: 'Thread B', updatedAtMs: 100);
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    await ctrl.bootstrap('/tmp/test');
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
     await _drainMicrotasks();
     expect(ctrl.activeThread?.id, threadA.id);
 
     gw.gate('loadThreadSnapshot');
-    final switchB = ctrl.activateThread(threadB);
+    final switchB = ctrl.threadActivationController.activateThread(threadB);
     await _drainMicrotasks();
     expect(ctrl.isSwitchingThread, isTrue);
 
@@ -140,7 +142,7 @@ void registerThreadTransitionCoordinatorTests() {
     final threadA = gw.seedThread(title: 'Thread A', updatedAtMs: 200);
     final threadB = gw.seedThread(title: 'Thread B', updatedAtMs: 100);
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    await ctrl.bootstrap('/tmp/test');
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
     await _drainMicrotasks();
     expect(ctrl.activeThread?.id, threadA.id);
 
@@ -151,7 +153,7 @@ void registerThreadTransitionCoordinatorTests() {
       return buildStubThreadSnapshot(gw, req);
     });
 
-    final switchB = ctrl.activateThread(threadB);
+    final switchB = ctrl.threadActivationController.activateThread(threadB);
     await _drainMicrotasks();
     expect(ctrl.isSwitchingThread, isTrue);
 
@@ -175,7 +177,7 @@ void registerThreadTransitionCoordinatorTests() {
     final threadA = gw.seedThread(title: 'Thread A', updatedAtMs: 200);
     final threadB = gw.seedThread(title: 'Thread B', updatedAtMs: 100);
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    await ctrl.bootstrap('/tmp/test');
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
     await _drainMicrotasks();
     gw.calls.clear();
 
@@ -213,7 +215,7 @@ void registerThreadTransitionCoordinatorTests() {
     final threadA = gw.seedThread(title: 'Thread A', updatedAtMs: 200);
     final threadB = gw.seedThread(title: 'Thread B', updatedAtMs: 100);
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    await ctrl.bootstrap('/tmp/test');
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
     await _drainMicrotasks();
 
     final timeline = <String>[];
@@ -232,7 +234,7 @@ void registerThreadTransitionCoordinatorTests() {
     final switchB = ctrl.selectThread(threadB.id);
     await _drainMicrotasks();
 
-    final shutdownFuture = ctrl.shutdownEngine();
+    final shutdownFuture = ctrl.lifecycleController.shutdownEngine();
     await _drainMicrotasks();
     expect(timeline, isEmpty);
 

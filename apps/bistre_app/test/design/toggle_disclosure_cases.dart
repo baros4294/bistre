@@ -271,7 +271,7 @@ void registerToggleAndDisclosureSemanticsTests() {
           defaultThreadTitle: 'New chat',
         );
         addTearDown(ctrl.dispose);
-        await ctrl.bootstrap('memory');
+        await ctrl.lifecycleController.bootstrap('memory');
         await ctrl.fetchModelsForProvider('openai');
         await ctrl.fetchModelsForProvider('extra_local');
 
@@ -412,7 +412,7 @@ void registerToggleAndDisclosureSemanticsTests() {
           defaultThreadTitle: 'New chat',
         );
         addTearDown(ctrl.dispose);
-        await ctrl.bootstrap('memory');
+        await ctrl.lifecycleController.bootstrap('memory');
 
         final l10n = await pumpFresh(
           t,

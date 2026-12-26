@@ -28,7 +28,7 @@ void registerReadingPrimitivesTests() {
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('memory');
+    await ctrl.lifecycleController.bootstrap('memory');
 
     expect(ctrl.codeWrapFor(1024, textScale: 2.0), isTrue);
     expect(ctrl.codeWrapFor(1024), isFalse);

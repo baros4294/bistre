@@ -121,8 +121,8 @@ void registerLabeledSemanticsTests() {
         final thread = gw.seedThread(title: 'Design Notes');
         final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
         addTearDown(ctrl.dispose);
-        await ctrl.bootstrap('memory');
-        await tester.runAsync(ctrl.pauseDictation);
+        await ctrl.lifecycleController.bootstrap('memory');
+        await tester.runAsync(ctrl.voiceController.pauseDictation);
 
         final hit = EngineSearchHit(
           nodeId: 'n1',
@@ -305,7 +305,7 @@ void registerLabeledSemanticsTests() {
           );
         final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
         addTearDown(ctrl.dispose);
-        await ctrl.bootstrap('memory');
+        await ctrl.lifecycleController.bootstrap('memory');
         await ctrl.selectThread(thread.id);
 
         final l10n = await pumpFresh(
