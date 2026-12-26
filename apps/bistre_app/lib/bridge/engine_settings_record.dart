@@ -56,7 +56,6 @@ List<T> jsonMapList<T>(Object? raw, T Function(Map<String, Object?>) fn) =>
 class EngineSettings {
   const EngineSettings({
     this.theme = 'system',
-    this.layoutMode = 'bubbles',
     this.locale = 'en',
     this.trustPreset = 'guided_craft',
     this.walletDailyCeilingMicros = 5000000,
@@ -99,7 +98,7 @@ class EngineSettings {
     this.maskWindowTitleAndNotifications = false,
   });
 
-  final String theme, layoutMode, locale, trustPreset;
+  final String theme, locale, trustPreset;
   final int? walletDailyCeilingMicros;
   final bool providerStatelessDefault, sidebarOpen, sendOnEnter;
   final bool reduceMotionOverride, showTokenMetrics, otaAutoCheck;
@@ -119,7 +118,6 @@ class EngineSettings {
 
   EngineSettings copyWith({
     String? theme,
-    String? layoutMode,
     String? locale,
     String? trustPreset,
     int? walletDailyCeilingMicros,
@@ -163,7 +161,6 @@ class EngineSettings {
     bool? maskWindowTitleAndNotifications,
   }) => EngineSettings(
     theme: theme ?? this.theme,
-    layoutMode: layoutMode ?? this.layoutMode,
     locale: locale ?? this.locale,
     trustPreset: trustPreset ?? this.trustPreset,
     walletDailyCeilingMicros: setWalletUnlimited
@@ -215,7 +212,6 @@ class EngineSettings {
 
   Map<String, Object?> toJson() => {
     'theme': theme,
-    'layout_mode': layoutMode,
     'locale': locale,
     'trust_preset': trustPreset,
     'wallet_daily_ceiling_micros': walletDailyCeilingMicros,
@@ -267,7 +263,6 @@ class EngineSettings {
 
   static EngineSettings fromJson(Map<String, Object?> m) => EngineSettings(
     theme: _normalizeTheme(jsonStr(m, 'theme', 'system')),
-    layoutMode: jsonStr(m, 'layout_mode', 'bubbles'),
     locale: jsonStr(m, 'locale', 'en'),
     trustPreset: jsonStr(m, 'trust_preset', 'guided_craft'),
     walletDailyCeilingMicros: jsonOptInt(m, 'wallet_daily_ceiling_micros'),

@@ -313,10 +313,10 @@ fn reasoning_effort_uses_localized_keys_and_locale_keeps_autonyms()
 }
 
 #[test]
-fn legacy_layout_mode_deserializes_compatibly_without_ui_projection()
+fn unknown_settings_keys_deserialize_cleanly_without_ui_projection()
 -> Result<(), Box<dyn std::error::Error>> {
     let settings: AppSettings = serde_json::from_str(r#"{"layout_mode":"open_folio"}"#)?;
-    assert_eq!(settings.layout_mode, "open_folio");
+    assert_eq!(settings, AppSettings::default());
 
     let legacy_id: SettingId = serde_json::from_str(r#""layout_mode""#)?;
     assert_eq!(legacy_id, SettingId::Unknown);
@@ -329,6 +329,9 @@ fn legacy_layout_mode_deserializes_compatibly_without_ui_projection()
         .iter()
         .flat_map(|sec| sec.rows.iter())
         .any(|row| row.anchor_key == "appearance.layout");
-    assert!(!has_layout_row, "layout_mode must not project into UI rows");
+    assert!(
+        !has_layout_row,
+        "unknown settings keys must not project into UI rows"
+    );
     Ok(())
 }
