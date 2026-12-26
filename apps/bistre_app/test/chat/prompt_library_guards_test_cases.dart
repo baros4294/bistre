@@ -29,17 +29,12 @@ void registerPromptLibraryGuardsTests() {
       final writable = '${dir.path}${Platform.pathSeparator}prompts.json';
       var saveTarget = dir.path;
       var commitOk = true;
-      Completer<void>? opDone;
       BistreFileTransferHost.requireSafCommitOverride = true;
       addTearDown(() {
         BistreFileTransferHost.requireSafCommitOverride = null;
         if (dir.existsSync()) dir.deleteSync(recursive: true);
       });
       mockHostChannel(t, (call) {
-        if (call.method == 'commitSavedFile' ||
-            call.method == 'discardSavedFile') {
-          if (opDone != null && !opDone!.isCompleted) opDone!.complete();
-        }
         return switch (call.method) {
           'saveLocalFile' => saveTarget,
           'commitSavedFile' => commitOk,
@@ -55,35 +50,42 @@ void registerPromptLibraryGuardsTests() {
           body: 'Verify edge cases.',
         ),
       );
-      Future<void> triggerExport() async {
-        opDone = Completer<void>();
-        await t.tap(find.byKey(const Key('composer_prompts_export_btn')));
-        for (var i = 0; i < 40 && !opDone!.isCompleted; i++) {
-          await t.pump();
-          await t.runAsync(dir.exists);
-        }
-        await pumpFrames(t, 4);
-      }
+
+      final filesByPath = <String, File>{
+        dir.path: File(dir.path),
+        writable: File(writable),
+      };
 
       await withShell(t, (s) async {
+        final exportBtn = find.byKey(const Key('composer_prompts_export_btn'));
+        Future<bool> triggerExport() async {
+          final wrote = await runAndAwaitFileWrite(
+            t,
+            filesByPath: filesByPath,
+            trigger: () => t.tap(exportBtn),
+          );
+          expect(t.widget<EngravedButton>(exportBtn).onPressed, isNotNull);
+          return wrote;
+        }
+
         await t.tap(find.byKey(const Key('composer_prompts_button')));
         await t.pumpAndSettle();
 
         // Destination is a directory so File.writeAsString throws (writeFailed).
-        await triggerExport();
+        expect(await triggerExport(), isFalse);
         expect(s.controller.toastKey, L10nKey.diagStorageIoError);
         expect(s.controller.toast.value?.tone, ToastTone.error);
 
         // Destination is writable, but Android SAF commit fails (commitFailed).
         saveTarget = writable;
         commitOk = false;
-        await triggerExport();
+        expect(await triggerExport(), isTrue);
         expect(s.controller.toastKey, L10nKey.diagStorageIoError);
         expect(s.controller.toast.value?.tone, ToastTone.error);
 
         // Successful write and SAF commit shows ok exported toast.
         commitOk = true;
-        await triggerExport();
+        expect(await triggerExport(), isTrue);
         expect(s.controller.toastKey, L10nKey.toastPromptsExported);
         expect(s.controller.toast.value?.tone, ToastTone.ok);
       }, gw: gw);
