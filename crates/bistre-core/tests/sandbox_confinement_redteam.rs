@@ -385,6 +385,7 @@ fn direct_shell_allowlist_blocks_bypass_flags() {
         "dotnet build -fl",
         "dotnet build -vp",
         "dotnet build @evil.rsp",
+        "fd -H pattern",
     ] {
         assert_eq!(
             parse_direct_invocation_syntax(blocked, true),
@@ -395,7 +396,7 @@ fn direct_shell_allowlist_blocks_bypass_flags() {
     for benign in [
         "git grep -i pattern",
         "git grep --text pattern",
-        "fd -H pattern",
+        "fd pattern",
         "cargo test -- --nocapture",
         "dart pub get",
         "flutter pub outdated",

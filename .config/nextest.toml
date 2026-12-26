@@ -33,8 +33,8 @@ store-failure-output = true
 
 [profile.fast]
 inherits = "default"
-default-filter = "not (binary(=office_text_alloc) | binary(=sandbox_confinement_redteam) | binary(=privacy_fail_closed_proptest) | binary(=storage_resilience_fuzz) | binary(=stress_contention) | binary(=perf_benchmarks) | binary(=callgrind_harness))"
+default-filter = "not (binary(=office_text_alloc) | binary(=privacy_fail_closed_proptest) | binary(=storage_resilience_fuzz) | binary(=stress_contention) | binary(=perf_benchmarks) | binary(=callgrind_harness))"
 
 [profile.ci-fast]
 inherits = "ci"
-default-filter = "not (binary(=office_text_alloc) | binary(=sandbox_confinement_redteam) | binary(=privacy_fail_closed_proptest) | binary(=storage_resilience_fuzz) | binary(=stress_contention) | binary(=perf_benchmarks) | binary(=callgrind_harness))"
+default-filter = "not (binary(=office_text_alloc) | binary(=privacy_fail_closed_proptest) | binary(=storage_resilience_fuzz) | binary(=stress_contention) | binary(=perf_benchmarks) | binary(=callgrind_harness))"
