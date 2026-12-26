@@ -356,6 +356,11 @@ pub(crate) fn write_opt_search_hits(
         w.write_str(&h.workspace_id)?;
         w.write_u8(encode_node_role(h.role));
         w.write_str(&h.snippet)?;
+        write_len(w, h.highlight_ranges.len())?;
+        for r in &h.highlight_ranges {
+            w.write_u32(r.start);
+            w.write_u32(r.end);
+        }
         w.write_i64(h.created_at_ms);
     }
     Ok(())
@@ -368,13 +373,28 @@ pub(crate) fn read_opt_search_hits(r: &mut BinReader<'_>) -> BistreResult<Option
             let count = r.read_count()?;
             let mut out = Vec::with_capacity(count.min(256));
             for _ in 0..count {
+                let node_id = r.read_string()?;
+                let thread_id = r.read_string()?;
+                let thread_title = r.read_string()?;
+                let workspace_id = r.read_string()?;
+                let role = decode_node_role(r.read_u8()?);
+                let snippet = r.read_string()?;
+                let range_count = r.read_count()?;
+                let mut highlight_ranges = Vec::with_capacity(range_count.min(64));
+                for _ in 0..range_count {
+                    highlight_ranges.push(crate::SearchHighlightRange {
+                        start: r.read_u32()?,
+                        end: r.read_u32()?,
+                    });
+                }
                 out.push(SearchHit {
-                    node_id: r.read_string()?,
-                    thread_id: r.read_string()?,
-                    thread_title: r.read_string()?,
-                    workspace_id: r.read_string()?,
-                    role: decode_node_role(r.read_u8()?),
-                    snippet: r.read_string()?,
+                    node_id,
+                    thread_id,
+                    thread_title,
+                    workspace_id,
+                    role,
+                    snippet,
+                    highlight_ranges,
                     created_at_ms: r.read_i64()?,
                 });
             }

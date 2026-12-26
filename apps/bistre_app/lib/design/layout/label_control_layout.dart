@@ -39,6 +39,7 @@ class LabelControlLayout extends MultiChildRenderObjectWidget {
     this.gap = 16,
     this.stackGap = 8,
     this.minLabelWidth = 120,
+    this.scaleMinLabelWidth = true,
     this.forceStacked,
     this.alignStackedControlEnd = false,
   }) : super(children: [label, control]);
@@ -49,9 +50,13 @@ class LabelControlLayout extends MultiChildRenderObjectWidget {
   /// Space between the label and the control once stacked.
   final double stackGap;
 
-  /// The label keeps at least this much width (times the text scale) before the control
-  /// drops below it; a label shorter than that only needs its own width.
+  /// The label keeps at least this much width (times the text scale when
+  /// [scaleMinLabelWidth] is true) before the control drops below it; a label
+  /// shorter than that only needs its own width.
   final double minLabelWidth;
+
+  /// Whether [minLabelWidth] scales linearly with the ambient text scale.
+  final bool scaleMinLabelWidth;
 
   /// When non-null, overrides per-row auto-stacking so a group of sibling rows aligns uniformly.
   final bool? forceStacked;
@@ -65,6 +70,7 @@ class LabelControlLayout extends MultiChildRenderObjectWidget {
     gap: gap,
     stackGap: stackGap,
     minLabelW: minLabelWidth,
+    scaleMinLabelW: scaleMinLabelWidth,
     forceStacked: forceStacked,
     alignStackedControlEnd: alignStackedControlEnd,
   );
@@ -86,6 +92,7 @@ typedef _LabelControlCfg = ({
   double gap,
   double stackGap,
   double minLabelW,
+  bool scaleMinLabelW,
   bool? forceStacked,
   bool alignStackedControlEnd,
 });
@@ -180,6 +187,7 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
       :gap,
       :stackGap,
       :minLabelW,
+      :scaleMinLabelW,
       :forceStacked,
       :alignStackedControlEnd,
     ) = _cfg;
@@ -189,7 +197,7 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
     );
     final labelNeed = math.min(
       label.getMaxIntrinsicWidth(double.infinity),
-      minLabelW * scale,
+      scaleMinLabelW ? minLabelW * scale : minLabelW,
     );
     final stacked = forceStacked ?? (labelNeed + gap + controlW > maxW);
     final rtl = dir == TextDirection.rtl;

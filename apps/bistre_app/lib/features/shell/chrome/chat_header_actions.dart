@@ -11,6 +11,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
+import '../screen/folio_shell_parts.dart';
 import 'thread_export_sheet.dart';
 
 /// Single source of truth for thread export formats, icons, and l10n keys.
@@ -70,12 +71,11 @@ class ChatHeaderActions extends StatelessWidget {
     required this.controller,
     required this.isWide,
     required this.sidebarOpen,
-    required this.stacked,
     required this.onToggleSearch,
   });
 
   final FolioController controller;
-  final bool isWide, sidebarOpen, stacked;
+  final bool isWide, sidebarOpen;
   final VoidCallback onToggleSearch;
 
   Widget _btn(
@@ -192,8 +192,29 @@ class ChatHeaderActions extends StatelessWidget {
       !isPhoneWidth(context) && textScaleOf(context) < kHeaderStackTextScale,
       close,
     );
+    final deferredOta = deferredOtaBannerAction(
+      hostContext,
+      ctx.$1,
+      controller,
+    );
     return SingleChildScrollView(
       child: bistreColumn([
+        if (deferredOta != null) ...[
+          ContextMenuRow(
+            key: const ValueKey<String>('chat_header_ota_action'),
+            icon: deferredOta.icon,
+            label: deferredOta.label,
+            active: true,
+            autofocus: true,
+            onSelected: deferredOta.onPressed == null
+                ? null
+                : () {
+                    close();
+                    deferredOta.onPressed!();
+                  },
+          ),
+          _menuDivider,
+        ],
         if (!isWide) ...[
           for (final (i, t) in _headerTools().indexed)
             _menuRow(
@@ -203,7 +224,7 @@ class ChatHeaderActions extends StatelessWidget {
               t.$3,
               sc: t.$5,
               active: t.$4,
-              auto: i == 0,
+              auto: deferredOta == null && i == 0,
             ),
           _menuRow(
             ctx,
@@ -220,7 +241,7 @@ class ChatHeaderActions extends StatelessWidget {
           L10nKey.shortcutPalette,
           controller.toggleCommandPalette,
           sc: 'palette',
-          auto: isWide,
+          auto: deferredOta == null && isWide,
         ),
         ..._threadMenuRows(hostContext, ctx),
       ]),
@@ -229,8 +250,25 @@ class ChatHeaderActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context), ctrl = controller;
-    final overflowLabel = l10n.t(L10nKey.shellHeaderChatActions);
+    final deferredOta = deferredOtaBannerAction(context, l10n, ctrl);
+    final baseOverflowLabel = l10n.t(L10nKey.shellHeaderChatActions);
+    final overflowLabel = deferredOta == null
+        ? baseOverflowLabel
+        : '$baseOverflowLabel, ${deferredOta.label}';
+    final overflowButton = BistreOverflowMenuButton(
+      key: const ValueKey<String>('chat_header_overflow'),
+      semanticsLabel: overflowLabel,
+      tooltip: overflowLabel,
+      dimension: 34,
+      preferredWidth: 268,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      menuBuilder: (_, close) => ListenableBuilder(
+        listenable: ctrl,
+        builder: (c, _) => _buildMenuList(context, c, close),
+      ),
+    );
     final items = <Widget>[
       if (!isWide || !sidebarOpen)
         _btn(
@@ -246,18 +284,23 @@ class ChatHeaderActions extends StatelessWidget {
           _btn(l10n, t.$1, t.$2, t.$3, t.$4, t.$5),
         _buildStudioButton(l10n),
       ],
-      BistreOverflowMenuButton(
-        key: const ValueKey<String>('chat_header_overflow'),
-        semanticsLabel: overflowLabel,
-        tooltip: overflowLabel,
-        dimension: 34,
-        preferredWidth: 268,
-        reduceMotionOverride: ctrl.reduceMotionOverride,
-        menuBuilder: (_, close) => ListenableBuilder(
-          listenable: ctrl,
-          builder: (c, _) => _buildMenuList(context, c, close),
-        ),
-      ),
+      if (deferredOta != null)
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            overflowButton,
+            PositionedDirectional(
+              top: 5,
+              end: 5,
+              child: IgnorePointer(
+                key: const ValueKey<String>('chat_header_ota_dot'),
+                child: bistreDot(theme.accentBrass, 6),
+              ),
+            ),
+          ],
+        )
+      else
+        overflowButton,
       if (isWide && !sidebarOpen)
         _btn(
           l10n,
@@ -268,15 +311,7 @@ class ChatHeaderActions extends StatelessWidget {
           'settings',
         ),
     ];
-    return stacked
-        ? bistreWrap(
-            items,
-            spacing: 2,
-            runSpacing: BistreSpacing.s4,
-            alignment: WrapAlignment.end,
-            center: true,
-          )
-        : Row(mainAxisSize: MainAxisSize.min, spacing: 2, children: items);
+    return Row(mainAxisSize: MainAxisSize.min, spacing: 2, children: items);
   }
 
   Widget _buildStudioButton(BistreLocalizationController l10n) {
