@@ -400,6 +400,20 @@ fn own_pictures<S: std::hash::BuildHasher>(
     out
 }
 
+fn push_gemini_turn(out: &mut Vec<Value>, role: &str, parts: Vec<Value>) {
+    if parts.is_empty() {
+        return;
+    }
+    if let Some(prev) = out.last_mut()
+        && prev.get("role").and_then(Value::as_str) == Some(role)
+        && let Some(prev_parts) = prev.get_mut("parts").and_then(Value::as_array_mut)
+    {
+        prev_parts.extend(parts);
+    } else {
+        out.push(json!({ "role": role, "parts": parts }));
+    }
+}
+
 /// Builds Google Gemini `generateContent` (`contents`) turns with modality gating and fallback.
 pub(crate) fn build_gemini_generate_contents_with_opts<S: std::hash::BuildHasher>(
     history: &[NodeRecord],
@@ -421,18 +435,10 @@ pub(crate) fn build_gemini_generate_contents_with_opts<S: std::hash::BuildHasher
     for (idx, (node, meta)) in history.iter().zip(&prep.metas).enumerate() {
         match node.role {
             NodeRole::System if crate::replay_policy::is_branch_fold_record(node) => {
-                out.push(json!({ "role": "user", "parts": [{ "text": node.content }] }));
+                push_gemini_turn(&mut out, "user", vec![json!({ "text": node.content })]);
             }
             NodeRole::System | NodeRole::Unknown => {}
             NodeRole::User => {
-                if crate::turn_context::is_ephemeral_trailing_context(node)
-                    && let Some(prev) = out.last_mut()
-                    && prev.get("role").and_then(Value::as_str) == Some("user")
-                    && let Some(parts) = prev.get_mut("parts").and_then(Value::as_array_mut)
-                {
-                    parts.push(json!({ "text": node.content }));
-                    continue;
-                }
                 let (text, atts) = prepare_user_turn_attachments(
                     node,
                     &prep.retained_images,
@@ -442,21 +448,25 @@ pub(crate) fn build_gemini_generate_contents_with_opts<S: std::hash::BuildHasher
                 );
                 let mut parts = encode_gemini_generate_atts(data_dir, gemini_uris, &atts);
                 parts.push(json!({ "text": text }));
-                out.push(json!({ "role": "user", "parts": parts }));
+                push_gemini_turn(&mut out, "user", parts);
             }
-            NodeRole::Assistant => out.extend(build_gemini_generate_assistant_turn(
-                &prep,
-                idx,
-                replay_ctx,
-                pictures.remove(&idx).map(|(_, own)| own),
-                has_tools,
-            )),
+            NodeRole::Assistant => {
+                if let Some(parts) = build_gemini_generate_assistant_turn(
+                    &prep,
+                    idx,
+                    replay_ctx,
+                    pictures.remove(&idx).map(|(_, own)| own),
+                    has_tools,
+                ) {
+                    push_gemini_turn(&mut out, "model", parts);
+                }
+            }
             NodeRole::Tool => {
                 if has_tools {
                     append_gemini_tool_response(&mut out, &prep, idx, data_dir, gemini_uris);
                 } else if let Some(res) = meta.tool_result.as_ref() {
                     let txt = format_plain_tool_result(&res.name, &node.content, res.is_error);
-                    out.push(json!({ "role": "user", "parts": [{ "text": txt }] }));
+                    push_gemini_turn(&mut out, "user", vec![json!({ "text": txt })]);
                 }
             }
         }
@@ -470,7 +480,7 @@ fn build_gemini_generate_assistant_turn(
     replay_ctx: Option<&ReplayContext>,
     own_pics: Option<Vec<Value>>,
     has_tools: bool,
-) -> Option<Value> {
+) -> Option<Vec<Value>> {
     let (node, meta) = prep.turn(idx)?;
     let stale = prep.is_stale(idx, node);
     let mut parts: Vec<Value> = Vec::new();
@@ -518,7 +528,7 @@ fn build_gemini_generate_assistant_turn(
     if parts.is_empty() {
         parts.push(json!({ "text": "" }));
     }
-    Some(json!({ "role": "model", "parts": parts }))
+    Some(parts)
 }
 
 fn append_gemini_tool_response<S: std::hash::BuildHasher>(
@@ -542,19 +552,8 @@ fn append_gemini_tool_response<S: std::hash::BuildHasher>(
         gemini_uris,
         &res.media_attachments,
     ));
-    // Gemini generateContent requires parallel functionResponse parts inside one
-    // `user` turn rather than adjacent `user` turns.
-    if let Some(prev) = out.last_mut()
-        && prev.get("role").and_then(Value::as_str) == Some("user")
-        && let Some(prev_parts) = prev.get_mut("parts").and_then(Value::as_array_mut)
-        && prev_parts
-            .iter()
-            .any(|x| x.get("functionResponse").is_some())
-    {
-        prev_parts.extend(parts);
-    } else {
-        out.push(json!({ "role": "user", "parts": parts }));
-    }
+    // Gemini generateContent requires adjacent user/functionResponse parts inside one turn.
+    push_gemini_turn(out, "user", parts);
 }
 
 fn encode_gemini_generate_atts<S: std::hash::BuildHasher>(
