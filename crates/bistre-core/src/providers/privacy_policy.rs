@@ -117,6 +117,8 @@ pub(crate) struct StreamRequestOptions<'a> {
     pub flatten_tool_history: bool,
     /// Optional explicit Gemini `cachedContents/<id>` resource name for `generateContent` reuse.
     pub gemini_cached_content: Option<&'a str>,
+    /// Optional wire-level replay recorder capturing raw frames and terminal markers.
+    pub replay_recorder: Option<Arc<std::sync::Mutex<bistre_protocol::replay::ReplayRecorder>>>,
 }
 
 impl Default for StreamRequestOptions<'_> {
@@ -155,6 +157,7 @@ impl Default for StreamRequestOptions<'_> {
             disable_prompt_cache: false,
             flatten_tool_history: false,
             gemini_cached_content: None,
+            replay_recorder: None,
         }
     }
 }

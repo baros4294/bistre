@@ -18,6 +18,7 @@ Bistre enforces static guards, lints, dependency audits, and cross-platform test
   - `cargo test --locked -p bistre-protocol -p bistre-crypto -p bistre-storage -p bistre-ipc-client -p bistre-daemon -p bistre-ffi`
   - `cargo test --locked -p bistre-ffi --features in-process-engine`
   - `cargo test --locked -p bistre-core --lib`
+  - `cargo test --locked -p bistre-core --test wire_replay_harness` (instant offline deterministic record-and-replay regression suite)
   - `cargo nextest run -p <crate> <name>` (for targeted iteration)
 - **Flutter analysis and tests**:
   - `dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints`
