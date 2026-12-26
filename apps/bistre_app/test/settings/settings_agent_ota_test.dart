@@ -138,10 +138,16 @@ void main() {
         t,
         s.controller,
         SettingsTab.agent,
-        sectionKey: 'mcp',
+        sectionKey: 'sleep',
       );
       await scrollSettingsTo(t, _k('agent_unattended_policy_dropdown'));
       expect(_k('agent_unattended_policy_dropdown'), findsOneWidget);
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.agent,
+        sectionKey: 'device',
+      );
       final ph = _k('agent_phone_use_row');
       await scrollSettingsTo(t, ph);
       expect(isControlStacked(t, ph), isFalse);
@@ -532,7 +538,7 @@ void main() {
           t,
           s.controller,
           SettingsTab.agent,
-          sectionKey: 'memory',
+          sectionKey: 'schedules',
         );
         final mv = find.byType(MemorySkillsSettingsView);
         final add = _in(mv, _btn(s.t(L10nKey.automationsAddAction)));
