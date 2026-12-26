@@ -10,13 +10,13 @@ use bistre_protocol::{BistreError, BistreResult};
 use bistre_storage::StorageHandle;
 
 /// Runs `f` against `storage` on the blocking pool and returns its result.
-pub(crate) async fn off_worker<T, F>(storage: &Arc<StorageHandle>, f: F) -> BistreResult<T>
+pub(crate) fn off_worker<T, F>(storage: &Arc<StorageHandle>, f: F) -> BlockingFuture<T>
 where
     T: Send + 'static,
     F: FnOnce(&StorageHandle) -> BistreResult<T> + Send + 'static,
 {
     let storage = Arc::clone(storage);
-    blocking(move || f(&storage)).await
+    blocking(move || f(&storage))
 }
 
 /// Runs blocking work that borrows its caller's data (a request build that reads attachment
@@ -32,25 +32,62 @@ pub(crate) fn in_place<T>(f: impl FnOnce() -> T) -> T {
     }
 }
 
-/// Runs blocking work (file walks, file reads and writes) on the blocking pool.
-pub(crate) async fn blocking<T, F>(f: F) -> BistreResult<T>
-where
-    T: Send + 'static,
-    F: FnOnce() -> BistreResult<T> + Send + 'static,
-{
-    let raw = spawn_blocking_erased(Box::new(move || Box::new(f()) as Box<dyn Any + Send>)).await?;
-    match raw.downcast::<BistreResult<T>>() {
+/// Lightweight future over an erased `spawn_blocking` join handle, parameterized only by `T`.
+pub(crate) struct BlockingFuture<T> {
+    handle: tokio::task::JoinHandle<Box<dyn Any + Send>>,
+    _marker: std::marker::PhantomData<fn() -> T>,
+}
+
+impl<T: Send + 'static> Future for BlockingFuture<T> {
+    type Output = BistreResult<T>;
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        match poll_blocking_erased(&mut self.handle, cx) {
+            std::task::Poll::Pending => std::task::Poll::Pending,
+            std::task::Poll::Ready(res) => std::task::Poll::Ready(downcast_blocking(res)),
+        }
+    }
+}
+
+fn poll_blocking_erased(
+    handle: &mut tokio::task::JoinHandle<Box<dyn Any + Send>>,
+    cx: &mut std::task::Context<'_>,
+) -> std::task::Poll<BistreResult<Box<dyn Any + Send>>> {
+    match std::pin::Pin::new(handle).poll(cx) {
+        std::task::Poll::Pending => std::task::Poll::Pending,
+        std::task::Poll::Ready(Ok(val)) => std::task::Poll::Ready(Ok(val)),
+        std::task::Poll::Ready(Err(err)) => {
+            std::task::Poll::Ready(Err(map_blocking_join_err(&err)))
+        }
+    }
+}
+
+fn downcast_blocking<T: Send + 'static>(res: BistreResult<Box<dyn Any + Send>>) -> BistreResult<T> {
+    match res?.downcast::<BistreResult<T>>() {
         Ok(result) => *result,
         Err(_) => Err(blocking_downcast_err()),
     }
 }
 
-async fn spawn_blocking_erased(
+/// Runs blocking work (file walks, file reads and writes) on the blocking pool.
+pub(crate) fn blocking<T, F>(f: F) -> BlockingFuture<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> BistreResult<T> + Send + 'static,
+{
+    BlockingFuture {
+        handle: spawn_blocking_erased(Box::new(move || Box::new(f()) as Box<dyn Any + Send>)),
+        _marker: std::marker::PhantomData,
+    }
+}
+
+fn spawn_blocking_erased(
     f: Box<dyn FnOnce() -> Box<dyn Any + Send> + Send>,
-) -> BistreResult<Box<dyn Any + Send>> {
+) -> tokio::task::JoinHandle<Box<dyn Any + Send>> {
     tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|err| map_blocking_join_err(&err))
 }
 
 #[cold]
