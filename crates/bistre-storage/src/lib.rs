@@ -20,6 +20,7 @@ mod fork_plan;
 mod grounding_queries;
 pub mod harness;
 mod harness_recovery;
+mod hybrid_search;
 mod maintenance;
 mod node_lookup;
 mod prompt_repo;
@@ -78,6 +79,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 pub use batch_import::{ImportedNodeInput, ImportedThreadInput, SettingsBundleTxInput};
+pub use dag::STORAGE_DETAIL_HEAD_CONFLICT;
 pub use durability::{
     BackgroundIntegrityOutcome, ConnectionRole, FULL_INTEGRITY_CHECK_MAX_BYTES,
     STORAGE_DETAIL_CORRUPT, STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED, STORAGE_DETAIL_READONLY,
@@ -85,6 +87,7 @@ pub use durability::{
 };
 pub use harness::{AgentRunUpdate, AttachmentRef, CreateAgentRunParams};
 pub use harness_recovery::InterruptedRecoveryBatch;
+pub use hybrid_search::HybridSearchQuery;
 pub use maintenance::restore::StagedDatabaseRestore;
 pub use node_lookup::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS, RenderProjectionSnapshot};
 pub use read_pool::ReadPoolQuiesceGuard;

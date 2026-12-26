@@ -156,7 +156,7 @@ impl LocalIpcEngine {
         activate_failover(dir, &self.failover, &self.failover_lock, &self.events_tx).await
     }
 
-    async fn call_rpc<P: Serialize, R: DeserializeOwned>(
+    async fn call_rpc<P: Serialize, R: DeserializeOwned + 'static>(
         &self,
         method: &str,
         wait: RpcWaitKind,
@@ -190,11 +190,22 @@ impl LocalIpcEngine {
         if let Some(err) = response.error {
             return Err(RpcCallError::Remote(err));
         }
+        if let Some(binary) = response.binary_payload {
+            let boxed: Box<dyn std::any::Any> = match binary {
+                bistre_protocol::BinaryRpcPayload::Nodes(nodes) => Box::new(nodes),
+                bistre_protocol::BinaryRpcPayload::Threads(threads) => Box::new(threads),
+                bistre_protocol::BinaryRpcPayload::TreeOutline(outline) => Box::new(outline),
+            };
+            return boxed
+                .downcast::<R>()
+                .map(|val| *val)
+                .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")));
+        }
         serde_json::from_str(response.payload.get())
             .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))
     }
 
-    async fn call_rpc_or_failover<P: Serialize + Sync, W: DeserializeOwned>(
+    async fn call_rpc_or_failover<P: Serialize + Sync, W: DeserializeOwned + 'static>(
         &self,
         method: &str,
         params: &P,

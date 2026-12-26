@@ -39,7 +39,14 @@ async fn loopback_searxng_executes_and_extracts_grounding_title_and_url()
     let srv = MockServer::start(vec![Scripted::json(200, &body)]).await?;
     let web = PublicWebTransport::new();
     let endpoint = format!("searxng:{}", srv.base());
-    let out = tool_web_search(&web, &endpoint, "bistre ai", 5).await?;
+    let out = tool_web_search(
+        &web,
+        &endpoint,
+        "bistre ai",
+        5,
+        &NetworkHostScope::AnyPublic,
+    )
+    .await?;
     assert!(out.ok);
     assert!(
         out.output_text
@@ -86,16 +93,22 @@ async fn loopback_searxng_fails_closed_on_429_and_500() -> Result<(), Box<dyn st
     let web = PublicWebTransport::new();
     let endpoint = format!("searxng:{}", srv.base());
 
-    let rate_err = tool_web_search(&web, &endpoint, "bistre", 5)
+    let rate_err = tool_web_search(&web, &endpoint, "bistre", 5, &NetworkHostScope::AnyPublic)
         .await
         .err()
         .ok_or("expected HTTP 429 error")?;
     assert_eq!(rate_err.key, DiagnosticKey::ProviderRateLimited);
 
-    let http_err = tool_web_search(&web, &endpoint, "bistre err", 5)
-        .await
-        .err()
-        .ok_or("expected HTTP 500 error")?;
+    let http_err = tool_web_search(
+        &web,
+        &endpoint,
+        "bistre err",
+        5,
+        &NetworkHostScope::AnyPublic,
+    )
+    .await
+    .err()
+    .ok_or("expected HTTP 500 error")?;
     assert_eq!(http_err.key, DiagnosticKey::ProviderRequestFailed);
     assert_eq!(
         http_err.detail_code.as_deref(),
@@ -113,7 +126,9 @@ async fn fetch_search_body_blocks_backslash_ssrf_credentials_and_bad_schemes() {
         "http://user:pw@127.0.0.1:8080/search",
         "file:///etc/passwd",
     ] {
-        let err = fetch_search_body(&web, blocked).await.err();
+        let err = fetch_search_body(&web, blocked, &NetworkHostScope::AnyPublic)
+            .await
+            .err();
         assert_eq!(
             err.map(|e| e.key),
             Some(DiagnosticKey::NetworkDestinationBlocked),

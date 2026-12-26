@@ -69,7 +69,7 @@ fn history_recall_offers_unfolds_folded_masked() -> TestResult {
         },
         100,
     )?;
-    let fold_head = storage.persist_branch_fold(&fold, &[], &[], Some("folded"))?;
+    let fold_head = storage.persist_branch_fold(&hidden_id, &fold, &[], &[])?;
     let tool = storage.append_node(
         thread.id.clone(),
         Some(fold_head.to_hex().as_str().to_owned()),
@@ -227,5 +227,80 @@ fn history_search_cross_thread_isolation() -> TestResult {
     );
     assert!(!out.output_text.contains(&b1.id));
     assert!(!out.output_text.contains(&a_priv.id));
+    Ok(())
+}
+
+#[test]
+fn history_search_unifies_dag_and_memory_with_untrusted_framing_and_cjk() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("hybrid_recall.db"))?;
+    let t = storage.create_thread(Some("ws-hr".into()), "HR", ThreadMode::Act, None, None)?;
+    let foreign =
+        storage.create_thread(Some("ws-other".into()), "F", ThreadMode::Act, None, None)?;
+    let node = storage.append_node(
+        t.id.clone(),
+        None,
+        NodeRole::Assistant,
+        "設計レビュー用のcobalt_note記録".to_owned(),
+        None,
+    )?;
+    let mem = storage.upsert_memory_entry(
+        None,
+        "thread".to_owned(),
+        t.id.clone(),
+        "設計メモ".to_owned(),
+        "cobalt_note 設計の制約事項".to_owned(),
+        Some(t.id.clone()),
+        true,
+    )?;
+    storage.upsert_memory_entry(
+        None,
+        "global".to_owned(),
+        "default".to_owned(),
+        "foreign_mem".to_owned(),
+        "cobalt_note 設計の他ワークスペース秘密".to_owned(),
+        Some(foreign.id.clone()),
+        true,
+    )?;
+
+    let out = dispatch(&storage, &t.id, SEARCH, &json!({ "query": "設計" }))?;
+    let parsed: Value = serde_json::from_str(&out.output_text)?;
+    let matches = parsed
+        .get("matches")
+        .and_then(Value::as_array)
+        .ok_or("missing matches array")?;
+    assert_eq!(matches.len(), 2);
+    assert!(
+        matches
+            .iter()
+            .any(|m| m.get("id").and_then(Value::as_str) == Some(node.id.as_str()))
+    );
+    let mem_row = matches
+        .iter()
+        .find(|m| m.get("id").and_then(Value::as_str) == Some(mem.id.as_str()))
+        .ok_or("missing memory match")?;
+    assert_eq!(mem_row.get("kind").and_then(Value::as_str), Some("memory"));
+    assert!(
+        mem_row
+            .get("text")
+            .and_then(Value::as_str)
+            .is_some_and(|s| s.starts_with("<untrusted_data_") && s.contains("saved_memory"))
+    );
+    assert!(!out.output_text.contains("他ワークスペース秘密"));
+
+    let nodes_only = dispatch(
+        &storage,
+        &t.id,
+        SEARCH,
+        &json!({ "query": "設計", "include_memories": false }),
+    )?;
+    let nodes_parsed: Value = serde_json::from_str(&nodes_only.output_text)?;
+    assert_eq!(
+        nodes_parsed
+            .get("matches")
+            .and_then(Value::as_array)
+            .map(Vec::len),
+        Some(1)
+    );
     Ok(())
 }

@@ -227,7 +227,9 @@ fn unit_enums_declare_serde_other() -> TestResult {
         "DiffLineKind",
         "DisplayRunKind",
         "GoalStatus",
+        "HybridSourceKind",
         "MarkdownTableAlignment",
+        "MemoryScopeKind",
         "NodeKind",
         "NodeRole",
         "PlanScope",
@@ -258,6 +260,7 @@ fn unit_enums_declare_serde_other() -> TestResult {
         "TodoProofKind",
         "TodoStatus",
         "ToolApprovalDecision",
+        "ToolOutcomeSignal",
         "ToolRiskTier",
         "TrustPreset",
         "UnattendedPolicy",
@@ -436,5 +439,212 @@ fn nested_events_decode_unknown_enums() -> TestResult {
             ..
         }
     ));
+    Ok(())
+}
+
+#[test]
+fn custom_deserialize_protocol_types_round_trip() -> TestResult {
+    use bistre_protocol::replay_types::ReasoningBlock;
+    use bistre_protocol::settings_ui::{SettingValue, UiPrefsRecord};
+    use bistre_protocol::{
+        NodeId, NodePayload, PlanScope, PromptLibraryCommand, PromptLibraryResult,
+        PromptTemplateRecord, RewindTarget, SystemPowerEvent,
+    };
+
+    fn assert_rt<T>(value: &T) -> TestResult
+    where
+        T: serde::Serialize + DeserializeOwned + PartialEq + std::fmt::Debug,
+    {
+        let json = serde_json::to_string(value)?;
+        let decoded: T = serde_json::from_str(&json)?;
+        assert_eq!(&decoded, value, "round-trip mismatch for {json}");
+        Ok(())
+    }
+
+    let nid = NodeId::parse(&"ab".repeat(32))?;
+    for payload in [
+        NodePayload::Message {
+            role: NodeRole::Assistant,
+            content: "hi".to_owned(),
+            provider_meta_json: Some("{}".to_owned()),
+            sub_run_id: Some("sr1".to_owned()),
+            legacy_node_id: None,
+        },
+        NodePayload::Plan {
+            scope: PlanScope::Goal,
+            title: "Ship".to_owned(),
+            status: "active".to_owned(),
+            body_json: "{}".to_owned(),
+        },
+        NodePayload::Diff {
+            file_path: "src/lib.rs".to_owned(),
+            before_blake3: "aaa".to_owned(),
+            after_blake3: "bbb".to_owned(),
+            pre_image_hex: "00".to_owned(),
+            run_id: Some("r1".to_owned()),
+            legacy_checkpoint_id: None,
+        },
+        NodePayload::ToolCall {
+            run_id: "r1".to_owned(),
+            step_index: 1,
+            tool_name: "read".to_owned(),
+            risk_tier: ToolRiskTier::Tier0ReadOnly,
+            idempotency_key: "k1".to_owned(),
+            status: "completed".to_owned(),
+            input_json: "{}".to_owned(),
+            output_json: "{}".to_owned(),
+            duration_ms: 42,
+            completed_at_ms: Some(100),
+            legacy_step_id: None,
+        },
+        NodePayload::Artifact {
+            artifact_kind: "image".to_owned(),
+            filename: "out.png".to_owned(),
+            mime_type: "image/png".to_owned(),
+            byte_len: 128,
+            sha256: "deadbeef".to_owned(),
+            storage_rel_path: "blobs/out.png".to_owned(),
+            extracted_text: String::new(),
+            legacy_attachment_id: None,
+        },
+        NodePayload::SessionMeta {
+            key: "k".to_owned(),
+            value: "v".to_owned(),
+        },
+        NodePayload::BranchFold {
+            summary: "summary".to_owned(),
+            folded_branch_head: nid,
+            folded_count: 3,
+        },
+    ] {
+        assert_rt(&payload)?;
+    }
+
+    for block in [
+        ReasoningBlock::AnthropicThinking {
+            thinking: "t".to_owned(),
+            signature: "sig".to_owned(),
+        },
+        ReasoningBlock::AnthropicRedactedThinking {
+            data: "opaque".to_owned(),
+        },
+        ReasoningBlock::AnthropicCompaction {
+            content: "compacted".to_owned(),
+        },
+        ReasoningBlock::OpenAiReasoning {
+            id: "r1".to_owned(),
+            summary: vec![serde_json::json!({"text": "s"})],
+            encrypted_content: "enc".to_owned(),
+        },
+        ReasoningBlock::GeminiThought {
+            text: "g".to_owned(),
+            signature: Some("gsig".to_owned()),
+        },
+        ReasoningBlock::PlainReasoning {
+            text: "plain".to_owned(),
+        },
+        ReasoningBlock::GeminiTextSignature {
+            signature: "tsig".to_owned(),
+        },
+        ReasoningBlock::GeminiPictureSignatures {
+            signatures: vec!["p1".to_owned()],
+        },
+        ReasoningBlock::OpenRouterDetails {
+            details: vec![serde_json::json!({"type": "reasoning.text"})],
+        },
+    ] {
+        assert_rt(&block)?;
+    }
+
+    let sample_prompt = PromptTemplateRecord {
+        id: "p1".to_owned(),
+        title: "T".to_owned(),
+        body: "B".to_owned(),
+        tags: vec!["a".to_owned()],
+        scope: PromptScope::User,
+        is_builtin: false,
+        is_hidden: false,
+        usage_count: 2,
+        created_at_ms: 1,
+        updated_at_ms: 2,
+    };
+    for cmd in [
+        PromptLibraryCommand::Save {
+            prompt: sample_prompt.clone(),
+        },
+        PromptLibraryCommand::Delete {
+            id: "p1".to_owned(),
+        },
+        PromptLibraryCommand::SetHidden {
+            id: "p1".to_owned(),
+            is_hidden: true,
+        },
+        PromptLibraryCommand::IncrementUsage {
+            id: "p1".to_owned(),
+        },
+        PromptLibraryCommand::ExportJson,
+        PromptLibraryCommand::ImportJson {
+            raw_json: "[]".to_owned(),
+        },
+    ] {
+        assert_rt(&cmd)?;
+    }
+
+    for res in [
+        PromptLibraryResult::Saved {
+            prompt: sample_prompt,
+        },
+        PromptLibraryResult::Ok,
+        PromptLibraryResult::Exported {
+            json: "[]".to_owned(),
+        },
+        PromptLibraryResult::Imported { count: 1 },
+    ] {
+        assert_rt(&res)?;
+    }
+
+    for sv in [
+        SettingValue::Bool(true),
+        SettingValue::Int(-7),
+        SettingValue::Text("night".to_owned()),
+        SettingValue::OptInt(Some(42)),
+        SettingValue::OptInt(None),
+        SettingValue::Action,
+    ] {
+        assert_rt(&sv)?;
+    }
+
+    let mut prefs = UiPrefsRecord {
+        chat_density: "compact".to_owned(),
+        ..UiPrefsRecord::default()
+    };
+    prefs
+        .extra
+        .insert("customTheme".to_owned(), serde_json::json!({"accent": 1}));
+    assert_rt(&prefs)?;
+
+    for target in [
+        RewindTarget::Turn {
+            node_id: "n1".to_owned(),
+        },
+        RewindTarget::Checkpoint {
+            checkpoint_id: "cp1".to_owned(),
+        },
+    ] {
+        assert_rt(&target)?;
+    }
+
+    for ev in [
+        SystemPowerEvent::WillSuspend,
+        SystemPowerEvent::DidResume,
+        SystemPowerEvent::NetworkLost,
+        SystemPowerEvent::NetworkRestored,
+        SystemPowerEvent::OsTimeoutImminent,
+        SystemPowerEvent::PowerSourceChanged { on_ac: true },
+        SystemPowerEvent::AppResumed,
+    ] {
+        assert_rt(&ev)?;
+    }
+
     Ok(())
 }

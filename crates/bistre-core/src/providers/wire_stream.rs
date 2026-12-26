@@ -8,7 +8,7 @@
 //! - Streaming tool/function calls across all 4 dialects (`OpenAI` `function_call`, Anthropic
 //!   `tool_use`, Gemini `functionCall`, `CustomOpenAi` `delta.tool_calls`)
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::time::Instant;
 
 use bistre_protocol::{DiagnosticKey, ProviderDialect, UsageMetrics};
@@ -208,6 +208,70 @@ impl<K, V> IntoIterator for SortedVecMap<K, V> {
     }
 }
 
+/// `OpenAI` Responses output item types executed server-side by the provider.
+pub(crate) const OPENAI_HOSTED_TOOL_TYPES: &[&str] = &[
+    "web_search_call",
+    "code_interpreter_call",
+    "file_search_call",
+    "image_generation_call",
+    "mcp_call",
+];
+
+/// Returns `true` when an `OpenAI` Responses output item type represents a hosted server tool.
+#[must_use]
+pub(crate) fn is_openai_hosted_tool_type(item_type: &str) -> bool {
+    OPENAI_HOSTED_TOOL_TYPES.contains(&item_type)
+}
+
+/// Keyed lifecycle ledger for in-flight provider-hosted server tools.
+#[derive(Debug, Default)]
+pub(crate) struct ActiveServerTools {
+    active: BTreeSet<String>,
+    pause_started: Option<Instant>,
+}
+
+impl ActiveServerTools {
+    pub(crate) fn enter(&mut self, key: String, track_pause: bool) {
+        self.active.insert(key);
+        if track_pause && self.pause_started.is_none() {
+            self.pause_started = Some(Instant::now());
+        }
+    }
+
+    pub(crate) fn exit(&mut self, key: &str) -> (bool, u64) {
+        let removed = self.active.remove(key);
+        let ms = if self.active.is_empty() {
+            self.take_pause_ms()
+        } else {
+            0
+        };
+        (removed, ms)
+    }
+
+    pub(crate) fn exit_first_with_prefix(&mut self, prefix: &str) -> u64 {
+        let Some(matched) = self.active.iter().find(|k| k.starts_with(prefix)).cloned() else {
+            return 0;
+        };
+        self.exit(&matched).1
+    }
+
+    pub(crate) fn clear(&mut self) -> u64 {
+        self.active.clear();
+        self.take_pause_ms()
+    }
+
+    #[must_use]
+    pub(crate) fn is_active(&self) -> bool {
+        !self.active.is_empty()
+    }
+
+    fn take_pause_ms(&mut self) -> u64 {
+        self.pause_started
+            .take()
+            .map_or(0, |s| u64::try_from(s.elapsed().as_millis()).unwrap_or(0))
+    }
+}
+
 /// Mutable accumulator for one streamed reply across all 4 dialects.
 #[expect(
     clippy::struct_excessive_bools,
@@ -222,8 +286,7 @@ pub struct StreamState {
     pub(crate) last_token_at: Option<Instant>,
     pub(crate) first_visible_at: Option<Instant>,
     pub(crate) last_visible_at: Option<Instant>,
-    pub(crate) server_tool_pause_started: Option<Instant>,
-    pub(crate) server_tool_active: bool,
+    pub(crate) active_server_tools: ActiveServerTools,
     pub(crate) output_chunks: u32,
     pub(crate) visible_chunks: u32,
     pub(crate) terminal: crate::finish::StreamTerminal,
@@ -264,24 +327,35 @@ impl StreamState {
         !self.out.media.is_empty() || self.media.has_items()
     }
 
-    pub(crate) fn pause_server_tool(&mut self) {
-        self.server_tool_active = true;
-        if self.first_token_at.is_some() && self.server_tool_pause_started.is_none() {
-            self.server_tool_pause_started = Some(Instant::now());
-        }
+    pub(crate) fn enter_server_tool(&mut self, key: impl Into<String>) {
+        self.active_server_tools
+            .enter(key.into(), self.first_token_at.is_some());
     }
 
-    pub(crate) fn resume_server_tool(&mut self) {
-        self.server_tool_active = false;
-        if let Some(started) = self.server_tool_pause_started.take() {
-            let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(0);
-            self.out.server_tool_pause_ms = self.out.server_tool_pause_ms.saturating_add(ms);
-        }
+    pub(crate) fn exit_server_tool(&mut self, key: &str) -> bool {
+        let (removed, ms) = self.active_server_tools.exit(key);
+        self.out.server_tool_pause_ms = self.out.server_tool_pause_ms.saturating_add(ms);
+        removed
+    }
+
+    pub(crate) fn exit_server_tool_with_prefix(&mut self, prefix: &str) {
+        let ms = self.active_server_tools.exit_first_with_prefix(prefix);
+        self.out.server_tool_pause_ms = self.out.server_tool_pause_ms.saturating_add(ms);
+    }
+
+    pub(crate) fn clear_server_tools(&mut self) {
+        let ms = self.active_server_tools.clear();
+        self.out.server_tool_pause_ms = self.out.server_tool_pause_ms.saturating_add(ms);
+    }
+
+    #[must_use]
+    pub(crate) fn has_active_server_tools(&self) -> bool {
+        self.active_server_tools.is_active()
     }
 
     #[cfg(test)]
     pub(crate) fn mark_output_token_at(&mut self, now: Instant) {
-        self.mark_output_chunk_at(now, None, false);
+        self.mark_output_chunk_at(now, None, false, true);
     }
 
     pub(crate) fn mark_output_chunk_at(
@@ -289,8 +363,11 @@ impl StreamState {
         now: Instant,
         chunk_text: Option<&str>,
         is_visible: bool,
+        clear_server_tools: bool,
     ) {
-        self.resume_server_tool();
+        if clear_server_tools {
+            self.clear_server_tools();
+        }
         self.semantic_delta_count = self.semantic_delta_count.saturating_add(1);
         self.last_semantic_phase = Some(if is_visible {
             crate::providers::idle_timeout::IdlePhase::InVisibleText
@@ -321,8 +398,15 @@ impl StreamState {
         }
     }
 
-    fn mark_output_chunk_hot(&mut self, chunk_text: Option<&str>, is_visible: bool) {
-        self.resume_server_tool();
+    fn mark_output_chunk_hot(
+        &mut self,
+        chunk_text: Option<&str>,
+        is_visible: bool,
+        clear_server_tools: bool,
+    ) {
+        if clear_server_tools {
+            self.clear_server_tools();
+        }
         self.semantic_delta_count = self.semantic_delta_count.saturating_add(1);
         self.last_semantic_phase = Some(if is_visible {
             crate::providers::idle_timeout::IdlePhase::InVisibleText
@@ -361,15 +445,19 @@ impl StreamState {
     }
 
     pub(crate) fn mark_visible_token(&mut self, text: &str) {
-        self.mark_output_chunk_hot(Some(text), true);
+        self.mark_output_chunk_hot(Some(text), true, true);
+    }
+
+    pub(crate) fn mark_tool_args_token(&mut self, text: &str) {
+        self.mark_output_chunk_hot(Some(text), true, false);
     }
 
     pub(super) fn mark_thinking_token(&mut self, text: &str) {
-        self.mark_output_chunk_hot(Some(text), false);
+        self.mark_output_chunk_hot(Some(text), false, true);
     }
 
     pub(crate) fn finalize_timing_at(&mut self, end: Instant) {
-        self.resume_server_tool();
+        self.clear_server_tools();
         self.out.output_chunks = self.output_chunks;
         self.out.visible_chunks = self.visible_chunks;
         let span_ms = |a: Instant, b: Instant| {
@@ -771,8 +859,8 @@ impl StreamState {
                                 args.clone_into(&mut entry.arguments);
                             }
                         }
-                        Some("web_search_call" | "code_interpreter_call") => {
-                            self.pause_server_tool();
+                        Some(t) if is_openai_hosted_tool_type(t) => {
+                            self.enter_server_tool(openai_server_tool_key(val, item));
                         }
                         _ => {}
                     }
@@ -782,7 +870,7 @@ impl StreamState {
                 let key = openai_call_key(val, None);
                 if let Some(delta) = val.get("delta").and_then(Value::as_str) {
                     if !delta.is_empty() {
-                        self.mark_visible_token(delta);
+                        self.mark_tool_args_token(delta);
                     }
                     self.openai_calls_by_slot
                         .entry_or_default(key)
@@ -801,8 +889,8 @@ impl StreamState {
             "response.output_item.done" => {
                 if let Some(item) = val.get("item") {
                     let removed = match item.get("type").and_then(Value::as_str) {
-                        Some("web_search_call" | "code_interpreter_call") => {
-                            self.resume_server_tool();
+                        Some(t) if is_openai_hosted_tool_type(t) => {
+                            self.exit_server_tool(&openai_server_tool_key(val, item));
                             None
                         }
                         Some("function_call") => {
@@ -816,6 +904,7 @@ impl StreamState {
                 }
             }
             "response.completed" => {
+                self.clear_server_tools();
                 self.out.final_usage_seen = true;
                 if let Some(outputs) = val.pointer("/response/output").and_then(Value::as_array) {
                     for item in outputs {
@@ -949,9 +1038,9 @@ impl StreamState {
                 let raw_name = call.pointer("/function/name").and_then(Value::as_str);
                 let raw_args = call.pointer("/function/arguments").and_then(Value::as_str);
                 if let Some(args) = raw_args.filter(|s| !s.is_empty()) {
-                    self.mark_visible_token(args);
+                    self.mark_tool_args_token(args);
                 } else if raw_name.is_some() {
-                    self.mark_output_chunk_at(Instant::now(), None, true);
+                    self.mark_output_chunk_at(Instant::now(), None, true, false);
                 }
                 let wire_idx = json_index(call, fallback_idx);
                 let incoming_id = call
@@ -1071,6 +1160,18 @@ pub(super) fn json_index(val: &Value, default: usize) -> usize {
         .and_then(Value::as_u64)
         .and_then(|v| crate::ok_opt(usize::try_from(v)))
         .unwrap_or(default)
+}
+
+fn openai_server_tool_key(frame: &Value, item: &Value) -> String {
+    if let Some(id) = first_non_empty_str(item, &["id", "call_id"])
+        .or_else(|| first_non_empty_str(frame, &["item_id"]))
+    {
+        return format!("openai:{id}");
+    }
+    if let Some(idx) = frame.get("output_index").and_then(Value::as_u64) {
+        return format!("openai:idx:{idx}");
+    }
+    "openai:default".to_owned()
 }
 
 /// Ordered accumulator key of a streamed Responses function call: numeric `output_index` first,

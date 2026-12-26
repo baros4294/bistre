@@ -69,6 +69,20 @@ pub(crate) fn parse_params<T: DeserializeOwned>(params: &RawValue) -> BistreResu
     serde_json::from_str(params.get()).map_err(|_| rpc_params_err())
 }
 
+fn parse_scoped_approval_payload(raw: &RawValue) -> BistreResult<ToolApprovalResponse> {
+    if raw.get().trim_start().starts_with('{') {
+        let f: ToolApprovalResponse = parse_params(raw)?;
+        Ok(ToolApprovalResponse::new(
+            f.decision,
+            f.feedback,
+            f.save_allowlist,
+        ))
+    } else {
+        let d: ToolApprovalDecision = parse_params(raw)?;
+        Ok(d.into())
+    }
+}
+
 #[inline(never)]
 fn split_param_array<'a>(params: &'a RawValue, expected: usize) -> BistreResult<Vec<&'a RawValue>> {
     let items: Vec<&'a RawValue> =
@@ -120,24 +134,30 @@ pub(crate) fn to_base64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-struct FinishRpcFuture<'a, T>(crate::BoxFuture<'a, BistreResult<T>>);
+type RpcBoxFuture<'a> = crate::BoxFuture<'a, BistreResult<Box<RawValue>>>;
+type RpcHandler = for<'a> fn(&'a dyn EngineClient, &RawValue) -> BistreResult<RpcBoxFuture<'a>>;
 
-impl<T: Serialize> Future for FinishRpcFuture<'_, T> {
+struct RpcJsonFuture<'a, T>(crate::BoxFuture<'a, BistreResult<T>>);
+
+impl<T: Serialize> Future for RpcJsonFuture<'_, T> {
     type Output = BistreResult<Box<RawValue>>;
 
     fn poll(
         mut self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Self::Output> {
-        match self.0.as_mut().poll(cx) {
-            std::task::Poll::Pending => std::task::Poll::Pending,
-            std::task::Poll::Ready(res) => std::task::Poll::Ready(res.and_then(|v| to_payload(&v))),
-        }
+        self.0
+            .as_mut()
+            .poll(cx)
+            .map(|res| res.and_then(|val| to_payload(&val)))
     }
 }
 
-fn finish_rpc<T: Serialize>(fut: crate::BoxFuture<'_, BistreResult<T>>) -> FinishRpcFuture<'_, T> {
-    FinishRpcFuture(fut)
+#[inline(never)]
+fn finish_rpc<'a, T: Serialize + 'a>(
+    fut: crate::BoxFuture<'a, BistreResult<T>>,
+) -> RpcBoxFuture<'a> {
+    Box::pin(RpcJsonFuture(fut))
 }
 
 async fn finish_rpc_base64(
@@ -152,157 +172,179 @@ async fn finish_rpc_opt_base64(
     to_payload(&fut.await?.map(|b| to_base64(&b)))
 }
 
-#[inline(never)]
-fn finish_rpc_boxed<'a, T: Serialize + 'a>(
-    fut: crate::BoxFuture<'a, BistreResult<T>>,
-) -> RpcBoxFuture<'a> {
-    Box::pin(FinishRpcFuture(fut))
-}
-
-type RpcBoxFuture<'a> = crate::BoxFuture<'a, BistreResult<Box<RawValue>>>;
-
 pub async fn dispatch_engine_rpc(
     engine: &dyn EngineClient,
     method: &str,
     params: &RawValue,
 ) -> BistreResult<Box<RawValue>> {
-    if method == "export_thread" {
-        let items: Vec<&RawValue> =
-            serde_json::from_str(params.get()).map_err(|_| rpc_params_err())?;
-        let (thread_id, format, branch_scope, include_thinking, include_tools) = match items.len() {
-            5 => (
-                parse_param_at(&items, 0)?,
-                parse_param_at(&items, 1)?,
-                parse_param_at(&items, 2)?,
-                parse_param_at(&items, 3)?,
-                parse_param_at(&items, 4)?,
-            ),
-            2 => (
-                parse_param_at(&items, 0)?,
-                parse_param_at(&items, 1)?,
-                None,
-                None,
-                None,
-            ),
-            _ => return Err(rpc_params_err()),
-        };
-        return finish_rpc(engine.export_thread(
-            thread_id,
-            format,
-            branch_scope,
-            include_thinking,
-            include_tools,
-        ))
-        .await;
-    }
-    if method == "enqueue_steering" {
-        let items: Vec<&RawValue> =
-            serde_json::from_str(params.get()).map_err(|_| rpc_params_err())?;
-        let (thread_id, content, lane, attachments, context_items) = match items.len() {
-            5 => (
-                parse_param_at(&items, 0)?,
-                parse_param_at(&items, 1)?,
-                parse_param_at(&items, 2)?,
-                parse_param_at(&items, 3)?,
-                parse_param_at(&items, 4)?,
-            ),
-            3 => (
-                parse_param_at(&items, 0)?,
-                parse_param_at(&items, 1)?,
-                parse_param_at(&items, 2)?,
-                Vec::new(),
-                Vec::new(),
-            ),
-            _ => return Err(rpc_params_err()),
-        };
-        return finish_rpc(engine.enqueue_steering(
-            thread_id,
-            content,
-            lane,
-            attachments,
-            context_items,
-        ))
-        .await;
-    }
     dispatch_engine_rpc_inner(engine, method, params)?.await
 }
 
-macro_rules! rpc_dispatch {
-    ($($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
-        #[inline(never)]
-        fn dispatch_engine_rpc_inner<'a>(
-            engine: &'a dyn EngineClient,
-            method: &str,
-            params: &RawValue,
-        ) -> BistreResult<RpcBoxFuture<'a>> {
-            match method {
-                $(stringify!($name) => {
+fn dispatch_export_thread<'a>(
+    engine: &'a dyn EngineClient,
+    params: &RawValue,
+) -> BistreResult<RpcBoxFuture<'a>> {
+    let items: Vec<&RawValue> = serde_json::from_str(params.get()).map_err(|_| rpc_params_err())?;
+    let (thread_id, format, branch_scope, include_thinking, include_tools) = match items.len() {
+        5 => (
+            parse_param_at(&items, 0)?,
+            parse_param_at(&items, 1)?,
+            parse_param_at(&items, 2)?,
+            parse_param_at(&items, 3)?,
+            parse_param_at(&items, 4)?,
+        ),
+        2 => (
+            parse_param_at(&items, 0)?,
+            parse_param_at(&items, 1)?,
+            None,
+            None,
+            None,
+        ),
+        _ => return Err(rpc_params_err()),
+    };
+    Ok(finish_rpc(engine.export_thread(
+        thread_id,
+        format,
+        branch_scope,
+        include_thinking,
+        include_tools,
+    )))
+}
+
+fn dispatch_enqueue_steering<'a>(
+    engine: &'a dyn EngineClient,
+    params: &RawValue,
+) -> BistreResult<RpcBoxFuture<'a>> {
+    let items: Vec<&RawValue> = serde_json::from_str(params.get()).map_err(|_| rpc_params_err())?;
+    let (thread_id, content, lane, attachments, context_items) = match items.len() {
+        5 => (
+            parse_param_at(&items, 0)?,
+            parse_param_at(&items, 1)?,
+            parse_param_at(&items, 2)?,
+            parse_param_at(&items, 3)?,
+            parse_param_at(&items, 4)?,
+        ),
+        3 => (
+            parse_param_at(&items, 0)?,
+            parse_param_at(&items, 1)?,
+            parse_param_at(&items, 2)?,
+            Vec::new(),
+            Vec::new(),
+        ),
+        _ => return Err(rpc_params_err()),
+    };
+    Ok(finish_rpc(engine.enqueue_steering(
+        thread_id,
+        content,
+        lane,
+        attachments,
+        context_items,
+    )))
+}
+
+fn dispatch_synthesize_speech<'a>(
+    engine: &'a dyn EngineClient,
+    params: &RawValue,
+) -> BistreResult<RpcBoxFuture<'a>> {
+    parse_rpc_args!(params; p: String, m: String, t: String, v: Option<String>);
+    Ok(Box::pin(finish_rpc_base64(
+        engine.synthesize_speech(p, m, t, v),
+    )))
+}
+
+fn dispatch_get_checkpoint_blob<'a>(
+    engine: &'a dyn EngineClient,
+    params: &RawValue,
+) -> BistreResult<RpcBoxFuture<'a>> {
+    parse_rpc_args!(params; id: String);
+    Ok(Box::pin(finish_rpc_opt_base64(
+        engine.get_checkpoint_blob(id),
+    )))
+}
+
+fn dispatch_transcribe_dictation_audio<'a>(
+    engine: &'a dyn EngineClient,
+    params: &RawValue,
+) -> BistreResult<RpcBoxFuture<'a>> {
+    parse_rpc_args!(params; b64: String);
+    let bytes = from_base64(&b64)?;
+    Ok(finish_rpc(engine.transcribe_dictation_audio(bytes)))
+}
+
+fn dispatch_respond_tool_approval_scoped<'a>(
+    engine: &'a dyn EngineClient,
+    params: &RawValue,
+) -> BistreResult<RpcBoxFuture<'a>> {
+    let items = split_param_array(params, 4)?;
+    let t: String = parse_param_at(&items, 0)?;
+    let r: String = parse_param_at(&items, 1)?;
+    let c: String = parse_param_at(&items, 2)?;
+    let raw = items.get(3).ok_or_else(rpc_params_err)?;
+    let resp = parse_scoped_approval_payload(raw)?;
+    Ok(finish_rpc(engine.respond_tool_approval(t, r, c, resp)))
+}
+
+const SPECIAL_RPC_HANDLERS: &[(&str, RpcHandler)] = &[
+    ("export_thread", dispatch_export_thread),
+    ("enqueue_steering", dispatch_enqueue_steering),
+    ("synthesize_speech", dispatch_synthesize_speech),
+    ("get_checkpoint_blob", dispatch_get_checkpoint_blob),
+    (
+        "transcribe_dictation_audio",
+        dispatch_transcribe_dictation_audio,
+    ),
+    (
+        "respond_tool_approval_scoped",
+        dispatch_respond_tool_approval_scoped,
+    ),
+];
+
+macro_rules! rpc_handler_table {
+    ($const_name:ident; $($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
+        const $const_name: &[(&str, RpcHandler)] = &[
+            $((
+                stringify!($name),
+                |engine, params| {
                     parse_rpc_args!(params; $($arg : $ty),*);
-                    Ok(finish_rpc_boxed(engine.$name($($arg),*)))
-                })*
-                "synthesize_speech" => {
-                    parse_rpc_args!(params; p: String, m: String, t: String, v: Option<String>);
-                    Ok(Box::pin(finish_rpc_base64(engine.synthesize_speech(p, m, t, v))))
-                }
-                "get_checkpoint_blob" => {
-                    parse_rpc_args!(params; id: String);
-                    Ok(Box::pin(finish_rpc_opt_base64(engine.get_checkpoint_blob(id))))
-                }
-                "transcribe_dictation_audio" => {
-                    parse_rpc_args!(params; b64: String);
-                    let bytes = from_base64(&b64)?;
-                    Ok(Box::pin(finish_rpc(engine.transcribe_dictation_audio(bytes))))
-                }
-                "respond_tool_approval_scoped" => {
-                    let items = split_param_array(params, 4)?;
-                    let t: String = parse_param_at(&items, 0)?;
-                    let r: String = parse_param_at(&items, 1)?;
-                    let c: String = parse_param_at(&items, 2)?;
-                    let raw = items.get(3).ok_or_else(rpc_params_err)?;
-                    let resp = match parse_params::<ToolApprovalResponse>(raw) {
-                        Ok(f) => ToolApprovalResponse::new(f.decision, f.feedback, f.save_allowlist),
-                        Err(_) => parse_params::<ToolApprovalDecision>(raw)?.into(),
-                    };
-                    Ok(finish_rpc_boxed(engine.respond_tool_approval(t, r, c, resp)))
-                }
-                _ => dispatch_prompt_rpc(engine, method, params),
-            }
-        }
+                    Ok(finish_rpc(engine.$name($($arg),*)))
+                },
+            ),)*
+        ];
     };
 }
-with_engine_rpc_table!(rpc_dispatch);
 
-fn unknown_rpc_method<'a>(
-    _engine: &'a dyn EngineClient,
-    _method: &str,
-    _params: &RawValue,
+macro_rules! main_rpc_table { ($($t:tt)*) => { rpc_handler_table!(MAIN_RPC_HANDLERS; $($t)*); }; }
+macro_rules! prompt_rpc_table { ($($t:tt)*) => { rpc_handler_table!(PROMPT_RPC_HANDLERS; $($t)*); }; }
+macro_rules! rewind_rpc_table { ($($t:tt)*) => { rpc_handler_table!(REWIND_RPC_HANDLERS; $($t)*); }; }
+macro_rules! settings_rpc_table { ($($t:tt)*) => { rpc_handler_table!(SETTINGS_RPC_HANDLERS; $($t)*); }; }
+macro_rules! render_rpc_table { ($($t:tt)*) => { rpc_handler_table!(RENDER_RPC_HANDLERS; $($t)*); }; }
+
+with_engine_rpc_table!(main_rpc_table);
+crate::catalog::prompts::with_prompt_rpc_table!(prompt_rpc_table);
+crate::tools::engine_ops::with_rewind_rpc_table!(rewind_rpc_table);
+crate::catalog::settings_projection::with_settings_rpc_table!(settings_rpc_table);
+crate::engine::render_projection::with_render_rpc_table!(render_rpc_table);
+
+#[inline(never)]
+fn dispatch_engine_rpc_inner<'a>(
+    engine: &'a dyn EngineClient,
+    method: &str,
+    params: &RawValue,
 ) -> BistreResult<RpcBoxFuture<'a>> {
+    const ALL_TABLES: &[&[(&str, RpcHandler)]] = &[
+        SPECIAL_RPC_HANDLERS,
+        MAIN_RPC_HANDLERS,
+        PROMPT_RPC_HANDLERS,
+        REWIND_RPC_HANDLERS,
+        SETTINGS_RPC_HANDLERS,
+        RENDER_RPC_HANDLERS,
+    ];
+    for table in ALL_TABLES {
+        for &(name, handler) in *table {
+            if name == method {
+                return handler(engine, params);
+            }
+        }
+    }
     Err(err_invalid("unknown_rpc_method"))
 }
-
-macro_rules! companion_rpc_dispatch {
-    ($fn_name:ident, $fallback:expr; $($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
-        #[inline(never)]
-        fn $fn_name<'a>(
-            engine: &'a dyn EngineClient,
-            method: &str,
-            params: &RawValue,
-        ) -> BistreResult<RpcBoxFuture<'a>> {
-            match method {
-                $(stringify!($name) => {
-                    parse_rpc_args!(params; $($arg : $ty),*);
-                    Ok(finish_rpc_boxed(engine.$name($($arg),*)))
-                })*
-                _ => $fallback(engine, method, params),
-            }
-        }
-    };
-}
-macro_rules! prompt_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_prompt_rpc, dispatch_rewind_rpc; $($t)*); }; }
-macro_rules! rewind_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_rewind_rpc, dispatch_settings_rpc; $($t)*); }; }
-macro_rules! settings_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_settings_rpc, dispatch_render_rpc; $($t)*); }; }
-macro_rules! render_rpc_dispatch { ($($t:tt)*) => { companion_rpc_dispatch!(dispatch_render_rpc, unknown_rpc_method; $($t)*); }; }
-crate::catalog::prompts::with_prompt_rpc_table!(prompt_rpc_dispatch);
-crate::tools::engine_ops::with_rewind_rpc_table!(rewind_rpc_dispatch);
-crate::catalog::settings_projection::with_settings_rpc_table!(settings_rpc_dispatch);
-crate::engine::render_projection::with_render_rpc_table!(render_rpc_dispatch);

@@ -125,13 +125,21 @@ fn assert_post_dispatch_state(
     );
     assert!(storage.latest_event_cursor()?.cursor > cursor_before);
     let persisted = storage.read_engine_events_after(cursor_before, 10)?;
+    let persisted_ev: Option<EngineEvent> = persisted
+        .first()
+        .map(|r| serde_json::from_str(r.event.get()))
+        .transpose()?;
     assert!(matches!(
-        persisted.first().map(|r| &r.event),
+        persisted_ev,
         Some(EngineEvent::NodeCommitted { node: ev }) if ev.id == node_id && ev.content.is_empty()
     ));
     let live = storage.replay_live_events_after(cursor_before, 10)?;
+    let live_ev: Option<EngineEvent> = live
+        .first()
+        .map(|r| serde_json::from_str(r.event.get()))
+        .transpose()?;
     assert!(matches!(
-        live.first().map(|r| &r.event),
+        live_ev,
         Some(EngineEvent::NodeCommitted { node: ev })
             if ev.id == node_id && ev.content == "unique_fts_marker_cobalt_42"
     ));
@@ -473,20 +481,18 @@ fn import_bundle_rejects_empty_assistant_fields() -> TestRes {
 }
 
 #[test]
-fn event_replay_ring_purge_clear_boundaries() {
+fn event_replay_ring_purge_clear_boundaries() -> TestRes {
     let ring = EventReplayRing::default();
-    let make_record = |cursor: u64, thread_id: Option<&str>| CursorEventRecord {
-        cursor,
-        thread_id: thread_id.map(str::to_owned),
-        event: EngineEvent::DiagnosticRaised {
+    let make_record = |cursor: u64, thread_id: Option<&str>| {
+        let ev = EngineEvent::DiagnosticRaised {
             key: DiagnosticKey::RunInterrupted,
             detail_code: None,
-        },
-        created_at_ms: 1,
+        };
+        CursorEventRecord::from_event(cursor, thread_id.map(str::to_owned), &ev, 1)
     };
-    ring.push(make_record(10, Some("thread-a")));
-    ring.push(make_record(11, Some("thread-b")));
-    ring.push(make_record(12, None));
+    ring.push(make_record(10, Some("thread-a"))?);
+    ring.push(make_record(11, Some("thread-b"))?);
+    ring.push(make_record(12, None)?);
 
     // Gap before ring front (8 + 1 < 10) must fall back to SQLite (`None`).
     assert!(ring.read_after(8, 10).is_none());
@@ -523,6 +529,7 @@ fn event_replay_ring_purge_clear_boundaries() {
     // Clearing the ring empties it so subsequent `read_after` returns `None`.
     ring.clear();
     assert!(ring.read_after(10, 10).is_none());
+    Ok(())
 }
 
 #[test]
@@ -604,8 +611,11 @@ fn replay_live_events_sqlite_fallback_resync() -> TestRes {
         Some(audit_cursor)
     );
     assert_eq!(
-        unstripped_only.first().map(|r| &r.event),
-        Some(&audit_event)
+        unstripped_only
+            .first()
+            .map(|r| serde_json::from_str::<EngineEvent>(r.event.get()))
+            .transpose()?,
+        Some(audit_event)
     );
 
     // Stripped content-bearing event (`skipped_max > 0`): omitted and replaced by a single
@@ -622,14 +632,19 @@ fn replay_live_events_sqlite_fallback_resync() -> TestRes {
     let with_resync = storage.replay_live_events_after(0, 10)?;
     assert_eq!(with_resync.len(), 2);
     assert_eq!(with_resync.first().map(|r| r.cursor), Some(audit_cursor));
+    let resync_ev: Option<(u64, &Option<String>, EngineEvent)> = with_resync
+        .get(1)
+        .map(|r| {
+            serde_json::from_str::<EngineEvent>(r.event.get())
+                .map(|ev| (r.cursor, &r.thread_id, ev))
+        })
+        .transpose()?;
     assert_eq!(
-        with_resync
-            .get(1)
-            .map(|r| (r.cursor, &r.thread_id, &r.event)),
+        resync_ev,
         Some((
             stripped_cursor,
             &None,
-            &EngineEvent::DiagnosticRaised {
+            EngineEvent::DiagnosticRaised {
                 key: DiagnosticKey::RunInterrupted,
                 detail_code: Some("events_resync_required".to_owned()),
             },

@@ -1,0 +1,254 @@
+//! Round-trip, forward-compatibility, and fail-closed corruption tests for binary IPC frames.
+
+use crate::{
+    BistreError, DaemonEventFrame, DaemonRpcRequest, DaemonRpcResponse, DiagnosticKey, EngineEvent,
+    IPC_PROTOCOL_VERSION, NodeRecord, NodeRole, StreamChunk, ThreadMode, ThreadSummary,
+    ToolRiskTier, TreeOutlineNode,
+};
+
+use super::{
+    BinaryIpcFrame, BinaryRpcPayload, FrameKind, decode_node_records, decode_thread_summaries,
+    decode_tree_outline, encode_node_records, encode_rpc_request_parts, encode_thread_summaries,
+    encode_tree_outline,
+};
+
+fn sample_node(idx: i64) -> NodeRecord {
+    NodeRecord {
+        id: format!("node-{idx}"),
+        thread_id: "thread-1".to_owned(),
+        parent_id: (idx > 0).then(|| format!("node-{}", idx - 1)),
+        role: if idx % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        },
+        content: format!("Content with \"quotes\", newlines\nand unicode 日本語 #{idx}"),
+        provider_meta_json: (idx % 2 == 1).then(|| r#"{"model":"test-chat-model"}"#.to_owned()),
+        created_at_ms: 1_700_000_000_000 + idx,
+    }
+}
+
+#[test]
+fn rpc_request_and_response_variants_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+    let req = DaemonRpcRequest {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id: 42,
+        method: "list_nodes_window".to_owned(),
+        params: serde_json::value::RawValue::from_string(r#"["t1",null,50]"#.to_owned())?,
+    };
+    let mut wire = Vec::new();
+    req.encode_binary(&mut wire)?;
+    let decoded = DaemonRpcRequest::decode_binary(&wire)?;
+    assert_eq!(decoded, req);
+
+    let mut fast_wire = Vec::new();
+    encode_rpc_request_parts(
+        &mut fast_wire,
+        IPC_PROTOCOL_VERSION,
+        42,
+        "list_nodes_window",
+        r#"["t1",null,50]"#,
+    )?;
+    assert_eq!(fast_wire, wire);
+
+    let ok_json = DaemonRpcResponse::ok_json(
+        42,
+        serde_json::value::RawValue::from_string(r#"{"ok":true}"#.to_owned())?,
+    );
+    wire.clear();
+    ok_json.encode_binary(&mut wire)?;
+    assert_eq!(DaemonRpcResponse::decode_binary(&wire)?, ok_json);
+
+    let err_resp = DaemonRpcResponse::from_error(
+        42,
+        BistreError::with_detail(DiagnosticKey::InvalidInput, "bad_arg"),
+    );
+    wire.clear();
+    err_resp.encode_binary(&mut wire)?;
+    assert_eq!(DaemonRpcResponse::decode_binary(&wire)?, err_resp);
+
+    let bin_nodes = DaemonRpcResponse::ok_binary(
+        43,
+        BinaryRpcPayload::Nodes(vec![sample_node(0), sample_node(1)]),
+    );
+    wire.clear();
+    bin_nodes.encode_binary(&mut wire)?;
+    assert_eq!(DaemonRpcResponse::decode_binary(&wire)?, bin_nodes);
+    Ok(())
+}
+
+#[test]
+fn hot_and_cold_event_frames_roundtrip_and_beat_json_wire_size()
+-> Result<(), Box<dyn std::error::Error>> {
+    let cases = vec![
+        None,
+        Some(EngineEvent::DeltaBatch {
+            thread_id: "thread-0001".to_owned(),
+            chunks: vec![StreamChunk {
+                node_id: "node-0001".to_owned(),
+                text_delta: "Hello \"world\"\nfrom streaming ring!".to_owned(),
+            }],
+        }),
+        Some(EngineEvent::ThinkingDelta {
+            thread_id: "thread-0001".to_owned(),
+            node_id: "node-0001".to_owned(),
+            delta: "Analyzing step 1...".to_owned(),
+        }),
+        Some(EngineEvent::NodeCommitted {
+            node: sample_node(1),
+        }),
+        Some(EngineEvent::RunStarted {
+            thread_id: "t1".to_owned(),
+            node_id: "n1".to_owned(),
+        }),
+        Some(EngineEvent::RunFinished {
+            thread_id: "t1".to_owned(),
+            node_id: "n1".to_owned(),
+            cancelled: true,
+            failed: true,
+        }),
+        Some(EngineEvent::EventStreamRestored),
+        Some(EngineEvent::ToolExecutionUpdated {
+            thread_id: "t1".to_owned(),
+            run_id: "r1".to_owned(),
+            call_id: "c1".to_owned(),
+            tool_name: "read_file".to_owned(),
+            arguments_json: r#"{"path":"README.md"}"#.to_owned(),
+            risk_tier: ToolRiskTier::Tier0ReadOnly,
+            status: "completed".to_owned(),
+            summary: "ok".to_owned(),
+            output_text: "hello".to_owned(),
+            diff_text: Some("+line".to_owned()),
+            checkpoint_id: Some("cp-1".to_owned()),
+            duration_ms: 17,
+        }),
+        Some(EngineEvent::DiagnosticRaised {
+            key: DiagnosticKey::DaemonDisconnected,
+            detail_code: Some("daemon_lost".to_owned()),
+        }),
+        Some(EngineEvent::DraftSaved {
+            thread_id: "t1".to_owned(),
+            updated_at_ms: 123_456,
+        }),
+        Some(EngineEvent::SteeringQueueChanged {
+            thread_id: "t1".to_owned(),
+            pending_count: 3,
+        }),
+        Some(EngineEvent::ContextStateInvalidated {
+            thread_id: Some("t1".to_owned()),
+            domain: "memory".to_owned(),
+        }),
+        Some(EngineEvent::WindowActionRequested {
+            action: "focus".to_owned(),
+            activation_token: Some("tok".to_owned()),
+        }),
+    ];
+
+    let mut wire = Vec::new();
+    for (idx, ev) in cases.into_iter().enumerate() {
+        let frame = DaemonEventFrame {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            daemon_epoch: 99,
+            cursor: u64::try_from(idx)?,
+            event: ev,
+        };
+        wire.clear();
+        frame.encode_binary(&mut wire)?;
+        let decoded = DaemonEventFrame::decode_binary(&wire)?;
+        assert_eq!(decoded, frame);
+        if matches!(
+            frame.event,
+            None | Some(EngineEvent::DeltaBatch { .. } | EngineEvent::ThinkingDelta { .. })
+        ) {
+            let json_len = serde_json::to_vec(&frame)?.len();
+            assert!(
+                wire.len() < json_len,
+                "binary frame ({}) must be smaller than JSON ({json_len})",
+                wire.len()
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn history_dtos_roundtrip_and_reject_trailing_or_truncated_bytes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let nodes = vec![sample_node(0), sample_node(1)];
+    let mut buf = Vec::new();
+    encode_node_records(&nodes, &mut buf)?;
+    assert_eq!(decode_node_records(&buf)?, nodes);
+
+    let threads = vec![ThreadSummary {
+        id: "t1".into(),
+        workspace_id: "w1".into(),
+        title: "Title".into(),
+        mode: ThreadMode::Plan,
+        topic: "rust".into(),
+        assistant_id: "a1".into(),
+        is_pinned: true,
+        active_head_node_id: Some("n1".into()),
+        provider_id_override: None,
+        model_id_override: Some("test-chat-model".into()),
+        system_prompt_override: None,
+        temperature_milli: Some(700),
+        max_output_tokens: None,
+        top_p_milli: Some(950),
+        created_at_ms: 10,
+        updated_at_ms: 20,
+    }];
+    buf.clear();
+    encode_thread_summaries(&threads, &mut buf)?;
+    assert_eq!(decode_thread_summaries(&buf)?, threads);
+
+    let outline = vec![TreeOutlineNode {
+        id: "n1".into(),
+        parent_id: None,
+        role: NodeRole::User,
+        preview: "hi".into(),
+        created_at_ms: 10,
+    }];
+    buf.clear();
+    encode_tree_outline(&outline, &mut buf)?;
+    assert_eq!(decode_tree_outline(&buf)?, outline);
+
+    buf.push(0xAA);
+    assert!(decode_tree_outline(&buf).is_err());
+    assert!(decode_tree_outline(&[]).is_err());
+    Ok(())
+}
+
+#[test]
+fn forward_compat_unknown_event_opcode_and_corrupt_rejection()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut unknown_ev = Vec::new();
+    unknown_ev.push(0x55);
+    unknown_ev.extend_from_slice(&IPC_PROTOCOL_VERSION.to_le_bytes());
+    unknown_ev.extend_from_slice(&7_u64.to_le_bytes());
+    unknown_ev.extend_from_slice(&12_u64.to_le_bytes());
+    unknown_ev.extend_from_slice(b"future_payload_bytes");
+    let decoded = DaemonEventFrame::decode_binary(&unknown_ev)?;
+    assert_eq!(decoded.protocol_version, IPC_PROTOCOL_VERSION);
+    assert_eq!(decoded.daemon_epoch, 7);
+    assert_eq!(decoded.cursor, 12);
+    assert_eq!(decoded.event, Some(EngineEvent::Unknown));
+
+    let mut bad_err = Vec::new();
+    bad_err.push(FrameKind::RpcResponse as u8);
+    bad_err.extend_from_slice(&IPC_PROTOCOL_VERSION.to_le_bytes());
+    bad_err.extend_from_slice(&1_u64.to_le_bytes());
+    bad_err.push(1);
+    let key = b"diag.future.feature";
+    bad_err.extend_from_slice(&u32::try_from(key.len())?.to_le_bytes());
+    bad_err.extend_from_slice(key);
+    bad_err.push(0);
+    let resp = DaemonRpcResponse::decode_binary(&bad_err)?;
+    assert_eq!(
+        resp.error.as_ref().map(|e| e.key),
+        Some(DiagnosticKey::Unknown)
+    );
+
+    assert!(DaemonEventFrame::decode_binary(&[FrameKind::RpcRequest as u8]).is_err());
+    assert!(DaemonRpcRequest::decode_binary(&[FrameKind::RpcRequest as u8, 0, 0]).is_err());
+    Ok(())
+}
