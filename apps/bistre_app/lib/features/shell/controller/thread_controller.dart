@@ -103,7 +103,8 @@ class ThreadController {
           ),
     ];
     final mentions = parseComposerContextMentions(body);
-    var mentionPrefix = '';
+    var resolvedContextItems = const <EngineResolvedContextItem>[];
+    var failedMentions = const <EngineResolvedContextItem>[];
     if (mentions.isNotEmpty) {
       final resolved = await _folio.runNonFatal(
         'resolve_context_mentions',
@@ -113,16 +114,24 @@ class ThreadController {
       if (!_folio.sessionController.isStillOn(active.id, generation)) {
         return false;
       }
-      final formatted = formatResolvedContextBlocks(resolved.items);
-      if (formatted.isNotEmpty) mentionPrefix = '$formatted\n\n';
+      final partitioned = partitionResolvedContextItems(resolved.items);
+      resolvedContextItems = partitioned.attached;
+      failedMentions = partitioned.failed;
     }
     final refPrefix = inlineRefs.isEmpty ? '' : '${inlineRefs.join('\n')}\n\n';
     final fullPrompt = _ts.quotedExcerpt == null
-        ? '$mentionPrefix$refPrefix$body'
-        : '$mentionPrefix$refPrefix${_ts.quotedExcerpt!.split('\n').map((l) => '> $l').join('\n')}\n\n$body';
+        ? '$refPrefix$body'
+        : '$refPrefix${_ts.quotedExcerpt!.split('\n').map((l) => '> $l').join('\n')}\n\n$body';
 
     _ses.startingRuns.add(active.id);
     _ses.clearDiagnosticFor(active.id);
+    if (failedMentions.isNotEmpty) {
+      _ses.setDiagnosticFor(
+        active.id,
+        'diag.context.mention_failed',
+        reason: formatFailedContextMentionsNotice(failedMentions),
+      );
+    }
     final visible = _folio.visibleBranchNodes;
     final willAutoTitle =
         visible.isEmpty &&
@@ -130,10 +139,22 @@ class ThreadController {
             active.title.trim().isEmpty);
     if (willAutoTitle) _ts.manuallyRenamedThreads.remove(active.id);
     unawaited(_folio.sessionController.syncAndroidService());
-    _folio.notify(StoreMask.run);
+    _folio.notify(
+      failedMentions.isNotEmpty
+          ? StoreMask.run | StoreMask.sessionComposer
+          : StoreMask.run,
+    );
     try {
       final parentId = visible.isEmpty ? null : visible.last.id;
-      final committed = fileAttachments.isNotEmpty
+      final committed = resolvedContextItems.isNotEmpty
+          ? await _gw.sendAndStreamReplyWithContext(
+              threadId: active.id,
+              parentId: parentId,
+              userContent: fullPrompt,
+              attachments: fileAttachments,
+              contextItems: resolvedContextItems,
+            )
+          : fileAttachments.isNotEmpty
           ? await _gw.sendAndStreamReplyWithAttachments(
               threadId: active.id,
               parentId: parentId,
@@ -957,8 +978,22 @@ class ThreadController {
   Future<void> clearShellPrefixAllowlist() =>
       persistShellPrefixAllowlistUpdate(_folio);
 
+  List<String> get activeWorkspaceRoots {
+    final out = <String>[];
+    void addUnique(String raw) {
+      final clean = raw.trim();
+      if (clean.isNotEmpty && !out.contains(clean)) out.add(clean);
+    }
+
+    addUnique(_folio.workspaceRootPath);
+    for (final folder in _ts.workspaceFolders) {
+      addUnique(folder);
+    }
+    return out;
+  }
+
   List<(String, bool)> get workspaceEntries =>
-      _ts.workspaceEntriesRoot == _folio.workspaceRootPath.trim()
+      _ts.workspaceEntriesRoot == activeWorkspaceRoots.join('\n')
       ? _ts.workspaceEntries
       : const <(String, bool)>[];
 
@@ -966,7 +1001,7 @@ class ThreadController {
 
   Future<void> loadWorkspaceEntries() => loadWorkspaceEntriesIntoStore(
     _folio,
-    root: _folio.workspaceRootPath,
+    roots: activeWorkspaceRoots,
     maxEntries: kMaxWorkspaceEntries,
   );
 

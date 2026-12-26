@@ -270,6 +270,67 @@ fn branch_fold_banner_projects_turns() -> crate::BistreResult<()> {
 }
 
 #[test]
+fn user_rows_project_structured_and_legacy_context_chips_with_clean_prose() {
+    let structured = make_node(
+        "u1",
+        None,
+        NodeRole::User,
+        "Review @file:src/lib.rs",
+        Some(json!({
+            "context_attachments": [{
+                "kind": "file",
+                "target": "src/lib.rs",
+                "label": "@file:src/lib.rs",
+                "content": "fn main() {}",
+                "truncated": false,
+                "ok": true
+            }]
+        })),
+    );
+    let legacy = make_node(
+        "u2",
+        Some("u1"),
+        NodeRole::User,
+        "<context kind=\"diff\" label=\"@diff\">\n+line\n</context>\n\nCheck this diff",
+        None,
+    );
+    let req = default_request(false);
+    let input = RenderProjectionInput {
+        request: &req,
+        nodes: &[structured, legacy],
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+        has_earlier: false,
+    };
+    let proj = project_thread_render_rows(&input);
+    assert_eq!(proj.rows.len(), 2);
+    assert_eq!(
+        proj.rows.first().map(|r| r.body.as_str()),
+        Some("Review @file:src/lib.rs")
+    );
+    assert_eq!(
+        proj.rows
+            .first()
+            .and_then(|r| r.context_chips.first())
+            .map(|c| c.label.as_str()),
+        Some("@file:src/lib.rs")
+    );
+    assert_eq!(
+        proj.rows.get(1).map(|r| r.body.as_str()),
+        Some("Check this diff")
+    );
+    assert_eq!(
+        proj.rows
+            .get(1)
+            .and_then(|r| r.context_chips.first())
+            .map(|c| c.label.as_str()),
+        Some("@diff")
+    );
+}
+
+#[test]
 fn windowed_projection_tracks_cursor_and_suppresses_synthetic_root_pager() {
     let old_branch = make_node("a_old", Some("u0"), NodeRole::Assistant, "Old branch", None);
     let u_new = make_node("u2", Some("u0"), NodeRole::User, "Latest branch", None);

@@ -46,6 +46,50 @@ class EngineResolvedContextItem {
   final String kind, target, label, content;
   final bool truncated, ok;
   final String? errorDetail;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'kind': kind,
+    'target': target,
+    'label': label,
+    'content': content,
+    'truncated': truncated,
+    'ok': ok,
+    if (errorDetail != null) 'error_detail': errorDetail,
+  };
+}
+
+/// Compact UI chip descriptor projected from a structured context attachment.
+class EngineContextChip {
+  const EngineContextChip({
+    required this.kind,
+    this.target = '',
+    required this.label,
+    this.truncated = false,
+  });
+
+  EngineContextChip.fromJson(Map<String, Object?> m)
+    : kind = jsonStr(m, 'kind', 'unknown'),
+      target = jsonStr(m, 'target'),
+      label = jsonStr(m, 'label'),
+      truncated = jsonBool(m, 'truncated');
+
+  final String kind, target, label;
+  final bool truncated;
+
+  String get displayLabel => label.trim().isNotEmpty
+      ? label.trim()
+      : (target.trim().isEmpty ? '@$kind' : '@$kind:${target.trim()}');
+
+  @override
+  bool operator ==(Object other) =>
+      other is EngineContextChip &&
+      other.kind == kind &&
+      other.target == target &&
+      other.label == label &&
+      other.truncated == truncated;
+
+  @override
+  int get hashCode => Object.hash(kind, target, label, truncated);
 }
 
 /// Batch resolution response for one composer turn.

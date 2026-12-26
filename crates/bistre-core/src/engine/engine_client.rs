@@ -68,6 +68,7 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating fn append_node(thread_id: String, parent_id: Option<String>, role: NodeRole, content: String, provider_meta_json: Option<String>) -> NodeRecord;
             Work Mutating fn send_and_stream_reply(thread_id: String, parent_id: Option<String>, user_content: String) -> NodeRecord;
             Work Mutating fn send_and_stream_reply_with_attachments(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>) -> NodeRecord;
+            Work Mutating fn send_and_stream_reply_with_context(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>, context_items: Vec<bistre_protocol::ResolvedContextItem>) -> NodeRecord;
             Work Mutating fn import_threads_json(raw_json: String) -> u32;
             Reply Idempotent fn export_settings_json() -> String;
             Reply Mutating fn import_settings_json(raw_json: String, allow_loosening: bool) -> AppSettings;

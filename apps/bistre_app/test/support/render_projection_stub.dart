@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/features/chat/composer/composer_context_mentions.dart';
 
 import 'recording_stub_gateway.dart';
 
@@ -217,6 +218,15 @@ EngineRenderRow _singleRow(
           turnUsage: _mergeUsage([n]),
         )
       : null;
+  var body = n.content;
+  var contextChips = n.contextChips;
+  if (n.role == 'user' && contextChips.isEmpty) {
+    final split = splitLegacyContextPrefix(n.content);
+    if (split.chips.isNotEmpty) {
+      contextChips = split.chips;
+      body = split.cleanText;
+    }
+  }
   return EngineRenderRow(
     key: 'node:${n.id}',
     kind: kind,
@@ -225,7 +235,8 @@ EngineRenderRow _singleRow(
     coveredNodeIds: [n.id],
     role: n.role,
     createdAtMs: n.createdAtMs,
-    body: n.content,
+    body: body,
+    contextChips: contextChips,
     style: style,
     turn: turn,
   );

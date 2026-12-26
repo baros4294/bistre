@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{DagNode, NodeRecord, StoredAttachment};
+use crate::{ContextAttachmentChip, DagNode, NodeRecord, StoredAttachment};
 
 pub use project::project_thread_render_rows;
 
@@ -235,6 +235,8 @@ pub struct RenderRow {
     pub body: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub badges: Vec<RenderRowBadge>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context_chips: Vec<ContextAttachmentChip>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<RenderRowAction>,
     #[serde(default)]

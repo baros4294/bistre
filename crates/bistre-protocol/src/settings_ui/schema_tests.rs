@@ -287,7 +287,7 @@ fn reasoning_effort_uses_localized_keys_and_locale_keeps_autonyms()
             .flat_map(|s| s.rows.iter())
             .find(|r| r.id == id)
             .and_then(|r| match &r.control {
-                crate::ControlSpec::SegmentedChoice { choices, .. } => Some(choices.as_slice()),
+                ControlSpec::SegmentedChoice { choices, .. } => Some(choices.as_slice()),
                 _ => None,
             })
     };

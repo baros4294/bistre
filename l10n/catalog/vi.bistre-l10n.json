@@ -4711,6 +4711,13 @@
       "max_chars": 80,
       "placeholders": {}
     },
+    "diag.context.mention_failed": {
+      "message": "Không thể đính kèm một số mục @ đã nhắc.",
+      "context": "Inline composer warning when one or more @file/@diff/@thread/@mcp mentions failed to resolve or returned empty content",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "diag.tool.path_denied": {
       "message": "Tệp đó nằm ngoài các thư mục Bistre được dùng, nên không được mở.",
       "context": "Rust DiagnosticKey::ToolPathDenied: a file or path outside what the tool or import may use was refused (outside the workspace, or a path that tries to escape a folder)",

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use crate::{DagNode, NodePayload, NodeRecord, NodeRole};
+use crate::{DagNode, NodePayload, NodeRecord, NodeRole, split_legacy_context_blocks};
 
 use super::meta::{
     ParsedNodeMeta, ask_user_of, is_tool_step_node, parse_node_meta, plan_approval_of,
@@ -244,6 +244,7 @@ fn project_branch_fold_banners(branch_folds: &[DagNode]) -> Vec<RenderRow> {
                 label: folded_count.to_string(),
                 tone: RenderTone::Accent,
             }],
+            context_chips: Vec::new(),
             actions: vec![RenderRowAction::UnfoldBranch],
             style: RenderRowStyle::default(),
             branch_pager: None,
@@ -296,6 +297,7 @@ fn build_standalone_row(
             title: None,
             body: asked.question.clone(),
             badges: Vec::new(),
+            context_chips: Vec::new(),
             actions: if can_act {
                 vec![RenderRowAction::AnswerQuestion]
             } else {
@@ -328,6 +330,7 @@ fn build_standalone_row(
                 label: "plan".to_owned(),
                 tone: RenderTone::Neutral,
             }],
+            context_chips: Vec::new(),
             actions: if can_act {
                 vec![RenderRowAction::ApprovePlan, RenderRowAction::RevisePlan]
             } else {
@@ -376,6 +379,16 @@ fn build_basic_node_row(
             .and_then(Option::as_ref)
             .is_some(),
     );
+    let (context_chips, body) = if node.role == NodeRole::User {
+        if meta.context_chips.is_empty() {
+            let (legacy_chips, clean_body) = split_legacy_context_blocks(&node.content);
+            (legacy_chips, clean_body.to_owned())
+        } else {
+            (meta.context_chips.clone(), node.content.clone())
+        }
+    } else {
+        (Vec::new(), node.content.clone())
+    };
     RenderRow {
         key: format!("row:node:{}", node.id),
         kind,
@@ -385,8 +398,9 @@ fn build_basic_node_row(
         role,
         created_at_ms: node.created_at_ms,
         title: None,
-        body: node.content.clone(),
+        body,
         badges,
+        context_chips,
         actions,
         style,
         branch_pager: ctx.branch.pagers.get(idx).cloned().flatten(),

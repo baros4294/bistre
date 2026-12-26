@@ -16,6 +16,7 @@ pub(crate) fn project_ui_response(method: &str, value: &mut Value) {
         "append_node"
         | "send_and_stream_reply"
         | "send_and_stream_reply_with_attachments"
+        | "send_and_stream_reply_with_context"
         | "edit_user_node_and_stream"
         | "edit_reply"
         | "translate_node" => project_node_json(value),
@@ -92,11 +93,24 @@ pub(crate) fn project_node_json(value: &mut Value) {
             })
         })
         .collect();
+    let context_chips: Vec<Value> = projected
+        .context_chips
+        .into_iter()
+        .map(|c| {
+            json!({
+                "kind": c.kind.as_str(),
+                "target": c.target,
+                "label": c.label,
+                "truncated": c.truncated,
+            })
+        })
+        .collect();
     obj.insert(
         "provider_meta_json".to_owned(),
         projected.slim_meta_json.map_or(Value::Null, Value::String),
     );
     obj.insert("attachments".to_owned(), Value::Array(attachments));
+    obj.insert("context_chips".to_owned(), Value::Array(context_chips));
     obj.insert("interrupted".to_owned(), Value::Bool(projected.interrupted));
     obj.insert("truncated".to_owned(), Value::Bool(projected.truncated));
 }
