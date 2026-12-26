@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::run_guard::ActiveRunGuard;
 use crate::engine_runs::execute_durable_stream_loop;
@@ -12,11 +12,22 @@ use crate::{
 use bistre_protocol::lock_or_recover;
 
 impl InProcessEngine {
+    pub(crate) fn spawn_tracked_run_task<F>(&self, fut: F)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let mut tasks = lock_or_recover(&self.run_tasks, "run_tasks");
+        // Reap finished tasks so the set stays bounded by live runs and completion watchers.
+        while tasks.try_join_next().is_some() {}
+        tasks.spawn(fut);
+    }
+
     pub(crate) async fn shutdown_inner_with_timeouts(
         &self,
         run_drain_timeout: Duration,
         stdio_grace: Option<Duration>,
     ) -> BistreResult<()> {
+        let shutdown_started = Instant::now();
         if let Some(live_voice) = self.live_voice.get() {
             live_voice.stop_all();
         }
@@ -43,12 +54,20 @@ impl InProcessEngine {
                 stdio_grace.is_none() || stdio_grace.is_some(),
             )
         };
+        let mut tail_runs = std::mem::take(&mut *lock_or_recover(&self.run_tasks, "run_tasks"));
+        let tail_runs_clean = if tail_runs.is_empty() {
+            true
+        } else {
+            let remaining = run_drain_timeout.saturating_sub(shutdown_started.elapsed());
+            agent::bg_task_io::drain_join_set(&mut tail_runs, remaining, "tail_runs").await
+        };
         let tail_bg_clean = self.bg_tasks.terminate_all_tasks(run_drain_timeout).await;
         crate::mcp_listen::stop_all();
         if let Some(pricing) = self.pricing.get() {
             pricing.stop_sync().await;
         }
-        let clean_teardown = runs_clean && bg_clean && stdio_clean && tail_bg_clean;
+        let clean_teardown =
+            runs_clean && bg_clean && stdio_clean && tail_runs_clean && tail_bg_clean;
         self.storage.shutdown_with_clean_marker(clean_teardown)?;
         Ok(())
     }
@@ -129,9 +148,7 @@ impl InProcessEngine {
                 let events_tx = self.events_tx.clone();
                 let rid = run_id.to_owned();
                 let tid = thread_id.to_owned();
-                let mut tasks = lock_or_recover(&self.run_tasks, "run_tasks");
-                while tasks.try_join_next().is_some() {}
-                tasks.spawn(async move {
+                self.spawn_tracked_run_task(async move {
                     fail_auto_resume_with(&storage, &events_tx, &rid, &tid, &err);
                 });
             }
@@ -223,10 +240,7 @@ impl InProcessEngine {
             hydration,
         });
 
-        let mut tasks = lock_or_recover(&self.run_tasks, "run_tasks");
-        // Reap finished runs so the set stays bounded by the number of live runs.
-        while tasks.try_join_next().is_some() {}
-        tasks.spawn(run_worker_task(guard, input));
+        self.spawn_tracked_run_task(run_worker_task(guard, input));
 
         Ok(pending_id)
     }

@@ -319,6 +319,16 @@ pub(crate) fn load_boot_readonly_meta(conn: &Connection) -> BistreResult<(bool, 
     Ok((fts_stale_raw == "1", u64::try_from(cursor_raw).unwrap_or(0)))
 }
 
+fn load_boot_meta_and_rebuild_fts(conn: &mut Connection) -> BistreResult<(bool, u64, bool)> {
+    let (stale_flag, cursor) = load_boot_readonly_meta(conn)?;
+    let stale = if stale_flag {
+        crate::search::rebuild_stale_search_index(conn)
+    } else {
+        false
+    };
+    Ok((stale, cursor, stale_flag))
+}
+
 /// Opens the canonical writer connection, initializes Schema v1 if new, consumes any prior
 /// `<db_path>.clean` sidecar sentinel before returning, and gates synchronous integrity
 /// verification on that sentinel.
@@ -375,21 +385,19 @@ pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreRes
                 })?;
             }
             harden_sqlite_sidecars(db_path);
-            (false, 0, false, WriterBootState::DirtyReady)
+            let (stale, cursor, _) = load_boot_meta_and_rebuild_fts(&mut conn)?;
+            (stale, cursor, false, WriterBootState::DirtyReady)
         }
         crate::schema::MigrationOutcome::AlreadyCurrent => {
             let skipped = !fast_sync && clean_shutdown;
             if !fast_sync && !clean_shutdown {
                 crate::durability::verify_db_integrity(&conn, db_path)?;
             }
-            let (stale_flag, cursor) = load_boot_readonly_meta(&conn)?;
-            let (stale, writer_mode) = if stale_flag {
-                (
-                    crate::search::rebuild_stale_search_index(&mut conn),
-                    WriterBootState::DirtyReady,
-                )
+            let (stale, cursor, was_stale) = load_boot_meta_and_rebuild_fts(&mut conn)?;
+            let writer_mode = if was_stale {
+                WriterBootState::DirtyReady
             } else {
-                (false, WriterBootState::CleanReady)
+                WriterBootState::CleanReady
             };
             (stale, cursor, skipped, writer_mode)
         }
