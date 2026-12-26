@@ -11,8 +11,8 @@ use rusqlite::Connection;
 
 use crate::catalog_repo::{list_assistants_on, list_providers_on};
 use crate::durability::{
-    consume_clean_shutdown_sentinel, enable_fts5_secure_delete, exec_batch, harden_sqlite_sidecars,
-    map_sqlite_err, open_configured_writer, open_configured_writer_clean,
+    consume_clean_shutdown_sentinel, enable_fts5_secure_delete, harden_sqlite_sidecars,
+    map_sqlite_err, open_configured_writer_clean, open_configured_writer_with_sync,
 };
 use crate::schema::{ensure_default_assistant_if_empty, seed_builtin_providers_once};
 use crate::steering_repo::pending_steering_on;
@@ -225,38 +225,49 @@ pub(crate) fn open_and_init_writer(db_path: &Path, fast_sync: bool) -> BistreRes
         });
     }
     let clean_shutdown = clean_sentinel.is_some();
-    let mut conn = open_configured_writer(db_path, true)?;
-    if fast_sync {
-        exec_batch(
-            &conn,
-            "PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY;",
-        )?;
-    }
-    let initialized = crate::schema::run_migrations(&mut conn, db_path, false)?;
-    let (fts_stale, latest_cursor, boot_integrity_skipped, boot_state) = if initialized {
-        crate::run_tx(&mut conn, |tx| {
-            ensure_default_assistant_if_empty(tx)?;
-            seed_builtin_providers_once(tx)?;
-            let _fts_secure_delete = enable_fts5_secure_delete(tx)?;
-            Ok(())
-        })?;
-        harden_sqlite_sidecars(db_path);
-        (false, 0, false, WriterBootState::DirtyReady)
+    let is_fresh_file = std::fs::metadata(db_path).map_or(true, |m| m.len() == 0);
+    let mut conn = if is_fresh_file {
+        crate::durability::open_fresh_writer_pre_wal(db_path)?
     } else {
-        let skipped = !fast_sync && clean_shutdown;
-        if !fast_sync && !clean_shutdown {
-            crate::durability::verify_db_integrity(&conn, db_path)?;
+        open_configured_writer_with_sync(db_path, true, fast_sync)?
+    };
+    let outcome = crate::schema::run_migrations(&mut conn, db_path, false)?;
+    if is_fresh_file {
+        crate::durability::finalize_fresh_writer_wal(&conn, fast_sync)?;
+    }
+    let (fts_stale, latest_cursor, boot_integrity_skipped, boot_state) = match outcome {
+        crate::schema::MigrationOutcome::FreshSeeded => {
+            harden_sqlite_sidecars(db_path);
+            (false, 0, false, WriterBootState::DirtyReady)
         }
-        let (stale_flag, cursor) = load_boot_readonly_meta(&conn)?;
-        let (stale, writer_mode) = if stale_flag {
-            (
-                crate::search::rebuild_stale_search_index(&mut conn),
-                WriterBootState::DirtyReady,
-            )
-        } else {
-            (false, WriterBootState::CleanReady)
-        };
-        (stale, cursor, skipped, writer_mode)
+        crate::schema::MigrationOutcome::MigratedNonEmpty => {
+            if get_kv_meta_on(&conn, crate::KV_PROVIDERS_SEEDED_KEY)?.is_none() {
+                crate::run_tx(&mut conn, |tx| {
+                    ensure_default_assistant_if_empty(tx)?;
+                    seed_builtin_providers_once(tx)?;
+                    let _fts_secure_delete = enable_fts5_secure_delete(tx)?;
+                    Ok(())
+                })?;
+            }
+            harden_sqlite_sidecars(db_path);
+            (false, 0, false, WriterBootState::DirtyReady)
+        }
+        crate::schema::MigrationOutcome::AlreadyCurrent => {
+            let skipped = !fast_sync && clean_shutdown;
+            if !fast_sync && !clean_shutdown {
+                crate::durability::verify_db_integrity(&conn, db_path)?;
+            }
+            let (stale_flag, cursor) = load_boot_readonly_meta(&conn)?;
+            let (stale, writer_mode) = if stale_flag {
+                (
+                    crate::search::rebuild_stale_search_index(&mut conn),
+                    WriterBootState::DirtyReady,
+                )
+            } else {
+                (false, WriterBootState::CleanReady)
+            };
+            (stale, cursor, skipped, writer_mode)
+        }
     };
     Ok(OpenedWriter {
         conn,

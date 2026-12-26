@@ -94,11 +94,18 @@ impl StorageHandle {
             };
             return self.or_scan_on_fts_corrupt(res, scan);
         }
+        let sq = sanitize_fts_query(&trimmed);
+        if sq.is_empty() {
+            return scan();
+        }
         let run_fts =
             |fq: &str| run_scoped_fts_query(&conn, ("nodes_fts", fq, &[]), scope, lim, &needle);
-        let mut res = run_fts(&sanitize_fts_query(&trimmed));
+        let mut res = run_fts(&sq);
         if res.as_ref().is_ok_and(Vec::is_empty) && terms.len() != 1 {
-            res = run_fts(&sanitize_fts_or_query(&trimmed));
+            let or_sq = sanitize_fts_or_query(&trimmed);
+            if !or_sq.is_empty() {
+                res = run_fts(&or_sq);
+            }
         }
         self.or_scan_on_fts_corrupt(res, scan)
     }
