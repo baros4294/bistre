@@ -255,7 +255,7 @@ void main() {
     final otherId = ctrl.threads.last.id;
     await ctrl.selectThread(otherId);
     await ctrl.createNewFolio();
-    await ctrl.selectAssistant('assistant-writer');
+    await ctrl.assistantCatalogController.selectAssistant('assistant-writer');
     ctrl.toggleSidebar();
     ctrl.toggleSearchPanel();
     await ctrl.threadSearchController.seedInlineFindFromGlobalHit(

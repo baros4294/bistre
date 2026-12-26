@@ -155,7 +155,7 @@ void main() {
         );
         final wipePath = ctrl.attachments.single.path;
         final stageDir = File(wipePath).parent.path;
-        await ctrl.requestDataWipe();
+        await ctrl.libraryController.requestDataWipe();
         await PastedFileStaging.flushOwnerForTesting(ctrl);
         expect(File(wipePath).existsSync(), isFalse);
         expect(Directory(stageDir).existsSync(), isFalse);
@@ -596,13 +596,21 @@ void main() {
       path: '/tmp/demo/SKILL.md',
     );
     for (final (run, key) in <(Future<void> Function(), String)>[
-      (() => ctrl.installSkill('https://example.test/skill.zip'), io),
-      (() => ctrl.removeAppSkill(skill), io),
-      (ctrl.requestDataWipe, unavail),
-      (ctrl.cancelDataWipe, unavail),
+      (
+        () => ctrl.libraryController.installSkill(
+          'https://example.test/skill.zip',
+        ),
+        io,
+      ),
+      (() => ctrl.libraryController.removeAppSkill(skill), io),
+      (ctrl.libraryController.requestDataWipe, unavail),
+      (ctrl.libraryController.cancelDataWipe, unavail),
       (() => ctrl.setMcpToken('srv-1', 'tok-secret-123456'), io),
       (
-        () => ctrl.setAssistantGreeting(ctrl.assistants.first.id, 'Hello!'),
+        () => ctrl.assistantCatalogController.setAssistantGreeting(
+          ctrl.assistants.first.id,
+          'Hello!',
+        ),
         'diag.storage.disk_full',
       ),
     ]) {

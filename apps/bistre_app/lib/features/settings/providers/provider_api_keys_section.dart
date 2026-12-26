@@ -118,10 +118,8 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
                     compact: true,
                     onPressed: () async {
                       onClearRevealed();
-                      await controller.promoteProviderApiKey(
-                        provider.id,
-                        index,
-                      );
+                      await controller.providerCatalogController
+                          .promoteProviderApiKey(provider.id, index);
                       await onReloadStoredKeys();
                     },
                   ),
@@ -148,13 +146,16 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
 
   Future<void> _removeStoredKey(int index) async {
     onClearRevealed();
-    await controller.removeProviderApiKeyAt(provider.id, index);
+    await controller.providerCatalogController.removeProviderApiKeyAt(
+      provider.id,
+      index,
+    );
     await onReloadStoredKeys();
   }
 
   Future<void> _clearApiKey() async {
     onClearRevealed();
-    await controller.clearProviderApiKey(provider.id);
+    await controller.providerCatalogController.clearProviderApiKey(provider.id);
     await onReloadStoredKeys();
   }
 
@@ -163,7 +164,10 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
     final isFirstKey = storedKeys.isEmpty;
     final ok = isFirstKey
         ? await controller.saveProviderApiKey(provider.id, apiKeyCtrl.text)
-        : await controller.addProviderApiKey(provider.id, apiKeyCtrl.text);
+        : await controller.providerCatalogController.addProviderApiKey(
+            provider.id,
+            apiKeyCtrl.text,
+          );
     if (!ok) return;
     apiKeyCtrl.clear();
     await onReloadStoredKeys();

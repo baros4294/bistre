@@ -677,11 +677,11 @@ void main() {
         await s.controller.importPromptTemplatesJson(exported!),
         greaterThanOrEqualTo(1),
       );
-      await s.controller.savePromptPreset(
+      await s.controller.libraryController.savePromptPreset(
         'Strict Reviewer\nBe concise and direct.',
       );
       await t.pumpAndSettle();
-      final saved = s.controller.promptPresets.firstWhere(
+      final saved = s.controller.libraryController.promptPresets.firstWhere(
         (p) => p.name == 'Strict Reviewer',
       );
       expect(saved.text, 'Strict Reviewer\nBe concise and direct.');
@@ -697,10 +697,12 @@ void main() {
         ),
         isFalse,
       );
-      await s.controller.deletePromptPreset(saved);
+      await s.controller.libraryController.deletePromptPreset(saved);
       await t.pumpAndSettle();
       expect(
-        s.controller.promptPresets.any((p) => p.name == 'Strict Reviewer'),
+        s.controller.libraryController.promptPresets.any(
+          (p) => p.name == 'Strict Reviewer',
+        ),
         isFalse,
       );
     });

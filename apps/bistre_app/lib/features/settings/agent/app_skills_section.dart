@@ -31,7 +31,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
   @override
   void initState() {
     super.initState();
-    unawaited(widget.controller.ensureLibraryLoaded());
+    unawaited(widget.controller.libraryController.ensureLibraryLoaded());
   }
 
   @override
@@ -42,14 +42,16 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
   }
 
   Future<void> _installLink() async {
-    final ok = await widget.controller.installSkill(_linkCtrl.text);
+    final ok = await widget.controller.libraryController.installSkill(
+      _linkCtrl.text,
+    );
     if (ok && mounted) _linkCtrl.clear();
   }
 
   Future<void> _installFolder(String title) async {
     final picked = await BistreDesktopHost.pickLocalFolder(title: title);
     if (picked != null && picked.isNotEmpty) {
-      await widget.controller.installSkill(picked);
+      await widget.controller.libraryController.installSkill(picked);
     }
   }
 
@@ -60,7 +62,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
       filterSpec: '*.zip;SKILL.md',
     );
     if (picked != null && picked.isNotEmpty) {
-      await widget.controller.installSkill(picked);
+      await widget.controller.libraryController.installSkill(picked);
     }
   }
 
@@ -69,7 +71,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    final busy = ctrl.installingSkill;
+    final busy = ctrl.libraryController.installingSkill;
     return BistreSettingsSection(
       anchorKey: 'agent.app_skills',
       title: l10n.t(L10nKey.skillsAppTitle),
@@ -113,7 +115,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
             ],
           ),
         ),
-        if (ctrl.appSkills.isEmpty)
+        if (ctrl.libraryController.appSkills.isEmpty)
           (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
             InkText.compact(
               l10n.t(L10nKey.skillsAppEmpty),
@@ -121,7 +123,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
             ),
           )
         else
-          for (final sk in ctrl.appSkills)
+          for (final sk in ctrl.libraryController.appSkills)
             BistreSpacing.steb(BistreSpacing.s16, 12, 10, 12).pad(
               bistreRow([
                 bistreColumn([
@@ -142,7 +144,8 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
                     'name': sk.name,
                   }),
                   confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
-                  onConfirmed: () => unawaited(ctrl.removeAppSkill(sk)),
+                  onConfirmed: () =>
+                      unawaited(ctrl.libraryController.removeAppSkill(sk)),
                 ),
               ], max: true),
             ),
@@ -161,7 +164,7 @@ Widget buildSkillEnableSwitch(
   semanticsLabel: l10n.t(L10nKey.skillsToggleSemantics, {'name': skillName}),
   reduceMotionOverride: ctrl.reduceMotionOverride,
   onChanged: (enabled) => unawaited(
-    ctrl.setSkillEnabled(
+    ctrl.memoryCronController.setSkillEnabled(
       slug: ctrl.catalog.skillStateFor(skillName)?.slug ?? skillName,
       enabled: enabled,
     ),

@@ -45,8 +45,9 @@ class StorageFileManagerRow extends StatelessWidget {
             confirmSemanticsLabel: l10n.t(
               L10nKey.settingsStorageDeleteFileConfirm,
             ),
-            onConfirmed: () =>
-                unawaited(controller.deleteStorageFile(f.relPath)),
+            onConfirmed: () => unawaited(
+              controller.otaStorageController.deleteStorageFile(f.relPath),
+            ),
           ),
         ],
       ], max: true),
@@ -57,14 +58,15 @@ class StorageFileManagerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final files = controller.storageFiles;
+    final files = controller.otaStorageController.storageFiles;
     return BistreSettingRow(
       anchorKey: 'updates.file_manager',
       label: l10n.t(L10nKey.settingsStorageFileManagerTitle),
       trailing: EngravedButton(
         label: l10n.t(L10nKey.settingsStorageRefreshFiles),
         compact: true,
-        onPressed: () => unawaited(controller.refreshStorageFiles()),
+        onPressed: () =>
+            unawaited(controller.otaStorageController.refreshStorageFiles()),
       ),
       bottom: files.isEmpty
           ? InkText.caption(
@@ -304,7 +306,11 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
               ),
             btn(
               L10nKey.settingsStorageCleanUnused,
-              blocked ? null : () => unawaited(ctrl.cleanUnusedStorageFiles()),
+              blocked
+                  ? null
+                  : () => unawaited(
+                      ctrl.otaStorageController.cleanUnusedStorageFiles(),
+                    ),
               const Key('storage.cleanUnused'),
             ),
           ],

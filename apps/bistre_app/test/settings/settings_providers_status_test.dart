@@ -376,22 +376,23 @@ void main() {
       });
       await ctrl.lifecycleController.bootstrap('/tmp/bistre_test');
 
-      final ollama = await ctrl.createProvider(
+      final ollama = await ctrl.providerCatalogController.createProvider(
         name: 'Ollama',
         dialect: 'custom_openai',
         baseUrl: 'http://127.0.0.1:11434/v1',
         defaultModel: '',
         iconSlug: 'ollama',
       );
-      final imported = await ctrl.importProviderShareCode('bistre1:local');
-      final deepseek = await ctrl.createProvider(
+      final imported = await ctrl.providerCatalogController
+          .importProviderShareCode('bistre1:local');
+      final deepseek = await ctrl.providerCatalogController.createProvider(
         name: 'DeepSeek',
         dialect: 'custom_openai',
         baseUrl: 'https://api.deepseek.com/v1',
         defaultModel: '',
         iconSlug: 'deepseek',
       );
-      final groq = await ctrl.createProvider(
+      final groq = await ctrl.providerCatalogController.createProvider(
         name: 'Groq',
         dialect: 'custom_openai',
         baseUrl: 'https://api.groq.com/openai/v1',

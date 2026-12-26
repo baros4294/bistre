@@ -70,7 +70,9 @@ class _McpImportDialogState extends State<_McpImportDialog> {
       setState(() => _error = L10nKey.settingsAgentMcpImportError);
       return;
     }
-    await _runImport(() => widget.controller.importMcpJsonText(raw));
+    await _runImport(
+      () => widget.controller.mcpController.importMcpJsonText(raw),
+    );
   }
 
   Future<void> _importFromFile() async {
@@ -82,7 +84,9 @@ class _McpImportDialogState extends State<_McpImportDialog> {
       filterSpec: '*.json',
     );
     if (!mounted || picked == null || picked.isEmpty) return;
-    await _runImport(() => widget.controller.importMcpJsonFile(picked));
+    await _runImport(
+      () => widget.controller.mcpController.importMcpJsonFile(picked),
+    );
   }
 
   @override

@@ -74,10 +74,12 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
     }
     final ctrl = widget.controller;
     final rawName = _fields.ctrls[0].text.trim();
-    final beforeIds = ctrl.cronJobs.map((j) => j.id).toSet();
-    final beforeCount = ctrl.cronJobs.length;
+    final beforeIds = ctrl.memoryCronController.cronJobs
+        .map((j) => j.id)
+        .toSet();
+    final beforeCount = ctrl.memoryCronController.cronJobs.length;
     ctrl.clearDiagnostic();
-    await ctrl.createCronJob(
+    await ctrl.memoryCronController.createCronJob(
       name: rawName.isEmpty ? prompt.split('\n').first : rawName,
       scheduleExpr: expr,
       prompt: prompt,
@@ -85,8 +87,10 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
     );
     if (!mounted) return;
     if (ctrl.lastDiagnosticKey == null &&
-        (ctrl.cronJobs.length > beforeCount ||
-            ctrl.cronJobs.any((j) => !beforeIds.contains(j.id)))) {
+        (ctrl.memoryCronController.cronJobs.length > beforeCount ||
+            ctrl.memoryCronController.cronJobs.any(
+              (j) => !beforeIds.contains(j.id),
+            ))) {
       _setErrors();
       _fields.clear();
       if (widget.collapsibleForm) setState(() => _formExpanded = false);
@@ -189,15 +193,20 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
           BistreSwitch(
             value: job.enabled,
             semanticsLabel: job.name,
-            onChanged: (v) =>
-                unawaited(widget.controller.toggleCronJobEnabled(job, v)),
+            onChanged: (v) => unawaited(
+              widget.controller.memoryCronController.toggleCronJobEnabled(
+                job,
+                v,
+              ),
+            ),
           ),
           BistreTwoPressConfirmButton.icon(
             key: ValueKey('cron_delete_${job.id}'),
             semanticsLabel: l.t(L10nKey.automationsDelete, {'name': job.name}),
             confirmLabel: l.t(L10nKey.automationsDeleteConfirm),
-            onConfirmed: () =>
-                unawaited(widget.controller.deleteCronJob(job.id)),
+            onConfirmed: () => unawaited(
+              widget.controller.memoryCronController.deleteCronJob(job.id),
+            ),
           ),
         ],
         spacing: BistreSpacing.s8,

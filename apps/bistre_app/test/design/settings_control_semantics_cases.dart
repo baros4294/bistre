@@ -79,7 +79,7 @@ void registerSettingsControlSemanticsTests() {
         addTearDown(ctrl.dispose);
         await ctrl.lifecycleController.bootstrap('memory');
         await ctrl.setWorkspaceRootPath('/ws');
-        await ctrl.refreshMemorySkillsAndCron();
+        await ctrl.memoryCronController.refreshMemorySkillsAndCron();
 
         await pumpFresh(
           tester,

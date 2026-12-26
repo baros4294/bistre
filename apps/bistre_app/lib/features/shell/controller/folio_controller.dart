@@ -11,14 +11,20 @@ import '../../../platform/host_memory.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../chat/composer/media_options_control.dart';
 import 'agent_run_controller.dart';
+import 'assistant_catalog_controller.dart';
 import 'attachment_controller.dart';
-import 'catalog_controller.dart';
 import 'composer_draft_controller.dart';
 import 'engine_event_controller.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'host_handoff_controller.dart';
+import 'library_controller.dart';
+import 'mcp_controller.dart';
+import 'memory_cron_controller.dart';
 import 'message_mutation_controller.dart';
+import 'model_catalog_controller.dart';
+import 'ota_storage_controller.dart';
+import 'provider_catalog_controller.dart';
 import 'session_lifecycle_controller.dart';
 import 'session_ops_controller.dart';
 import 'session_store.dart';
@@ -37,17 +43,23 @@ import 'voice_controller.dart';
 export '../chrome/shell_search_coordinator.dart' show InlineFindMatch;
 export '../chrome/shortcut_combo.dart' show ShortcutActionSpec;
 export 'agent_run_controller.dart';
+export 'assistant_catalog_controller.dart';
 export 'assistant_tool_config.dart';
 export 'attachment_controller.dart';
-export 'catalog_controller.dart';
 export 'catalog_store.dart';
 export 'composer_draft_controller.dart';
 export 'engine_event_controller.dart';
 export 'folio_controller_models.dart';
 export 'host_handoff_controller.dart';
 export 'kv_persistence_helper.dart' show handleKeyboardImageInsertion;
+export 'library_controller.dart';
+export 'mcp_controller.dart';
 export 'media_voice_store.dart';
+export 'memory_cron_controller.dart';
 export 'message_mutation_controller.dart';
+export 'model_catalog_controller.dart';
+export 'ota_storage_controller.dart';
+export 'provider_catalog_controller.dart';
 export 'session_lifecycle_controller.dart';
 export 'session_ops_controller.dart';
 export 'session_store.dart';
@@ -76,7 +88,13 @@ export 'voice_controller.dart';
 /// - [threadWorkspaceController] ([ThreadWorkspaceController]): workspace folders, git branch, hooks, permissions, checkpoints, prompt inspector
 /// - [threadSearchController] ([ThreadSearchController]): inline find and global FTS5 search coordination
 /// - [threadTransferController] ([ThreadTransferController]): export, import, backup, file transfer, media viewers
-/// - [catalogController] ([CatalogController]): providers, model catalog, assistants, skills, MCP, memory, cron, OTA
+/// - [providerCatalogController] ([ProviderCatalogController]): providers, API keys, endpoints, overrides, connection tests
+/// - [modelCatalogController] ([ModelCatalogController]): default models, cached provider models, pricing, favorites, recents
+/// - [assistantCatalogController] ([AssistantCatalogController]): assistants CRUD, selection, greetings, per-assistant tool overrides
+/// - [libraryController] ([LibraryController]): chat files, checkpoints loading, app skills, prompt presets, data wipe
+/// - [mcpController] ([McpController]): MCP servers, tokens, registry search, discovery, JSON import
+/// - [memoryCronController] ([MemoryCronController]): memory entries, progressive skills, scheduled cron jobs
+/// - [otaStorageController] ([OtaStorageController]): OTA update checks, staging, install, banner, storage files
 /// - [settingsController] ([SettingsController]): settings, appearance, fonts, shortcuts, navigation, modals, workbench
 /// - [lifecycleController] ([SessionLifecycleController]): boot, reconnect, safe mode, post-boot hydration, shutdown
 /// - [hostHandoffController] ([HostHandoffController]): host handoffs and Android power/background service sync
@@ -114,7 +132,20 @@ class FolioController extends FolioControllerBase {
       ThreadSearchController(this);
   late final ThreadTransferController threadTransferController =
       ThreadTransferController(this);
-  late final CatalogController catalogController = CatalogController(this);
+  late final ProviderCatalogController providerCatalogController =
+      ProviderCatalogController(this);
+  late final ModelCatalogController modelCatalogController =
+      ModelCatalogController(this);
+  late final AssistantCatalogController assistantCatalogController =
+      AssistantCatalogController(this);
+  late final LibraryController libraryController = LibraryController(this);
+  late final McpController mcpController = McpController(this);
+  late final MemoryCronController memoryCronController = MemoryCronController(
+    this,
+  );
+  late final OtaStorageController otaStorageController = OtaStorageController(
+    this,
+  );
   late final SettingsController settingsController = SettingsController(this);
   late final SessionLifecycleController lifecycleController =
       SessionLifecycleController(this);
@@ -843,7 +874,7 @@ class FolioController extends FolioControllerBase {
   List<ComposerAttachment> get attachments =>
       media.attachmentsFor(threadStore.activeThread?.id);
   ({EngineProvider provider, String modelId})? get readAloudModel =>
-      catalogController.readAloudModel;
+      modelCatalogController.readAloudModel;
   String get sideQuestion => session.chatState.sideQuestion;
   String? get sideAnswer => session.chatState.sideAnswer;
 
@@ -915,32 +946,25 @@ class FolioController extends FolioControllerBase {
   );
   Future<void> persistCurrentWindowBounds() =>
       settingsController.persistCurrentWindowBounds();
-  Future<void> refreshPrices() => catalogController.refreshPrices();
-  Future<void> refreshCatalogPrices() =>
-      catalogController.refreshCatalogPrices();
+  Future<void> refreshPrices() => modelCatalogController.refreshPrices();
   Future<void> recordRecentModel(String providerId, String modelId) =>
-      catalogController.recordRecentModel(providerId, modelId);
-  Future<void> clearProviderModelCache(String providerId) =>
-      catalogController.clearProviderModelCache(providerId);
+      modelCatalogController.recordRecentModel(providerId, modelId);
   Future<void> checkForUpdates({
     String? feedUrlOverride,
     bool background = false,
-  }) => catalogController.checkForUpdates(
+  }) => otaStorageController.checkForUpdates(
     feedUrlOverride: feedUrlOverride,
     background: background,
   );
-  Future<void> loadPendingUpdate() => catalogController.loadPendingUpdate();
-  Future<void> persistMcpServers({L10nKey? toast}) =>
-      catalogController.persistMcpServers(toast: toast);
   Future<int?> fetchModelsForProvider(
     String providerId, {
     bool showErrorToast = false,
-  }) => catalogController.fetchModelsForProvider(
+  }) => providerCatalogController.fetchModelsForProvider(
     providerId,
     showErrorToast: showErrorToast,
   );
   Future<bool> saveProviderApiKey(String providerId, String rawKey) =>
-      catalogController.saveProviderApiKey(providerId, rawKey);
+      providerCatalogController.saveProviderApiKey(providerId, rawKey);
   Future<void> loadAgentWorkspaceConfig() =>
       threadWorkspaceController.loadAgentWorkspaceConfig();
   Future<int> loadThreadKvExtras(
@@ -989,11 +1013,11 @@ class FolioController extends FolioControllerBase {
   Future<void> setWorkspaceRootPath(String path) =>
       threadWorkspaceController.setWorkspaceRootPath(path);
   Future<void> setWebSearchEndpoint(String endpoint) =>
-      catalogController.setWebSearchEndpoint(endpoint);
+      assistantCatalogController.setWebSearchEndpoint(endpoint);
   Future<void> addMcpServer(EngineMcpServerConfig server) =>
-      catalogController.addMcpServer(server);
+      mcpController.addMcpServer(server);
   Future<bool> setMcpToken(String serverId, String token) =>
-      catalogController.setMcpToken(serverId, token);
+      mcpController.setMcpToken(serverId, token);
   void closeAttachmentPreview() =>
       threadTransferController.closeAttachmentPreview();
   void closePinnedPanel() => settingsController.closePinnedPanel();
@@ -1008,12 +1032,11 @@ class FolioController extends FolioControllerBase {
   Future<int> refreshChatFiles({
     bool notifyOnComplete = true,
     int? generation,
-  }) => catalogController.refreshChatFiles(
+  }) => libraryController.refreshChatFiles(
     notifyOnComplete: notifyOnComplete,
     generation: generation,
   );
-  Future<void> refreshCheckpoints() => catalogController.refreshCheckpoints();
-  Future<void> refreshLibrary() => catalogController.refreshLibrary();
+  Future<void> refreshCheckpoints() => libraryController.refreshCheckpoints();
   Future<void> loadExtendedKvPrefs() =>
       settingsController.loadExtendedKvPrefs();
   Future<int> refreshThreadGrounding({
@@ -1044,16 +1067,14 @@ class FolioController extends FolioControllerBase {
   Future<void> refreshWorkspaceHooks() =>
       threadWorkspaceController.refreshWorkspaceHooks();
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) =>
-      catalogController.loadProviderAdvanced(providerId);
+      providerCatalogController.loadProviderAdvanced(providerId);
   EngineResolvedEndpoint resolveProviderEndpoint(
     String dialect,
     String baseUrl,
-  ) => catalogController.resolveProviderEndpoint(dialect, baseUrl);
+  ) => providerCatalogController.resolveProviderEndpoint(dialect, baseUrl);
   @override
   Future<void> saveCachedModels(
     String providerId,
     List<EngineProviderModel> models,
-  ) => catalogController.saveCachedModels(providerId, models);
-  Future<void> loadAllAssistantTools() =>
-      catalogController.loadAllAssistantTools();
+  ) => modelCatalogController.saveCachedModels(providerId, models);
 }

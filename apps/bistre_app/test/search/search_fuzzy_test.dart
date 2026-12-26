@@ -430,7 +430,7 @@ void main() {
             'openai',
           ),
         );
-        await ctrl.setActiveProviderAndModel(
+        await ctrl.providerCatalogController.setActiveProviderAndModel(
           'openai',
           'picked-model',
           forOpenChat: true,
@@ -664,23 +664,26 @@ void main() {
           t,
           memDel,
           btn(L10nKey.memoryDeleteConfirm),
-          () => expect(c.memoryEntries.length, 1),
+          () => expect(c.memoryCronController.memoryEntries.length, 1),
         );
-        expect((r, c.memoryEntries.length), ((true, false), 0));
+        expect(
+          (r, c.memoryCronController.memoryEntries.length),
+          ((true, false), 0),
+        );
         await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'schedules');
         final cronDel = ico(L10nKey.automationsDelete, {
           'name': 'Morning digest',
         });
         await scrollSettingsTo(t, cronDel);
         await _tap(t, cronDel);
-        expect(c.cronJobs.length, 1);
+        expect(c.memoryCronController.cronJobs.length, 1);
         final cronConfirm = btn(L10nKey.automationsDeleteConfirm);
         expect(cronConfirm, findsOneWidget);
         await _tap(t, find.text('Morning digest'));
         expect(cronConfirm, findsNothing);
         await _tap(t, cronDel);
         await _tap(t, cronConfirm);
-        expect(c.cronJobs, isEmpty);
+        expect(c.memoryCronController.cronJobs, isEmpty);
       });
     },
   );

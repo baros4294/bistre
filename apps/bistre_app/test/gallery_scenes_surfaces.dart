@@ -83,7 +83,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     'surface-composer-prompts-popover',
     fixtures: _seedPromptTemplates,
     prepare: (s) async {
-      await s.ctrl.ensureLibraryLoaded();
+      await s.ctrl.libraryController.ensureLibraryLoaded();
       await s.tap(find.byType(ComposerPromptsControl));
     },
   );
@@ -106,7 +106,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     'surface-prompt-editor-dialog',
     fixtures: _seedPromptTemplates,
     prepare: (s) async {
-      await s.ctrl.ensureLibraryLoaded();
+      await s.ctrl.libraryController.ensureLibraryLoaded();
       await s.tap(find.byType(ComposerPromptsControl));
       await s.tap(find.text(s.t(L10nKey.composerPromptsNew)));
     },
@@ -115,7 +115,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     'surface-composer-trigger-slash',
     fixtures: _seedPromptTemplates,
     prepare: (s) async {
-      await s.ctrl.ensureLibraryLoaded();
+      await s.ctrl.libraryController.ensureLibraryLoaded();
       final field = find.descendant(
         of: find.byType(FolioComposer),
         matching: find.byType(EditableText),
@@ -129,7 +129,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     'surface-composer-trigger-mention',
     fixtures: seedContextAndSkills,
     prepare: (s) async {
-      await s.ctrl.ensureLibraryLoaded();
+      await s.ctrl.libraryController.ensureLibraryLoaded();
       final field = find.descendant(
         of: find.byType(FolioComposer),
         matching: find.byType(EditableText),

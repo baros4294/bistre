@@ -173,7 +173,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
     try {
       final existing = widget.initial;
       if (existing != null) {
-        ok = await widget.controller.updateAssistant(
+        ok = await widget.controller.assistantCatalogController.updateAssistant(
           assistantId: existing.id,
           name: _name.text.trim(),
           roleSubtitle: _subtitle.text.trim(),
@@ -188,16 +188,17 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
           clearTopP: topPMilli == null,
         );
       } else {
-        ok = await widget.controller.createCustomAssistant(
-          name: _name.text.trim(),
-          roleSubtitle: _subtitle.text.trim(),
-          systemPrompt: _prompt.text.trim(),
-          defaultProviderId: _providerId,
-          defaultModelId: _model.text.trim(),
-          temperatureMilli: tempMilli,
-          maxOutputTokens: maxTokens,
-          topPMilli: topPMilli,
-        );
+        ok = await widget.controller.assistantCatalogController
+            .createCustomAssistant(
+              name: _name.text.trim(),
+              roleSubtitle: _subtitle.text.trim(),
+              systemPrompt: _prompt.text.trim(),
+              defaultProviderId: _providerId,
+              defaultModelId: _model.text.trim(),
+              temperatureMilli: tempMilli,
+              maxOutputTokens: maxTokens,
+              topPMilli: topPMilli,
+            );
       }
     } finally {
       if (mounted) {
@@ -216,7 +217,8 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
       final copyName = l10n.t(L10nKey.settingsAssistantsCopyName, {
         'name': existing.name,
       });
-      ok = await widget.controller.duplicateAssistant(existing.id, copyName);
+      ok = await widget.controller.assistantCatalogController
+          .duplicateAssistant(existing.id, copyName);
     } finally {
       if (mounted) {
         setState(() => (_saving = false, _saveFailed = !ok));
@@ -248,7 +250,9 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
     setState(() => (_saving = true, _saveFailed = false));
     var ok = false;
     try {
-      ok = await widget.controller.deleteAssistant(existing.id);
+      ok = await widget.controller.assistantCatalogController.deleteAssistant(
+        existing.id,
+      );
     } finally {
       if (mounted) {
         setState(() => (_saving = false, _saveFailed = !ok));

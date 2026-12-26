@@ -812,7 +812,9 @@ void main() {
     );
     expect(ctrl.uiPrefs.chatDensity, ChatDensity.compact);
     expect(ctrl.historyMessageLimit, 50);
-    expect(ctrl.storageFiles.map((f) => f.relPath), ['restored.sqlite3']);
+    expect(ctrl.otaStorageController.storageFiles.map((f) => f.relPath), [
+      'restored.sqlite3',
+    ]);
     expect(ctrl.activeThread, isNull);
     expect(ctrl.nodes, isEmpty);
 

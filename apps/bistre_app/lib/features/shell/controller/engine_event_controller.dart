@@ -325,8 +325,8 @@ class EngineEventController {
           notifyOnComplete: false,
         ),
         _folio.threadBranchController.refreshTodos(notifyOnComplete: false),
-        _folio.catalogController.refreshCheckpoints(),
-        _folio.catalogController.refreshChatFiles(notifyOnComplete: false),
+        _folio.libraryController.refreshCheckpoints(),
+        _folio.libraryController.refreshChatFiles(notifyOnComplete: false),
       ],
     ]);
     _ses.bumpSubagentTranscriptRevision();

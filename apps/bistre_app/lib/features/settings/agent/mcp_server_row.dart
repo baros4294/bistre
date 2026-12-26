@@ -202,8 +202,9 @@ class _McpServerRowState extends State<McpServerRow> {
               'name': s.name,
             }),
             confirmLabel: l10n.t(L10nKey.settingsAgentMcpRemoveConfirm),
-            onConfirmed: () =>
-                unawaited(widget.controller.removeMcpServer(s.id)),
+            onConfirmed: () => unawaited(
+              widget.controller.mcpController.removeMcpServer(s.id),
+            ),
           ),
         ],
         spacing: 8,
