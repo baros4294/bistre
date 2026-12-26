@@ -130,7 +130,7 @@ fn scan_banned_phrasing(rel: &str, text: &str, findings: &mut Vec<Finding>) {
             line_no,
             "no-buzzword-phrasing",
             "Forbidden vague approximation phrasing found.",
-            "Replace with concrete engineering language naming exact ground-truth sources (see `SOUL.md` and `AGENTS.md` invariant 3).",
+            "Replace with concrete engineering language naming exact ground-truth metrics or sources (see `SOUL.md` and `AGENTS.md` invariant 3).",
         ));
     }
 }

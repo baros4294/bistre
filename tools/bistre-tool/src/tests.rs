@@ -115,7 +115,9 @@ pub extern "C" fn raw_ffi() {}
         "{findings:?}"
     );
     assert!(
-        findings.iter().any(|f| f.message.contains("cfg_attr")),
+        findings
+            .iter()
+            .any(|f| f.message.contains("cfg_attr") && f.fix_hint.contains("AGENTS.md")),
         "{findings:?}"
     );
     assert!(
@@ -1574,6 +1576,10 @@ fn orphaned_rust_file_check_accepts_reachable_and_flags_unreferenced_files() -> 
 
     assert_eq!(dirty.len(), 3, "expected 3 orphan findings, got: {dirty:?}");
     assert!(dirty.iter().all(|f| f.rule == "orphaned-rust-file"));
+    assert!(
+        dirty.iter().all(|f| f.fix_hint.contains("AGENTS.md")),
+        "expected orphaned-rust-file hints to reference AGENTS.md: {dirty:?}"
+    );
     assert!(dirty.iter().any(|f| f.file == "crates/demo/src/orphan.rs"));
     assert!(
         dirty
@@ -1737,6 +1743,10 @@ fn dead_settings_field_guard_flags_unused_and_allows_prod_rust_or_dart_refs() ->
     assert_eq!(hit.rule, "dead-settings-field");
     assert!(hit.message.contains("`dead_legacy_field`"));
     assert!(hit.message.contains("`deadLegacyField`"));
+    assert!(
+        hit.fix_hint.contains("AGENTS.md"),
+        "expected dead-settings-field hint to reference AGENTS.md: {hit:?}"
+    );
     Ok(())
 }
 
