@@ -1,4 +1,6 @@
+pub(crate) mod attachment_cache;
 pub(crate) mod attachment_multipart;
+pub(crate) mod attachment_storage;
 pub(crate) mod attachment_upload;
 pub mod attachments;
 pub(crate) mod chat_files;
