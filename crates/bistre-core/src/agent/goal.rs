@@ -118,14 +118,20 @@ fn key(thread_id: &str) -> String {
     format!("{KEY_PREFIX}{thread_id}")
 }
 
-/// The chat's goal; `None` when none is set. A stored value that does not parse is an error.
-pub fn load(storage: &StorageHandle, thread_id: &str) -> BistreResult<Option<ThreadGoal>> {
-    let Some(raw) = storage.get_kv_meta(&key(thread_id))? else {
+/// Decodes a raw `thread_goal:<id>` JSON payload, failing closed on malformed JSON.
+pub(crate) fn decode(raw: Option<&str>) -> BistreResult<Option<ThreadGoal>> {
+    let Some(raw) = raw else {
         return Ok(None);
     };
-    serde_json::from_str(&raw)
+    serde_json::from_str(raw)
         .map(Some)
         .map_err(|_| crate::tool_spill::err_invalid("goal_decode"))
+}
+
+/// The chat's goal; `None` when none is set. A stored value that does not parse is an error.
+pub fn load(storage: &StorageHandle, thread_id: &str) -> BistreResult<Option<ThreadGoal>> {
+    let raw = storage.get_kv_meta(&key(thread_id))?;
+    decode(raw.as_deref())
 }
 
 fn save(storage: &StorageHandle, thread_id: &str, goal: &ThreadGoal) -> BistreResult<()> {

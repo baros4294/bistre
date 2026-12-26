@@ -28,12 +28,18 @@ pub struct ChatFile {
 /// The chat's files, newest first; a file sent again (an edited message keeps its files)
 /// shows once, at its newest message.
 pub(crate) fn list(storage: &StorageHandle, thread_id: &str) -> BistreResult<Vec<ChatFile>> {
+    let nodes = storage.list_nodes_with_files(thread_id, MAX_FILE_MESSAGES)?;
+    Ok(from_nodes(nodes))
+}
+
+/// Projects chat files from pre-fetched file-bearing nodes without touching SQLite.
+pub(crate) fn from_nodes(nodes: Vec<bistre_protocol::NodeRecord>) -> Vec<ChatFile> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for node in storage.list_nodes_with_files(thread_id, MAX_FILE_MESSAGES)? {
+    for node in nodes {
         for att in crate::attachments::parse_node_attachments(node.provider_meta_json.as_deref()) {
             if out.len() >= MAX_CHAT_FILES {
-                return Ok(out);
+                return out;
             }
             if !seen.insert(att.blob_rel_path.clone()) {
                 continue;
@@ -49,7 +55,7 @@ pub(crate) fn list(storage: &StorageHandle, thread_id: &str) -> BistreResult<Vec
             });
         }
     }
-    Ok(out)
+    out
 }
 
 pub(crate) fn build_remote_delete_request(
