@@ -624,6 +624,105 @@ void main() {
       expect(triggerNode.hasFocus, isTrue);
     },
   );
+
+  testWidgets(
+    'FolioMessageFeed settles streaming autoscroll in-layout and ignores horizontal code-card scroll metrics',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final wideLine = 'let wide_identifier = "${'x' * 160}";';
+      final chat = await seedConversation(
+        gw,
+        title: 'Anchored',
+        messages: 10,
+        body: (i) => i == 9
+            ? 'Code turn:\n\n```rust\n$wideLine\n```\n'
+            : 'Turn $i\n\n${'Body paragraph content for vertical overflow. ' * 20}',
+      );
+      await withShell(tester, gw: gw, (shell) async {
+        final feed = find.byType(CustomScrollView).last;
+        final verticalScroll = tester.state<ScrollableState>(
+          find.descendant(of: feed, matching: find.byType(Scrollable)).first,
+        );
+        final pos = verticalScroll.position;
+        pos.jumpTo(pos.maxScrollExtent);
+        await tester.pump();
+
+        // Start streaming and emit a multi-line delta; in-layout anchoring must settle without scheduling another frame.
+        gw.emit(RunStartedEvent(threadId: chat.id, nodeId: 'live-anchor'));
+        await tester.pump(const Duration(milliseconds: 50));
+        final maxBefore = pos.maxScrollExtent;
+        gw.emit(
+          DeltaBatchEvent(
+            threadId: chat.id,
+            nodeId: 'live-anchor',
+            textDelta: List<String>.generate(
+              10,
+              (i) => 'Paragraph $i of live streaming response.',
+            ).join('\n\n'),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(pos.maxScrollExtent, greaterThan(maxBefore));
+        expect(pos.maxScrollExtent - pos.pixels, lessThan(1.0));
+        expect(find.byType(JumpToLatestPill), findsNothing);
+
+        // Scroll the nested horizontal code card scroller; vertical scroll pinning must remain unaffected.
+        final hScroll = find.byWidgetPredicate(
+          (w) =>
+              w is SingleChildScrollView &&
+              w.scrollDirection == Axis.horizontal,
+        );
+        expect(hScroll, findsWidgets);
+        final hPos = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(
+                    of: hScroll.first,
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            )
+            .position;
+        final verticalBeforeHorizontal = pos.pixels;
+        if (hPos.maxScrollExtent > 0) {
+          hPos.jumpTo(hPos.maxScrollExtent);
+          await tester.pump();
+        }
+        expect(pos.pixels, closeTo(verticalBeforeHorizontal, 1.0));
+
+        // Manual scroll-up detaches autoscroll and reveals JumpToLatestPill even as more tokens arrive.
+        final drag = await tester.startGesture(
+          tester.getCenter(feed),
+          kind: PointerDeviceKind.trackpad,
+        );
+        await drag.moveBy(const Offset(0, 260));
+        await drag.up();
+        await tester.pump();
+        expect(find.byType(JumpToLatestPill), findsOneWidget);
+        final detachedPixels = pos.pixels;
+        gw.emit(
+          DeltaBatchEvent(
+            threadId: chat.id,
+            nodeId: 'live-anchor',
+            textDelta: '\n\nMore tokens while user reads earlier messages.\n',
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(pos.pixels, closeTo(detachedPixels, 2.0));
+        expect(pos.maxScrollExtent - pos.pixels, greaterThan(120.0));
+
+        gw.emit(
+          RunFinishedEvent(
+            threadId: chat.id,
+            nodeId: 'live-anchor',
+            cancelled: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+      });
+    },
+  );
   registerDraftCostTests();
 }
 
