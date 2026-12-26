@@ -420,6 +420,79 @@ mod ipc_contract {
         daemon.stop_cleanly().await?;
         check
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ipc_ffi_binary_projection_passthrough_roundtrip() -> TestResult {
+        use std::collections::BTreeMap;
+
+        use bistre_protocol::{
+            RenderProjectionRequest, SettingId, SettingMutation, SettingValue,
+            decode_render_projection, decode_setting_mutation_result, decode_settings_projection,
+        };
+
+        let _lock = CONTRACT_LOCK.lock().await;
+        let dir = tempfile::tempdir()?;
+        let daemon = spawn_test_daemon(dir.path()).await?;
+        let health_raw = init_runtime(dir_string(&dir)?, None).await?;
+        let snap = run_schema_and_thread_roundtrip(
+            &health_raw,
+            "Binary Projection Thread",
+            "stored for binary passthrough",
+        )
+        .await;
+
+        let bin_check: TestResult = async {
+            let s = snap?;
+            let render_req = RenderProjectionRequest {
+                thread_id: s.thread_id.clone(),
+                selected_children: BTreeMap::new(),
+                show_thinking_cards: true,
+                show_tool_cards: true,
+                is_streaming: false,
+                streaming_text: None,
+                streaming_thinking: None,
+                before_node_id: None,
+                from_node_id: None,
+                limit: None,
+            };
+            let render_bin = crate::api::rpc_call_bin(
+                "get_thread_render_projection".to_owned(),
+                serde_json::to_string(&[render_req])?,
+            )
+            .await?;
+            let render_proj = decode_render_projection(&render_bin)?;
+            assert_eq!(render_proj.thread_id, s.thread_id);
+            assert_eq!(render_proj.rows.len(), 1);
+
+            let settings_bin =
+                crate::api::rpc_call_bin("get_settings_projection".to_owned(), "[]".to_owned())
+                    .await?;
+            let settings_proj = decode_settings_projection(&settings_bin)?;
+            assert_ne!(settings_proj.sections.len(), 0);
+
+            let mutation = SettingMutation {
+                id: SettingId::ShowUserAvatar,
+                value: SettingValue::Bool(false),
+            };
+            let mutation_bin = crate::api::rpc_call_bin(
+                "apply_setting_mutation".to_owned(),
+                serde_json::to_string(&[mutation])?,
+            )
+            .await?;
+            let mutation_res = decode_setting_mutation_result(&mutation_bin)?;
+            assert_ne!(mutation_res.projection.sections.len(), 0);
+
+            let bad =
+                crate::api::rpc_call_bin("list_threads".to_owned(), "[null]".to_owned()).await;
+            assert!(bad.err().is_some_and(|e| e.contains("rpc_bin_method")));
+            Ok(())
+        }
+        .await;
+
+        shutdown_runtime().await?;
+        daemon.stop_cleanly().await?;
+        bin_check
+    }
 }
 
 #[cfg(feature = "in-process-engine")]

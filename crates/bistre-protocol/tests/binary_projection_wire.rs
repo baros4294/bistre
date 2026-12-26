@@ -5,15 +5,17 @@ use std::collections::BTreeMap;
 use bistre_protocol::{
     AppSettings, NodeRecord, NodeRole, RenderProjectionInput, RenderProjectionRequest, SettingId,
     SettingMutation, SettingMutationResult, SettingValue, UiPrefsRecord,
-    apply_setting_mutation_in_memory, decode_diff_display_frame, decode_display_frame,
-    decode_display_frame_delta, decode_render_projection, decode_setting_mutation_result,
-    decode_settings_projection, encode_diff_display_frame, encode_display_frame,
-    encode_display_frame_delta, encode_render_projection, encode_setting_mutation_result,
-    encode_settings_projection, project_diff_frame, project_settings, project_thread_render_rows,
+    apply_setting_mutation_in_memory, decode_diff_display_frame, decode_render_projection,
+    decode_setting_mutation_result, decode_settings_projection, encode_diff_display_frame,
+    encode_render_projection, encode_setting_mutation_result, encode_settings_projection,
+    project_diff_frame, project_settings, project_thread_render_rows,
 };
 
 #[cfg(feature = "markdown")]
-use bistre_protocol::{StreamFrameProjector, project_markdown_display_frame};
+use bistre_protocol::{
+    StreamFrameProjector, decode_display_frame, decode_display_frame_delta, encode_display_frame,
+    encode_display_frame_delta, project_markdown_display_frame,
+};
 
 #[cfg(feature = "markdown")]
 #[test]

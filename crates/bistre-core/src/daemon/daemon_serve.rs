@@ -262,6 +262,52 @@ async fn try_dispatch_binary_rpc(
                     .map(BinaryRpcPayload::TreeOutline),
             )
         }
+        _ => try_dispatch_binary_projection_rpc(engine, method, params).await,
+    }
+}
+
+async fn try_dispatch_binary_projection_rpc(
+    engine: &dyn EngineClient,
+    method: &str,
+    params: &serde_json::value::RawValue,
+) -> Option<BistreResult<BinaryRpcPayload>> {
+    let parse_err = || err_invalid("rpc_params");
+    match method {
+        "get_thread_render_projection" => {
+            let Ok((req,)) =
+                serde_json::from_str::<(bistre_protocol::RenderProjectionRequest,)>(params.get())
+            else {
+                return Some(Err(parse_err()));
+            };
+            Some(
+                engine
+                    .get_thread_render_projection(req)
+                    .await
+                    .and_then(|proj| bistre_protocol::encode_render_projection(&proj))
+                    .map(BinaryRpcPayload::RenderProjectionBytes),
+            )
+        }
+        "get_settings_projection" => Some(
+            engine
+                .get_settings_projection()
+                .await
+                .and_then(|proj| bistre_protocol::encode_settings_projection(&proj))
+                .map(BinaryRpcPayload::SettingsProjectionBytes),
+        ),
+        "apply_setting_mutation" => {
+            let Ok((mutation,)) =
+                serde_json::from_str::<(bistre_protocol::SettingMutation,)>(params.get())
+            else {
+                return Some(Err(parse_err()));
+            };
+            Some(
+                engine
+                    .apply_setting_mutation(mutation)
+                    .await
+                    .and_then(|res| bistre_protocol::encode_setting_mutation_result(&res))
+                    .map(BinaryRpcPayload::SettingMutationResultBytes),
+            )
+        }
         _ => None,
     }
 }
