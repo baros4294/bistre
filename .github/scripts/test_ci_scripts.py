@@ -1047,7 +1047,22 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
 
         apk_job = ci_text.split("  android-apk-verify:\n", 1)[1].split("  android-emulator-perf:\n", 1)[0]
         self.assertIn("bistre-tool-bin-v1-", apk_job)
-        self.assertIn("-x compileFlutterBuildDebug", apk_job)
+        gradle_test_lines = [
+            line.strip()
+            for line in apk_job.splitlines()
+            if line.strip().startswith("./gradlew ") and "testDebugUnitTest" in line
+        ]
+        self.assertEqual(len(gradle_test_lines), 2)
+        for line in gradle_test_lines:
+            self.assertIn("-x compileFlutterBuildDebug -x copyFlutterAssetsDebug", line)
+        self.assertTrue(
+            all(
+                "-x copyFlutterAssetsDebug" in line
+                for line in ci_text.splitlines()
+                if "-x compileFlutterBuildDebug" in line
+            ),
+            "ci.yml must never exclude compileFlutterBuildDebug without also excluding copyFlutterAssetsDebug",
+        )
 
         emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
         self.assertIn("run-android-emulator-perf.sh --prepare-only", emu_job)
