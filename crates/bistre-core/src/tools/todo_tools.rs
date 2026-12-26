@@ -41,17 +41,7 @@ pub(crate) fn execute_todo_tool(
             let items = storage.list_todos_for_branch(thread_id, anchor_node_id)?;
             let summary = format!("{} todo item(s) on active branch", items.len());
             let body = format_todo_list(&items);
-            Ok(ToolExecutionOutput {
-                tool_name: "todo".to_owned(),
-                risk_tier: ToolRiskTier::Tier0ReadOnly,
-                ok: true,
-                summary,
-                output_text: body,
-                diff_text: None,
-                checkpoint_id: None,
-                duration_ms: 0,
-                media_attachments: Vec::new(),
-            })
+            Ok(ToolExecutionOutput::readonly("todo", summary, body))
         }
         "create" => {
             let title = required_str(args, "title")?;
@@ -127,17 +117,13 @@ pub(crate) fn execute_todo_tool(
 }
 
 fn mutating_ok(summary: String, output_text: String) -> ToolExecutionOutput {
-    ToolExecutionOutput {
-        tool_name: "todo".to_owned(),
-        risk_tier: ToolRiskTier::Tier1ReversibleEdit,
-        ok: true,
+    ToolExecutionOutput::simple(
+        "todo",
+        ToolRiskTier::Tier1ReversibleEdit,
+        true,
         summary,
         output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    }
+    )
 }
 
 fn required_str(args: &Value, key: &str) -> BistreResult<String> {
