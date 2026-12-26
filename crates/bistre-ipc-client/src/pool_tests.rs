@@ -59,25 +59,31 @@ async fn serve_unknown_diag_then_ok(listener: tokio::net::UnixListener) {
     let Ok(open_req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
         return;
     };
-    let ack = DaemonRpcResponse {
-        protocol_version: IPC_PROTOCOL_VERSION,
-        request_id: open_req.request_id,
-        payload: serde_json::value::to_raw_value(&true).unwrap_or_else(|_| Box::default()),
-        error: None,
-    };
+    let ack = DaemonRpcResponse::ok_json(
+        open_req.request_id,
+        serde_json::value::to_raw_value(&true).unwrap_or_else(|_| Box::default()),
+    );
     if write_ipc_frame(&mut stream, &ack).await.is_err() {
         return;
     }
     let Ok(req1) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
         return;
     };
-    let raw_unknown_resp = serde_json::json!({
-        "protocol_version": IPC_PROTOCOL_VERSION,
-        "request_id": req1.request_id,
-        "payload": null,
-        "error": { "key": "diag.future.feature", "detail_code": "future_code" }
-    });
-    if write_ipc_frame(&mut stream, &raw_unknown_resp)
+    // Craft a binary RpcResponse (0x02) error (status=1) frame carrying an unknown diagnostic key.
+    let mut raw_unknown_resp = Vec::new();
+    raw_unknown_resp.push(0x02);
+    raw_unknown_resp.extend_from_slice(&IPC_PROTOCOL_VERSION.to_le_bytes());
+    raw_unknown_resp.extend_from_slice(&req1.request_id.to_le_bytes());
+    raw_unknown_resp.push(1);
+    let key_bytes = b"diag.future.feature";
+    raw_unknown_resp.extend_from_slice(&u32::try_from(key_bytes.len()).unwrap_or(0).to_le_bytes());
+    raw_unknown_resp.extend_from_slice(key_bytes);
+    raw_unknown_resp.push(1);
+    let detail_bytes = b"future_code";
+    raw_unknown_resp
+        .extend_from_slice(&u32::try_from(detail_bytes.len()).unwrap_or(0).to_le_bytes());
+    raw_unknown_resp.extend_from_slice(detail_bytes);
+    if write_raw_ipc_frame(&mut stream, &raw_unknown_resp)
         .await
         .is_err()
     {
@@ -86,13 +92,11 @@ async fn serve_unknown_diag_then_ok(listener: tokio::net::UnixListener) {
     let Ok(req2) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
         return;
     };
-    let ok_resp = DaemonRpcResponse {
-        protocol_version: IPC_PROTOCOL_VERSION,
-        request_id: req2.request_id,
-        payload: serde_json::value::to_raw_value(&serde_json::json!({ "ok": true }))
+    let ok_resp = DaemonRpcResponse::ok_json(
+        req2.request_id,
+        serde_json::value::to_raw_value(&serde_json::json!({ "ok": true }))
             .unwrap_or_else(|_| Box::default()),
-        error: None,
-    };
+    );
     if write_ipc_frame(&mut stream, &ok_resp).await.is_err() {
         tracing::debug!("mock mux server write failed");
     }
@@ -178,12 +182,7 @@ mod unix_roundtrip_tests {
                     if open_req.method != IPC_MUX_OPEN {
                         return;
                     }
-                    let ack = DaemonRpcResponse {
-                        protocol_version: IPC_PROTOCOL_VERSION,
-                        request_id: open_req.request_id,
-                        payload: Box::default(),
-                        error: None,
-                    };
+                    let ack = DaemonRpcResponse::ok_json(open_req.request_id, Box::default());
                     if write_ipc_frame(&mut stream, &ack).await.is_err() {
                         return;
                     }
@@ -195,16 +194,14 @@ mod unix_roundtrip_tests {
                             .get("blob")
                             .and_then(serde_json::Value::as_str)
                             .map_or(0, str::len);
-                        let resp = DaemonRpcResponse {
-                            protocol_version: IPC_PROTOCOL_VERSION,
-                            request_id: req.request_id,
-                            payload: serde_json::value::to_raw_value(&serde_json::json!({
+                        let resp = DaemonRpcResponse::ok_json(
+                            req.request_id,
+                            serde_json::value::to_raw_value(&serde_json::json!({
                                 "method": req.method,
                                 "blob_len": blob_len,
                             }))
                             .unwrap_or_else(|_| Box::default()),
-                            error: None,
-                        };
+                        );
                         if write_ipc_frame(&mut stream, &resp).await.is_err() {
                             break;
                         }
@@ -226,26 +223,22 @@ mod unix_roundtrip_tests {
                         return;
                     };
                     let resp = if req.method == IPC_MUX_OPEN {
-                        DaemonRpcResponse {
-                            protocol_version: IPC_PROTOCOL_VERSION,
-                            request_id: req.request_id,
-                            payload: Box::default(),
-                            error: Some(BistreError::with_detail(
+                        DaemonRpcResponse::from_error(
+                            req.request_id,
+                            BistreError::with_detail(
                                 DiagnosticKey::InvalidInput,
                                 "unknown_rpc_method",
-                            )),
-                        }
+                            ),
+                        )
                     } else {
-                        DaemonRpcResponse {
-                            protocol_version: IPC_PROTOCOL_VERSION,
-                            request_id: req.request_id,
-                            payload: serde_json::value::to_raw_value(&serde_json::json!({
+                        DaemonRpcResponse::ok_json(
+                            req.request_id,
+                            serde_json::value::to_raw_value(&serde_json::json!({
                                 "method": req.method,
                                 "params": req.params,
                             }))
                             .unwrap_or_else(|_| Box::default()),
-                            error: None,
-                        }
+                        )
                     };
                     if let Err(err) = write_ipc_frame(&mut stream, &resp).await {
                         tracing::debug!(diagnostic = %err, "single-shot mock write failed");
@@ -453,17 +446,15 @@ mod unix_roundtrip_tests {
                             vault_state: bistre_protocol::VaultState::Unlocked,
                             vault_detail: None,
                         };
-                        let resp = DaemonRpcResponse {
-                            protocol_version: IPC_PROTOCOL_VERSION,
-                            request_id: req.request_id,
-                            payload: serde_json::value::to_raw_value(&serde_json::json!({
+                        let resp = DaemonRpcResponse::ok_json(
+                            req.request_id,
+                            serde_json::value::to_raw_value(&serde_json::json!({
                                 "protocol_version": IPC_PROTOCOL_VERSION,
                                 "core_version": crate::CORE_VERSION,
                                 "health": health,
                             }))
                             .unwrap_or_else(|_| Box::default()),
-                            error: None,
-                        };
+                        );
                         if let Err(err) = write_ipc_frame(&mut stream, &resp).await {
                             tracing::debug!(diagnostic = %err, "mock probe write failed");
                         }
@@ -475,27 +466,23 @@ mod unix_roundtrip_tests {
                     }
                     if req.method == IPC_MUX_OPEN {
                         mux_opens.fetch_add(1, Ordering::SeqCst);
-                        let ack = DaemonRpcResponse {
-                            protocol_version: IPC_PROTOCOL_VERSION,
-                            request_id: req.request_id,
-                            payload: serde_json::value::to_raw_value(&true)
+                        let ack = DaemonRpcResponse::ok_json(
+                            req.request_id,
+                            serde_json::value::to_raw_value(&true)
                                 .unwrap_or_else(|_| Box::default()),
-                            error: None,
-                        };
+                        );
                         if write_ipc_frame(&mut stream, &ack).await.is_err() {
                             return;
                         }
                         while let Ok(rpc) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await
                         {
-                            let resp = DaemonRpcResponse {
-                                protocol_version: IPC_PROTOCOL_VERSION,
-                                request_id: rpc.request_id,
-                                payload: serde_json::value::to_raw_value(
+                            let resp = DaemonRpcResponse::ok_json(
+                                rpc.request_id,
+                                serde_json::value::to_raw_value(
                                     &serde_json::json!({ "ok": true, "method": rpc.method }),
                                 )
                                 .unwrap_or_else(|_| Box::default()),
-                                error: None,
-                            };
+                            );
                             if write_ipc_frame(&mut stream, &resp).await.is_err() {
                                 break;
                             }

@@ -1,7 +1,92 @@
 //! Single-pass UI JSON projection helpers for `bistre-ffi` responses.
 
-use bistre_protocol::ProviderDialect;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord, ProviderDialect};
 use serde_json::{Value, json};
+
+#[cfg(any(
+    all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")),
+    test
+))]
+fn write_json_err<T>(res: Result<T, serde_json::Error>) -> BistreResult<T> {
+    res.map_err(|_| BistreError::new(DiagnosticKey::InternalError))
+}
+
+#[cfg(any(
+    all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")),
+    test
+))]
+fn write_projected_node_json(out: &mut Vec<u8>, node: &NodeRecord) -> BistreResult<()> {
+    let meta = bistre_protocol::project_node_meta_single_pass(node.provider_meta_json.as_deref());
+    out.extend_from_slice(br#"{"id":"#);
+    write_json_err(serde_json::to_writer(&mut *out, &node.id))?;
+    out.extend_from_slice(br#","thread_id":"#);
+    write_json_err(serde_json::to_writer(&mut *out, &node.thread_id))?;
+    out.extend_from_slice(br#","parent_id":"#);
+    write_json_err(serde_json::to_writer(&mut *out, &node.parent_id))?;
+    out.extend_from_slice(br#","role":"#);
+    write_json_err(serde_json::to_writer(&mut *out, &node.role))?;
+    out.extend_from_slice(br#","content":"#);
+    write_json_err(serde_json::to_writer(&mut *out, &node.content))?;
+    out.extend_from_slice(br#","provider_meta_json":"#);
+    write_json_err(serde_json::to_writer(&mut *out, &meta.slim_meta_json))?;
+    out.extend_from_slice(br#","created_at_ms":"#);
+    write_json_err(serde_json::to_writer(&mut *out, &node.created_at_ms))?;
+    out.extend_from_slice(br#","attachments":["#);
+    for (idx, a) in meta.attachments.iter().enumerate() {
+        if idx > 0 {
+            out.push(b',');
+        }
+        out.extend_from_slice(br#"{"name":"#);
+        write_json_err(serde_json::to_writer(&mut *out, &a.name))?;
+        out.extend_from_slice(br#","mime_type":"#);
+        write_json_err(serde_json::to_writer(&mut *out, &a.mime_type))?;
+        out.extend_from_slice(br#","size_bytes":"#);
+        write_json_err(serde_json::to_writer(&mut *out, &a.size_bytes))?;
+        out.extend_from_slice(br#","blob_rel_path":"#);
+        write_json_err(serde_json::to_writer(&mut *out, &a.blob_rel_path))?;
+        out.push(b'}');
+    }
+    out.extend_from_slice(br#"],"context_chips":["#);
+    for (idx, c) in meta.context_chips.iter().enumerate() {
+        if idx > 0 {
+            out.push(b',');
+        }
+        out.extend_from_slice(br#"{"kind":"#);
+        write_json_err(serde_json::to_writer(&mut *out, c.kind.as_str()))?;
+        out.extend_from_slice(br#","target":"#);
+        write_json_err(serde_json::to_writer(&mut *out, &c.target))?;
+        out.extend_from_slice(br#","label":"#);
+        write_json_err(serde_json::to_writer(&mut *out, &c.label))?;
+        out.extend_from_slice(br#","truncated":"#);
+        out.extend_from_slice(if c.truncated { b"true" } else { b"false" });
+        out.push(b'}');
+    }
+    out.extend_from_slice(br#"],"interrupted":"#);
+    out.extend_from_slice(if meta.interrupted { b"true" } else { b"false" });
+    out.extend_from_slice(br#","truncated":"#);
+    out.extend_from_slice(if meta.truncated { b"true" } else { b"false" });
+    out.push(b'}');
+    Ok(())
+}
+
+/// Projects typed `NodeRecord` slices decoded from binary IPC directly to UI JSON without
+/// building an intermediate `serde_json::Value` DOM.
+#[cfg(any(
+    all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")),
+    test
+))]
+pub(crate) fn project_nodes_to_json(nodes: &[NodeRecord]) -> BistreResult<String> {
+    let mut out = Vec::with_capacity(nodes.len().saturating_mul(256).saturating_add(2));
+    out.push(b'[');
+    for (idx, node) in nodes.iter().enumerate() {
+        if idx > 0 {
+            out.push(b',');
+        }
+        write_projected_node_json(&mut out, node)?;
+    }
+    out.push(b']');
+    String::from_utf8(out).map_err(|_| BistreError::new(DiagnosticKey::InternalError))
+}
 
 /// Returns `true` when `method` requires FFI-side UI JSON projection.
 /// Methods returning `false` can forward raw daemon JSON directly to Dart without

@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use bistre_protocol::{
-    AppHealthSnapshot, BistreError, BistreResult, DiagnosticKey, EngineEvent, RpcMutabilityKind,
-    RpcWaitKind, SequencedEngineEvent, classify_rpc_method,
+    AppHealthSnapshot, BistreError, BistreResult, DaemonRpcResponse, DiagnosticKey, EngineEvent,
+    RpcMutabilityKind, RpcWaitKind, SequencedEngineEvent, classify_rpc_method,
 };
 use parking_lot::Mutex;
 use serde_json::Value;
@@ -128,9 +128,13 @@ impl IpcRawClient {
         Ok(client)
     }
 
-    /// Dispatches one JSON RPC call to `bistre-daemon` using pre-serialized JSON parameters
-    /// and returning the raw JSON payload string without intermediate `serde_json::Value` trees.
-    pub async fn call_raw_json(&self, method: &str, params_json: &str) -> BistreResult<String> {
+    /// Dispatches one RPC call to `bistre-daemon` using pre-serialized JSON parameters and
+    /// returns the full [`DaemonRpcResponse`], preserving typed compact binary payloads.
+    pub async fn call_raw_response(
+        &self,
+        method: &str,
+        params_json: &str,
+    ) -> BistreResult<DaemonRpcResponse> {
         let (wait, mutability) = classify_rpc_method(method);
         let limit = wait_duration(wait);
         let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
@@ -159,7 +163,18 @@ impl IpcRawClient {
                 return Err(err);
             }
         };
-        response.into_payload_json()
+        if let Some(err) = response.error {
+            return Err(err);
+        }
+        Ok(response)
+    }
+
+    /// Dispatches one JSON RPC call to `bistre-daemon` using pre-serialized JSON parameters
+    /// and returning the raw JSON payload string without intermediate `serde_json::Value` trees.
+    pub async fn call_raw_json(&self, method: &str, params_json: &str) -> BistreResult<String> {
+        self.call_raw_response(method, params_json)
+            .await?
+            .into_payload_json()
     }
 
     /// Dispatches one JSON RPC call to `bistre-daemon`, enforcing `bistre-protocol` wait tiers

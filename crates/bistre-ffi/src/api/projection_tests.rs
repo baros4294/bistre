@@ -1,12 +1,12 @@
 //! Pure unit tests for FFI error formatting, UI metadata projection, `DeltaBatch` coalescing,
 //! and pre-attached startup event buffering.
 
-use bistre_protocol::{BistreError, DiagnosticKey, StreamChunk};
+use bistre_protocol::{BistreError, DiagnosticKey, NodeRecord, NodeRole, StreamChunk};
 use serde_json::{Value, json};
 
 use crate::api::{
-    EventFrame, buffer_deltas_with, flush_pending_with, project_node_json, project_ui_response,
-    provider_presets_json,
+    EventFrame, buffer_deltas_with, buffer_thinking_with, flush_pending_with, project_node_json,
+    project_nodes_to_json, project_ui_response, provider_presets_json,
 };
 use crate::state::ffi_err;
 
@@ -312,4 +312,76 @@ fn needs_ui_projection_partitions_projected_and_passthrough_methods() {
             "{passthrough} must bypass Value DOM projection"
         );
     }
+}
+
+#[test]
+fn thinking_deltas_coalesce_and_flush_on_kind_switch() {
+    let mut pending = None;
+    let mut out: Vec<EventFrame> = Vec::new();
+    assert!(buffer_thinking_with(
+        &mut pending,
+        "t1",
+        "n1".to_owned(),
+        "step 1 ".to_owned(),
+        &mut |f| {
+            out.push(f);
+            true
+        }
+    ));
+    assert!(buffer_thinking_with(
+        &mut pending,
+        "t1",
+        "n1".to_owned(),
+        "step 2".to_owned(),
+        &mut |f| {
+            out.push(f);
+            true
+        }
+    ));
+    assert!(buffer_deltas_with(
+        &mut pending,
+        "t1",
+        vec![StreamChunk {
+            node_id: "n1".to_owned(),
+            text_delta: "answer".to_owned(),
+        }],
+        &mut |f| {
+            out.push(f);
+            true
+        }
+    ));
+    assert!(flush_pending_with(&mut pending, &mut |f| {
+        out.push(f);
+        true
+    }));
+    let delivered: Vec<(u8, &str, &str)> = out
+        .iter()
+        .map(|f| (f.kind, f.node_id.as_str(), f.text.as_str()))
+        .collect();
+    assert_eq!(
+        delivered,
+        vec![(1, "n1", "step 1 step 2"), (0, "n1", "answer")]
+    );
+}
+
+#[test]
+fn project_nodes_to_json_matches_value_dom_projection() -> Result<(), Box<dyn std::error::Error>> {
+    let nodes = vec![NodeRecord {
+        id: "n-1".to_owned(),
+        thread_id: "t-1".to_owned(),
+        parent_id: Some("n-0".to_owned()),
+        role: NodeRole::Assistant,
+        content: "hello".to_owned(),
+        provider_meta_json: Some(
+            r#"{"interrupted":true,"truncated":false,"attachments":[{"name":"a.txt","mime_type":"text/plain","size_bytes":12,"blob_rel_path":"blobs/a"}]}"#.to_owned(),
+        ),
+        created_at_ms: 1_700_000_000_000,
+    }];
+    let direct_json = project_nodes_to_json(&nodes)?;
+    let direct_val: Value = serde_json::from_str(&direct_json)?;
+
+    let mut dom_val = serde_json::to_value(&nodes)?;
+    project_ui_response("list_nodes", &mut dom_val);
+    assert_eq!(direct_val, dom_val);
+    Ok(())
 }
