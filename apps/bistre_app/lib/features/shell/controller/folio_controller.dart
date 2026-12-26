@@ -329,6 +329,7 @@ class FolioController extends FolioControllerBase {
       gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
     ).wait;
     session.updateAgentRuns(active, recent);
+    notify(StoreMask.session);
     return true;
   }, false);
 

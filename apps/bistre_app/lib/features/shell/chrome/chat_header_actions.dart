@@ -10,7 +10,6 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../subagents/subagent_overlay_coordinator.dart';
 import '../controller/folio_controller.dart';
 import 'thread_export_sheet.dart';
 
@@ -187,7 +186,6 @@ class ChatHeaderActions extends StatelessWidget {
       !isPhoneWidth(context) && textScaleOf(context) < kHeaderStackTextScale,
       close,
     );
-    final badge = subagentStudioBadgeSummary(controller);
     return SingleChildScrollView(
       child: bistreColumn([
         if (!isWide) ...[
@@ -207,7 +205,6 @@ class ChatHeaderActions extends StatelessWidget {
             L10nKey.studioTitle,
             controller.toggleWorkbench,
             active: controller.workbenchOpen,
-            trailing: badge.count > 0 ? _studioBadgePill(context, badge) : null,
           ),
           _menuDivider,
         ],
@@ -241,7 +238,7 @@ class ChatHeaderActions extends StatelessWidget {
       if (isWide) ...[
         for (final t in _headerTools())
           _btn(l10n, t.$1, t.$2, t.$3, t.$4, t.$5),
-        _buildStudioButton(context, l10n),
+        _buildStudioButton(l10n),
       ],
       BistreOverflowMenuButton(
         key: const ValueKey<String>('chat_header_overflow'),
@@ -276,33 +273,9 @@ class ChatHeaderActions extends StatelessWidget {
         : Row(mainAxisSize: MainAxisSize.min, spacing: 2, children: items);
   }
 
-  Widget _studioBadgePill(
-    BuildContext context,
-    ({int count, bool attention}) b,
-  ) {
-    final t = BistreTheme.of(context);
-    return bistrePanel(
-      b.attention ? t.statusWarn : t.accentBrass,
-      radius: BistreRadius.chip,
-      child: BistreSpacing.xy(5, 1).pad(
-        InkText.caption('${b.count}', color: t.onAccentWax, singleLine: true),
-      ),
-    );
-  }
-
-  Widget _buildStudioButton(
-    BuildContext context,
-    BistreLocalizationController l10n,
-  ) {
-    final b = subagentStudioBadgeSummary(controller);
-    final base = l10n.t(L10nKey.studioTitle);
-    final lbl = b.count > 0
-        ? l10n.t(L10nKey.subagentStudioBadgeLabel, {
-            'label': base,
-            'count': b.count,
-          })
-        : base;
-    final btn = BistreIconButton(
+  Widget _buildStudioButton(BistreLocalizationController l10n) {
+    final lbl = l10n.t(L10nKey.studioTitle);
+    return BistreIconButton(
       key: const ValueKey('chat_header_studio_btn'),
       icon: BistreUiIcon.server,
       active: controller.workbenchOpen,
@@ -311,20 +284,5 @@ class ChatHeaderActions extends StatelessWidget {
       tooltip: lbl,
       onPressed: controller.toggleWorkbench,
     );
-    return b.count == 0
-        ? btn
-        : Stack(
-            clipBehavior: Clip.none,
-            children: [
-              btn,
-              PositionedDirectional(
-                top: 1,
-                end: 1,
-                child: IgnorePointer(
-                  child: ExcludeSemantics(child: _studioBadgePill(context, b)),
-                ),
-              ),
-            ],
-          );
   }
 }
