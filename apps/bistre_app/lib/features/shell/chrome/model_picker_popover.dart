@@ -191,7 +191,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       preferBelow: widget.preferBelow,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       child: ListenableBuilder(
-        listenable: ctrl.catalog,
+        listenable: ctrl.stores.modelPicker,
         builder: (_, _) => _buildPopoverBody(theme, l10n, ctrl),
       ),
     );
