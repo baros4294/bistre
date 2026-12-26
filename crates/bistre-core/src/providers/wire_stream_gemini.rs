@@ -169,6 +169,12 @@ impl StreamState {
         if let Some(id) = val
             .pointer("/interaction/id")
             .or_else(|| val.get("interaction_id"))
+            .or_else(|| {
+                val.get("event_type")
+                    .is_none()
+                    .then(|| val.get("id"))
+                    .flatten()
+            })
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
         {
@@ -191,6 +197,7 @@ impl StreamState {
         if let Some(outputs) = val
             .pointer("/interaction/outputs")
             .or_else(|| val.pointer("/interaction/steps"))
+            .or_else(|| val.get("outputs"))
             .or_else(|| val.get("steps"))
             .and_then(Value::as_array)
         {

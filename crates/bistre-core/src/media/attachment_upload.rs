@@ -69,6 +69,9 @@ pub struct UploadedAttachmentRefs {
     pub ephemeral_ids: Vec<(ProviderDialect, String)>,
 }
 
+const FILES_API_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+const FILES_API_POLL_TIMEOUT: Duration = Duration::from_secs(15);
+
 async fn post_multipart_json(
     client: &crate::http_clients::HttpClient,
     url: &str,
@@ -76,7 +79,14 @@ async fn post_multipart_json(
     body: Vec<u8>,
     label: &str,
 ) -> Option<Value> {
-    let resp = match client.post(url).headers(headers).body(body).send().await {
+    let resp = match client
+        .post(url)
+        .headers(headers)
+        .body(body)
+        .timeout(FILES_API_REQUEST_TIMEOUT)
+        .send()
+        .await
+    {
         Ok(r) if r.status().is_success() => r,
         Ok(r) => {
             tracing::warn!(
@@ -91,18 +101,23 @@ async fn post_multipart_json(
             return None;
         }
     };
-    let bytes = crate::events::ok_or_log(
+    let read_res = match tokio::time::timeout(
+        FILES_API_REQUEST_TIMEOUT,
         crate::http_clients::read_body_capped(
             resp,
             4 * 1024 * 1024,
             crate::tool_spill::err_provider("files_api_read"),
             crate::tool_spill::err_provider("files_api_too_large"),
-        )
-        .await,
-        |err| {
-            tracing::warn!(%err, label, "files api reply unreadable");
-        },
-    )?;
+        ),
+    )
+    .await
+    {
+        Ok(res) => res,
+        Err(_) => Err(crate::tool_spill::err_provider("files_api_timeout")),
+    };
+    let bytes = crate::events::ok_or_log(read_res, |err| {
+        tracing::warn!(%err, label, "files api reply unreadable");
+    })?;
     crate::events::ok_or_log(serde_json::from_slice::<Value>(&bytes), |err| {
         tracing::warn!(%err, label, "files api reply unreadable");
     })
@@ -228,17 +243,26 @@ pub(crate) async fn poll_gemini_file_active(
         if apply_auth_header(ProviderDialect::GoogleGemini, api_key, &mut headers).is_err() {
             return false;
         }
-        let Ok(resp) = client.get(&poll_url).headers(headers).send().await else {
+        let Ok(resp) = client
+            .get(&poll_url)
+            .headers(headers)
+            .timeout(FILES_API_POLL_TIMEOUT)
+            .send()
+            .await
+        else {
             return false;
         };
         if !resp.status().is_success() {
             return false;
         }
-        let Ok(bytes) = crate::http_clients::read_body_capped(
-            resp,
-            1024 * 1024,
-            crate::tool_spill::err_provider("files_api_read"),
-            crate::tool_spill::err_provider("files_api_too_large"),
+        let Ok(Ok(bytes)) = tokio::time::timeout(
+            FILES_API_POLL_TIMEOUT,
+            crate::http_clients::read_body_capped(
+                resp,
+                1024 * 1024,
+                crate::tool_spill::err_provider("files_api_read"),
+                crate::tool_spill::err_provider("files_api_too_large"),
+            ),
         )
         .await
         else {
