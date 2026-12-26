@@ -164,6 +164,7 @@ mixin SettingsNavigationMixin
     unawaited(folio.refreshCheckpoints());
     prefs.workbenchOpen = true;
     prefs.workbenchTab = WorkbenchTab.files;
+    prefs.inspectedSubagentRun = null;
     unawaited(folio.refreshThreadSummary());
     folio.notify(StoreMask.prefs);
   }
@@ -181,6 +182,19 @@ mixin SettingsNavigationMixin
   bool get workbenchOpen => prefs.workbenchOpen;
   WorkbenchTab get workbenchTab => prefs.workbenchTab;
   bool get studioPaneOpen => prefs.studioPaneOpen;
+  EngineAgentRun? get inspectedSubagentRun => prefs.inspectedSubagentRun;
+
+  void openSubagentDrawer(EngineAgentRun run) {
+    prefs.inspectedSubagentRun = run;
+    prefs.workbenchOpen = false;
+    folio.notify(StoreMask.panel | dismissSettingsForChatMask());
+  }
+
+  void closeSubagentDrawer() {
+    if (prefs.inspectedSubagentRun == null) return;
+    prefs.inspectedSubagentRun = null;
+    folio.notify(StoreMask.panel);
+  }
 
   void _refreshForWorkbenchTab(WorkbenchTab tab) {
     if (tab == WorkbenchTab.work) {
@@ -238,6 +252,7 @@ mixin SettingsNavigationMixin
           folio.composerDraftController.clearQuote,
         ),
         (prefs.searchPanelOpen, toggleSearchPanel),
+        (prefs.inspectedSubagentRun != null, closeSubagentDrawer),
         (
           prefs.workbenchOpen,
           () {
@@ -368,6 +383,10 @@ mixin SettingsControllerFacade on FolioControllerBase {
   bool get workbenchOpen => _settings.workbenchOpen;
   WorkbenchTab get workbenchTab => _settings.workbenchTab;
   bool get studioPaneOpen => _settings.studioPaneOpen;
+  EngineAgentRun? get inspectedSubagentRun => _settings.inspectedSubagentRun;
+  void openSubagentDrawer(EngineAgentRun run) =>
+      _settings.openSubagentDrawer(run);
+  void closeSubagentDrawer() => _settings.closeSubagentDrawer();
   void toggleWorkbench({WorkbenchTab? tab}) =>
       _settings.toggleWorkbench(tab: tab);
   void openWorkbenchTab(WorkbenchTab tab) => _settings.openWorkbenchTab(tab);

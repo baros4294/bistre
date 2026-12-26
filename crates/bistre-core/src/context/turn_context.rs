@@ -18,7 +18,7 @@ pub(crate) use history_projection::{
     TurnHistoryOptions, append_ephemeral_goal_reminder, append_ephemeral_trailing_context,
     build_frozen_system_prompt, force_fold_active_branch, has_goal_chain_drift,
     history_has_client_filter, history_open_permitted, is_human_user_turn, load_thread_mode,
-    load_turn_context, maybe_fold_active_branch, project_turn_history,
+    load_turn_context, maybe_fold_active_branch, normalize_sendable_history, project_turn_history,
     project_turn_history_with_mode, resolve_turn_tool_catalog_strict, tools_wire_has_tool,
 };
 

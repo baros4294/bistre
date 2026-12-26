@@ -134,11 +134,6 @@ pub(crate) fn failure_error(
     BistreError::with_detail(kind.diagnostic(), detail)
 }
 
-/// Mid-stream retry is only safe when nothing was shown to the user (no double output).
-pub(crate) fn may_retry_stream(full_text: &str, tool_calls_emitted: usize) -> bool {
-    full_text.is_empty() && tool_calls_emitted == 0
-}
-
 /// Ordered HTTP 400 heal steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Http400Heal {

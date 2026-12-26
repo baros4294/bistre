@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use bistre_protocol::{
-    AppHealthSnapshot, AppSettings, BistreError, BistreResult, BootSnapshot, DiagnosticKey,
-    DraftRecord, RenderProjectionInput, RenderProjectionRequest, ThreadGoal,
-    project_thread_render_rows,
+    AppHealthSnapshot, AppSettings, BistreError, BistreResult, BootSnapshot, DefaultModelsPrefs,
+    DiagnosticKey, DraftRecord, RenderProjectionInput, RenderProjectionRequest, ThreadGoal,
+    UiPrefsRecord, project_thread_render_rows,
 };
 use rusqlite::Connection;
 
@@ -33,21 +33,15 @@ use crate::{KV_APP_SETTINGS_KEY, StorageHandle, StorageHealth};
 const DEFAULT_BOOT_CHECKPOINT_LIMIT: u32 = 50;
 const DEFAULT_BOOT_BG_TASK_LIMIT: usize = 50;
 
-fn boot_card_flags_from_ui_prefs(ui_prefs_json: Option<&str>) -> (bool, bool) {
-    let Some(raw) = ui_prefs_json else {
-        return (true, true);
-    };
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(raw) else {
-        return (true, true);
-    };
-    let Some(obj) = val.as_object() else {
-        return (true, true);
-    };
-    if let Some(density) = obj.get("chatDensity").and_then(serde_json::Value::as_str) {
-        let show = density != "compact";
-        return (show, show);
+fn boot_card_flags_from_ui_prefs(ui_prefs: &UiPrefsRecord) -> (bool, bool) {
+    if ui_prefs.chat_density == "compact" {
+        return (false, false);
     }
-    if obj
+    if ui_prefs.chat_density != "balanced" {
+        return (true, true);
+    }
+    if ui_prefs
+        .extra
         .get("showUserTimestamp")
         .and_then(serde_json::Value::as_bool)
         == Some(true)
@@ -63,7 +57,7 @@ fn boot_card_flags_from_ui_prefs(ui_prefs_json: Option<&str>) -> (bool, bool) {
         "showUserName",
     ]
     .iter()
-    .any(|k| obj.get(*k).and_then(serde_json::Value::as_bool) == Some(false));
+    .any(|k| ui_prefs.extra.get(*k).and_then(serde_json::Value::as_bool) == Some(false));
     (!compact_legacy, !compact_legacy)
 }
 
@@ -99,8 +93,7 @@ fn hydrate_boot_active_thread(
     snap.active_draft = load_draft_on(&conn, tid)?.map(|d| d.text);
     let kv = load_thread_kv_extras_on(&conn, tid)?;
     let excluded = decode_boot_excluded_ids(kv.excluded_json.as_deref());
-    let (show_thinking_cards, show_tool_cards) =
-        boot_card_flags_from_ui_prefs(snap.ui_prefs_json.as_deref());
+    let (show_thinking_cards, show_tool_cards) = boot_card_flags_from_ui_prefs(&snap.ui_prefs);
     #[expect(
         clippy::cast_possible_truncation,
         reason = "node_window_limit is clamped to u32::MAX before cast"
@@ -163,10 +156,13 @@ fn load_boot_snapshot_in_tx(
 ) -> BistreResult<BootSnapshot> {
     let sh = health_on(&conn)?;
     let threads = list_threads_on(&conn, None)?;
-    let ui_prefs_json = match get_kv_meta_on(&conn, "settings.ui_prefs")? {
+    let ui_prefs_raw = match get_kv_meta_on(&conn, "settings.ui_prefs")? {
         Some(v) => Some(v),
         None => get_kv_meta_on(&conn, "ui.display_prefs")?,
     };
+    let ui_prefs = UiPrefsRecord::from_json(ui_prefs_raw.as_deref());
+    let default_models_raw = get_kv_meta_on(&conn, "settings.default_models")?;
+    let default_models = DefaultModelsPrefs::from_json(default_models_raw.as_deref());
     let mut snap = BootSnapshot {
         health: AppHealthSnapshot {
             core_version: String::new(),
@@ -184,8 +180,8 @@ fn load_boot_snapshot_in_tx(
         assistants: list_assistants_on(&conn)?,
         active_thread_id: threads.first().map(|t| t.id.clone()),
         threads,
-        ui_prefs_json,
-        default_models_json: get_kv_meta_on(&conn, "settings.default_models")?,
+        ui_prefs,
+        default_models,
         active_nodes: Vec::new(),
         active_has_earlier_nodes: false,
         active_thread_spend_micros: None,

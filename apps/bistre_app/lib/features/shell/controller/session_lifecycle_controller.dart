@@ -19,7 +19,6 @@ import '../../chat/timeline/tool_timeline_view.dart'
     show clearTimelineMemoCaches;
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
-import 'kv_persistence_helper.dart';
 
 /// Evicts transient Dart-side and raster caches on idle, background, or OS memory pressure.
 void evictTransientCachesForIdle({
@@ -155,15 +154,11 @@ class SessionLifecycleController {
   }) async {
     _ses.health = snap.health;
     _ses.bootEventCursor = snap.eventCursor;
-    applyUiPrefsKvBootstrap(
-      _prefs,
-      snap.uiPrefsJson,
-      (e) => _folio.noteNonFatal('ui_prefs_at_launch', e),
-    );
-    _cat.applyDefaultModelsJson(
-      snap.defaultModelsJson,
-      (e) => _folio.noteNonFatal('default_models_at_launch', e),
-    );
+    _prefs.uiPrefs = snap.uiPrefs;
+    if (snap.uiSidebarTab case final tab?) {
+      _prefs.sidebarTab = SidebarTab.fromStorage(tab);
+    }
+    _cat.defaultModels = snap.defaultModels;
     _prefs.settings = snap.settings;
     _prefs.disabledThinkingLevels = _prefs.settings.disabledThinkingLevels
         .toSet();

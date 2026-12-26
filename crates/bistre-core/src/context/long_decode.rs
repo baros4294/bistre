@@ -42,11 +42,7 @@ pub(crate) fn finish_stream(dialect: ProviderDialect, state: &mut StreamState) -
     if let Some(FinishKind::Error { retryable, code }) = state.out.finish.clone()
         && !state.out.cancelled
     {
-        let no_output = state.out.full_text.is_empty()
-            && state.out.thinking_text.is_empty()
-            && state.out.tool_calls.is_empty()
-            && !state.has_media();
-        if no_output {
+        if state.can_safely_retry() {
             let mut detail = format!(
                 "stream_error:{}",
                 crate::finish::sanitize_reason(&crate::diag_log::redact_secrets(&code))
@@ -68,13 +64,7 @@ pub(crate) fn finish_stream(dialect: ProviderDialect, state: &mut StreamState) -
         state.out.interrupted = true;
     }
     state.finalize(dialect);
-    if !state.out.cancelled
-        && !state.terminal.is_seen()
-        && state.out.full_text.is_empty()
-        && state.out.thinking_text.is_empty()
-        && state.out.tool_calls.is_empty()
-        && !state.has_media()
-    {
+    if !state.out.cancelled && !state.terminal.is_seen() && state.can_safely_retry() {
         return Err(crate::tool_spill::err_stream("eof_before_output"));
     }
     Ok(())

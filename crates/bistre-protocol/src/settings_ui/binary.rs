@@ -449,7 +449,7 @@ fn read_app_settings(r: &mut BinReader<'_>) -> BistreResult<AppSettings> {
     })
 }
 
-fn write_ui_prefs(w: &mut BinWriter<'_>, u: &UiPrefsRecord) -> BistreResult<()> {
+pub(crate) fn write_ui_prefs(w: &mut BinWriter<'_>, u: &UiPrefsRecord) -> BistreResult<()> {
     w.write_str(&u.chat_density)?;
     w.write_str(&u.message_nav_visibility)?;
     w.write_bool(u.show_user_avatar);
@@ -486,7 +486,7 @@ fn write_ui_prefs(w: &mut BinWriter<'_>, u: &UiPrefsRecord) -> BistreResult<()> 
     Ok(())
 }
 
-fn read_ui_prefs(r: &mut BinReader<'_>) -> BistreResult<UiPrefsRecord> {
+pub(crate) fn read_ui_prefs(r: &mut BinReader<'_>) -> BistreResult<UiPrefsRecord> {
     let mut rec = UiPrefsRecord {
         chat_density: r.read_string()?,
         message_nav_visibility: r.read_string()?,
