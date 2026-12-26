@@ -21,6 +21,12 @@ pub use atomic_io::{
     rename_with_sharing_retry_sync, restrict_file_permissions, sync_file, sync_parent_dir,
     unique_sibling_tmp,
 };
+pub mod capability;
+pub use capability::{
+    CapabilityAuthority, CapabilityClaims, CapabilityError, CapabilityNarrowRequest,
+    CapabilityToken, DEFAULT_TURN_CAPABILITY_TTL_MS, NetworkHostScope, SpendBudgetNarrow,
+    ToolScope, VerifiedCapability,
+};
 pub mod civil_date;
 pub mod context_resolve;
 pub use context_resolve::{

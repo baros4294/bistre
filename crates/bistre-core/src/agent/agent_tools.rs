@@ -81,6 +81,8 @@ pub struct ActiveToolCatalog {
     /// When `true`, `canonical_schemas` is frozen for the run epoch and mid-run dynamic tool
     /// offers emit trailing availability notices instead of mutating the prefix tool array.
     pub manifest_frozen: bool,
+    /// Short-lived, unforgeable per-turn capability token verified at the tool execution boundary.
+    pub capability_token: Option<bistre_protocol::CapabilityToken>,
 }
 
 impl ActiveToolCatalog {
@@ -391,6 +393,17 @@ pub(crate) async fn dispatch_with_progress(
     risk: ToolRiskTier,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
+    let (policy_tool, _) =
+        crate::mcp::agent_dispatch::effective_policy_tool(catalog, &call.name, args);
+    let _verified = services.broker.verify_tool_capability(
+        catalog,
+        thread_id,
+        run_id,
+        policy_tool,
+        risk,
+        args,
+        services.now_unix_ms(),
+    )?;
     let result = if let Some(transport) = &services.tool_transport {
         transport
             .execute_tool(call, args, risk, helper.cancel_flag)
@@ -471,6 +484,22 @@ pub(crate) async fn dispatch_single_tool(
     cancel: &crate::mcp::mcp_cancel::CancellationToken,
 ) -> BistreResult<ToolExecutionOutput> {
     use crate::{agent_context as ac, tool_spill};
+    let (policy_tool, _) =
+        crate::mcp::agent_dispatch::effective_policy_tool(catalog, tool_name, args);
+    let risk = if tool_name == "mcp_schema" {
+        ToolRiskTier::Tier0ReadOnly
+    } else {
+        crate::tools::classify_tool_risk(tool_name, args)
+    };
+    let verified = services.broker.verify_tool_capability(
+        catalog,
+        thread_id,
+        run_id,
+        policy_tool,
+        risk,
+        args,
+        services.now_unix_ms(),
+    )?;
     if let Some((srv, remote)) = catalog.mcp_dispatch.get(tool_name) {
         return crate::mcp::agent_dispatch::invoke_mcp_tool(
             services, tool_name, srv, remote, args, cancel,
@@ -498,7 +527,7 @@ pub(crate) async fn dispatch_single_tool(
         }
         "skill_load" => crate::tools::skills::dispatch_skill_load(
             storage,
-            &catalog.workspace_roots,
+            &verified.claims().workspace_roots,
             Some(thread_id),
             args,
         ),
@@ -572,7 +601,7 @@ pub(crate) async fn dispatch_single_tool(
             dispatch_workspace_builtin(
                 storage,
                 services,
-                catalog,
+                &verified.claims().workspace_roots,
                 (thread_id, Some(run_id), node_id),
                 (tool_name, args),
                 progress,
@@ -635,24 +664,20 @@ pub(crate) async fn run_workspace_file_tool_blocking(
 async fn dispatch_workspace_builtin(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
-    catalog: &ActiveToolCatalog,
+    verified_roots: &[PathBuf],
     ids: (&str, Option<&str>, Option<&str>),
     (tool_name, args): (&str, &Value),
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
 ) -> BistreResult<ToolExecutionOutput> {
-    let root_path = catalog
-        .workspace_root
-        .as_deref()
+    let root_path = verified_roots
+        .first()
+        .map(PathBuf::as_path)
         .ok_or_else(|| err_not_found("no_workspace"))?;
     if tool_name == "shell" {
         let (cmd, timeout) = parse_shell_args(args)?;
         return crate::tools::tool_shell_with_progress(root_path, cmd, timeout, progress).await;
     }
-    let roots = if catalog.workspace_roots.is_empty() {
-        vec![root_path.to_path_buf()]
-    } else {
-        catalog.workspace_roots.clone()
-    };
+    let roots = verified_roots.to_vec();
     run_workspace_file_tool_blocking(
         storage,
         &services.read_ledger,

@@ -1,14 +1,26 @@
 //! `ToolApprovalBroker`: the single dispatch gate for workspace tool execution (Spec 04 / 06).
 //!
+//! - Holds a sealed [`CapabilityAuthority`] that mints and verifies short-lived, per-turn
+//!   unforgeable capability tokens bound to exact workspace roots, network hosts, tool scopes,
+//!   and Wallet Shield spend budgets.
 //! - A `ToolExecutionPermit` is bound to the exact `(scope, tool, arguments, policy revision)`,
 //!   is neither `Clone` nor serializable, and is claimed at most once (`AtomicBool` CAS).
-//! - `invalidate()` bumps the policy revision synchronously: every outstanding permit becomes
-//!   unclaimable the moment permissions or the workspace change.
+//! - `invalidate()` bumps both permit and capability policy revisions synchronously: every
+//!   outstanding permit and capability token becomes invalid the moment permissions or the
+//!   workspace change.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use bistre_protocol::BistreResult;
+use bistre_protocol::{
+    BistreError, BistreResult, CapabilityAuthority, CapabilityClaims, CapabilityToken,
+    DEFAULT_TURN_CAPABILITY_TTL_MS, MoneyMicros, NetworkHostScope, ToolRiskTier, ToolScope,
+    TrustPreset, VerifiedCapability,
+};
+use bistre_storage::StorageHandle;
 use serde_json::Value;
+
+use crate::agent_tools::{ActiveToolCatalog, ToolPermission, permission_key};
 
 /// One-use permission for one exact tool call.
 #[derive(Debug)]
@@ -28,15 +40,118 @@ pub(crate) fn args_digest(args: &Value) -> String {
         .to_owned()
 }
 
-/// Issues and verifies permits; owns the policy revision counter.
-#[derive(Debug, Default)]
+/// Issues and verifies permits and per-turn capability tokens; owns the policy revision counter.
+#[derive(Debug)]
 pub(crate) struct ToolApprovalBroker {
     revision: AtomicU64,
+    authority: CapabilityAuthority,
+}
+
+impl Default for ToolApprovalBroker {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ToolApprovalBroker {
     pub(crate) fn new() -> Self {
-        Self::default()
+        let key = match bistre_crypto::VaultKey::generate() {
+            Ok(vk) => *vk.as_bytes(),
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "OS CSPRNG unavailable for capability key; deriving ephemeral fallback"
+                );
+                let seed = format!(
+                    "bistre-cap-fallback:{}:{}",
+                    uuid::Uuid::now_v7(),
+                    crate::turn_context::utc_now_unix_ms()
+                );
+                *blake3::hash(seed.as_bytes()).as_bytes()
+            }
+        };
+        Self {
+            revision: AtomicU64::new(0),
+            authority: CapabilityAuthority::new(key),
+        }
+    }
+
+    /// Returns the sealed capability authority for token verification and monotonic narrowing.
+    pub(crate) fn authority(&self) -> &CapabilityAuthority {
+        &self.authority
+    }
+
+    /// Mints a short-lived, per-turn capability token from the active workspace roots, network
+    /// host rules, trust policy, tool permissions, and remaining Wallet Shield spend budget.
+    pub(crate) fn mint_turn_capability(
+        &self,
+        storage: &StorageHandle,
+        catalog: &ActiveToolCatalog,
+        thread_id: &str,
+        run_id: &str,
+        turn_id: String,
+        now_ms: i64,
+    ) -> BistreResult<CapabilityToken> {
+        let read_only = catalog.read_only || catalog.policy_unreadable;
+        let max_risk_tier = if read_only {
+            ToolRiskTier::Tier0ReadOnly
+        } else {
+            ToolRiskTier::Tier2ExternalSideEffect
+        };
+        let tool_scope = build_tool_scope(catalog);
+        let network_hosts = build_network_hosts(catalog);
+        let spend_budget_micros = compute_remaining_spend_budget(storage, thread_id);
+        let claims = CapabilityClaims {
+            turn_id,
+            thread_id: thread_id.to_owned(),
+            run_id: run_id.to_owned(),
+            issued_at_ms: now_ms,
+            expires_at_ms: now_ms.saturating_add(DEFAULT_TURN_CAPABILITY_TTL_MS),
+            policy_revision: self.authority.current_revision(),
+            trust_preset: catalog.trust_preset,
+            read_only,
+            max_risk_tier,
+            workspace_roots: catalog.workspace_roots.clone(),
+            network_hosts,
+            tool_scope,
+            spend_budget_micros,
+        };
+        self.authority.mint(claims).map_err(BistreError::from)
+    }
+
+    /// Verifies that `catalog.capability_token` is authentic, active, scoped to `(thread_id, run_id)`,
+    /// and permits `tool_name`, `risk`, and all path/network arguments in `args`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Single verification entry point binding token, scope, tool, risk, and arguments."
+    )]
+    pub(crate) fn verify_tool_capability<'a>(
+        &self,
+        catalog: &'a ActiveToolCatalog,
+        thread_id: &str,
+        run_id: &str,
+        tool_name: &str,
+        risk: ToolRiskTier,
+        args: &Value,
+        now_ms: i64,
+    ) -> BistreResult<VerifiedCapability<'a>> {
+        let token = catalog
+            .capability_token
+            .as_ref()
+            .ok_or_else(|| crate::tool_spill::err_approval("capability_token_missing"))?;
+        let verified = self
+            .authority
+            .verify(token, now_ms)
+            .map_err(BistreError::from)?;
+        verified
+            .check_scope(thread_id, run_id)
+            .map_err(BistreError::from)?;
+        verified
+            .check_tool(tool_name, permission_key(tool_name), risk)
+            .map_err(BistreError::from)?;
+        verify_tool_paths(verified, tool_name, args)?;
+        verify_tool_network(verified, catalog, tool_name, args)?;
+        Ok(verified)
     }
 
     /// Issues a permit for an approved (or auto-approved Tier 0) call.
@@ -74,10 +189,223 @@ impl ToolApprovalBroker {
         Ok(())
     }
 
-    /// Synchronously revokes every outstanding permit (permission, mode, or workspace change).
+    /// Synchronously revokes every outstanding permit and capability token.
     pub(crate) fn invalidate(&self) {
         self.revision.fetch_add(1, Ordering::AcqRel);
+        self.authority.invalidate();
     }
+}
+
+fn build_tool_scope(catalog: &ActiveToolCatalog) -> ToolScope {
+    if catalog.trust_preset == TrustPreset::Off {
+        return ToolScope::DenyAll;
+    }
+    let mut denied = BTreeSet::new();
+    for (k, perm) in &catalog.permissions {
+        if *perm == ToolPermission::Off {
+            denied.insert(k.clone());
+        }
+    }
+    for (srv, remote) in &catalog.disabled_mcp_tools {
+        denied.insert(crate::mcp::sanitize::exposed_mcp_tool_name(&srv.id, remote));
+    }
+    ToolScope::AllExceptDenied(denied)
+}
+
+fn build_network_hosts(catalog: &ActiveToolCatalog) -> NetworkHostScope {
+    if catalog.trust_preset == TrustPreset::Off {
+        return NetworkHostScope::DenyAll;
+    }
+    let web_fetch_allowed = catalog.permissions.get("web_fetch") != Some(&ToolPermission::Off);
+    let public_search = catalog
+        .web_search_endpoint
+        .as_deref()
+        .is_some_and(|e| matches!(e.trim(), "auto" | "duckduckgo"));
+    if web_fetch_allowed || public_search {
+        return NetworkHostScope::AnyPublic;
+    }
+    let mut hosts = Vec::new();
+    if let Some(ep) = catalog.web_search_endpoint.as_deref() {
+        let raw = ep.trim().strip_prefix("searxng:").unwrap_or(ep.trim());
+        if let Some(host) = NetworkHostScope::extract_url_host(raw) {
+            hosts.push(host);
+        }
+    }
+    for (srv, _) in catalog.mcp_dispatch.values() {
+        if !srv.url.trim().is_empty()
+            && let Some(host) = NetworkHostScope::extract_url_host(&srv.url)
+        {
+            hosts.push(host);
+        }
+    }
+    NetworkHostScope::allow_hosts(hosts)
+}
+
+fn compute_remaining_spend_budget(storage: &StorageHandle, thread_id: &str) -> Option<MoneyMicros> {
+    let settings = match storage.load_settings() {
+        Ok(s) => s,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "settings unreadable while minting capability; failing closed to zero budget"
+            );
+            return Some(MoneyMicros::ZERO);
+        }
+    };
+    let thread_cap = match crate::provider_prefs::load_thread_spend_limit(storage, thread_id) {
+        Ok(cap) => cap,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "thread spend cap unreadable while minting capability; failing closed to zero budget"
+            );
+            return Some(MoneyMicros::ZERO);
+        }
+    };
+    let mut remaining: Option<MoneyMicros> = None;
+    if let Some(daily_cap) = settings.wallet_daily_ceiling_micros {
+        let Ok(spent_today) =
+            storage.sum_wallet_spend_since_micros(crate::turn_context::utc_day_start_unix_ms())
+        else {
+            tracing::warn!(
+                "daily wallet spend unreadable while minting capability; failing closed to zero budget"
+            );
+            return Some(MoneyMicros::ZERO);
+        };
+        let rem = MoneyMicros::from_micros(
+            daily_cap
+                .as_micros()
+                .saturating_sub(spent_today.as_micros())
+                .max(0),
+        );
+        remaining = Some(rem);
+    }
+    if let Some(chat_cap) = thread_cap {
+        let Ok(thread_spent) = storage.thread_spend_micros(thread_id) else {
+            tracing::warn!(
+                "thread wallet spend unreadable while minting capability; failing closed to zero budget"
+            );
+            return Some(MoneyMicros::ZERO);
+        };
+        let rem = MoneyMicros::from_micros(
+            chat_cap
+                .as_micros()
+                .saturating_sub(thread_spent.as_micros())
+                .max(0),
+        );
+        remaining = Some(remaining.map_or(rem, |prev| prev.min(rem)));
+    }
+    remaining
+}
+
+fn verify_tool_paths(
+    verified: VerifiedCapability<'_>,
+    tool_name: &str,
+    args: &Value,
+) -> BistreResult<()> {
+    let roots = &verified.claims().workspace_roots;
+    if tool_name == "shell" {
+        if let Some(primary) = roots.first() {
+            verified
+                .check_workspace_root(primary)
+                .map_err(BistreError::from)?;
+        }
+        return Ok(());
+    }
+    if tool_name == "speculative_edit" {
+        let Some(primary) = roots.first() else {
+            return Err(crate::tool_spill::err_path_denied("no_workspace_bound"));
+        };
+        verified
+            .check_workspace_root(primary)
+            .map_err(BistreError::from)?;
+        if let Some(ops) = args.get("operations").and_then(Value::as_array) {
+            for op in ops {
+                if let Some(raw) = op.get("path").and_then(Value::as_str) {
+                    let Some((root, rel)) =
+                        crate::agent_context::resolve_workspace_path(roots, raw)
+                    else {
+                        return Err(crate::tool_spill::err_path_denied("no_workspace_bound"));
+                    };
+                    verified
+                        .check_workspace_path(root, rel)
+                        .map_err(BistreError::from)?;
+                }
+            }
+        }
+        return Ok(());
+    }
+    if !matches!(
+        tool_name,
+        "read"
+            | "edit"
+            | "write"
+            | "grep"
+            | "glob"
+            | "fs_list"
+            | "fs_write"
+            | "fs_multi_edit"
+            | "fs_move"
+            | "fs_delete"
+    ) {
+        return Ok(());
+    }
+    if tool_name == "read"
+        && args
+            .get("path")
+            .and_then(Value::as_str)
+            .is_some_and(|p| p.trim().starts_with("blob:"))
+    {
+        return Ok(());
+    }
+    let path_keys: &[&str] = match tool_name {
+        "grep" => &["subpath"],
+        "glob" => &["pattern"],
+        "fs_move" => &["from", "to"],
+        _ => &["path", "file_path", "rel_path"],
+    };
+    for key in path_keys {
+        if let Some(raw) = args.get(*key).and_then(Value::as_str) {
+            let Some((root, rel)) = crate::agent_context::resolve_workspace_path(roots, raw) else {
+                return Err(crate::tool_spill::err_path_denied("no_workspace_bound"));
+            };
+            verified
+                .check_workspace_path(root, rel)
+                .map_err(BistreError::from)?;
+        }
+    }
+    if roots.is_empty() {
+        return Err(crate::tool_spill::err_path_denied("no_workspace_bound"));
+    }
+    Ok(())
+}
+
+fn verify_tool_network(
+    verified: VerifiedCapability<'_>,
+    catalog: &ActiveToolCatalog,
+    tool_name: &str,
+    args: &Value,
+) -> BistreResult<()> {
+    if tool_name == "web_fetch"
+        && let Some(url) = args.get("url").and_then(Value::as_str)
+    {
+        verified.check_network_url(url).map_err(BistreError::from)?;
+    } else if tool_name == "web_search"
+        && let Some(ep) = catalog.web_search_endpoint.as_deref()
+    {
+        let trimmed = ep.trim();
+        if !matches!(trimmed, "auto" | "duckduckgo") {
+            let raw = trimmed.strip_prefix("searxng:").unwrap_or(trimmed);
+            verified.check_network_url(raw).map_err(BistreError::from)?;
+        }
+    } else if let Some((srv, _)) = catalog.mcp_dispatch.get(tool_name)
+        && !srv.url.trim().is_empty()
+    {
+        verified
+            .check_network_url(&srv.url)
+            .map_err(BistreError::from)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -115,5 +443,127 @@ mod tests {
                 .is_err(),
             "invalidate must revoke outstanding permits immediately"
         );
+    }
+
+    #[test]
+    fn capability_tokens_are_revoked_with_broker_invalidation_and_reject_missing_token()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("cap.sqlite"))?;
+        let broker = ToolApprovalBroker::new();
+        let ws = dir.path().join("ws");
+        std::fs::create_dir_all(&ws)?;
+        let mut catalog = ActiveToolCatalog {
+            trust_preset: TrustPreset::GuidedCraft,
+            workspace_root: Some(ws.clone()),
+            workspace_roots: vec![ws],
+            ..ActiveToolCatalog::default()
+        };
+        let now_ms = 1_700_000_000_000;
+        let read_args = json!({"path": "a.txt"});
+
+        // Missing token fails closed.
+        assert!(
+            broker
+                .verify_tool_capability(
+                    &catalog,
+                    "t1",
+                    "r1",
+                    "read",
+                    ToolRiskTier::Tier0ReadOnly,
+                    &read_args,
+                    now_ms
+                )
+                .is_err()
+        );
+
+        let token = broker.mint_turn_capability(
+            &storage,
+            &catalog,
+            "t1",
+            "r1",
+            "r1:turn:1".to_owned(),
+            now_ms,
+        )?;
+        catalog.capability_token = Some(token);
+        assert!(
+            broker
+                .verify_tool_capability(
+                    &catalog,
+                    "t1",
+                    "r1",
+                    "read",
+                    ToolRiskTier::Tier0ReadOnly,
+                    &read_args,
+                    now_ms + 1_000
+                )
+                .is_ok()
+        );
+
+        // Path escape rejected by capability verification.
+        assert!(
+            broker
+                .verify_tool_capability(
+                    &catalog,
+                    "t1",
+                    "r1",
+                    "read",
+                    ToolRiskTier::Tier0ReadOnly,
+                    &json!({"path": "../outside.txt"}),
+                    now_ms + 1_000
+                )
+                .is_err()
+        );
+
+        // Speculative edit enforces capability path checks for every operation.
+        assert!(
+            broker
+                .verify_tool_capability(
+                    &catalog,
+                    "t1",
+                    "r1",
+                    "speculative_edit",
+                    ToolRiskTier::Tier2ExternalSideEffect,
+                    &json!({
+                        "operations": [{"op": "write", "path": "src/lib.rs", "content": "ok"}],
+                        "verify": [{"command": "cargo check"}]
+                    }),
+                    now_ms + 1_000
+                )
+                .is_ok()
+        );
+        assert!(
+            broker
+                .verify_tool_capability(
+                    &catalog,
+                    "t1",
+                    "r1",
+                    "speculative_edit",
+                    ToolRiskTier::Tier2ExternalSideEffect,
+                    &json!({
+                        "operations": [{"op": "write", "path": "../outside.rs", "content": "bad"}],
+                        "verify": [{"command": "cargo check"}]
+                    }),
+                    now_ms + 1_000
+                )
+                .is_err()
+        );
+
+        // Broker invalidation revokes the capability token immediately.
+        broker.invalidate();
+        assert!(
+            broker
+                .verify_tool_capability(
+                    &catalog,
+                    "t1",
+                    "r1",
+                    "read",
+                    ToolRiskTier::Tier0ReadOnly,
+                    &read_args,
+                    now_ms + 1_000
+                )
+                .is_err()
+        );
+        Ok(())
     }
 }
