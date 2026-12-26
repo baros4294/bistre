@@ -139,6 +139,13 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
       l10n.t(diagram.kindLabelKey),
     ]);
 
+    final canvasBg = theme.reducedEffects
+        ? theme.bgCanvas
+        : BistreHsv.blendOver(
+            theme.bgSurface.withValues(alpha: theme.isDark ? 0.34 : 0.38),
+            theme.isDark ? theme.bgCanvas : theme.bgElevated,
+          );
+
     return buildMarkdownCardFrame(
       theme,
       children: [
@@ -169,39 +176,45 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
           ),
         ),
         const FolioDivider(),
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: _showSource || diagram.nodes.isEmpty
-              ? const EdgeInsetsDirectional.all(12).pad(
-                  InkText(
-                    widget.source.trim(),
-                    role: InkTextRole.codeBlock,
-                    color: theme.inkSecondary,
-                  ),
-                )
-              : FocusableHorizontalScroller(
-                  padding: const EdgeInsetsDirectional.all(14),
-                  child: Semantics(
-                    image: true,
-                    label: l10n.t(L10nKey.chatMermaidA11ySummary, {
-                      'kind': l10n.t(diagram.kindLabelKey),
-                      'nodes': diagram.nodes.length,
-                      'edges': diagram.edges.length,
-                    }),
-                    child: SizedBox(
-                      width: canvasSize.width,
-                      height: canvasSize.height,
-                      child: CustomPaint(
-                        painter: _MermaidPainter(
-                          source: widget.source,
-                          diagram: diagram,
-                          theme: theme,
-                          layout: layout,
+        ColoredBox(
+          color: _showSource || diagram.nodes.isEmpty
+              ? (theme.isDark ? theme.bgCanvas : theme.bgElevated)
+              : canvasBg,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: _showSource || diagram.nodes.isEmpty
+                ? const EdgeInsetsDirectional.all(12).pad(
+                    InkText(
+                      widget.source.trim(),
+                      role: InkTextRole.codeBlock,
+                      color: theme.inkSecondary,
+                    ),
+                  )
+                : FocusableHorizontalScroller(
+                    fadeColor: canvasBg,
+                    padding: BistreSpacing.xy(12, 10),
+                    child: Semantics(
+                      image: true,
+                      label: l10n.t(L10nKey.chatMermaidA11ySummary, {
+                        'kind': l10n.t(diagram.kindLabelKey),
+                        'nodes': diagram.nodes.length,
+                        'edges': diagram.edges.length,
+                      }),
+                      child: SizedBox(
+                        width: canvasSize.width,
+                        height: canvasSize.height,
+                        child: CustomPaint(
+                          painter: _MermaidPainter(
+                            source: widget.source,
+                            diagram: diagram,
+                            theme: theme,
+                            layout: layout,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
+          ),
         ),
       ],
     );
@@ -237,25 +250,33 @@ class _MermaidPainter extends CustomPainter {
   static Paint _stroke(Color color, double width) => Paint()
     ..color = color
     ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
     ..strokeWidth = width;
 
   (Paint, Paint, Paint?) _boxPaints() {
-    final fillColor = BistreHsv.blendOver(
-      theme.accentBrass.withValues(alpha: theme.isDark ? 0.10 : 0.05),
-      theme.isDark ? theme.bgSurface : theme.bgElevated,
-    );
+    final fillColor = theme.reducedEffects
+        ? theme.bgElevated
+        : (theme.isDark
+              ? BistreHsv.blendOver(
+                  theme.accentBrass.withValues(alpha: 0.08),
+                  theme.bgElevated,
+                )
+              : theme.bgElevated);
     final borderColor = theme.reducedEffects
         ? theme.accentBrass
-        : theme.accentBrass.withValues(alpha: theme.isDark ? 0.52 : 0.42);
+        : BistreHsv.blendOver(
+            theme.accentBrass.withValues(alpha: theme.isDark ? 0.36 : 0.28),
+            theme.borderControl,
+          );
     final shadowPaint = theme.reducedEffects
         ? null
         : (Paint()
             ..color = (theme.isDark ? theme.scrim : theme.inkPrimary)
-                .withValues(alpha: theme.isDark ? 0.28 : 0.08)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
+                .withValues(alpha: theme.isDark ? 0.26 : 0.07)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
     return (
       Paint()..color = fillColor,
-      _stroke(borderColor, 1.15),
+      _stroke(borderColor, 1.25),
       shadowPaint,
     );
   }
@@ -268,7 +289,7 @@ class _MermaidPainter extends CustomPainter {
     Paint? shadow,
   ) {
     if (shadow != null) {
-      canvas.drawRRect(rect.shift(const Offset(0, 2)), shadow);
+      canvas.drawRRect(rect.shift(const Offset(0, 1.5)), shadow);
     }
     canvas
       ..drawRRect(rect, fill)
@@ -311,8 +332,7 @@ class _MermaidPainter extends CustomPainter {
       final x1 = centersX[edge.from], x2 = centersX[edge.to];
       if (x1 == null || x2 == null) continue;
       final p1 = Offset(x1, y), p2 = Offset(x2, y);
-      canvas.drawLine(p1, p2, arrowPaint);
-      _drawArrowhead(canvas, p1, p2, arrowPaint);
+      _drawEdgeArrow(canvas, p1, p2, arrowPaint, dashed: edge.dashed);
       if (edge.label.isNotEmpty) {
         _text(
           canvas,
@@ -327,15 +347,18 @@ class _MermaidPainter extends CustomPainter {
 
   void _paintGraph(Canvas canvas, Size size) {
     final (boxFill, boxStroke, boxShadow) = _boxPaints();
-    final edgePaint = _stroke(theme.inkMuted, 1.4);
+    final edgePaint = _stroke(
+      theme.reducedEffects ? theme.inkPrimary : theme.inkMuted,
+      1.35,
+    );
     final nodeH = layout.graphNodeHeight;
-    final rowStep = nodeH + math.max(48.0, layout.edgeLabelHeight + 28.0);
+    final rowStep = nodeH + math.max(44.0, layout.edgeLabelHeight + 24.0);
     final rects = <String, Rect>{};
     for (var i = 0; i < diagram.nodes.length; i++) {
       final node = diagram.nodes[i];
       final Rect rect;
       if (diagram.horizontal) {
-        final cx = 82.0 + i * 164.0;
+        final cx = 74.0 + i * 160.0;
         if (cx - 66.0 > size.width) break;
         rect = Rect.fromCenter(
           center: Offset(cx, size.height / 2),
@@ -344,7 +367,7 @@ class _MermaidPainter extends CustomPainter {
         );
       } else {
         final cx = (i % 2) == 0 ? 115.0 : 305.0;
-        final cy = 20.0 + nodeH / 2 + (i ~/ 2) * rowStep;
+        final cy = 16.0 + nodeH / 2 + (i ~/ 2) * rowStep;
         if (cy - nodeH / 2 > size.height) break;
         rect = Rect.fromCenter(
           center: Offset(cx, cy),
@@ -360,8 +383,7 @@ class _MermaidPainter extends CustomPainter {
       if (fromR == null || toR == null) continue;
       final start = _clipToRectEdge(fromR, toR.center);
       final end = _clipToRectEdge(toR, fromR.center);
-      canvas.drawLine(start, end, edgePaint);
-      _drawArrowhead(canvas, start, end, edgePaint);
+      _drawEdgeArrow(canvas, start, end, edgePaint, dashed: edge.dashed);
       if (edge.label.isNotEmpty) {
         _text(
           canvas,
@@ -392,18 +414,56 @@ class _MermaidPainter extends CustomPainter {
     return Offset(rect.center.dx + dx * s, rect.center.dy + dy * s);
   }
 
-  void _drawArrowhead(Canvas canvas, Offset from, Offset to, Paint paint) {
-    final angle = math.atan2(to.dy - from.dy, to.dx - from.dx);
-    for (final sign in const [-1, 1]) {
-      canvas.drawLine(
-        to,
-        Offset(
-          to.dx - 8.0 * math.cos(angle + sign * 0.45),
-          to.dy - 8.0 * math.sin(angle + sign * 0.45),
-        ),
-        paint,
-      );
+  void _drawEdgeArrow(
+    Canvas canvas,
+    Offset from,
+    Offset to,
+    Paint strokePaint, {
+    bool dashed = false,
+  }) {
+    final dx = to.dx - from.dx;
+    final dy = to.dy - from.dy;
+    final dist = math.sqrt(dx * dx + dy * dy);
+    if (dist < 1.0) return;
+    final ux = dx / dist;
+    final uy = dy / dist;
+    const headLen = 7.5;
+    const headHalfW = 3.6;
+    final tip = Offset(to.dx - ux * 1.5, to.dy - uy * 1.5);
+    final shaftEnd = dist > headLen + 2.0
+        ? Offset(tip.dx - ux * (headLen - 1.0), tip.dy - uy * (headLen - 1.0))
+        : from;
+    if (dashed && dist > headLen + 6.0) {
+      final shaftLen = (shaftEnd - from).distance;
+      const dash = 4.5;
+      const gap = 3.5;
+      var pos = 0.0;
+      while (pos < shaftLen) {
+        final segEnd = math.min(pos + dash, shaftLen);
+        canvas.drawLine(
+          Offset(from.dx + ux * pos, from.dy + uy * pos),
+          Offset(from.dx + ux * segEnd, from.dy + uy * segEnd),
+          strokePaint,
+        );
+        pos += dash + gap;
+      }
+    } else {
+      canvas.drawLine(from, shaftEnd, strokePaint);
     }
+    final base = Offset(tip.dx - ux * headLen, tip.dy - uy * headLen);
+    final px = -uy * headHalfW;
+    final py = ux * headHalfW;
+    final path = Path()
+      ..moveTo(tip.dx, tip.dy)
+      ..lineTo(base.dx + px, base.dy + py)
+      ..lineTo(base.dx - px, base.dy - py)
+      ..close();
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = strokePaint.color
+        ..style = PaintingStyle.fill,
+    );
   }
 
   void _text(

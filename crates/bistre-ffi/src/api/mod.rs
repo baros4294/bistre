@@ -20,7 +20,7 @@ pub mod runtime_handler;
 mod shell_state;
 mod stream;
 pub use action_stream::{
-    parse_action_trigger_json, project_branch_compare_json, query_action_stream_json,
+    parse_action_trigger_bin, project_branch_compare_bin, query_action_stream_bin,
 };
 pub use display_frame::{
     project_diff_frame_bin, project_display_frame_bin, project_markdown_plain_text,

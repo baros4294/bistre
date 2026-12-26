@@ -758,7 +758,7 @@ fn gemini_step_delta_function_call_preserves_step_start_meta() {
 
 #[test]
 fn gemini_partial_args_array_paths_bounded() {
-    use crate::providers::wire_stream_blocks::apply_gemini_partial_entry;
+    use crate::providers::wire_decode_gemini::apply_gemini_partial_entry;
     use serde_json::json;
 
     let mut obj = serde_json::Map::new();
@@ -1151,13 +1151,18 @@ fn server_tool_ledger_structural_guard() {
     let sources = [
         ("wire_stream.rs", include_str!("wire_stream.rs")),
         (
-            "wire_stream_blocks.rs",
-            include_str!("wire_stream_blocks.rs"),
+            "wire_decode_openai.rs",
+            include_str!("wire_decode_openai.rs"),
         ),
         (
-            "wire_stream_gemini.rs",
-            include_str!("wire_stream_gemini.rs"),
+            "wire_decode_anthropic.rs",
+            include_str!("wire_decode_anthropic.rs"),
         ),
+        (
+            "wire_decode_gemini.rs",
+            include_str!("wire_decode_gemini.rs"),
+        ),
+        ("wire_parse.rs", include_str!("wire_parse.rs")),
         ("idle_timeout.rs", include_str!("idle_timeout.rs")),
     ];
     for (name, src) in sources {

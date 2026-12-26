@@ -8,19 +8,21 @@
 //! - Streaming tool/function calls across all 4 dialects (`OpenAI` `function_call`, Anthropic
 //!   `tool_use`, Gemini `functionCall`, `CustomOpenAi` `delta.tool_calls`)
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::time::Instant;
 
 use bistre_protocol::{DiagnosticKey, ProviderDialect, UsageMetrics};
 use serde_json::Value;
 
-use super::wire_stream_blocks::{first_non_empty_str, record_first_chunk};
-use super::wire_stream_gemini::dedup_dialect_delta;
+use super::wire_decode_gemini::dedup_gemini_delta;
 use crate::finish::FinishKind;
 use crate::replay_policy::{ContinuationSegment, ReasoningBlock, StoredToolCall, TurnOriginMeta};
 use crate::sse::StreamingTextBuffer;
 use crate::tool_call_ids::sanitize_tool_calls_filtered;
 use crate::tools::sanitize_tool_call_id;
+
+const MAX_TOOL_JSON_REPAIR_BYTES: usize = 256 * 1024;
+const MAX_TOOL_JSON_REPAIR_DEPTH: usize = 64;
 
 /// Completed SSE stream payload paired with thinking trace, cryptographic reasoning blocks,
 /// parsed tool calls, cancellation flag, and exact usage.
@@ -91,6 +93,35 @@ pub struct StreamOutcome {
     pub dispatched: bool,
 }
 
+/// Output of a single-pass dialect frame decode.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Independent single-pass frame decode flags."
+)]
+#[derive(Debug, Default)]
+pub(super) struct DecodedFrame {
+    pub(super) duplicate: bool,
+    pub(super) soft_terminal: bool,
+    pub(super) hard_terminal: bool,
+    pub(super) is_gemini_summary: bool,
+    pub(super) thinking: Option<String>,
+    pub(super) text: Option<String>,
+}
+
+impl DecodedFrame {
+    pub(super) fn duplicate() -> Self {
+        Self {
+            duplicate: true,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn mark_hard(&mut self) {
+        self.soft_terminal = true;
+        self.hard_terminal = true;
+    }
+}
+
 /// Ordered accumulator key ensuring numeric indices sort numerically (`0 < 1 < 2 < 10`) rather
 /// than lexicographically (`"#10" < "#2"`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -116,96 +147,6 @@ pub(crate) struct OpenAiToolAcc {
     pub(crate) name: String,
     pub(crate) arguments: String,
     pub(crate) thought_signature: Option<String>,
-}
-
-#[derive(Debug)]
-pub(crate) struct SortedVecMap<K, V>(Vec<(K, V)>);
-
-impl<K, V> Default for SortedVecMap<K, V> {
-    fn default() -> Self {
-        Self(Vec::new())
-    }
-}
-
-impl<K: Ord, V> SortedVecMap<K, V> {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    pub(crate) fn clear(&mut self) {
-        self.0.clear();
-    }
-
-    pub(crate) fn contains_key(&self, key: &K) -> bool {
-        self.0.binary_search_by(|(k, _)| k.cmp(key)).is_ok()
-    }
-
-    pub(crate) fn get(&self, key: &K) -> Option<&V> {
-        let Ok(idx) = self.0.binary_search_by(|(k, _)| k.cmp(key)) else {
-            return None;
-        };
-        self.0.get(idx).map(|(_, v)| v)
-    }
-
-    pub(crate) fn insert(&mut self, key: K, value: V) -> Option<V> {
-        match self.0.binary_search_by(|(k, _)| k.cmp(&key)) {
-            Ok(idx) => self
-                .0
-                .get_mut(idx)
-                .map(|(_, v)| core::mem::replace(v, value)),
-            Err(idx) => {
-                self.0.insert(idx, (key, value));
-                None
-            }
-        }
-    }
-
-    pub(crate) fn remove(&mut self, key: &K) -> Option<V> {
-        let Ok(idx) = self.0.binary_search_by(|(k, _)| k.cmp(key)) else {
-            return None;
-        };
-        Some(self.0.remove(idx).1)
-    }
-
-    pub(crate) fn entry_or_default(&mut self, key: K) -> &mut V
-    where
-        V: Default,
-    {
-        let idx = match self.0.binary_search_by(|(k, _)| k.cmp(&key)) {
-            Ok(idx) => idx,
-            Err(idx) => {
-                self.0.insert(idx, (key, V::default()));
-                idx
-            }
-        };
-        // `idx` was just found or inserted above; `split_at_mut` avoids `indexing_slicing` and `unwrap`.
-        let (_, tail) = self.0.split_at_mut(idx);
-        let Some((_, val)) = tail.first_mut() else {
-            unreachable!("idx was just verified in bounds")
-        };
-        val
-    }
-
-    pub(crate) fn iter(&self) -> std::slice::Iter<'_, (K, V)> {
-        self.0.iter()
-    }
-
-    pub(crate) fn keys(&self) -> impl DoubleEndedIterator<Item = &K> {
-        self.0.iter().map(|(k, _)| k)
-    }
-
-    pub(crate) fn retain(&mut self, mut f: impl FnMut(&K, &mut V) -> bool) {
-        self.0.retain_mut(|(k, v)| f(k, v));
-    }
-}
-
-impl<K, V> IntoIterator for SortedVecMap<K, V> {
-    type Item = (K, V);
-    type IntoIter = std::vec::IntoIter<(K, V)>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.0.into_iter()
-    }
 }
 
 /// `OpenAI` Responses output item types executed server-side by the provider.
@@ -290,11 +231,11 @@ pub struct StreamState {
     pub(crate) output_chunks: u32,
     pub(crate) visible_chunks: u32,
     pub(crate) terminal: crate::finish::StreamTerminal,
-    pub(super) anthropic_blocks: SortedVecMap<usize, AnthropicBlockAcc>,
-    openai_calls_by_slot: SortedVecMap<CallSlotKey, OpenAiToolAcc>,
-    chat_calls_by_index: SortedVecMap<usize, OpenAiToolAcc>,
-    chat_wire_to_slot: SortedVecMap<usize, usize>,
-    pub(crate) gemini_calls_by_slot: SortedVecMap<CallSlotKey, OpenAiToolAcc>,
+    pub(super) anthropic_blocks: BTreeMap<usize, AnthropicBlockAcc>,
+    pub(super) openai_calls_by_slot: BTreeMap<CallSlotKey, OpenAiToolAcc>,
+    pub(super) chat_calls_by_index: BTreeMap<usize, OpenAiToolAcc>,
+    pub(super) chat_wire_to_slot: BTreeMap<usize, usize>,
+    pub(crate) gemini_calls_by_slot: BTreeMap<CallSlotKey, OpenAiToolAcc>,
     pub(crate) gemini_classic_partial_call: Option<OpenAiToolAcc>,
     pub(crate) gemini_thought_buf: String,
     pub(crate) gemini_thought_sig: Option<String>,
@@ -307,10 +248,10 @@ pub struct StreamState {
     pub(super) gemini_streamed_text: String,
     pub(super) gemini_streamed_thinking: String,
     /// `OpenRouter` `reasoning_details` fragments of this reply.
-    reasoning_details: crate::reasoning_details::DetailsAssembler,
+    pub(super) reasoning_details: crate::reasoning_details::DetailsAssembler,
     media: crate::media_wire::MediaCollector,
     raw_tool_call_ids: HashSet<String>,
-    openai_streamed_calls: bool,
+    pub(super) openai_streamed_calls: bool,
     pub(crate) gemini_streamed_calls: bool,
     pub(super) anthropic_message_delta_seen: bool,
     pub(super) anthropic_message_stop_seen: bool,
@@ -365,41 +306,12 @@ impl StreamState {
         is_visible: bool,
         clear_server_tools: bool,
     ) {
-        if clear_server_tools {
-            self.clear_server_tools();
-        }
-        self.semantic_delta_count = self.semantic_delta_count.saturating_add(1);
-        self.last_semantic_phase = Some(if is_visible {
-            crate::providers::idle_timeout::IdlePhase::InVisibleText
-        } else {
-            crate::providers::idle_timeout::IdlePhase::InThinking
-        });
-        self.output_chunks = self.output_chunks.saturating_add(1);
-        record_first_chunk(
-            &mut self.first_token_at,
-            &mut self.out.first_chunk_tokens,
-            &mut self.out.usage.first_token_ms,
-            self.started_at,
-            now,
-            chunk_text,
-        );
-        self.last_token_at = Some(now);
-        if is_visible {
-            self.visible_chunks = self.visible_chunks.saturating_add(1);
-            record_first_chunk(
-                &mut self.first_visible_at,
-                &mut self.out.first_visible_chunk_tokens,
-                &mut self.out.usage.first_visible_ms,
-                self.started_at,
-                now,
-                chunk_text,
-            );
-            self.last_visible_at = Some(now);
-        }
+        self.mark_output_chunk_inner(Some(now), chunk_text, is_visible, clear_server_tools);
     }
 
-    fn mark_output_chunk_hot(
+    fn mark_output_chunk_inner(
         &mut self,
+        explicit_now: Option<Instant>,
         chunk_text: Option<&str>,
         is_visible: bool,
         clear_server_tools: bool,
@@ -416,15 +328,16 @@ impl StreamState {
         self.output_chunks = self.output_chunks.saturating_add(1);
         let need_first_token = self.first_token_at.is_none();
         let need_first_visible = is_visible && self.first_visible_at.is_none();
-        if need_first_token || need_first_visible {
-            let now = Instant::now();
+        let now =
+            explicit_now.or_else(|| (need_first_token || need_first_visible).then(Instant::now));
+        if let Some(t) = now {
             if need_first_token {
                 record_first_chunk(
                     &mut self.first_token_at,
                     &mut self.out.first_chunk_tokens,
                     &mut self.out.usage.first_token_ms,
                     self.started_at,
-                    now,
+                    t,
                     chunk_text,
                 );
             }
@@ -434,9 +347,15 @@ impl StreamState {
                     &mut self.out.first_visible_chunk_tokens,
                     &mut self.out.usage.first_visible_ms,
                     self.started_at,
-                    now,
+                    t,
                     chunk_text,
                 );
+            }
+        }
+        if let Some(t) = explicit_now {
+            self.last_token_at = Some(t);
+            if is_visible {
+                self.last_visible_at = Some(t);
             }
         }
         if is_visible {
@@ -445,15 +364,15 @@ impl StreamState {
     }
 
     pub(crate) fn mark_visible_token(&mut self, text: &str) {
-        self.mark_output_chunk_hot(Some(text), true, true);
+        self.mark_output_chunk_inner(None, Some(text), true, true);
     }
 
     pub(crate) fn mark_tool_args_token(&mut self, text: &str) {
-        self.mark_output_chunk_hot(Some(text), true, false);
+        self.mark_output_chunk_inner(None, Some(text), true, false);
     }
 
-    pub(super) fn mark_thinking_token(&mut self, text: &str) {
-        self.mark_output_chunk_hot(Some(text), false, true);
+    fn mark_thinking_token(&mut self, text: &str) {
+        self.mark_output_chunk_inner(None, Some(text), false, true);
     }
 
     pub(crate) fn finalize_timing_at(&mut self, end: Instant) {
@@ -506,19 +425,23 @@ impl StreamState {
         false
     }
 
-    fn is_duplicate_stream_event(&mut self, dialect: ProviderDialect, val: &Value) -> bool {
+    pub(super) fn decode_frame_once(
+        &mut self,
+        dialect: ProviderDialect,
+        val: &Value,
+    ) -> DecodedFrame {
         match dialect {
-            ProviderDialect::OpenAi => val
-                .get("sequence_number")
-                .and_then(Value::as_u64)
-                .is_some_and(|seq| self.record_openai_seq(seq)),
-            ProviderDialect::GoogleGemini => val
-                .get("event_type")
-                .and_then(|_| val.get("event_id").or_else(|| val.get("id")))
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .is_some_and(|ev_id| self.record_gemini_event_id(ev_id)),
-            _ => false,
+            ProviderDialect::OpenAi => self.decode_openai_frame(val),
+            ProviderDialect::Anthropic => self.decode_anthropic_frame(val),
+            ProviderDialect::GoogleGemini => self.decode_gemini_frame(val),
+            ProviderDialect::CustomOpenAi => self.decode_chat_frame(val),
+            ProviderDialect::Unknown => {
+                let mut out = DecodedFrame::default();
+                if super::wire_parse::is_generic_error_frame(val) {
+                    out.hard_terminal = true;
+                }
+                out
+            }
         }
     }
 
@@ -576,6 +499,57 @@ impl StreamState {
         on_delta(&norm);
     }
 
+    fn try_handle_fast_delta<F: FnMut(&str), T: FnMut(&str)>(
+        &mut self,
+        dialect: ProviderDialect,
+        payload: &str,
+        on_delta: &mut F,
+        on_thinking: &mut T,
+    ) -> bool {
+        let Some(fast) = bistre_protocol::try_parse_fast_text_delta(dialect, payload) else {
+            return false;
+        };
+        if let Some(seq) = fast.openai_seq
+            && self.record_openai_seq(seq)
+        {
+            return true;
+        }
+        if let Some(ev_id) = fast.gemini_event_id
+            && !ev_id.is_empty()
+            && self.record_gemini_event_id(ev_id)
+        {
+            return true;
+        }
+        match fast.kind {
+            bistre_protocol::FastDeltaKind::Text => {
+                if dialect == ProviderDialect::GoogleGemini {
+                    self.gemini_streamed_text.push_str(&fast.text);
+                }
+                self.emit_visible_delta(&fast.text, on_delta);
+            }
+            bistre_protocol::FastDeltaKind::Thinking => {
+                if dialect == ProviderDialect::CustomOpenAi
+                    && crate::reasoning_details::is_placeholder(&fast.text)
+                {
+                    return true;
+                }
+                if let Some(idx) = fast.anthropic_block_index {
+                    self.anthropic_blocks
+                        .entry(idx)
+                        .or_default()
+                        .text
+                        .push_str(&fast.text);
+                }
+                if dialect == ProviderDialect::GoogleGemini {
+                    self.gemini_thought_buf.push_str(&fast.text);
+                    self.gemini_streamed_thinking.push_str(&fast.text);
+                }
+                self.emit_thinking_delta(&fast.text, on_thinking);
+            }
+        }
+        true
+    }
+
     fn handle_payload_with_event<F: FnMut(&str) + Send, T: FnMut(&str) + Send>(
         &mut self,
         dialect: ProviderDialect,
@@ -589,46 +563,7 @@ impl StreamState {
             return;
         }
         let is_sse_error = sse_event.is_some_and(|e| e.eq_ignore_ascii_case("error"));
-        if !is_sse_error
-            && let Some(fast) = bistre_protocol::try_parse_fast_text_delta(dialect, payload)
-        {
-            if let Some(seq) = fast.openai_seq
-                && self.record_openai_seq(seq)
-            {
-                return;
-            }
-            if let Some(ev_id) = fast.gemini_event_id
-                && !ev_id.is_empty()
-                && self.record_gemini_event_id(ev_id)
-            {
-                return;
-            }
-            match fast.kind {
-                bistre_protocol::FastDeltaKind::Text => {
-                    if dialect == ProviderDialect::GoogleGemini {
-                        self.gemini_streamed_text.push_str(&fast.text);
-                    }
-                    self.emit_visible_delta(&fast.text, on_delta);
-                }
-                bistre_protocol::FastDeltaKind::Thinking => {
-                    if dialect == ProviderDialect::CustomOpenAi
-                        && crate::reasoning_details::is_placeholder(&fast.text)
-                    {
-                        return;
-                    }
-                    if let Some(idx) = fast.anthropic_block_index {
-                        self.anthropic_blocks
-                            .entry_or_default(idx)
-                            .text
-                            .push_str(&fast.text);
-                    }
-                    if dialect == ProviderDialect::GoogleGemini {
-                        self.gemini_thought_buf.push_str(&fast.text);
-                        self.gemini_streamed_thinking.push_str(&fast.text);
-                    }
-                    self.emit_thinking_delta(&fast.text, on_thinking);
-                }
-            }
+        if !is_sse_error && self.try_handle_fast_delta(dialect, payload, on_delta, on_thinking) {
             return;
         }
         let Ok(val) = serde_json::from_str::<Value>(payload) else {
@@ -641,17 +576,16 @@ impl StreamState {
             }
             return;
         };
-        if self.is_duplicate_stream_event(dialect, &val) {
+        let decoded = self.decode_frame_once(dialect, &val);
+        if decoded.duplicate {
             return;
         }
-        if crate::wire_parse::is_terminal_frame(dialect, &val) {
+        if decoded.soft_terminal {
             self.terminal.mark_soft();
         }
-        if crate::wire_parse::is_hard_terminal_frame(dialect, &val) {
+        if decoded.hard_terminal {
             self.terminal.mark_hard();
         }
-        crate::wire_parse::merge_usage_of_frame(dialect, &val, &mut self.out.usage);
-        self.capture_structured_frame(dialect, &val);
         if payload.contains("grounding")
             || payload.contains("citation")
             || payload.contains("web_search")
@@ -667,24 +601,26 @@ impl StreamState {
             }
             self.set_finish(finish);
         }
-        let is_gem_summary = dialect == ProviderDialect::GoogleGemini
-            && crate::wire_parse::is_gemini_interaction_summary_frame(&val);
-        if let Some(thought) = crate::wire_parse::thinking_delta_of_frame(dialect, &val)
-            .filter(|t| !t.is_empty())
-            .and_then(|t| {
-                dedup_dialect_delta(
-                    dialect,
+        if let Some(thought) = decoded.thinking.filter(|t| !t.is_empty()).and_then(|t| {
+            if dialect == ProviderDialect::GoogleGemini {
+                dedup_gemini_delta(
                     &mut self.gemini_streamed_thinking,
                     t,
-                    is_gem_summary,
+                    decoded.is_gemini_summary,
                 )
-            })
-        {
+            } else {
+                Some(t)
+            }
+        }) {
             self.emit_thinking_delta(&thought, on_thinking);
         }
         let spoken = self.media.absorb(dialect, &val);
-        let text_delta = crate::wire_parse::delta_of_frame(dialect, &val).and_then(|d| {
-            dedup_dialect_delta(dialect, &mut self.gemini_streamed_text, d, is_gem_summary)
+        let text_delta = decoded.text.and_then(|d| {
+            if dialect == ProviderDialect::GoogleGemini {
+                dedup_gemini_delta(&mut self.gemini_streamed_text, d, decoded.is_gemini_summary)
+            } else {
+                Some(d)
+            }
         });
         for delta in [text_delta, spoken].into_iter().flatten() {
             self.emit_visible_delta(&delta, on_delta);
@@ -734,7 +670,7 @@ impl StreamState {
                     self.out.dropped_incomplete_tool_calls = true;
                 }
             } else {
-                self.finish_anthropic_block(blk);
+                self.commit_anthropic_block(blk);
             }
         }
         self.finalize_gemini_state();
@@ -814,292 +750,19 @@ impl StreamState {
             .retain(|c| seen_pairs.insert((c.call_id.clone(), c.name.clone())));
     }
 
-    fn capture_structured_frame(&mut self, dialect: ProviderDialect, val: &Value) {
-        match dialect {
-            ProviderDialect::OpenAi => self.capture_openai(val),
-            ProviderDialect::Anthropic => self.capture_anthropic(val),
-            ProviderDialect::GoogleGemini => self.capture_gemini(val),
-            ProviderDialect::CustomOpenAi => self.capture_chat_tool_deltas(val),
-            ProviderDialect::Unknown => {}
-        }
-    }
-
-    fn capture_openai(&mut self, val: &Value) {
-        let kind = val.get("type").and_then(Value::as_str).unwrap_or("");
-        // Accept any non-empty Responses id (not only `resp_`), supporting xAI and compatible gateways.
-        if let Some(id) = val
-            .pointer("/response/id")
-            .or_else(|| {
-                val.get("id").filter(|_| {
-                    val.get("object").and_then(Value::as_str) == Some("response")
-                        || kind.starts_with("response.")
-                })
-            })
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
-            self.out.provider_response_id = Some(id.to_owned());
-        }
-        match kind {
-            "response.output_item.added" => {
-                if let Some(item) = val.get("item") {
-                    match item.get("type").and_then(Value::as_str) {
-                        Some("function_call") => {
-                            let key = openai_call_key(val, Some(item));
-                            let entry = self.openai_calls_by_slot.entry_or_default(key);
-                            if let Some(cid) = item.get("call_id").and_then(Value::as_str) {
-                                cid.clone_into(&mut entry.call_id);
-                            }
-                            if let Some(name) = item.get("name").and_then(Value::as_str) {
-                                name.clone_into(&mut entry.name);
-                            }
-                            if let Some(args) = item.get("arguments").and_then(Value::as_str)
-                                && !args.is_empty()
-                            {
-                                args.clone_into(&mut entry.arguments);
-                            }
-                        }
-                        Some(t) if is_openai_hosted_tool_type(t) => {
-                            self.enter_server_tool(openai_server_tool_key(val, item));
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            "response.function_call_arguments.delta" => {
-                let key = openai_call_key(val, None);
-                if let Some(delta) = val.get("delta").and_then(Value::as_str) {
-                    if !delta.is_empty() {
-                        self.mark_tool_args_token(delta);
-                    }
-                    self.openai_calls_by_slot
-                        .entry_or_default(key)
-                        .arguments
-                        .push_str(delta);
-                }
-            }
-            "response.function_call_arguments.done" => {
-                let key = openai_call_key(val, None);
-                if let Some(args) = val.get("arguments").and_then(Value::as_str)
-                    && !args.is_empty()
-                {
-                    args.clone_into(&mut self.openai_calls_by_slot.entry_or_default(key).arguments);
-                }
-            }
-            "response.output_item.done" => {
-                if let Some(item) = val.get("item") {
-                    let removed = match item.get("type").and_then(Value::as_str) {
-                        Some(t) if is_openai_hosted_tool_type(t) => {
-                            self.exit_server_tool(&openai_server_tool_key(val, item));
-                            None
-                        }
-                        Some("function_call") => {
-                            self.openai_streamed_calls = true;
-                            self.openai_calls_by_slot
-                                .remove(&openai_call_key(val, Some(item)))
-                        }
-                        _ => None,
-                    };
-                    self.capture_openai_output_item(item, removed.as_ref(), false);
-                }
-            }
-            "response.completed" => {
-                self.clear_server_tools();
-                self.out.final_usage_seen = true;
-                if let Some(outputs) = val.pointer("/response/output").and_then(Value::as_array) {
-                    for item in outputs {
-                        self.capture_openai_output_item(item, None, true);
-                    }
-                }
-                let pending = core::mem::take(&mut self.openai_calls_by_slot);
-                for (_, acc) in pending {
-                    if acc.name.trim().is_empty() {
-                        self.out.dropped_incomplete_tool_calls = true;
-                    } else if let Some(valid) = normalize_tool_args(&acc.arguments) {
-                        self.push_tool_call_ex(&acc.call_id, acc.name, valid, None, false);
-                    } else if serde_json::from_str::<Value>(acc.arguments.trim()).is_ok() {
-                        self.out.dropped_incomplete_tool_calls = true;
-                    } else {
-                        // Preserve unparseable arguments on a completed turn so tool_batch
-                        // rejects the call fail-closed with a model-visible JSON error.
-                        self.push_tool_call_ex(&acc.call_id, acc.name, acc.arguments, None, false);
-                    }
-                }
-            }
-            _ => {
-                if let Some(outputs) = val.get("output").and_then(Value::as_array) {
-                    self.out.plain_json_response = true;
-                    self.out.final_usage_seen = true;
-                    for item in outputs {
-                        self.capture_openai_output_item(item, None, false);
-                    }
-                }
-                self.capture_chat_tool_deltas(val);
-            }
-        }
-    }
-
-    fn capture_openai_reasoning_item(&mut self, item: &Value) {
-        let Some(enc) = item
-            .get("encrypted_content")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        else {
-            return;
-        };
-        let id = item.get("id").and_then(Value::as_str).unwrap_or("");
-        if self.out.reasoning_blocks.iter().any(|b| {
-            matches!(b, ReasoningBlock::OpenAiReasoning { id: existing, encrypted_content, .. }
-                if (!id.is_empty() && existing == id) || encrypted_content == enc)
-        }) {
-            return;
-        }
-        let summary = item
-            .get("summary")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        self.out
-            .reasoning_blocks
-            .push(ReasoningBlock::OpenAiReasoning {
-                id: id.to_owned(),
-                summary,
-                encrypted_content: enc.to_owned(),
-            });
-    }
-
-    fn capture_openai_output_item(
+    pub(super) fn push_validated_tool_call(
         &mut self,
-        item: &Value,
-        streamed_acc: Option<&OpenAiToolAcc>,
-        from_completed: bool,
+        call_id: &str,
+        name: String,
+        raw_args: &str,
+        thought_signature: Option<String>,
+        is_summary_replay: bool,
     ) {
-        match item.get("type").and_then(Value::as_str) {
-            Some("reasoning") => self.capture_openai_reasoning_item(item),
-            Some("function_call") => {
-                if item
-                    .get("status")
-                    .and_then(Value::as_str)
-                    .is_some_and(|s| s != "completed")
-                {
-                    self.out.dropped_incomplete_tool_calls = true;
-                    return;
-                }
-                let pick = |keys: &[&str], acc_fn: fn(&OpenAiToolAcc) -> &str| {
-                    first_non_empty_str(item, keys)
-                        .or_else(|| streamed_acc.map(acc_fn).filter(|s| !s.trim().is_empty()))
-                        .unwrap_or_default()
-                };
-                let call_id = pick(&["call_id", "id"], |a| &a.call_id).to_owned();
-                if from_completed && call_id.is_empty() && self.openai_streamed_calls {
-                    return;
-                }
-                let name = pick(&["name"], |a| &a.name).to_owned();
-                let raw_arguments = pick(&["arguments"], |a| &a.arguments);
-                if !call_id.is_empty() {
-                    self.openai_calls_by_slot
-                        .retain(|_, acc| acc.call_id != call_id);
-                }
-                if name.trim().is_empty() {
-                    self.out.dropped_incomplete_tool_calls = true;
-                    return;
-                }
-                self.push_validated_tool_call(&call_id, name, raw_arguments, None, from_completed);
-            }
-            _ => {}
+        if let Some(valid) = normalize_tool_args(raw_args) {
+            self.push_tool_call_ex(call_id, name, valid, thought_signature, is_summary_replay);
+        } else {
+            self.out.dropped_incomplete_tool_calls = true;
         }
-    }
-
-    fn capture_chat_tool_deltas(&mut self, val: &Value) {
-        if val.get("usage").is_some() {
-            self.out.final_usage_seen = true;
-        }
-        let Some(choice) = val.pointer("/choices/0") else {
-            return;
-        };
-        if choice.get("message").is_some() && choice.get("delta").is_none() {
-            self.out.plain_json_response = true;
-        }
-        if let Some(details) = choice
-            .pointer("/delta/reasoning_details")
-            .or_else(|| choice.pointer("/message/reasoning_details"))
-            .and_then(Value::as_array)
-        {
-            for fragment in details {
-                self.reasoning_details.push(fragment);
-            }
-        }
-        if let Some(calls) = choice
-            .pointer("/delta/tool_calls")
-            .or_else(|| choice.pointer("/message/tool_calls"))
-            .and_then(Value::as_array)
-        {
-            for (fallback_idx, call) in calls.iter().enumerate() {
-                let raw_name = call.pointer("/function/name").and_then(Value::as_str);
-                let raw_args = call.pointer("/function/arguments").and_then(Value::as_str);
-                if let Some(args) = raw_args.filter(|s| !s.is_empty()) {
-                    self.mark_tool_args_token(args);
-                } else if raw_name.is_some() {
-                    self.mark_output_chunk_at(Instant::now(), None, true, false);
-                }
-                let wire_idx = json_index(call, fallback_idx);
-                let incoming_id = call
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty());
-                let incoming_name = raw_name.filter(|s| !s.is_empty());
-                let slot = self.resolve_chat_tool_slot(wire_idx, incoming_id, incoming_name);
-                let entry = self.chat_calls_by_index.entry_or_default(slot);
-                if let Some(id) = incoming_id {
-                    id.clone_into(&mut entry.call_id);
-                }
-                if let Some(name) = incoming_name {
-                    if entry.name.is_empty() {
-                        name.clone_into(&mut entry.name);
-                    } else if name != entry.name {
-                        entry.name.push_str(name);
-                    }
-                }
-                if let Some(args) = raw_args {
-                    entry.arguments.push_str(args);
-                }
-            }
-        }
-    }
-
-    fn resolve_chat_tool_slot(
-        &mut self,
-        wire_idx: usize,
-        incoming_id: Option<&str>,
-        incoming_name: Option<&str>,
-    ) -> usize {
-        let next_free = self
-            .chat_calls_by_index
-            .keys()
-            .next_back()
-            .map_or(0, |k| k.saturating_add(1));
-        let slot = match self.chat_wire_to_slot.get(&wire_idx).copied() {
-            Some(slot)
-                if !self.chat_calls_by_index.get(&slot).is_some_and(|e| {
-                    incoming_id.map_or_else(
-                        || {
-                            incoming_name.is_some()
-                                && !e.name.is_empty()
-                                && serde_json::from_str::<Value>(e.arguments.trim())
-                                    .is_ok_and(|v| v.is_object())
-                        },
-                        |id| !e.call_id.is_empty() && e.call_id != id,
-                    )
-                }) =>
-            {
-                return slot;
-            }
-            Some(_) => next_free,
-            None if self.chat_calls_by_index.contains_key(&wire_idx) => next_free,
-            None => wire_idx,
-        };
-        self.chat_wire_to_slot.insert(wire_idx, slot);
-        slot
     }
 
     /// Promotes a verified completed tool call into `self.out.tool_calls`.
@@ -1144,6 +807,29 @@ impl StreamState {
     }
 }
 
+fn record_first_chunk(
+    slot: &mut Option<Instant>,
+    tokens: &mut u32,
+    first_ms: &mut u64,
+    started_at: Option<Instant>,
+    now: Instant,
+    chunk_text: Option<&str>,
+) {
+    if slot.is_some() {
+        return;
+    }
+    *slot = Some(now);
+    if let Some(txt) = chunk_text {
+        *tokens = u32::try_from(crate::tokenizer::count_tokens(txt).max(1)).unwrap_or(u32::MAX);
+    }
+    if *first_ms == 0
+        && let Some(t0) = started_at
+    {
+        *first_ms =
+            u64::try_from(now.saturating_duration_since(t0).as_millis()).unwrap_or(u64::MAX);
+    }
+}
+
 pub(crate) fn normalize_tool_args(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -1152,45 +838,65 @@ pub(crate) fn normalize_tool_args(raw: &str) -> Option<String> {
     if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
         return val.is_object().then(|| raw.to_owned());
     }
-    super::wire_stream_blocks::repair_tool_json_object(trimmed)
+    repair_tool_json_object(trimmed)
 }
 
-pub(super) fn json_index(val: &Value, default: usize) -> usize {
-    val.get("index")
-        .and_then(Value::as_u64)
-        .and_then(|v| crate::ok_opt(usize::try_from(v)))
-        .unwrap_or(default)
+fn trim_trailing_comma(out: &mut String) {
+    let trim_len = out.trim_end().len();
+    if out.as_bytes().get(trim_len.saturating_sub(1)) == Some(&b',') {
+        out.truncate(trim_len - 1);
+    }
 }
 
-fn openai_server_tool_key(frame: &Value, item: &Value) -> String {
-    if let Some(id) = first_non_empty_str(item, &["id", "call_id"])
-        .or_else(|| first_non_empty_str(frame, &["item_id"]))
-    {
-        return format!("openai:{id}");
+/// Deterministic, bounded syntactic repair for common gateway tool-argument glitches
+/// (trailing commas before `}`/`]` and unclosed `{`/`[` delimiters outside strings).
+fn repair_tool_json_object(trimmed: &str) -> Option<String> {
+    if !trimmed.starts_with('{') || trimmed.len() > MAX_TOOL_JSON_REPAIR_BYTES {
+        return None;
     }
-    if let Some(idx) = frame.get("output_index").and_then(Value::as_u64) {
-        return format!("openai:idx:{idx}");
+    let mut out = String::with_capacity(trimmed.len() + 8);
+    let mut stack: Vec<char> = Vec::new();
+    let (mut in_string, mut escaped) = (false, false);
+    for ch in trimmed.chars() {
+        if in_string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '{' | '[' => {
+                if stack.len() >= MAX_TOOL_JSON_REPAIR_DEPTH {
+                    return None;
+                }
+                stack.push(if ch == '{' { '}' } else { ']' });
+            }
+            '}' | ']' => {
+                trim_trailing_comma(&mut out);
+                if stack.pop() != Some(ch) {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+        out.push(ch);
     }
-    "openai:default".to_owned()
-}
-
-/// Ordered accumulator key of a streamed Responses function call: numeric `output_index` first,
-/// else item/call ID, so parallel slots sort numerically (`0 < 1 < 2 < 10`).
-fn openai_call_key(frame: &Value, item: Option<&Value>) -> CallSlotKey {
-    if let Some(idx) = frame
-        .get("output_index")
-        .and_then(Value::as_u64)
-        .and_then(|v| crate::ok_opt(usize::try_from(v)))
-    {
-        return CallSlotKey::Index(idx);
+    if in_string {
+        return None;
     }
-    CallSlotKey::Id(
-        item.and_then(|it| it.get("id").or_else(|| it.get("call_id")))
-            .or_else(|| frame.get("item_id"))
-            .and_then(Value::as_str)
-            .unwrap_or("#?")
-            .to_owned(),
-    )
+    trim_trailing_comma(&mut out);
+    while let Some(close) = stack.pop() {
+        out.push(close);
+    }
+    crate::ok_opt(serde_json::from_str::<Value>(&out))
+        .filter(Value::is_object)
+        .map(|_| out)
 }
 
 #[cfg(test)]

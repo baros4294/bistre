@@ -128,6 +128,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         ? l10n.t(L10nKey.chatActivityResultsCount, {'count': searchHits.length})
         : null;
 
+    final hideRowDiffMeta = awaiting && hasDiff;
     return bistreColumn([
       Semantics(
         container: true,
@@ -136,8 +137,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             [
               ActivityRowTap(
                 semanticsLabel: target.isEmpty ? label : '$label $target',
-                expanded: canExpand ? _expanded : null,
-                onPressed: rowTap,
+                expanded: !awaiting && canExpand ? _expanded : null,
+                onPressed: awaiting ? null : rowTap,
                 child: bistreRow(
                   [
                     rowIcon.glyph(12, iconColor),
@@ -149,7 +150,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                           color: failed ? theme.statusErr : theme.inkPrimary,
                           singleLine: true,
                         ).flexible,
-                        if (target.isNotEmpty)
+                        if (target.isNotEmpty && !hideRowDiffMeta)
                           Expanded(
                             flex: 3,
                             child: InkText.caption(
@@ -166,7 +167,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                       max: true,
                     ).exp,
                     if (countPill != null) _pill(theme, countPill),
-                    if (diffCounts != null &&
+                    if (!hideRowDiffMeta &&
+                        diffCounts != null &&
                         (diffCounts.added > 0 || diffCounts.removed > 0))
                       _diffBadges(l10n, theme, diffCounts),
                     if (e.durationMs > 0)
@@ -177,7 +179,9 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                         ),
                         color: theme.inkMuted,
                       ),
-                    if (canExpand && (!running || fullShellCmd.isNotEmpty))
+                    if (!awaiting &&
+                        canExpand &&
+                        (!running || fullShellCmd.isNotEmpty))
                       (_expanded
                               ? BistreUiIcon.chevronDown
                               : BistreUiIcon.chevronEnd)
@@ -225,7 +229,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
               onDeny: widget.onDeny,
               onStop: widget.onStop,
             ),
-          ], spacing: 8),
+          ], spacing: 10),
         ),
       ] else if (_expanded && canExpand) ...[
         const SizedBox(height: 4),
