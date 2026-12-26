@@ -1529,56 +1529,6 @@ jobs:
             rm -f "$log_tmp"
           fi
 
-          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            t0="$(date +%s)"
-            daemon_max_bytes=10800000
-            ffi_max_bytes=2100000
-            rela_max_bytes=65536
-            daemon_bytes="$(stat -c %s "$daemon_bin")"
-            ffi_bytes="$(stat -c %s "$ffi_lib")"
-            echo "Linux binary size ratchet: bistre-daemon=${daemon_bytes} bytes (max ${daemon_max_bytes}), libbistre_ffi.so=${ffi_bytes} bytes (max ${ffi_max_bytes})"
-            ratchet_err=""
-            if [ "$daemon_bytes" -gt "$daemon_max_bytes" ]; then
-              ratchet_err="bistre-daemon ${daemon_bytes} bytes exceeds ceiling ${daemon_max_bytes}"
-            elif [ "$ffi_bytes" -gt "$ffi_max_bytes" ]; then
-              ratchet_err="libbistre_ffi.so ${ffi_bytes} bytes exceeds ceiling ${ffi_max_bytes}"
-            fi
-            if [ -z "$ratchet_err" ]; then
-              for bin in "$daemon_bin" "$ffi_lib"; do
-                sections="$(readelf -SW "$bin")"
-                if ! printf '%s\n' "$sections" | grep -q '\.relr\.dyn'; then
-                  ratchet_err="${bin} missing .relr.dyn RELR section"
-                  break
-                fi
-                rela_hex="$(printf '%s\n' "$sections" | awk '{ for (i=1; i<=NF; i++) if ($i == ".rela.dyn") { print $(i+4); exit } }')"
-                if [ -n "$rela_hex" ]; then
-                  rela_bytes="$((16#${rela_hex}))"
-                  if [ "$rela_bytes" -gt "$rela_max_bytes" ]; then
-                    ratchet_err="${bin} .rela.dyn ${rela_bytes} bytes exceeds RELR ceiling ${rela_max_bytes}"
-                    break
-                  fi
-                fi
-              done
-            fi
-            if [ -z "$ratchet_err" ]; then
-              omitted_sqlite="$(strings "$daemon_bin" | grep -E 'ENABLE_FTS3|ENABLE_FTS3_PARENTHESIS|ENABLE_RTREE|ENABLE_DBSTAT_VTAB|ENABLE_STAT4|ENABLE_LOAD_EXTENSION|fts3_tokenizer|rtreecheck' || true)"
-              fts5_hits="$(strings "$daemon_bin" | grep -Fc 'ENABLE_FTS5' || true)"
-              if [ -n "$omitted_sqlite" ]; then
-                ratchet_err="omitted SQLite extension strings found in bistre-daemon: $(printf '%s\n' "$omitted_sqlite" | head -n 5 | tr '\n' ' ')"
-              elif [ "${fts5_hits:-0}" -eq 0 ]; then
-                ratchet_err="ENABLE_FTS5 missing from bistre-daemon"
-              fi
-            fi
-            t1="$(date +%s)"
-            if [ -n "$ratchet_err" ]; then
-              echo "ERROR: ${ratchet_err}" >&2
-              printf 'Linux Binary Size & Symbol Ratchet\tfail\t%s\treadelf -SW target/release/bistre-daemon\t%s\n' "$((t1 - t0))" "$ratchet_err" >> "$gates_tsv"
-              printf '%s\n' "$ratchet_err" > "$fail_log"
-              exit 1
-            fi
-            printf 'Linux Binary Size & Symbol Ratchet\tpass\t%s\treadelf -SW target/release/bistre-daemon\tdaemon=%sB ffi=%sB RELR ok\n' "$((t1 - t0))" "$daemon_bytes" "$ffi_bytes" >> "$gates_tsv"
-          fi
-
           t0="$(date +%s)"
           forbidden_deps="$(cargo tree --locked -p bistre-daemon -e normal | grep -E '\b(globset|ignore|aho-corasick)\b' || true)"
           if [ -n "$forbidden_deps" ]; then
@@ -1610,8 +1560,8 @@ jobs:
 
           t0="$(date +%s)"
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            max_daemon_bytes=10200000
-            max_ffi_bytes=2621440
+            max_daemon_bytes=9600000
+            max_ffi_bytes=2050000
           else
             max_daemon_bytes=11534336
             max_ffi_bytes=3145728
@@ -1619,17 +1569,52 @@ jobs:
           daemon_bytes="$(wc -c < "$daemon_bin" | tr -d '[:space:]')"
           ffi_bytes="$(wc -c < "$ffi_lib" | tr -d '[:space:]')"
           echo "Binary size ratchet: ${daemon_bin}=${daemon_bytes} bytes (max ${max_daemon_bytes}), ${ffi_lib}=${ffi_bytes} bytes (max ${max_ffi_bytes})"
+          ratchet_err=""
           if [ "$daemon_bytes" -gt "$max_daemon_bytes" ] || [ "$ffi_bytes" -gt "$max_ffi_bytes" ]; then
-            t1="$(date +%s)"
-            printf 'Binary Size Ratchet\tfail\t%s\tcargo build --profile release-daemon -p bistre-daemon\tdaemon=%s (max %s) ffi=%s (max %s)\n' \
-              "$((t1 - t0))" "$daemon_bytes" "$max_daemon_bytes" "$ffi_bytes" "$max_ffi_bytes" >> "$gates_tsv"
-            printf 'Binary size ratchet exceeded: daemon=%s (max %s), ffi=%s (max %s)\n' \
-              "$daemon_bytes" "$max_daemon_bytes" "$ffi_bytes" "$max_ffi_bytes" > "$fail_log"
-            exit 1
+            ratchet_err="Binary size ratchet exceeded: daemon=${daemon_bytes} (max ${max_daemon_bytes}), ffi=${ffi_bytes} (max ${max_ffi_bytes})"
+          fi
+          if [ "$RUNNER_OS_NAME" = "Linux" ] && [ -z "$ratchet_err" ]; then
+            rela_max_bytes=65536
+            for bin in "$daemon_bin" "$ffi_lib"; do
+              sections="$(readelf -SW "$bin")"
+              if ! printf '%s\n' "$sections" | grep -q '\.relr\.dyn'; then
+                ratchet_err="${bin} missing .relr.dyn RELR section"
+                break
+              fi
+              rela_hex="$(printf '%s\n' "$sections" | awk '{ for (i=1; i<=NF; i++) if ($i == ".rela.dyn") { print $(i+4); exit } }')"
+              if [ -n "$rela_hex" ]; then
+                rela_bytes="$((16#${rela_hex}))"
+                if [ "$rela_bytes" -gt "$rela_max_bytes" ]; then
+                  ratchet_err="${bin} .rela.dyn ${rela_bytes} bytes exceeds RELR ceiling ${rela_max_bytes}"
+                  break
+                fi
+              fi
+            done
+          fi
+          if [ "$RUNNER_OS_NAME" = "Linux" ] && [ -z "$ratchet_err" ]; then
+            omitted_sqlite="$(strings "$daemon_bin" | grep -E 'ENABLE_FTS3|ENABLE_FTS3_PARENTHESIS|ENABLE_RTREE|ENABLE_DBSTAT_VTAB|ENABLE_STAT4|ENABLE_LOAD_EXTENSION|fts3_tokenizer|rtreecheck' || true)"
+            fts5_hits="$(strings "$daemon_bin" | grep -Fc 'ENABLE_FTS5' || true)"
+            if [ -n "$omitted_sqlite" ]; then
+              ratchet_err="omitted SQLite extension strings found in bistre-daemon: $(printf '%s\n' "$omitted_sqlite" | head -n 5 | tr '\n' ' ')"
+            elif [ "${fts5_hits:-0}" -eq 0 ]; then
+              ratchet_err="ENABLE_FTS5 missing from bistre-daemon"
+            fi
           fi
           t1="$(date +%s)"
-          printf 'Binary Size Ratchet\tpass\t%s\tcargo build --profile release-daemon -p bistre-daemon\tdaemon=%sB ffi=%sB\n' \
-            "$((t1 - t0))" "$daemon_bytes" "$ffi_bytes" >> "$gates_tsv"
+          if [ -n "$ratchet_err" ]; then
+            echo "ERROR: ${ratchet_err}" >&2
+            printf 'Binary Size Ratchet\tfail\t%s\tcargo build --profile release-daemon -p bistre-daemon\t%s\n' \
+              "$((t1 - t0))" "$ratchet_err" >> "$gates_tsv"
+            printf '%s\n' "$ratchet_err" > "$fail_log"
+            exit 1
+          fi
+          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+            printf 'Binary Size Ratchet\tpass\t%s\tcargo build --profile release-daemon -p bistre-daemon\tdaemon=%sB ffi=%sB RELR ok\n' \
+              "$((t1 - t0))" "$daemon_bytes" "$ffi_bytes" >> "$gates_tsv"
+          else
+            printf 'Binary Size Ratchet\tpass\t%s\tcargo build --profile release-daemon -p bistre-daemon\tdaemon=%sB ffi=%sB\n' \
+              "$((t1 - t0))" "$daemon_bytes" "$ffi_bytes" >> "$gates_tsv"
+          fi
       - name: Save cached desktop release Rust binaries on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -383,13 +383,24 @@ def _run_automerge_with_stub_gh(
     stitch_token: str,
     fallback_token: str,
     merge_outcomes: list[tuple[int, str]] | None = None,
+    api_pull_outcomes: list[tuple[int, str]] | None = None,
+    api_checks_outcomes: list[tuple[int, str]] | None = None,
+    workflow_run_outcomes: list[tuple[int, str]] | None = None,
     check: bool = True,
 ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
         log_path = root / "gh_calls.jsonl"
-        outcomes_path = root / "merge_outcomes.json"
-        outcomes_path.write_text(json.dumps(merge_outcomes or []), encoding="utf-8")
+        outcomes_path = root / "gh_outcomes.json"
+        outcomes_path.write_text(
+            json.dumps({
+                "pr_merge": merge_outcomes or [],
+                "api_pull": api_pull_outcomes or [],
+                "api_checks": api_checks_outcomes or [],
+                "workflow_run": workflow_run_outcomes or [],
+            }),
+            encoding="utf-8",
+        )
         stub_gh = root / "gh"
         stub_gh.write_text(
             "#!/usr/bin/env python3\n"
@@ -404,7 +415,20 @@ def _run_automerge_with_stub_gh(
             "        'stitch_token': os.environ.get('STITCH_AUTOMERGE_TOKEN'),\n"
             "        'fallback_token': os.environ.get('GITHUB_FALLBACK_TOKEN'),\n"
             "    }) + '\\n')\n"
+            "def pop_outcome(key):\n"
+            "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
+            "    queue = data.get(key, [])\n"
+            "    if not queue:\n"
+            "        return\n"
+            "    rc, msg = queue.pop(0)\n"
+            "    data[key] = queue\n"
+            "    outcomes_path.write_text(json.dumps(data), encoding='utf-8')\n"
+            "    if msg:\n"
+            "        (sys.stderr if rc else sys.stdout).write(msg + '\\n')\n"
+            "    if rc:\n"
+            "        sys.exit(rc)\n"
             "if args[:1] == ['api'] and '/pulls/42' in args[1]:\n"
+            "    pop_outcome('api_pull')\n"
             "    print(json.dumps({\n"
             "        'number': 42, 'state': 'open', 'draft': False,\n"
             "        'base': {'ref': 'main'},\n"
@@ -412,15 +436,12 @@ def _run_automerge_with_stub_gh(
             "        'user': {'login': 'bot'},\n"
             "    }))\n"
             "elif args[:1] == ['api'] and '/check-runs' in args[1]:\n"
+            "    pop_outcome('api_checks')\n"
             "    print('1')\n"
             "elif args[:2] == ['pr', 'merge']:\n"
-            "    outcomes = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
-            "    if outcomes:\n"
-            "        rc, msg = outcomes.pop(0)\n"
-            "        outcomes_path.write_text(json.dumps(outcomes), encoding='utf-8')\n"
-            "        if msg:\n"
-            "            (sys.stderr if rc else sys.stdout).write(msg + '\\n')\n"
-            "        sys.exit(rc)\n",
+            "    pop_outcome('pr_merge')\n"
+            "elif args[:2] == ['workflow', 'run']:\n"
+            "    pop_outcome('workflow_run')\n",
             encoding="utf-8",
         )
         os.chmod(stub_gh, stat.S_IRWXU)
@@ -499,6 +520,180 @@ class AutomergeWorkflowTests(unittest.TestCase):
         )
         self.assertNotEqual(conflict_proc.returncode, 0)
         self.assertEqual(sum(1 for c in conflict_calls if c["args"][:2] == ["pr", "merge"]), 1)
+
+    def test_automerge_retries_transient_http_5xx_across_gh_calls(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+        bad_gateway = "gh: non-200 OK status code: 502 Bad Gateway"
+
+        ok_proc, ok_calls = _run_automerge_with_stub_gh(
+            script, "", "ghs_fallback_token",
+            api_pull_outcomes=[(1, bad_gateway), (0, "")],
+            api_checks_outcomes=[(1, bad_gateway), (0, "")],
+            merge_outcomes=[(1, bad_gateway), (0, "")],
+            workflow_run_outcomes=[(1, bad_gateway), (0, "")],
+        )
+        self.assertEqual(ok_proc.returncode, 0)
+        self.assertEqual(sum(1 for c in ok_calls if c["args"][:1] == ["api"] and "/pulls/42" in c["args"][1]), 2)
+        self.assertEqual(sum(1 for c in ok_calls if c["args"][:1] == ["api"] and "/check-runs" in c["args"][1]), 2)
+        self.assertEqual(sum(1 for c in ok_calls if c["args"][:2] == ["pr", "merge"]), 2)
+        self.assertEqual(sum(1 for c in ok_calls if c["args"][:2] == ["workflow", "run"]), 2)
+
+        exhausted_proc, exhausted_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token",
+            api_pull_outcomes=[(1, bad_gateway), (1, bad_gateway), (1, bad_gateway)],
+            check=False,
+        )
+        self.assertNotEqual(exhausted_proc.returncode, 0)
+        self.assertEqual(sum(1 for c in exhausted_calls if c["args"][:1] == ["api"] and "/pulls/42" in c["args"][1]), 3)
+
+    def test_automerge_fails_fast_on_non_transient_http_4xx(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        not_found_proc, not_found_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token",
+            api_pull_outcomes=[(1, "gh: Not Found (HTTP 404)")],
+            check=False,
+        )
+        self.assertNotEqual(not_found_proc.returncode, 0)
+        self.assertEqual(sum(1 for c in not_found_calls if c["args"][:1] == ["api"] and "/pulls/42" in c["args"][1]), 1)
+
+        forbidden_proc, forbidden_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token",
+            api_checks_outcomes=[(1, "gh: Resource not accessible by integration (HTTP 403)")],
+            check=False,
+        )
+        self.assertNotEqual(forbidden_proc.returncode, 0)
+        self.assertEqual(sum(1 for c in forbidden_calls if c["args"][:1] == ["api"] and "/check-runs" in c["args"][1]), 1)
+
+        unprocessable_proc, unprocessable_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token",
+            merge_outcomes=[(1, "gh: Validation Failed (HTTP 422): Pull Request #502 is not mergeable")],
+            check=False,
+        )
+        self.assertNotEqual(unprocessable_proc.returncode, 0)
+        self.assertEqual(sum(1 for c in unprocessable_calls if c["args"][:2] == ["pr", "merge"]), 1)
+
+
+class AndroidEmulatorPerfTests(unittest.TestCase):
+    def test_emulator_perf_dumps_crash_and_main_logcat_on_missing_process(self) -> None:
+        import zipfile
+
+        script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            sdk_root = root / "android-sdk"
+            avd_home = root / "avd"
+            adb_log = root / "adb_calls.jsonl"
+            apk_path = root / "app-release.apk"
+
+            with zipfile.ZipFile(apk_path, "w") as zf:
+                zf.writestr("assets/dexopt/baseline.prof", b"stub-prof")
+
+            (sdk_root / "system-images/android-35/default/x86_64").mkdir(parents=True)
+            sdkmanager = sdk_root / "cmdline-tools/latest/bin/sdkmanager"
+            avdmanager = sdk_root / "cmdline-tools/latest/bin/avdmanager"
+            emulator = sdk_root / "emulator/emulator"
+            adb = sdk_root / "platform-tools/adb"
+            for tool in (sdkmanager, avdmanager, emulator, adb):
+                tool.parent.mkdir(parents=True, exist_ok=True)
+
+            sdkmanager.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            avdmanager.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "mkdir -p \"${ANDROID_AVD_HOME}\"\n"
+                "printf 'avd.ini.encoding=UTF-8\\n' > \"${ANDROID_AVD_HOME}/bistre_ci_perf.ini\"\n",
+                encoding="utf-8",
+            )
+            emulator.write_text(
+                "#!/usr/bin/env bash\n"
+                "exec sleep 30\n",
+                encoding="utf-8",
+            )
+            adb.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, pathlib, sys\n"
+                f"log = pathlib.Path({str(adb_log)!r})\n"
+                "args = sys.argv[1:]\n"
+                "with log.open('a', encoding='utf-8') as f:\n"
+                "    f.write(json.dumps(args) + '\\n')\n"
+                "if args[:3] == ['shell', 'getprop', 'sys.boot_completed']:\n"
+                "    print('1')\n"
+                "elif args[:3] == ['shell', 'getprop', 'dev.bootcomplete']:\n"
+                "    print('1')\n"
+                "elif args[:3] == ['shell', 'am', 'start']:\n"
+                "    print('Starting: Intent { cmp=dev.bistre.app/dev.bistre.bistre_app.MainActivity }')\n"
+                "    print('Status: ok')\n"
+                "    print('LaunchState: COLD')\n"
+                "    print('TotalTime: 420')\n"
+                "    print('Complete')\n"
+                "elif args[:3] == ['shell', 'dumpsys', 'meminfo']:\n"
+                "    print('No process found for: dev.bistre.app')\n"
+                "elif args == ['logcat', '-b', 'crash', '-d', '-t', '80']:\n"
+                "    print('FATAL EXCEPTION: main (Process: dev.bistre.app)')\n"
+                "elif args == ['logcat', '-d', '-t', '120']:\n"
+                "    print('E/AndroidRuntime: java.lang.NoSuchMethodError: asyncWaitForVsync')\n",
+                encoding="utf-8",
+            )
+            for tool in (sdkmanager, avdmanager, emulator, adb):
+                os.chmod(tool, stat.S_IRWXU)
+
+            env = {
+                **os.environ,
+                "ANDROID_HOME": str(sdk_root),
+                "ANDROID_SDK_ROOT": str(sdk_root),
+                "ANDROID_USER_HOME": str(root / "dot-android"),
+                "ANDROID_AVD_HOME": str(avd_home),
+                "ANDROID_PERF_RUNS": "1",
+                "ANDROID_PERF_SETTLE_S": "0",
+            }
+            proc = subprocess.run(
+                ["bash", str(script), str(apk_path)],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("did not report valid TOTAL PSS", proc.stderr)
+            self.assertIn("No process found for: dev.bistre.app", proc.stderr)
+            self.assertIn("FATAL EXCEPTION: main (Process: dev.bistre.app)", proc.stderr)
+            self.assertIn("java.lang.NoSuchMethodError: asyncWaitForVsync", proc.stderr)
+
+            adb_calls = [
+                json.loads(line)
+                for line in adb_log.read_text(encoding="utf-8").splitlines()
+            ]
+            self.assertIn(["logcat", "-b", "crash", "-d", "-t", "80"], adb_calls)
+            self.assertIn(["logcat", "-d", "-t", "120"], adb_calls)
+
+    def test_android_proguard_rules_preserve_jni_and_flutter_entrypoints(self) -> None:
+        rules = (
+            REPO_ROOT / "apps/bistre_app/android/app/proguard-rules.pro"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("\u2014", rules)
+        required_snippets = [
+            "-keepclassmembers class dev.bistre.bistre_app.MainActivity",
+            "private static native boolean nativeInitTlsVerifier(android.content.Context);",
+            "-keepclassmembers class dev.bistre.bistre_app.BistreAgentService",
+            "private static native boolean nativeFlushWalCheckpoint(long);",
+            "private static native int nativeCancelActiveRuns(long);",
+            "-keep class dev.bistre.bistre_app.SafWorkspaceMirror",
+            "private static native boolean nativeIsForbiddenSecretPath(java.lang.String);",
+            "-keep class io.flutter.embedding.engine.FlutterJNI { *; }",
+            "-keep class io.flutter.embedding.engine.FlutterOverlaySurface { *; }",
+            "-keep class io.flutter.embedding.engine.mutatorsstack.FlutterMutatorsStack { *; }",
+            "-keep class io.flutter.embedding.engine.renderer.SurfaceTextureWrapper { *; }",
+            "-keep class io.flutter.view.FlutterCallbackInformation { *; }",
+            "-keep class io.flutter.view.TextureRegistry$ImageConsumer { *; }",
+            "-keep class io.flutter.plugins.GeneratedPluginRegistrant",
+            "-keep class org.rustls.platformverifier.** { *; }",
+        ]
+        for snippet in required_snippets:
+            self.assertIn(snippet, rules, f"Missing required ProGuard rule: {snippet}")
 
 
 class SqliteFlagsConfigTests(unittest.TestCase):
