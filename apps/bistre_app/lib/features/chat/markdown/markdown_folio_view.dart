@@ -64,7 +64,7 @@ class MarkdownFolioView extends StatefulWidget {
 
   static const int _kMaxCacheEntries = 32;
   static const int kMaxCacheBytes = 512 * 1024;
-  static const double _kTableCellHorizontalPad = 28.0;
+  static const double _kTableCellHorizontalPad = 32.0;
   static final LinkedHashMap<String, _CachedDisplayFrame> _frameCache =
       LinkedHashMap<String, _CachedDisplayFrame>();
   static final LinkedHashMap<
@@ -820,7 +820,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     final cellStyle = BistreTypography.bodyCompact(
       theme.inkPrimary,
       config: theme.typography,
-    );
+    ).copyWith(fontFeatures: const <FontFeature>[FontFeature.tabularFigures()]);
     final textScale = MediaQuery.textScalerOf(context)
         .scale(1.0)
         .clamp(1.0, 2.0);
@@ -854,24 +854,41 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         ),
     };
     final cardBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
-    final altRowDec = BoxDecoration(
-      color: theme.bgSurface.withValues(alpha: 0.25),
-    );
+    final rowRule = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final headerRule = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderControl.withValues(alpha: theme.isDark ? 0.50 : 0.42);
+    final headerBg = theme.reducedEffects
+        ? theme.bgSurface
+        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.45);
+    final altRowDec = theme.reducedEffects
+        ? null
+        : BoxDecoration(
+            color: theme.bgSurface.withValues(
+              alpha: theme.isDark ? 0.16 : 0.18,
+            ),
+          );
 
-    Widget cellWidget(DisplayTableCell cell, TextStyle style, int col) =>
-        BistreSpacing.xy(14, 8).pad(
-          _buildRunRichText(
-            context,
-            theme,
-            l10n,
-            cell.runs,
-            style,
-            dir: cell.dir,
-            textAlign: col < block.alignments.length
-                ? block.alignments[col]
-                : TextAlign.start,
-          ).constrain(maxWidth: maxCellWidth),
-        );
+    Widget cellWidget(
+      DisplayTableCell cell,
+      TextStyle style,
+      int col, {
+      bool isHeader = false,
+    }) => BistreSpacing.xy(16, isHeader ? 9 : 10).pad(
+      _buildRunRichText(
+        context,
+        theme,
+        l10n,
+        cell.runs,
+        style,
+        dir: cell.dir,
+        textAlign: col < block.alignments.length
+            ? block.alignments[col]
+            : TextAlign.start,
+      ).constrain(maxWidth: maxCellWidth),
+    );
 
     return buildMarkdownCardFrame(
       theme,
@@ -907,21 +924,23 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
           child: Table(
             columnWidths: columnWidths,
             defaultColumnWidth: FixedColumnWidth(120.0 * textScale),
-            border: TableBorder(
-              horizontalInside: BorderSide(
-                color: theme.borderHairline.withValues(alpha: 0.72),
-              ),
-            ),
+            border: TableBorder(horizontalInside: BorderSide(color: rowRule)),
             children: [
               TableRow(
                 decoration: BoxDecoration(
-                  color: theme.bgSurface.withValues(alpha: 0.60),
+                  color: headerBg,
+                  border: Border(bottom: BorderSide(color: headerRule)),
                 ),
                 children: [
                   for (var col = 0; col < colCount; col++)
                     Semantics(
                       header: true,
-                      child: cellWidget(block.header[col], headerStyle, col),
+                      child: cellWidget(
+                        block.header[col],
+                        headerStyle,
+                        col,
+                        isHeader: true,
+                      ),
                     ),
                 ],
               ),

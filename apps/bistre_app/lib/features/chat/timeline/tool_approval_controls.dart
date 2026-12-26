@@ -179,8 +179,8 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
         if (_can('deny')) b('deny', kNo, null, 0, BistreUiIcon.close),
         if (_can('stop')) b('stop', kSt, null, 2, BistreUiIcon.stop),
       ],
-      spacing: 6,
-      runSpacing: 6,
+      spacing: 8,
+      runSpacing: 8,
     );
   }
 
@@ -258,14 +258,15 @@ class ToolApprovalPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     final d = resolveToolPreviewData(entry, l);
-    if (d.diff case final diff? when diff.isNotEmpty)
+    if (d.diff case final diff? when diff.isNotEmpty) {
+      final path = (d.args['path'] ?? d.args['from'] ?? '').toString().trim();
       return ToolDiffViewer(
         diffText: diff,
         callId: entry.id,
+        filePath: path.isNotEmpty ? path : null,
         maxHeight: compact ? 140 : 210,
-        frameless: true,
-        showLineCounts: false,
       );
+    }
     if (d.shellCmd.isNotEmpty)
       return toolShellCommandBox(
         t,

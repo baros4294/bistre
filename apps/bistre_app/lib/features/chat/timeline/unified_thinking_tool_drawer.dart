@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/folio_activity_indicators.dart'
+    show StreamingPulseDot;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -17,6 +19,7 @@ import 'activity_timeline_helpers.dart';
 import 'activity_timeline_rows.dart';
 import 'disclosure_activity_rows.dart'
     show ToolResultImages, TopPeekFadePainter;
+import 'tool_timeline_view.dart' show toolIconFor;
 import 'turn_timeline.dart';
 
 export 'disclosure_activity_rows.dart' show ToolResultImages;
@@ -228,9 +231,19 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         _l.formatDuration(durMs, subSecondDecimals: true),
     ]);
     final peek = widget.isStreaming && !effectiveOpen ? _resolvePeek() : null;
+    final hasRunningTool =
+        widget.isStreaming &&
+        !_hasPendingApproval &&
+        toolSteps.any((s) => s.entry.status == 'running');
+    final isLiveToolCard = hasRunningTool;
 
     final bodyCol = bistreColumn([
-      _buildTrigger(headerLabel, durLabel, effectiveOpen),
+      _buildTrigger(
+        headerLabel,
+        durLabel,
+        effectiveOpen,
+        isLiveToolCard: isLiveToolCard,
+      ),
       if (images.isNotEmpty)
         BistreSpacing.only(s: 18, t: 6, b: 4).pad(
           ToolResultImages(
@@ -240,7 +253,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
           ),
         ),
       if (peek != null && (peek.headline.isNotEmpty || peek.preview.isNotEmpty))
-        _buildCollapsedLivePeek(peek),
+        _buildCollapsedLivePeek(peek, isLiveToolCard: isLiveToolCard),
       DisclosureReveal(
         open: effectiveOpen,
         reduceMotionOverride: widget.reduceMotionOverride,
@@ -267,11 +280,24 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               padding: BistreSpacing.xy(16, 12),
               child: bodyCol,
             )
+          : isLiveToolCard
+          ? bistrePanel(
+              _t.isDark ? _t.bgSurface : _t.bgElevated,
+              radius: BistreRadius.card,
+              border: _t.reducedEffects ? _t.borderControl : _t.borderHairline,
+              padding: BistreSpacing.xy(12, 8),
+              child: bodyCol,
+            )
           : bodyCol,
     );
   }
 
-  Widget _buildTrigger(String label, String durationLabel, bool open) {
+  Widget _buildTrigger(
+    String label,
+    String durationLabel,
+    bool open, {
+    bool isLiveToolCard = false,
+  }) {
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final hasLiveStatus = widget.isStreaming && widget.liveStatusWidget != null;
     Widget metaText(String text, {Color? color, int flex = 1}) => Flexible(
@@ -290,7 +316,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       child: PressFeedback(
         pressScale: kRowPressScale,
         hoverScale: 1,
-        child: BistreSpacing.symV(4).pad(
+        child: BistreSpacing.symV(isLiveToolCard ? 2 : 4).pad(
           bistreRow([
             RepaintBoundary(
               child: AnimatedRotation(
@@ -305,13 +331,24 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             ),
             const SizedBox(width: 6),
             if (widget.isStreaming)
-              BistreSpacing.only(e: 6).pad(
-                bistreDot(
-                  _hasPendingApproval ? _t.accentWax : _t.accentBrass,
-                  6,
-                ),
+              BistreSpacing.only(e: 7).pad(
+                isLiveToolCard
+                    ? StreamingPulseDot(
+                        color: _t.accentBrass,
+                        size: 7,
+                        reduceMotionOverride:
+                            widget.reduceMotionOverride || _t.reducedEffects,
+                      )
+                    : bistreDot(
+                        _hasPendingApproval ? _t.accentWax : _t.accentBrass,
+                        6,
+                      ),
               ),
-            metaText(label, color: _t.inkSecondary, flex: 2),
+            metaText(
+              label,
+              color: isLiveToolCard ? _t.inkPrimary : _t.inkSecondary,
+              flex: 2,
+            ),
             if (hasLiveStatus) ...[
               const SizedBox(width: 8),
               widget.liveStatusWidget!.flexible,
@@ -337,14 +374,75 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     );
   }
 
-  Widget _buildCollapsedLivePeek(LiveAgentPeekInfo peek) {
+  Widget _buildCollapsedLivePeek(
+    LiveAgentPeekInfo peek, {
+    bool isLiveToolCard = false,
+  }) {
     final headline = peek.activeToolName != null
         ? humanToolName(peek.activeToolName!, _l)
         : peek.headline;
     final bodyMarkdown = peek.preview.isNotEmpty
         ? peek.preview
         : (!peek.isToolActive ? headline : '');
-    final fadeBase = widget.peekFadeColor ?? _t.bgCanvas;
+    final fadeBase = isLiveToolCard
+        ? (_t.isDark ? _t.bgSurface : _t.bgElevated)
+        : (widget.peekFadeColor ?? _t.bgCanvas);
+    if (peek.isToolActive && isLiveToolCard) {
+      final icon = toolIconFor(peek.activeToolName ?? '');
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: _t.reducedEffects ? _t.borderControl : _t.borderHairline,
+            ),
+          ),
+        ),
+        child: BistreSpacing.only(t: 7).pad(
+          bistreColumn([
+            if (headline.isNotEmpty)
+              bistreRow(
+                [
+                  bistrePanel(
+                    _t.accentBrass.withValues(alpha: _t.isDark ? 0.18 : 0.11),
+                    radius: BistreRadius.chip,
+                    border: _t.reducedEffects ? _t.accentBrass : null,
+                    padding: const EdgeInsetsDirectional.all(4),
+                    child: icon.glyph(12, _t.accentBrass),
+                  ),
+                  InkText.label(
+                    headline,
+                    color: _t.inkPrimary,
+                    singleLine: true,
+                  ).exp,
+                ],
+                spacing: 8,
+                max: true,
+              ),
+            if (bodyMarkdown.isNotEmpty)
+              BistreSpacing.only(t: 6).pad(
+                ClipRect(
+                  child: Stack(
+                    children: [
+                      SingleChildScrollView(
+                        reverse: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        child: _resolvePeekMarkdownView(bodyMarkdown),
+                      ),
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            painter: TopPeekFadePainter(fadeBase),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ).constrain(maxHeight: 120),
+              ),
+          ], start: true),
+        ),
+      );
+    }
     return BistreSpacing.steb(6, 4, 0, 4).pad(
       _startBorderBox(
         _t.accentBrass.withValues(alpha: 0.45),

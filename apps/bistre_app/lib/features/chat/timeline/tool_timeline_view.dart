@@ -259,6 +259,7 @@ class ToolDiffViewer extends StatefulWidget {
     super.key,
     required this.diffText,
     this.callId = '',
+    this.filePath,
     this.maxHeight = 260,
     this.horizontalScroll = false,
     this.fillHeight = false,
@@ -269,6 +270,7 @@ class ToolDiffViewer extends StatefulWidget {
   });
 
   final String diffText, callId;
+  final String? filePath;
   final double maxHeight;
   final bool horizontalScroll,
       fillHeight,
@@ -281,51 +283,125 @@ class ToolDiffViewer extends StatefulWidget {
   State<ToolDiffViewer> createState() => _ToolDiffViewerState();
 }
 
+final RegExp _kHunkHeaderRe = RegExp(
+  r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@',
+);
+
+String? _extractDiffFilePath(List<ProjectedDiffLine> lines) {
+  for (final l in lines) {
+    if (l.kind != 'header') continue;
+    final t = l.text.trim();
+    if (t.startsWith('+++ ') || t.startsWith('--- ')) {
+      var p = t.substring(4).trim();
+      if (p == '/dev/null') continue;
+      if (p.startsWith('a/') || p.startsWith('b/')) p = p.substring(2);
+      if (p.isNotEmpty) return p;
+    }
+  }
+  return null;
+}
+
+bool _isRedundantFileHeader(String text, String kind) =>
+    kind == 'header' &&
+    (text.startsWith('--- ') ||
+        text.startsWith('+++ ') ||
+        text.startsWith('diff ') ||
+        text.startsWith('index '));
+
+List<int?> _computeUnifiedLineNumbers(List<ProjectedDiffLine> lines) {
+  final out = List<int?>.filled(lines.length, null);
+  var oldLine = 1, newLine = 1;
+  for (var i = 0; i < lines.length; i++) {
+    final l = lines[i];
+    if (l.kind == 'hunk') {
+      final m = _kHunkHeaderRe.firstMatch(l.text);
+      if (m != null) {
+        oldLine = int.tryParse(m.group(1)!) ?? oldLine;
+        newLine = int.tryParse(m.group(2)!) ?? newLine;
+      }
+    } else if (l.kind == 'removed') {
+      out[i] = oldLine++;
+    } else if (l.kind == 'added') {
+      out[i] = newLine++;
+    } else if (l.kind == 'context') {
+      out[i] = newLine++;
+      oldLine++;
+    }
+  }
+  return out;
+}
+
 class _ToolDiffViewerState extends State<ToolDiffViewer> {
   bool _split = false;
 
   Widget _buildCardHeader(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    bool split,
-  ) {
+    bool split, {
+    required String? filePath,
+    required bool showSplitToggle,
+  }) {
     final c = widget.showLineCounts
         ? memoizedDiffLineCounts(widget.callId, widget.diffText)
         : null;
+    final hasCounts = c != null && (c.added > 0 || c.removed > 0);
     return DecoratedBox(
       key: const ValueKey('tool_diff_header'),
       decoration: BoxDecoration(
         color: widget.frameless
             ? theme.bgSurface.withValues(alpha: theme.isDark ? 0.50 : 0.42)
             : theme.bgSurface,
-        border: Border(bottom: BorderSide(color: theme.borderHairline)),
+        border: Border(
+          bottom: BorderSide(
+            color: theme.reducedEffects
+                ? theme.borderControl
+                : theme.borderHairline,
+          ),
+        ),
       ),
-      child: BistreSpacing.steb(10, 4, 8, 4).pad(
+      child: BistreSpacing.steb(10, 5, 8, 5).pad(
         bistreRow(
           [
-            if (c != null)
-              bistreRow([
-                for (final (n, k, col) in [
-                  (c.added, L10nKey.toolDiffAdded, theme.statusOk),
-                  (c.removed, L10nKey.toolDiffRemoved, theme.statusErr),
-                ])
-                  if (n > 0)
-                    InkText.caption(
-                      l10n.t(k, {'count': n}),
-                      color: col,
-                      tabularFigures: true,
-                    ),
-              ], spacing: 6).exp
-            else
-              const Spacer(),
-            EngravedButton(
-              key: const ValueKey('tool_diff_mode_toggle'),
-              label: l10n.t(
-                split ? L10nKey.toolDiffUnified : L10nKey.toolDiffSplit,
+            if (filePath != null && filePath.isNotEmpty) ...[
+              BistreUiIcon.document.glyph(12, theme.inkMuted),
+              InkText.caption(
+                filePath,
+                color: theme.inkPrimary,
+                singleLine: true,
+                textDirection: TextDirection.ltr,
+              ).flexible,
+            ],
+            if (hasCounts)
+              bistrePanel(
+                theme.bgElevated,
+                radius: BistreRadius.full,
+                border: theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.borderHairline,
+                padding: BistreSpacing.xy(7, 1.5),
+                child: bistreRow([
+                  for (final (n, k, col) in [
+                    (c.added, L10nKey.toolDiffAdded, theme.statusOk),
+                    (c.removed, L10nKey.toolDiffRemoved, theme.statusErr),
+                  ])
+                    if (n > 0)
+                      InkText.caption(
+                        l10n.t(k, {'count': n}),
+                        color: col,
+                        tabularFigures: true,
+                      ),
+                ], spacing: 5),
               ),
-              compact: true,
-              onPressed: () => setState(() => _split = !split),
-            ),
+            const Spacer(),
+            if (showSplitToggle)
+              EngravedButton(
+                key: const ValueKey('tool_diff_mode_toggle'),
+                label: l10n.t(
+                  split ? L10nKey.toolDiffUnified : L10nKey.toolDiffSplit,
+                ),
+                compact: true,
+                onPressed: () => setState(() => _split = !split),
+              ),
           ],
           spacing: 8,
           max: true,
@@ -338,29 +414,64 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     bool split,
-    bool showHeader,
+    bool showSplitToggle,
     double rowExtent,
   ) {
     final frame = memoizedDiffFrame(widget.callId, widget.diffText);
-    final splitRows = split ? frame.splitRows : const <ProjectedSplitDiffRow>[];
-    final unifiedLines = split ? const <ProjectedDiffLine>[] : frame.lines;
+    final explicitPath = widget.filePath?.trim() ?? '';
+    final effectivePath = explicitPath.isNotEmpty
+        ? explicitPath
+        : _extractDiffFilePath(frame.lines);
+    final showHeader =
+        !widget.fillHeight &&
+        (showSplitToggle ||
+            (effectivePath != null && effectivePath.isNotEmpty));
+    final hideFileHeaders =
+        showHeader && effectivePath != null && effectivePath.isNotEmpty;
+    final splitRows = split
+        ? (hideFileHeaders
+              ? frame.splitRows
+                    .where(
+                      (r) =>
+                          !(r.isHeader &&
+                              _isRedundantFileHeader(r.left ?? '', r.leftKind)),
+                    )
+                    .toList(growable: false)
+              : frame.splitRows)
+        : const <ProjectedSplitDiffRow>[];
+    final unifiedLines = split
+        ? const <ProjectedDiffLine>[]
+        : (hideFileHeaders
+              ? frame.lines
+                    .where((l) => !_isRedundantFileHeader(l.text, l.kind))
+                    .toList(growable: false)
+              : frame.lines);
+    final lineNos = split
+        ? const <int?>[]
+        : _computeUnifiedLineNumbers(unifiedLines);
     final itemCount = split ? splitRows.length : unifiedLines.length;
     final listBody = !split && widget.horizontalScroll
         ? SingleChildScrollView(
             child: FocusableHorizontalScroller(
               fadeColor: theme.bgCanvas,
-              padding: const EdgeInsetsDirectional.all(8),
+              padding: const EdgeInsetsDirectional.all(6),
               borderRadius: BistreRadius.control,
               child: IntrinsicWidth(
                 child: bistreColumn([
-                  for (final line in unifiedLines)
-                    _diffLine(line.text, line.kind, theme, unwrapped: true),
+                  for (var i = 0; i < unifiedLines.length; i++)
+                    _diffLine(
+                      unifiedLines[i].text,
+                      unifiedLines[i].kind,
+                      theme,
+                      lineNumber: lineNos[i],
+                      unwrapped: true,
+                    ),
                 ], max: true),
               ),
             ),
           )
         : ListView.builder(
-            padding: const EdgeInsetsDirectional.all(8),
+            padding: BistreSpacing.symV(4),
             itemExtent: rowExtent,
             addAutomaticKeepAlives: false,
             addRepaintBoundaries: false,
@@ -368,7 +479,12 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
             itemBuilder: (_, index) {
               if (!split) {
                 final line = unifiedLines[index];
-                return _diffLine(line.text, line.kind, theme);
+                return _diffLine(
+                  line.text,
+                  line.kind,
+                  theme,
+                  lineNumber: lineNos[index],
+                );
               }
               final row = splitRows[index];
               return row.isHeader
@@ -390,18 +506,26 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
     }
     final viewportHeight = math.min(
       widget.maxHeight,
-      itemCount * rowExtent + 16.0,
+      itemCount * rowExtent + 8.0,
     );
+    final cardBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
     return bistrePanel(
-      theme.bgSurface.withValues(alpha: theme.isDark ? 0.52 : 0.40),
+      cardBg,
       radius: BistreRadius.control,
       border: widget.frameless && !theme.reducedEffects
           ? null
-          : theme.borderHairline,
+          : (theme.reducedEffects ? theme.borderControl : theme.borderHairline),
       child: ClipRRect(
         borderRadius: BistreRadius.control,
         child: bistreColumn([
-          if (showHeader) _buildCardHeader(theme, l10n, split),
+          if (showHeader)
+            _buildCardHeader(
+              theme,
+              l10n,
+              split,
+              filePath: effectivePath,
+              showSplitToggle: showSplitToggle,
+            ),
           SizedBox(height: viewportHeight, child: inner),
         ]),
       ),
@@ -480,26 +604,66 @@ Widget _diffLine(
   String line,
   String kind,
   BistreThemeData theme, {
+  int? lineNumber,
   bool unwrapped = false,
 }) {
-  final (bg, fg, stripe) = switch (kind) {
+  final (bg, signColor, codeColor, stripe) = switch (kind) {
     'added' => (
-      theme.statusOk.withValues(alpha: 0.12),
+      theme.statusOk.withValues(alpha: theme.isDark ? 0.16 : 0.10),
       theme.statusOk,
+      theme.inkPrimary,
       theme.statusOk,
     ),
     'removed' => (
-      theme.statusErr.withValues(alpha: 0.12),
+      theme.statusErr.withValues(alpha: theme.isDark ? 0.16 : 0.10),
       theme.statusErr,
+      theme.inkPrimary,
       theme.statusErr,
     ),
     'hunk' => (
-      theme.accentBrass.withValues(alpha: theme.isDark ? 0.10 : 0.06),
+      theme.accentBrass.withValues(alpha: theme.isDark ? 0.12 : 0.07),
       theme.accentBrass,
-      theme.accentBrass.withValues(alpha: 0.45),
+      theme.accentBrass,
+      theme.accentBrass.withValues(alpha: 0.50),
     ),
-    _ => (theme.bgCanvas.withValues(alpha: 0), theme.inkSecondary, null),
+    _ => (
+      theme.bgCanvas.withValues(alpha: 0),
+      theme.inkMuted,
+      theme.inkSecondary,
+      null,
+    ),
   };
+  final codeStyle = BistreTypography.codeBlock(
+    codeColor,
+    config: theme.typography,
+  );
+  final hasSign = (kind == 'added' || kind == 'removed') && line.isNotEmpty;
+  final textWidget = Text.rich(
+    hasSign
+        ? TextSpan(
+            children: <InlineSpan>[
+              TextSpan(
+                text: line.substring(0, 1),
+                style: codeStyle.copyWith(
+                  color: signColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              TextSpan(text: line.substring(1), style: codeStyle),
+            ],
+          )
+        : TextSpan(text: line, style: codeStyle),
+    maxLines: unwrapped ? null : 1,
+    overflow: unwrapped ? TextOverflow.visible : TextOverflow.ellipsis,
+    softWrap: !unwrapped,
+  ).align(AlignmentDirectional.centerStart);
+
+  final codeCell = BistreSpacing.steb(
+    lineNumber != null ? 8 : (stripe != null ? 9 : 11),
+    2,
+    10,
+    2,
+  ).pad(textWidget);
   return DecoratedBox(
     decoration: BoxDecoration(
       color: bg,
@@ -507,15 +671,38 @@ Widget _diffLine(
           ? BorderDirectional(start: BorderSide(color: stripe, width: 2.5))
           : null,
     ),
-    child: BistreSpacing.steb(stripe != null ? 9 : 11, 2, 10, 2).pad(
-      InkText(
-        line,
-        role: InkTextRole.codeBlock,
-        color: fg,
-        singleLine: !unwrapped,
-        softWrap: unwrapped ? false : null,
-      ).align(AlignmentDirectional.centerStart),
-    ),
+    child: bistreRow([
+      if (lineNumber != null)
+        DecoratedBox(
+          decoration: BoxDecoration(
+            border: BorderDirectional(
+              end: BorderSide(
+                color: theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.borderHairline,
+              ),
+            ),
+          ),
+          child: SizedBox(
+            width: 30,
+            child: BistreSpacing.only(e: 6).pad(
+              Text(
+                '$lineNumber',
+                textAlign: TextAlign.end,
+                maxLines: 1,
+                style: codeStyle.copyWith(
+                  color: theme.inkMuted,
+                  fontSize: (codeStyle.fontSize ?? 13) - 1,
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
+                ),
+              ).align(AlignmentDirectional.centerEnd),
+            ),
+          ),
+        ),
+      unwrapped ? codeCell : codeCell.exp,
+    ], max: !unwrapped),
   );
 }
 
