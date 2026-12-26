@@ -63,62 +63,19 @@ impl StorageHandle {
 
     /// Returns aggregated counts, token totals, and settled spend for one thread.
     pub fn list_thread_summary(&self, thread_id: &str) -> BistreResult<ThreadNodeSummary> {
-        let conn = self.open_reader()?;
-        let (total_nodes, user_turns, assistant_turns, history_rev): (i64, i64, i64, i64) =
-            crate::query_one(
-                &conn,
-                "SELECT COUNT(*), COALESCE(SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END), 0), COALESCE(MAX(rowid), 0) FROM nodes WHERE thread_id = ?1",
-                [thread_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )?;
-        let (input_tokens, output_tokens, settled_micros): (i64, i64, i64) = crate::query_one(
-            &conn,
-            "SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE thread_id = ?1 AND status != 'reserved'",
-            [thread_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )?;
-        let pinned_ids = load_pinned_ids(&conn, thread_id)?;
-        Ok(ThreadNodeSummary {
-            thread_id: thread_id.to_owned(),
-            total_nodes: u64::try_from(total_nodes).unwrap_or(0),
-            user_turns: u64::try_from(user_turns).unwrap_or(0),
-            assistant_turns: u64::try_from(assistant_turns).unwrap_or(0),
-            pinned_count: u64::try_from(pinned_ids.len()).unwrap_or(0),
-            total_input_tokens: u64::try_from(input_tokens).unwrap_or(0),
-            total_output_tokens: u64::try_from(output_tokens).unwrap_or(0),
-            settled_cost_micros: MoneyMicros::from_micros(settled_micros),
-            history_rev,
-        })
+        list_thread_summary_on(&*self.open_reader()?, thread_id)
     }
 
     /// Fetches only the pinned nodes of `thread_id` (chronological order) in one batched query.
     pub fn list_pinned_nodes(&self, thread_id: &str) -> BistreResult<Vec<NodeRecord>> {
         let conn = self.open_reader()?;
         let pinned_ids = load_pinned_ids(&conn, thread_id)?;
-        if pinned_ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let sql = pinned_nodes_lookup_sql(pinned_ids.len());
-        let bind_vals = std::iter::once(thread_id).chain(pinned_ids.iter().map(String::as_str));
-        crate::query_all(&conn, &sql, params_from_iter(bind_vals), map_node_row)
+        list_pinned_nodes_by_ids_on(&conn, thread_id, &pinned_ids)
     }
 
     /// Lists lightweight tree outline entries (omitting full content and metadata).
     pub fn list_tree_outline(&self, thread_id: &str) -> BistreResult<Vec<TreeOutlineNode>> {
-        crate::query_all(
-            &*self.open_reader()?,
-            "SELECT id, parent_id, role, substr(content, 1, 200), created_at_ms FROM nodes WHERE thread_id = ?1 ORDER BY rowid ASC",
-            [thread_id],
-            |row| {
-                Ok(TreeOutlineNode {
-                    id: row.get(0)?,
-                    parent_id: row.get(1)?,
-                    role: NodeRole::parse(&row.get::<_, String>(2)?),
-                    preview: row.get(3)?,
-                    created_at_ms: row.get(4)?,
-                })
-            },
-        )
+        list_tree_outline_on(&*self.open_reader()?, thread_id)
     }
 
     /// Loads a chronological window centered on `anchor_node_id` (`before` older + anchor + `after` newer).
@@ -520,4 +477,68 @@ fn collect_live_refs_in_snapshot(conn: &Connection) -> BistreResult<LiveStorageR
             "SELECT output_overflow_path FROM background_tasks WHERE output_overflow_path IS NOT NULL AND output_overflow_path != ''",
         )?,
     })
+}
+
+pub(crate) fn list_thread_summary_on(
+    conn: &Connection,
+    thread_id: &str,
+) -> BistreResult<ThreadNodeSummary> {
+    let (total_nodes, user_turns, assistant_turns, history_rev): (i64, i64, i64, i64) =
+        crate::query_one(
+            conn,
+            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END), 0), COALESCE(MAX(rowid), 0) FROM nodes WHERE thread_id = ?1",
+            [thread_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )?;
+    let (input_tokens, output_tokens, settled_micros): (i64, i64, i64) = crate::query_one(
+        conn,
+        "SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE thread_id = ?1 AND status != 'reserved'",
+        [thread_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let pinned_ids = load_pinned_ids(conn, thread_id)?;
+    Ok(ThreadNodeSummary {
+        thread_id: thread_id.to_owned(),
+        total_nodes: u64::try_from(total_nodes).unwrap_or(0),
+        user_turns: u64::try_from(user_turns).unwrap_or(0),
+        assistant_turns: u64::try_from(assistant_turns).unwrap_or(0),
+        pinned_count: u64::try_from(pinned_ids.len()).unwrap_or(0),
+        total_input_tokens: u64::try_from(input_tokens).unwrap_or(0),
+        total_output_tokens: u64::try_from(output_tokens).unwrap_or(0),
+        settled_cost_micros: MoneyMicros::from_micros(settled_micros),
+        history_rev,
+    })
+}
+
+pub(crate) fn list_pinned_nodes_by_ids_on(
+    conn: &Connection,
+    thread_id: &str,
+    pinned_ids: &[String],
+) -> BistreResult<Vec<NodeRecord>> {
+    if pinned_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sql = pinned_nodes_lookup_sql(pinned_ids.len());
+    let bind_vals = std::iter::once(thread_id).chain(pinned_ids.iter().map(String::as_str));
+    crate::query_all(conn, &sql, params_from_iter(bind_vals), map_node_row)
+}
+
+pub(crate) fn list_tree_outline_on(
+    conn: &Connection,
+    thread_id: &str,
+) -> BistreResult<Vec<TreeOutlineNode>> {
+    crate::query_all(
+        conn,
+        "SELECT id, parent_id, role, substr(content, 1, 200), created_at_ms FROM nodes WHERE thread_id = ?1 ORDER BY rowid ASC",
+        [thread_id],
+        |row| {
+            Ok(TreeOutlineNode {
+                id: row.get(0)?,
+                parent_id: row.get(1)?,
+                role: NodeRole::parse(&row.get::<_, String>(2)?),
+                preview: row.get(3)?,
+                created_at_ms: row.get(4)?,
+            })
+        },
+    )
 }

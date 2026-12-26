@@ -265,23 +265,7 @@ impl StorageHandle {
         thread_id: &str,
         limit: usize,
     ) -> BistreResult<Vec<NodeRecord>> {
-        let cap = i64::try_from(limit.clamp(1, 500)).unwrap_or(500);
-        crate::query_all(
-            &*self.open_reader()?,
-            crate::node_lookup::LIST_NODES_WITH_FILES_SQL,
-            params![thread_id, cap],
-            |row| {
-                Ok(NodeRecord {
-                    id: row.get(0)?,
-                    thread_id: row.get(1)?,
-                    parent_id: row.get(2)?,
-                    role: NodeRole::parse(&row.get::<_, String>(3)?),
-                    content: String::new(),
-                    provider_meta_json: row.get(4)?,
-                    created_at_ms: row.get(5)?,
-                })
-            },
-        )
+        list_nodes_with_files_on(&*self.open_reader()?, thread_id, limit)
     }
 
     /// A page of `thread_id`'s nodes, oldest first: the newest `limit` (1..=500) written before
@@ -306,12 +290,7 @@ impl StorageHandle {
     /// Returns a monotonic history revision (`MAX(rowid)`, or `0` when empty) for `thread_id`,
     /// enabling lag-free unread badges (`last_viewed_rev` vs `history_rev`) without reloading nodes.
     pub fn thread_history_rev(&self, thread_id: &str) -> BistreResult<i64> {
-        crate::query_one(
-            &*self.open_reader()?,
-            "SELECT COALESCE(MAX(rowid), 0) FROM nodes WHERE thread_id = ?1",
-            [thread_id],
-            |row| row.get(0),
-        )
+        thread_history_rev_on(&*self.open_reader()?, thread_id)
     }
 
     /// Deletes a single DAG node cleanly, re-hashing descendants and updating `dag_refs` and `active_head_node_id`.
@@ -428,4 +407,37 @@ pub(crate) fn map_node_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NodeReco
         provider_meta_json: row.get(5)?,
         created_at_ms: row.get(6)?,
     })
+}
+
+pub(crate) fn list_nodes_with_files_on(
+    conn: &Connection,
+    thread_id: &str,
+    limit: usize,
+) -> BistreResult<Vec<NodeRecord>> {
+    let cap = i64::try_from(limit.clamp(1, 500)).unwrap_or(500);
+    crate::query_all(
+        conn,
+        crate::node_lookup::LIST_NODES_WITH_FILES_SQL,
+        params![thread_id, cap],
+        |row| {
+            Ok(NodeRecord {
+                id: row.get(0)?,
+                thread_id: row.get(1)?,
+                parent_id: row.get(2)?,
+                role: NodeRole::parse(&row.get::<_, String>(3)?),
+                content: String::new(),
+                provider_meta_json: row.get(4)?,
+                created_at_ms: row.get(5)?,
+            })
+        },
+    )
+}
+
+pub(crate) fn thread_history_rev_on(conn: &Connection, thread_id: &str) -> BistreResult<i64> {
+    crate::query_one(
+        conn,
+        "SELECT COALESCE(MAX(rowid), 0) FROM nodes WHERE thread_id = ?1",
+        [thread_id],
+        |row| row.get(0),
+    )
 }

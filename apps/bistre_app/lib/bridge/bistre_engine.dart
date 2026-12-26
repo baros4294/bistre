@@ -108,6 +108,12 @@ class FrbBistreEngineGateway
         nodeWindowLimit,
       ]);
   @override
+  Future<EngineThreadSnapshot> loadThreadSnapshot(
+    EngineThreadSnapshotRequest request,
+  ) => _obj('load_thread_snapshot', EngineThreadSnapshot.fromJson, [
+    request.toJson(),
+  ]);
+  @override
   Future<EngineHealth> getHealth() => _obj('health', EngineHealth.fromJson);
   @override
   Future<EngineStorageStats> getStorageStats() =>

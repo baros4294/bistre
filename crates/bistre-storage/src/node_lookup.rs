@@ -115,7 +115,7 @@ fn is_mid_turn_predecessor(node: &NodeRecord) -> bool {
     }
 }
 
-fn align_turn_boundary_on(
+pub(crate) fn align_turn_boundary_on(
     conn: &Connection,
     thread_id: &str,
     nodes: &mut Vec<NodeRecord>,
@@ -156,7 +156,7 @@ fn align_turn_boundary_on(
     Ok(())
 }
 
-fn load_active_branch_folds_on(
+pub(crate) fn load_active_branch_folds_on(
     conn: &Connection,
     thread_id: &str,
     before_node_id: Option<&str>,

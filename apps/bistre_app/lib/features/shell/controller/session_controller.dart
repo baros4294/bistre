@@ -16,6 +16,7 @@ import '../../../platform/host_memory.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../chat/feed/plain_preview.dart';
+import '../../chat/markdown/markdown_folio_view.dart';
 import '../../chat/timeline/tool_args_cache.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import '../../subagents/subagent_models.dart'
@@ -23,6 +24,8 @@ import '../../subagents/subagent_models.dart'
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 import 'kv_persistence_helper.dart';
+import 'stores/render_projection_sync.dart'
+    show kMaxRenderProjectionWindow, seedThreadRenderProjection;
 import 'stores/thread_workspace_helpers.dart';
 
 /// Direct boot, shutdown, event-stream, agent-run, steering, host-handoff,
@@ -40,6 +43,7 @@ class SessionController {
   UiPrefsStore get _prefs => _folio.prefs;
 
   int _ttsEpoch = 0;
+  ({String threadId, int rev})? _pendingViewedRev;
 
   // --- Boot, Reconnect, Safe Mode & Shutdown ---
 
@@ -260,7 +264,17 @@ class SessionController {
       _ses.postBootDeferred = false;
       _drainHostHandoffs(includeWorkspaceFolders: false);
       _folio.syncContextUsage();
-      if (defer) flushDeferredThreadExtras(threadId, generation);
+      if (defer && isStillOn(threadId, generation)) {
+        final pending = _pendingViewedRev;
+        _pendingViewedRev = null;
+        unawaited(
+          markThreadViewed(
+            threadId,
+            historyRev: pending?.threadId == threadId ? pending!.rev : null,
+          ),
+        );
+        maybeEnsureSubagentRunsLoaded();
+      }
       unawaited(_probeLowMemoryHost());
       if (restoreMainWindowBounds && (Platform.isWindows || Platform.isLinux)) {
         final bounds = DesktopWindowBounds.tryParseJson(
@@ -801,13 +815,6 @@ class SessionController {
       case RunFinishedEvent():
         onRunFinished(event.threadId, event.nodeId, cancelled: event.cancelled);
         _ts.bumpThreadRevision(event.threadId);
-        if (event.threadId == _ts.activeThread?.id) {
-          unawaited(_folio.threadController.refreshThreadGrounding());
-          unawaited(_folio.threadController.refreshTodos());
-          unawaited(refreshChatActionState());
-          unawaited(_folio.catalogController.refreshChatFiles());
-          unawaited(_folio.catalogController.refreshCheckpoints());
-        }
         unawaited(syncAndroidService());
         if (!event.cancelled &&
             (event.failed
@@ -918,6 +925,7 @@ class SessionController {
 
   Future<void> _refreshAfterRun(String threadId) => _folio.guardVoid(() async {
     final active = _ts.activeThread?.id == threadId;
+    final generation = _ts.threadGeneration;
     final (
       threads,
       spend,
@@ -926,8 +934,7 @@ class SessionController {
       activeRuns,
       recentRuns,
       power,
-      steer,
-      _,
+      snap,
     ) = await (
       _gw.listThreads(),
       _gw.getWalletDailySpendMicros(),
@@ -937,9 +944,22 @@ class SessionController {
       _gw.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
       _gw.powerGuardStatus(),
       active
-          ? _gw.listPendingSteering(threadId)
-          : Future<List<EngineSteeringMessage>?>.value(),
-      active ? _folio.reloadActiveNodes(threadId) : Future<void>.value(),
+          ? _gw.loadThreadSnapshot(
+              EngineThreadSnapshotRequest(
+                threadId: threadId,
+                nodeWindowLimit: _ts.nodes.length.clamp(
+                  ThreadStore.kFeedPage,
+                  kMaxRenderProjectionWindow,
+                ),
+                selectedChildren: Map<String, int>.of(_ts.selectedChildIndex),
+                showThinkingCards: _prefs.uiPrefs.showThinkingCards,
+                showToolCards: _prefs.uiPrefs.showToolCards,
+                isStreaming: _folio.isThreadStreaming(threadId),
+                includeThreadSummary: _prefs.workbenchOpen,
+                includeTreeOutline: _prefs.sessionTreeOpen,
+              ),
+            )
+          : Future<EngineThreadSnapshot?>.value(),
     ).wait;
     _ts
       ..threads = threads
@@ -949,11 +969,30 @@ class SessionController {
     _cat.storageStats = stats;
     _ses.updateAgentRuns(activeRuns, recentRuns);
     _ses.powerStatus = power;
-    if (steer != null) _ses.setPendingSteeringFor(threadId, steer);
+    if (snap != null && isStillOn(threadId, generation)) {
+      final activeThread = _ts.activeThread;
+      if (activeThread != null) {
+        _ts.commitThreadSnapshot(
+          activeThread,
+          snap,
+          preserveBranchSelection: true,
+        );
+        _cat.library.checkpointsSlot.succeed(threadId);
+        _cat.library.chatFiles = snap.chatFiles;
+        _cat.library.chatFilesSlot.succeed(threadId);
+        _ses.setPendingSteeringFor(threadId, snap.pendingSteering);
+        _ses.chatState
+          ..excluded = snap.excludedNodeIds.toSet()
+          ..goal = snap.goal
+          ..threadPersistentOverride = snap.persistentOverride
+          ..backgroundTasks = snap.backgroundTasks;
+        seedThreadRenderProjection(_folio, threadId, snap.renderProjection);
+      }
+    }
     _folio.notify(
       StoreMask.thread |
           StoreMask.catalog |
-          (steer != null ? StoreMask.sessionComposer : StoreMask.session),
+          (snap != null ? StoreMask.sessionComposer : StoreMask.session),
     );
   }, threadId: threadId);
 
@@ -980,15 +1019,49 @@ class SessionController {
           thread,
           generation,
           steering: snapshot.activePendingSteering,
+          excluded: snapshot.activeExcludedNodeIds,
+          goal: snapshot.activeGoal,
+          persistentOverride: snapshot.activePersistentOverride,
+          backgroundTasks: snapshot.activeBackgroundTasks,
+          renderProjection: snapshot.activeRenderProjection,
+          historyRev: snapshot.activeHistoryRev,
           deferExtras: deferExtras,
           commitStore: () => _ts.commitSnapshot(thread, snapshot),
         );
       } else {
-        await _loadAndCommitThread(
+        final query = _folio.search.query;
+        final snap = await _gw.loadThreadSnapshot(
+          EngineThreadSnapshotRequest(
+            threadId: thread.id,
+            nodeWindowLimit: ThreadStore.kFeedPage,
+            showThinkingCards: _prefs.uiPrefs.showThinkingCards,
+            showToolCards: _prefs.uiPrefs.showToolCards,
+            isStreaming: _folio.isThreadStreaming(thread.id),
+            includeThreadSummary: _prefs.workbenchOpen,
+            includeTreeOutline: _prefs.sessionTreeOpen,
+            searchQuery: query.isNotEmpty ? query : null,
+          ),
+        );
+        if (generation != _ts.threadGeneration || _ses.disposed) return;
+        _finalizeThreadCommit(
           thread,
           generation,
+          steering: snap.pendingSteering,
+          excluded: snap.excludedNodeIds,
+          goal: snap.goal,
+          persistentOverride: snap.persistentOverride,
+          backgroundTasks: snap.backgroundTasks,
+          chatFiles: snap.chatFiles,
+          renderProjection: snap.renderProjection,
+          historyRev: snap.historyRev,
           deferExtras: deferExtras,
+          commitStore: () => _ts.commitThreadSnapshot(thread, snap),
         );
+        if (snap.searchHits != null && _folio.search.query == query) {
+          _folio.threadController.refreshInlineFindMatches(
+            hits: snap.searchHits,
+          );
+        }
       }
       if (generation == _ts.threadGeneration) _folio.syncChatFolder();
     } finally {
@@ -1000,102 +1073,48 @@ class SessionController {
     EngineThread thread,
     int generation, {
     required List<EngineSteeringMessage> steering,
+    required List<String> excluded,
+    required EngineThreadGoal? goal,
+    required bool? persistentOverride,
+    required List<EngineBackgroundTask> backgroundTasks,
+    List<EngineChatFile>? chatFiles,
+    required EngineRenderProjection? renderProjection,
+    required int historyRev,
     required bool deferExtras,
     required VoidCallback commitStore,
   }) {
-    swapLiveTurnFor(_ts.activeThread?.id, thread.id);
+    final prevThreadId = _ts.activeThread?.id;
+    if (prevThreadId != null && prevThreadId != thread.id) {
+      MarkdownFolioView.clearParseCache();
+    }
+    swapLiveTurnFor(prevThreadId, thread.id);
     _ses.unreadDone.remove(thread.id);
     _ses.activeThreadId = thread.id;
     _cat.activeAssistantId = thread.assistantId;
     commitStore();
     _cat.library.checkpointsSlot.succeed(thread.id);
+    if (chatFiles != null) {
+      _cat.library.chatFiles = chatFiles;
+      _cat.library.chatFilesSlot.succeed(thread.id);
+    }
     _ses.setPendingSteeringFor(thread.id, steering);
     _ses.chatState
-      ..excluded = const <String>{}
-      ..goal = null
+      ..excluded = excluded.toSet()
+      ..goal = goal
+      ..threadPersistentOverride = persistentOverride
+      ..backgroundTasks = backgroundTasks
       ..sideQuestion = ''
       ..sideAnswer = null;
+    if (renderProjection != null) {
+      seedThreadRenderProjection(_folio, thread.id, renderProjection);
+    }
     _folio.syncContextUsage();
-    if (!deferExtras) flushDeferredThreadExtras(thread.id, generation);
-  }
-
-  void flushDeferredThreadExtras(String threadId, int generation) {
-    if (!isStillOn(threadId, generation)) return;
-    unawaited(markThreadViewed(threadId));
-    unawaited(_flushDeferredThreadExtrasBatch(threadId, generation));
-  }
-
-  Future<void> _flushDeferredThreadExtrasBatch(
-    String threadId,
-    int generation,
-  ) async {
-    final masks = await Future.wait<int>(<Future<int>>[
-      _folio.threadController.loadThreadKvExtras(
-        threadId,
-        generation,
-        notifyOnComplete: false,
-      ),
-      _folio.threadController.refreshThreadGrounding(
-        notifyOnComplete: false,
-        generation: generation,
-      ),
-      _folio.threadController.refreshTodos(
-        notifyOnComplete: false,
-        generation: generation,
-      ),
-      refreshChatActionState(notifyOnComplete: false, generation: generation),
-      _folio.catalogController.refreshChatFiles(
-        notifyOnComplete: false,
-        generation: generation,
-      ),
-      refreshBackgroundTasks(notifyOnComplete: false, generation: generation),
-      if (_prefs.workbenchOpen)
-        _folio.refreshThreadSummary(notifyOnComplete: false),
-      if (_prefs.sessionTreeOpen)
-        _folio.refreshTreeOutline(notifyOnComplete: false),
-    ]);
-    if (!isStillOn(threadId, generation)) return;
-    _folio.notify(masks.fold(0, (acc, m) => acc | m));
-    maybeEnsureSubagentRunsLoaded();
-  }
-
-  Future<void> _loadAndCommitThread(
-    EngineThread thread,
-    int generation, {
-    bool deferExtras = false,
-  }) async {
-    final query = _folio.search.query;
-    final (page, steering, pin, checkpoints, draft, hits) = await (
-      _folio.loadNodes(thread.id),
-      _gw.listPendingSteering(thread.id),
-      _gw.getContextStartPin(thread.id),
-      _gw.listCheckpoints(thread.id),
-      _gw.loadDraft(thread.id),
-      query.isNotEmpty
-          ? _gw.searchNodes(query, threadId: thread.id, limit: 200)
-          : Future<List<EngineSearchHit>?>.value(),
-    ).wait;
-    final spend = page.earlier
-        ? await _gw.getThreadSpendMicros(thread.id)
-        : null;
-    if (generation != _ts.threadGeneration || _ses.disposed) return;
-    _finalizeThreadCommit(
-      thread,
-      generation,
-      steering: steering,
-      deferExtras: deferExtras,
-      commitStore: () => _ts.commitActiveThread(
-        thread: thread,
-        nodes: page.nodes,
-        hasEarlierNodes: page.earlier,
-        partialSpendMicros: spend,
-        pinnedContextNodeId: pin,
-        checkpoints: checkpoints,
-        draft: draft,
-      ),
-    );
-    if (hits != null && _folio.search.query == query) {
-      _folio.threadController.refreshInlineFindMatches(hits: hits);
+    if (deferExtras) {
+      _pendingViewedRev = (threadId: thread.id, rev: historyRev);
+    } else if (isStillOn(thread.id, generation)) {
+      _pendingViewedRev = null;
+      unawaited(markThreadViewed(thread.id, historyRev: historyRev));
+      maybeEnsureSubagentRunsLoaded();
     }
   }
 
@@ -1253,9 +1272,9 @@ class SessionController {
   void onThinkingDelta(String threadId, String delta, String nodeId) =>
       _appendTurnDelta(threadId, delta, nodeId, thinking: true);
 
-  Future<void> markThreadViewed(String threadId) =>
+  Future<void> markThreadViewed(String threadId, {int? historyRev}) =>
       _folio.nonFatalVoid('thread_viewed', () async {
-        final rev = await _gw.threadHistoryRev(threadId);
+        final rev = historyRev ?? await _gw.threadHistoryRev(threadId);
         await _gw.setKvMeta('thread.last_viewed_rev:$threadId', '$rev');
       });
 

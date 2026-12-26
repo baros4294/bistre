@@ -47,13 +47,13 @@ class RecordingStubGateway implements BistreEngineGateway {
   final Map<String, Completer<void>> _gates = <String, Completer<void>>{};
   final Map<String, Object? Function(StubCall)> _handlers =
       <String, Object? Function(StubCall)>{};
+  final Map<String, Object? Function(StubCall)> rawHandlers =
+      <String, Object? Function(StubCall)>{};
   final StreamController<BistreEvent> _events =
       StreamController<BistreEvent>.broadcast();
 
   EngineSettings settings;
-  int clock = 10;
-  int threadSeq = 0;
-  int _replySeq = 0;
+  int clock = 10, threadSeq = 0, _replySeq = 0;
 
   Stream<BistreEvent> get eventStream => _events.stream;
   Future<void> closeEvents() => _events.close();
@@ -66,11 +66,15 @@ class RecordingStubGateway implements BistreEngineGateway {
 
   Iterable<StubCall> callsTo(String m) => calls.where((c) => c.method == m);
 
-  void on<T>(String method, FutureOr<T> Function(StubCall call) fn) =>
-      _handlers[method] = (c) => gated<T>(method, () => fn(c));
+  void on<T>(String method, FutureOr<T> Function(StubCall call) fn) {
+    rawHandlers[method] = fn;
+    _handlers[method] = (c) => gated<T>(method, () => fn(c));
+  }
 
-  void onSync(String method, Object? Function(StubCall call) fn) =>
-      _handlers[method] = fn;
+  void onSync(String method, Object? Function(StubCall call) fn) {
+    rawHandlers[method] = fn;
+    _handlers[method] = fn;
+  }
 
   Future<T> gated<T>(String method, FutureOr<T> Function() run) async {
     final g = _gates[method];
