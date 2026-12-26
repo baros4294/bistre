@@ -57,7 +57,7 @@ pub(super) struct PreparedStep {
     pub(super) chain: Option<crate::replay_policy::ChainPlan>,
     pub(super) estimated_input_tokens: u64,
     pub(super) reservation: Option<SpendReservation>,
-    pub(super) extra_reservations: Vec<SpendReservation>,
+    pub(super) surcharge_reservation: Option<SpendReservation>,
     pub(super) hop_is_continuation: bool,
 }
 

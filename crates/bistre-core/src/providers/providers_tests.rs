@@ -1,8 +1,13 @@
-//! Unit tests for `providers.rs`.
+//! Unit tests for `providers/client/`.
 use super::*;
-use bistre_protocol::NodeRole;
-use serde_json::json;
+use bistre_protocol::{
+    BistreError, BistreResult, DiagnosticKey, GenerationParams, NodeRecord, NodeRole,
+    ProviderDialect, UsageMetrics,
+};
+use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 pub(crate) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -183,16 +188,24 @@ async fn dispatch_fails_over_keys_then_heals_http_400_once_per_step() -> TestRes
     );
     let ring = keys(&["key-a", "key-b"]);
     let cancel = AtomicBool::new(false);
+    let opts = StreamRequestOptions {
+        private_requests: true,
+        ..StreamRequestOptions::default()
+    };
     let outcome = stream_completion(
-        &http,
-        &profile,
-        &ring,
-        "m",
-        "",
-        &user_turn("hello"),
-        GenerationParams::default(),
-        true,
-        &cancel,
+        StreamCompletionRequest {
+            client: &http,
+            provider: &profile,
+            keys: &ring,
+            model: "m",
+            system_prompt: "",
+            history: &user_turn("hello"),
+            gen_params: GenerationParams::default(),
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
+        |_| {},
         |_| {},
     )
     .await?;
@@ -237,16 +250,24 @@ async fn a_stream_that_breaks_after_output_is_kept_not_retried() -> TestResult {
         &format!("{}/v1", server.base()),
     );
     let cancel = AtomicBool::new(false);
+    let opts = StreamRequestOptions {
+        private_requests: true,
+        ..StreamRequestOptions::default()
+    };
     let outcome = stream_completion(
-        &http,
-        &profile,
-        &keys(&["k"]),
-        "m",
-        "",
-        &user_turn("hello"),
-        GenerationParams::default(),
-        true,
-        &cancel,
+        StreamCompletionRequest {
+            client: &http,
+            provider: &profile,
+            keys: &keys(&["k"]),
+            model: "m",
+            system_prompt: "",
+            history: &user_turn("hello"),
+            gen_params: GenerationParams::default(),
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
+        |_| {},
         |_| {},
     )
     .await?;
@@ -279,16 +300,24 @@ async fn stop_interrupts_a_request_waiting_for_its_first_token() -> TestResult {
     });
     // Paused clock: elapsed is virtual time, so the bound is exact rather than load-dependent.
     let started = tokio::time::Instant::now();
+    let opts = StreamRequestOptions {
+        private_requests: true,
+        ..StreamRequestOptions::default()
+    };
     let outcome = stream_completion(
-        &http,
-        &profile,
-        &keys(&["k"]),
-        "m",
-        "",
-        &user_turn("hello"),
-        GenerationParams::default(),
-        true,
-        &cancel,
+        StreamCompletionRequest {
+            client: &http,
+            provider: &profile,
+            keys: &keys(&["k"]),
+            model: "m",
+            system_prompt: "",
+            history: &user_turn("hello"),
+            gen_params: GenerationParams::default(),
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
+        |_| {},
         |_| {},
     )
     .await?;
@@ -426,16 +455,24 @@ async fn a_cross_host_redirect_never_forwards_the_key_or_the_body() -> TestResul
     let http = build_http_client()?;
     let profile = provider(ProviderDialect::Anthropic, &format!("{}/v1", origin.base()));
     let cancel = AtomicBool::new(false);
+    let opts = StreamRequestOptions {
+        private_requests: true,
+        ..StreamRequestOptions::default()
+    };
     let outcome = stream_completion(
-        &http,
-        &profile,
-        &keys(&["sk-ant-secret"]),
-        "m",
-        "",
-        &user_turn("private prompt"),
-        GenerationParams::default(),
-        true,
-        &cancel,
+        StreamCompletionRequest {
+            client: &http,
+            provider: &profile,
+            keys: &keys(&["sk-ant-secret"]),
+            model: "m",
+            system_prompt: "",
+            history: &user_turn("private prompt"),
+            gen_params: GenerationParams::default(),
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
+        |_| {},
         |_| {},
     )
     .await;
@@ -465,16 +502,24 @@ async fn a_buffer_cap_after_output_marks_the_reply_interrupted_instead_of_retryi
         &format!("{}/v1", server.base()),
     );
     let cancel = AtomicBool::new(false);
+    let opts = StreamRequestOptions {
+        private_requests: true,
+        ..StreamRequestOptions::default()
+    };
     let outcome = stream_completion(
-        &http,
-        &profile,
-        &keys(&["k"]),
-        "m",
-        "",
-        &user_turn("hello"),
-        GenerationParams::default(),
-        true,
-        &cancel,
+        StreamCompletionRequest {
+            client: &http,
+            provider: &profile,
+            keys: &keys(&["k"]),
+            model: "m",
+            system_prompt: "",
+            history: &user_turn("hello"),
+            gen_params: GenerationParams::default(),
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
+        |_| {},
         |_| {},
     )
     .await;
@@ -521,17 +566,23 @@ async fn an_ephemeral_upload_is_deleted_when_the_stream_fails() -> TestResult {
     let http = build_http_client()?;
     let profile = provider(ProviderDialect::OpenAi, &format!("{}/v1", server.base()));
     let cancel = AtomicBool::new(false);
-    let outcome = stream_completion_with_attachments(
-        &http,
-        &profile,
-        &keys(&["k"]),
-        "m",
-        "",
-        &history,
-        GenerationParams::default(),
-        true,
-        Some(dir.path()),
-        &cancel,
+    let opts = StreamRequestOptions {
+        private_requests: true,
+        ..StreamRequestOptions::default()
+    };
+    let outcome = stream_completion(
+        StreamCompletionRequest {
+            client: &http,
+            provider: &profile,
+            keys: &keys(&["k"]),
+            model: "m",
+            system_prompt: "",
+            history: &history,
+            gen_params: GenerationParams::default(),
+            data_dir: Some(dir.path()),
+            options: &opts,
+            cancel_flag: &cancel,
+        },
         |_| {},
         |_| {},
     )
@@ -887,17 +938,19 @@ async fn stream_dialect_bg(
         background_long_decode: true,
         ..StreamRequestOptions::default()
     };
-    let res = stream_completion_with_options(
-        &http,
-        &profile,
-        &keys(&["k"]),
-        crate::test_support::TEST_CHAT_MODEL,
-        "",
-        &user_turn("hello"),
-        GenerationParams::default(),
-        None,
-        &opts,
-        &cancel,
+    let res = stream_completion(
+        StreamCompletionRequest {
+            client: &http,
+            provider: &profile,
+            keys: &keys(&["k"]),
+            model: crate::test_support::TEST_CHAT_MODEL,
+            system_prompt: "",
+            history: &user_turn("hello"),
+            gen_params: GenerationParams::default(),
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
         |_| {},
         |_| {},
     )
@@ -1065,16 +1118,24 @@ async fn high_effort_stream_survives_300s() -> TestResult {
     };
     let history = user_turn("think");
     let cancel = AtomicBool::new(false);
+    let opts = StreamRequestOptions {
+        private_requests: true,
+        ..StreamRequestOptions::default()
+    };
     let out = stream_completion(
-        &http,
-        &profile,
-        &keys(&["k"]),
-        "test-reasoning-model",
-        "",
-        &history,
-        params.clone(),
-        true,
-        &cancel,
+        StreamCompletionRequest {
+            client: &http,
+            provider: &profile,
+            keys: &keys(&["k"]),
+            model: "test-reasoning-model",
+            system_prompt: "",
+            history: &history,
+            gen_params: params.clone(),
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
+        |_| {},
         |_| {},
     )
     .await?;
@@ -1087,15 +1148,19 @@ async fn high_effort_stream_survives_300s() -> TestResult {
     let stall_profile = provider(ProviderDialect::OpenAi, &format!("{stall_base}/v1"));
     let start = tokio::time::Instant::now();
     let err = stream_completion(
-        &http,
-        &stall_profile,
-        &keys(&["k"]),
-        "test-reasoning-model",
-        "",
-        &history,
-        params,
-        true,
-        &cancel,
+        StreamCompletionRequest {
+            client: &http,
+            provider: &stall_profile,
+            keys: &keys(&["k"]),
+            model: "test-reasoning-model",
+            system_prompt: "",
+            history: &history,
+            gen_params: params,
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
+        |_| {},
         |_| {},
     )
     .await
@@ -1122,16 +1187,24 @@ async fn assert_server_tool_stall_timeout(
     let history = user_turn("search");
     let cancel = AtomicBool::new(false);
     let start = tokio::time::Instant::now();
+    let opts = StreamRequestOptions {
+        private_requests: true,
+        ..StreamRequestOptions::default()
+    };
     let err = stream_completion(
-        &http,
-        &profile,
-        &keys(&["k"]),
-        "test-chat-model",
-        "",
-        &history,
-        GenerationParams::default(),
-        true,
-        &cancel,
+        StreamCompletionRequest {
+            client: &http,
+            provider: &profile,
+            keys: &keys(&["k"]),
+            model: "test-chat-model",
+            system_prompt: "",
+            history: &history,
+            gen_params: GenerationParams::default(),
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
+        |_| {},
         |_| {},
     )
     .await
@@ -1182,16 +1255,24 @@ async fn anthropic_server_tool_survives_post_stop() -> TestResult {
     let http = crate::http_clients::provider_client()?;
     let history = user_turn("search");
     let cancel = AtomicBool::new(false);
+    let opts = StreamRequestOptions {
+        private_requests: true,
+        ..StreamRequestOptions::default()
+    };
     let out = stream_completion(
-        &http,
-        &profile,
-        &keys(&["k"]),
-        "test-chat-model",
-        "",
-        &history,
-        GenerationParams::default(),
-        true,
-        &cancel,
+        StreamCompletionRequest {
+            client: &http,
+            provider: &profile,
+            keys: &keys(&["k"]),
+            model: "test-chat-model",
+            system_prompt: "",
+            history: &history,
+            gen_params: GenerationParams::default(),
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
+        |_| {},
         |_| {},
     )
     .await?;

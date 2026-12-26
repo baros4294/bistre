@@ -452,17 +452,25 @@ pub(crate) async fn stream_once_with_delta(
         &format!("{}/v1", server.base()),
     );
     let cancel = std::sync::atomic::AtomicBool::new(false);
+    let opts = crate::providers::StreamRequestOptions {
+        private_requests: true,
+        ..crate::providers::StreamRequestOptions::default()
+    };
     let res = crate::providers::stream_completion(
-        &http,
-        &profile,
-        &keys(&["k"]),
-        "m",
-        "",
-        &user_turn("hello"),
-        bistre_protocol::GenerationParams::default(),
-        true,
-        &cancel,
+        crate::providers::StreamCompletionRequest {
+            client: &http,
+            provider: &profile,
+            keys: &keys(&["k"]),
+            model: "m",
+            system_prompt: "",
+            history: &user_turn("hello"),
+            gen_params: bistre_protocol::GenerationParams::default(),
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
         on_delta,
+        |_| {},
     )
     .await;
     Ok((res, server.finish().await.len()))
@@ -521,7 +529,9 @@ mod fixture_tests {
     use bistre_protocol::{GenerationParams, ProviderDialect};
 
     use super::{MockServer, Scripted, keys, provider, sse_fixture, user_turn};
-    use crate::providers::{build_http_client, stream_completion};
+    use crate::providers::{
+        StreamCompletionRequest, StreamRequestOptions, build_http_client, stream_completion,
+    };
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -537,16 +547,24 @@ mod fixture_tests {
         let profile = provider(dialect, &format!("{}{base_suffix}", server.base()));
         let http = build_http_client()?;
         let cancel = AtomicBool::new(false);
+        let opts = StreamRequestOptions {
+            private_requests: true,
+            ..StreamRequestOptions::default()
+        };
         let outcome = stream_completion(
-            &http,
-            &profile,
-            &keys(&["fixture-key"]),
-            "fixture-model",
-            "",
-            &user_turn("hello"),
-            GenerationParams::default(),
-            true,
-            &cancel,
+            StreamCompletionRequest {
+                client: &http,
+                provider: &profile,
+                keys: &keys(&["fixture-key"]),
+                model: "fixture-model",
+                system_prompt: "",
+                history: &user_turn("hello"),
+                gen_params: GenerationParams::default(),
+                data_dir: None,
+                options: &opts,
+                cancel_flag: &cancel,
+            },
+            |_| {},
             |_| {},
         )
         .await?;

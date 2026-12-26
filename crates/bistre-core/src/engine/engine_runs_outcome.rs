@@ -143,7 +143,7 @@ impl DurableRun<'_> {
         Option<crate::run_commit::PendingWalletSettlement>,
     ) {
         self.retry_started = None;
-        step.extra_reservations.clear();
+        drop(step.surcharge_reservation.take());
         crate::turn_context::finalize_step_metrics(
             self.storage,
             self.services,
