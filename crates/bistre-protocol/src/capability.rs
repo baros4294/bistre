@@ -8,7 +8,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use crate::path_utils::{normalize_path_lexical, normalize_windows_verbatim};
+#[cfg(any(windows, test))]
+use crate::path_utils::strip_windows_verbatim_path;
+use crate::path_utils::{
+    canonicalize_existing_ancestor, normalize_path_lexical, normalize_windows_verbatim,
+};
 use crate::{BistreError, DiagnosticKey, MoneyMicros, ToolRiskTier, TrustPreset};
 
 const CAPABILITY_DOMAIN_SEP: &[u8] = b"bistre.capability.v1\0";
@@ -730,33 +734,110 @@ impl CapabilityAuthority {
     }
 }
 
-fn normalize_root(path: &Path) -> PathBuf {
+fn normalize_root_lexical(path: &Path) -> PathBuf {
     let stripped = normalize_windows_verbatim(path.to_path_buf());
     normalize_path_lexical(&stripped)
 }
 
+fn normalize_root(path: &Path) -> PathBuf {
+    let lexical = normalize_root_lexical(path);
+    normalize_root_lexical(&canonicalize_existing_ancestor(&lexical))
+}
+
 fn normalize_roots(roots: &[PathBuf]) -> Vec<PathBuf> {
-    let mut out = Vec::with_capacity(roots.len());
+    let mut out: Vec<PathBuf> = Vec::with_capacity(roots.len());
     for root in roots {
         let norm = normalize_root(root);
-        if !norm.as_os_str().is_empty() && !out.iter().any(|existing| existing == &norm) {
+        if !norm.as_os_str().is_empty() && !out.iter().any(|existing| paths_equal(existing, &norm))
+        {
             out.push(norm);
         }
     }
     out
 }
 
-fn path_is_within(candidate: &Path, bound: &Path) -> bool {
-    if cfg!(windows) {
-        let c = candidate.to_string_lossy().to_ascii_lowercase();
-        let b = bound.to_string_lossy().to_ascii_lowercase();
-        let b_trimmed = b.trim_end_matches(['\\', '/']);
-        c == b_trimmed
-            || c.strip_prefix(b_trimmed)
-                .is_some_and(|rest| rest.starts_with('\\') || rest.starts_with('/'))
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WindowsRootKind {
+    Drive(u8),
+    Unc,
+    RootOnly,
+    Relative,
+}
+
+#[cfg(any(windows, test))]
+fn parse_windows_path(raw: &str) -> Option<(WindowsRootKind, Vec<String>)> {
+    let stripped = strip_windows_verbatim_path(PathBuf::from(raw));
+    let unified = stripped.to_string_lossy().replace('/', "\\");
+    let (kind, rest) = if let Some(unc) = unified.strip_prefix("\\\\") {
+        (WindowsRootKind::Unc, unc)
+    } else if let [drive, b':', b'\\', ..] = unified.as_bytes()
+        && drive.is_ascii_alphabetic()
+        && let Some(after) = unified.get(3..)
+    {
+        (WindowsRootKind::Drive(drive.to_ascii_lowercase()), after)
+    } else if let Some(rooted) = unified.strip_prefix('\\') {
+        (WindowsRootKind::RootOnly, rooted)
     } else {
-        candidate == bound || candidate.starts_with(bound)
+        (WindowsRootKind::Relative, unified.as_str())
+    };
+    let mut segs = Vec::new();
+    for seg in rest.split('\\') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            return None;
+        }
+        segs.push(seg.to_owned());
     }
+    if kind == WindowsRootKind::Unc && segs.len() < 2 {
+        return None;
+    }
+    Some((kind, segs))
+}
+
+#[cfg(any(windows, test))]
+fn strip_windows_path_prefix(candidate: &str, bound: &str) -> Option<PathBuf> {
+    let (cand_kind, cand_segs) = parse_windows_path(candidate)?;
+    let (bound_kind, bound_segs) = parse_windows_path(bound)?;
+    if cand_kind != bound_kind || cand_segs.len() < bound_segs.len() {
+        return None;
+    }
+    let matches = bound_segs
+        .iter()
+        .zip(cand_segs.iter())
+        .all(|(b, c)| b.eq_ignore_ascii_case(c));
+    if !matches {
+        return None;
+    }
+    let mut rel = PathBuf::new();
+    for seg in cand_segs.iter().skip(bound_segs.len()) {
+        rel.push(seg);
+    }
+    Some(rel)
+}
+
+fn strip_path_prefix(candidate: &Path, bound: &Path) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        strip_windows_path_prefix(&candidate.to_string_lossy(), &bound.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        match candidate.strip_prefix(bound) {
+            Ok(rel) => Some(rel.to_path_buf()),
+            Err(_) => None,
+        }
+    }
+}
+
+fn paths_equal(a: &Path, b: &Path) -> bool {
+    strip_path_prefix(a, b).is_some_and(|rel| rel.as_os_str().is_empty())
+}
+
+fn path_is_within(candidate: &Path, bound: &Path) -> bool {
+    strip_path_prefix(candidate, bound).is_some()
 }
 
 fn has_path_escape(raw: &str) -> bool {
@@ -806,14 +887,14 @@ fn validate_reissue_fresh(
 }
 
 fn intersect_roots(prev: &[PathBuf], fresh: &[PathBuf]) -> Vec<PathBuf> {
-    let mut out = Vec::new();
+    let mut out: Vec<PathBuf> = Vec::new();
     for a in prev {
-        if fresh.iter().any(|b| path_is_within(a, b)) && !out.iter().any(|e| e == a) {
+        if fresh.iter().any(|b| path_is_within(a, b)) && !out.iter().any(|e| paths_equal(e, a)) {
             out.push(a.clone());
         }
     }
     for b in fresh {
-        if prev.iter().any(|a| path_is_within(b, a)) && !out.iter().any(|e| e == b) {
+        if prev.iter().any(|a| path_is_within(b, a)) && !out.iter().any(|e| paths_equal(e, b)) {
             out.push(b.clone());
         }
     }
@@ -835,29 +916,96 @@ fn is_symlink_or_reparse(path: &Path) -> std::io::Result<bool> {
     }
 }
 
-fn verify_canonical_child_root(bound: &Path, norm: &Path) -> Result<PathBuf, CapabilityError> {
+fn relative_via_canonical_ancestor(norm_lex: &Path, canon_bound: &Path) -> Option<PathBuf> {
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    let mut cur = norm_lex;
+    let mut matched: Option<PathBuf> = None;
+    loop {
+        match std::fs::canonicalize(cur) {
+            Ok(canon_cur) => {
+                let norm_cur = normalize_root_lexical(&canon_cur);
+                if paths_equal(&norm_cur, canon_bound) {
+                    let mut rel = PathBuf::new();
+                    for seg in tail.iter().rev() {
+                        rel.push(seg);
+                    }
+                    matched = Some(rel);
+                } else if matched.is_some() {
+                    break;
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return None,
+        }
+        let Some(name) = cur.file_name() else {
+            break;
+        };
+        let Some(parent) = cur.parent() else {
+            break;
+        };
+        tail.push(name.to_os_string());
+        cur = parent;
+    }
+    matched
+}
+
+fn resolve_relative_to_bound(
+    bound: &Path,
+    norm_lex: &Path,
+) -> Result<Option<(Option<PathBuf>, PathBuf)>, CapabilityError> {
     let widening = || CapabilityError::WideningAttempt {
         field: "workspace_roots",
     };
-    let canon_bound = match std::fs::canonicalize(bound) {
-        Ok(c) => normalize_root(&c),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(norm.to_path_buf()),
+    let bound_lex = normalize_root_lexical(bound);
+    if bound_lex.is_absolute() && !norm_lex.is_absolute() {
+        return Ok(None);
+    }
+    let canon_bound = match std::fs::canonicalize(&bound_lex) {
+        Ok(c) => Some(normalize_root_lexical(&c)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => return Err(widening()),
     };
-    let rel = norm
-        .strip_prefix(bound)
-        .or_else(|_| norm.strip_prefix(&canon_bound))
-        .map_err(|_| widening())?;
+    if let Some(ref cb) = canon_bound
+        && let Some(rel) = strip_path_prefix(norm_lex, cb)
+    {
+        return Ok(Some((Some(cb.clone()), rel)));
+    }
+    if let Some(rel) = strip_path_prefix(norm_lex, &bound_lex) {
+        return Ok(Some((canon_bound, rel)));
+    }
+    let Some(cb) = canon_bound else {
+        return Ok(None);
+    };
+    if let Some(rel) = relative_via_canonical_ancestor(norm_lex, &cb) {
+        return Ok(Some((Some(cb), rel)));
+    }
+    Ok(None)
+}
+
+fn verify_canonical_child_root(
+    canon_bound: Option<PathBuf>,
+    norm_lex: &Path,
+    rel: &Path,
+) -> Result<PathBuf, CapabilityError> {
+    let widening = || CapabilityError::WideningAttempt {
+        field: "workspace_roots",
+    };
+    let Some(canon_bound) = canon_bound else {
+        return Ok(norm_lex.to_path_buf());
+    };
     let mut cur = canon_bound.clone();
+    let mut missing = false;
     for comp in rel.components() {
         match comp {
             Component::CurDir => {}
             Component::Normal(seg) => {
                 cur.push(seg);
-                match is_symlink_or_reparse(&cur) {
-                    Ok(false) => {}
-                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => break,
-                    Ok(true) | Err(_) => return Err(widening()),
+                if !missing {
+                    match is_symlink_or_reparse(&cur) {
+                        Ok(false) => {}
+                        Err(err) if err.kind() == std::io::ErrorKind::NotFound => missing = true,
+                        Ok(true) | Err(_) => return Err(widening()),
+                    }
                 }
             }
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
@@ -867,7 +1015,7 @@ fn verify_canonical_child_root(bound: &Path, norm: &Path) -> Result<PathBuf, Cap
     }
     match std::fs::canonicalize(&cur) {
         Ok(canon_child) => {
-            let norm_child = normalize_root(&canon_child);
+            let norm_child = normalize_root_lexical(&canon_child);
             if path_is_within(&norm_child, &canon_bound) {
                 Ok(norm_child)
             } else {
@@ -886,21 +1034,28 @@ fn narrow_roots(
     let Some(req) = requested else {
         return Ok(parent.to_vec());
     };
-    let mut out = Vec::with_capacity(req.len());
+    let mut out: Vec<PathBuf> = Vec::with_capacity(req.len());
     for raw in req {
         if raw.components().any(|c| matches!(c, Component::ParentDir)) {
             return Err(CapabilityError::WideningAttempt {
                 field: "workspace_roots",
             });
         }
-        let norm = normalize_root(raw);
-        let Some(bound) = parent.iter().find(|bound| path_is_within(&norm, bound)) else {
+        let norm_lex = normalize_root_lexical(raw);
+        let mut matched = None;
+        for bound in parent {
+            if let Some(found) = resolve_relative_to_bound(bound, &norm_lex)? {
+                matched = Some(found);
+                break;
+            }
+        }
+        let Some((canon_bound, rel)) = matched else {
             return Err(CapabilityError::WideningAttempt {
                 field: "workspace_roots",
             });
         };
-        let verified = verify_canonical_child_root(bound, &norm)?;
-        if !out.iter().any(|existing| existing == &verified) {
+        let verified = verify_canonical_child_root(canon_bound, &norm_lex, &rel)?;
+        if !out.iter().any(|existing| paths_equal(existing, &verified)) {
             out.push(verified);
         }
     }
