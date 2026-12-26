@@ -4,6 +4,56 @@ import 'package:flutter/foundation.dart' show VoidCallback;
 
 import '../../../../bridge/bistre_engine.dart';
 import '../folio_controller_base.dart';
+import '../thread_store.dart';
+
+/// Upper bound matching Rust's `list_nodes_window_on` cap.
+const int kMaxRenderProjectionWindow = 500;
+
+String _renderProjectionKey(FolioControllerBase ctrl, String threadId) {
+  final store = ctrl.threadStore;
+  final visible = ctrl.visibleBranchNodes;
+  final streaming = ctrl.isStreaming;
+  final showThink = ctrl.prefs.uiPrefs.showThinkingCards;
+  final showTools = ctrl.prefs.uiPrefs.showToolCards;
+  return '$threadId|${visible.length}|${visible.firstOrNull?.id}|'
+      '${visible.lastOrNull?.id}|${store.branchSelectionVersion}|'
+      '$streaming|$showThink|$showTools|${store.pinnedContextNodeId}|'
+      '${store.threadExtrasVersion}|${store.pinnedNodeIds.length}';
+}
+
+int _activeProjectionWindowLimit(ThreadStore store) {
+  final loaded = store.nodes.length;
+  if (loaded <= 0) return ThreadStore.kFeedPage;
+  return loaded.clamp(ThreadStore.kFeedPage, kMaxRenderProjectionWindow);
+}
+
+EngineRenderProjection _prependProjectionPage(
+  EngineRenderProjection current,
+  EngineRenderProjection older,
+) {
+  final existingKeys = <String>{for (final r in current.rows) r.key};
+  final mergedRows = <EngineRenderRow>[
+    for (final r in older.rows)
+      if (!existingKeys.contains(r.key)) r,
+    ...current.rows,
+  ];
+  return EngineRenderProjection(
+    schemaVersion: current.schemaVersion,
+    threadId: current.threadId,
+    rows: mergedRows,
+    visibleNodeCount: current.visibleNodeCount + older.visibleNodeCount,
+    navTurnCount: mergedRows.where((r) => r.isNavigableTurn).length,
+    committedToolCallIds: <String>{
+      ...older.committedToolCallIds,
+      ...current.committedToolCallIds,
+    },
+    trailingLiveSteps: current.trailingLiveSteps,
+    trailingDurationMs: current.trailingDurationMs,
+    trailingHasSignature: current.trailingHasSignature,
+    hasEarlier: older.hasEarlier,
+    oldestNodeId: older.oldestNodeId ?? current.oldestNodeId,
+  );
+}
 
 /// Runs render-projection sync alongside store fan-out for [FolioControllerBase.notify].
 void dispatchControllerNotify(
@@ -18,6 +68,49 @@ void dispatchControllerNotify(
     onContextUsage: ctrl.syncContextUsage,
     onAggregate: onAggregate,
   );
+}
+
+/// Loads the next older projected page using [EngineRenderProjection.oldestNodeId]
+/// and prepends its rows cleanly onto [FolioControllerBase.threadStore.renderProjection].
+Future<bool> loadEarlierRenderProjectionPage(FolioControllerBase ctrl) async {
+  if (ctrl.session.disposed) return false;
+  final store = ctrl.threadStore;
+  final threadId = store.activeThread?.id;
+  final current = store.renderProjection;
+  final cursor = current.oldestNodeId;
+  if (threadId == null ||
+      current.threadId != threadId ||
+      !current.hasEarlier ||
+      cursor == null) {
+    return false;
+  }
+  final seq = ++store.renderProjectionSeq;
+  final req = EngineRenderProjectionRequest(
+    threadId: threadId,
+    selectedChildren: Map<String, int>.of(store.selectedChildIndex),
+    showThinkingCards: ctrl.prefs.uiPrefs.showThinkingCards,
+    showToolCards: ctrl.prefs.uiPrefs.showToolCards,
+    beforeNodeId: cursor,
+    limit: ThreadStore.kFeedPage,
+  );
+  try {
+    final older = await ctrl.gateway.getThreadRenderProjection(req);
+    if (seq != store.renderProjectionSeq ||
+        ctrl.session.disposed ||
+        store.activeThread?.id != threadId) {
+      return false;
+    }
+    store
+      ..renderProjection = _prependProjectionPage(current, older)
+      ..renderProjectionKey = _renderProjectionKey(ctrl, threadId);
+    return older.rows.isNotEmpty;
+  } on Object catch (e) {
+    if (seq == store.renderProjectionSeq && !ctrl.session.disposed) {
+      store.renderProjectionKey = null;
+      ctrl.noteNonFatal('render_projection', e);
+    }
+    return false;
+  }
 }
 
 /// Synchronizes [FolioControllerBase.threadStore.renderProjection] from Rust
@@ -40,24 +133,17 @@ void syncThreadRenderProjection(
     }
     return;
   }
-  final visible = ctrl.visibleBranchNodes;
-  final streaming = ctrl.isStreaming;
-  final showThink = ctrl.prefs.uiPrefs.showThinkingCards;
-  final showTools = ctrl.prefs.uiPrefs.showToolCards;
-  final key =
-      '$threadId|${visible.length}|${visible.firstOrNull?.id}|'
-      '${visible.lastOrNull?.id}|${store.branchSelectionVersion}|'
-      '$streaming|$showThink|$showTools|${store.pinnedContextNodeId}|'
-      '${store.threadExtrasVersion}|${store.pinnedNodeIds.length}';
+  final key = _renderProjectionKey(ctrl, threadId);
   if (key == store.renderProjectionKey) return;
   store.renderProjectionKey = key;
   final seq = ++store.renderProjectionSeq;
   final req = EngineRenderProjectionRequest(
     threadId: threadId,
     selectedChildren: Map<String, int>.of(store.selectedChildIndex),
-    showThinkingCards: showThink,
-    showToolCards: showTools,
-    isStreaming: streaming,
+    showThinkingCards: ctrl.prefs.uiPrefs.showThinkingCards,
+    showToolCards: ctrl.prefs.uiPrefs.showToolCards,
+    isStreaming: ctrl.isStreaming,
+    limit: _activeProjectionWindowLimit(store),
   );
   unawaited(
     ctrl.gateway
