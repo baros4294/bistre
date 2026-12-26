@@ -150,7 +150,11 @@ Future<Finder> scrollToDiagnosticLog(WidgetTester t) async {
       '2026-12-02T12:00:00Z [WARN] [provider] http_400_heal code=heal_gemini_step_list';
   final gw =
       wireOtaCheckGateway(
-          check: makeOtaCheck('2.5.0', '2.5.0', available: false),
+          check: makeOtaCheck(
+            kTestCoreVersion,
+            kTestCoreVersion,
+            available: false,
+          ),
           autoCheck: false,
         )
         ..on<String>('getDiagnosticLog', (_) => log)
