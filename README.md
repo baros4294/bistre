@@ -81,7 +81,7 @@ apps/bistre_app           Thin pure-Widgets Flutter UI (zero HTTP, SQL, or domai
 crates/bistre-ffi         Direct dart:ffi C ABI bridge & 16 ms delta coalescing (IPC-only on desktop)
 crates/bistre-ipc-client  Desktop Named Pipe / Unix domain socket mux client & daemon relaunch
 crates/bistre-core        Providers, SSE, tokenizer, compaction, tools, MCP, Wallet Shield
-crates/bistre-storage     Single-writer SQLite WAL actor, Expand-Contract migrations (v25), FTS5 search
+crates/bistre-storage     Single-writer SQLite WAL actor, canonical Schema v1, FTS5 search
 crates/bistre-crypto      Offline Ed25519 signature verification & OS secret vault traits
 crates/bistre-protocol    Shared domain types, MoneyMicros, and typed DiagnosticKey codes
 crates/bistre-daemon      Active-scoped desktop daemon (IPC, housekeeping, OS sleep guard)
