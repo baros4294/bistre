@@ -1798,3 +1798,62 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
         "self files must not self-trigger: {self_findings:?}"
     );
 }
+
+#[test]
+fn doc_checks_flag_retired_legacy_refs_and_agents_md_budget() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_doc_stale_legacy_ref_test")?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join(".agents/skills/plan")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(
+        &root.join("docs/UI_DESIGN.md"),
+        concat!(
+            "# UI\n",
+            "Clean Living Folio reading stream with direct dart:ffi bridge.\n",
+            "Retired: FRB, flutter_rust_bridge, layout_mode, message bubbles, cards/bubbles, bubbles mode.\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join(".agents/skills/plan/SKILL.md"),
+        "Run bistre-lint-ast and just guard before merge.\n",
+    )?;
+    let oversized_agents = format!("# AGENTS.md\n{}\n", "a".repeat(7100));
+    crate::io_util::write_string(&root.join("AGENTS.md"), &oversized_agents)?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    let stale: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "doc-stale-ref")
+        .collect();
+    assert_eq!(
+        stale.len(),
+        8,
+        "expected 8 doc-stale-ref findings, got: {stale:?}"
+    );
+    assert!(
+        !stale
+            .iter()
+            .any(|f| f.file == "docs/UI_DESIGN.md" && f.line == 2),
+        "clean line must not trigger doc-stale-ref: {stale:?}"
+    );
+    assert!(
+        stale
+            .iter()
+            .any(|f| f.file == ".agents/skills/plan/SKILL.md"
+                && f.message.contains("bistre-lint-ast"))
+    );
+    assert!(
+        stale
+            .iter()
+            .any(|f| f.file == ".agents/skills/plan/SKILL.md" && f.message.contains("just guard"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.file == "AGENTS.md" && f.rule == "agents-md-budget"),
+        "expected agents-md-budget finding, got: {findings:?}"
+    );
+    Ok(())
+}

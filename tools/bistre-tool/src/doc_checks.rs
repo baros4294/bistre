@@ -17,6 +17,17 @@ static STALE_SPEC_REF_RE: LazyLock<Option<Regex>> =
         },
     );
 
+static STALE_LEGACY_REF_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let pat = r"(?i)\b(?:frb|flutter_rust_bridge|layout_mode|message\s+bubbles?|cards/bubbles|bubbles\s+mode|bistre[-_]lint[-_]ast|just\s+guard)\b";
+    match Regex::new(pat) {
+        Ok(re) => Some(re),
+        Err(_) => None,
+    }
+});
+
+const AGENTS_MD_MAX_LINES: usize = 70;
+const AGENTS_MD_MAX_BYTES: usize = 7000;
+
 const REPO_PATH_PREFIXES: &[&str] = &[
     "apps/",
     "crates/",
@@ -420,21 +431,68 @@ fn scan_stale_spec_refs(rel: &str, line_no: usize, line: &str, findings: &mut Ve
     }
 }
 
-/// Verifies `just <recipe>` commands, explicit repo-relative paths in backticks, and
-/// absence of deleted internal spec/ADR citations across `AGENTS.md`, `SOUL.md`,
-/// `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`,
-/// `docs/*.md`, and `.agents/skills/*/SKILL.md`.
+fn scan_stale_legacy_refs(rel: &str, line_no: usize, line: &str, findings: &mut Vec<Finding>) {
+    let Some(re) = STALE_LEGACY_REF_RE.as_ref() else {
+        return;
+    };
+    let bytes = line.as_bytes();
+    for m in re.find_iter(line) {
+        if m.as_str().eq_ignore_ascii_case("frb")
+            && (m.start().checked_sub(1).and_then(|i| bytes.get(i)) == Some(&b'-')
+                || bytes.get(m.end()) == Some(&b'-'))
+        {
+            continue;
+        }
+        findings.push(Finding::error(
+            rel,
+            line_no,
+            "doc-stale-ref",
+            format!(
+                "Retired legacy reference `{}` in documentation.",
+                m.as_str()
+            ),
+            "Update or remove the retired reference to match current architecture and tooling.",
+        ));
+    }
+}
+
+fn check_agents_md_budget(rel: &str, text: &str, findings: &mut Vec<Finding>) {
+    if rel != "AGENTS.md" {
+        return;
+    }
+    let line_count = text.lines().count();
+    let byte_count = text.len();
+    if line_count > AGENTS_MD_MAX_LINES || byte_count > AGENTS_MD_MAX_BYTES {
+        findings.push(Finding::error(
+            rel,
+            1,
+            "agents-md-budget",
+            format!(
+                "AGENTS.md exceeds budget ({line_count} lines, {byte_count} bytes; limit <= {AGENTS_MD_MAX_LINES} lines and <= {AGENTS_MD_MAX_BYTES} bytes)."
+            ),
+            "Tighten AGENTS.md prose so it stays within its declared line and byte budget.",
+        ));
+    }
+}
+
+/// Verifies `just <recipe>` commands, explicit repo-relative paths in backticks,
+/// absence of deleted internal spec/ADR or retired legacy citations, and the
+/// `AGENTS.md` size/line budget across `AGENTS.md`, `SOUL.md`, `README.md`,
+/// `CONTRIBUTING.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `docs/*.md`,
+/// and `.agents/skills/*/SKILL.md`.
 pub fn check_doc_refs(repo_root: &Path, findings: &mut Vec<Finding>) {
     let recipes = read_string_opt(&repo_root.join("justfile")).map(|t| parse_justfile_recipes(&t));
     for rel in collect_doc_files(repo_root) {
         let Some(text) = read_string_opt(&repo_root.join(&rel)) else {
             continue;
         };
+        check_agents_md_budget(&rel, &text, findings);
         let mut in_fence = false;
         let mut fence_shell = false;
         for (idx, line) in text.lines().enumerate() {
             let line_no = idx + 1;
             scan_stale_spec_refs(&rel, line_no, line, findings);
+            scan_stale_legacy_refs(&rel, line_no, line, findings);
             let trimmed = line.trim_start();
             if trimmed.starts_with("```") {
                 if in_fence {

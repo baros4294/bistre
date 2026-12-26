@@ -352,7 +352,7 @@ class EnginePowerGuardStatus {
       );
 }
 
-/// Shared optional typed-object JSON-RPC call helper for FRB gateway mixins.
+/// Shared optional typed-object JSON-RPC call helper for FFI gateway mixins.
 Future<T?> frbRpcOpt<T>(
   String method,
   T Function(Map<String, Object?>) parse, [

@@ -20,7 +20,7 @@ writes:
    - `R1 (Low)`: isolated local change with no schema, API, security, or data-loss impact.
    - `R2 (Production)`: multi-file change, public interface edit, state migration, or shared utility edit.
    - `R3 (High Assurance)`: auth/permissions, cryptography, Wallet Shield, concurrency, or process/safety paths.
-4. Subtract first and challenge the layer: before adding anything, ask what can be deleted; before patching anything, ask what whole layer should be replaced. Plan a clean first-principles replacement over local patches or compatibility shims while preserving layer boundaries.
+4. Subtract first and challenge the layer: before adding anything, ask what can be deleted; before patching anything, ask what whole layer should be replaced. Plan a clean first-principles replacement over local patches, backward-compatibility or legacy migration shims, silent heuristics, coarse approximations, or arbitrary fallback defaults (use exact ground-truth sources) while preserving layer boundaries.
 5. Decompose into an ordered sequence of atomic edits. List exact file paths, symbols to touch, what to delete or reuse, the automated check that locks the invariant permanently, and the verification command for each step. Stop scope the moment extra polish stops moving real user value.
 6. Summarize scope, file map, abstention/repro status, decisions, rejected alternatives, and risk tier before editing.
 
