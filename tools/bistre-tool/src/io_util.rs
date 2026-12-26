@@ -135,6 +135,35 @@ pub(crate) fn sleep_ms(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 
+pub(crate) fn strip_windows_verbatim_str(raw: &str) -> String {
+    if let Some(unc) = raw
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| raw.strip_prefix(r"\\?\unc\"))
+    {
+        return format!(r"\\{unc}");
+    }
+    if let Some(local) = raw.strip_prefix(r"\\?\") {
+        return local.to_owned();
+    }
+    raw.to_owned()
+}
+
+pub(crate) fn canonicalize_existing_dir(path: &Path) -> PathBuf {
+    match fs::canonicalize(path) {
+        Ok(canon) => {
+            #[cfg(windows)]
+            {
+                PathBuf::from(strip_windows_verbatim_str(&canon.to_string_lossy()))
+            }
+            #[cfg(not(windows))]
+            {
+                canon
+            }
+        }
+        Err(_) => path.to_path_buf(),
+    }
+}
+
 #[expect(
     clippy::disallowed_methods,
     reason = "bistre-tool creates isolated per-run scratch dirs for perf harnesses."
@@ -148,7 +177,7 @@ pub(crate) fn create_scratch_dir(prefix: &str) -> Result<PathBuf, String> {
     let dir = base.join(format!("{prefix}_{pid}_{nanos}"));
     fs::create_dir_all(&dir)
         .map_err(|err| format!("failed to create scratch dir {}: {err}", dir.display()))?;
-    Ok(dir)
+    Ok(canonicalize_existing_dir(&dir))
 }
 
 pub fn find_repo_root() -> Result<PathBuf, String> {

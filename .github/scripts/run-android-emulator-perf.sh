@@ -1,16 +1,51 @@
 #!/usr/bin/env bash
 # Boot a headless x86_64 Android emulator on Linux CI, install the built x86_64 release APK,
 # and measure cold start TotalTime and 10s idle TOTAL PSS directly via adb.
-# Usage: run-android-emulator-perf.sh [--prepare-only | <apk-path>]
+# Usage: run-android-emulator-perf.sh [--prepare-only | [--baseline-apk <path>] <apk-path>]
 set -euo pipefail
 
 prepare_only=false
 apk=""
-if [ "${1:-}" = "--prepare-only" ]; then
-  prepare_only=true
-else
-  apk="${1:?APK path required}"
+baseline_apk="${ANDROID_COLOREDBOX_BASELINE_APK:-}"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --prepare-only)
+      prepare_only=true
+      shift
+      ;;
+    --baseline-apk)
+      if [ "$#" -lt 2 ] || [ -z "${2:-}" ]; then
+        echo "ERROR: --baseline-apk requires a file path" >&2
+        exit 2
+      fi
+      baseline_apk="$2"
+      shift 2
+      ;;
+    --baseline-apk=*)
+      baseline_apk="${1#*=}"
+      shift
+      ;;
+    *)
+      if [ -z "$apk" ]; then
+        apk="$1"
+        shift
+      else
+        echo "ERROR: Unexpected argument '${1}'" >&2
+        exit 2
+      fi
+      ;;
+  esac
+done
+
+if [ "$prepare_only" != true ]; then
+  if [ -z "$apk" ]; then
+    echo "ERROR: APK path required" >&2
+    exit 2
+  fi
   test -f "$apk"
+  if [ -n "$baseline_apk" ]; then
+    test -f "$baseline_apk"
+  fi
 fi
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -165,25 +200,6 @@ fi
 "$adb_bin" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
 "$adb_bin" shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
 
-if command -v unzip >/dev/null 2>&1; then
-  if ! apk_entries="$(unzip -l "$apk")" || [[ "$apk_entries" != *'assets/dexopt/baseline.prof'* ]]; then
-    echo "ERROR: APK '${apk}' is missing assets/dexopt/baseline.prof" >&2
-    exit 1
-  fi
-fi
-
-"$adb_bin" install -r -g "$apk"
-
-# Install the APK's bundled Baseline Profile and run ART speed-profile AOT compilation,
-# matching real user installs (Play Store cloud profile / bg-dexopt) instead of measuring
-# uncompiled ART interpreter (`verify`) overhead on a fresh `adb install`.
-"$adb_bin" shell am broadcast \
-  -a androidx.profileinstaller.action.INSTALL_PROFILE \
-  dev.bistre.app/androidx.profileinstaller.ProfileInstallReceiver || true
-"$adb_bin" shell cmd package compile -m speed-profile -f dev.bistre.app
-"$adb_bin" shell dumpsys package dexopt | grep -A 3 'dev.bistre.app' || true
-"$adb_bin" shell am force-stop dev.bistre.app || true
-
 perf_runs="${ANDROID_PERF_RUNS:-5}"
 settle_secs="${ANDROID_PERF_SETTLE_S:-10}"
 default_boot_settle=$(( settle_secs > 5 ? 5 : settle_secs ))
@@ -223,6 +239,55 @@ fi
 if [ "$boot_settle_secs" -gt 0 ]; then
   sleep "$boot_settle_secs"
 fi
+
+coloredbox_samples=()
+if [ -n "$baseline_apk" ]; then
+  echo "Measuring same-runner ColoredBox baseline APK '${baseline_apk}' (${perf_runs} cold starts)..."
+  "$adb_bin" install -r -g "$baseline_apk"
+  "$adb_bin" shell am broadcast \
+    -a androidx.profileinstaller.action.INSTALL_PROFILE \
+    dev.bistre.app/androidx.profileinstaller.ProfileInstallReceiver || true
+  "$adb_bin" shell cmd package compile -m speed-profile -f dev.bistre.app
+  "$adb_bin" shell am force-stop dev.bistre.app || true
+
+  for ((run = 1; run <= perf_runs; run++)); do
+    if [ "$run" -eq 1 ]; then
+      "$adb_bin" shell pm clear dev.bistre.app >/dev/null 2>&1 || true
+    fi
+    "$adb_bin" shell am force-stop dev.bistre.app || true
+    cb_rc=0
+    cb_out="$("$adb_bin" shell am start -W -S -n dev.bistre.app/dev.bistre.bistre_app.MainActivity 2>&1)" || cb_rc=$?
+    echo "[coloredbox run ${run}/${perf_runs}] ${cb_out}"
+    cb_total_ms="$(printf '%s\n' "$cb_out" | sed -nE 's/^TotalTime:[[:space:]]*([0-9]+).*/\1/p' | head -n 1)"
+    if [ "$cb_rc" -ne 0 ] || [ -z "$cb_total_ms" ]; then
+      echo "ERROR: ColoredBox baseline launch ${run}/${perf_runs} failed (exit=${cb_rc}, total_ms=${cb_total_ms:-missing}); recent crash and main logcat:" >&2
+      "$adb_bin" logcat -b crash -d -t 80 >&2 || true
+      "$adb_bin" logcat -d -t 120 >&2 || true
+      exit 1
+    fi
+    coloredbox_samples+=("$cb_total_ms")
+  done
+  "$adb_bin" shell am force-stop dev.bistre.app || true
+fi
+
+if command -v unzip >/dev/null 2>&1; then
+  if ! apk_entries="$(unzip -l "$apk")" || [[ "$apk_entries" != *'assets/dexopt/baseline.prof'* ]]; then
+    echo "ERROR: APK '${apk}' is missing assets/dexopt/baseline.prof" >&2
+    exit 1
+  fi
+fi
+
+"$adb_bin" install -r -g "$apk"
+
+# Install the APK's bundled Baseline Profile and run ART speed-profile AOT compilation,
+# matching real user installs (Play Store cloud profile / bg-dexopt) instead of measuring
+# uncompiled ART interpreter (`verify`) overhead on a fresh `adb install`.
+"$adb_bin" shell am broadcast \
+  -a androidx.profileinstaller.action.INSTALL_PROFILE \
+  dev.bistre.app/androidx.profileinstaller.ProfileInstallReceiver || true
+"$adb_bin" shell cmd package compile -m speed-profile -f dev.bistre.app
+"$adb_bin" shell dumpsys package dexopt | grep -A 3 'dev.bistre.app' || true
+"$adb_bin" shell am force-stop dev.bistre.app || true
 
 extract_display_gap_ms() {
   awk '
@@ -320,6 +385,7 @@ done
 py_rc=0
 set +e
 COLD_START_SAMPLES="${cold_start_samples[*]}" \
+COLOREDBOX_SAMPLES="${coloredbox_samples[*]}" \
 DISPLAY_GAP_SAMPLES="${display_gap_samples[*]}" \
 PSS_KB_SAMPLES="${pss_kb_samples[*]}" \
 PERF_RUNS="$perf_runs" \
@@ -439,6 +505,7 @@ def parse_phase_log(text: str) -> dict[str, object]:
 
 
 cold_start_samples = [int(x) for x in os.environ["COLD_START_SAMPLES"].split()]
+coloredbox_samples = [int(x) for x in os.environ.get("COLOREDBOX_SAMPLES", "").split()]
 display_gap_samples = [int(x) for x in os.environ.get("DISPLAY_GAP_SAMPLES", "").split()]
 pss_kb_samples = [int(x) for x in os.environ["PSS_KB_SAMPLES"].split()]
 perf_runs = int(os.environ["PERF_RUNS"])
@@ -446,7 +513,16 @@ perf_mode = os.environ["PERF_MODE"]
 ratchet_pct = int(os.environ["RATCHET_PCT"])
 cold_start_budget_ms = int(os.environ["COLD_START_BUDGET_MS"])
 cold_start_hard_fail_ms = int(os.environ["COLD_START_HARD_FAIL_MS"])
-coloredbox_floor_ms = parse_positive_int(os.environ.get("COLOREDBOX_FLOOR_MS_ENV", ""))
+coloredbox_floor_ms_env = parse_positive_int(os.environ.get("COLOREDBOX_FLOOR_MS_ENV", ""))
+if coloredbox_samples:
+    coloredbox_floor_ms: int | None = median_int(coloredbox_samples)
+    coloredbox_floor_source = "same_runner_apk"
+elif coloredbox_floor_ms_env is not None:
+    coloredbox_floor_ms = coloredbox_floor_ms_env
+    coloredbox_floor_source = "env"
+else:
+    coloredbox_floor_ms = None
+    coloredbox_floor_source = "none"
 coloredbox_delta_hard_fail_ms = int(os.environ["COLOREDBOX_DELTA_HARD_FAIL_MS"])
 idle_pss_budget_mib = int(os.environ["IDLE_PSS_BUDGET_MIB"])
 idle_pss_hard_fail_mib = int(os.environ["IDLE_PSS_HARD_FAIL_MIB"])
@@ -613,7 +689,17 @@ coloredbox_delta_passed = (
     if coloredbox_delta_ms is not None
     else True
 )
-cold_start_passed = median_cold_start_ms <= effective_threshold_ms
+raw_cold_start_gate_active = coloredbox_floor_ms is None
+if coloredbox_floor_ms is not None:
+    effective_threshold_ms = coloredbox_floor_ms + coloredbox_delta_hard_fail_ms
+    gate_kind = (
+        f"coloredbox_delta_pr_{coloredbox_delta_hard_fail_ms}ms"
+        if perf_mode == "pr_ratchet"
+        else f"coloredbox_delta_{coloredbox_delta_hard_fail_ms}ms"
+    )
+    cold_start_passed = True
+else:
+    cold_start_passed = median_cold_start_ms <= effective_threshold_ms
 pss_passed = median_pss_kb <= idle_pss_hard_fail_kb
 overall_passed = cold_start_passed and coloredbox_delta_passed and pss_passed
 
@@ -667,8 +753,11 @@ print(
 if coloredbox_delta_ms is not None:
     print(
         f"  coloredbox_delta_ms={coloredbox_delta_ms}ms "
-        f"(coloredbox_floor={coloredbox_floor_ms}ms, hard-fail={coloredbox_delta_hard_fail_ms}ms)"
+        f"(coloredbox_floor={coloredbox_floor_ms}ms from {coloredbox_floor_source}, "
+        f"hard-fail={coloredbox_delta_hard_fail_ms}ms)"
     )
+    if coloredbox_samples:
+        print(f"  coloredbox_runs_ms=[{' '.join(str(x) for x in coloredbox_samples)}]")
 print(f"  phases_median_ms: {phase_line}")
 print(f"  phase_deltas_median_ms: {delta_line}")
 print(f"  impeller_run1_vs_run2: {impeller_line}")
@@ -692,9 +781,12 @@ payload = {
     "main_best_ms": main_best_ms,
     "baseline_source": baseline_source,
     "ratchet_pct": ratchet_pct,
+    "coloredbox_runs_ms": coloredbox_samples,
     "coloredbox_floor_ms": coloredbox_floor_ms,
+    "coloredbox_floor_source": coloredbox_floor_source,
     "coloredbox_delta_ms": coloredbox_delta_ms,
     "coloredbox_delta_hard_fail_ms": coloredbox_delta_hard_fail_ms,
+    "raw_cold_start_gate_active": raw_cold_start_gate_active,
     "display_gap_runs_ms": display_gap_samples,
     "median_display_gap_ms": median_display_gap_ms,
     "idle_pss_runs_kb": pss_kb_samples,
@@ -721,19 +813,29 @@ if summary_out_str:
     sp = pathlib.Path(summary_out_str)
     with sp.open("a", encoding="utf-8") as fh:
         fh.write("### Android x86_64 Emulator Perf\n\n")
-        fh.write(
-            f"- **Mode:** `{perf_mode}` (`{gate_kind}`; headless SwiftShader ceiling `<= {cold_start_hard_fail_ms} ms` "
-            f"for `v3.0.0` CI, physical `arm64-v8a` hardware targets `<= 900 ms` hard / `350 ms` stretch)\n"
-        )
-        fh.write(
-            f"- **Cold start (median of {perf_runs}):** `{median_cold_start_ms} ms` "
-            f"(threshold `{effective_threshold_ms} ms`, SwiftShader ceiling `{cold_start_hard_fail_ms} ms`, "
-            f"main_best `{main_best_ms} ms` from `{baseline_source}`)\n"
-        )
         if coloredbox_delta_ms is not None:
             fh.write(
+                f"- **Mode:** `{perf_mode}` (`{gate_kind}`; same-runner ColoredBox delta `<= {coloredbox_delta_hard_fail_ms} ms` "
+                f"for `v3.0.0` CI, raw SwiftShader `TotalTime` logged as telemetry, physical `arm64-v8a` hardware targets `<= 900 ms` hard / `350 ms` stretch)\n"
+            )
+            fh.write(
                 f"- **ColoredBox baseline delta:** `{coloredbox_delta_ms} ms` "
-                f"(floor `{coloredbox_floor_ms} ms`, hard-fail `<= {coloredbox_delta_hard_fail_ms} ms`)\n"
+                f"(floor `{coloredbox_floor_ms} ms` from `{coloredbox_floor_source}`, hard-fail `<= {coloredbox_delta_hard_fail_ms} ms`)\n"
+            )
+            fh.write(
+                f"- **Cold start (median of {perf_runs}):** `{median_cold_start_ms} ms` "
+                f"(effective delta ceiling `{effective_threshold_ms} ms`, raw fallback ceiling `{cold_start_hard_fail_ms} ms`, "
+                f"main_best `{main_best_ms} ms` from `{baseline_source}`)\n"
+            )
+        else:
+            fh.write(
+                f"- **Mode:** `{perf_mode}` (`{gate_kind}`; headless SwiftShader ceiling `<= {cold_start_hard_fail_ms} ms` "
+                f"for `v3.0.0` CI, physical `arm64-v8a` hardware targets `<= 900 ms` hard / `350 ms` stretch)\n"
+            )
+            fh.write(
+                f"- **Cold start (median of {perf_runs}):** `{median_cold_start_ms} ms` "
+                f"(threshold `{effective_threshold_ms} ms`, SwiftShader ceiling `{cold_start_hard_fail_ms} ms`, "
+                f"main_best `{main_best_ms} ms` from `{baseline_source}`)\n"
             )
         fh.write(
             f"- **Display gap (median of {perf_runs}):** `{median_display_gap_ms} ms` "

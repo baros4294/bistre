@@ -2282,3 +2282,99 @@ fn settings_ui_parity_requires_explicit_classification_on_every_field() -> Resul
     );
     Ok(())
 }
+
+#[test]
+fn perf_matches_windows_daemon_cim_json() {
+    use crate::perf::{ProcessMemory, normalize_windows_match_path, parse_windows_daemon_cim_json};
+
+    assert_eq!(
+        normalize_windows_match_path(r"\\?\C:\Users\runneradmin\AppData\Local\Temp\bistre\data\"),
+        "c:/users/runneradmin/appdata/local/temp/bistre/data"
+    );
+    assert_eq!(
+        normalize_windows_match_path(r"\\?\UNC\server\share\bistre\data"),
+        "//server/share/bistre/data"
+    );
+
+    let cim_array = r#"[
+        {
+            "ProcessId": 1001,
+            "CommandLine": "\"C:\\bistre\\bistre-daemon.exe\" --active-scoped --data-dir C:\\Users\\runneradmin\\AppData\\Local\\Temp\\other\\data",
+            "WorkingSetSize": 99000000,
+            "PrivatePageCount": 55000000,
+            "ThreadCount": 9
+        },
+        {
+            "ProcessId": 2002,
+            "CommandLine": "\"C:\\bistre\\bistre-daemon.exe\" --active-scoped --data-dir \"\\\\?\\C:\\Users\\runneradmin\\AppData\\Local\\Temp\\bistre_perf_rel_[1]\\data\"",
+            "WorkingSetSize": 18874368,
+            "PrivatePageCount": 10485760,
+            "ThreadCount": 6
+        }
+    ]"#;
+    let matched = parse_windows_daemon_cim_json(
+        cim_array,
+        &[
+            r"C:\Users\runneradmin\AppData\Local\Temp\bistre_perf_rel_[1]\data",
+            r"C:\Users\RUNNER~1\AppData\Local\Temp\bistre_perf_rel_[1]\data",
+        ],
+    );
+    assert_eq!(
+        matched,
+        Some(ProcessMemory {
+            working_set_bytes: 18_874_368,
+            private_bytes: Some(10_485_760),
+            thread_count: Some(6),
+        })
+    );
+
+    let single_obj = r#"{
+        "ProcessId": 3003,
+        "CommandLine": "C:\\bistre\\bistre-daemon.exe --active-scoped --data-dir C:\\Users\\runneradmin\\Temp\\run0\\data",
+        "WorkingSetSize": 16777216,
+        "PageFileUsage": 8192,
+        "ThreadCount": 5
+    }"#;
+    assert_eq!(
+        parse_windows_daemon_cim_json(single_obj, &[r"C:\Users\runneradmin\Temp\run0\data"]),
+        Some(ProcessMemory {
+            working_set_bytes: 16_777_216,
+            private_bytes: Some(8_192 * 1024),
+            thread_count: Some(5),
+        })
+    );
+    assert_eq!(
+        parse_windows_daemon_cim_json(single_obj, &[r"C:\Users\RUNNER~1\Temp\run0\data"]),
+        None
+    );
+    assert_eq!(
+        parse_windows_daemon_cim_json("", &[r"C:\Users\runneradmin\Temp\run0\data"]),
+        None
+    );
+}
+
+#[test]
+fn perf_reads_daemon_pid_canonical_scratch() -> Result<(), String> {
+    use crate::perf::parse_daemon_pid_file;
+
+    let root = crate::io_util::create_scratch_dir("bistre_perf_pid_test")?;
+    let canon =
+        std::fs::canonicalize(&root).map_err(|err| format!("canonicalize failed: {err}"))?;
+    let expected = crate::io_util::strip_windows_verbatim_str(&canon.to_string_lossy());
+    assert_eq!(root.to_string_lossy(), expected);
+
+    let pid_file = root.join("daemon.pid");
+    assert_eq!(parse_daemon_pid_file(&pid_file), None);
+
+    crate::io_util::write_string(&pid_file, "4242\n")?;
+    assert_eq!(parse_daemon_pid_file(&pid_file), Some(4242));
+
+    crate::io_util::write_string(&pid_file, "0\n")?;
+    assert_eq!(parse_daemon_pid_file(&pid_file), None);
+
+    crate::io_util::write_string(&pid_file, "not-a-pid")?;
+    assert_eq!(parse_daemon_pid_file(&pid_file), None);
+
+    let _cleanup = std::fs::remove_dir_all(&root);
+    Ok(())
+}
