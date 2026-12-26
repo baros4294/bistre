@@ -25,6 +25,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -508,6 +509,30 @@ class MainActivityTest {
         engine.destroy()
     }
 
+    @Test
+    fun waitForFirstFrameDisplayedHoldsBootstrapUntilOnFlutterUiDisplayed() {
+        val (activity, messenger) = createActivityWithChannels()
+        val pending = messenger.invokeDeferred(
+            AndroidHostContract.DESKTOP_HOST_CHANNEL,
+            AndroidHostContract.METHOD_WAIT_FOR_FIRST_FRAME_DISPLAYED,
+        )
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertNull(
+            "waitForFirstFrameDisplayed must stay pending until onFlutterUiDisplayed completes Frame 1",
+            pending.get(),
+        )
+
+        activity.onFlutterUiDisplayed()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(ChannelOutcome.Success(true), pending.get())
+
+        val immediate = messenger.invokeSync(
+            AndroidHostContract.DESKTOP_HOST_CHANNEL,
+            AndroidHostContract.METHOD_WAIT_FOR_FIRST_FRAME_DISPLAYED,
+        )
+        assertEquals(true, immediate)
+    }
+
     private sealed interface ChannelOutcome {
         data class Success(val value: Any?) : ChannelOutcome
         data class Error(val code: String, val message: String?, val details: Any?) : ChannelOutcome
@@ -564,6 +589,22 @@ class MainActivityTest {
                 ref.set(decodeReply(reply))
             }
             return ref.get() ?: throw AssertionError("Handler for $channel/$method did not reply synchronously")
+        }
+
+        fun invokeDeferred(
+            channel: String,
+            method: String,
+            args: Any? = null,
+        ): AtomicReference<ChannelOutcome> {
+            val handler = handlers[channel]
+                ?: throw AssertionError("No handler registered for channel $channel")
+            val encoded = StandardMethodCodec.INSTANCE.encodeMethodCall(MethodCall(method, args))
+            encoded.rewind()
+            val ref = AtomicReference<ChannelOutcome>()
+            handler.onMessage(encoded) { reply ->
+                ref.set(decodeReply(reply))
+            }
+            return ref
         }
 
         fun invokeAsync(channel: String, method: String, args: Any? = null): ChannelOutcome {

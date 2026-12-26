@@ -20,6 +20,7 @@ import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import android.view.Choreographer
 import android.view.DragEvent
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -72,6 +73,9 @@ class MainActivity : FlutterActivity() {
     private var prewarmedVaultKey: Future<Result<ByteArray>>? = null
     private var vaultKeyRequested: Boolean = false
     private var postFramePrewarmStarted: Boolean = false
+    private var firstFrameReleaseScheduled: Boolean = false
+    private var firstFrameDrawCompleted: Boolean = false
+    private var pendingFirstFrameResult: MethodChannel.Result? = null
     internal val mirrorSyncScheduleCountForTest = AtomicInteger(0)
     internal val isAudioPlayerInitializedForTest: Boolean
         get() = audioPlayer != null
@@ -249,6 +253,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onFlutterUiDisplayed() {
         super.onFlutterUiDisplayed()
+        scheduleFirstFrameBootstrapRelease()
         if (postFramePrewarmStarted) return
         postFramePrewarmStarted = true
         listenForDrops()
@@ -273,6 +278,30 @@ class MainActivity : FlutterActivity() {
                 SafWorkspaceMirror.pruneStaleTermuxStaging(appContext)
             }
         }
+    }
+
+    private fun scheduleFirstFrameBootstrapRelease() {
+        if (firstFrameDrawCompleted) {
+            deliverPendingFirstFrameResult()
+            return
+        }
+        if (firstFrameReleaseScheduled) return
+        firstFrameReleaseScheduled = true
+        // Wait for the Choreographer traversal that runs Flutter's OnPreDrawListener and
+        // ViewRootImpl.reportDrawFinished() so ActivityTaskManager logs Displayed before
+        // Dart starts FFI/l10n/engine bootstrap on the merged Platform/UI thread.
+        Choreographer.getInstance().postFrameCallback {
+            lifecycleCoordinator.postMain {
+                firstFrameDrawCompleted = true
+                deliverPendingFirstFrameResult()
+            }
+        }
+    }
+
+    private fun deliverPendingFirstFrameResult() {
+        val pending = pendingFirstFrameResult ?: return
+        pendingFirstFrameResult = null
+        lifecycleCoordinator.deliverSuccess(pending, true)
     }
 
     override fun onFlutterUiNoLongerDisplayed() {}
@@ -896,6 +925,14 @@ class MainActivity : FlutterActivity() {
                 AndroidHostContract.METHOD_CONSUME_PENDING_HANDOFFS -> {
                     result.success(consumePendingHandoffs())
                 }
+                AndroidHostContract.METHOD_WAIT_FOR_FIRST_FRAME_DISPLAYED -> {
+                    if (firstFrameDrawCompleted) {
+                        result.success(true)
+                    } else {
+                        lifecycleCoordinator.deliverSuccess(pendingFirstFrameResult, true)
+                        pendingFirstFrameResult = result
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
@@ -1097,6 +1134,7 @@ class MainActivity : FlutterActivity() {
         pendingTermuxPermResult = null
         lifecycleCoordinator.deliverSuccess(pendingNotifPermResult, null)
         pendingNotifPermResult = null
+        deliverPendingFirstFrameResult()
         completePendingTts(false)
         runCatching { ttsEngine?.shutdown() }
         ttsEngine = null

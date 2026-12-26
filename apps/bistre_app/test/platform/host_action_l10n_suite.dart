@@ -483,6 +483,7 @@ void main() {
       AndroidHostContract.powerGuardChannel,
       AndroidHostContract.methodConsumePendingSharedText,
       AndroidHostContract.methodConsumePendingHandoffs,
+      AndroidHostContract.methodWaitForFirstFrameDisplayed,
       AndroidHostContract.methodStartAgentService,
       AndroidHostContract.callbackPowerEvent,
       ...AndroidHostContract.androidDesktopHostCallbacks,

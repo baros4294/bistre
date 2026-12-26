@@ -220,6 +220,48 @@ void registerColdStartHandoffsCases() {
     expect(l10n.activeLocale, 'en');
     expect(l10n.tRawKey('app.title'), 'Bistre');
   });
+
+  test('waitForFirstFrameDisplayed gates Android bootstrap until host signals Frame 1 display', () async {
+    BistreAndroidHostCallbacks.resetFirstFrameGateForTest();
+    const hostChannel = MethodChannel(AndroidHostContract.desktopHostChannel);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final gateCompleter = Completer<bool>();
+    var hostCalls = 0;
+    messenger.setMockMethodCallHandler(hostChannel, (call) async {
+      if (call.method == AndroidHostContract.methodWaitForFirstFrameDisplayed) {
+        hostCalls++;
+        return gateCompleter.future;
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(hostChannel, null);
+      BistreAndroidHostCallbacks.resetFirstFrameGateForTest();
+    });
+
+    // Off-Android platforms bypass the host channel completely.
+    await BistreAndroidHostCallbacks.waitForFirstFrameDisplayed(
+      isAndroidOverride: false,
+    );
+    expect(hostCalls, 0);
+
+    // On Android, bootstrap waits until the host resolves waitForFirstFrameDisplayed.
+    var released = false;
+    final waitFuture =
+        BistreAndroidHostCallbacks.waitForFirstFrameDisplayed(
+          isAndroidOverride: true,
+        ).then((_) {
+          released = true;
+        });
+    await Future<void>.delayed(Duration.zero);
+    expect(hostCalls, 1);
+    expect(released, isFalse);
+
+    gateCompleter.complete(true);
+    await waitFuture;
+    expect(released, isTrue);
+  });
 }
 
 class _RecordingAssetBundle extends CachingAssetBundle {

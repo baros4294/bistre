@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Invokes [method] on [channel], returning [fallback] on null/platform/missing-plugin errors.
@@ -46,9 +47,10 @@ class AndroidHostContract {
     callbackMediaPlaybackFailed,
   };
 
-  // Dart-to-Host cold-start replay methods on `bistre/desktop_host`.
+  // Dart-to-Host cold-start replay and Frame 1 display gate methods on `bistre/desktop_host`.
   static const methodConsumePendingSharedText = 'consumePendingSharedText',
-      methodConsumePendingHandoffs = 'consumePendingHandoffs';
+      methodConsumePendingHandoffs = 'consumePendingHandoffs',
+      methodWaitForFirstFrameDisplayed = 'waitForFirstFrameDisplayed';
 
   // Typed `HostHandoff` envelope keys, kinds, and payload keys.
   static const handoffKeyId = 'id',
@@ -331,6 +333,35 @@ class BistreAndroidHostCallbacks {
         ))?.trim() ??
         '';
     return t.isEmpty ? null : t;
+  }
+
+  static Future<void>? _firstFrameDisplayed;
+
+  @visibleForTesting
+  static void resetFirstFrameGateForTest() {
+    _firstFrameDisplayed = null;
+  }
+
+  /// Waits for Android `MainActivity.onFlutterUiDisplayed()` plus the first
+  /// `ViewRootImpl` draw traversal before running heavy post-first-frame
+  /// bootstrap on Flutter's merged Platform/UI thread. No-op off Android.
+  static Future<void> waitForFirstFrameDisplayed({
+    MethodChannel channel = const MethodChannel(_C.desktopHostChannel),
+    bool? isAndroidOverride,
+    Duration timeout = const Duration(milliseconds: 2000),
+  }) {
+    if (!(isAndroidOverride ?? Platform.isAndroid)) {
+      return Future<void>.value();
+    }
+    final cached = _firstFrameDisplayed;
+    if (cached != null && isAndroidOverride == null) return cached;
+    final future = invokeHostChannel<bool>(
+      channel,
+      _C.methodWaitForFirstFrameDisplayed,
+      true,
+    ).timeout(timeout, onTimeout: () => true).then((_) {});
+    if (isAndroidOverride == null) _firstFrameDisplayed = future;
+    return future;
   }
 
   static Future<List<HostHandoff>> consumePendingHandoffs({

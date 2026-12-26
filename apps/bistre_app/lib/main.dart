@@ -139,20 +139,34 @@ Future<void> main(List<String> args) async {
     debugPrint(
       '[BISTRE_PERF] first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
     );
-    // Yield one event-loop turn so Android ViewRootImpl finishes Frame 1 window draw
-    // before l10n JSON decode and FFI loading run on the merged Platform/UI thread.
-    Timer.run(() {
-      unawaited(
-        _bootstrapAfterFirstFrame(
-          l10nController: l10nController,
-          folioController: folioController,
-        ),
-      );
-    });
+    unawaited(
+      _startBootstrapAfterDisplay(
+        bootClock: bootClock,
+        l10nController: l10nController,
+        folioController: folioController,
+      ),
+    );
   });
 
   runApp(
     BistreApp(l10nController: l10nController, folioController: folioController),
+  );
+}
+
+Future<void> _startBootstrapAfterDisplay({
+  required Stopwatch bootClock,
+  required BistreLocalizationController l10nController,
+  required FolioController folioController,
+}) async {
+  // On Android, wait until MainActivity.onFlutterUiDisplayed() and ViewRootImpl
+  // finish Frame 1 draw so heavy FFI/l10n/SQLite bootstrap never stalls Displayed.
+  await BistreAndroidHostCallbacks.waitForFirstFrameDisplayed();
+  debugPrint(
+    '[BISTRE_PERF] bootstrap_start_ms=${bootClock.elapsedMilliseconds}',
+  );
+  await _bootstrapAfterFirstFrame(
+    l10nController: l10nController,
+    folioController: folioController,
   );
 }
 
@@ -252,12 +266,15 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(
-        BistreAndroidHostCallbacks.consumePendingHandoffs().then((xs) {
-          if (mounted) xs.forEach(ctrl.enqueueHostHandoff);
-        }),
-      );
+      unawaited(_consumePendingHandoffsAfterDisplay(ctrl));
     });
+  }
+
+  Future<void> _consumePendingHandoffsAfterDisplay(FolioController ctrl) async {
+    await BistreAndroidHostCallbacks.waitForFirstFrameDisplayed();
+    if (!mounted) return;
+    final xs = await BistreAndroidHostCallbacks.consumePendingHandoffs();
+    if (mounted) xs.forEach(ctrl.enqueueHostHandoff);
   }
 
   @override

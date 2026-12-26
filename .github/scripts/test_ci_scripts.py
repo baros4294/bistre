@@ -106,6 +106,12 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("android-arm64-16kb", pr_ci_workflow["selected_jobs"])
         self.assertEqual(ci_planner.format_outputs(pr_ci_workflow)["android"], "true")
 
+        pr_emu_script = ci_planner.plan_single_pr(
+            [".github/scripts/run-android-emulator-perf.sh"], NO_FLAGS
+        )
+        self.assertIn("android-arm64-16kb", pr_emu_script["selected_jobs"])
+        self.assertEqual(ci_planner.format_outputs(pr_emu_script)["android"], "true")
+
         ffi_flags = {**NO_FLAGS, "touches_ffi_abi": True}
         pr_ffi = ci_planner.plan_single_pr(["crates/bistre-ffi/src/lib.rs"], ffi_flags)
         self.assertNotIn("android-arm64-16kb", pr_ffi["selected_jobs"])
@@ -120,12 +126,21 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("github.event_name == 'pull_request'", apk_job)
         self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", apk_job)
 
+        emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
+        self.assertIn("github.event_name == 'pull_request'", emu_job)
+        self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", emu_job)
+
         gate_job = ci_text.split("  ci-gate:\n", 1)[1]
         plan_android_line = next(
             line for line in gate_job.splitlines() if "PLAN_ANDROID:" in line
         )
         self.assertIn("github.event_name == 'pull_request'", plan_android_line)
         self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", plan_android_line)
+        plan_android_perf_line = next(
+            line for line in gate_job.splitlines() if "PLAN_ANDROID_PERF:" in line
+        )
+        self.assertIn("github.event_name == 'pull_request'", plan_android_perf_line)
+        self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", plan_android_perf_line)
 
     def test_plan_single_pr_callgrind_core_crate_routing(self) -> None:
         trigger_paths = [

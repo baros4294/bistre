@@ -529,7 +529,10 @@ def plan_single_pr(
             elif f.startswith(".github/scripts/"):
                 script_jobs = GITHUB_SCRIPT_JOBS.get(f, ALL_JOBS)
                 extra_jobs.update(script_jobs)
-                if f == ".github/scripts/gradle-maven-mirror.init.gradle.kts":
+                if f in (
+                    ".github/scripts/gradle-maven-mirror.init.gradle.kts",
+                    ".github/scripts/run-android-emulator-perf.sh",
+                ):
                     has_direct_android_edit = True
                 if len(script_jobs) == len(ALL_JOBS):
                     has_dart_guard = True
