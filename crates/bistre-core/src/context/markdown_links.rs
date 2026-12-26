@@ -26,11 +26,10 @@ pub(crate) fn for_each_markdown_link(text: &str, mut on_link: impl FnMut(&str, &
     }
     let mut emitted = 0_usize;
     for_each_non_fenced_region(text, |region| {
-        if emitted >= MAX_LINKS
-            || region.len() < MIN_LINK_BYTES
-            || !region.contains("](")
-            || !region.contains(')')
-        {
+        if emitted >= MAX_LINKS || region.len() < MIN_LINK_BYTES {
+            return;
+        }
+        if region.len() != text.len() && (!region.contains("](") || !region.contains(')')) {
             return;
         }
         scan_region(region, &mut emitted, &mut on_link);
@@ -43,6 +42,10 @@ fn has_candidate_markers(text: &str) -> bool {
 
 /// Single-pass `O(N)` line-boundary `CommonMark` fenced code block splitter.
 fn for_each_non_fenced_region(text: &str, mut on_region: impl FnMut(&str)) {
+    if !text.contains('`') && !text.contains('~') {
+        on_region(text);
+        return;
+    }
     let bytes = text.as_bytes();
     let len = bytes.len();
     let mut line_start = 0_usize;
@@ -264,11 +267,11 @@ fn skip_backtick_run(
 
 fn scan_label(
     region: &str,
+    bytes: &[u8],
     open_idx: usize,
     cursors: &mut RegionCursors,
     bt_index: &mut BacktickIndex,
 ) -> LabelScan {
-    let bytes = region.as_bytes();
     let mut pos = open_idx + 1;
     let mut has_escape = false;
     while pos < bytes.len() {
@@ -335,7 +338,7 @@ fn scan_region(region: &str, emitted: &mut usize, on_link: &mut impl FnMut(&str,
         }
 
         let (close_idx, has_escape) =
-            match scan_label(region, next_open, &mut cursors, &mut bt_index) {
+            match scan_label(region, bytes, next_open, &mut cursors, &mut bt_index) {
                 LabelScan::Found {
                     close_idx,
                     has_escape,

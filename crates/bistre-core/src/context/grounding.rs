@@ -42,13 +42,23 @@ impl GroundingSource {
         if url.is_empty() || url.len() > MAX_URL_BYTES {
             return None;
         }
-        let url = crate::url_parse::Url::parse_http_canonical(url)?;
+        let normalized_url = if is_canonical_simple_http_url(url) {
+            url.to_owned()
+        } else {
+            let Ok(parsed) = crate::url_parse::Url::parse(url) else {
+                return None;
+            };
+            if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+                return None;
+            }
+            parsed.into()
+        };
         let title = bounded(title, MAX_TITLE_CHARS);
         let cited_text = cited_text
             .map(|t| bounded(t, MAX_CITED_CHARS))
             .filter(|t| !t.is_empty());
         Some(Self {
-            url,
+            url: normalized_url,
             title,
             cited_text,
         })
@@ -63,6 +73,40 @@ impl GroundingSource {
     pub fn cited_text(&self) -> Option<&str> {
         self.cited_text.as_deref()
     }
+}
+
+/// Fast-path check for already-canonical lowercase ASCII `http(s)://domain/path` URLs
+/// that `Url::parse` would serialize identically without extra intermediate allocations.
+fn is_canonical_simple_http_url(url: &str) -> bool {
+    let Some(rest) = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    let bytes = rest.as_bytes();
+    let mut slash_idx = None;
+    let mut has_non_hex_label_char = false;
+    for (idx, &b) in bytes.iter().enumerate() {
+        if b == b'/' {
+            slash_idx = Some(idx);
+            break;
+        }
+        if matches!(b, b'g'..=b'w' | b'y'..=b'z' | b'-') {
+            has_non_hex_label_char = true;
+        } else if !matches!(b, b'a'..=b'f' | b'x' | b'0'..=b'9' | b'.') {
+            return false;
+        }
+    }
+    let Some(host_end) = slash_idx else {
+        return false;
+    };
+    if host_end == 0 || !has_non_hex_label_char {
+        return false;
+    }
+    bytes
+        .get(host_end..)
+        .is_some_and(|tail| tail.iter().all(|&b| b > 0x20 && b != 0x7F))
 }
 
 fn bounded(text: &str, max_chars: usize) -> String {
@@ -214,6 +258,9 @@ pub fn extract_markdown_link_sources(reply_text: &str) -> Vec<GroundingSource> {
         if out.len() < MAX_SOURCES_PER_TURN
             && let Some(src) = GroundingSource::parse(url, label, None)
         {
+            if out.is_empty() {
+                out.reserve(16);
+            }
             out.push(src);
         }
     });
