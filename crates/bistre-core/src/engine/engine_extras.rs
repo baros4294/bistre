@@ -34,12 +34,13 @@ impl InProcessEngine {
         Ok(ring.all_keys())
     }
 
-    pub(crate) fn send_with_attachments_inner(
+    pub(crate) fn send_with_attachments_and_context_inner(
         &self,
         thread_id: String,
         parent_id: Option<String>,
         user_content: &str,
         attachment_inputs: &[AttachmentInput],
+        context_items: &[bistre_protocol::ResolvedContextItem],
     ) -> BistreResult<NodeRecord> {
         let trimmed = user_content.trim();
         if trimmed.is_empty() && attachment_inputs.is_empty() {
@@ -49,11 +50,13 @@ impl InProcessEngine {
         for input in attachment_inputs {
             stored_attachments.push(attachments::ingest_attachment(&self.data_dir, input)?);
         }
-        self.send_with_stored_attachments_inner(
+        let sanitized_ctx = sanitize_context_attachments(context_items);
+        self.send_with_stored_attachments_and_context_inner(
             thread_id,
             parent_id,
             trimmed,
             &stored_attachments,
+            &sanitized_ctx,
             crate::agent::RunApprovalPolicy::INTERACTIVE,
         )
     }
@@ -66,23 +69,35 @@ impl InProcessEngine {
         stored_attachments: &[bistre_protocol::StoredAttachment],
         origin: crate::agent::RunApprovalPolicy,
     ) -> BistreResult<NodeRecord> {
+        self.send_with_stored_attachments_and_context_inner(
+            thread_id,
+            parent_id,
+            trimmed_content,
+            stored_attachments,
+            &[],
+            origin,
+        )
+    }
+
+    fn send_with_stored_attachments_and_context_inner(
+        &self,
+        thread_id: String,
+        parent_id: Option<String>,
+        trimmed_content: &str,
+        stored_attachments: &[bistre_protocol::StoredAttachment],
+        context_attachments: &[bistre_protocol::ResolvedContextItem],
+        origin: crate::agent::RunApprovalPolicy,
+    ) -> BistreResult<NodeRecord> {
         let trimmed = trimmed_content.trim().to_owned();
         if trimmed.is_empty() && stored_attachments.is_empty() {
             return Err(crate::tool_spill::err_invalid("empty_prompt"));
         }
         let turn = self.prepare_thread_turn(&thread_id, (None, None))?;
 
-        let meta_json = if stored_attachments.is_empty() {
-            Some(crate::goal::human_turn_meta())
-        } else {
-            Some(
-                serde_json::json!({
-                    crate::goal::TURN_ORIGIN_KEY: crate::goal::ORIGIN_HUMAN,
-                    "attachments": stored_attachments,
-                })
-                .to_string(),
-            )
-        };
+        let meta_json = Some(build_user_turn_meta(
+            stored_attachments,
+            context_attachments,
+        ));
 
         let effective_text = if trimmed.is_empty() {
             stored_attachments
@@ -327,4 +342,61 @@ impl InProcessEngine {
         self.shutdown_inner_with_timeouts(RUN_DRAIN_TIMEOUT, None)
             .await
     }
+}
+
+fn sanitize_context_attachments(
+    items: &[bistre_protocol::ResolvedContextItem],
+) -> Vec<bistre_protocol::ResolvedContextItem> {
+    const MAX_ITEM_BYTES: usize = crate::context::resolvers::MAX_RESOLVED_BYTES + 1024;
+    let mut out = Vec::new();
+    for item in items
+        .iter()
+        .take(crate::context::resolvers::MAX_MENTIONS_PER_CALL)
+    {
+        let content = item.content.trim();
+        if !item.ok || content.is_empty() {
+            continue;
+        }
+        let clipped = if content.len() > MAX_ITEM_BYTES {
+            let end = content.floor_char_boundary(MAX_ITEM_BYTES);
+            content.get(..end).unwrap_or("").to_owned()
+        } else {
+            content.to_owned()
+        };
+        out.push(bistre_protocol::ResolvedContextItem {
+            kind: item.kind,
+            target: item.target.trim().to_owned(),
+            label: item.label.trim().to_owned(),
+            content: clipped,
+            truncated: item.truncated || content.len() > MAX_ITEM_BYTES,
+            ok: true,
+            error_detail: None,
+        });
+    }
+    out
+}
+
+fn build_user_turn_meta(
+    stored_attachments: &[bistre_protocol::StoredAttachment],
+    context_attachments: &[bistre_protocol::ResolvedContextItem],
+) -> String {
+    if stored_attachments.is_empty() && context_attachments.is_empty() {
+        return crate::goal::human_turn_meta();
+    }
+    let mut map = serde_json::Map::new();
+    map.insert(
+        crate::goal::TURN_ORIGIN_KEY.to_owned(),
+        serde_json::Value::String(crate::goal::ORIGIN_HUMAN.to_owned()),
+    );
+    if !stored_attachments.is_empty()
+        && let Ok(val) = serde_json::to_value(stored_attachments)
+    {
+        map.insert("attachments".to_owned(), val);
+    }
+    if !context_attachments.is_empty()
+        && let Ok(val) = serde_json::to_value(context_attachments)
+    {
+        map.insert("context_attachments".to_owned(), val);
+    }
+    serde_json::Value::Object(map).to_string()
 }

@@ -263,6 +263,20 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
                 return;
             }
             if self.is_prod()
+                && (callee == "literal_choice" || callee.ends_with("::literal_choice"))
+                && !(self.rel == "crates/bistre-protocol/src/settings_ui/project.rs"
+                    && self.current_fn_name.as_deref() == Some("general_language_section"))
+            {
+                self.push(
+                    ep.span().start().line,
+                    "rust-literal-choice-outside-language",
+                    format!(
+                        "`{callee}(...)` hardcodes a non-localized settings choice outside `SettingId::Locale` language autonyms."
+                    ),
+                    "Use `choice(value, label_key, icon)` with a localized catalog key instead of `literal_choice`.",
+                );
+            }
+            if self.is_prod()
                 && !self.in_lazy_lock
                 && matches!(
                     callee.as_str(),

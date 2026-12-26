@@ -480,6 +480,8 @@ async fn auto_branch_fold_projects_renders_unfolds() -> Result<(), Box<dyn std::
             is_streaming: false,
             streaming_text: None,
             streaming_thinking: None,
+            before_node_id: None,
+            limit: None,
         })
         .await?;
     assert!(

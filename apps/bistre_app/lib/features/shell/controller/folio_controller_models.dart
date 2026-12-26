@@ -160,8 +160,8 @@ const Map<String, String> kImageMimeExt = <String, String>{
   'image/gif': 'gif',
 };
 
-/// Most workspace entries the `@` menu lists.
-const int kMaxWorkspaceEntries = 12;
+/// Most workspace entries the `@` menu indexes across mounted roots and subdirectories.
+const int kMaxWorkspaceEntries = 200;
 
 /// Longest tool output a timeline row keeps; the full output stays in the chat history.
 const int kMaxToolActivityOutputChars = 16 * 1024;

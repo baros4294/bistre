@@ -145,9 +145,9 @@ class _FolioComposerState extends State<FolioComposer> {
       );
       return;
     }
-    _textController.setTextCollapsed(
-      replaceComposerMentionToken(_textController.text, token),
-    );
+    final next = replaceComposerMentionToken(_textController.text, token);
+    _textController.setTextCollapsed(next);
+    _handleTextChanged(next);
     widget.focusNode.requestFocus();
   }
 
@@ -350,7 +350,10 @@ class _FolioComposerState extends State<FolioComposer> {
 
   Widget _buildTriggerMenu(BistreLocalizationController l10n) =>
       ListenableBuilder(
-        listenable: widget.controller.catalog,
+        listenable: Listenable.merge([
+          widget.controller.catalog,
+          widget.controller.threadStore,
+        ]),
         builder: (context, _) {
           final items = _buildTriggerItems(l10n);
           if (items.isEmpty) return const SizedBox.shrink();

@@ -448,6 +448,61 @@ fn doc_links_checks_html_src_and_href_relative_paths() -> Result<(), String> {
 }
 
 #[test]
+fn rejects_literal_choice_outside_language_autonyms() {
+    let bad_extra = r#"
+fn default_models_section() {
+    let _c = literal_choice("adaptive", "Adaptive");
+}
+"#;
+    let findings_extra = lint_one(
+        "crates/bistre-protocol/src/settings_ui/project_extra.rs",
+        bad_extra,
+    );
+    assert!(
+        findings_extra
+            .iter()
+            .any(|f| f.rule == "rust-literal-choice-outside-language"),
+        "expected rust-literal-choice-outside-language in project_extra.rs, got: {findings_extra:?}"
+    );
+
+    let bad_other_fn = r#"
+fn other_section() {
+    let _c = literal_choice("low", "Low");
+}
+"#;
+    let findings_other = lint_one(
+        "crates/bistre-protocol/src/settings_ui/project.rs",
+        bad_other_fn,
+    );
+    assert!(
+        findings_other
+            .iter()
+            .any(|f| f.rule == "rust-literal-choice-outside-language"),
+        "expected rust-literal-choice-outside-language in other_section, got: {findings_other:?}"
+    );
+
+    let good_lang = r#"
+pub(super) fn literal_choice(value: &str, literal: &str) -> (&str, &str) {
+    (value, literal)
+}
+
+fn general_language_section() {
+    let _en = literal_choice("en", "English");
+    let _vi = literal_choice("vi", "Tiếng Việt");
+    let _ar = literal_choice("ar", "العربية");
+}
+"#;
+    let findings_good = lint_one(
+        "crates/bistre-protocol/src/settings_ui/project.rs",
+        good_lang,
+    );
+    assert!(
+        findings_good.is_empty(),
+        "expected language autonyms to be allowed, got: {findings_good:?}"
+    );
+}
+
+#[test]
 fn doc_links_checks_agents_md_and_changelog_md() -> Result<(), String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
         "../../target/bistre-agents-links-test-{}-{}",

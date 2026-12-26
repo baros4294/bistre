@@ -678,3 +678,79 @@ fn unread_done_summary_uses_indexed_seeks() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn pinned_nodes_batched_512_and_branch_id_dag_plans_use_indexes() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("pin_plan.sqlite"))?;
+    let t1 = storage.create_thread(None, "Pins", ThreadMode::Act, None, None)?;
+    let t2 = storage.create_thread(None, "Other", ThreadMode::Act, None, None)?;
+    let other_node = storage.append_node(t2.id, None, NodeRole::User, "other".to_owned(), None)?;
+
+    let mut node_ids = Vec::with_capacity(512);
+    let mut parent = None;
+    for i in 0..512_usize {
+        let n = storage.append_node(
+            t1.id.clone(),
+            parent,
+            if i % 2 == 0 {
+                NodeRole::User
+            } else {
+                NodeRole::Assistant
+            },
+            format!("msg-{i}"),
+            None,
+        )?;
+        parent = Some(n.id.clone());
+        node_ids.push(n.id);
+    }
+    // Store pinned IDs in reverse order + include a cross-thread ID to verify chronological filtering.
+    let mut pinned_input: Vec<String> = node_ids.iter().rev().take(511).cloned().collect();
+    pinned_input.push(other_node.id);
+    storage.set_kv_meta(
+        format!("thread_pinned_nodes:{}", t1.id),
+        serde_json::to_string(&pinned_input)?,
+    )?;
+
+    let pinned = storage.list_pinned_nodes(&t1.id)?;
+    let got_ids: Vec<&str> = pinned.iter().map(|n| n.id.as_str()).collect();
+    let expected_ids: Vec<&str> = node_ids.iter().skip(1).map(String::as_str).collect();
+    assert_eq!(got_ids, expected_ids);
+
+    let conn = storage.open_reader()?;
+    let pin_sql = thread_queries::pinned_nodes_lookup_sql(4);
+    let [n0, n1, n2, n3, ..] = node_ids.as_slice() else {
+        return Err("expected at least 4 nodes".into());
+    };
+    let pin_plan = explain_plan(&conn, &pin_sql, params![&t1.id, n0, n1, n2, n3])?;
+    assert!(
+        !has_full_table_scan(&pin_plan, "nodes"),
+        "pin plan: {pin_plan:?}"
+    );
+
+    let head = node_ids.last().ok_or("missing head")?;
+    let id_plan = explain_plan(
+        &conn,
+        thread_queries::LIST_BRANCH_NODE_IDS_SQL,
+        params![&t1.id, head, MAX_BRANCH_DEPTH],
+    )?;
+    assert!(
+        !has_full_table_scan(&id_plan, "nodes"),
+        "branch id plan: {id_plan:?}"
+    );
+
+    let dag_plan = explain_plan(
+        &conn,
+        dag::WALK_DAG_BRANCH_SQL,
+        params![&t1.id, head, MAX_BRANCH_DEPTH],
+    )?;
+    assert!(
+        !has_full_table_scan(&dag_plan, "nodes"),
+        "dag walk plan: {dag_plan:?}"
+    );
+    assert!(
+        !has_full_table_scan(&dag_plan, "dag_edges"),
+        "dag edge plan: {dag_plan:?}"
+    );
+    Ok(())
+}

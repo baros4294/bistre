@@ -140,13 +140,14 @@ pub const UI_HIDDEN_META_KEYS: [&str; 5] = [
 pub struct ProjectedNodeMeta {
     pub slim_meta_json: Option<String>,
     pub attachments: Vec<StoredAttachment>,
+    pub context_chips: Vec<crate::ContextAttachmentChip>,
     pub interrupted: bool,
     pub truncated: bool,
 }
 
 /// Parses `NodeRecord.provider_meta_json` in a single pass, extracting `interrupted`,
-/// `truncated`, and `attachments` while stripping [`UI_HIDDEN_META_KEYS`] from the
-/// UI-visible metadata payload.
+/// `truncated`, `attachments`, and compact `context_chips` while stripping
+/// [`UI_HIDDEN_META_KEYS`] and raw context payloads from the UI-visible metadata payload.
 #[must_use]
 pub fn project_node_meta_single_pass(raw: Option<&str>) -> ProjectedNodeMeta {
     let Some(text) = raw else {
@@ -184,12 +185,31 @@ pub fn project_node_meta_single_pass(raw: Option<&str>) -> ProjectedNodeMeta {
             },
         )
         .unwrap_or_default();
+    let context_chips = map
+        .remove("context_attachments")
+        .and_then(|raw_ctx| {
+            match serde_json::from_value::<Vec<crate::ResolvedContextItem>>(raw_ctx) {
+                Ok(items) => Some(
+                    items
+                        .iter()
+                        .filter(|item| item.ok && !item.content.trim().is_empty())
+                        .map(crate::ContextAttachmentChip::from)
+                        .collect(),
+                ),
+                Err(err) => {
+                    tracing::debug!(error = %err, "parse node context attachments failed");
+                    None
+                }
+            }
+        })
+        .unwrap_or_default();
     for key in UI_HIDDEN_META_KEYS {
         map.remove(key);
     }
     ProjectedNodeMeta {
         slim_meta_json: Some(Value::Object(map).to_string()),
         attachments,
+        context_chips,
         interrupted,
         truncated,
     }

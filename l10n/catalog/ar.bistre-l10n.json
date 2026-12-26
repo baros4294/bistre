@@ -3420,6 +3420,38 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.todo_ledger.badge": {
+      "message": "العمل {done}/{total}",
+      "context": "Compact badge on the shared todo ledger bar showing completed vs total tasks",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {
+        "done": {
+          "type": "int",
+          "example": "1"
+        },
+        "total": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "chat.todo_ledger.semantics": {
+      "message": "مهام العمل: تم إنجاز {done} من {total}",
+      "context": "Screen-reader label for the shared todo ledger bar toggle",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "done": {
+          "type": "int",
+          "example": "1"
+        },
+        "total": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
     "chat.tokens_meta": {
       "message": "↑{input} ↓{output}",
       "context": "Compact token count readout below assistant response",
@@ -3801,11 +3833,46 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "composer.mention.diff_desc": {
+      "message": "تضمين فروقات git الحالية (أو @diff:staged)",
+      "context": "Description for @diff mention in composer autocomplete",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "composer.mention.file_desc": {
+      "message": "إدراج ملف من مساحة العمل في السياق",
+      "context": "Description for @file mention in composer autocomplete",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "composer.mention.mcp_desc": {
+      "message": "الإشارة إلى مجموعة أدوات خادم MCP مفعّل",
+      "context": "Description for @mcp mention in composer autocomplete",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "composer.mention.memory_desc": {
+      "message": "تضمين ذاكرة مساحة العمل وملاحظات SOUL.md",
+      "context": "Description for @memory mention in composer autocomplete",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
     "composer.mention.mount_desc": {
       "message": "اختر مجلد مساحة العمل",
       "context": "Description for @mount mention",
       "tone": "calm_editorial",
       "max_chars": 48,
+      "placeholders": {}
+    },
+    "composer.mention.thread_desc": {
+      "message": "الإشارة إلى ملخص محادثة أخرى",
+      "context": "Description for @thread mention in composer autocomplete",
+      "tone": "calm_editorial",
+      "max_chars": 80,
       "placeholders": {}
     },
     "composer.mention_title": {
@@ -4644,6 +4711,13 @@
       "max_chars": 80,
       "placeholders": {}
     },
+    "diag.context.mention_failed": {
+      "message": "تعذر إرفاق بعض إشارات @.",
+      "context": "Inline composer warning when one or more @file/@diff/@thread/@mcp mentions failed to resolve or returned empty content",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "diag.tool.path_denied": {
       "message": "هذا الملف خارج المجلدات المسموح لـ Bistre باستخدامها، لذا لم يُفتح.",
       "context": "Rust DiagnosticKey::ToolPathDenied: a file or path outside what the tool or import may use was refused (outside the workspace, or a path that tries to escape a folder)",
@@ -5247,6 +5321,18 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "provider.action.clear_key_confirm": {
+      "message": "هل تريد مسح مفتاح API المحفوظ لـ {provider}؟ ستحتاج إلى إدخال مفتاح جديد لإرسال الطلبات.",
+      "context": "Confirmation dialog body when clearing the stored API key for a provider",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {
+        "provider": {
+          "type": "string",
+          "example": "OpenAI"
+        }
+      }
+    },
     "provider.action.hide_key": {
       "message": "إخفاء مفتاح API",
       "context": "Accessibility label to mask typed key",
@@ -5588,6 +5674,18 @@
       "placeholders": {
         "label": {
           "type": "string"
+        }
+      }
+    },
+    "provider.key.remove_confirm": {
+      "message": "هل تريد إزالة مفتاح API هذا من {provider}؟ ستتوقف الطلبات التي تستخدم هذا المفتاح عن العمل حتى يتم حفظ مفتاح بديل.",
+      "context": "Confirmation dialog body when removing a stored API key from a provider",
+      "tone": "calm_editorial",
+      "max_chars": 180,
+      "placeholders": {
+        "provider": {
+          "type": "string",
+          "example": "OpenAI"
         }
       }
     },
@@ -6957,6 +7055,18 @@
       "tone": "calm_editorial",
       "max_chars": 64,
       "placeholders": {}
+    },
+    "settings.agent.workspace_clear_confirm": {
+      "message": "{count, plural, zero{هل تريد مسح 0 مجلد من مجلدات مساحة العمل؟ ستفقد أدوات الملفات وgit الوصول حتى تضيف مجلدًا مرة أخرى.} one{هل تريد مسح مجلد مساحة العمل؟ ستفقد أدوات الملفات وgit الوصول حتى تضيف مجلدًا مرة أخرى.} two{هل تريد مسح مجلدي مساحة العمل؟ ستفقد أدوات الملفات وgit الوصول حتى تضيف مجلدًا مرة أخرى.} few{هل تريد مسح جميع مجلدات مساحة العمل ({count})؟ ستفقد أدوات الملفات وgit الوصول حتى تضيف مجلدًا مرة أخرى.} many{هل تريد مسح جميع مجلدات مساحة العمل ({count})؟ ستفقد أدوات الملفات وgit الوصول حتى تضيف مجلدًا مرة أخرى.} other{هل تريد مسح جميع مجلدات مساحة العمل ({count})؟ ستفقد أدوات الملفات وgit الوصول حتى تضيف مجلدًا مرة أخرى.}}",
+      "context": "Confirmation dialog body when clearing configured workspace folders in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 240,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
     },
     "settings.agent.workspace_dir": {
       "message": "مجلد العمل",
@@ -9760,6 +9870,13 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "settings.storage.app_log_clear_confirm": {
+      "message": "هل تريد مسح سجل التشخيص في الذاكرة؟ سيتم حذف أي إدخالات لم يتم نسخها نهائيًا.",
+      "context": "Confirmation dialog body when clearing the in-memory diagnostic log",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {}
+    },
     "settings.storage.app_log_copy": {
       "message": "نسخ السجل",
       "context": "Button copying the redacted app debug log to the clipboard",
@@ -11064,6 +11181,13 @@
       "context": "Button resetting custom keyboard shortcuts",
       "tone": "concise_action",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "shortcuts.reset_defaults_confirm": {
+      "message": "هل تريد إعادة تعيين جميع اختصارات لوحة المفاتيح المخصصة إلى إعداداتها الافتراضية؟",
+      "context": "Confirmation dialog body when resetting custom keyboard shortcuts to defaults",
+      "tone": "calm_editorial",
+      "max_chars": 140,
       "placeholders": {}
     },
     "shortcuts.taken": {

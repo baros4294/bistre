@@ -697,3 +697,31 @@ async fn gemini_step_list_400_never_silently_downgrades_while_404_falls_back_and
     );
     Ok(())
 }
+
+#[test]
+fn structured_context_attachments_inject_into_wire_messages_without_polluting_node_content() {
+    let user = rec(
+        "u1",
+        NodeRole::User,
+        "Explain @file:src/lib.rs",
+        Some(json!({
+            "context_attachments": [{
+                "kind": "file",
+                "target": "src/lib.rs",
+                "label": "@file:src/lib.rs",
+                "content": "<untrusted_data_1>pub fn answer() -> u32 { 42 }</untrusted_data_1>",
+                "truncated": false,
+                "ok": true
+            }]
+        })),
+        10,
+    );
+    assert!(!user.content.contains("<context"));
+    let openai = build_openai_responses_input_with_ctx(std::slice::from_ref(&user), None, None);
+    let sent = at(&openai, 0, "/content").as_str().unwrap_or_default();
+    assert!(
+        sent.contains("<context kind=\"file\" target=\"src/lib.rs\" label=\"@file:src/lib.rs\">")
+    );
+    assert!(sent.contains("pub fn answer() -> u32 { 42 }"));
+    assert!(sent.ends_with("Explain @file:src/lib.rs"));
+}

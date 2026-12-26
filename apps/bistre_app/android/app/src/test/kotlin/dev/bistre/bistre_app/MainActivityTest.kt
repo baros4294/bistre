@@ -223,6 +223,44 @@ class MainActivityTest {
     }
 
     @Test
+    fun backgroundTransitionRunsMirrorSyncOnceAndLauncherVectorLoads() {
+        val (activity, _) = createActivityWithChannels()
+        val ctrl = controller!!
+
+        ctrl.pause()
+        assertEquals("onPause must not schedule mirror sync", 0, activity.mirrorSyncScheduleCountForTest.get())
+
+        ctrl.stop()
+        assertEquals("onStop must schedule mirror sync once", 1, activity.mirrorSyncScheduleCountForTest.get())
+
+        val launcherIcon = activity.resources.getDrawable(R.mipmap.ic_launcher, activity.theme)
+        assertNotNull("Adaptive VectorDrawable ic_launcher must load", launcherIcon)
+    }
+
+    @Test
+    fun obtainDataKeyBeforeFlutterUiDisplayedInitsTlsVerifierOnce() {
+        val tlsInitCalls = AtomicInteger(0)
+        MainActivity.tlsVerifierInitHook = {
+            tlsInitCalls.incrementAndGet()
+            true
+        }
+        VaultKeyStore.backendOverride = InMemoryAesKeyBackend()
+        val ctrl = Robolectric.buildActivity(MainActivity::class.java).create()
+        controller = ctrl
+        val activity = ctrl.get()
+        val messenger = FakeBinaryMessenger()
+        activity.registerMethodChannels(messenger)
+
+        val keyOutcome = messenger.invokeAsync("dev.bistre.app/vault_key", "obtainDataKey")
+        assertTrue("Expected vault key success, got $keyOutcome", keyOutcome is ChannelOutcome.Success)
+        assertEquals(1, tlsInitCalls.get())
+
+        activity.onFlutterUiDisplayed()
+        activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
+        assertEquals("onFlutterUiDisplayed must not re-init TLS verifier", 1, tlsInitCalls.get())
+    }
+
+    @Test
     fun termuxAndPhoneUseChannelsDispatchStatusesPermissionsAndFallback() {
         val (activity, messenger) = createActivityWithChannels()
 

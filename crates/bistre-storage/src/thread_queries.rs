@@ -8,7 +8,7 @@
 //! - single-snapshot live storage reference collection (`collect_live_storage_refs`)
 //! - precomputed fork plan outside `BEGIN IMMEDIATE` (`prepare_fork_plan`)
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use bistre_protocol::{
     BistreResult, DiagnosticKey, MoneyMicros, NodeRecord, NodeRole, ThreadSummary,
@@ -16,7 +16,7 @@ use bistre_protocol::{
 pub use bistre_protocol::{
     CheckpointMetadata, LiveStorageRefSnapshot, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, params, params_from_iter};
 
 use crate::durability::{err_detail, not_found};
 use crate::thread_repo::{THREAD_SELECT, map_node_row};
@@ -91,28 +91,16 @@ impl StorageHandle {
         })
     }
 
-    /// Fetches only the pinned nodes of `thread_id` (chronological order) without loading the thread.
+    /// Fetches only the pinned nodes of `thread_id` (chronological order) in one batched query.
     pub fn list_pinned_nodes(&self, thread_id: &str) -> BistreResult<Vec<NodeRecord>> {
         let conn = self.open_reader()?;
         let pinned_ids = load_pinned_ids(&conn, thread_id)?;
         if pinned_ids.is_empty() {
             return Ok(Vec::new());
         }
-        let mut by_id: HashMap<String, (i64, NodeRecord)> =
-            HashMap::with_capacity(pinned_ids.len());
-        for node_id in pinned_ids {
-            if let Some((rowid, node)) = crate::query_opt(
-                &conn,
-                "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms, rowid FROM nodes WHERE thread_id = ?1 AND id = ?2",
-                params![thread_id, &node_id],
-                |row| Ok((row.get(7)?, map_node_row(row)?)),
-            )? {
-                by_id.insert(node.id.clone(), (rowid, node));
-            }
-        }
-        let mut ordered: Vec<(i64, NodeRecord)> = by_id.into_values().collect();
-        ordered.sort_by_key(|(rowid, _)| *rowid);
-        Ok(ordered.into_iter().map(|(_, n)| n).collect())
+        let sql = pinned_nodes_lookup_sql(pinned_ids.len());
+        let bind_vals = std::iter::once(thread_id).chain(pinned_ids.iter().map(String::as_str));
+        crate::query_all(&conn, &sql, params_from_iter(bind_vals), map_node_row)
     }
 
     /// Lists lightweight tree outline entries (omitting full content and metadata).
@@ -172,6 +160,16 @@ impl StorageHandle {
         list_branch_on(&*self.open_reader()?, thread_id, leaf_id)
     }
 
+    /// Walks the active branch ancestry from `leaf_id` back to root, returning only node IDs
+    /// without reading `content` or `provider_meta_json`.
+    pub fn list_branch_node_ids(
+        &self,
+        thread_id: &str,
+        leaf_id: &str,
+    ) -> BistreResult<HashSet<String>> {
+        list_branch_node_ids_on(&*self.open_reader()?, thread_id, leaf_id)
+    }
+
     /// Bounded effective-branch projection stopping at the latest `CompactionSummary` and its
     /// `first_kept_node_id`, while preserving any `pinned_start_node_id` prefix verbatim.
     pub fn list_effective_branch(
@@ -228,6 +226,34 @@ pub(crate) fn list_nodes_window_on(
     }
     nodes.reverse();
     Ok((nodes, has_earlier))
+}
+
+/// Builds the indexed `IN (?2, ...)` SQL used by [`StorageHandle::list_pinned_nodes`].
+pub(crate) fn pinned_nodes_lookup_sql(id_count: usize) -> String {
+    let placeholders = (2..=id_count + 1)
+        .map(|i| format!("?{i}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND id IN ({placeholders}) ORDER BY +rowid ASC"
+    )
+}
+
+/// SQL for [`list_branch_node_ids_on`]: walks parent pointers without reading message bodies.
+pub(crate) const LIST_BRANCH_NODE_IDS_SQL: &str = "WITH RECURSIVE suffix(id, parent_id, depth) AS ( SELECT id, parent_id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 UNION ALL SELECT n.id, n.parent_id, s.depth + 1 FROM suffix s CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = s.parent_id WHERE s.parent_id IS NOT NULL AND s.depth < ?3 ) SELECT id FROM suffix";
+
+pub(crate) fn list_branch_node_ids_on(
+    conn: &Connection,
+    thread_id: &str,
+    leaf_id: &str,
+) -> BistreResult<HashSet<String>> {
+    let ids = crate::query_all(
+        conn,
+        LIST_BRANCH_NODE_IDS_SQL,
+        params![thread_id, leaf_id, MAX_BRANCH_DEPTH],
+        |row| row.get::<_, String>(0),
+    )?;
+    Ok(ids.into_iter().collect())
 }
 
 pub(crate) fn list_branch_on(
