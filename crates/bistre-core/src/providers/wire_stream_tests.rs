@@ -271,6 +271,34 @@ fn slow_ttft_preserves_full_elapsed_and_separate_decode_window() {
 }
 
 #[test]
+fn hot_delta_marking_avoids_per_delta_clock_and_derives_decode_span_at_finalize() {
+    use std::time::{Duration, Instant};
+
+    let t0 = Instant::now();
+    let mut st = StreamState {
+        started_at: Some(t0),
+        ..StreamState::default()
+    };
+    st.mark_thinking_token("step 1");
+    st.mark_thinking_token("step 2");
+    st.mark_visible_token("hello");
+    st.mark_visible_token(" world");
+    assert!(st.first_token_at.is_some());
+    assert!(st.first_visible_at.is_some());
+    assert!(st.last_token_at.is_none());
+    assert!(st.last_visible_at.is_none());
+
+    let end = st
+        .first_visible_at
+        .map_or(t0, |t| t + Duration::from_millis(250));
+    st.finalize_timing_at(end);
+    assert_eq!(st.out.output_chunks, 4);
+    assert_eq!(st.out.visible_chunks, 2);
+    assert!(st.out.decode_ms >= 250);
+    assert_eq!(st.out.visible_decode_ms, 250);
+}
+
+#[test]
 fn decode_tokens_respect_dialect_and_hidden_reasoning() {
     let usage = UsageMetrics {
         output_tokens: 200,

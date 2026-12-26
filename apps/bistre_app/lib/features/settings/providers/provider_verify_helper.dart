@@ -1,9 +1,175 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller_base.dart';
 import '../../shell/controller/folio_controller_models.dart';
+
+const int _kMaxCustomHeaders = 32;
+const int _kMaxCustomHeaderValueBytes = 4096;
+const int _kMaxCustomBodyBytes = 64 * 1024;
+
+const Set<String> _kReservedHeaders = <String>{
+  'accept',
+  'anthropic-beta',
+  'anthropic-version',
+  'api-key',
+  'authorization',
+  'connection',
+  'content-length',
+  'content-type',
+  'cookie',
+  'host',
+  'keep-alive',
+  'proxy-authorization',
+  'te',
+  'transfer-encoding',
+  'upgrade',
+  'x-api-key',
+  'x-goog-api-key',
+};
+
+const Set<String?> _kConnectionDiagKeys = <String?>{
+  null,
+  'diag.provider.request_failed',
+  'diag.network.unreachable',
+  'diag.network.timeout',
+};
+
+final RegExp _kHeaderTokenRe = RegExp(r"^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$");
+final RegExp _kControlCharRe = RegExp(r'[\x00-\x1F\x7F]');
+final RegExp _kZeroWidthRe = RegExp(r'[\u200B-\u200D\uFEFF]');
+
+/// Returns true when [raw] is an `http://` or `https://` URL with a non-empty host.
+bool isValidServerUrl(String raw) {
+  final uri = Uri.tryParse(raw.trim());
+  final scheme = uri?.scheme.toLowerCase();
+  return (scheme == 'http' || scheme == 'https') &&
+      (uri?.host.isNotEmpty ?? false);
+}
+
+/// Formats `host[:port]` for plain-language connection diagnostics.
+String displayServerHost(String url) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || uri.host.isEmpty) return url.trim();
+  return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
+}
+
+/// Moves keyboard focus to [index] inside [focusNodes] when in bounds.
+void focusProviderField(List<FocusNode> focusNodes, int index) {
+  if (index >= 0 && index < focusNodes.length) {
+    focusNodes[index].requestFocus();
+  }
+}
+
+/// Validates provider setup fields and returns the first failing `(index, message)`.
+(int, String)? validateProviderSetupFields({
+  required BistreLocalizationController l10n,
+  String? name,
+  required String baseUrl,
+  int nameIndex = 0,
+  int urlIndex = 1,
+  bool requireName = false,
+}) {
+  if (requireName && (name == null || name.trim().isEmpty)) {
+    return (nameIndex, l10n.t(L10nKey.providerSetupErrorName));
+  }
+  if (!isValidServerUrl(baseUrl)) {
+    return (urlIndex, l10n.t(L10nKey.providerSetupErrorUrl));
+  }
+  return null;
+}
+
+/// Resolves a plain-language error banner message after provider verification or save fails.
+String resolveProviderVerifyError(
+  BistreLocalizationController l10n,
+  String? diagnosticKey, {
+  required bool verify,
+  String? providerName,
+  String? serverHost,
+}) {
+  if (verify &&
+      providerName != null &&
+      providerName.trim().isNotEmpty &&
+      serverHost != null &&
+      serverHost.trim().isNotEmpty &&
+      _kConnectionDiagKeys.contains(diagnosticKey)) {
+    return l10n.t(L10nKey.providerSetupErrorUnreachable, <String, Object?>{
+      'provider': providerName.trim(),
+      'host': l10n.isolateLtr(serverHost.trim()),
+    });
+  }
+  return l10n.t(L10nKey.byKey[diagnosticKey] ?? L10nKey.providerSetupErrorSave);
+}
+
+/// Validates custom HTTP headers JSON before calling `saveProviderOverrides`.
+String? validateProviderHeadersJson(
+  String raw,
+  BistreLocalizationController l10n,
+) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return null;
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(trimmed);
+  } on FormatException {
+    return l10n.t(L10nKey.providerHeadersInvalidJson);
+  }
+  if (decoded is! Map<String, Object?>) {
+    return l10n.t(L10nKey.providerHeadersInvalidJson);
+  }
+  if (decoded.length > _kMaxCustomHeaders) {
+    return l10n.t(L10nKey.diagProviderHeadersInvalid);
+  }
+  for (final entry in decoded.entries) {
+    final value = entry.value;
+    if (value is! String) return l10n.t(L10nKey.providerHeadersInvalidJson);
+    if (!_isValidCustomHeader(entry.key, value)) {
+      return l10n.t(L10nKey.diagProviderHeadersInvalid);
+    }
+  }
+  return null;
+}
+
+bool _isValidCustomHeader(String rawKey, String rawValue) {
+  final name = rawKey.trim().toLowerCase();
+  if (name.isEmpty ||
+      !_kHeaderTokenRe.hasMatch(name) ||
+      _kReservedHeaders.contains(name)) {
+    return false;
+  }
+  if (_kControlCharRe.hasMatch(rawValue)) return false;
+  final clean = rawValue.replaceAll(_kZeroWidthRe, '').trim();
+  if (clean.length > _kMaxCustomHeaderValueBytes) return false;
+  for (final unit in clean.codeUnits) {
+    if (unit < 0x20 || unit > 0x7E) return false;
+  }
+  return true;
+}
+
+/// Validates extra request body JSON before calling `saveProviderOverrides`.
+String? validateProviderBodyJson(
+  String raw,
+  BistreLocalizationController l10n,
+) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return null;
+  if (utf8.encode(trimmed).length > _kMaxCustomBodyBytes) {
+    return l10n.t(L10nKey.diagProviderBodyInvalid);
+  }
+  try {
+    final decoded = jsonDecode(trimmed);
+    return decoded is Map<String, Object?>
+        ? null
+        : l10n.t(L10nKey.diagProviderBodyInvalid);
+  } on FormatException {
+    return l10n.t(L10nKey.diagProviderBodyInvalid);
+  }
+}
 
 typedef _AutoSelectFn = Future<void> Function(
   String,

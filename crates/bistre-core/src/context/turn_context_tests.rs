@@ -534,3 +534,81 @@ fn role_alternation_merges_user_attachments_chips() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn context_exclusion_preserves_leading_user_and_strict_alternation() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("excl_alt.sqlite"))?;
+    let thread = storage.create_thread(None, "Alt", ThreadMode::Act, None, None)?;
+    let tid = thread.id;
+    let u1 = storage.append_node(tid.clone(), None, NodeRole::User, "u1".to_owned(), None)?;
+    let a1 = storage.append_node(
+        tid.clone(),
+        Some(u1.id.clone()),
+        NodeRole::Assistant,
+        "a1".to_owned(),
+        None,
+    )?;
+    let u2 = storage.append_node(
+        tid.clone(),
+        Some(a1.id),
+        NodeRole::User,
+        "u2".to_owned(),
+        None,
+    )?;
+    let a2 = storage.append_node(
+        tid.clone(),
+        Some(u2.id.clone()),
+        NodeRole::Assistant,
+        "a2".to_owned(),
+        None,
+    )?;
+    let u3 = storage.append_node(
+        tid.clone(),
+        Some(a2.id),
+        NodeRole::User,
+        "u3".to_owned(),
+        None,
+    )?;
+    let empty: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+
+    for exclude_id in [&u1.id, &u2.id] {
+        crate::context_exclusion::set(&storage, &tid, &u1.id, false)?;
+        crate::context_exclusion::set(&storage, &tid, &u2.id, false)?;
+        crate::context_exclusion::set(&storage, &tid, exclude_id, true)?;
+        let projected = project_turn_history(&storage, &tid, &u3.id, false)?;
+
+        let anth = crate::wire_history::build_anthropic_messages_with_opts(
+            &projected, None, &empty, None, None, true,
+        );
+        assert_eq!(
+            anth.first()
+                .and_then(|m| m.get("role"))
+                .and_then(Value::as_str),
+            Some("user")
+        );
+        for pair in anth.windows(2) {
+            assert_ne!(
+                pair.first().and_then(|m| m.get("role")),
+                pair.get(1).and_then(|m| m.get("role"))
+            );
+        }
+
+        let gc = crate::wire_history_gemini::build_gemini_generate_contents_with_opts(
+            &projected, None, &empty, None, None, true,
+        );
+        assert_eq!(
+            gc.first()
+                .and_then(|m| m.get("role"))
+                .and_then(Value::as_str),
+            Some("user")
+        );
+        for pair in gc.windows(2) {
+            assert_ne!(
+                pair.first().and_then(|m| m.get("role")),
+                pair.get(1).and_then(|m| m.get("role"))
+            );
+        }
+    }
+    Ok(())
+}

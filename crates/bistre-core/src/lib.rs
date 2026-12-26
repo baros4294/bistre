@@ -627,10 +627,10 @@ impl InProcessEngine {
         title: &str,
         durable_run: AgentRunRecord,
         stream_node_id: &str,
+        wake: &Arc<Notify>,
     ) -> (
         tokio::sync::watch::Sender<bool>,
         Arc<AtomicBool>,
-        Arc<Notify>,
         power::PowerRunLease,
     ) {
         let (done_tx, done_rx) = tokio::sync::watch::channel(false);
@@ -641,9 +641,8 @@ impl InProcessEngine {
         {
             providers::trigger_cancel(&prev);
         }
-        let wake = Arc::new(Notify::new());
         if let Some(prev_wake) =
-            lock_or_recover(&self.wakers, "wakers").insert(thread_id.to_owned(), Arc::clone(&wake))
+            lock_or_recover(&self.wakers, "wakers").insert(thread_id.to_owned(), Arc::clone(wake))
         {
             prev_wake.notify_one();
         }
@@ -670,7 +669,7 @@ impl InProcessEngine {
                 status: self.power.status(),
             },
         );
-        (done_tx, cancel_flag, wake, power_lease)
+        (done_tx, cancel_flag, power_lease)
     }
 
     pub(crate) async fn stage_verified_update(

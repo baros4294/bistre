@@ -10,6 +10,8 @@
 //!   whole body is yielded once at EOF.
 //! - Hard `64 MiB` cap on buffered, undispatched bytes.
 
+use std::borrow::Cow;
+
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 /// Maximum buffered, not-yet-dispatched bytes.
@@ -358,7 +360,10 @@ impl StreamingTextBuffer {
     }
 
     /// Returns the normalized text that is safe to emit now.
-    pub(crate) fn push(&mut self, delta: &str) -> String {
+    pub(crate) fn push<'a>(&mut self, delta: &'a str) -> Cow<'a, str> {
+        if !self.held_cr && !delta.as_bytes().contains(&b'\r') {
+            return Cow::Borrowed(delta);
+        }
         let mut out = String::with_capacity(delta.len() + 1);
         let mut chars = delta.chars().peekable();
         if self.held_cr {
@@ -382,7 +387,7 @@ impl StreamingTextBuffer {
                 out.push(c);
             }
         }
-        out
+        Cow::Owned(out)
     }
 
     /// Flushes a held `\r` at end of stream.

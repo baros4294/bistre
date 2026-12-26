@@ -223,9 +223,9 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
               semanticsLabel: l10n.t(L10nKey.providerFieldApiKey),
               maxLines: showKey ? 3 : 1,
               obscureText: !showKey,
-              submitOnEnter: false,
+              submitOnEnter: !showKey,
               textDirection: TextDirection.ltr,
-              onSubmitted: () {},
+              onSubmitted: () => unawaited(_saveOrAddKey()),
               trailing: BistreIconButton(
                 icon: showKey ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
                 size: 16,

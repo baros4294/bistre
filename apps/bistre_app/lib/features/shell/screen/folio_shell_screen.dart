@@ -30,6 +30,11 @@ class _ShellIntent extends Intent {
   final String action;
 }
 
+class _ChatIntent extends Intent {
+  const _ChatIntent(this.action);
+  final String action;
+}
+
 /// Studio Atelier native desktop & mobile workspace:
 /// - Workspace Mode: Left `FolioSidebar` (`268px`) + Minimal `44px` Header +
 ///   `FolioMessageFeed` + `FolioComposer` + collapsible end `ChatInspectorDrawer` (`312px`) under the header
@@ -48,6 +53,14 @@ class FolioShellScreen extends StatefulWidget {
 class _FolioShellScreenState extends State<FolioShellScreen> {
   static const Duration _kBackExitWindow = Duration(seconds: 2);
 
+  static const Set<String> _globalShortcutIds = {
+    'palette',
+    'settings',
+    'shortcuts',
+    'theme',
+  };
+
+  final _chatFocusScope = FocusScopeNode(debugLabel: 'folio_chat_scope');
   final _composerFocus = FocusNode(), _searchFocus = FocusNode();
   final _searchController = TextEditingController();
   final _mobileSidebarCtrl = InteractiveSidebarController();
@@ -55,13 +68,23 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   DateTime? _lastRootBackAt;
   bool _isWideViewport = true,
       _wasInspectorDocked = false,
-      _hadConfiguredProvider = false;
+      _hadConfiguredProvider = false,
+      _wasSettingsOpen = false;
   String _globalSearchInitialQuery = '';
   String? _cachedShortcutJson;
-  Map<ShortcutActivator, Intent>? _cachedShortcutMap;
+  ({
+    Map<ShortcutActivator, Intent> global,
+    Map<ShortcutActivator, Intent> chat,
+  })?
+  _cachedShortcutMaps;
   late final _shellActions = <Type, Action<Intent>>{
     _ShellIntent: CallbackAction<_ShellIntent>(
       onInvoke: (i) => _invokeShellAction(i.action),
+    ),
+  };
+  late final _chatActions = <Type, Action<Intent>>{
+    _ChatIntent: CallbackAction<_ChatIntent>(
+      onInvoke: (i) => _invokeChatAction(i.action),
     ),
   };
   VoidCallback? _detachHostListeners;
@@ -70,11 +93,21 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final c = widget.controller;
     (<String, VoidCallback>{
       'palette': c.toggleCommandPalette,
-      'new_chat': () => unawaited(c.createNewFolio()),
-      'sidebar': _toggleSidebarAdaptive,
       'settings': c.openSettings,
       'shortcuts': () =>
           c.openSettingsAt(SettingsTab.general, sectionKey: 'shortcuts'),
+      'theme': c.toggleTheme,
+      'escape': _handleEscape,
+    })[action]?.call();
+    return null;
+  }
+
+  Object? _invokeChatAction(String action) {
+    final c = widget.controller;
+    if (c.settingsOpen) return null;
+    (<String, VoidCallback>{
+      'new_chat': () => unawaited(c.createNewFolio()),
+      'sidebar': _toggleSidebarAdaptive,
       'find_in_chat': _openSearchAndFocus,
       'search': _toggleGlobalSearch,
       'stop_reply': () => c.isStreaming ? unawaited(c.cancelStreaming()) : null,
@@ -82,8 +115,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         c.setActiveThreadMode(c.activeThreadMode == 'plan' ? 'act' : 'plan'),
       ),
       'jump_prompt': () => c.openSessionTree(onlyUserPrompts: true),
-      'theme': c.toggleTheme,
-      'escape': _handleEscape,
     })[action]?.call();
     return null;
   }
@@ -202,6 +233,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     _detachController(widget.controller);
     _detachHostListeners?.call();
     _mobileSidebarCtrl.dispose();
+    _chatFocusScope.dispose();
     _composerFocus.dispose();
     _searchController.dispose();
     _searchFocus.dispose();
@@ -249,24 +281,37 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     if (wasSearch && !ctrl.searchPanelOpen) _searchController.clear();
   }
 
-  static Map<ShortcutActivator, Intent> _buildShortcutMap(
-    FolioController ctrl,
-  ) => {
-    const SingleActivator(LogicalKeyboardKey.escape): const _ShellIntent(
-      'escape',
-    ),
-    for (final spec in ShortcutActionSpec.defaults)
-      if (ShortcutCombo.parse(ctrl.shortcutFor(spec.id)) case final act?)
-        act: _ShellIntent(spec.id),
-  };
+  static ({
+    Map<ShortcutActivator, Intent> global,
+    Map<ShortcutActivator, Intent> chat,
+  })
+  _buildShortcutMaps(FolioController ctrl) {
+    final global = <ShortcutActivator, Intent>{
+      const SingleActivator(LogicalKeyboardKey.escape): const _ShellIntent(
+        'escape',
+      ),
+    };
+    final chat = <ShortcutActivator, Intent>{};
+    for (final spec in ShortcutActionSpec.defaults) {
+      final act = ShortcutCombo.parse(ctrl.shortcutFor(spec.id));
+      if (act == null) continue;
+      if (_globalShortcutIds.contains(spec.id)) {
+        global[act] = _ShellIntent(spec.id);
+      } else {
+        chat[act] = _ChatIntent(spec.id);
+      }
+    }
+    return (global: global, chat: chat);
+  }
 
-  Map<ShortcutActivator, Intent> _shortcutsFor(FolioController ctrl) {
+  ({Map<ShortcutActivator, Intent> global, Map<ShortcutActivator, Intent> chat})
+  _shortcutMapsFor(FolioController ctrl) {
     final json = ctrl.settings.customShortcutsJson;
-    if (_cachedShortcutMap != null && _cachedShortcutJson == json) {
-      return _cachedShortcutMap!;
+    if (_cachedShortcutMaps != null && _cachedShortcutJson == json) {
+      return _cachedShortcutMaps!;
     }
     _cachedShortcutJson = json;
-    return _cachedShortcutMap = _buildShortcutMap(ctrl);
+    return _cachedShortcutMaps = _buildShortcutMaps(ctrl);
   }
 
   void _focusQuote(ValueChanged<String> quote, String content) {
@@ -438,6 +483,21 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             ),
     );
 
+    final chatScoped = ListenableSelector<String>(
+      listenable: ctrl.prefs,
+      selector: () => ctrl.settings.customShortcutsJson,
+      child: Actions(
+        actions: _chatActions,
+        child: FocusScope(
+          node: _chatFocusScope,
+          autofocus: true,
+          child: baseLayout,
+        ),
+      ),
+      builder: (context, _, child) =>
+          Shortcuts(shortcuts: _shortcutMapsFor(ctrl).chat, child: child!),
+    );
+
     final shellStack = Stack(
       fit: StackFit.expand,
       children: [
@@ -445,30 +505,43 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           listenable: ctrl.stores.modal,
           selector: () =>
               (ctrl.settingsOpen, _isModalOpen(ctrl, canDockInspector)),
-          child: baseLayout,
-          builder: (context, s, base) => Stack(
-            fit: StackFit.expand,
-            children: [
-              Offstage(
-                offstage: s.$1,
-                child: TickerMode(
-                  enabled: !s.$1,
-                  child: excludeInertSubtree(
-                    excluding: s.$1 || s.$2,
-                    child: base!,
+          child: chatScoped,
+          builder: (context, s, base) {
+            if (_wasSettingsOpen && !s.$1 && !s.$2) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted &&
+                    !widget.controller.settingsOpen &&
+                    !_isModalOpen(widget.controller, _wasInspectorDocked) &&
+                    !_chatFocusScope.hasFocus) {
+                  _chatFocusScope.requestFocus();
+                }
+              });
+            }
+            _wasSettingsOpen = s.$1;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Offstage(
+                  offstage: s.$1,
+                  child: TickerMode(
+                    enabled: !s.$1,
+                    child: excludeInertSubtree(
+                      excluding: s.$1 || s.$2,
+                      child: base!,
+                    ),
                   ),
                 ),
-              ),
-              if (s.$1)
-                ListenableBuilder(
-                  listenable: ctrl.stores.settings,
-                  builder: (context, _) => SettingsWorkspace(
-                    controller: ctrl,
-                    onRegisterBackHandler: (h) => _settingsBackHandler = h,
+                if (s.$1)
+                  ListenableBuilder(
+                    listenable: ctrl.stores.settings,
+                    builder: (context, _) => SettingsWorkspace(
+                      controller: ctrl,
+                      onRegisterBackHandler: (h) => _settingsBackHandler = h,
+                    ),
                   ),
-                ),
-            ],
-          ),
+              ],
+            );
+          },
         ),
         buildFolioModalOverlays(
           controller: ctrl,
@@ -491,7 +564,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         child: FocusScope(autofocus: true, child: shellStack),
       ),
       builder: (context, _, child) =>
-          Shortcuts(shortcuts: _shortcutsFor(ctrl), child: child!),
+          Shortcuts(shortcuts: _shortcutMapsFor(ctrl).global, child: child!),
     );
   }
 

@@ -1,10 +1,16 @@
 //! Targeted SQLite candidate projection for `list_thread_grounding`.
 
+use std::collections::VecDeque;
+
 use bistre_protocol::{BistreResult, NodeRecord, NodeRole};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, params, params_from_iter};
 
 use crate::StorageHandle;
+use crate::durability::map_sqlite_err;
 use crate::thread_repo::map_node_row;
+
+/// Maximum rowid parameters per `IN (...)` batch, safely below SQLite's bind limit.
+const MAX_STANDALONE_BATCH_ROWIDS: usize = 900;
 
 impl StorageHandle {
     /// Nodes of `thread_id` needed for web-grounding aggregation, in `rowid ASC` order:
@@ -16,8 +22,8 @@ impl StorageHandle {
     }
 }
 
-/// Metadata-only candidate scan indexed on `idx_nodes_thread_rowid` (omits `content`).
-pub(crate) const GROUNDING_CANDIDATES_SQL: &str = "SELECT rowid, role FROM nodes WHERE thread_id = ?1 AND ((role = 'assistant' AND provider_meta_json LIKE '%\"grounding\"%') OR (role = 'tool' AND (provider_meta_json LIKE '%\"web_fetch\"%' OR provider_meta_json LIKE '%\"web_search\"%'))) ORDER BY rowid ASC";
+/// Metadata-only candidate scan indexed on `idx_nodes_grounding_thread_rowid` (omits `content`).
+pub(crate) const GROUNDING_CANDIDATES_SQL: &str = "SELECT rowid, role FROM nodes WHERE thread_id = ?1 AND ((role = 'assistant' AND instr(provider_meta_json, '\"grounding\"') > 0) OR (role = 'tool' AND (instr(provider_meta_json, '\"web_fetch\"') > 0 OR instr(provider_meta_json, '\"web_search\"') > 0))) ORDER BY rowid ASC";
 
 /// Nearest preceding turn boundary (`user` / `compaction_summary` / `system`), omitting `content`.
 pub(crate) const GROUNDING_PREV_BOUNDARY_SQL: &str = "SELECT id, thread_id, parent_id, role, '', NULL, created_at_ms, rowid FROM nodes WHERE thread_id = ?1 AND rowid < ?2 AND role IN ('user', 'compaction_summary', 'system') ORDER BY rowid DESC LIMIT 1";
@@ -28,8 +34,43 @@ pub(crate) const GROUNDING_NEXT_BOUNDARY_SQL: &str = "SELECT id, thread_id, pare
 /// Full turn span between two boundary rowids in `rowid ASC` order.
 pub(crate) const GROUNDING_TURN_SPAN_SQL: &str = "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid > ?2 AND rowid < ?3 ORDER BY rowid ASC";
 
-/// Single grounding-bearing assistant row fetched by `(thread_id, rowid)`.
-pub(crate) const GROUNDING_NODE_BY_ROWID_SQL: &str = "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid = ?2";
+/// Builds a batched `IN (?2, ...)` SQL query for standalone grounding-bearing assistant rows.
+pub(crate) fn grounding_nodes_by_rowids_sql(count: usize) -> String {
+    let placeholders = (2..=count + 1)
+        .map(|i| format!("?{i}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms, rowid \
+         FROM nodes WHERE thread_id = ?1 AND rowid IN ({placeholders}) ORDER BY rowid ASC"
+    )
+}
+
+fn fetch_standalone_nodes_batched(
+    conn: &Connection,
+    thread_id: &str,
+    rowids: &[i64],
+) -> BistreResult<VecDeque<(i64, NodeRecord)>> {
+    let mut out = VecDeque::with_capacity(rowids.len());
+    for chunk in rowids.chunks(MAX_STANDALONE_BATCH_ROWIDS) {
+        let sql = grounding_nodes_by_rowids_sql(chunk.len());
+        let mut stmt = conn.prepare(&sql).map_err(map_sqlite_err)?;
+        let mut args: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(chunk.len() + 1);
+        args.push(&thread_id);
+        for r in chunk {
+            args.push(r);
+        }
+        let rows = stmt
+            .query_map(params_from_iter(args), |row| {
+                Ok((row.get(7)?, map_node_row(row)?))
+            })
+            .map_err(map_sqlite_err)?;
+        for row in rows {
+            out.push_back(row.map_err(map_sqlite_err)?);
+        }
+    }
+    Ok(out)
+}
 
 fn query_boundary(
     conn: &Connection,
@@ -71,31 +112,24 @@ pub(crate) fn list_grounding_candidate_nodes_on(
         spans.push((lo, hi, prev, next));
     }
 
-    let mut stand = hits
+    let stand_rowids: Vec<i64> = hits
         .iter()
         .filter(|&&(r, _)| !spans.iter().any(|&(lo, hi, _, _)| (lo..hi).contains(&r)))
         .map(|&(r, _)| r)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .peekable();
+        .collect();
+    let mut stand_nodes = if stand_rowids.is_empty() {
+        VecDeque::new()
+    } else {
+        fetch_standalone_nodes_batched(conn, thread_id, &stand_rowids)?
+    };
 
     let mut out = Vec::with_capacity(hits.len());
     let mut last_boundary = None;
-    let push_stand = |out: &mut Vec<NodeRecord>, r: i64| -> BistreResult<()> {
-        out.extend(crate::query_opt(
-            conn,
-            GROUNDING_NODE_BY_ROWID_SQL,
-            params![thread_id, r],
-            map_node_row,
-        )?);
-        Ok(())
-    };
     for (lo, hi, prev, next) in spans {
-        while let Some(&r) = stand.peek()
-            && (..lo).contains(&r)
-        {
-            stand.next();
-            push_stand(&mut out, r)?;
+        while stand_nodes.front().is_some_and(|(r, _)| (..lo).contains(r)) {
+            if let Some((_, node)) = stand_nodes.pop_front() {
+                out.push(node);
+            }
         }
         if let Some((r, node)) = prev
             && last_boundary != Some(r)
@@ -114,8 +148,8 @@ pub(crate) fn list_grounding_candidate_nodes_on(
             out.push(node);
         }
     }
-    for r in stand {
-        push_stand(&mut out, r)?;
+    for (_, node) in stand_nodes {
+        out.push(node);
     }
     Ok(out)
 }

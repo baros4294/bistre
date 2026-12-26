@@ -28,7 +28,7 @@ impl StorageHandle {
             return self.list_nodes(&thread.id);
         }
         match thread.active_head_node_id.as_deref() {
-            Some(head) => match self.list_branch(&thread.id, head)? {
+            Some(head) => match self.list_unfolded_export_branch(&thread.id, head)? {
                 branch if !branch.is_empty() => Ok(branch),
                 _ => self.list_nodes(&thread.id),
             },

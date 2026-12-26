@@ -237,14 +237,16 @@ void main() {
     await Future<void>.delayed(const Duration(seconds: 1));
     WidgetsBinding.instance.removeTimingsCallback(collectMotion);
     final motionSummary = _summarizeTimings(motionTimings);
+    final sidebarRaster = sidebarSummary['raster_p99_ms']! as double;
+    final studioRaster = studioSummary['raster_p99_ms']! as double;
     debugPrint(
       '[BISTRE_PERF] motion_frames=${motionTimings.length} '
       'motion_build_p95_ms=${(motionSummary['build_p95_ms']! as double).toStringAsFixed(2)} '
       'motion_build_p99_ms=${(motionSummary['build_p99_ms']! as double).toStringAsFixed(2)} '
       'motion_raster_p95_ms=${(motionSummary['raster_p95_ms']! as double).toStringAsFixed(2)} '
       'motion_raster_p99_ms=${(motionSummary['raster_p99_ms']! as double).toStringAsFixed(2)} '
-      'sidebar_raster_p99_ms=${(sidebarSummary['raster_p99_ms']! as double).toStringAsFixed(2)} '
-      'studio_raster_p99_ms=${(studioSummary['raster_p99_ms']! as double).toStringAsFixed(2)} '
+      'sidebar_raster_p99_ms=${sidebarRaster.toStringAsFixed(2)} '
+      'studio_raster_p99_ms=${studioRaster.toStringAsFixed(2)} '
       'settings_raster_p99_ms=${(settingsSummary['raster_p99_ms']! as double).toStringAsFixed(2)}',
     );
 
@@ -263,6 +265,26 @@ void main() {
         'settings': settingsSummary,
       },
     };
+
+    const rasterP99RatchetMs = 32.0;
+    expect(
+      raster,
+      lessThanOrEqualTo(rasterP99RatchetMs),
+      reason:
+          'profile_raster_p99_ms (${raster.toStringAsFixed(2)} ms) exceeded $rasterP99RatchetMs ms ratchet',
+    );
+    expect(
+      sidebarRaster,
+      lessThanOrEqualTo(rasterP99RatchetMs),
+      reason:
+          'sidebar_raster_p99_ms (${sidebarRaster.toStringAsFixed(2)} ms) exceeded $rasterP99RatchetMs ms ratchet',
+    );
+    expect(
+      studioRaster,
+      lessThanOrEqualTo(rasterP99RatchetMs),
+      reason:
+          'studio_raster_p99_ms (${studioRaster.toStringAsFixed(2)} ms) exceeded $rasterP99RatchetMs ms ratchet',
+    );
 
     ctrl.dispose();
     await gw.shutdown();

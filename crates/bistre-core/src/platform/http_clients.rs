@@ -612,6 +612,8 @@ pub(crate) struct SwappableHttpPool {
     builder: fn() -> BistreResult<HttpClient>,
     pinned: bool,
     slot: Mutex<Option<(u64, HttpClient)>>,
+    #[cfg(test)]
+    fail_get: std::sync::atomic::AtomicBool,
 }
 
 impl fmt::Debug for SwappableHttpPool {
@@ -634,11 +636,22 @@ impl SwappableHttpPool {
             builder,
             pinned,
             slot: Mutex::new(initial),
+            #[cfg(test)]
+            fail_get: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_fail_get_for_test(&self, fail: bool) {
+        self.fail_get.store(fail, Ordering::SeqCst);
     }
 
     /// Returns a live [`HttpClient`] for the current wake generation, rebuilding on demand.
     pub(crate) fn get(&self) -> BistreResult<HttpClient> {
+        #[cfg(test)]
+        if self.fail_get.load(Ordering::SeqCst) {
+            return Err(err_internal("simulated_http_init_failure"));
+        }
         let current_gen = http_pool_generation();
         {
             let guard = lock_or_recover(&self.slot, "http_pool");

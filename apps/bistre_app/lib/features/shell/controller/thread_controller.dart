@@ -72,23 +72,32 @@ class ThreadController {
         }
       });
 
-  Future<bool> submitPassage(String rawText, {String lane = 'steer'}) async {
-    final body = rawText.trim();
-    final active = _ts.activeThread;
-    if (active == null) return false;
-    _folio.wakeContextUsage();
-    final threadAttachments = _med.attachmentsFor(active.id);
-    if (body.isEmpty && threadAttachments.isEmpty) return false;
-    if (_folio.isSwitchingThread) return false;
-    final generation = _ts.threadGeneration;
-    if (_folio.isThreadStreaming(active.id)) {
-      if (body.isEmpty) return false;
-      return _folio.sessionController.enqueueSteeringMessage(body, lane: lane);
+  void restoreSteeringAttachments(List<EngineNodeAttachment> items) {
+    final tid = _ts.activeThread?.id;
+    if (tid == null || items.isEmpty) return;
+    for (final att in items) {
+      _folio.sessionController.addAttachment(
+        buildSentAttachmentPreview(_folio, att),
+        threadId: tid,
+      );
     }
-    if (!_folio.sessionController.isStillOn(active.id, generation)) {
-      return false;
-    }
+  }
 
+  Future<
+    ({
+      String fullPrompt,
+      List<EngineAttachmentInput> fileAttachments,
+      List<EngineResolvedContextItem> resolvedContextItems,
+      List<EngineResolvedContextItem> failedMentions,
+    })?
+  >
+  _packageDraft(
+    String threadId,
+    int generation,
+    String body,
+    List<ComposerAttachment> threadAttachments,
+  ) async {
+    if (!_folio.sessionController.isStillOn(threadId, generation)) return null;
     final inlineRefs = [
       for (final a in threadAttachments)
         if (a.inlineReference.isNotEmpty) a.inlineReference,
@@ -108,11 +117,11 @@ class ThreadController {
     if (mentions.isNotEmpty) {
       final resolved = await _folio.runNonFatal(
         'resolve_context_mentions',
-        () => _gw.resolveContextMentions(active.id, mentions),
+        () => _gw.resolveContextMentions(threadId, mentions),
         const EngineResolveContextResponse(),
       );
-      if (!_folio.sessionController.isStillOn(active.id, generation)) {
-        return false;
+      if (!_folio.sessionController.isStillOn(threadId, generation)) {
+        return null;
       }
       final partitioned = partitionResolvedContextItems(resolved.items);
       resolvedContextItems = partitioned.attached;
@@ -122,8 +131,37 @@ class ThreadController {
     final fullPrompt = _ts.quotedExcerpt == null
         ? '$refPrefix$body'
         : '$refPrefix${_ts.quotedExcerpt!.split('\n').map((l) => '> $l').join('\n')}\n\n$body';
+    return (
+      fullPrompt: fullPrompt,
+      fileAttachments: fileAttachments,
+      resolvedContextItems: resolvedContextItems,
+      failedMentions: failedMentions,
+    );
+  }
 
-    _ses.startingRuns.add(active.id);
+  Future<bool> submitPassage(String rawText, {String lane = 'steer'}) async {
+    final body = rawText.trim();
+    final active = _ts.activeThread;
+    if (active == null) return false;
+    _folio.wakeContextUsage();
+    final threadAttachments = _med.attachmentsFor(active.id);
+    if (body.isEmpty && threadAttachments.isEmpty) return false;
+    if (_folio.isSwitchingThread) return false;
+    final generation = _ts.threadGeneration;
+    final draft = await _packageDraft(
+      active.id,
+      generation,
+      body,
+      threadAttachments,
+    );
+    if (draft == null) return false;
+    final (
+      :fullPrompt,
+      :fileAttachments,
+      :resolvedContextItems,
+      :failedMentions,
+    ) = draft;
+
     _ses.clearDiagnosticFor(active.id);
     if (failedMentions.isNotEmpty) {
       _ses.setDiagnosticFor(
@@ -132,6 +170,31 @@ class ThreadController {
         reason: formatFailedContextMentionsNotice(failedMentions),
       );
     }
+
+    if (_folio.isThreadStreaming(active.id)) {
+      final queued = await _folio.sessionController.enqueueSteeringMessage(
+        fullPrompt,
+        lane: lane,
+        attachments: fileAttachments,
+        contextItems: resolvedContextItems,
+      );
+      if (_ses.disposed) return false;
+      if (queued) {
+        _med.clearAttachmentsFor(active.id);
+        if (_folio.sessionController.isStillOn(active.id, generation)) {
+          _ts.quotedExcerpt = null;
+          _folio.draftSavedState.value = false;
+        }
+        _folio.notify(
+          StoreMask.thread | StoreMask.media | StoreMask.sessionComposer,
+        );
+      } else if (failedMentions.isNotEmpty) {
+        _folio.notify(StoreMask.sessionComposer);
+      }
+      return queued;
+    }
+
+    _ses.startingRuns.add(active.id);
     final visible = _folio.visibleBranchNodes;
     final willAutoTitle =
         visible.isEmpty &&
@@ -535,13 +598,18 @@ class ThreadController {
     String? assistantId,
     String? projectId,
   }) => _folio.guardVoid(() async {
+    final requested = assistantId ?? _folio.activeAssistantId;
+    final resolvedAssistantId =
+        _cat.assistants.isEmpty || _cat.assistants.any((a) => a.id == requested)
+        ? requested
+        : _cat.assistants.first.id;
     final created = await _gw.createThread(
       title != null && title.trim().isNotEmpty
           ? title.trim()
           : _ts.defaultThreadTitle,
       'act',
       topic: 'general',
-      assistantId: assistantId ?? _folio.activeAssistantId,
+      assistantId: resolvedAssistantId,
       projectId: projectId,
     );
     if (_ses.disposed) return;
