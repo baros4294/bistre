@@ -86,7 +86,8 @@ pub(crate) fn dispatch_mcp_search(
         "mcp_search",
         format!("{} deferred MCP matches", payload.len()),
         crate::mcp_era::wrap_mcp_result("mcp", "mcp_search", &body),
-    ))
+    )
+    .already_framed())
 }
 
 fn tokenize(text: &str) -> Vec<String> {
