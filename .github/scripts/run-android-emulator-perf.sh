@@ -79,6 +79,7 @@ echo "Android emulator perf environment: api=${api_level} tag=${img_tag} arch=${
 
 avd_log="$(mktemp)"
 emu_log="$(mktemp)"
+phase_dir="$(mktemp -d)"
 emu_pid=""
 cleanup() {
   if [ "$prepare_only" != true ]; then
@@ -88,6 +89,7 @@ cleanup() {
     kill "$emu_pid" 2>/dev/null || true
     wait "$emu_pid" 2>/dev/null || true
   fi
+  rm -rf "$phase_dir"
   rm -f "$emu_log" "$avd_log"
 }
 trap cleanup EXIT
@@ -182,7 +184,7 @@ fi
 "$adb_bin" shell dumpsys package dexopt | grep -A 3 'dev.bistre.app' || true
 "$adb_bin" shell am force-stop dev.bistre.app || true
 
-perf_runs="${ANDROID_PERF_RUNS:-3}"
+perf_runs="${ANDROID_PERF_RUNS:-5}"
 settle_secs="${ANDROID_PERF_SETTLE_S:-10}"
 default_boot_settle=$(( settle_secs > 5 ? 5 : settle_secs ))
 boot_settle_secs="${ANDROID_PERF_BOOT_SETTLE_S:-$default_boot_settle}"
@@ -190,9 +192,25 @@ cold_start_budget_ms="${ANDROID_COLD_START_BUDGET_MS:-650}"
 cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-900}"
 idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"
 idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-85}"
+perf_mode="${ANDROID_PERF_MODE:-strict}"
+ratchet_pct="${ANDROID_PERF_RATCHET_PCT:-5}"
+main_best_ms_env="${ANDROID_MAIN_BEST_MS:-}"
+baseline_file="${ANDROID_PERF_BASELINE_FILE:-}"
+update_baseline_file="${ANDROID_PERF_UPDATE_BASELINE_FILE:-}"
+fallback_main_best_ms="${ANDROID_PERF_FALLBACK_MAIN_BEST_MS:-1500}"
+json_out="${ANDROID_PERF_JSON_OUT:-}"
+summary_out="${ANDROID_PERF_SUMMARY_OUT:-}"
 
 if ! [[ "$perf_runs" =~ ^[0-9]+$ ]] || [ "$perf_runs" -lt 1 ]; then
   echo "ERROR: ANDROID_PERF_RUNS must be a positive integer (got '${perf_runs}')" >&2
+  exit 2
+fi
+if [ "$perf_mode" != "strict" ] && [ "$perf_mode" != "pr_ratchet" ]; then
+  echo "ERROR: ANDROID_PERF_MODE must be 'strict' or 'pr_ratchet' (got '${perf_mode}')" >&2
+  exit 2
+fi
+if ! [[ "$ratchet_pct" =~ ^[0-9]+$ ]]; then
+  echo "ERROR: ANDROID_PERF_RATCHET_PCT must be a non-negative integer (got '${ratchet_pct}')" >&2
   exit 2
 fi
 
@@ -216,12 +234,20 @@ for ((run = 1; run <= perf_runs; run++)); do
     exit 1
   fi
   cold_start_samples+=("$total_ms")
-  perf_trace="$("$adb_bin" logcat -d 2>/dev/null | grep -E '\[BISTRE_PERF\]|Displayed dev\.bistre\.app/' | tail -n 6 || true)"
+  perf_trace="$("$adb_bin" logcat -d 2>/dev/null | grep -E '\[BISTRE_PERF\]|Displayed dev\.bistre\.app/' | tail -n 20 || true)"
+
+  sleep "$settle_secs"
+  if [ "$settle_secs" -gt 0 ] && [[ "$perf_trace" != *'phase=ffi_dlopen'* ]]; then
+    settled_trace="$("$adb_bin" logcat -d 2>/dev/null | grep -E '\[BISTRE_PERF\]|Displayed dev\.bistre\.app/' | tail -n 20 || true)"
+    if [ -n "$settled_trace" ]; then
+      perf_trace="$settled_trace"
+    fi
+  fi
+  printf '%s\n' "$perf_trace" > "${phase_dir}/run_${run}.log"
   if [ -n "$perf_trace" ]; then
     printf '[run %s/%s] trace:\n%s\n' "$run" "$perf_runs" "$perf_trace"
   fi
 
-  sleep "$settle_secs"
   mem_out="$("$adb_bin" shell dumpsys meminfo dev.bistre.app 2>&1 || true)"
   pss_kb="$(printf '%s\n' "$mem_out" | awk '/TOTAL PSS:/ {print $3; exit} /TOTAL[[:space:]]+[0-9]+/ {print $2; exit}')"
   if [ -z "$pss_kb" ] || ! [[ "$pss_kb" =~ ^[0-9]+$ ]] || [ "$pss_kb" -le 0 ]; then
@@ -236,37 +262,270 @@ for ((run = 1; run <= perf_runs; run++)); do
   pss_kb_samples+=("$pss_kb")
 done
 
-compute_median() {
-  local sorted=()
-  while IFS= read -r val; do
-    sorted+=("$val")
-  done < <(printf '%s\n' "$@" | sort -n)
-  local n="${#sorted[@]}"
-  local mid=$((n / 2))
-  if [ $((n % 2)) -eq 1 ]; then
-    printf '%s\n' "${sorted[$mid]}"
-  else
-    printf '%s\n' $(( (sorted[mid - 1] + sorted[mid]) / 2 ))
-  fi
+COLD_START_SAMPLES="${cold_start_samples[*]}" \
+PSS_KB_SAMPLES="${pss_kb_samples[*]}" \
+PERF_RUNS="$perf_runs" \
+PERF_MODE="$perf_mode" \
+RATCHET_PCT="$ratchet_pct" \
+COLD_START_BUDGET_MS="$cold_start_budget_ms" \
+COLD_START_HARD_FAIL_MS="$cold_start_hard_fail_ms" \
+IDLE_PSS_BUDGET_MIB="$idle_pss_budget_mib" \
+IDLE_PSS_HARD_FAIL_MIB="$idle_pss_hard_fail_mib" \
+MAIN_BEST_MS_ENV="$main_best_ms_env" \
+BASELINE_FILE="$baseline_file" \
+UPDATE_BASELINE_FILE="$update_baseline_file" \
+FALLBACK_MAIN_BEST_MS="$fallback_main_best_ms" \
+PHASE_DIR="$phase_dir" \
+JSON_OUT="$json_out" \
+SUMMARY_OUT="$summary_out" \
+python3 - <<'PY'
+import json
+import os
+import pathlib
+import re
+import sys
+
+
+def median_int(values: list[int]) -> int:
+    s = sorted(values)
+    n = len(s)
+    mid = n // 2
+    if n % 2 == 1:
+        return s[mid]
+    return (s[mid - 1] + s[mid]) // 2
+
+
+def parse_positive_int(raw: str) -> int | None:
+    raw = (raw or "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    return None
+
+
+def read_baseline_ms(path_str: str) -> int | None:
+    if not path_str:
+        return None
+    p = pathlib.Path(path_str)
+    if not p.is_file():
+        return None
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return None
+    val = data.get("main_best_ms")
+    if isinstance(val, int) and not isinstance(val, bool) and val > 0:
+        return val
+    return None
+
+
+def parse_phase_log(text: str) -> dict[str, int | None]:
+    epochs: dict[str, int] = {}
+    ffi_dlopen_dur_ms: int | None = None
+    first_frame_clock_ms: int | None = None
+    phase_re = re.compile(r"\[BISTRE_PERF\].*\bphase=([a-z0-9_]+)\b.*\bepoch_ms=(\d+)")
+    dur_re = re.compile(r"\bdur_ms=(\d+)")
+    ff_re = re.compile(r"\[BISTRE_PERF\].*\bfirst_frame_ms=(\d+)")
+
+    for line in text.splitlines():
+        m = phase_re.search(line)
+        if m:
+            phase = m.group(1)
+            epoch = int(m.group(2))
+            if phase not in epochs:
+                epochs[phase] = epoch
+                if phase == "ffi_dlopen":
+                    dm = dur_re.search(line)
+                    if dm:
+                        ffi_dlopen_dur_ms = int(dm.group(1))
+        if first_frame_clock_ms is None:
+            fm = ff_re.search(line)
+            if fm:
+                first_frame_clock_ms = int(fm.group(1))
+
+    t0 = epochs.get("process_start")
+    result: dict[str, int | None] = {
+        "process_start_ms": 0 if t0 is not None else None,
+        "ffi_dlopen_ms": None,
+        "ffi_dlopen_dur_ms": ffi_dlopen_dur_ms,
+        "dart_isolate_ready_ms": None,
+        "first_frame_ms": None,
+        "first_frame_from_dart_ms": first_frame_clock_ms,
+    }
+    if t0 is not None:
+        for phase in ("ffi_dlopen", "dart_isolate_ready", "first_frame"):
+            if phase in epochs:
+                result[f"{phase}_ms"] = max(0, epochs[phase] - t0)
+    elif first_frame_clock_ms is not None:
+        result["first_frame_ms"] = first_frame_clock_ms
+    return result
+
+
+cold_start_samples = [int(x) for x in os.environ["COLD_START_SAMPLES"].split()]
+pss_kb_samples = [int(x) for x in os.environ["PSS_KB_SAMPLES"].split()]
+perf_runs = int(os.environ["PERF_RUNS"])
+perf_mode = os.environ["PERF_MODE"]
+ratchet_pct = int(os.environ["RATCHET_PCT"])
+cold_start_budget_ms = int(os.environ["COLD_START_BUDGET_MS"])
+cold_start_hard_fail_ms = int(os.environ["COLD_START_HARD_FAIL_MS"])
+idle_pss_budget_mib = int(os.environ["IDLE_PSS_BUDGET_MIB"])
+idle_pss_hard_fail_mib = int(os.environ["IDLE_PSS_HARD_FAIL_MIB"])
+idle_pss_hard_fail_kb = idle_pss_hard_fail_mib * 1024
+phase_dir = pathlib.Path(os.environ["PHASE_DIR"])
+
+median_cold_start_ms = median_int(cold_start_samples)
+median_pss_kb = median_int(pss_kb_samples)
+median_pss_mib = (median_pss_kb + 512) // 1024
+
+phase_runs: list[dict[str, int | None]] = []
+for idx in range(1, perf_runs + 1):
+    log_path = phase_dir / f"run_{idx}.log"
+    text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+    phase_runs.append(parse_phase_log(text))
+
+phase_keys = (
+    "process_start_ms",
+    "ffi_dlopen_ms",
+    "ffi_dlopen_dur_ms",
+    "dart_isolate_ready_ms",
+    "first_frame_ms",
+    "first_frame_from_dart_ms",
+)
+phases_median: dict[str, int | None] = {}
+for key in phase_keys:
+    vals = [r[key] for r in phase_runs if isinstance(r.get(key), int)]
+    phases_median[key] = median_int(vals) if vals else None
+
+main_best_ms: int | None = None
+baseline_source = "none"
+if perf_mode == "pr_ratchet":
+    env_best = parse_positive_int(os.environ.get("MAIN_BEST_MS_ENV", ""))
+    file_best = read_baseline_ms(os.environ.get("BASELINE_FILE", ""))
+    fallback_best = parse_positive_int(os.environ.get("FALLBACK_MAIN_BEST_MS", "")) or 1500
+    if env_best is not None:
+        main_best_ms = env_best
+        baseline_source = "env"
+    elif file_best is not None:
+        main_best_ms = file_best
+        baseline_source = "baseline_file"
+    else:
+        main_best_ms = fallback_best
+        baseline_source = "fallback"
+    effective_threshold_ms = (main_best_ms * (100 + ratchet_pct) + 99) // 100
+    gate_kind = "pr_ratchet"
+else:
+    prior_best = read_baseline_ms(os.environ.get("BASELINE_FILE", ""))
+    main_best_ms = min(prior_best, median_cold_start_ms) if prior_best is not None else median_cold_start_ms
+    baseline_source = "main_measured"
+    effective_threshold_ms = cold_start_hard_fail_ms
+    gate_kind = "strict_main_900ms"
+
+update_path_str = os.environ.get("UPDATE_BASELINE_FILE", "").strip()
+if update_path_str:
+    update_path = pathlib.Path(update_path_str)
+    existing_best = read_baseline_ms(update_path_str) or read_baseline_ms(os.environ.get("BASELINE_FILE", ""))
+    new_best = min(existing_best, median_cold_start_ms) if existing_best is not None else median_cold_start_ms
+    update_path.parent.mkdir(parents=True, exist_ok=True)
+    update_path.write_text(
+        json.dumps(
+            {
+                "main_best_ms": new_best,
+                "last_median_ms": median_cold_start_ms,
+                "sha": os.environ.get("GITHUB_SHA", ""),
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    main_best_ms = new_best
+
+cold_start_passed = median_cold_start_ms <= effective_threshold_ms
+pss_passed = median_pss_kb <= idle_pss_hard_fail_kb
+overall_passed = cold_start_passed and pss_passed
+
+fmt_phase = lambda v: f"{v}ms" if isinstance(v, int) else "n/a"
+phase_line = (
+    f"process_start={fmt_phase(phases_median['process_start_ms'])} -> "
+    f"ffi_dlopen={fmt_phase(phases_median['ffi_dlopen_ms'])} -> "
+    f"dart_isolate_ready={fmt_phase(phases_median['dart_isolate_ready_ms'])} -> "
+    f"first_frame={fmt_phase(phases_median['first_frame_ms'])}"
+)
+if isinstance(phases_median["ffi_dlopen_dur_ms"], int):
+    phase_line += f" (ffi_dlopen_dur={phases_median['ffi_dlopen_dur_ms']}ms)"
+
+print(
+    f"Android emulator perf (median of {perf_runs} runs): "
+    f"cold_start={median_cold_start_ms}ms (budget {cold_start_budget_ms}ms, hard-fail {cold_start_hard_fail_ms}ms) "
+    f"idle_total_pss={median_pss_kb}KB/{median_pss_mib}MiB (budget {idle_pss_budget_mib}MiB, hard-fail {idle_pss_hard_fail_mib}MiB)"
+)
+print(
+    f"  cold_start_runs_ms=[{' '.join(str(x) for x in cold_start_samples)}] "
+    f"idle_total_pss_runs_kb=[{' '.join(str(x) for x in pss_kb_samples)}]"
+)
+print(
+    f"  mode={perf_mode} gate={gate_kind} effective_threshold_ms={effective_threshold_ms} "
+    f"main_best_ms={main_best_ms if main_best_ms is not None else 'n/a'} baseline_source={baseline_source}"
+)
+print(f"  phases_median_ms: {phase_line}")
+
+payload = {
+    "mode": perf_mode,
+    "gate": gate_kind,
+    "perf_runs": perf_runs,
+    "cold_start_runs_ms": cold_start_samples,
+    "median_cold_start_ms": median_cold_start_ms,
+    "cold_start_budget_ms": cold_start_budget_ms,
+    "cold_start_hard_fail_ms": cold_start_hard_fail_ms,
+    "effective_threshold_ms": effective_threshold_ms,
+    "main_best_ms": main_best_ms,
+    "baseline_source": baseline_source,
+    "ratchet_pct": ratchet_pct,
+    "idle_pss_runs_kb": pss_kb_samples,
+    "median_pss_kb": median_pss_kb,
+    "median_pss_mib": median_pss_mib,
+    "idle_pss_budget_mib": idle_pss_budget_mib,
+    "idle_pss_hard_fail_mib": idle_pss_hard_fail_mib,
+    "phases_median_ms": phases_median,
+    "phase_runs": phase_runs,
+    "passed": overall_passed,
 }
 
-median_cold_start_ms="$(compute_median "${cold_start_samples[@]}")"
-median_pss_kb="$(compute_median "${pss_kb_samples[@]}")"
-median_pss_mib=$(( (median_pss_kb + 512) / 1024 ))
-idle_pss_hard_fail_kb=$((idle_pss_hard_fail_mib * 1024))
+json_out_str = os.environ.get("JSON_OUT", "").strip()
+if json_out_str:
+    jp = pathlib.Path(json_out_str)
+    jp.parent.mkdir(parents=True, exist_ok=True)
+    jp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
-echo "Android emulator perf (median of ${perf_runs} runs): cold_start=${median_cold_start_ms}ms (budget ${cold_start_budget_ms}ms, hard-fail ${cold_start_hard_fail_ms}ms) idle_total_pss=${median_pss_kb}KB/${median_pss_mib}MiB (budget ${idle_pss_budget_mib}MiB, hard-fail ${idle_pss_hard_fail_mib}MiB)"
-echo "  cold_start_runs_ms=[${cold_start_samples[*]}] idle_total_pss_runs_kb=[${pss_kb_samples[*]}]"
+summary_out_str = os.environ.get("SUMMARY_OUT", "").strip()
+if summary_out_str:
+    sp = pathlib.Path(summary_out_str)
+    with sp.open("a", encoding="utf-8") as fh:
+        fh.write("### Android x86_64 Emulator Perf\n\n")
+        fh.write(f"- **Mode:** `{perf_mode}` (`{gate_kind}`)\n")
+        fh.write(
+            f"- **Cold start (median of {perf_runs}):** `{median_cold_start_ms} ms` "
+            f"(threshold `{effective_threshold_ms} ms`, strict main gate `{cold_start_hard_fail_ms} ms`, "
+            f"main_best `{main_best_ms} ms` from `{baseline_source}`)\n"
+        )
+        fh.write(
+            f"- **Idle TOTAL PSS (median of {perf_runs}):** `{median_pss_kb} KB` / `{median_pss_mib} MiB` "
+            f"(hard-fail `{idle_pss_hard_fail_mib} MiB`)\n"
+        )
+        fh.write(f"- **Phase timings (median):** `{phase_line}`\n\n")
 
-failures=0
-if [ "$median_cold_start_ms" -gt "$cold_start_hard_fail_ms" ]; then
-  echo "FAIL: Android median cold_start ${median_cold_start_ms}ms exceeds hard-fail threshold ${cold_start_hard_fail_ms}ms" >&2
-  failures=$((failures + 1))
-fi
-if [ "$median_pss_kb" -gt "$idle_pss_hard_fail_kb" ]; then
-  echo "FAIL: Android median idle_total_pss ${median_pss_kb}KB (${median_pss_mib}MiB) exceeds hard-fail threshold ${idle_pss_hard_fail_mib}MiB (${idle_pss_hard_fail_kb}KB)" >&2
-  failures=$((failures + 1))
-fi
-if [ "$failures" -gt 0 ]; then
-  exit 1
-fi
+failures = 0
+if not cold_start_passed:
+    sys.stderr.write(
+        f"FAIL: Android median cold_start {median_cold_start_ms}ms exceeds "
+        f"{gate_kind} threshold {effective_threshold_ms}ms\n"
+    )
+    failures += 1
+if not pss_passed:
+    sys.stderr.write(
+        f"FAIL: Android median idle_total_pss {median_pss_kb}KB ({median_pss_mib}MiB) exceeds "
+        f"hard-fail threshold {idle_pss_hard_fail_mib}MiB ({idle_pss_hard_fail_kb}KB)\n"
+    )
+    failures += 1
+if failures > 0:
+    raise SystemExit(1)
+PY

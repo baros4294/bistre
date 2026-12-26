@@ -111,6 +111,9 @@ Directory? _findRepoRoot(Directory start) {
 
 Future<void> main(List<String> args) async {
   final bootClock = Stopwatch()..start();
+  debugPrint(
+    '[BISTRE_PERF] phase=dart_isolate_ready epoch_ms=${DateTime.now().millisecondsSinceEpoch}',
+  );
   WidgetsFlutterBinding.ensureInitialized();
   // Bound decoded image memory (8 MiB normal on 8 GB hosts; lowered to 4 MiB on < 4 GB).
   PaintingBinding.instance.imageCache
@@ -137,7 +140,7 @@ Future<void> main(List<String> args) async {
 
   WidgetsBinding.instance.addPostFrameCallback((_) {
     debugPrint(
-      '[BISTRE_PERF] first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
+      '[BISTRE_PERF] phase=first_frame epoch_ms=${DateTime.now().millisecondsSinceEpoch} first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
     );
     // Yield one event-loop turn so Android ViewRootImpl finishes Frame 1 window draw
     // before l10n JSON decode and FFI loading run on the merged Platform/UI thread.
