@@ -70,53 +70,71 @@ class InlineBranchCompareCard extends StatelessWidget {
         theme.bgElevated,
         radius: BistreRadius.surface,
         border: theme.borderControl,
-        padding: BistreSpacing.steb(12, 10, 12, 12),
         child: bistreColumn([
-          _buildHeader(theme, l10n, frame),
-          const FolioDivider(),
-          LayoutBuilder(
-            builder: (ctx, constraints) {
-              final sideBySide =
-                  constraints.maxWidth >= BistreBreakpoints.splitDiffMin &&
-                  textScaleOf(ctx) < 1.6;
-              final activePane = _BranchComparePane(
-                controller: controller,
-                node: activeNode,
-                summary: activeSummary,
-                isActive: true,
-              );
-              final comparePane = _BranchComparePane(
-                controller: controller,
-                node: compareNode,
-                summary: compareSummary,
-                isActive: false,
-                onSwitchHere: () => onSelectBranch(safeCompare),
-              );
-              if (sideBySide) {
-                return IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: activePane),
-                      BistreSpacing.sym(BistreSpacing.s12).pad(
-                        SizedBox(
-                          width: 1,
-                          child: ColoredBox(color: theme.borderHairline),
-                        ),
-                      ),
-                      Expanded(child: comparePane),
-                    ],
-                  ),
-                );
-              }
-              return bistreColumn([
-                activePane,
-                const FolioDivider(),
-                comparePane,
-              ], spacing: BistreSpacing.s12);
-            },
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.reducedEffects
+                  ? theme.bgSurface
+                  : theme.bgSurface.withValues(
+                      alpha: theme.isDark ? 0.38 : 0.46,
+                    ),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(BistreRadius.r12 - 1),
+              ),
+              border: Border(bottom: BorderSide(color: theme.borderHairline)),
+            ),
+            child: BistreSpacing.steb(
+              14,
+              10,
+              10,
+              10,
+            ).pad(_buildHeader(theme, l10n, frame)),
           ),
-        ], spacing: BistreSpacing.s12),
+          BistreSpacing.steb(14, 12, 14, 14).pad(
+            LayoutBuilder(
+              builder: (ctx, constraints) {
+                final sideBySide =
+                    constraints.maxWidth >= BistreBreakpoints.splitDiffMin &&
+                    textScaleOf(ctx) < 1.6;
+                final activePane = _BranchComparePane(
+                  controller: controller,
+                  node: activeNode,
+                  summary: activeSummary,
+                  isActive: true,
+                );
+                final comparePane = _BranchComparePane(
+                  controller: controller,
+                  node: compareNode,
+                  summary: compareSummary,
+                  isActive: false,
+                  onSwitchHere: () => onSelectBranch(safeCompare),
+                );
+                if (sideBySide) {
+                  return IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: activePane),
+                        BistreSpacing.sym(16).pad(
+                          SizedBox(
+                            width: 1,
+                            child: ColoredBox(color: theme.borderHairline),
+                          ),
+                        ),
+                        Expanded(child: comparePane),
+                      ],
+                    ),
+                  );
+                }
+                return bistreColumn([
+                  activePane,
+                  const FolioDivider(),
+                  comparePane,
+                ], spacing: BistreSpacing.s12);
+              },
+            ),
+          ),
+        ]),
       ),
     );
   }
@@ -249,31 +267,29 @@ class _BranchComparePane extends StatelessWidget {
       [
         bistreWrap(
           [
-            bistreColumn([
-              InkText.label(
-                title,
-                color: isActive ? theme.accentBrass : theme.inkPrimary,
-              ),
-              if (meta.isNotEmpty) InkText.caption(meta, color: theme.inkMuted),
-            ], start: true),
             if (isActive)
-              bistrePanel(
-                BistreHsv.blendOver(
-                  theme.accentBrass.withValues(
-                    alpha: theme.isDark ? 0.16 : 0.10,
-                  ),
-                  theme.bgElevated,
-                ),
-                radius: BistreRadius.full,
-                border: theme.accentBrass,
-                padding: BistreSpacing.xy(8, 2),
-                child: InkText.caption(
-                  l10n.t(L10nKey.chatBranchCompareActive),
-                  color: theme.accentBrass,
-                  fontWeight: FontWeight.w600,
-                ),
+              bistreWrap(
+                [
+                  bistreDot(theme.accentBrass, 6),
+                  if (meta.isNotEmpty)
+                    InkText.caption(meta, color: theme.inkMuted),
+                ],
+                spacing: 6,
+                runSpacing: 2,
+                center: true,
               )
-            else if (onSwitchHere != null)
+            else
+              bistreWrap(
+                [
+                  InkText.label(title, color: theme.inkPrimary),
+                  if (meta.isNotEmpty)
+                    InkText.caption(meta, color: theme.inkMuted),
+                ],
+                spacing: 8,
+                runSpacing: 2,
+                center: true,
+              ),
+            if (!isActive && onSwitchHere != null)
               EngravedButton(
                 label: l10n.t(L10nKey.chatBranchCompareSwitch),
                 compact: true,
@@ -285,7 +301,7 @@ class _BranchComparePane extends StatelessWidget {
           runSpacing: BistreSpacing.s4,
           alignment: WrapAlignment.spaceBetween,
           center: true,
-        ),
+        ).constrain(minHeight: 28),
         OwnDirection(
           text: node.content,
           child: MarkdownFolioView(

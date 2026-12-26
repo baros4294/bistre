@@ -264,11 +264,17 @@ class ToolDiffViewer extends StatefulWidget {
     this.fillHeight = false,
     this.splitMode,
     this.showModeToggle = true,
+    this.frameless = false,
+    this.showLineCounts = true,
   });
 
   final String diffText, callId;
   final double maxHeight;
-  final bool horizontalScroll, fillHeight, showModeToggle;
+  final bool horizontalScroll,
+      fillHeight,
+      showModeToggle,
+      frameless,
+      showLineCounts;
   final bool? splitMode;
 
   @override
@@ -283,28 +289,35 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
     BistreLocalizationController l10n,
     bool split,
   ) {
-    final c = memoizedDiffLineCounts(widget.callId, widget.diffText);
+    final c = widget.showLineCounts
+        ? memoizedDiffLineCounts(widget.callId, widget.diffText)
+        : null;
     return DecoratedBox(
       key: const ValueKey('tool_diff_header'),
       decoration: BoxDecoration(
-        color: theme.bgSurface,
+        color: widget.frameless
+            ? theme.bgSurface.withValues(alpha: theme.isDark ? 0.50 : 0.42)
+            : theme.bgSurface,
         border: Border(bottom: BorderSide(color: theme.borderHairline)),
       ),
-      child: BistreSpacing.steb(10, 4, 6, 4).pad(
+      child: BistreSpacing.steb(10, 4, 8, 4).pad(
         bistreRow(
           [
-            bistreRow([
-              for (final (n, k, col) in [
-                (c.added, L10nKey.toolDiffAdded, theme.statusOk),
-                (c.removed, L10nKey.toolDiffRemoved, theme.statusErr),
-              ])
-                if (n > 0)
-                  InkText.caption(
-                    l10n.t(k, {'count': n}),
-                    color: col,
-                    tabularFigures: true,
-                  ),
-            ], spacing: 6).exp,
+            if (c != null)
+              bistreRow([
+                for (final (n, k, col) in [
+                  (c.added, L10nKey.toolDiffAdded, theme.statusOk),
+                  (c.removed, L10nKey.toolDiffRemoved, theme.statusErr),
+                ])
+                  if (n > 0)
+                    InkText.caption(
+                      l10n.t(k, {'count': n}),
+                      color: col,
+                      tabularFigures: true,
+                    ),
+              ], spacing: 6).exp
+            else
+              const Spacer(),
             EngravedButton(
               key: const ValueKey('tool_diff_mode_toggle'),
               label: l10n.t(
@@ -380,9 +393,11 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
       itemCount * rowExtent + 16.0,
     );
     return bistrePanel(
-      theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.42),
+      theme.bgSurface.withValues(alpha: theme.isDark ? 0.52 : 0.40),
       radius: BistreRadius.control,
-      border: theme.borderHairline,
+      border: widget.frameless && !theme.reducedEffects
+          ? null
+          : theme.borderHairline,
       child: ClipRRect(
         borderRadius: BistreRadius.control,
         child: bistreColumn([
@@ -492,7 +507,7 @@ Widget _diffLine(
           ? BorderDirectional(start: BorderSide(color: stripe, width: 2.5))
           : null,
     ),
-    child: BistreSpacing.steb(stripe != null ? 8 : 10, 1.5, 8, 1.5).pad(
+    child: BistreSpacing.steb(stripe != null ? 9 : 11, 2, 10, 2).pad(
       InkText(
         line,
         role: InkTextRole.codeBlock,
