@@ -176,6 +176,7 @@ class SessionStore extends ChangeNotifier {
   static const int kMaxResolvedApprovals = 512;
   static const Duration kDeferredOtaCheckDelay = Duration(seconds: 15);
   static const Duration kDeferredSecondaryMetadataDelay = Duration(seconds: 12);
+  static const Duration kPendingRunStartTimeout = Duration(seconds: 15);
 
   static final RegExp _reRetryMs = RegExp(r'retry_in_ms=(\d+)');
   static final RegExp _reReason = RegExp(r'reason=([^;]+)');
@@ -212,12 +213,13 @@ class SessionStore extends ChangeNotifier {
   final backoffByThread = <String, ThreadBackoffState>{};
   final pendingSteeringByThread = <String, List<EngineSteeringMessage>>{};
 
-  final liveRuns = <String, String>{}, parentRunIdByRunId = <String, String>{};
-  final liveRunsByRunId = <String, LiveRunRecord>{};
-  final startingRuns = <String>{}, unreadDone = <String>{};
+  final unreadDone = <String>{};
   final backgroundTurns = <String, BackgroundTurnBuffer>{};
   final toolActivitiesByThread = <String, List<ToolActivityEntry>>{};
   final dismissedInterruptions = <String>{};
+  final _pendingRunStarts =
+      <String, ({int generation, DateTime requestedAt})>{};
+  int _runProjectionSeq = 0;
 
   List<EngineAgentRun> agentRuns = const <EngineAgentRun>[];
   bool fullAgentRunsLoaded = false;
@@ -314,29 +316,199 @@ class SessionStore extends ChangeNotifier {
     List<EngineAgentRun> recent,
   ) => mergeAgentRuns(active, recent);
 
-  void syncLiveRunsFromAgentRuns(List<EngineAgentRun> runs) =>
-      syncLiveRunMapsFromAgentRuns(runs, liveRunsByRunId, parentRunIdByRunId);
+  int nextRunSnapshotSeq() => ++_runProjectionSeq;
 
-  void updateAgentRuns(
-    List<EngineAgentRun> active,
-    List<EngineAgentRun> recent,
-  ) {
-    agentRuns = mergeAgentRuns(active, recent);
-    syncLiveRunsFromAgentRuns(agentRuns);
+  int beginPendingRunStart(String threadId, DateTime now) {
+    final gen = ++_runProjectionSeq;
+    _pendingRunStarts[threadId] = (generation: gen, requestedAt: now);
+    return gen;
   }
 
-  bool isSubagentRun(String runId) =>
-      isSubagentRunId(runId, parentRunIdByRunId, agentRuns);
+  bool clearPendingRunStart(String threadId, {int? generation}) {
+    final existing = _pendingRunStarts[threadId];
+    if (existing == null ||
+        (generation != null && existing.generation != generation)) {
+      return false;
+    }
+    _pendingRunStarts.remove(threadId);
+    return true;
+  }
 
-  void endLiveRun(String threadId) {
-    startingRuns.remove(threadId);
-    liveRuns.remove(threadId);
-    liveRunsByRunId.removeWhere((_, rec) => rec.threadId == threadId);
+  bool _pruneExpiredPendingStarts(DateTime now) {
+    var removed = false;
+    _pendingRunStarts.removeWhere((_, token) {
+      final expired =
+          now.difference(token.requestedAt) >= kPendingRunStartTimeout;
+      if (expired) removed = true;
+      return expired;
+    });
+    return removed;
+  }
+
+  bool hasPendingRunStart(String threadId, DateTime now) {
+    final token = _pendingRunStarts[threadId];
+    if (token == null) return false;
+    if (now.difference(token.requestedAt) >= kPendingRunStartTimeout) {
+      _pendingRunStarts.remove(threadId);
+      return false;
+    }
+    return true;
+  }
+
+  Set<String> pendingStartThreadIds(DateTime now) {
+    _pruneExpiredPendingStarts(now);
+    return _pendingRunStarts.keys.toSet();
+  }
+
+  EngineAgentRun? activeRunForThread(String threadId) =>
+      selectActiveRunForThread(agentRuns, threadId);
+
+  bool hasActiveRunForThread(String threadId) =>
+      agentRuns.any((r) => r.threadId == threadId && r.isActive);
+
+  Set<String> activeRunThreadIds() => <String>{
+    for (final r in agentRuns)
+      if (r.isActive) r.threadId,
+  };
+
+  bool isThreadActiveOrPending(String threadId, DateTime now) =>
+      hasActiveRunForThread(threadId) || hasPendingRunStart(threadId, now);
+
+  bool hasAnyActiveOrPendingRun(DateTime now) {
+    if (agentRuns.any((r) => r.isActive)) return true;
+    _pruneExpiredPendingStarts(now);
+    return _pendingRunStarts.isNotEmpty;
+  }
+
+  /// Replaces the Rust run projection atomically, reconciling pending-start
+  /// tokens and cleaning up buffers for threads whose runs have ended.
+  /// Returns true when the active or pending run set/status changed.
+  bool applyAgentRunsSnapshot(
+    List<EngineAgentRun> active,
+    List<EngineAgentRun> recent, {
+    required int snapshotSeq,
+    required DateTime now,
+    bool preserveStarted = false,
+  }) {
+    final prevActiveSig = _activeRunSignature(now);
+    final prevActiveThreads = activeRunThreadIds();
+    final merged = mergeAgentRuns(active, recent);
+    if (preserveStarted) {
+      final mergedActiveThreads = <String>{
+        for (final r in merged)
+          if (r.isActive) r.threadId,
+      };
+      for (final r in agentRuns) {
+        if (r.isActive &&
+            r.id.startsWith('live:') &&
+            !mergedActiveThreads.contains(r.threadId)) {
+          merged.insert(0, r);
+        }
+      }
+    }
+    agentRuns = merged;
+    final nextActiveThreads = activeRunThreadIds();
+    _pruneExpiredPendingStarts(now);
+    _pendingRunStarts.removeWhere(
+      (tid, token) =>
+          nextActiveThreads.contains(tid) || token.generation < snapshotSeq,
+    );
+    for (final tid in prevActiveThreads) {
+      if (!nextActiveThreads.contains(tid)) _cleanupEndedRun(tid, now: now);
+    }
+    for (final tid in backgroundTurns.keys.toList()) {
+      if (!nextActiveThreads.contains(tid)) _cleanupEndedRun(tid, now: now);
+    }
+    final liveTid = liveTurn.value?.threadId;
+    if (liveTid != null && !nextActiveThreads.contains(liveTid)) {
+      _cleanupEndedRun(liveTid, now: now);
+    }
+    return _activeRunSignature(now) != prevActiveSig;
+  }
+
+  String _activeRunSignature(DateTime now) {
+    final parts = <String>[
+      for (final r in agentRuns)
+        if (r.isActive)
+          '${r.threadId}:${r.id}:${r.status}:${r.rootNodeId ?? ''}',
+      for (final tid in pendingStartThreadIds(now)) 'pending:$tid',
+    ]..sort();
+    return parts.join('|');
+  }
+
+  void upsertStartedRun(String threadId, String nodeId, int nowMs) {
+    final existing = activeRunForThread(threadId);
+    if (existing != null) {
+      if (nodeId.isEmpty || existing.rootNodeId == nodeId) return;
+      agentRuns = <EngineAgentRun>[
+        for (final r in agentRuns)
+          if (r.id == existing.id)
+            EngineAgentRun(
+              id: r.id,
+              threadId: r.threadId,
+              parentRunId: r.parentRunId,
+              rootNodeId: nodeId,
+              mode: r.mode,
+              status: r.status,
+              stepIndex: r.stepIndex,
+              maxSteps: r.maxSteps,
+              unattendedPolicy: r.unattendedPolicy,
+              worktreePath: r.worktreePath,
+              retryAfterMs: r.retryAfterMs,
+              lastHeartbeatMs: nowMs,
+              costMicros: r.costMicros,
+              errorKey: r.errorKey,
+              partialTextBuffer: r.partialTextBuffer,
+              partialThinkingBuffer: r.partialThinkingBuffer,
+              spawnDepth: r.spawnDepth,
+              subRunId: r.subRunId,
+              worktreeOwner: r.worktreeOwner,
+              heldBy: r.heldBy,
+              stopReason: r.stopReason,
+              createdAtMs: r.createdAtMs,
+              updatedAtMs: nowMs,
+            )
+          else
+            r,
+      ];
+      return;
+    }
+    agentRuns = <EngineAgentRun>[
+      EngineAgentRun(
+        id: 'live:$threadId:$nodeId',
+        threadId: threadId,
+        rootNodeId: nodeId,
+        mode: 'act',
+        status: 'running',
+        stepIndex: 0,
+        maxSteps: 0,
+        unattendedPolicy: 'pause_and_notify',
+        lastHeartbeatMs: nowMs,
+        costMicros: 0,
+        createdAtMs: nowMs,
+        updatedAtMs: nowMs,
+      ),
+      ...agentRuns,
+    ];
+  }
+
+  bool isSubagentRun(String runId) => isSubagentRunId(runId, agentRuns);
+
+  void _cleanupEndedRun(String threadId, {DateTime? now}) {
     backgroundTurns.remove(threadId);
     clearBackoffFor(threadId);
     markThreadApprovalsResolved(threadId);
     if (liveTurn.value?.threadId == threadId) liveTurn.clear();
-    trimToolActivities(touchedThreadId: threadId);
+    trimToolActivities(touchedThreadId: threadId, now: now);
+  }
+
+  void endLiveRun(String threadId, {DateTime? now}) {
+    _pendingRunStarts.remove(threadId);
+    agentRuns = <EngineAgentRun>[
+      for (final r in agentRuns)
+        if (!(r.threadId == threadId && r.isActive)) r,
+    ];
+    _cleanupEndedRun(threadId, now: now);
   }
 
   bool _hasUnresolvedApproval(List<ToolActivityEntry> entries) => entries.any(
@@ -345,17 +517,17 @@ class SessionStore extends ChangeNotifier {
         !resolvedApprovalKeys.contains(_approvalKey(e.runId, e.id)),
   );
 
-  /// Keeps the active thread, live/starting runs, unresolved approvals, and an LRU tail.
-  void trimToolActivities({String? touchedThreadId}) {
+  /// Keeps the active thread, active/pending runs, unresolved approvals, and an LRU tail.
+  void trimToolActivities({String? touchedThreadId, DateTime? now}) {
     if (touchedThreadId != null) {
       final moved = toolActivitiesByThread.remove(touchedThreadId);
       if (moved != null) toolActivitiesByThread[touchedThreadId] = moved;
     }
+    final ts = now ?? DateTime.now();
     final evictable = <String>[
       for (final e in toolActivitiesByThread.entries)
         if (e.key != activeThreadId &&
-            !liveRuns.containsKey(e.key) &&
-            !startingRuns.contains(e.key) &&
+            !isThreadActiveOrPending(e.key, ts) &&
             !_hasUnresolvedApproval(e.value))
           e.key,
     ];
@@ -500,13 +672,11 @@ class SessionStore extends ChangeNotifier {
       pendingSteeringByThread[threadId] = items;
   }
 
-  /// Returns the subset of [candidateIds] with an active/starting run, active
-  /// agent run, or running background task.
-  List<String> activeThreadIdsIn(Iterable<String> candidateIds) =>
+  /// Returns the subset of [candidateIds] with an active/pending run or running background task.
+  List<String> activeThreadIdsIn(Iterable<String> candidateIds, DateTime now) =>
       findActiveThreadIdsIn(
         candidateIds,
-        liveRuns.keys,
-        startingRuns,
+        pendingStartThreadIds(now),
         agentRuns,
         chatState.backgroundTasks,
       );
@@ -514,8 +684,11 @@ class SessionStore extends ChangeNotifier {
   /// Removes all per-thread transient maps when [threadId] is deleted or cleared.
   void clearThreadData(String threadId) {
     markThreadApprovalsResolved(threadId);
-    liveRuns.remove(threadId);
-    startingRuns.remove(threadId);
+    _pendingRunStarts.remove(threadId);
+    agentRuns = <EngineAgentRun>[
+      for (final r in agentRuns)
+        if (r.threadId != threadId) r,
+    ];
     backgroundTurns.remove(threadId);
     unreadDone.remove(threadId);
     toolActivitiesByThread.remove(threadId);

@@ -32,7 +32,7 @@ void registerEventStreamReconnectTests() {
         expect(ctrl.session.eventStreamDisconnected, isTrue);
         expect(ctrl.lastDiagnosticKey, 'diag.daemon.disconnected');
         expect(ctrl.lastDiagnosticKey, isNot('diag.runtime.not_initialized'));
-        ctrl.session.liveRuns[thread.id] = 'stale-node';
+        ctrl.session.upsertStartedRun(thread.id, 'stale-node', 100);
         final subsBefore = controllers.length;
         await ctrl.reconnectEventStream();
         await t.pump();
@@ -121,4 +121,204 @@ void registerEventStreamReconnectTests() {
       expect(disposeCtrls.length, subsOnDispose);
     },
   );
+
+  EngineAgentRun activeRun({
+    required String id,
+    required String threadId,
+    String rootNodeId = 'run-node-1',
+    String status = 'running',
+    String partialText = '',
+    String partialThinking = '',
+    int updatedAtMs = 500,
+  }) => EngineAgentRun(
+    id: id,
+    threadId: threadId,
+    rootNodeId: rootNodeId,
+    mode: 'act',
+    status: status,
+    stepIndex: 1,
+    maxSteps: 10,
+    unattendedPolicy: 'pause_and_notify',
+    lastHeartbeatMs: updatedAtMs,
+    costMicros: 0,
+    partialTextBuffer: partialText,
+    partialThinkingBuffer: partialThinking,
+    createdAtMs: updatedAtMs - 10,
+    updatedAtMs: updatedAtMs,
+  );
+
+  testWidgets(
+    'cold boot with active Rust run hydrates liveTurn, routes submit to steering, and accepts deltas',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Cold Boot Run');
+      gw.agentRuns.add(
+        activeRun(
+          id: 'run-boot',
+          threadId: thread.id,
+          rootNodeId: 'boot-node',
+          partialText: 'Hello ',
+          partialThinking: 'Plan: ',
+        ),
+      );
+      await withShell(t, gw: gw, settle: false, (s) async {
+        final ctrl = s.controller;
+        await t.pump();
+        await t.pump();
+        expect(ctrl.isThreadStreaming(thread.id), isTrue);
+        expect(ctrl.hasAnyActiveRun, isTrue);
+        expect(ctrl.threadRunState(thread.id), ThreadRunState.running);
+        expect(ctrl.liveTurn.value?.text, 'Hello ');
+        expect(ctrl.liveTurn.value?.thinking, 'Plan: ');
+
+        gw.emit(
+          DeltaBatchEvent(
+            threadId: thread.id,
+            nodeId: 'boot-node',
+            textDelta: 'world',
+          ),
+        );
+        gw.emit(
+          ThinkingDeltaEvent(
+            threadId: thread.id,
+            nodeId: 'boot-node',
+            delta: 'done',
+          ),
+        );
+        await t.pump();
+        ctrl.liveTurn.flush();
+        await t.pump();
+        expect(ctrl.liveTurn.value?.text, 'Hello world');
+        expect(ctrl.liveTurn.value?.thinking, 'Plan: done');
+
+        await ctrl.submitPassage('steer this');
+        expect(gw.callsTo('enqueueSteering'), hasLength(1));
+        expect(gw.callsTo('sendAndStreamReply'), isEmpty);
+      });
+    },
+  );
+
+  test('reconnect and onAppResumed hydrate active Rust runs and clear finished runs without prior map', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final t1 = gw.seedThread(title: 'Primary', updatedAtMs: 20);
+    final t2 = gw.seedThread(title: 'Background', updatedAtMs: 10);
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/test');
+    expect(ctrl.isThreadStreaming(t1.id), isFalse);
+    expect(ctrl.hasAnyActiveRun, isFalse);
+
+    gw.agentRuns
+      ..add(
+        activeRun(
+          id: 'r-1',
+          threadId: t1.id,
+          rootNodeId: 'n-1',
+          partialText: 'Reconnected ',
+        ),
+      )
+      ..add(
+        activeRun(
+          id: 'r-2',
+          threadId: t2.id,
+          rootNodeId: 'n-2',
+          partialText: 'Bg text',
+        ),
+      );
+    await ctrl.reconcileAfterReconnect();
+    expect(ctrl.isThreadStreaming(t1.id), isTrue);
+    expect(ctrl.isThreadStreaming(t2.id), isTrue);
+    expect(ctrl.hasAnyActiveRun, isTrue);
+    expect(ctrl.backgroundStreamingCount, 1);
+    expect(ctrl.liveTurn.value?.text, 'Reconnected ');
+    expect(ctrl.session.backgroundTurns[t2.id]?.text, 'Bg text');
+
+    await ctrl.selectThread(t2.id);
+    expect(ctrl.liveTurn.value?.text, 'Bg text');
+    expect(ctrl.session.backgroundTurns[t1.id]?.text, 'Reconnected ');
+
+    gw.agentRuns.clear();
+    await ctrl.onAppResumed();
+    expect(ctrl.isThreadStreaming(t1.id), isFalse);
+    expect(ctrl.isThreadStreaming(t2.id), isFalse);
+    expect(ctrl.hasAnyActiveRun, isFalse);
+    expect(ctrl.liveTurn.value, isNull);
+    expect(ctrl.session.backgroundTurns, isEmpty);
+  });
+
+  test('deltas without RunStartedEvent auto-seed turn buffers for known active runs', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final t1 = gw.seedThread(title: 'Active', updatedAtMs: 20);
+    final t2 = gw.seedThread(title: 'Other', updatedAtMs: 10);
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/test');
+
+    ctrl.session.agentRuns = <EngineAgentRun>[
+      activeRun(id: 'ra', threadId: t1.id, rootNodeId: ''),
+      activeRun(id: 'rb', threadId: t2.id, rootNodeId: 'nb'),
+    ];
+    ctrl.onTextDelta(t1.id, 'chunk-a', 'na');
+    ctrl.onThinkingDelta(t1.id, 'think-a', 'na');
+    ctrl.liveTurn.flush();
+    ctrl.onTextDelta(t2.id, 'chunk-b', 'nb');
+    expect(ctrl.liveTurn.value?.text, 'chunk-a');
+    expect(ctrl.liveTurn.value?.thinking, 'think-a');
+    expect(ctrl.session.backgroundTurns[t2.id]?.text, 'chunk-b');
+  });
+
+  test('missed RunStartedEvent followed by empty snapshot clears pending start and unlocks actions', () async {
+    var fakeNow = DateTime(2026, 1, 1, 12);
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final thread = gw.seedThread(title: 'Missed Start');
+    final u1 = gw.seedNode(threadId: thread.id, role: 'user', content: 'hi');
+    final a1 = gw.seedNode(
+      threadId: thread.id,
+      parentId: u1.id,
+      role: 'assistant',
+      content: 'hello',
+    );
+    final ctrl = FolioController(
+      gateway: gw,
+      defaultThreadTitle: 'New chat',
+      clock: () => fakeNow,
+    );
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/test');
+
+    await ctrl.submitPassage('follow up');
+    expect(ctrl.isThreadStreaming(thread.id), isTrue);
+    expect(ctrl.hasAnyActiveRun, isTrue);
+
+    await ctrl.onAppResumed();
+    expect(ctrl.isThreadStreaming(thread.id), isFalse);
+    expect(ctrl.hasAnyActiveRun, isFalse);
+
+    gw.calls.clear();
+    await ctrl.continueTurn(a1);
+    expect(gw.callsTo('continueTurn'), hasLength(1));
+    await ctrl.onAppResumed();
+
+    await ctrl.regenerateFromUserNode(u1);
+    expect(gw.callsTo('regenerateReply'), hasLength(1));
+    await ctrl.onAppResumed();
+
+    await ctrl.compactActiveThread();
+    expect(gw.callsTo('pruneThreadContext'), hasLength(1));
+
+    ctrl.session.beginPendingRunStart(thread.id, fakeNow);
+    expect(ctrl.isThreadStreaming(thread.id), isTrue);
+    fakeNow = fakeNow.add(SessionStore.kPendingRunStartTimeout);
+    expect(ctrl.isThreadStreaming(thread.id), isFalse);
+    expect(ctrl.hasAnyActiveRun, isFalse);
+  });
 }

@@ -412,7 +412,7 @@ void main() {
   );
 
   testWidgets(
-    'EventStreamRestoredEvent clears disconnect notice and cancelStreamingFor clears stuck liveRuns',
+    'EventStreamRestoredEvent clears disconnect notice and cancelStreamingFor clears stuck runs',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final thread = gw.seedThread(title: 'Auto Restore');
@@ -420,7 +420,7 @@ void main() {
         final ctrl = s.controller;
         await ctrl.selectThread(thread.id);
         await t.pump();
-        ctrl.session.liveRuns[thread.id] = 'live-node-1';
+        ctrl.session.upsertStartedRun(thread.id, 'live-node-1', 100);
         gw.emit(
           const DiagnosticRaisedEvent(
             key: 'diag.daemon.disconnected',
@@ -436,13 +436,13 @@ void main() {
         expect(ctrl.lastDiagnosticKey, isNull);
         expect(ctrl.isThreadStreaming(thread.id), isFalse);
 
-        ctrl.session.liveRuns[thread.id] = 'node-a';
+        ctrl.session.upsertStartedRun(thread.id, 'node-a', 200);
         ctrl.session.eventStreamDisconnected = true;
         await ctrl.cancelStreamingFor(thread.id);
         expect(ctrl.isThreadStreaming(thread.id), isFalse);
 
         ctrl.session.eventStreamDisconnected = false;
-        ctrl.session.liveRuns[thread.id] = 'node-b';
+        ctrl.session.upsertStartedRun(thread.id, 'node-b', 300);
         gw.on<bool>(
           'cancelActiveRun',
           (_) => Future<bool>.error(StateError('diag.daemon.unavailable')),
