@@ -5,13 +5,14 @@ use rusqlite::{Connection, OpenFlags};
 use tempfile::tempdir;
 
 use crate::durability::{
-    StorageErrorKind, checkpoint_truncate_checked_with_pool, classify_storage_error,
-    map_sqlite_err, open_writer_connection, sqlite_cache_size,
+    StorageErrorKind, append_os_suffix, checkpoint_truncate_checked_with_pool,
+    classify_storage_error, clean_shutdown_sentinel_path, map_sqlite_err, open_writer_connection,
+    read_sqlite_change_counter, sqlite_cache_size,
 };
 use crate::schema::SCHEMA_V1_SQL;
 use crate::{
-    BackgroundIntegrityOutcome, CURRENT_SCHEMA_VERSION, ConnectionRole, KV_CLEAN_SHUTDOWN_KEY,
-    StorageHandle, configure_sqlite_connection,
+    BackgroundIntegrityOutcome, CURRENT_SCHEMA_VERSION, ConnectionRole, StorageHandle,
+    configure_sqlite_connection,
 };
 use bistre_protocol::{DiagnosticKey, NodeRole, ThreadMode};
 
@@ -415,23 +416,38 @@ fn map_sqlite_err_typed_diagnostics() -> TestResult {
     Ok(())
 }
 
-/// Clean shutdown skips sync boot verification and clears `storage.clean_shutdown` atomically;
-/// forced drop without `shutdown()` leaves the marker absent and rejects injected corruption.
+/// Clean shutdown writes a private `.clean` sidecar sentinel and skips sync boot verification;
+/// forced drop without `shutdown()` leaves the sentinel absent and rejects injected corruption.
 #[test]
 fn clean_shutdown_skips_scan_forced_drop_checks() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("clean_gate.sqlite");
+    let sentinel = clean_shutdown_sentinel_path(&db_path);
     {
         let fresh = StorageHandle::open(&db_path)?;
         assert!(!fresh.boot_integrity_skipped());
         fresh.shutdown()?;
     }
+    assert!(std::fs::symlink_metadata(&sentinel)?.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&sentinel)?.permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
     {
         let clean = StorageHandle::open(&db_path)?;
         assert!(clean.boot_integrity_skipped());
-        assert_eq!(clean.get_kv_meta(KV_CLEAN_SHUTDOWN_KEY)?, None);
-        // Forced drop without calling `shutdown()` must leave `storage.clean_shutdown` absent.
+        assert!(matches!(
+            std::fs::symlink_metadata(&sentinel),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound
+        ));
+        // Forced drop without calling `shutdown()` must leave `<db_path>.clean` absent.
     }
+    assert!(matches!(
+        std::fs::symlink_metadata(&sentinel),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound
+    ));
     {
         let conn = open_writer_connection(&db_path, false)?;
         conn.pragma_update(None, "foreign_keys", "OFF")?;
@@ -451,22 +467,20 @@ fn clean_shutdown_skips_scan_forced_drop_checks() -> TestResult {
     Ok(())
 }
 
-/// An invalid `storage.clean_shutdown` marker value triggers full synchronous integrity checking.
+/// A corrupt `.clean` sidecar sentinel triggers full synchronous integrity checking and is unlinked.
 #[test]
 fn invalid_clean_marker_runs_sync_integrity() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("invalid_marker.sqlite");
+    let sentinel = clean_shutdown_sentinel_path(&db_path);
     {
         let fresh = StorageHandle::open(&db_path)?;
         fresh.shutdown()?;
     }
+    bistre_protocol::atomic_write_bytes(&sentinel, b"corrupt_value")?;
     {
         let conn = open_writer_connection(&db_path, false)?;
         conn.pragma_update(None, "foreign_keys", "OFF")?;
-        conn.execute(
-            "INSERT OR REPLACE INTO kv_meta (key, value) VALUES (?1, 'corrupt_value')",
-            [KV_CLEAN_SHUTDOWN_KEY],
-        )?;
         conn.execute(
             "INSERT INTO nodes (id, thread_id, parent_id, role, content, created_at_ms)
              VALUES ('orphan-invalid', 'missing-thread', NULL, 'user', 'bad', 1)",
@@ -475,11 +489,155 @@ fn invalid_clean_marker_runs_sync_integrity() -> TestResult {
     }
     let err = StorageHandle::open(&db_path)
         .err()
-        .ok_or("expected invalid marker to trigger sync integrity check")?;
+        .ok_or("expected invalid sentinel to trigger sync integrity check")?;
     assert_eq!(
         classify_storage_error(&err),
         StorageErrorKind::StorageCorrupt
     );
+    assert!(matches!(
+        std::fs::symlink_metadata(&sentinel),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound
+    ));
+    Ok(())
+}
+
+/// Opening a cleanly shut down database performs zero SQLite write transactions and leaves
+/// `<db_path>-wal` absent or 0 bytes.
+#[test]
+fn clean_open_performs_zero_writes_and_zero_wal() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("zero_wal_open.sqlite");
+    let sentinel = clean_shutdown_sentinel_path(&db_path);
+    let wal_path = append_os_suffix(&db_path, "-wal");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        let thread = storage.create_thread(None, "ReadOnlyBoot", ThreadMode::Act, None, None)?;
+        storage.append_node(thread.id, None, NodeRole::User, "hello".to_owned(), None)?;
+        storage.shutdown()?;
+    }
+    let counter_before = read_sqlite_change_counter(&db_path)?.ok_or("missing sqlite header")?;
+    assert!(std::fs::symlink_metadata(&sentinel)?.is_file());
+
+    let reopened = StorageHandle::open(&db_path)?;
+    assert!(reopened.boot_integrity_skipped());
+    assert!(matches!(
+        std::fs::symlink_metadata(&sentinel),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound
+    ));
+    assert_eq!(reopened.write_commit_count(), 0);
+    let writer_changes = reopened.write_conn_slot(|slot| {
+        let conn = slot.as_ref().ok_or_else(crate::writer_poisoned_error)?;
+        Ok(conn.total_changes())
+    })?;
+    assert_eq!(writer_changes, 0);
+    let wal_len = match std::fs::metadata(&wal_path) {
+        Ok(meta) => meta.len(),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(err) => return Err(err.into()),
+    };
+    assert_eq!(wal_len, 0);
+    let counter_after = read_sqlite_change_counter(&db_path)?.ok_or("missing sqlite header")?;
+    assert_eq!(counter_after, counter_before);
+    assert_eq!(reopened.health()?.node_count, 1);
+    reopened.shutdown()?;
+    Ok(())
+}
+
+/// Mismatched SQLite header change counter or non-empty `-wal` sidecar fails closed and runs
+/// synchronous `verify_db_integrity`.
+#[test]
+fn clean_sentinel_rejects_mismatched_counter_and_nonempty_wal() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("mismatch.sqlite");
+    let sentinel = clean_shutdown_sentinel_path(&db_path);
+    {
+        let fresh = StorageHandle::open(&db_path)?;
+        fresh.shutdown()?;
+    }
+    // Inject an orphan node and bump bytes 24..28 (SQLite file change counter) in the DB header
+    // while the old `.clean` sentinel still holds the previous counter.
+    {
+        use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
+        let conn = open_writer_connection(&db_path, false)?;
+        conn.pragma_update(None, "foreign_keys", "OFF")?;
+        conn.execute(
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, created_at_ms)
+             VALUES ('orphan-counter', 'missing-thread', NULL, 'user', 'bad', 1)",
+            [],
+        )?;
+        let _stats = checkpoint_truncate_checked_with_pool(&conn, 4, None)?;
+        drop(conn);
+        let mut f = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&db_path)?;
+        f.seek(SeekFrom::Start(24))?;
+        let mut counter = [0_u8; 4];
+        f.read_exact(&mut counter)?;
+        let bumped = u32::from_be_bytes(counter).wrapping_add(1).to_be_bytes();
+        f.seek(SeekFrom::Start(24))?;
+        f.write_all(&bumped)?;
+    }
+    let err = StorageHandle::open(&db_path)
+        .err()
+        .ok_or("expected mismatched header counter to trigger sync integrity check")?;
+    assert_eq!(
+        classify_storage_error(&err),
+        StorageErrorKind::StorageCorrupt
+    );
+    assert!(matches!(
+        std::fs::symlink_metadata(&sentinel),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound
+    ));
+
+    // Non-empty `-wal` file with a matching header counter must also fail closed.
+    let wal_db = dir.path().join("nonempty_wal.sqlite");
+    let wal_sentinel = clean_shutdown_sentinel_path(&wal_db);
+    {
+        let fresh = StorageHandle::open(&wal_db)?;
+        fresh.shutdown()?;
+    }
+    let wal_path = append_os_suffix(&wal_db, "-wal");
+    bistre_protocol::atomic_write_bytes(&wal_path, &[0_u8; 64])?;
+    assert!(std::fs::symlink_metadata(&wal_sentinel)?.is_file());
+    let reopened = StorageHandle::open(&wal_db)?;
+    assert!(!reopened.boot_integrity_skipped());
+    assert!(matches!(
+        std::fs::symlink_metadata(&wal_sentinel),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound
+    ));
+    reopened.shutdown()?;
+    Ok(())
+}
+
+/// Restoring a backup removes any `.clean` sidecar sentinel so a subsequent reopen runs
+/// `verify_db_integrity` instead of trusting a pre-restore sentinel.
+#[test]
+fn restore_removes_clean_shutdown_sentinel() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("restore_clean.sqlite");
+    let backup_path = dir.path().join("backup.sqlite");
+    let sentinel = clean_shutdown_sentinel_path(&db_path);
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.backup_database(&backup_path)?;
+        storage.shutdown()?;
+    }
+    assert!(std::fs::symlink_metadata(&sentinel)?.is_file());
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        // Plant a stale `.clean` sentinel before restore to verify restore removes it.
+        bistre_protocol::atomic_write_bytes(&sentinel, b"BCN1\0\0\0\x01")?;
+        let _res = storage.restore_database(&backup_path)?;
+        assert!(matches!(
+            std::fs::symlink_metadata(&sentinel),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound
+        ));
+        // Drop without clean shutdown so the next open must run sync integrity verification.
+    }
+    let reopened = StorageHandle::open(&db_path)?;
+    assert!(!reopened.boot_integrity_skipped());
+    reopened.shutdown()?;
     Ok(())
 }
 

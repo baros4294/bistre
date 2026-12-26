@@ -96,31 +96,37 @@ pub(crate) fn dispatch(
     tool_name: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let (branch, pin) = active_branch(storage, thread_id)?;
+    let (branch, pin, workspace_id) = active_branch(storage, thread_id)?;
     let (summary, output_text) = match tool_name {
-        SEARCH => search(storage, thread_id, &branch, pin.as_deref(), args)?,
+        SEARCH => search(
+            storage,
+            thread_id,
+            &workspace_id,
+            &branch,
+            pin.as_deref(),
+            args,
+        )?,
         OPEN => open(&branch, pin.as_deref(), args)?,
         _ => {
             return Err(crate::tool_spill::err_invalid("unknown_tool"));
         }
     };
-    Ok(ToolExecutionOutput::readonly(
-        tool_name,
-        summary,
-        output_text,
-    ))
+    Ok(ToolExecutionOutput::readonly(tool_name, summary, output_text).already_framed())
 }
 
 /// The branch ending at the chat's active head (a run's tool results extend it), filtered for
-/// user-excluded messages (fail closed), and the context-start pin.
+/// user-excluded messages (fail closed), the context-start pin, and the thread workspace ID.
 fn active_branch(
     storage: &StorageHandle,
     thread_id: &str,
-) -> BistreResult<(Vec<NodeRecord>, Option<String>)> {
-    let head = storage
+) -> BistreResult<(Vec<NodeRecord>, Option<String>, String)> {
+    let thread = storage
         .get_thread(thread_id)?
-        .and_then(|t| t.active_head_node_id)
         .ok_or_else(|| crate::tool_spill::err_not_found("no_messages"))?;
+    let head = thread
+        .active_head_node_id
+        .ok_or_else(|| crate::tool_spill::err_not_found("no_messages"))?;
+    let workspace_id = thread.workspace_id;
     let excluded = crate::context_exclusion::load(storage, thread_id)?;
     let raw_branch = if let Ok(head_id) = bistre_protocol::NodeId::parse(&head) {
         let dag = storage.load_thread_dag(thread_id)?;
@@ -135,7 +141,7 @@ fn active_branch(
     };
     let branch = crate::context_exclusion::apply(raw_branch, &excluded);
     let pin = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
-    Ok((branch, pin))
+    Ok((branch, pin, workspace_id))
 }
 
 fn match_row(node: &NodeRecord, text: &str, summary_id: Option<&str>) -> Value {
@@ -188,7 +194,18 @@ fn score_recalled_candidate(
     recall_signal_density(rel, salience, tokens + (len_hint / 128.0))
 }
 
-fn bounded_searchable_text(node: &NodeRecord) -> String {
+fn unwrap_tool_content(node: &NodeRecord) -> (Option<String>, String) {
+    if node.role != NodeRole::Tool {
+        return (None, node.content.clone());
+    }
+    match crate::tools::untrusted::unwrap_untrusted_envelopes(&node.content, "history_tool") {
+        Some((src, plain)) => (Some(src), plain),
+        None => (Some("history_tool".to_owned()), node.content.clone()),
+    }
+}
+
+fn bounded_searchable_text(node: &NodeRecord) -> (Option<String>, String) {
+    let (source, plain) = unwrap_tool_content(node);
     // Index/recall strictly bounded tool names, file paths, and summaries; never raw write/edit bodies.
     if node.role == NodeRole::Tool
         && let Some(raw) = node.provider_meta_json.as_deref()
@@ -198,18 +215,36 @@ fn bounded_searchable_text(node: &NodeRecord) -> String {
         && let Some(name) = meta.pointer("/tool_result/name").and_then(Value::as_str)
         && matches!(name, "write" | "edit" | "write_file" | "edit_file")
     {
-        let first_line = node
-            .content
+        let first_line = plain
             .lines()
             .map(str::trim)
             .find(|l| !l.is_empty())
             .unwrap_or("file updated");
-        return format!(
-            "[{name}] {}",
-            first_line.chars().take(SNIPPET_CHARS).collect::<String>()
+        return (
+            source,
+            format!(
+                "[{name}] {}",
+                first_line.chars().take(SNIPPET_CHARS).collect::<String>()
+            ),
         );
     }
-    node.content.clone()
+    (source, plain)
+}
+
+fn format_recalled_snippet(source: Option<&str>, snip: &str) -> String {
+    match source {
+        Some(src) => crate::tools::untrusted::wrap_untrusted(src, snip),
+        None => snip.to_owned(),
+    }
+}
+
+fn first_match_char_index(lower: &str, words: &[String]) -> usize {
+    words
+        .iter()
+        .filter_map(|w| lower.find(w.as_str()))
+        .min()
+        .and_then(|byte| lower.get(..byte))
+        .map_or(0, |prefix| prefix.chars().count())
 }
 
 fn collect_ranked_matches(
@@ -220,7 +255,6 @@ fn collect_ranked_matches(
     words: &[String],
 ) -> Vec<(f64, usize, Value)> {
     let query_lower = query.trim().to_lowercase();
-    let first_word = words.first().map_or("", String::as_str);
     let by_id: std::collections::HashMap<&str, (usize, &NodeRecord)> = condensed
         .iter()
         .enumerate()
@@ -233,29 +267,40 @@ fn collect_ranked_matches(
         Ok(fts_hits) => {
             for (hit_idx, hit) in fts_hits.into_iter().enumerate() {
                 if let Some(&(pos, node)) = by_id.get(hit.node_id.as_str()) {
-                    let text = bounded_searchable_text(node);
+                    let (source, text) = bounded_searchable_text(node);
                     let lower = text.to_lowercase();
                     if words.iter().any(|w| lower.contains(w.as_str()))
                         && seen.insert(node.id.clone())
                     {
-                        let snip = if text.len() == node.content.len() {
+                        let plain_snip = if node.role == NodeRole::Tool {
+                            snippet(&text, first_match_char_index(&lower, words))
+                        } else if text.len() == node.content.len() {
                             hit.snippet
                         } else {
                             text
                         };
                         let rank_score =
-                            score_recalled_candidate(node, &snip, &query_lower, words, true);
-                        ranked.push((rank_score, pos, match_row(node, &snip, None)));
+                            score_recalled_candidate(node, &plain_snip, &query_lower, words, true);
+                        let framed = format_recalled_snippet(source.as_deref(), &plain_snip);
+                        ranked.push((rank_score, pos, match_row(node, &framed, None)));
                     }
                 } else if scope.allow_cross_thread
                     && hit.thread_id != scope.thread_id
                     && seen.insert(hit.node_id.clone())
                 {
+                    let text = if hit.role == NodeRole::Tool {
+                        crate::tools::untrusted::rewrap_untrusted_snippet(
+                            &hit.snippet,
+                            "history_tool",
+                        )
+                    } else {
+                        hit.snippet
+                    };
                     let row = json!({
                         "id": hit.node_id,
                         "thread_id": hit.thread_id,
                         "role": hit.role.as_str(),
-                        "text": hit.snippet,
+                        "text": text,
                     });
                     let rank_idx = f64::from(u32::try_from(hit_idx).unwrap_or(u32::MAX));
                     ranked.push((1.0 / (1.0 + rank_idx), 0, row));
@@ -268,18 +313,15 @@ fn collect_ranked_matches(
         ),
     }
     for (pos, node) in condensed.iter().enumerate() {
-        let text = bounded_searchable_text(node);
+        let (source, text) = bounded_searchable_text(node);
         let lower = text.to_lowercase();
         if seen.contains(node.id.as_str()) || !words.iter().all(|w| lower.contains(w.as_str())) {
             continue;
         }
-        let at = lower
-            .find(first_word)
-            .and_then(|byte| lower.get(..byte))
-            .map_or(0, |prefix| prefix.chars().count());
-        let snip = snippet(&text, at);
-        let rank_score = score_recalled_candidate(node, &snip, &query_lower, words, false);
-        ranked.push((rank_score, pos, match_row(node, &snip, None)));
+        let plain_snip = snippet(&text, first_match_char_index(&lower, words));
+        let rank_score = score_recalled_candidate(node, &plain_snip, &query_lower, words, false);
+        let framed = format_recalled_snippet(source.as_deref(), &plain_snip);
+        ranked.push((rank_score, pos, match_row(node, &framed, None)));
     }
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
     ranked
@@ -288,6 +330,7 @@ fn collect_ranked_matches(
 fn search(
     storage: &StorageHandle,
     thread_id: &str,
+    workspace_id: &str,
     branch: &[NodeRecord],
     pin: Option<&str>,
     args: &Value,
@@ -312,19 +355,11 @@ fn search(
     if words.is_empty() {
         return Err(crate::tool_spill::err_invalid("empty_query"));
     }
-    let workspace_root = if allow_cross_thread {
-        crate::agent_context::workspace_roots_for(storage, Some(thread_id))
-            .into_iter()
-            .next()
-            .map(|p| p.to_string_lossy().into_owned())
-    } else {
-        None
-    };
     let condensed = crate::compaction::from_pin(branch, pin);
     let scope = ScopedHistoryQuery {
         thread_id,
         allow_cross_thread,
-        workspace_root: workspace_root.as_deref(),
+        workspace_id: allow_cross_thread.then_some(workspace_id),
     };
     let ranked = collect_ranked_matches(storage, &scope, condensed, &query, &words);
     let more = ranked.len() > MAX_MATCHES;
@@ -366,16 +401,13 @@ fn open(branch: &[NodeRecord], pin: Option<&str>, args: &Value) -> BistreResult<
         None | Some(Value::Null) => 0,
         Some(v) => usize::try_from(v.as_u64().ok_or_else(bad_offset)?).map_err(|_| bad_offset())?,
     };
-    let total = node.content.chars().count();
+    let (tool_source, plain) = unwrap_tool_content(node);
+    let total = plain.chars().count();
     if offset > total || (offset == total && offset > 0) {
         return Err(crate::tool_spill::err_invalid("offset_past_end"));
     }
-    let mut part: String = node
-        .content
-        .chars()
-        .skip(offset)
-        .take(MAX_OPEN_CHARS)
-        .collect();
+    let slice: String = plain.chars().skip(offset).take(MAX_OPEN_CHARS).collect();
+    let mut part = format_recalled_snippet(tool_source.as_deref(), &slice);
     let next = offset.saturating_add(MAX_OPEN_CHARS);
     if next < total {
         part = format!(
@@ -383,8 +415,7 @@ fn open(branch: &[NodeRecord], pin: Option<&str>, args: &Value) -> BistreResult<
             total - next
         );
     }
-    let label = node
-        .content
+    let label = plain
         .lines()
         .map(str::trim)
         .find(|l| !l.is_empty())

@@ -134,20 +134,17 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   Map<ShortcutActivator, VoidCallback> _scopedBindings() {
     const keys = [LogicalKeyboardKey.enter, LogicalKeyboardKey.numpadEnter];
     const decs = [('approve_once', false), ('approve_for_thread', true)];
-    final active =
-        widget.isActiveApproval && widget.entry.status == 'awaiting_approval';
+    if (!widget.isActiveApproval ||
+        widget.entry.status != 'awaiting_approval') {
+      return const {};
+    }
     return {
-      // Preserve reverse focus traversal across approval buttons when the shell
-      // binds Shift+Tab (e.g. toggle_plan_mode).
-      const SingleActivator(LogicalKeyboardKey.tab, shift: true): () =>
-          FocusManager.instance.primaryFocus?.previousFocus(),
-      if (active)
-        for (final (d, sh) in decs)
-          if (_can(d))
-            for (final k in keys)
-              for (final m in const [false, true])
-                SingleActivator(k, control: !m, meta: m, shift: sh): () =>
-                    unawaited(_send(d, _fbCtrl.text)),
+      for (final (d, sh) in decs)
+        if (_can(d))
+          for (final k in keys)
+            for (final m in const [false, true])
+              SingleActivator(k, control: !m, meta: m, shift: sh): () =>
+                  unawaited(_send(d, _fbCtrl.text)),
     };
   }
 

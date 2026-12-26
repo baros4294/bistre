@@ -20,5 +20,6 @@ pub(crate) mod web_tools;
 
 pub(crate) use dispatch::*;
 pub use dispatch::{
-    ToolExecutionOutput, classify_tool_risk, tool_glob, tool_grep, tool_read_with_media,
+    OutputTrustPolicy, ToolExecutionOutput, classify_tool_risk, tool_glob, tool_grep,
+    tool_read_with_media,
 };

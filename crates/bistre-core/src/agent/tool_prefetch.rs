@@ -88,6 +88,81 @@ pub(crate) async fn prefetch_parallel_reads(
     .await
 }
 
+struct PendingPrefetch {
+    call_id: String,
+    step_seq: u32,
+    pre_dispatch: ToolPreDispatchOutcome,
+}
+
+/// Scoped RAII guard owning every pre-dispatched prefetch handle outside `JoinSet` tasks.
+/// On normal return (including cancel or `JoinError`), callers drain `pending` via
+/// [`Self::take_pending`] for atomic commit in `tool_batch.rs`. If the prefetch future is
+/// dropped before returning, `Drop` settles every remaining SQLite step and intent row.
+struct PrefetchSettlementGuard<'a> {
+    storage: &'a StorageHandle,
+    run_id: &'a str,
+    started: Instant,
+    pending: HashMap<usize, PendingPrefetch>,
+}
+
+impl<'a> PrefetchSettlementGuard<'a> {
+    fn new(storage: &'a StorageHandle, run_id: &'a str, capacity: usize) -> Self {
+        Self {
+            storage,
+            run_id,
+            started: Instant::now(),
+            pending: HashMap::with_capacity(capacity),
+        }
+    }
+
+    fn insert(&mut self, idx: usize, item: PendingPrefetch) {
+        self.pending.insert(idx, item);
+    }
+
+    fn remove(&mut self, idx: usize) -> Option<PendingPrefetch> {
+        self.pending.remove(&idx)
+    }
+
+    fn take_pending(&mut self) -> HashMap<usize, PendingPrefetch> {
+        std::mem::take(&mut self.pending)
+    }
+}
+
+impl Drop for PrefetchSettlementGuard<'_> {
+    fn drop(&mut self) {
+        if self.pending.is_empty() {
+            return;
+        }
+        let duration_ms = i64::try_from(self.started.elapsed().as_millis()).unwrap_or(0);
+        let now_ms = crate::turn_context::utc_now_unix_ms();
+        let output_json = serde_json::json!({ "error": "prefetch_dropped" }).to_string();
+        for (_, item) in std::mem::take(&mut self.pending) {
+            if let Some(step_id) = item.pre_dispatch.step_id {
+                crate::events::note_write(
+                    "prefetch_drop_step_settle",
+                    self.storage.complete_run_step(
+                        step_id,
+                        "cancelled".to_owned(),
+                        output_json.clone(),
+                        duration_ms,
+                    ),
+                );
+            }
+            crate::events::note_write(
+                "prefetch_drop_intent_settle",
+                self.storage.transition_tool_execution_intent(
+                    self.run_id.to_owned(),
+                    item.call_id,
+                    bistre_storage::ToolIntentState::Failed,
+                    now_ms,
+                ),
+            );
+        }
+    }
+}
+
+type PrefetchTaskResult = (usize, BistreResult<crate::tools::ToolExecutionOutput>, i64);
+
 async fn execute_ready_prefetch(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
@@ -97,13 +172,17 @@ async fn execute_ready_prefetch(
     run_id: &str,
     ready: Vec<(usize, StoredToolCall, Value, u32, ToolPreDispatchOutcome)>,
 ) -> HashMap<usize, PrefetchedToolCall> {
-    let mut pending: HashMap<usize, (u32, ToolPreDispatchOutcome)> =
-        HashMap::with_capacity(ready.len());
-    let mut out = HashMap::with_capacity(ready.len());
+    let mut guard = PrefetchSettlementGuard::new(storage, run_id, ready.len());
     let mut join_set = tokio::task::JoinSet::new();
-    let batch_started = Instant::now();
     for (idx, call, args, step_seq, pre_dispatch) in ready {
-        pending.insert(idx, (step_seq, pre_dispatch));
+        guard.insert(
+            idx,
+            PendingPrefetch {
+                call_id: call.call_id.clone(),
+                step_seq,
+                pre_dispatch,
+            },
+        );
         let storage_c = Arc::clone(storage);
         let services_c = services.clone();
         let catalog_c = catalog.clone();
@@ -131,6 +210,15 @@ async fn execute_ready_prefetch(
             (idx, res, dur)
         });
     }
+    drive_prefetch_join_set(&mut guard, &mut join_set, cancel_flag).await
+}
+
+async fn drive_prefetch_join_set(
+    guard: &mut PrefetchSettlementGuard<'_>,
+    join_set: &mut tokio::task::JoinSet<PrefetchTaskResult>,
+    cancel_flag: &Arc<AtomicBool>,
+) -> HashMap<usize, PrefetchedToolCall> {
+    let mut out = HashMap::with_capacity(guard.pending.len());
     let mut aborted_for_cancel = false;
     loop {
         tokio::select! {
@@ -142,14 +230,14 @@ async fn execute_ready_prefetch(
             }
             next = join_set.join_next() => match next {
                 Some(Ok((idx, outcome, duration_ms))) => {
-                    if let Some((step_seq, pre_dispatch)) = pending.remove(&idx) {
+                    if let Some(item) = guard.remove(idx) {
                         out.insert(
                             idx,
                             PrefetchedToolCall {
                                 outcome,
                                 duration_ms,
-                                pre_dispatch,
-                                step_seq,
+                                pre_dispatch: item.pre_dispatch,
+                                step_seq: item.step_seq,
                             },
                         );
                     }
@@ -161,9 +249,9 @@ async fn execute_ready_prefetch(
             }
         }
     }
-    let fallback_dur = i64::try_from(batch_started.elapsed().as_millis()).unwrap_or(0);
+    let fallback_dur = i64::try_from(guard.started.elapsed().as_millis()).unwrap_or(0);
     let is_cancelled = aborted_for_cancel || cancel_flag.load(Ordering::SeqCst);
-    for (idx, (step_seq, pre_dispatch)) in pending {
+    for (idx, item) in guard.take_pending() {
         let outcome = if is_cancelled {
             Err(crate::tool_spill::err_stream("cancelled"))
         } else {
@@ -174,8 +262,8 @@ async fn execute_ready_prefetch(
             PrefetchedToolCall {
                 outcome,
                 duration_ms: fallback_dur,
-                pre_dispatch,
-                step_seq,
+                pre_dispatch: item.pre_dispatch,
+                step_seq: item.step_seq,
             },
         );
     }
@@ -511,6 +599,242 @@ mod tests {
             assert!(hit.outcome.is_err());
             assert!(hit.pre_dispatch.step_id.is_some());
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn dropped_prefetch_future_settles_rows() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let ws = dir.path().join("ws");
+        std::fs::create_dir_all(&ws)?;
+        bistre_protocol::atomic_write_bytes(&ws.join("a.txt"), b"alpha\n")?;
+        bistre_protocol::atomic_write_bytes(&ws.join("b.txt"), b"beta\n")?;
+
+        let client = crate::http_clients::provider_client()?;
+        let engine = crate::InProcessEngine::open_for_test(dir.path(), client)?;
+        let thread = engine.storage.create_thread(
+            None,
+            "prefetch-drop",
+            bistre_protocol::ThreadMode::Act,
+            None,
+            None,
+        )?;
+        let run = engine
+            .storage
+            .create_agent_run(bistre_storage::CreateAgentRunParams {
+                thread_id: thread.id.clone(),
+                parent_run_id: None,
+                root_node_id: None,
+                mode: bistre_protocol::ThreadMode::Act,
+                max_steps: 8,
+                unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+                worktree_path: None,
+            })?;
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let services = engine.stream_services(&wake)?;
+        let catalog = ActiveToolCatalog {
+            trust_preset: TrustPreset::GuidedCraft,
+            workspace_root: Some(ws.clone()),
+            workspace_roots: vec![ws],
+            ..ActiveToolCatalog::default()
+        };
+        let policy = RunApprovalPolicy::load(&engine.storage, &run.id);
+        let calls = vec![
+            test_call("c_drop_1", "read", r#"{"path":"a.txt"}"#),
+            test_call("c_drop_2", "read", r#"{"path":"b.txt"}"#),
+        ];
+        let ready = collect_prefetch_candidates(
+            &engine.storage,
+            &services,
+            &catalog,
+            &thread.id,
+            &run.id,
+            0,
+            &policy,
+            &calls,
+        );
+        assert_eq!(ready.len(), 2);
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut guard = PrefetchSettlementGuard::new(&engine.storage, &run.id, ready.len());
+        let mut join_set = tokio::task::JoinSet::new();
+        for (idx, call, _, step_seq, pre_dispatch) in ready {
+            guard.insert(
+                idx,
+                PendingPrefetch {
+                    call_id: call.call_id,
+                    step_seq,
+                    pre_dispatch,
+                },
+            );
+            join_set.spawn(async move { std::future::pending::<PrefetchTaskResult>().await });
+        }
+        {
+            let fut = drive_prefetch_join_set(&mut guard, &mut join_set, &cancel);
+            tokio::pin!(fut);
+            tokio::select! {
+                biased;
+                _ = &mut fut => {}
+                () = tokio::task::yield_now() => {}
+            }
+        }
+        drop(guard);
+
+        let steps = engine.storage.list_run_steps(&run.id)?;
+        assert_eq!(steps.len(), 2);
+        assert!(steps.iter().all(|s| s.status == "cancelled"));
+        let intents = engine.storage.list_tool_execution_intents(&run.id)?;
+        assert_eq!(intents.len(), 2);
+        assert!(
+            intents
+                .iter()
+                .all(|i| i.state == bistre_storage::ToolIntentState::Failed)
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn panicked_prefetch_task_preserves_handle() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let ws = dir.path().join("ws");
+        std::fs::create_dir_all(&ws)?;
+        bistre_protocol::atomic_write_bytes(&ws.join("a.txt"), b"alpha\n")?;
+        bistre_protocol::atomic_write_bytes(&ws.join("b.txt"), b"beta\n")?;
+
+        let client = crate::http_clients::provider_client()?;
+        let engine = crate::InProcessEngine::open_for_test(dir.path(), client)?;
+        let thread = engine.storage.create_thread(
+            None,
+            "prefetch-panic",
+            bistre_protocol::ThreadMode::Act,
+            None,
+            None,
+        )?;
+        let assistant = engine.storage.append_node(
+            thread.id.clone(),
+            None,
+            bistre_protocol::NodeRole::Assistant,
+            "prefetch".to_owned(),
+            None,
+        )?;
+        let run = engine
+            .storage
+            .create_agent_run(bistre_storage::CreateAgentRunParams {
+                thread_id: thread.id.clone(),
+                parent_run_id: None,
+                root_node_id: Some(assistant.id.clone()),
+                mode: bistre_protocol::ThreadMode::Act,
+                max_steps: 8,
+                unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+                worktree_path: None,
+            })?;
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let services = engine.stream_services(&wake)?;
+        let catalog = ActiveToolCatalog {
+            trust_preset: TrustPreset::GuidedCraft,
+            workspace_root: Some(ws.clone()),
+            workspace_roots: vec![ws],
+            ..ActiveToolCatalog::default()
+        };
+        let policy = RunApprovalPolicy::load(&engine.storage, &run.id);
+        let calls = vec![
+            test_call("c_panic_1", "read", r#"{"path":"a.txt"}"#),
+            test_call("c_panic_2", "read", r#"{"path":"b.txt"}"#),
+        ];
+        let ready = collect_prefetch_candidates(
+            &engine.storage,
+            &services,
+            &catalog,
+            &thread.id,
+            &run.id,
+            0,
+            &policy,
+            &calls,
+        );
+        assert_eq!(ready.len(), 2);
+
+        let mut guard = PrefetchSettlementGuard::new(&engine.storage, &run.id, ready.len());
+        let mut join_set = tokio::task::JoinSet::new();
+        for (idx, call, _, step_seq, pre_dispatch) in ready {
+            guard.insert(
+                idx,
+                PendingPrefetch {
+                    call_id: call.call_id,
+                    step_seq,
+                    pre_dispatch,
+                },
+            );
+            join_set.spawn(async move {
+                if idx == 0 {
+                    std::panic::resume_unwind(Box::new("simulated prefetch panic"));
+                }
+                (
+                    idx,
+                    Ok(crate::tools::ToolExecutionOutput::simple(
+                        "read",
+                        ToolRiskTier::Tier0ReadOnly,
+                        true,
+                        "ok".to_owned(),
+                        "beta\n".to_owned(),
+                    )),
+                    1,
+                )
+            });
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let settled = drive_prefetch_join_set(&mut guard, &mut join_set, &cancel).await;
+        assert_eq!(settled.len(), 2);
+        let panicked = settled.get(&0).ok_or("missing panicked prefetch handle")?;
+        assert!(panicked.outcome.is_err());
+        assert!(panicked.pre_dispatch.step_id.is_some());
+
+        let mut parent_id = assistant.id;
+        for (idx, call) in calls.iter().enumerate() {
+            let hit = settled.get(&idx).ok_or("missing settled hit")?;
+            let is_err = hit.outcome.is_err();
+            let status = if is_err { "failed" } else { "completed" };
+            let intent_state = if is_err {
+                bistre_storage::ToolIntentState::Failed
+            } else {
+                bistre_storage::ToolIntentState::Completed
+            };
+            let step = hit.pre_dispatch.step_id.clone().map_or(
+                bistre_storage::ToolStepSettlement::Skip,
+                |step_id| bistre_storage::ToolStepSettlement::UpdateExisting {
+                    step_id,
+                    status: status.to_owned(),
+                    output_json: serde_json::json!({ "status": status }).to_string(),
+                    duration_ms: hit.duration_ms,
+                },
+            );
+            parent_id = crate::durability::finish_tool_post_dispatch(
+                &engine.storage,
+                &engine.events_tx,
+                crate::durability::PostDispatchCommit {
+                    thread_id: &thread.id,
+                    run_id: &run.id,
+                    parent_id: &parent_id,
+                    call,
+                    risk_tier: ToolRiskTier::Tier0ReadOnly,
+                    intent_state: Some(intent_state),
+                    step,
+                    output_text: status,
+                    is_error: is_err,
+                    media_attachments: Vec::new(),
+                    diff_text: None,
+                    checkpoint_id: None,
+                    duration_ms: hit.duration_ms,
+                },
+            );
+        }
+        let steps = engine.storage.list_run_steps(&run.id)?;
+        assert!(steps.iter().all(|s| s.status != "running"));
+        let intents = engine.storage.list_tool_execution_intents(&run.id)?;
+        assert!(
+            intents
+                .iter()
+                .all(|i| i.state != bistre_storage::ToolIntentState::Executing)
+        );
         Ok(())
     }
 }
