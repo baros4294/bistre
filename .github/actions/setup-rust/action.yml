@@ -27,6 +27,11 @@ inputs:
     required: false
     default: ""
 
+outputs:
+  cache-hit:
+    description: Whether the Rust cargo cache was an exact hit ("true" or "false")
+    value: ${{ steps.rust-cache.outputs.cache-hit }}
+
 runs:
   using: composite
   steps:
@@ -48,6 +53,7 @@ runs:
         bash .github/scripts/install-rust.sh "${args[@]}"
         echo "::endgroup::"
     - name: Restore Rust cargo cache
+      id: rust-cache
       if: inputs.cache-shared-key != ''
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       with:
