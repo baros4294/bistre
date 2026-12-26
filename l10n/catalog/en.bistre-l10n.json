@@ -877,13 +877,13 @@
       "placeholders": {}
     },
     "chat.branch.compare_turns": {
-      "message": "{count} turns",
+      "message": "{count, plural, one{1 turn} other{{count} turns}}",
       "context": "Turn count badge on a sibling branch pill in inline comparison",
       "tone": "diagnostic",
       "max_chars": 20,
       "placeholders": {
         "count": {
-          "type": "int",
+          "type": "plural",
           "example": "3"
         }
       }

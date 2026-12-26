@@ -489,6 +489,22 @@ class FolioController extends FolioControllerBase {
       threadStore.compareDescendantsById[s.id] = count;
     }
     notify(StoreMask.thread);
+    if (threadStore.comparingBranchParents.contains(parentKey)) {
+      _requestCompareReveal(parentKey);
+    }
+  }
+
+  static const String compareRevealPrefix = '__compare__:';
+
+  void _requestCompareReveal(String parentKey) {
+    for (final node in visibleBranchNodes) {
+      if (branchInfoFor(node)?.parentKey == parentKey) {
+        revealRequest
+          ..value = null
+          ..value = '$compareRevealPrefix${node.id}';
+        return;
+      }
+    }
   }
 
   bool isComparingBranch(String parentKey) =>
@@ -500,7 +516,8 @@ class FolioController extends FolioControllerBase {
   void toggleBranchCompare(String parentKey) {
     final pager = threadStore.branchPagerForParent(parentKey);
     if (pager == null || pager.total <= 1) return;
-    if (threadStore.comparingBranchParents.remove(parentKey)) {
+    final opened = !threadStore.comparingBranchParents.remove(parentKey);
+    if (!opened) {
       threadStore.compareSiblingsByParent.remove(parentKey);
       if (threadStore.comparingBranchParents.isEmpty) {
         threadStore.compareDescendantsById.clear();
@@ -510,6 +527,7 @@ class FolioController extends FolioControllerBase {
       unawaited(_hydrateCompareSiblings(parentKey));
     }
     notify(StoreMask.thread);
+    if (opened) _requestCompareReveal(parentKey);
   }
 
   void setCompareBranchIndex(String parentKey, int index) {
@@ -531,9 +549,6 @@ class FolioController extends FolioControllerBase {
       final info = branchInfoFor(node);
       if (info != null) {
         toggleBranchCompare(info.parentKey);
-        revealRequest
-          ..value = null
-          ..value = node.id;
         return;
       }
     }
