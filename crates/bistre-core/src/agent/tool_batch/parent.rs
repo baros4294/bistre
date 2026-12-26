@@ -2,7 +2,6 @@
 //! preparation delegating SQLite/DAG settlement to `parent_commit`.
 
 use std::collections::HashMap;
-use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use bistre_protocol::ToolRiskTier;
@@ -100,7 +99,7 @@ impl BatchAdapter for ParentBatchAdapter<'_, '_> {
         }
         if self.outcome.steered
             || self.outcome.waiting_for_user
-            || self.ctx.cancel_flag.load(Ordering::SeqCst)
+            || self.ctx.cancel_flag.is_stopped()
         {
             if !self.outcome.steered && !self.outcome.waiting_for_user {
                 self.outcome.cancelled = true;

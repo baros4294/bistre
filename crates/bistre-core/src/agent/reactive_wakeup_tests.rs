@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use bistre_protocol::{BackgroundTaskStatus, EngineEvent, GoalStatus, NodeRole, ThreadMode};
@@ -22,7 +21,7 @@ async fn daemon_tasks_do_not_trigger_auto_wakeup_while_normal_tasks_do() {
     };
     let (tx, _rx) = broadcast::channel::<EngineEvent>(32);
     let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(crate::providers::AtomicStopSignal::new());
     let notify = mgr.wakeup_notifier(&thread.id);
 
     let cmd = match crate::process_util::preferred_shell() {

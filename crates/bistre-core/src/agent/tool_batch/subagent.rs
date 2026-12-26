@@ -1,8 +1,8 @@
 //! Subagent batch adapter: ephemeral output collection under subagent allowlist and cancel
 //! constraints without mutating parent conversation nodes.
 
+use crate::providers::AtomicStopSignal;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::replay_policy::StoredToolCall;
 
@@ -11,7 +11,7 @@ use super::pipeline::{BatchAdapter, CallGate, CallOutcome};
 
 /// Ephemeral sink collecting formatted tool outputs for one subagent step.
 pub(super) struct SubagentBatchAdapter<'a> {
-    cancel_flag: &'a Arc<AtomicBool>,
+    cancel_flag: &'a Arc<AtomicStopSignal>,
     allowed_tools: &'a [String],
     outputs: Vec<String>,
     cancelled: bool,
@@ -19,7 +19,7 @@ pub(super) struct SubagentBatchAdapter<'a> {
 
 impl<'a> SubagentBatchAdapter<'a> {
     pub(super) fn new(
-        cancel_flag: &'a Arc<AtomicBool>,
+        cancel_flag: &'a Arc<AtomicStopSignal>,
         allowed_tools: &'a [String],
         capacity: usize,
     ) -> Self {
@@ -41,7 +41,7 @@ impl<'a> SubagentBatchAdapter<'a> {
 
 impl BatchAdapter for SubagentBatchAdapter<'_> {
     fn before_parse(&mut self, _call_idx: usize, call: &StoredToolCall) -> CallGate {
-        if self.cancelled || self.cancel_flag.load(Ordering::SeqCst) {
+        if self.cancelled || self.cancel_flag.is_stopped() {
             self.cancelled = true;
             self.outputs
                 .push(format!("[{} cancelled]: Cancelled by user.", call.name));

@@ -9,7 +9,7 @@ async fn short_shell_command_completes_synchronously_without_backgrounding() -> 
     let thread = storage.create_thread(None, "bg", bistre_protocol::ThreadMode::Act, None, None)?;
     let (tx, _rx) = broadcast::channel(32);
     let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(AtomicStopSignal::new());
     let out = mgr
         .run_or_background_shell(
             dir.path(),
@@ -38,7 +38,7 @@ async fn background_shell_task_persists_and_delivers_reactive_wakeup() -> TestRe
         storage.create_thread(None, "bg2", bistre_protocol::ThreadMode::Act, None, None)?;
     let (tx, _rx) = broadcast::channel(32);
     let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(AtomicStopSignal::new());
     let notifier = mgr.wakeup_notifier(&thread.id);
 
     let out = mgr
@@ -89,7 +89,7 @@ async fn kill_all_and_drain_flushes_final_killed_record_before_returning() -> Te
     )?;
     let (tx, _rx) = broadcast::channel(32);
     let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(AtomicStopSignal::new());
     let cmd = if cfg!(windows) {
         "ping -n 30 127.0.0.1"
     } else {

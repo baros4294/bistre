@@ -5,9 +5,9 @@
 //! the parent, never deadlocks on unserviced approval channels, and returns a
 //! structured summary back to the parent turn.
 
+use crate::providers::{AtomicStopSignal, RunStopReason};
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bistre_protocol::{
@@ -47,8 +47,8 @@ pub(crate) struct HelperContext<'a, 's> {
     pub(crate) provider: &'a ProviderProfile,
     pub(crate) keys: &'a KeyRing,
     pub(crate) model: &'a str,
-    pub(crate) cancel_flag: &'a Arc<AtomicBool>,
-    pub(crate) approval_stop_flag: &'a Arc<AtomicBool>,
+    pub(crate) cancel_flag: &'a Arc<AtomicStopSignal>,
+    pub(crate) approval_stop_flag: &'a Arc<AtomicStopSignal>,
     pub(crate) run_policy: &'a RunApprovalPolicy,
     pub(crate) run_stepper: Option<&'a crate::engine::run_machine::interpreter::LiveRunStepper<'s>>,
 }
@@ -286,22 +286,23 @@ fn settle_subagent_spend(
 /// Scoped per-subagent cancel flag that mirrors the parent flag and triggers on drop
 /// without mutating the parent turn's cancel flag.
 struct SubagentCancelGuard {
-    child: Arc<AtomicBool>,
+    child: Arc<AtomicStopSignal>,
     mirror: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl SubagentCancelGuard {
-    fn new(parent: &Arc<AtomicBool>) -> Self {
-        let child = Arc::new(AtomicBool::new(parent.load(Ordering::SeqCst)));
-        let mirror = if child.load(Ordering::SeqCst) {
-            None
-        } else {
+    fn new(parent: &Arc<AtomicStopSignal>) -> Self {
+        let initial = parent.load();
+        let child = Arc::new(AtomicStopSignal::with_reason(initial));
+        let mirror = if initial == RunStopReason::None {
             let parent_c = Arc::clone(parent);
             let child_c = Arc::clone(&child);
             Some(tokio::spawn(async move {
                 crate::providers::until_cancelled(&parent_c).await;
-                crate::providers::trigger_cancel(&child_c);
+                child_c.trigger(parent_c.load());
             }))
+        } else {
+            None
         };
         Self { child, mirror }
     }
@@ -419,7 +420,7 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
         let mut final_text = String::new();
         let mut cumulative_spent = MoneyMicros::ZERO;
         for step in 0..max_steps {
-            if sub_cancel.load(Ordering::SeqCst) {
+            if sub_cancel.is_stopped() {
                 return Err(BistreError::with_detail(
                     DiagnosticKey::ProviderRequestFailed,
                     "subagent_cancelled",
@@ -517,7 +518,7 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
                     .saturating_add(step_cost.as_micros()),
             );
 
-            if outcome.cancelled || sub_cancel.load(Ordering::SeqCst) {
+            if outcome.cancelled || sub_cancel.is_stopped() {
                 return Err(BistreError::with_detail(
                     DiagnosticKey::ProviderRequestFailed,
                     "subagent_cancelled",

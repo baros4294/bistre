@@ -1,8 +1,8 @@
 //! Unit tests and multi-step preparation benchmarks for [`super::engine_runs_step`].
 
+use crate::providers::AtomicStopSignal;
 use std::cell::Cell;
 use std::io::Write;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -72,7 +72,7 @@ struct StepTestHarness {
     storage: Arc<bistre_storage::StorageHandle>,
     services: StreamServices,
     events_tx: broadcast::Sender<crate::EngineEvent>,
-    cancel_flag: Arc<AtomicBool>,
+    cancel_flag: Arc<AtomicStopSignal>,
     provider: ProviderProfile,
     keys: KeyRing,
     thread_id: String,
@@ -137,7 +137,7 @@ impl StepTestHarness {
             storage,
             services,
             events_tx,
-            cancel_flag: Arc::new(AtomicBool::new(false)),
+            cancel_flag: Arc::new(AtomicStopSignal::new()),
             provider,
             keys: test_support::keys(&["sk-test-key"]),
             thread_id: thread.id,
@@ -150,7 +150,7 @@ impl StepTestHarness {
             storage: &self.storage,
             services: &self.services,
             events_tx: &self.events_tx,
-            cancel_flag: &self.cancel_flag,
+            stop_signal: &self.cancel_flag,
             thread_id: &self.thread_id,
             run_id: "run-step-bench",
             provider: &self.provider,

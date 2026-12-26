@@ -7,7 +7,8 @@ mod pipeline;
 mod subagent;
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+
+use crate::providers::AtomicStopSignal;
 
 use bistre_protocol::EngineEvent;
 use bistre_storage::StorageHandle;
@@ -57,7 +58,7 @@ pub(super) struct BatchContext<'a, 'b> {
     pub storage: &'a Arc<StorageHandle>,
     pub services: &'a StreamServices,
     pub events_tx: &'a broadcast::Sender<EngineEvent>,
-    pub cancel_flag: &'a Arc<AtomicBool>,
+    pub cancel_flag: &'a Arc<AtomicStopSignal>,
     pub catalog: &'a ActiveToolCatalog,
     pub thread_id: &'a str,
     pub run_id: &'a str,
@@ -116,7 +117,7 @@ pub(crate) async fn execute_subagent_tool_batch(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     events_tx: &broadcast::Sender<EngineEvent>,
-    cancel_flag: &Arc<AtomicBool>,
+    cancel_flag: &Arc<AtomicStopSignal>,
     catalog: &ActiveToolCatalog,
     thread_id: &str,
     run_id: &str,
@@ -152,7 +153,7 @@ pub(crate) async fn execute_tool_batch(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     events_tx: &broadcast::Sender<EngineEvent>,
-    cancel_flag: &Arc<AtomicBool>,
+    cancel_flag: &Arc<AtomicStopSignal>,
     catalog: &ActiveToolCatalog,
     thread_id: &str,
     run_id: &str,

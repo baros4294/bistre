@@ -1,7 +1,6 @@
 //! Durable SQLite/DAG commit, step settlement, and event emission helpers for
 //! `ParentBatchAdapter`.
 
-use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use bistre_protocol::{BistreError, DiagnosticKey, EngineEvent, ToolRiskTier};
@@ -106,7 +105,7 @@ impl ParentBatchAdapter<'_, '_> {
         if self.current_duration_ms == 0 {
             self.current_duration_ms = elapsed_ms(self.current_started);
         }
-        self.outcome.cancelled |= call_cancelled || self.ctx.cancel_flag.load(Ordering::SeqCst);
+        self.outcome.cancelled |= call_cancelled || self.ctx.cancel_flag.is_stopped();
     }
 
     pub(super) fn commit_hook_blocked(

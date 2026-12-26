@@ -451,7 +451,7 @@ pub(crate) async fn stream_once_with_delta(
         ProviderDialect::CustomOpenAi,
         &format!("{}/v1", server.base()),
     );
-    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let cancel = crate::providers::AtomicStopSignal::new();
     let opts = crate::providers::StreamRequestOptions {
         private_requests: true,
         ..crate::providers::StreamRequestOptions::default()
@@ -524,7 +524,6 @@ async fn process_is_alive(pid: u32) -> bool {
 
 #[cfg(test)]
 mod fixture_tests {
-    use std::sync::atomic::AtomicBool;
 
     use bistre_protocol::{GenerationParams, ProviderDialect};
 
@@ -546,7 +545,7 @@ mod fixture_tests {
         let server = MockServer::start(script).await?;
         let profile = provider(dialect, &format!("{}{base_suffix}", server.base()));
         let http = build_http_client()?;
-        let cancel = AtomicBool::new(false);
+        let cancel = crate::providers::AtomicStopSignal::new();
         let opts = StreamRequestOptions {
             private_requests: true,
             ..StreamRequestOptions::default()

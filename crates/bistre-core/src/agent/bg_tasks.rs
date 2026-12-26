@@ -8,12 +8,14 @@
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::atomic::AtomicBool,
     sync::{Arc, Mutex},
     time::Duration,
 };
 #[cfg(feature = "desktop-host")]
-use std::{sync::atomic::Ordering, time::Instant};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::Instant,
+};
 
 use bistre_protocol::{
     BackgroundTaskRecord, BistreError, BistreResult, EngineEvent, lock_or_recover,
@@ -44,7 +46,10 @@ use crate::{
     },
     providers::until_cancelled,
 };
-use crate::{events::note_write, tools::ToolExecutionOutput, turn_context::utc_now_unix_ms};
+use crate::{
+    events::note_write, providers::AtomicStopSignal, tools::ToolExecutionOutput,
+    turn_context::utc_now_unix_ms,
+};
 
 /// Maximum concurrent running background tasks per chat thread.
 #[cfg(feature = "desktop-host")]
@@ -278,7 +283,7 @@ impl BackgroundTaskManager {
         wait_ms: u64,
         force_background: bool,
         is_daemon: bool,
-        cancel_flag: &Arc<AtomicBool>,
+        cancel_flag: &Arc<AtomicStopSignal>,
     ) -> BistreResult<ToolExecutionOutput> {
         {
             self.ensure_thread_task_capacity(thread_id)?;
@@ -379,7 +384,7 @@ impl BackgroundTaskManager {
         _wait_ms: u64,
         _force_background: bool,
         _is_daemon: bool,
-        _cancel_flag: &Arc<AtomicBool>,
+        _cancel_flag: &Arc<AtomicStopSignal>,
     ) -> BistreResult<ToolExecutionOutput> {
         std::future::ready(Err(crate::tool_spill::err_invalid("desktop_host_required"))).await
     }
@@ -476,7 +481,7 @@ impl BackgroundTaskManager {
         clean_label: &str,
         wait_ms: u64,
         started: Instant,
-        cancel_flag: &Arc<AtomicBool>,
+        cancel_flag: &Arc<AtomicStopSignal>,
         snapshot: &Arc<Mutex<BackgroundTaskRecord>>,
         promoted: &Arc<AtomicBool>,
         mut done_rx: watch::Receiver<bool>,
@@ -497,7 +502,7 @@ impl BackgroundTaskManager {
             let rec = lock_or_recover(snapshot, "bg_task_sync_read").clone();
             return Ok(Some(format_sync_shell_output(rec, clean_label, started)));
         }
-        if cancel_flag.load(Ordering::SeqCst) {
+        if cancel_flag.is_stopped() {
             return Err(BistreError::new(DiagnosticKey::RunInterrupted));
         }
         // coordinate promotion with `finalize_supervised_task` under `self.state` so a task
