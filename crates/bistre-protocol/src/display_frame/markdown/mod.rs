@@ -1,22 +1,33 @@
-//! Markdown-to-`DisplayFrame` projection powered by `pulldown-cmark`.
+//! Direct single-pass Markdown-to-`DisplayFrame` projection powered by `pulldown-cmark`.
 //!
 //! Normalizes TeX delimiters, stabilizes open streaming inline markers, detects
 //! GitHub callouts and `<details>` disclosures, pre-formats table CSV/Markdown
-//! exports, and flattens inline AST trees into compact [`super::DisplayRun`] lists.
+//! exports, and projects events directly into compact [`super::DisplayBlock`] and
+//! [`super::DisplayRun`] lists without an intermediate AST.
 
 mod blocks;
+mod helpers;
 mod normalize;
 mod plain;
 mod table;
 
 use std::borrow::Cow;
 
-use crate::parse_markdown_ast;
+use pulldown_cmark::Options;
 
 use super::{DISPLAY_FRAME_SCHEMA_VERSION, DisplayBlock, DisplayFrame, detect_text_dir};
 
-pub(super) use blocks::count_code_lines;
+pub(super) use helpers::count_code_lines;
 pub(super) use normalize::{normalize_tex_delimiters, stabilize_streaming_tail};
+
+pub(super) fn parser_options() -> Options {
+    let mut options = Options::empty();
+    options.insert(Options::ENABLE_TABLES);
+    options.insert(Options::ENABLE_STRIKETHROUGH);
+    options.insert(Options::ENABLE_TASKLISTS);
+    options.insert(Options::ENABLE_MATH);
+    options
+}
 
 /// Projects `markdown` into a flat, stable-keyed [`DisplayFrame`] ready for thin-glass rendering.
 #[must_use]
@@ -30,9 +41,7 @@ pub fn project_markdown_display_frame(markdown: &str, is_streaming: bool) -> Dis
         };
     }
     let prepared = prepare_markdown(markdown, is_streaming);
-    let doc = parse_markdown_ast(&prepared);
-    let mut id_counter: u32 = 0;
-    let blocks = blocks::project_blocks(&doc.blocks, "b", &mut id_counter);
+    let blocks = blocks::project_markdown_events(&prepared, "b");
     DisplayFrame {
         schema_version: DISPLAY_FRAME_SCHEMA_VERSION,
         frame_seq: 1,
@@ -51,21 +60,18 @@ pub(super) fn project_markdown_blocks(
         return Vec::new();
     }
     let prepared = prepare_markdown(markdown, is_streaming);
-    let doc = parse_markdown_ast(&prepared);
-    let mut id_counter: u32 = 0;
-    blocks::project_blocks(&doc.blocks, id_prefix, &mut id_counter)
+    blocks::project_markdown_events(&prepared, id_prefix)
 }
 
-/// Flattens `markdown` to clean plain text using the Rust `pulldown-cmark` AST.
+/// Flattens `markdown` to clean plain text directly from `pulldown-cmark` events.
 #[must_use]
 pub fn project_markdown_plain_text(markdown: &str) -> String {
     if markdown.trim().is_empty() {
         return String::new();
     }
     let normalized = normalize_tex_delimiters(markdown);
-    let doc = parse_markdown_ast(&normalized);
-    let mut out = String::new();
-    plain::flatten_blocks_plain(&doc.blocks, &mut out);
+    let mut out = String::with_capacity(normalized.len());
+    plain::flatten_markdown_plain(&normalized, &mut out);
     out.trim().to_owned()
 }
 

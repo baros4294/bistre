@@ -1,310 +1,466 @@
-//! Markdown AST block projection, `<details>` grouping, callout extraction, and list projection.
+//! Direct single-pass `pulldown-cmark` event-to-`DisplayBlock` projector.
 
-use crate::{MarkdownBlock, MarkdownInline, MarkdownListItem};
+use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 
-use super::super::markdown_inline::{collect_plain_inlines, flatten_inlines};
-use super::super::{CalloutKind, DisplayBlock, DisplayBlockKind, DisplayListItem, detect_text_dir};
-use super::table::project_table;
+use super::super::markdown_inline::{InlineAccumulator, flatten_plain_text};
+use super::super::{
+    CalloutKind, DisplayBlock, DisplayBlockKind, DisplayListItem, DisplayRun, detect_text_dir,
+};
+use super::helpers::{
+    build_code_block_kind, heading_level_u8, is_details_close, non_empty_opt, parse_details_open,
+    parse_summary_tag, rebuild_plain_from_runs, strip_callout_from_runs,
+};
+use super::parser_options;
+use super::table::TableFrame;
 
-pub(super) fn project_blocks(
-    blocks: &[MarkdownBlock],
-    prefix: &str,
-    counter: &mut u32,
-) -> Vec<DisplayBlock> {
-    let mut out = Vec::with_capacity(blocks.len());
-    let mut i = 0;
-    while i < blocks.len() {
-        let Some(block) = blocks.get(i) else {
-            break;
-        };
-        if let Some((details, next_i)) = try_group_details(blocks, i, prefix, counter) {
-            out.push(details);
-            i = next_i;
-            continue;
+struct ContainerState {
+    prefix: String,
+    counter: u32,
+    blocks: Vec<DisplayBlock>,
+}
+
+impl ContainerState {
+    fn new(prefix: String) -> Self {
+        Self {
+            prefix,
+            counter: 0,
+            blocks: Vec::new(),
         }
-        if let Some(projected) = project_one_block(block, prefix, counter) {
-            out.push(projected);
-        }
-        i += 1;
     }
-    out
+
+    fn next_id(&mut self) -> String {
+        let id = self.counter;
+        self.counter = self.counter.saturating_add(1);
+        format!("{}:{id}", self.prefix)
+    }
 }
 
-fn next_id(prefix: &str, counter: &mut u32) -> String {
-    let id = *counter;
-    *counter = counter.saturating_add(1);
-    format!("{prefix}:{id}")
+enum BlockFrame {
+    Document(ContainerState),
+    Heading {
+        level: u8,
+        inlines: InlineAccumulator,
+    },
+    Paragraph(InlineAccumulator),
+    CodeBlock {
+        language: Option<String>,
+        buf: String,
+    },
+    BlockQuote {
+        id: String,
+        callout: Option<CalloutKind>,
+        checked_callout: bool,
+        inner: ContainerState,
+    },
+    Details {
+        id: String,
+        summary: String,
+        inner: ContainerState,
+    },
+    List {
+        id: String,
+        ordered: bool,
+        start: u64,
+        items: Vec<DisplayListItem>,
+    },
+    ListItem {
+        checked: Option<bool>,
+        inner: ContainerState,
+        pending_inlines: InlineAccumulator,
+    },
+    Table(TableFrame),
 }
 
-fn try_group_details(
-    blocks: &[MarkdownBlock],
-    start: usize,
-    prefix: &str,
-    counter: &mut u32,
-) -> Option<(DisplayBlock, usize)> {
-    let MarkdownBlock::Paragraph { inlines } = blocks.get(start)? else {
-        return None;
-    };
-    let mut plain = String::new();
-    collect_plain_inlines(inlines, &mut plain);
-    let mut summary = parse_details_open(&plain)?;
-    let mut body_raw = Vec::new();
-    let mut j = start + 1;
-    while let Some(cur) = blocks.get(j) {
-        if let MarkdownBlock::Paragraph { inlines: cur_in } = cur {
-            let mut cur_plain = String::new();
-            collect_plain_inlines(cur_in, &mut cur_plain);
-            if is_details_close(&cur_plain) {
-                j += 1;
-                break;
+/// Projects `markdown` directly from `pulldown-cmark` events into stable-keyed [`DisplayBlock`]s.
+pub(super) fn project_markdown_events(markdown: &str, prefix: &str) -> Vec<DisplayBlock> {
+    let mut stack = vec![BlockFrame::Document(ContainerState::new(prefix.to_owned()))];
+    for event in Parser::new_ext(markdown, parser_options()) {
+        handle_event(event, &mut stack);
+    }
+    close_open_details(&mut stack);
+    match stack.into_iter().next() {
+        Some(BlockFrame::Document(doc)) => doc.blocks,
+        _ => Vec::new(),
+    }
+}
+
+fn handle_event(event: Event<'_>, stack: &mut Vec<BlockFrame>) {
+    match event {
+        Event::Start(tag) => handle_start(tag, stack),
+        Event::End(tag_end) => handle_end(tag_end, stack),
+        Event::Text(text) => handle_text(text.as_ref(), stack),
+        Event::Code(code) => {
+            if let Some(acc) = active_inlines_mut(stack) {
+                acc.push_code(code.into_string());
             }
-            if summary.is_empty()
-                && let Some(found) = parse_summary_tag(&cur_plain)
+        }
+        Event::InlineMath(expr) => {
+            if let Some(acc) = active_inlines_mut(stack) {
+                acc.push_latex(expr.into_string());
+            }
+        }
+        Event::DisplayMath(expr) => handle_display_math(expr.into_string(), stack),
+        Event::Html(html) | Event::InlineHtml(html) => handle_html(html.as_ref(), stack),
+        Event::SoftBreak => {
+            if let Some(acc) = active_inlines_mut(stack) {
+                acc.push_soft_break();
+            }
+        }
+        Event::HardBreak => {
+            if let Some(acc) = active_inlines_mut(stack) {
+                acc.push_hard_break();
+            }
+        }
+        Event::Rule => push_block_kind(DisplayBlockKind::Divider, stack),
+        Event::TaskListMarker(checked) => {
+            if let Some(BlockFrame::ListItem { checked: slot, .. }) = stack.last_mut() {
+                *slot = Some(checked);
+            }
+        }
+        Event::FootnoteReference(label) => {
+            if let Some(acc) = active_inlines_mut(stack) {
+                acc.push_text(&format!("[^{label}]"));
+            }
+        }
+    }
+}
+
+fn handle_start(tag: Tag<'_>, stack: &mut Vec<BlockFrame>) {
+    match tag {
+        Tag::Heading { level, .. } => {
+            flush_list_item_inlines(stack);
+            stack.push(BlockFrame::Heading {
+                level: heading_level_u8(level),
+                inlines: InlineAccumulator::new(),
+            });
+        }
+        Tag::Paragraph => {
+            flush_list_item_inlines(stack);
+            stack.push(BlockFrame::Paragraph(InlineAccumulator::new()));
+        }
+        Tag::CodeBlock(kind) => start_code_block(kind, stack),
+        Tag::BlockQuote(_) => {
+            flush_list_item_inlines(stack);
+            let id = alloc_next_id(stack);
+            let inner = ContainerState::new(format!("{id}:q"));
+            stack.push(BlockFrame::BlockQuote {
+                id,
+                callout: None,
+                checked_callout: false,
+                inner,
+            });
+        }
+        Tag::List(start) => {
+            flush_list_item_inlines(stack);
+            let id = alloc_next_id(stack);
+            stack.push(BlockFrame::List {
+                id,
+                ordered: start.is_some(),
+                start: start.unwrap_or(1),
+                items: Vec::new(),
+            });
+        }
+        Tag::Item => {
+            let prefix = match stack.last() {
+                Some(BlockFrame::List { id, items, .. }) => format!("{id}:li:{}", items.len()),
+                _ => String::from("li:0"),
+            };
+            stack.push(BlockFrame::ListItem {
+                checked: None,
+                inner: ContainerState::new(prefix),
+                pending_inlines: InlineAccumulator::new(),
+            });
+        }
+        Tag::Table(aligns) => {
+            flush_list_item_inlines(stack);
+            stack.push(BlockFrame::Table(TableFrame::new(aligns)));
+        }
+        Tag::TableHead | Tag::TableRow | Tag::TableCell => {
+            if let Some(BlockFrame::Table(table)) = stack.last_mut() {
+                table.start_part(&tag);
+            }
+        }
+        Tag::Emphasis | Tag::Strong | Tag::Strikethrough | Tag::Link { .. } | Tag::Image { .. } => {
+            if let Some(acc) = active_inlines_mut(stack) {
+                acc.start_tag(tag);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn start_code_block(kind: CodeBlockKind<'_>, stack: &mut Vec<BlockFrame>) {
+    flush_list_item_inlines(stack);
+    let language = match kind {
+        CodeBlockKind::Fenced(info) => info.split_whitespace().next().and_then(non_empty_opt),
+        CodeBlockKind::Indented => None,
+    };
+    stack.push(BlockFrame::CodeBlock {
+        language,
+        buf: String::new(),
+    });
+}
+
+fn handle_end(tag_end: TagEnd, stack: &mut Vec<BlockFrame>) {
+    match tag_end {
+        TagEnd::Heading(_) => {
+            if let Some(BlockFrame::Heading { level, mut inlines }) = stack.pop() {
+                let (runs, plain) = inlines.finish();
+                let kind = DisplayBlockKind::Heading {
+                    level: level.clamp(1, 6),
+                    dir: detect_text_dir(&plain),
+                    runs,
+                    plain,
+                };
+                push_block_kind(kind, stack);
+            }
+        }
+        TagEnd::Paragraph => {
+            if let Some(BlockFrame::Paragraph(mut inlines)) = stack.pop() {
+                let (runs, plain) = inlines.finish();
+                if !runs.is_empty() {
+                    emit_paragraph_or_details(runs, plain, stack);
+                }
+            }
+        }
+        TagEnd::CodeBlock => {
+            if let Some(BlockFrame::CodeBlock { language, buf }) = stack.pop() {
+                push_block_kind(build_code_block_kind(language, buf), stack);
+            }
+        }
+        TagEnd::BlockQuote(_) => {
+            close_open_details(stack);
+            if let Some(BlockFrame::BlockQuote {
+                id, callout, inner, ..
+            }) = stack.pop()
             {
-                summary = found;
-                j += 1;
-                continue;
+                let kind = DisplayBlockKind::BlockQuote {
+                    callout,
+                    blocks: inner.blocks,
+                };
+                push_prebuilt_block(DisplayBlock { id, kind }, stack);
             }
         }
-        body_raw.push(cur.clone());
-        j += 1;
+        TagEnd::List(_) => {
+            if let Some(BlockFrame::List {
+                id,
+                ordered,
+                start,
+                items,
+            }) = stack.pop()
+            {
+                let kind = DisplayBlockKind::List {
+                    ordered,
+                    start,
+                    items,
+                };
+                push_prebuilt_block(DisplayBlock { id, kind }, stack);
+            }
+        }
+        TagEnd::Item => {
+            flush_list_item_inlines(stack);
+            close_open_details(stack);
+            if let Some(BlockFrame::ListItem { checked, inner, .. }) = stack.pop()
+                && let Some(BlockFrame::List { items, .. }) = stack.last_mut()
+            {
+                items.push(DisplayListItem {
+                    checked,
+                    blocks: inner.blocks,
+                });
+            }
+        }
+        TagEnd::TableCell | TagEnd::TableHead | TagEnd::TableRow => {
+            if let Some(BlockFrame::Table(table)) = stack.last_mut() {
+                table.end_part(tag_end);
+            }
+        }
+        TagEnd::Table => {
+            if let Some(BlockFrame::Table(table)) = stack.pop() {
+                push_block_kind(table.finish(), stack);
+            }
+        }
+        TagEnd::Emphasis
+        | TagEnd::Strong
+        | TagEnd::Strikethrough
+        | TagEnd::Link
+        | TagEnd::Image => {
+            if let Some(acc) = active_inlines_mut(stack) {
+                acc.end_tag(tag_end);
+            }
+        }
+        _ => {}
     }
-    let id = next_id(prefix, counter);
-    let child_prefix = format!("{id}:d");
-    let mut child_counter = 0;
-    let body_blocks = project_blocks(&body_raw, &child_prefix, &mut child_counter);
-    Some((
-        DisplayBlock {
-            id,
-            kind: DisplayBlockKind::Details {
-                summary,
-                blocks: body_blocks,
+}
+
+fn handle_text(text: &str, stack: &mut [BlockFrame]) {
+    if let Some(BlockFrame::CodeBlock { buf, .. }) = stack.last_mut() {
+        buf.push_str(text);
+        return;
+    }
+    if let Some(acc) = active_inlines_mut(stack) {
+        acc.push_text(text);
+    }
+}
+
+fn handle_display_math(expression: String, stack: &mut Vec<BlockFrame>) {
+    let kind = DisplayBlockKind::Latex { expression };
+    if matches!(stack.last(), Some(BlockFrame::Paragraph(inlines)) if inlines.is_empty()) {
+        stack.pop();
+        push_block_kind(kind, stack);
+        stack.push(BlockFrame::Paragraph(InlineAccumulator::new()));
+    } else {
+        push_block_kind(kind, stack);
+    }
+}
+
+fn handle_html(raw: &str, stack: &mut Vec<BlockFrame>) {
+    let trimmed = raw.trim();
+    if trimmed.starts_with("<svg") && trimmed.ends_with("</svg>") {
+        push_block_kind(
+            DisplayBlockKind::Svg {
+                source: trimmed.to_owned(),
             },
-        },
-        j,
-    ))
-}
-
-fn parse_details_open(plain: &str) -> Option<String> {
-    let trimmed = plain.trim_start();
-    let lower = trimmed.to_ascii_lowercase();
-    if !lower.starts_with("<details") {
-        return None;
+            stack,
+        );
+        return;
     }
-    let gt = trimmed.find('>')?;
-    let after = trimmed.get(gt + 1..)?.trim();
-    if after.is_empty() {
-        return Some(String::new());
-    }
-    Some(parse_summary_tag(after).unwrap_or_default())
-}
-
-fn parse_summary_tag(plain: &str) -> Option<String> {
-    let trimmed = plain.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    if !lower.starts_with("<summary") {
-        return None;
-    }
-    let open_end = trimmed.find('>')?;
-    let close_start = lower.rfind("</summary>")?;
-    if close_start <= open_end {
-        return None;
-    }
-    Some(trimmed.get(open_end + 1..close_start)?.trim().to_owned())
-}
-
-fn is_details_close(plain: &str) -> bool {
-    plain.trim().eq_ignore_ascii_case("</details>")
-}
-
-fn project_one_block(
-    block: &MarkdownBlock,
-    prefix: &str,
-    counter: &mut u32,
-) -> Option<DisplayBlock> {
-    let id = next_id(prefix, counter);
-    let kind = match block {
-        MarkdownBlock::Heading { level, inlines } => {
-            let (runs, plain) = flatten_inlines(inlines);
-            DisplayBlockKind::Heading {
-                level: (*level).clamp(1, 6),
-                dir: detect_text_dir(&plain),
-                runs,
-                plain,
-            }
-        }
-        MarkdownBlock::Paragraph { inlines } => {
-            let (runs, plain) = flatten_inlines(inlines);
-            if runs.is_empty() {
-                return None;
-            }
-            DisplayBlockKind::Paragraph {
-                dir: detect_text_dir(&plain),
-                runs,
-                plain,
-            }
-        }
-        MarkdownBlock::CodeBlock { language, code } => {
-            let lang = language.as_deref().unwrap_or("").trim().to_owned();
-            let trimmed = code.strip_suffix('\n').unwrap_or(code);
-            let is_svg = lang.eq_ignore_ascii_case("svg")
-                || trimmed
-                    .trim_start()
-                    .to_ascii_lowercase()
-                    .starts_with("<svg");
-            DisplayBlockKind::CodeBlock {
-                language: lang,
-                line_count: count_code_lines(trimmed),
-                code: trimmed.to_owned(),
-                is_open: false,
-                is_svg,
-                code_start_utf16: 0,
-                code_end_utf16: 0,
-            }
-        }
-        MarkdownBlock::MermaidBlock { source } => DisplayBlockKind::Mermaid {
-            source: source.clone(),
-        },
-        MarkdownBlock::SvgBlock { source } => DisplayBlockKind::Svg {
-            source: source.clone(),
-        },
-        MarkdownBlock::LatexBlock { expression } => DisplayBlockKind::Latex {
-            expression: expression.clone(),
-        },
-        MarkdownBlock::BlockQuote { blocks } => project_blockquote(blocks, &id),
-        MarkdownBlock::List {
-            ordered,
-            start,
-            items,
-        } => project_list(*ordered, start.unwrap_or(1), items, &id),
-        MarkdownBlock::Table {
-            alignments,
-            header,
-            rows,
-        } => project_table(alignments, header, rows),
-        MarkdownBlock::ThematicBreak => DisplayBlockKind::Divider,
-        MarkdownBlock::Unknown => return None,
-    };
-    Some(DisplayBlock { id, kind })
-}
-
-fn project_blockquote(inner: &[MarkdownBlock], parent_id: &str) -> DisplayBlockKind {
-    let child_prefix = format!("{parent_id}:q");
-    let mut child_counter = 0;
-    if let Some((callout, updated_blocks)) = extract_callout(inner) {
-        let projected = project_blocks(&updated_blocks, &child_prefix, &mut child_counter);
-        DisplayBlockKind::BlockQuote {
-            callout: Some(callout),
-            blocks: projected,
+    let at_block_container = matches!(
+        stack.last(),
+        Some(BlockFrame::Document(_) | BlockFrame::BlockQuote { .. } | BlockFrame::Details { .. })
+    );
+    let has_open_inline = active_inlines_mut(stack).is_some_and(|acc| acc.has_open_inline());
+    if !has_open_inline && at_block_container {
+        if !trimmed.is_empty() {
+            let (runs, plain) = flatten_plain_text(trimmed);
+            emit_paragraph_or_details(runs, plain, stack);
         }
     } else {
-        let projected = project_blocks(inner, &child_prefix, &mut child_counter);
-        DisplayBlockKind::BlockQuote {
-            callout: None,
-            blocks: projected,
-        }
+        handle_text(raw, stack);
     }
 }
 
-fn extract_callout(inner: &[MarkdownBlock]) -> Option<(CalloutKind, Vec<MarkdownBlock>)> {
-    let MarkdownBlock::Paragraph { inlines } = inner.first()? else {
-        return None;
+fn emit_paragraph_or_details(runs: Vec<DisplayRun>, plain: String, stack: &mut Vec<BlockFrame>) {
+    if let Some(summary) = parse_details_open(&plain) {
+        let id = alloc_next_id(stack);
+        let inner = ContainerState::new(format!("{id}:d"));
+        stack.push(BlockFrame::Details { id, summary, inner });
+        return;
+    }
+    if let Some(BlockFrame::Details { summary, .. }) = stack.last_mut() {
+        if is_details_close(&plain) {
+            if let Some(BlockFrame::Details { id, summary, inner }) = stack.pop() {
+                let kind = DisplayBlockKind::Details {
+                    summary,
+                    blocks: inner.blocks,
+                };
+                push_prebuilt_block(DisplayBlock { id, kind }, stack);
+            }
+            return;
+        }
+        if summary.is_empty()
+            && let Some(found) = parse_summary_tag(&plain)
+        {
+            *summary = found;
+            return;
+        }
+    }
+    let kind = DisplayBlockKind::Paragraph {
+        dir: detect_text_dir(&plain),
+        runs,
+        plain,
     };
-    let mut leading = String::new();
-    let mut leading_count = 0;
-    for node in inlines {
-        if let MarkdownInline::Text { text } = node {
-            leading.push_str(text);
-            leading_count += 1;
-        } else {
-            break;
+    push_block_kind(kind, stack);
+}
+
+fn close_open_details(stack: &mut Vec<BlockFrame>) {
+    while matches!(stack.last(), Some(BlockFrame::Details { .. })) {
+        if let Some(BlockFrame::Details { id, summary, inner }) = stack.pop() {
+            let kind = DisplayBlockKind::Details {
+                summary,
+                blocks: inner.blocks,
+            };
+            push_prebuilt_block(DisplayBlock { id, kind }, stack);
         }
     }
-    let trimmed = leading.trim_start();
-    let (callout, tag_len) = match_callout_marker(trimmed)?;
-    let leading_ws = leading.len().saturating_sub(trimmed.len());
-    let after_marker = leading
-        .get(leading_ws + tag_len..)
-        .unwrap_or("")
-        .trim_start();
+}
 
-    let mut updated_inlines = Vec::new();
-    if !after_marker.is_empty() {
-        updated_inlines.push(MarkdownInline::Text {
-            text: after_marker.to_owned(),
-        });
+fn flush_list_item_inlines(stack: &mut Vec<BlockFrame>) {
+    let finished = match stack.last_mut() {
+        Some(BlockFrame::ListItem {
+            pending_inlines, ..
+        }) if !pending_inlines.is_empty() => Some(pending_inlines.finish()),
+        _ => None,
+    };
+    if let Some((runs, plain)) = finished
+        && !runs.is_empty()
+    {
+        emit_paragraph_or_details(runs, plain, stack);
     }
-    for (k, node) in inlines.iter().enumerate().skip(leading_count) {
-        if k == leading_count
-            && after_marker.is_empty()
-            && matches!(node, MarkdownInline::SoftBreak | MarkdownInline::HardBreak)
+}
+
+fn container_mut(stack: &mut [BlockFrame]) -> Option<&mut ContainerState> {
+    match stack.last_mut() {
+        Some(
+            BlockFrame::Document(c)
+            | BlockFrame::BlockQuote { inner: c, .. }
+            | BlockFrame::Details { inner: c, .. }
+            | BlockFrame::ListItem { inner: c, .. },
+        ) => Some(c),
+        _ => None,
+    }
+}
+
+fn alloc_next_id(stack: &mut [BlockFrame]) -> String {
+    container_mut(stack).map_or_else(|| String::from("b:0"), ContainerState::next_id)
+}
+
+fn push_block_kind(mut kind: DisplayBlockKind, stack: &mut Vec<BlockFrame>) {
+    flush_list_item_inlines(stack);
+    if let Some(BlockFrame::BlockQuote {
+        callout,
+        checked_callout,
+        ..
+    }) = stack.last_mut()
+        && !*checked_callout
+    {
+        *checked_callout = true;
+        if let DisplayBlockKind::Paragraph { runs, .. } = &mut kind
+            && let Some(detected) = strip_callout_from_runs(runs)
         {
-            continue;
-        }
-        updated_inlines.push(node.clone());
-    }
-
-    let mut blocks = Vec::with_capacity(inner.len());
-    if !updated_inlines.is_empty() {
-        blocks.push(MarkdownBlock::Paragraph {
-            inlines: updated_inlines,
-        });
-    }
-    if let Some(rest) = inner.get(1..) {
-        blocks.extend_from_slice(rest);
-    }
-    Some((callout, blocks))
-}
-
-fn match_callout_marker(s: &str) -> Option<(CalloutKind, usize)> {
-    const MARKERS: [(&str, CalloutKind); 5] = [
-        ("[!NOTE]", CalloutKind::Note),
-        ("[!TIP]", CalloutKind::Tip),
-        ("[!IMPORTANT]", CalloutKind::Important),
-        ("[!WARNING]", CalloutKind::Warning),
-        ("[!CAUTION]", CalloutKind::Caution),
-    ];
-    for (tag, kind) in MARKERS {
-        if let Some(prefix) = s.get(..tag.len())
-            && prefix.eq_ignore_ascii_case(tag)
-        {
-            return Some((kind, tag.len()));
+            *callout = Some(detected);
+            if runs.is_empty() {
+                return;
+            }
+            let updated_plain = rebuild_plain_from_runs(runs);
+            let dir = detect_text_dir(&updated_plain);
+            kind = DisplayBlockKind::Paragraph {
+                dir,
+                runs: std::mem::take(runs),
+                plain: updated_plain,
+            };
         }
     }
-    None
+    let id = alloc_next_id(stack);
+    push_prebuilt_block(DisplayBlock { id, kind }, stack);
 }
 
-fn project_list(
-    ordered: bool,
-    start: u64,
-    items: &[MarkdownListItem],
-    parent_id: &str,
-) -> DisplayBlockKind {
-    let mut out_items = Vec::with_capacity(items.len());
-    for (idx, item) in items.iter().enumerate() {
-        let item_prefix = format!("{parent_id}:li:{idx}");
-        let mut child_counter = 0;
-        let blocks = project_blocks(&item.blocks, &item_prefix, &mut child_counter);
-        out_items.push(DisplayListItem {
-            checked: item.checked,
-            blocks,
-        });
-    }
-    DisplayBlockKind::List {
-        ordered,
-        start,
-        items: out_items,
+fn push_prebuilt_block(block: DisplayBlock, stack: &mut [BlockFrame]) {
+    if let Some(c) = container_mut(stack) {
+        c.blocks.push(block);
     }
 }
 
-pub(in super::super) fn count_code_lines(code: &str) -> u32 {
-    if code.is_empty() {
-        return 1;
+fn active_inlines_mut(stack: &mut [BlockFrame]) -> Option<&mut InlineAccumulator> {
+    match stack.last_mut() {
+        Some(
+            BlockFrame::Heading { inlines, .. }
+            | BlockFrame::Paragraph(inlines)
+            | BlockFrame::ListItem {
+                pending_inlines: inlines,
+                ..
+            },
+        ) => Some(inlines),
+        Some(BlockFrame::Table(table)) => Some(table.current_cell_mut()),
+        _ => None,
     }
-    let trimmed_end = code.trim_end_matches(|c: char| c <= ' ');
-    if trimmed_end.is_empty() {
-        return 1;
-    }
-    let newlines = trimmed_end.bytes().filter(|&b| b == b'\n').count();
-    u32::try_from(newlines.saturating_add(1)).unwrap_or(u32::MAX)
 }
