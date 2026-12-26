@@ -157,16 +157,11 @@ fn insert_nodes_chunk(
     collect_rowids: bool,
     rowids_out: &mut Vec<i64>,
 ) -> BistreResult<()> {
-    let suffix = if collect_rowids {
-        " RETURNING rowid"
-    } else {
-        ""
-    };
     let sql = build_multi_values_sql(
         "INSERT INTO nodes (id, thread_id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms) VALUES ",
         9,
         chunk.len(),
-        suffix,
+        "",
     );
     let mut stmt = tx
         .prepare_cached(&sql)
@@ -196,14 +191,13 @@ fn insert_nodes_chunk(
             .map_err(crate::durability::map_sqlite_err)?;
         idx += 9;
     }
-    if collect_rowids {
-        let mut rows = stmt.raw_query();
-        while let Some(row) = rows.next().map_err(crate::durability::map_sqlite_err)? {
-            rowids_out.push(row.get(0).map_err(crate::durability::map_sqlite_err)?);
-        }
-    } else {
-        stmt.raw_execute()
-            .map_err(crate::durability::map_sqlite_err)?;
+    stmt.raw_execute()
+        .map_err(crate::durability::map_sqlite_err)?;
+    if collect_rowids && !chunk.is_empty() {
+        let last_rowid = tx.last_insert_rowid();
+        let count = i64::try_from(chunk.len()).unwrap_or(0);
+        let first_rowid = last_rowid - count + 1;
+        rowids_out.extend(first_rowid..=last_rowid);
     }
     Ok(())
 }
@@ -377,6 +371,44 @@ pub(super) const SELECT_DAG_NODE: &str = "SELECT thread_id, id, kind, role, cont
 const SELECT_DAG_REF: &str =
     "SELECT thread_id, ref_name, head_node_id, updated_at_ms FROM dag_refs";
 
+fn row_str<'a>(r: &'a rusqlite::Row<'_>, idx: usize) -> BistreResult<&'a str> {
+    r.get_ref(idx)
+        .and_then(|v| Ok(v.as_str()?))
+        .map_err(crate::durability::map_sqlite_err)
+}
+
+fn load_thread_edges_by_id(
+    snap: SnapshotConn<'_>,
+    thread_id: &str,
+) -> BistreResult<HashMap<NodeId, Vec<NodeId>>> {
+    let sql =
+        "SELECT child_id, parent_id FROM dag_edges WHERE thread_id = ?1 ORDER BY child_id, ord ASC";
+    let mut stmt = snap
+        .prepare_cached(sql)
+        .map_err(crate::durability::map_sqlite_err)?;
+    let mut rows = stmt
+        .query([thread_id])
+        .map_err(crate::durability::map_sqlite_err)?;
+    let mut map: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
+    while let Some(r) = rows.next().map_err(crate::durability::map_sqlite_err)? {
+        let child_id = NodeId::parse(row_str(r, 0)?)?;
+        let parent_id = NodeId::parse(row_str(r, 1)?)?;
+        map.entry(child_id).or_default().push(parent_id);
+    }
+    Ok(map)
+}
+
+fn map_dag_payload_row(
+    r: &rusqlite::Row<'_>,
+) -> BistreResult<(NodeId, NodeKind, NodePayload, i64)> {
+    let id = NodeId::parse(row_str(r, 0)?)?;
+    let kind = NodeKind::parse(row_str(r, 1)?);
+    let payload = serde_json::from_str::<NodePayload>(row_str(r, 2)?)
+        .map_err(|_| err_detail(DiagnosticKey::InternalError, crate::STORAGE_DETAIL_CORRUPT))?;
+    let created_at_ms: i64 = r.get(3).map_err(crate::durability::map_sqlite_err)?;
+    Ok((id, kind, payload, created_at_ms))
+}
+
 pub(super) fn load_thread_edges_map(
     snap: SnapshotConn<'_>,
     thread_id: &str,
@@ -444,33 +476,49 @@ pub(crate) const WALK_DAG_BRANCH_SQL: &str = "WITH RECURSIVE branch(id, depth) A
 
 const WALK_DAG_BRANCH_EDGES_SQL: &str = "WITH RECURSIVE branch(id, depth) AS ( SELECT id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 AND payload_json IS NOT NULL UNION ALL SELECT e.parent_id, b.depth + 1 FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id AND e.ord = 0 WHERE b.depth < ?3 ) SELECT e.child_id, e.parent_id FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id ORDER BY e.child_id, e.ord ASC";
 
-pub(crate) const LIST_DAG_NODES_SQL: &str = "SELECT thread_id, id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND payload_json IS NOT NULL ORDER BY created_at_ms ASC, rowid ASC";
-pub(crate) const LIST_DAG_NODES_BY_KIND_SQL: &str = "SELECT thread_id, id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND kind = ?2 AND payload_json IS NOT NULL ORDER BY created_at_ms ASC, rowid ASC";
+pub(crate) const LIST_DAG_NODES_SQL: &str = "SELECT id, kind, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND payload_json IS NOT NULL ORDER BY created_at_ms ASC, rowid ASC";
+pub(crate) const LIST_DAG_NODES_BY_KIND_SQL: &str = "SELECT id, kind, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND kind = ?2 AND payload_json IS NOT NULL ORDER BY created_at_ms ASC, rowid ASC";
 
 pub(crate) fn list_dag_nodes_on(
     snap: SnapshotConn<'_>,
     thread_id: &str,
     kind: Option<NodeKind>,
 ) -> BistreResult<Vec<DagNode>> {
-    let rows = match kind {
-        Some(k) => query_all(
-            &snap,
-            LIST_DAG_NODES_BY_KIND_SQL,
-            params![thread_id, k.as_str()],
-            map_raw_node_row,
-        )?,
-        None => query_all(&snap, LIST_DAG_NODES_SQL, [thread_id], map_raw_node_row)?,
+    let sql = if kind.is_some() {
+        LIST_DAG_NODES_BY_KIND_SQL
+    } else {
+        LIST_DAG_NODES_SQL
     };
-    if rows.is_empty() {
+    let mut stmt = snap
+        .prepare_cached(sql)
+        .map_err(crate::durability::map_sqlite_err)?;
+    let mut rows = if let Some(k) = kind {
+        stmt.query(params![thread_id, k.as_str()])
+    } else {
+        stmt.query([thread_id])
+    }
+    .map_err(crate::durability::map_sqlite_err)?;
+    let mut decoded = Vec::new();
+    while let Some(r) = rows.next().map_err(crate::durability::map_sqlite_err)? {
+        decoded.push(map_dag_payload_row(r)?);
+    }
+    if decoded.is_empty() {
         return Ok(Vec::new());
     }
-    let mut edges = load_thread_edges_map(snap, thread_id)?;
-    rows.into_iter()
-        .map(|r| {
-            let parents = edges.remove(&r.1).unwrap_or_default();
-            decode_dag_node_with_parents(r, parents)
-        })
-        .collect()
+    let mut edges = load_thread_edges_by_id(snap, thread_id)?;
+    let mut out = Vec::with_capacity(decoded.len());
+    for (id, node_kind, payload, created_at_ms) in decoded {
+        let parents = edges.remove(&id).unwrap_or_default();
+        out.push(DagNode {
+            id,
+            thread_id: thread_id.to_owned(),
+            parents,
+            kind: node_kind,
+            payload,
+            created_at_ms,
+        });
+    }
+    Ok(out)
 }
 
 fn walk_dag_branch_on(
@@ -651,19 +699,33 @@ impl StorageHandle {
     /// using a single batched edge query instead of per-node edge lookups.
     pub fn load_thread_dag(&self, thread_id: &str) -> BistreResult<InMemoryDag> {
         with_deferred_snapshot(self, "load_thread_dag", |snap| {
-            let sql = format!(
-                "{SELECT_DAG_NODE} WHERE thread_id = ?1 AND payload_json IS NOT NULL ORDER BY rowid ASC"
-            );
-            let rows = query_all(&snap, &sql, [thread_id], map_raw_node_row)?;
-            let mut edges = if rows.is_empty() {
+            const SQL: &str = "SELECT id, kind, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND payload_json IS NOT NULL ORDER BY rowid ASC";
+            let mut stmt = snap
+                .prepare_cached(SQL)
+                .map_err(crate::durability::map_sqlite_err)?;
+            let mut rows = stmt
+                .query([thread_id])
+                .map_err(crate::durability::map_sqlite_err)?;
+            let mut decoded = Vec::new();
+            while let Some(r) = rows.next().map_err(crate::durability::map_sqlite_err)? {
+                decoded.push(map_dag_payload_row(r)?);
+            }
+            let mut edges = if decoded.is_empty() {
                 HashMap::new()
             } else {
-                load_thread_edges_map(snap, thread_id)?
+                load_thread_edges_by_id(snap, thread_id)?
             };
             let mut dag = InMemoryDag::new();
-            for row in rows {
-                let parents = edges.remove(&row.1).unwrap_or_default();
-                dag.insert(decode_dag_node_with_parents(row, parents)?)?;
+            for (id, kind, payload, created_at_ms) in decoded {
+                let parents = edges.remove(&id).unwrap_or_default();
+                dag.insert(DagNode {
+                    id,
+                    thread_id: thread_id.to_owned(),
+                    parents,
+                    kind,
+                    payload,
+                    created_at_ms,
+                })?;
             }
             for r in list_dag_refs_on(&snap, thread_id)? {
                 dag.set_ref(r.thread_id, &r.ref_name, r.head_node_id, r.updated_at_ms)?;

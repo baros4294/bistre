@@ -154,7 +154,8 @@ pub use render_row::{
     RenderBranchFoldPayload, RenderBranchPager, RenderPlanApprovalPayload, RenderProjection,
     RenderProjectionInput, RenderProjectionRequest, RenderRow, RenderRowAction, RenderRowBadge,
     RenderRowKind, RenderRowRole, RenderRowStyle, RenderStepKind, RenderTimelineStep, RenderTone,
-    RenderTurnPayload, RenderTurnUsage, project_thread_render_rows,
+    RenderTurnPayload, RenderTurnUsage, UnfoldBranchRequest, UnfoldBranchResponse,
+    project_thread_render_rows,
 };
 pub use rewind::{
     RewindExecutionResult, RewindFileAction, RewindFilePreview, RewindMode, RewindPreview,

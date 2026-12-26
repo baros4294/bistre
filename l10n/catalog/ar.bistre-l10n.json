@@ -820,6 +820,24 @@
       "max_chars": 72,
       "placeholders": {}
     },
+    "chat.branch_fold.count": {
+      "message": "{count, plural, zero{0 أدوار مطوية} one{دور واحد مطوي} two{دوران مطويان} few{{count} أدوار مطوية} many{{count} دورًا مطويًا} other{{count} دور مطوي}}",
+      "context": "Badge showing how many earlier conversation turns are folded inside a summary banner",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {
+        "count": {
+          "type": "plural"
+        }
+      }
+    },
+    "chat.branch_fold.unfold": {
+      "message": "توسيع",
+      "context": "Action button on a folded-branch summary banner that replays the hidden earlier turns",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "chat.branch_indicator": {
       "message": "{current} / {total}",
       "context": "Version indicator on regenerated replies",
