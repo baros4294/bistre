@@ -120,7 +120,7 @@ class FolioController extends FolioControllerBase {
 
   int get activeThreadSpendMicros =>
       threadStore.partialThreadSpendMicros ??
-      threadStore.nodes.fold<int>(
+      threadStore.visibleBranchNodes.fold<int>(
         0,
         (sum, n) => sum + (n.usageMeta?.costMicros ?? 0),
       );
@@ -165,7 +165,7 @@ class FolioController extends FolioControllerBase {
   Set<String> get disabledThinkingLevels => prefs.disabledThinkingLevels;
   bool get hasEarlierNodes => threadStore.hasEarlierNodes;
   @visibleForTesting
-  int get debugBranchIndexBuilds => threadStore.branchIndexBuilds;
+  int get debugBranchIndexBuilds => 0;
   String? assistantNameFor(String assistantId) =>
       catalog.assistants.where((a) => a.id == assistantId).firstOrNull?.name;
   @override
@@ -239,28 +239,31 @@ class FolioController extends FolioControllerBase {
       threadStore.pinnedNodesFor(prefs.sidebarFilterQuery.value);
 
   BranchSlotInfo? branchInfoFor(EngineNode node) {
-    final pk = threadStore.parentKeyOf(node);
-    if (pk == '__root__' && threadStore.hasEarlierNodes) return null;
-    final siblings = threadStore.childrenByParent[pk];
-    if (siblings == null || siblings.length <= 1) return null;
-    final idx = siblings.indexWhere((n) => n.id == node.id);
-    return idx < 0
-        ? null
-        : BranchSlotInfo(parentKey: pk, index: idx, total: siblings.length);
+    final pager = threadStore.branchPagerForNode(node.id);
+    if (pager == null || pager.total <= 1) return null;
+    return BranchSlotInfo(
+      parentKey: pager.parentKey,
+      index: pager.index,
+      total: pager.total,
+    );
+  }
+
+  @override
+  void onBranchProjectionSynced() {
+    unawaited(threadController.refreshTodos());
   }
 
   void selectSiblingBranch(String parentKey, int delta) {
-    final siblings = threadStore.childrenByParent[parentKey];
-    if (siblings == null || siblings.length <= 1) return;
-    final cur =
-        threadStore.selectedChildIndex[parentKey] ?? (siblings.length - 1);
+    final pager = threadStore.branchPagerForParent(parentKey);
+    if (pager == null || pager.total <= 1) return;
+    final cur = threadStore.selectedChildIndex[parentKey] ?? pager.index;
     selectSiblingBranchIndex(parentKey, cur + delta);
   }
 
   void selectSiblingBranchIndex(String parentKey, int index) {
-    final siblings = threadStore.childrenByParent[parentKey];
-    if (siblings == null || siblings.length <= 1) return;
-    final clamped = index.clamp(0, siblings.length - 1);
+    final pager = threadStore.branchPagerForParent(parentKey);
+    if (pager == null || pager.total <= 1) return;
+    final clamped = index.clamp(0, pager.total - 1);
     threadStore.selectedChildIndex[parentKey] = clamped;
     if (threadStore.compareSiblingIndex[parentKey] == clamped) {
       threadStore.compareSiblingIndex[parentKey] = clamped > 0
@@ -270,26 +273,64 @@ class FolioController extends FolioControllerBase {
     threadStore.branchSelectionVersion++;
     threadStore.transitions.invalidateBranch();
     notify(StoreMask.thread);
-    unawaited(threadController.refreshTodos());
   }
 
-  List<EngineNode> siblingNodesFor(String parentKey) =>
-      threadStore.childrenByParent[parentKey] ?? const <EngineNode>[];
-
-  int descendantCountFor(String rootNodeId) {
-    final children = threadStore.childrenByParent;
-    var count = 0;
-    final stack = <String>[rootNodeId];
-    final visited = <String>{};
-    while (stack.isNotEmpty && count < 512) {
-      final id = stack.removeLast();
-      if (!visited.add(id)) continue;
-      count++;
-      for (final child in children[id] ?? const <EngineNode>[]) {
-        stack.add(child.id);
-      }
+  List<EngineNode> siblingNodesFor(String parentKey) {
+    final cached = threadStore.compareSiblingsByParent[parentKey];
+    if (cached != null) return cached;
+    final pager = threadStore.branchPagerForParent(parentKey);
+    if (pager == null || pager.siblingIds.length <= 1) {
+      return const <EngineNode>[];
     }
-    return count;
+    unawaited(_hydrateCompareSiblings(parentKey));
+    final tid = threadStore.activeThread?.id ?? '';
+    return [
+      for (final id in pager.siblingIds)
+        threadStore.nodeById(id) ??
+            EngineNode(
+              id: id,
+              threadId: tid,
+              parentId: parentKey == '__root__' ? null : parentKey,
+              role: 'assistant',
+              content: '',
+              createdAtMs: 0,
+            ),
+    ];
+  }
+
+  int descendantCountFor(String rootNodeId) =>
+      threadStore.compareDescendantsById[rootNodeId] ?? 1;
+
+  Future<void> _hydrateCompareSiblings(String parentKey) async {
+    final tid = threadStore.activeThread?.id;
+    if (tid == null) return;
+    final all = await gateway.listNodes(tid);
+    if (session.disposed || threadStore.activeThread?.id != tid) return;
+    final loaded = <String>{for (final n in all) n.id};
+    final byParent = <String, List<EngineNode>>{};
+    for (final n in all) {
+      final k = n.parentId != null && loaded.contains(n.parentId)
+          ? n.parentId!
+          : '__root__';
+      (byParent[k] ??= <EngineNode>[]).add(n);
+    }
+    final siblings = byParent[parentKey] ?? const <EngineNode>[];
+    threadStore.compareSiblingsByParent[parentKey] = siblings;
+    for (final s in siblings) {
+      var count = 0;
+      final stack = <String>[s.id];
+      final visited = <String>{};
+      while (stack.isNotEmpty && count < 512) {
+        final id = stack.removeLast();
+        if (!visited.add(id)) continue;
+        count++;
+        for (final child in byParent[id] ?? const <EngineNode>[]) {
+          stack.add(child.id);
+        }
+      }
+      threadStore.compareDescendantsById[s.id] = count;
+    }
+    notify(StoreMask.thread);
   }
 
   bool isComparingBranch(String parentKey) =>
@@ -299,22 +340,31 @@ class FolioController extends FolioControllerBase {
       threadStore.compareSiblingIndex[parentKey];
 
   void toggleBranchCompare(String parentKey) {
-    final siblings = threadStore.childrenByParent[parentKey];
-    if (siblings == null || siblings.length <= 1) return;
-    if (!threadStore.comparingBranchParents.remove(parentKey)) {
+    final pager = threadStore.branchPagerForParent(parentKey);
+    if (pager == null || pager.total <= 1) return;
+    if (threadStore.comparingBranchParents.remove(parentKey)) {
+      threadStore.compareSiblingsByParent.remove(parentKey);
+      if (threadStore.comparingBranchParents.isEmpty) {
+        threadStore.compareDescendantsById.clear();
+      }
+    } else {
       threadStore.comparingBranchParents.add(parentKey);
+      unawaited(_hydrateCompareSiblings(parentKey));
     }
     notify(StoreMask.thread);
   }
 
   void setCompareBranchIndex(String parentKey, int index) {
-    final siblings = threadStore.childrenByParent[parentKey];
-    if (siblings == null || siblings.length <= 1) return;
+    final pager = threadStore.branchPagerForParent(parentKey);
+    if (pager == null || pager.total <= 1) return;
     threadStore.compareSiblingIndex[parentKey] = index.clamp(
       0,
-      siblings.length - 1,
+      pager.total - 1,
     );
     threadStore.comparingBranchParents.add(parentKey);
+    if (!threadStore.compareSiblingsByParent.containsKey(parentKey)) {
+      unawaited(_hydrateCompareSiblings(parentKey));
+    }
     notify(StoreMask.thread);
   }
 
@@ -350,15 +400,13 @@ class FolioController extends FolioControllerBase {
 
   @override
   void selectSiblingNodeById(String parentKey, String nodeId) {
-    final siblings = threadStore.childrenByParent[parentKey];
-    if (siblings == null) return;
-    final idx = siblings.indexWhere((n) => n.id == nodeId);
+    final pager = threadStore.branchPagerForParent(parentKey);
+    final idx = pager?.siblingIds.indexOf(nodeId) ?? -1;
     if (idx < 0) return;
     threadStore.selectedChildIndex[parentKey] = idx;
     threadStore.branchSelectionVersion++;
     threadStore.transitions.invalidateBranch();
     notify(StoreMask.threadCtx);
-    unawaited(threadController.refreshTodos());
   }
 
   int? get activeContextLimitOrFetch {
@@ -486,19 +534,27 @@ class FolioController extends FolioControllerBase {
 
   @override
   Future<void> reloadActiveNodes(String threadId) async {
-    final page = await loadNodes(threadId, keep: threadStore.nodes.length);
-    final spend = page.earlier
+    final proj = await gateway.getThreadRenderProjection(
+      EngineRenderProjectionRequest(
+        threadId: threadId,
+        selectedChildren: Map<String, int>.of(threadStore.selectedChildIndex),
+        showThinkingCards: prefs.uiPrefs.showThinkingCards,
+        showToolCards: prefs.uiPrefs.showToolCards,
+        isStreaming: isThreadStreaming(threadId),
+        limit: threadStore.activeWindowLimit,
+      ),
+    );
+    final spend = proj.hasEarlier
         ? await gateway.getThreadSpendMicros(threadId)
         : null;
     if (threadStore.activeThread?.id != threadId) return;
-    threadStore.nodes = threadStore.visibleNodesFor(threadId, page.nodes);
-    threadStore.hasEarlierNodes = page.earlier;
+    seedThreadRenderProjection(this, threadId, proj);
     threadStore.partialThreadSpendMicros = spend;
   }
 
   Future<bool> loadEarlierNodes() async {
     final thread = threadStore.activeThread?.id;
-    final anchor = threadStore.nodes.firstOrNull?.id;
+    final anchor = threadStore.oldestLoadedNodeId;
     if (thread == null ||
         anchor == null ||
         !threadStore.hasEarlierNodes ||
@@ -514,19 +570,26 @@ class FolioController extends FolioControllerBase {
           limit: kFeedPage + 1,
         );
         if (threadStore.activeThread?.id != thread ||
-            threadStore.nodes.firstOrNull?.id != anchor) {
+            threadStore.oldestLoadedNodeId != anchor) {
           return false;
         }
         final more = page.length > kFeedPage;
+        final trimmed = more ? page.sublist(1) : page;
+        if (trimmed.isEmpty) return false;
+        final prevLimit = threadStore.activeWindowLimit;
         threadStore
-          ..nodes = [...(more ? page.sublist(1) : page), ...threadStore.nodes]
-          ..hasEarlierNodes = more
+          ..activeWindowLimit = prevLimit + trimmed.length
           ..selectedChildIndex.remove('__root__')
           ..branchSelectionVersion += 1;
-        if (!more) threadStore.partialThreadSpendMicros = null;
-        await loadEarlierRenderProjectionPage(this);
+        await loadEarlierRenderProjectionPage(
+          this,
+          fromNodeId: trimmed.first.id,
+        );
+        if (!more) {
+          threadStore.partialThreadSpendMicros = null;
+        }
         notify(StoreMask.thread);
-        return page.isNotEmpty;
+        return true;
       });
     } finally {
       threadStore.loadingEarlierNodes = false;

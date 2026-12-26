@@ -62,8 +62,8 @@ class MarkdownFolioView extends StatefulWidget {
   final Object? streamId;
   final int streamVersion;
 
-  static const int _kMaxCacheEntries = 128;
-  static const int kMaxCacheBytes = 4 * 1024 * 1024;
+  static const int _kMaxCacheEntries = 32;
+  static const int kMaxCacheBytes = 512 * 1024;
   static const double _kTableCellHorizontalPad = 28.0;
   static final LinkedHashMap<String, _CachedDisplayFrame> _frameCache =
       LinkedHashMap<String, _CachedDisplayFrame>();
@@ -83,6 +83,9 @@ class MarkdownFolioView extends StatefulWidget {
     _tableColumnWidthCache.clear();
     _frameCacheBytes = 0;
   }
+
+  /// Evicts cached Markdown display frames and table metrics on idle/lifecycle transitions.
+  static void evictForIdle() => clearParseCache();
 
   static List<double> _resolveTableColumnWidths(
     TableDisplayBlock block, {
@@ -165,6 +168,9 @@ class MarkdownFolioView extends StatefulWidget {
 
   @visibleForTesting
   static int get debugParseCacheBytes => _frameCacheBytes;
+
+  @visibleForTesting
+  static int get debugTableWidthCacheEntries => _tableColumnWidthCache.length;
 
   @visibleForTesting
   static void debugClearParseCache() => clearParseCache();

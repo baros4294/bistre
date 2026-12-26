@@ -9,12 +9,12 @@ import '../thread_store.dart';
 
 String renderProjectionKeyFor(FolioControllerBase ctrl, String threadId) {
   final store = ctrl.threadStore;
-  final visible = ctrl.visibleBranchNodes;
+  final proj = store.renderProjection;
   final streaming = ctrl.isStreaming;
   final showThink = ctrl.prefs.uiPrefs.showThinkingCards;
   final showTools = ctrl.prefs.uiPrefs.showToolCards;
-  return '$threadId|${visible.length}|${visible.firstOrNull?.id}|'
-      '${visible.lastOrNull?.id}|${store.branchSelectionVersion}|'
+  return '$threadId|${proj.rows.length}|${proj.oldestNodeId}|'
+      '${store.activeWindowLimit}|${store.branchSelectionVersion}|'
       '$streaming|$showThink|$showTools|${store.pinnedContextNodeId}|'
       '${store.threadExtrasVersion}|${store.pinnedNodeIds.length}|'
       '${ctrl.session.chatState.excluded.length}|'
@@ -22,12 +22,12 @@ String renderProjectionKeyFor(FolioControllerBase ctrl, String threadId) {
 }
 
 int _activeProjectionWindowLimit(ThreadStore store) =>
-    math.max(store.nodes.length, ThreadStore.kFeedPage);
+    math.max(store.activeWindowLimit, ThreadStore.kFeedPage);
 
 String? _activeProjectionFromNodeId(ThreadStore store, String threadId) {
-  if (store.nodes.length <= ThreadStore.kFeedPage) return null;
+  if (store.activeWindowLimit <= ThreadStore.kFeedPage) return null;
   if (store.activeThread?.id != threadId) return null;
-  return store.nodes.firstOrNull?.id;
+  return store.oldestLoadedNodeId;
 }
 
 /// Runs render-projection sync alongside store fan-out for [FolioControllerBase.notify].
@@ -145,12 +145,16 @@ Future<bool> unfoldThreadBranch(
 
 /// Re-projects the full loaded window from the new oldest loaded node cursor so
 /// multi-node turns and all loaded pages stay intact without Dart row stitching.
-Future<bool> loadEarlierRenderProjectionPage(FolioControllerBase ctrl) async {
+Future<bool> loadEarlierRenderProjectionPage(
+  FolioControllerBase ctrl, {
+  String? beforeNodeId,
+  String? fromNodeId,
+  int? limit,
+}) async {
   if (ctrl.session.disposed) return false;
   final store = ctrl.threadStore;
   final threadId = store.activeThread?.id;
-  final fromNodeId = store.nodes.firstOrNull?.id;
-  if (threadId == null || fromNodeId == null) return false;
+  if (threadId == null) return false;
   final prevCount = store.renderProjection.rows.length;
   final seq = ++store.renderProjectionSeq;
   final req = EngineRenderProjectionRequest(
@@ -159,8 +163,9 @@ Future<bool> loadEarlierRenderProjectionPage(FolioControllerBase ctrl) async {
     showThinkingCards: ctrl.prefs.uiPrefs.showThinkingCards,
     showToolCards: ctrl.prefs.uiPrefs.showToolCards,
     isStreaming: ctrl.isStreaming,
+    beforeNodeId: beforeNodeId,
     fromNodeId: fromNodeId,
-    limit: _activeProjectionWindowLimit(store),
+    limit: limit ?? _activeProjectionWindowLimit(store),
   );
   try {
     final updated = await ctrl.gateway.getThreadRenderProjection(req);
@@ -304,6 +309,8 @@ void syncThreadRenderProjection(
     fromNodeId: _activeProjectionFromNodeId(store, threadId),
     limit: _activeProjectionWindowLimit(store),
   );
+  final branchVersion = store.branchSelectionVersion;
+  final branchChanged = branchVersion != store.lastProjectedBranchVersion;
   unawaited(
     ctrl.gateway
         .getThreadRenderProjection(req)
@@ -315,11 +322,16 @@ void syncThreadRenderProjection(
                 proj.threadId != threadId) {
               return;
             }
+            store.lastProjectedBranchVersion = branchVersion;
             store.renderProjection = _reconcileProjectionRows(
               store.renderProjection,
               _applyUnfoldedBranches(proj, store.unfoldedBranches),
             );
+            store.renderProjectionKey = renderProjectionKeyFor(ctrl, threadId);
             store.notify();
+            if (branchChanged) {
+              ctrl.onBranchProjectionSynced();
+            }
           },
           onError: (Object e) {
             if (seq != store.renderProjectionSeq || ctrl.session.disposed) {

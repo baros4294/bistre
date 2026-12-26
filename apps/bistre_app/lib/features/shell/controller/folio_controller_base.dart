@@ -268,7 +268,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   List<EngineAssistant> get assistants => catalog.assistants;
   List<EngineThread> get threads => threadStore.threads;
   EngineThread? get activeThread => threadStore.activeThread;
-  List<EngineNode> get nodes => threadStore.nodes;
+  List<EngineNode> get nodes => threadStore.visibleBranchNodes;
   String get activeAssistantId =>
       threadStore.activeThread?.assistantId ?? catalog.activeAssistantId;
   EngineAssistant? get activeAssistant =>
@@ -457,6 +457,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void recordUiLog(String level, String category, String message);
   void insertDraftText(String text);
   void focusBranchNode(String targetNodeId);
+  void onBranchProjectionSynced() {}
   void recordToolActivity(ToolActivityEntry entry);
   Future<int> refreshChatFiles({bool notifyOnComplete = true, int? generation});
   Future<void> refreshCheckpoints();

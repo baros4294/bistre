@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/bridge/display_frame.dart';
+import 'package:bistre_app/features/chat/markdown/streaming_markdown_tracker.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -365,6 +367,49 @@ void main() {
     await gateway.clearDiagnosticLog();
     expect(await gateway.getDiagnosticLog(), isA<String>());
     await gateway.deleteThread(thread.id);
+  });
+
+  test('binary FFI wire round-trip: display frame, stream delta, render and settings projections', () async {
+    final tmpDir = _openIsolatedTempDir(gateway);
+    await gateway.init(tmpDir.path);
+
+    final frame = projectDisplayFrame('# Title\n\nHello **world** `code`');
+    expect(frame.blocks.length, greaterThanOrEqualTo(2));
+
+    final diff = projectDiffFrameOrNull(
+      '--- a/x.rs\n+++ b/x.rs\n@@ -1,2 +1,2 @@\n-old\n+new\n',
+    );
+    expect(diff, isNotNull);
+    expect((diff!.added, diff.removed), (1, 1));
+
+    final tracker = StreamingMarkdownTracker();
+    addTearDown(tracker.dispose);
+    tracker.sync(streamId: 's1', rope: null, markdown: 'First block\n\n');
+    tracker.sync(
+      streamId: 's1',
+      rope: null,
+      markdown: 'First block\n\nSecond block',
+    );
+    expect(tracker.blocks.length, greaterThanOrEqualTo(2));
+
+    final settingsProj = await gateway.getSettingsProjection();
+    expect(settingsProj.sections, isNotEmpty);
+    final beforeShow = settingsProj.uiPrefs.showUserAvatar;
+    final mutated = await gateway.applySettingMutation(
+      EngineSettingMutation.boolValue('show_user_avatar', !beforeShow),
+    );
+    expect(mutated.uiPrefs?.showUserAvatar, !beforeShow);
+    expect(mutated.projection.uiPrefs.showUserAvatar, !beforeShow);
+
+    final thread = await gateway.createThread(
+      'Binary Projection Thread',
+      'chat',
+      topic: 'general',
+    );
+    final proj = await gateway.getThreadRenderProjection(
+      EngineRenderProjectionRequest(threadId: thread.id),
+    );
+    expect(proj.threadId, thread.id);
   });
 }
 

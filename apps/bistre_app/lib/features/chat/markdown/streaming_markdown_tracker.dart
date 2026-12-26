@@ -1,4 +1,4 @@
-import 'dart:convert' show jsonDecode;
+import 'dart:typed_data' show Uint8List;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/widgets.dart' show TextDirection;
@@ -7,7 +7,7 @@ import '../../../bridge/api.dart'
     show
         streamProjectorCreateOrNull,
         streamProjectorDestroyIfAvailable,
-        streamProjectorPushJsonOrNull,
+        streamProjectorPushBinOrNull,
         streamProjectorResetIfAvailable;
 import '../../../bridge/display_frame.dart';
 import '../feed/content_direction.dart';
@@ -111,9 +111,9 @@ final class StreamingMarkdownTracker {
     final handle = _handle ??= streamProjectorCreateOrNull();
     if (handle != null) {
       if (delta.isEmpty && !didReset) return false;
-      final rawJson = streamProjectorPushJsonOrNull(handle, delta);
-      if (rawJson != null) {
-        _applyRustDeltaJson(rawJson);
+      final rawBytes = streamProjectorPushBinOrNull(handle, delta);
+      if (rawBytes != null && rawBytes.isNotEmpty) {
+        _applyRustDeltaBin(rawBytes);
         return didReset;
       }
     }
@@ -130,15 +130,13 @@ final class StreamingMarkdownTracker {
     return didReset;
   }
 
-  void _applyRustDeltaJson(String rawJson) {
-    final Object? decoded;
+  void _applyRustDeltaBin(Uint8List rawBytes) {
+    final DisplayFrameDelta frameDelta;
     try {
-      decoded = jsonDecode(rawJson);
+      frameDelta = decodeDisplayFrameDeltaBin(rawBytes);
     } on FormatException {
       return;
     }
-    if (decoded is! Map<String, Object?>) return;
-    final frameDelta = DisplayFrameDelta.fromJson(decoded);
     if (frameDelta.contentDir != null) {
       _contentDir = frameDelta.contentDir;
     }

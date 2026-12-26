@@ -22,8 +22,8 @@ pub use action_stream::{
     parse_action_trigger_json, project_branch_compare_json, query_action_stream_json,
 };
 pub use display_frame::{
-    project_diff_frame_json, project_display_frame_json, project_markdown_plain_text,
-    stream_projector_create, stream_projector_destroy, stream_projector_push_json,
+    project_diff_frame_bin, project_display_frame_bin, project_markdown_plain_text,
+    stream_projector_create, stream_projector_destroy, stream_projector_push_bin,
     stream_projector_reset,
 };
 #[cfg(any(
@@ -165,6 +165,14 @@ pub async fn rpc_call(method: String, params_json: String) -> Result<String, Str
         tracing::warn!(error = %err, "post-boot_snapshot memory reclaim skipped");
     }
     Ok(encoded)
+}
+
+/// Dispatches hot-path projection RPCs returning compact little-endian binary payloads.
+pub async fn rpc_call_bin(method: String, params_json: String) -> Result<Vec<u8>, String> {
+    current_engine()?
+        .call_rpc_bin(&method, &params_json)
+        .await
+        .map_err(ffi_err)
 }
 
 /// Synthesizes text to raw audio bytes without base64 round-trip across FFI.
