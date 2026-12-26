@@ -241,6 +241,7 @@ class EngravedButton extends StatefulWidget {
     this.iconColor,
     this.trailing,
     this.compact = false,
+    this.pill = false,
     this.semanticsLabel,
     this.expanded,
     this.selected,
@@ -252,7 +253,7 @@ class EngravedButton extends StatefulWidget {
   final String? semanticsLabel;
   final Widget? leading, trailing;
   final VoidCallback? onPressed;
-  final bool primary, destructive, tonal, compact;
+  final bool primary, destructive, tonal, compact, pill;
   final BistreUiIcon? icon;
   final double? iconSize;
   final Color? iconColor;
@@ -274,11 +275,16 @@ class _EngravedButtonState extends State<EngravedButton> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         enabled = widget.onPressed != null,
-        minH = widget.compact ? 34.0 : 38.0;
+        minH = widget.pill ? 24.0 : (widget.compact ? 34.0 : 38.0),
+        tapSize = widget.pill
+            ? (isPhoneWidth(context)
+                  ? 48.0
+                  : (minTapTarget > 44.0 ? minTapTarget : 44.0))
+            : minTapTarget;
 
     // Compact controls still take taps across the minimum target (DESIGN.md §7).
     return TapTargetExpander(
-      minSize: minTapTarget,
+      minSize: tapSize,
       child: HoverHint(
         message: widget.semanticsLabel ?? '',
         child: BistreInteractive(
@@ -344,7 +350,7 @@ class _EngravedButtonState extends State<EngravedButton> {
                 ? bg
                 : widget.destructive
                 ? theme.statusErr
-                : widget.tonal && !theme.reducedEffects
+                : (widget.tonal || widget.pill) && !theme.reducedEffects
                 ? (hovered || _pressed
                       ? theme.borderControl
                       : theme.borderHairline)
@@ -372,7 +378,9 @@ class _EngravedButtonState extends State<EngravedButton> {
               child: EaseDecoration(
                 decoration: bistreBox(
                   color: bg,
-                  radius: BistreRadius.control,
+                  radius: widget.pill
+                      ? BistreRadius.full
+                      : BistreRadius.control,
                   borderColor: secondaryFocus ? theme.accentBrass : outline,
                   borderWidth: secondaryFocus ? 2 : 1,
                   boxShadow: !enabled || !widget.primary
@@ -385,35 +393,47 @@ class _EngravedButtonState extends State<EngravedButton> {
                       : theme.cardShadow,
                 ),
                 child:
-                    BistreSpacing.xy(
-                      widget.compact ? 12 : 14,
-                      widget.compact
-                          ? 6.0 * textScaleOf(context).clamp(1.0, 2.0)
-                          : 8.0,
-                    ).pad(
-                      Center(
-                        widthFactor: 1,
-                        heightFactor: 1,
-                        child: bistreRow([
-                          if (leadingWidget != null) ...[
-                            tint(leadingWidget),
-                            if (widget.label.isNotEmpty)
-                              const SizedBox(width: 7),
-                          ],
-                          if (widget.label.isNotEmpty)
-                            InkText.label(
-                              widget.label,
-                              color: fg,
-                              singleLine: true,
-                              softWrap: false,
-                            ).flexible,
-                          if (widget.trailing != null) ...[
-                            const SizedBox(width: 6),
-                            tint(widget.trailing!),
-                          ],
-                        ]),
-                      ),
-                    ),
+                    (widget.pill
+                            ? BistreSpacing.xy(10, 3)
+                            : BistreSpacing.xy(
+                                widget.compact ? 12 : 14,
+                                widget.compact
+                                    ? 6.0 * textScaleOf(context).clamp(1.0, 2.0)
+                                    : 8.0,
+                              ))
+                        .pad(
+                          Center(
+                            widthFactor: 1,
+                            heightFactor: 1,
+                            child: bistreRow([
+                              if (leadingWidget != null) ...[
+                                tint(leadingWidget),
+                                if (widget.label.isNotEmpty)
+                                  const SizedBox(width: 7),
+                              ],
+                              if (widget.label.isNotEmpty)
+                                (widget.pill
+                                        ? InkText.caption(
+                                            widget.label,
+                                            color: fg,
+                                            fontWeight: FontWeight.w600,
+                                            singleLine: true,
+                                            softWrap: false,
+                                          )
+                                        : InkText.label(
+                                            widget.label,
+                                            color: fg,
+                                            singleLine: true,
+                                            softWrap: false,
+                                          ))
+                                    .flexible,
+                              if (widget.trailing != null) ...[
+                                const SizedBox(width: 6),
+                                tint(widget.trailing!),
+                              ],
+                            ]),
+                          ),
+                        ),
               ).constrain(minHeight: minH, minWidth: 40),
             );
           },

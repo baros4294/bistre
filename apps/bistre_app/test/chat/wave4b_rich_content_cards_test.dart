@@ -221,4 +221,68 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'ToolDiffViewer pins Split/Unified toggle flush to far end in LTR and RTL and ellipsizes long paths',
+    (tester) async {
+      const diff =
+          '--- a/crates/bistre-storage/src/wal.rs\n'
+          '+++ b/crates/bistre-storage/src/wal.rs\n'
+          '@@ -1,2 +1,2 @@\n'
+          '-synchronous = FULL\n'
+          '+synchronous = NORMAL\n';
+      const headerKey = ValueKey<String>('tool_diff_header');
+      const toggleKey = ValueKey<String>('tool_diff_mode_toggle');
+
+      // LTR short file path: toggle flush to far right (8 dp end padding).
+      await pumpThemed(
+        tester,
+        const SizedBox(
+          width: 680,
+          child: ToolDiffViewer(diffText: diff, filePath: 'wal.rs'),
+        ),
+        size: const Size(820, 420),
+        settle: true,
+      );
+      final ltrHeader = tester.getRect(find.byKey(headerKey));
+      final ltrToggle = tester.getRect(find.byKey(toggleKey));
+      expect(ltrToggle.right, closeTo(ltrHeader.right - 8.0, 1.0));
+
+      // RTL short file path: toggle flush to far left (8 dp end padding).
+      await pumpThemed(
+        tester,
+        const Directionality(
+          textDirection: TextDirection.rtl,
+          child: SizedBox(
+            width: 680,
+            child: ToolDiffViewer(diffText: diff, filePath: 'wal.rs'),
+          ),
+        ),
+        size: const Size(820, 420),
+        locale: 'ar',
+        settle: true,
+      );
+      final rtlHeader = tester.getRect(find.byKey(headerKey));
+      final rtlToggle = tester.getRect(find.byKey(toggleKey));
+      expect(rtlToggle.left, closeTo(rtlHeader.left + 8.0, 1.0));
+
+      // Very long path ellipsizes cleanly without overflow and keeps toggle pinned flush.
+      await pumpThemed(
+        tester,
+        const SizedBox(
+          width: 680,
+          child: ToolDiffViewer(
+            diffText: diff,
+            filePath: 'packages/deeply/nested/workspace/directory/structure/with/a/very/long/file/name/for/ellipsis_check.dart',
+          ),
+        ),
+        size: const Size(820, 420),
+        settle: true,
+      );
+      final longHeader = tester.getRect(find.byKey(headerKey));
+      final longToggle = tester.getRect(find.byKey(toggleKey));
+      expect(longToggle.right, closeTo(longHeader.right - 8.0, 1.0));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

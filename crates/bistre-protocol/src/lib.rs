@@ -35,7 +35,7 @@ pub use atomic_io::{
 };
 pub mod binary_ipc;
 pub use binary_ipc::{
-    BinaryIpcFrame, BinaryRpcPayload, FrameKind, IDLE_SCRATCH_SHRINK_BYTES,
+    BinWriter, BinaryIpcFrame, BinaryRpcPayload, FrameKind, IDLE_SCRATCH_SHRINK_BYTES,
     MAX_RETAINED_SCRATCH_BYTES, ProjectedBootSnapshot, ProjectedNodeAttachment,
     ProjectedNodeRecord, ProjectedProviderProfile, ProjectedThreadSnapshot, RawDaemonEventFrame,
     SNAPSHOT_BIN_VERSION, decode_boot_snapshot_ui, decode_node_records, decode_projected_nodes,

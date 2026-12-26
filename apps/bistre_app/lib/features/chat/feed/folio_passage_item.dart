@@ -792,7 +792,7 @@ class _PassageItemState extends State<PassageItem>
           expanded: _moreActionsOpen,
         ),
       ],
-      alignment: WrapAlignment.end,
+      alignment: phone ? WrapAlignment.start : WrapAlignment.end,
       center: true,
     );
     final hiddenActions = ValueListenableBuilder<bool>(
@@ -807,18 +807,27 @@ class _PassageItemState extends State<PassageItem>
         child: child!,
       ),
     );
-    final bar = branchPager == null
-        ? hiddenActions
-        : bistreWrap(
-            [hiddenActions, branchPager],
-            spacing: 6,
-            runSpacing: 4,
-            alignment: WrapAlignment.end,
-            center: true,
-          );
-    final alignedBar = phone && branchPager != null
-        ? bar.align(AlignmentDirectional.centerEnd)
-        : bar;
+    final Widget bar;
+    if (branchPager == null) {
+      bar = hiddenActions;
+    } else if (phone) {
+      bar = LabelControlLayout(
+        label: hiddenActions,
+        control: branchPager,
+        gap: 6,
+        stackGap: 4,
+        minLabelWidth: double.infinity,
+        alignStackedControlEnd: true,
+      );
+    } else {
+      bar = bistreWrap(
+        [hiddenActions, branchPager],
+        spacing: 6,
+        runSpacing: 4,
+        alignment: WrapAlignment.end,
+        center: true,
+      );
+    }
     return BistreLiveStatus(
       excludeSemantics: false,
       announcement: copiedFeedback
@@ -826,7 +835,7 @@ class _PassageItemState extends State<PassageItem>
           : _regenerateArmed
           ? l10n.t(L10nKey.chatActionRegenerateConfirm)
           : '',
-      child: alignedBar,
+      child: bar,
     );
   }
 

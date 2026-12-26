@@ -144,7 +144,10 @@ fn result_unit(res: Result<(), String>) -> (i32, Vec<u8>) {
     result_bytes(res.map(|()| Vec::new()))
 }
 
-fn encode_event_payload(frame: &EventFrame) -> Vec<u8> {
+fn encode_event_payload(frame: EventFrame) -> Vec<u8> {
+    if frame.kind == 4 {
+        return frame.payload;
+    }
     let t = frame.thread_id.as_bytes();
     let n = frame.node_id.as_bytes();
     let body = frame.text.as_bytes();
@@ -538,7 +541,7 @@ pub extern "C" fn bistre_subscribe_events(cb: BistreEventCallback) {
         rt.spawn(async move {
             if let Err(err) = api::subscribe_events_with(|frame| {
                 let kind = frame.kind;
-                let buf = into_raw_buf(encode_event_payload(&frame));
+                let buf = into_raw_buf(encode_event_payload(frame));
                 cb(kind, buf.ptr, buf.len);
                 true
             })
