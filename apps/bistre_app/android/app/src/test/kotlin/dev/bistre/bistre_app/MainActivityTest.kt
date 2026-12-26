@@ -14,6 +14,7 @@ import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import io.flutter.FlutterInjector
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterJNI
 import io.flutter.embedding.engine.loader.FlutterLoader
 import io.flutter.plugin.common.BinaryMessenger
@@ -486,11 +487,18 @@ class MainActivityTest {
         BistreApplication().onCreate()
         assertEquals(1, initCalls.get())
 
-        val (activity, _) = createActivityWithChannels()
-        assertFalse(
-            "MainActivity must skip GeneratedPluginRegistrant reflection (zero Android Flutter plugins)",
-            activity.shouldAutomaticallyRegisterPlugins(),
+        val engine = FlutterEngine(app, recordingLoader, fakeJni, emptyArray(), false)
+        // A bare MainActivity has a null FlutterActivity.delegate; FlutterActivity.configureFlutterEngine
+        // would dereference delegate and invoke GeneratedPluginRegister.registerGeneratedPlugins.
+        // Calling configureFlutterEngine directly proves MainActivity skips super/plugin reflection
+        // while still wiring Bistre's method channels.
+        val bareActivity = MainActivity()
+        bareActivity.configureFlutterEngine(engine)
+        assertNotNull(
+            "MainActivity.configureFlutterEngine must register Bistre's host channel without super reflection",
+            bareActivity.lifecycleCoordinator.channel(AndroidHostContract.DESKTOP_HOST_CHANNEL),
         )
+        engine.destroy()
     }
 
     private sealed interface ChannelOutcome {

@@ -536,11 +536,9 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    // Bistre declares zero Android Flutter plugins; skip GeneratedPluginRegistrant reflection.
-    override fun shouldAutomaticallyRegisterPlugins(): Boolean = false
-
+    // Bistre declares zero Android Flutter plugins, and FlutterActivity.configureFlutterEngine
+    // only invokes GeneratedPluginRegister.registerGeneratedPlugins; omit super to skip reflection.
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
         registerMethodChannels(flutterEngine.dartExecutor.binaryMessenger)
     }
 
