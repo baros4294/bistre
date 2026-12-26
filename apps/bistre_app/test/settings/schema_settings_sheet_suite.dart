@@ -437,41 +437,38 @@ void main() {
     expect(ctrl.settingsProjection.sections, isNotEmpty);
   });
 
-  test(
-    'Every projected l10n key in SettingsProjection exists in L10nKey.byKey',
-    () async {
-      final gw = RecordingStubGateway();
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.lifecycleController.bootstrap('/tmp/bistre_l10n_invariant');
-      await ctrl.refreshSettingsProjection();
+  test('Every projected l10n key in SettingsProjection exists in L10nKey.tryFromKey', () async {
+    final gw = RecordingStubGateway();
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.lifecycleController.bootstrap('/tmp/bistre_l10n_invariant');
+    await ctrl.refreshSettingsProjection();
 
-      final missing = <String>[];
-      void check(String? key) {
-        if (key == null || key.isEmpty) return;
-        if (!L10nKey.byKey.containsKey(key)) missing.add(key);
-      }
+    final missing = <String>[];
+    void check(String? key) {
+      if (key == null || key.isEmpty) return;
+      if (L10nKey.tryFromKey(key) == null) missing.add(key);
+    }
 
-      for (final sec in ctrl.settingsProjection.sections) {
-        check(sec.titleKey);
-        for (final row in sec.rows) {
-          check(row.labelKey);
-          check(row.descriptionKey);
-          for (final c in row.control.choices) {
-            if (c.literalLabel == null) check(c.labelKey);
-          }
-          check(row.control.unitKey);
-          check(row.control.placeholderKey);
-          check(row.control.labelKey);
+    for (final sec in ctrl.settingsProjection.sections) {
+      check(sec.titleKey);
+      for (final row in sec.rows) {
+        check(row.labelKey);
+        check(row.descriptionKey);
+        for (final c in row.control.choices) {
+          if (c.literalLabel == null) check(c.labelKey);
         }
+        check(row.control.unitKey);
+        check(row.control.placeholderKey);
+        check(row.control.labelKey);
       }
+    }
 
-      expect(missing, isEmpty, reason: 'Missing l10n keys: $missing');
-    },
-  );
+    expect(missing, isEmpty, reason: 'Missing l10n keys: $missing');
+  });
 
   test('settingsProjection refreshes centrally after applySettingMutation, importSettingsJson, and resetSettingsToDefaults', () async {
     final gw = RecordingStubGateway();

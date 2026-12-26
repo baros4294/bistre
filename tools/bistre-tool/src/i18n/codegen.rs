@@ -64,19 +64,36 @@ pub(super) fn render_l10n_keys_dart(en: &CatalogFile) -> String {
 
     out.push_str("\n  const L10nKey(this.key);\n");
     out.push_str("  final String key;\n\n");
-    out.push_str("  static const Map<String, L10nKey> byKey = <String, L10nKey>{\n");
-    for key in &keys {
-        let ident = key_to_dart_ident(key);
-        let _ = writeln!(out, "    '{key}': L10nKey.{ident},");
-    }
-    out.push_str("  };\n");
+    out.push_str(
+        "  /// Resolves a raw dot-key to its [L10nKey] via binary search over [values].\n",
+    );
+    out.push_str("  static L10nKey? tryFromKey(String? raw) {\n");
+    out.push_str("    if (raw == null || raw.isEmpty) return null;\n");
+    out.push_str("    var lo = 0;\n");
+    out.push_str("    var hi = values.length - 1;\n");
+    out.push_str("    while (lo <= hi) {\n");
+    out.push_str("      final mid = (lo + hi) >> 1;\n");
+    out.push_str("      final candidate = values[mid];\n");
+    out.push_str("      final cmp = candidate.key.compareTo(raw);\n");
+    out.push_str("      if (cmp == 0) return candidate;\n");
+    out.push_str("      if (cmp < 0) {\n");
+    out.push_str("        lo = mid + 1;\n");
+    out.push_str("      } else {\n");
+    out.push_str("        hi = mid - 1;\n");
+    out.push_str("      }\n");
+    out.push_str("    }\n");
+    out.push_str("    return null;\n");
+    out.push_str("  }\n");
     out.push_str("}\n");
     out
 }
 
-pub(super) fn render_l10n_catalogs_dart(catalogs: &BTreeMap<String, CatalogFile>) -> String {
-    let total_entries: usize = catalogs.values().map(|c| c.entries.len()).sum();
-    let mut out = String::with_capacity(total_entries * 64 + 1024);
+pub(super) fn render_l10n_catalogs_dart(
+    catalogs: &BTreeMap<String, CatalogFile>,
+    en: &CatalogFile,
+) -> String {
+    let total_entries: usize = catalogs.len() * en.entries.len();
+    let mut out = String::with_capacity(total_entries * 40 + 1024);
     out.push_str("// GENERATED CODE. DO NOT MODIFY BY HAND.\n");
     out.push_str("// Source: l10n/catalog/*.bistre-l10n.json\n");
     out.push_str("// Run: just i18n-gen\n");
@@ -84,7 +101,7 @@ pub(super) fn render_l10n_catalogs_dart(catalogs: &BTreeMap<String, CatalogFile>
     out.push_str("import 'dart:ui' show TextDirection;\n\n");
     out.push_str("import 'bistre_localizations.dart' show BistreLocaleCatalog;\n\n");
     out.push_str(
-        "/// Compile-time bundled localization catalogs (zero runtime JSON decoding or heap maps).\n",
+        "/// Compile-time bundled localization catalogs indexed 1-to-1 with L10nKey.values.\n",
     );
     out.push_str(
         "const Map<String, BistreLocaleCatalog> kBundledLocaleCatalogs = <String, BistreLocaleCatalog>{\n",
@@ -98,12 +115,13 @@ pub(super) fn render_l10n_catalogs_dart(catalogs: &BTreeMap<String, CatalogFile>
         let _ = writeln!(out, "  '{locale}': BistreLocaleCatalog(");
         let _ = writeln!(out, "    locale: '{locale}',");
         let _ = writeln!(out, "    direction: {dir},");
-        out.push_str("    messages: <String, String>{\n");
-        for (key, entry) in &cat.entries {
-            let escaped = escape_dart_single_quoted(&entry.message);
-            let _ = writeln!(out, "      '{key}': '{escaped}',");
+        out.push_str("    messages: <String>[\n");
+        for key in en.entries.keys() {
+            let msg = cat.entries.get(key).map_or("", |e| e.message.as_str());
+            let escaped = escape_dart_single_quoted(msg);
+            let _ = writeln!(out, "      '{escaped}',");
         }
-        out.push_str("    },\n");
+        out.push_str("    ],\n");
         out.push_str("  ),\n");
     }
     out.push_str("};\n");
@@ -128,7 +146,7 @@ pub(super) fn check_generated_artifacts(
         ));
     }
 
-    let expected_catalogs = render_l10n_catalogs_dart(catalogs);
+    let expected_catalogs = render_l10n_catalogs_dart(catalogs, en);
     let actual_catalogs =
         read_string_opt(&repo_root.join(GENERATED_CATALOGS_DART)).unwrap_or_default();
     if normalize_eol(&actual_catalogs) != normalize_eol(&expected_catalogs) {

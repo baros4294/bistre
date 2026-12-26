@@ -39,6 +39,46 @@ void main() {
   );
 
   test(
+    'L10nKey.tryFromKey and indexed catalogs align 1-to-1 with en fallback',
+    () {
+      for (final key in L10nKey.values) {
+        expect(L10nKey.tryFromKey(key.key), key);
+      }
+      expect(L10nKey.tryFromKey(null), isNull);
+      expect(L10nKey.tryFromKey(''), isNull);
+      expect(L10nKey.tryFromKey('0.before_first'), isNull);
+      expect(L10nKey.tryFromKey('zzz.after_last'), isNull);
+      for (final cat in kBundledLocaleCatalogs.values) {
+        expect(cat.messages.length, L10nKey.values.length);
+      }
+
+      final sparse = BistreLocalizationController(
+        initialLocale: 'vi',
+        catalogs: <String, BistreLocaleCatalog>{
+          'en': kBundledLocaleCatalogs['en']!,
+          'vi': const BistreLocaleCatalog(
+            locale: 'vi',
+            direction: TextDirection.ltr,
+            messages: <String>[''],
+          ),
+        },
+      );
+      addTearDown(sparse.dispose);
+      expect(
+        sparse.t(L10nKey.values.first),
+        kBundledLocaleCatalogs['en']!.messages.first,
+      );
+      expect(
+        sparse.tRawKey(L10nKey.appTitle.key),
+        kBundledLocaleCatalogs['en']!.lookup(L10nKey.appTitle),
+      );
+      expect(sparse.hasKey(L10nKey.appTitle.key), isTrue);
+      expect(sparse.hasKey('missing.dot.key'), isFalse);
+      expect(sparse.tRawKey('missing.dot.key'), 'missing.dot.key');
+    },
+  );
+
+  test(
     'paged thread boot hydrates 20 threads and paginates on demand',
     () async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);

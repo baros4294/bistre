@@ -1,10 +1,12 @@
 //! Structural budget and diagnostic-hint tests for `tools/bistre-tool/src/i18n/`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
+use super::catalog::{CatalogEntry, CatalogFile};
 use super::check_unused_keys_with_prefixes;
+use super::codegen::{render_l10n_catalogs_dart, render_l10n_keys_dart};
 
 const MAX_PROD_SLOC: usize = 450;
 const MIN_PROD_SLOC: usize = 30;
@@ -98,4 +100,62 @@ fn unused_key_diagnostic_points_to_unused_keys_submodule() -> Result<(), String>
         "stale monolithic path still present in fix_hint: {hint}"
     );
     Ok(())
+}
+
+#[test]
+fn codegen_emits_binary_search_try_from_key_and_indexed_lists() {
+    let mut en_entries = BTreeMap::new();
+    en_entries.insert(
+        "beta.label".to_owned(),
+        CatalogEntry {
+            message: "Beta".to_owned(),
+            placeholders: BTreeMap::new(),
+        },
+    );
+    en_entries.insert(
+        "alpha.title".to_owned(),
+        CatalogEntry {
+            message: "Alpha".to_owned(),
+            placeholders: BTreeMap::new(),
+        },
+    );
+    let en = CatalogFile {
+        locale: "en".to_owned(),
+        direction: "ltr".to_owned(),
+        entries: en_entries,
+    };
+
+    let mut ar_entries = BTreeMap::new();
+    ar_entries.insert(
+        "alpha.title".to_owned(),
+        CatalogEntry {
+            message: "ألفا".to_owned(),
+            placeholders: BTreeMap::new(),
+        },
+    );
+    let ar = CatalogFile {
+        locale: "ar".to_owned(),
+        direction: "rtl".to_owned(),
+        entries: ar_entries,
+    };
+
+    let keys_dart = render_l10n_keys_dart(&en);
+    assert!(keys_dart.contains("static L10nKey? tryFromKey(String? raw)"));
+    assert!(!keys_dart.contains("byKey"));
+    let alpha_pos = keys_dart.find("alphaTitle('alpha.title')");
+    let beta_pos = keys_dart.find("betaLabel('beta.label')");
+    assert!(alpha_pos < beta_pos);
+
+    let mut catalogs = BTreeMap::new();
+    catalogs.insert("ar".to_owned(), ar);
+    catalogs.insert("en".to_owned(), en);
+    let en_ref = catalogs.get("en");
+    assert!(en_ref.is_some());
+    if let Some(en_cat) = en_ref {
+        let catalogs_dart = render_l10n_catalogs_dart(&catalogs, en_cat);
+        assert!(catalogs_dart.contains("messages: <String>["));
+        assert!(!catalogs_dart.contains("<String, String>{"));
+        assert!(catalogs_dart.contains("      'ألفا',\n      '',\n"));
+        assert!(catalogs_dart.contains("      'Alpha',\n      'Beta',\n"));
+    }
 }

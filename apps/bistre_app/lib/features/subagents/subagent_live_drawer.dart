@@ -234,7 +234,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
           _statusNoteKey = msg.isEmpty ? null : subagentControlMessageKey(msg);
         } else {
           _controlErrorKey =
-              (L10nKey.byKey[msg] ?? L10nKey.asyncPanelLoadFailed).key;
+              (L10nKey.tryFromKey(msg) ?? L10nKey.asyncPanelLoadFailed).key;
         }
       });
       await widget.controller.refreshAgentRuns();
