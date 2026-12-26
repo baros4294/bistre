@@ -14,61 +14,6 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/feed/search_highlight_spans.dart';
 import '../controller/folio_controller.dart';
 
-final RegExp _kMdHeadingPrefix = RegExp(
-  r'^[ \t]{0,3}#{1,6}[ \t]+',
-  multiLine: true,
-);
-final RegExp _kMdHeadingSuffix = RegExp(r'[ \t]+#+[ \t]*$', multiLine: true);
-final RegExp _kMdBlockPrefix = RegExp(
-  r'^[ \t]{0,3}(?:>[ \t]?|(?:[-*+]|\d+[.)])[ \t]+)',
-  multiLine: true,
-);
-final RegExp _kMdFence = RegExp(
-  r'^[ \t]{0,3}(?:```|~~~)[^\n]*$',
-  multiLine: true,
-);
-final RegExp _kMdLink = RegExp(r'!?\[([^\]]+)\]\([^)]*\)');
-final RegExp _kMdInlineCode = RegExp(r'`+([^`\n]+)`+');
-final RegExp _kMdEmphasis = RegExp(r'(\*\*|__|~~|\*)(?=\S)(.+?)(?<=\S)\1');
-final RegExp _kMdUnderscoreItalic = RegExp(
-  r'''(^|[\s(\[{"'])_(?=\S)([^_\n]+?)(?<=\S)_(?=$|[\s.,!?;:)\]}"'])''',
-);
-final RegExp _kMdParagraphBreak = RegExp(r'[ \t]*\n[ \t]*\n+[ \t]*');
-final RegExp _kMdMultiSpace = RegExp(r'\s+');
-final RegExp _kMdTerminalPunct = RegExp(r'[.!?:;,]$');
-
-/// Strips raw Markdown syntax markers so search snippets read as clean prose.
-String stripMarkdownSnippet(String raw) {
-  if (raw.isEmpty) return raw;
-  var out = raw
-      .replaceAll(_kMdFence, '\n')
-      .replaceAll(_kMdHeadingPrefix, '')
-      .replaceAll(_kMdHeadingSuffix, '')
-      .replaceAll(_kMdBlockPrefix, '')
-      .replaceAllMapped(_kMdLink, (m) => m.group(1) ?? '')
-      .replaceAllMapped(_kMdInlineCode, (m) => m.group(1) ?? '');
-  for (var i = 0; i < 2; i++) {
-    out = out
-        .replaceAllMapped(_kMdEmphasis, (m) => m.group(2) ?? '')
-        .replaceAllMapped(
-          _kMdUnderscoreItalic,
-          (m) => '${m.group(1) ?? ''}${m.group(2) ?? ''}',
-        );
-  }
-  final blocks = out
-      .split(_kMdParagraphBreak)
-      .map((b) => b.replaceAll(_kMdMultiSpace, ' ').trim())
-      .where((b) => b.isNotEmpty)
-      .toList();
-  if (blocks.isEmpty) return '';
-  final buf = StringBuffer(blocks.first);
-  for (var i = 1; i < blocks.length; i++) {
-    buf.write(_kMdTerminalPunct.hasMatch(blocks[i - 1]) ? ' ' : ' \u00B7 ');
-    buf.write(blocks[i]);
-  }
-  return buf.toString();
-}
-
 /// Shared top-aligned keyboard-navigable modal frame used by `CommandPalette` and
 /// `GlobalSearchModal`.
 class PaletteModalFrame extends StatelessWidget {
@@ -436,10 +381,10 @@ class GlobalSearchHitCard extends StatelessWidget {
         ? ''
         : '${dt.year}-${pad2(dt.month)}-${pad2(dt.day)} · '
               '${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
-    final cleanSnippet = stripMarkdownSnippet(hit.snippet);
+    final snippet = hit.snippet;
     return buildPaletteTile(
       theme: theme,
-      semanticsLabel: '$title, $roleLabel, $timestamp: $cleanSnippet',
+      semanticsLabel: '$title, $roleLabel, $timestamp: $snippet',
       isSelected: isSelected,
       onHoverEnter: onHoverEnter,
       onTap: onTap,
@@ -447,7 +392,7 @@ class GlobalSearchHitCard extends StatelessWidget {
       child: bistreColumn(
         [
           _buildHeader(context, theme, title, roleLabel, timestamp),
-          _buildSnippet(theme, cleanSnippet),
+          _buildSnippet(theme, snippet),
         ],
         spacing: 5,
         start: true,

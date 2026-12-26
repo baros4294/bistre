@@ -18,12 +18,18 @@ static STALE_SPEC_REF_RE: LazyLock<Option<Regex>> =
     );
 
 static STALE_LEGACY_REF_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    let pat = r"(?i)\b(?:frb|flutter_rust_bridge|layout_mode|bistre[-_]lint[-_]ast|imara[-_]diff|tracing[-_]subscriber|dartstreamfallback|streaming_markdown_fallback|wire_stream_blocks|wire_stream_gemini)\b";
+    let pat = r"(?i)\b(?:frb|flutter_rust_bridge|layout_mode|bistre[-_]lint[-_]ast|imara[-_]diff|tracing[-_]subscriber|dartstreamfallback|streaming_markdown_fallback|stripmarkdownsnippet|wire_stream_blocks|wire_stream_gemini)\b";
     match Regex::new(pat) {
         Ok(re) => Some(re),
         Err(_) => None,
     }
 });
+
+static RETIRED_DART_REF_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| match Regex::new(r"(?i)\bstripmarkdownsnippet\b") {
+        Ok(re) => Some(re),
+        Err(_) => None,
+    });
 
 const AGENTS_MD_MAX_LINES: usize = 70;
 const AGENTS_MD_MAX_BYTES: usize = 7000;
@@ -449,6 +455,9 @@ fn retired_ref_fix_hint(matched: &str) -> &'static str {
         "dartstreamfallback" | "streaming_markdown_fallback" => {
             "Streaming Markdown projection is owned by Rust (`bistre_protocol::StreamFrameProjector` via `StreamingMarkdownTracker`); remove retired Dart fallback references (see `docs/ARCHITECTURE.md`)."
         }
+        "stripmarkdownsnippet" => {
+            "Search-snippet Markdown stripping is owned by Rust (`bistre_protocol::strip_markdown_snippet` via `build_search_snippet`); remove retired Dart `stripMarkdownSnippet` references (see `docs/ARCHITECTURE.md`)."
+        }
         "wire_stream_blocks" | "wire_stream_gemini" => {
             "Provider SSE decoding was consolidated into `crates/bistre-core/src/providers/wire_stream.rs` and `wire_decode_*.rs`; update or remove the reference (see `docs/PROVIDERS_AND_AGENT.md`)."
         }
@@ -480,6 +489,34 @@ fn scan_stale_legacy_refs(rel: &str, line_no: usize, line: &str, findings: &mut 
             ),
             retired_ref_fix_hint(m.as_str()),
         ));
+    }
+}
+
+/// Flags retired Dart-side Markdown snippet helpers in `apps/bistre_app/**/*.dart`.
+pub(crate) fn scan_retired_dart_refs(rel: &str, text: &str, findings: &mut Vec<Finding>) {
+    if !rel.starts_with("apps/bistre_app/")
+        || !Path::new(rel)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("dart"))
+    {
+        return;
+    }
+    let Some(re) = RETIRED_DART_REF_RE.as_ref() else {
+        return;
+    };
+    for (idx, line) in text.lines().enumerate() {
+        for m in re.find_iter(line) {
+            findings.push(Finding::error(
+                rel,
+                idx + 1,
+                "dart-retired-ref",
+                format!(
+                    "Retired Dart identifier `{}` must not be reintroduced.",
+                    m.as_str()
+                ),
+                retired_ref_fix_hint(m.as_str()),
+            ));
+        }
     }
 }
 

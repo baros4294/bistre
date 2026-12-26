@@ -66,6 +66,7 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     }
     scan_banned_phrasing(rel, text, findings);
     crate::doc_checks::scan_minimal_markdown(rel, text, findings);
+    crate::doc_checks::scan_retired_dart_refs(rel, text, findings);
     let cred_prefixes: [(String, usize); 5] = [
         (["sk-", "proj-"].concat(), 20),
         (["sk-", "ant-"].concat(), 20),
