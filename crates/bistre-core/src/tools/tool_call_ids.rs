@@ -57,15 +57,18 @@ impl ToolIdPlan {
     #[must_use]
     pub(crate) fn new_with_max_len(history: &[NodeRecord], max_len: usize) -> Self {
         let parsed = ParsedHistory::from_slice(history);
-        Self::with_metas_bounded(parsed.nodes(), parsed.metas(), max_len)
+        Self::with_metas_bounded(parsed.nodes(), parsed.metas(), max_len, 0)
     }
 
     /// [`Self::new_with_max_len`] reusing pre-parsed `metas` aligned 1:1 with `history`.
+    /// When `chain_skip > 0`, tool results at `tool >= chain_skip` answering a server-owned
+    /// assistant turn (`asst < chain_skip`) keep their stored `call_id` verbatim.
     #[must_use]
     pub(crate) fn with_metas_bounded(
         history: &[NodeRecord],
         metas: &[ParsedTurnWireMeta],
         max_len: usize,
+        chain_skip: usize,
     ) -> Self {
         let cap = max_len.clamp(8, MAX_TOOL_CALL_ID_LEN);
         let mut open: HashMap<String, usize> = HashMap::new();
@@ -96,6 +99,16 @@ impl ToolIdPlan {
         let mut used_wire: HashSet<String> = HashSet::new();
         let mut plan = Self::default();
         for (asst, id, tool) in &pairs {
+            if *asst < chain_skip && *tool >= chain_skip {
+                used_wire.insert(id.clone());
+                plan.results.insert(*tool, id.clone());
+                plan.calls.insert((*asst, id.clone()), id.clone());
+            }
+        }
+        for (asst, id, tool) in &pairs {
+            if *asst < chain_skip && *tool >= chain_skip {
+                continue;
+            }
             let candidate = if uses.get(id.as_str()) == Some(&1) && is_wire_safe_len(id, cap) {
                 id.clone()
             } else {

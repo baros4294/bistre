@@ -167,6 +167,16 @@ pub(crate) fn enforce_role_alternation_parsed(
     keep_assistant_tail: bool,
 ) -> Vec<NodeRecord> {
     let (mut nodes, _metas) = history.into_parts();
+    if let Some(first_start) = nodes
+        .iter()
+        .position(|n| n.role == NodeRole::User || crate::replay_policy::is_branch_fold_record(n))
+    {
+        if first_start > 0 {
+            nodes.drain(..first_start);
+        }
+    } else {
+        nodes.clear();
+    }
     if !keep_assistant_tail {
         while nodes.last().is_some_and(|n| n.role == NodeRole::Assistant) {
             nodes.pop();
