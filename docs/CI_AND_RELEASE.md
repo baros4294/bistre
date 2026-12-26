@@ -41,6 +41,6 @@ Bistre enforces static guards, lints, dependency audits, and cross-platform test
 
 ## FFI Bridge, Versioning, and Release Packaging
 
-- Direct `dart:ffi` bridge: `crates/bistre-ffi/src/c_abi.rs` exports the C ABI consumed by `apps/bistre_app/lib/bridge/`; keep both sides in sync when changing FFI signatures and verify with `ffi-roundtrip` in CI.
+- Direct `dart:ffi` bridge: `crates/bistre-ffi/src/c_abi/` exports the C ABI consumed by `apps/bistre_app/lib/bridge/`; keep both sides in sync when changing FFI signatures and verify with `ffi-roundtrip` in CI.
 - Versioning: Workspace version (`Cargo.toml`) and Flutter version (`apps/bistre_app/pubspec.yaml`) stay synchronized via `bistre-tool check` and are managed with `just version` / `just bump <part>` on explicit release steps.
 - OTA and distribution: Desktop and direct Android builds verify signed OTA manifests with `minisign-verify` before staging updates; store flavors disable self-update. Linux packaging ships desktop/AppStream metadata under `packaging/linux/`.

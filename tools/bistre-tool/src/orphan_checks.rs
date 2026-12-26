@@ -8,7 +8,7 @@ use syn::visit::{self, Visit};
 
 use crate::Finding;
 use crate::checks;
-use crate::io_util::{path_is_dir, read_string_opt};
+use crate::io_util::{collect_files, path_is_dir, read_string_opt};
 
 /// Walks `crates/*/src/` and `tools/*/src/` and flags any `.rs` file not reachable from its
 /// crate's entry points (`lib.rs`, `main.rs`, `bin/*.rs`, or `bin/*/main.rs`).
@@ -210,56 +210,94 @@ fn join_posix(base: &str, sub: &str) -> String {
 }
 
 const C_ABI_REL: &str = "crates/bistre-ffi/src/c_abi.rs";
+const C_ABI_DIR_REL: &str = "crates/bistre-ffi/src/c_abi";
 const DART_BRIDGE_API_REL: &str = "apps/bistre_app/lib/bridge/api.dart";
 
-/// Verifies every `pub [unsafe] extern "C" fn bistre_*` export in `crates/bistre-ffi/src/c_abi.rs`
-/// is referenced in `apps/bistre_app/lib/bridge/api.dart` so dead FFI exports cannot accumulate.
+fn collect_c_abi_sources(repo_root: &Path) -> Vec<(String, String)> {
+    let mut files = Vec::new();
+    let single_file = repo_root.join(C_ABI_REL);
+    if let Some(src) = read_string_opt(&single_file) {
+        files.push((C_ABI_REL.to_owned(), src));
+    }
+    let dir = repo_root.join(C_ABI_DIR_REL);
+    if path_is_dir(&dir) {
+        for path in collect_files(&dir) {
+            if path
+                .extension()
+                .is_none_or(|ext| !ext.eq_ignore_ascii_case("rs"))
+            {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name == "tests.rs" || name.ends_with("_tests.rs") {
+                continue;
+            }
+            let Ok(rel) = path.strip_prefix(repo_root) else {
+                continue;
+            };
+            if let Some(src) = read_string_opt(&path) {
+                files.push((crate::normalize_posix_rel(&rel.to_string_lossy()), src));
+            }
+        }
+    }
+    files
+}
+
+/// Verifies every `pub [unsafe] extern "C" fn bistre_*` export in `crates/bistre-ffi/src/c_abi/`
+/// (or legacy `crates/bistre-ffi/src/c_abi.rs`) is referenced in `apps/bistre_app/lib/bridge/api.dart`
+/// so dead FFI exports cannot accumulate.
 pub fn check_dead_c_abi_exports(repo_root: &Path, findings: &mut Vec<Finding>) {
-    let Some(c_abi_src) = read_string_opt(&repo_root.join(C_ABI_REL)) else {
+    let c_abi_sources = collect_c_abi_sources(repo_root);
+    if c_abi_sources.is_empty() {
         return;
-    };
+    }
     let Some(api_dart) = read_string_opt(&repo_root.join(DART_BRIDGE_API_REL)) else {
         return;
     };
-    let Ok(ast) = syn::parse_file(&c_abi_src) else {
-        return;
-    };
 
-    for item in &ast.items {
-        let syn::Item::Fn(item_fn) = item else {
+    for (rel, c_abi_src) in c_abi_sources {
+        let Ok(ast) = syn::parse_file(&c_abi_src) else {
             continue;
         };
-        if checks::has_cfg_test(&item_fn.attrs) {
-            continue;
-        }
-        if !matches!(item_fn.vis, syn::Visibility::Public(_)) {
-            continue;
-        }
-        let is_c_abi = item_fn
-            .sig
-            .abi
-            .as_ref()
-            .is_some_and(|abi| abi.name.as_ref().is_none_or(|lit| lit.value() == "C"));
-        if !is_c_abi {
-            continue;
-        }
-        let name = item_fn.sig.ident.to_string();
-        if !name.starts_with("bistre_") {
-            continue;
-        }
-        let single_quoted = format!("'{name}'");
-        let double_quoted = format!("\"{name}\"");
-        if !api_dart.contains(&single_quoted) && !api_dart.contains(&double_quoted) {
-            let line = item_fn.sig.ident.span().start().line;
-            findings.push(Finding::error(
-                C_ABI_REL,
-                line,
-                "dead-c-abi-export",
-                format!("C-ABI export `{name}` is not referenced in `{DART_BRIDGE_API_REL}`."),
-                format!(
-                    "Delete the unused C-ABI export and its Rust API wrapper, or bind `{name}` in `{DART_BRIDGE_API_REL}`."
-                ),
-            ));
+
+        for item in &ast.items {
+            let syn::Item::Fn(item_fn) = item else {
+                continue;
+            };
+            if checks::has_cfg_test(&item_fn.attrs) {
+                continue;
+            }
+            if !matches!(item_fn.vis, syn::Visibility::Public(_)) {
+                continue;
+            }
+            let is_c_abi = item_fn
+                .sig
+                .abi
+                .as_ref()
+                .is_some_and(|abi| abi.name.as_ref().is_none_or(|lit| lit.value() == "C"));
+            if !is_c_abi {
+                continue;
+            }
+            let name = item_fn.sig.ident.to_string();
+            if !name.starts_with("bistre_") {
+                continue;
+            }
+            let single_quoted = format!("'{name}'");
+            let double_quoted = format!("\"{name}\"");
+            if !api_dart.contains(&single_quoted) && !api_dart.contains(&double_quoted) {
+                let line = item_fn.sig.ident.span().start().line;
+                findings.push(Finding::error(
+                    &rel,
+                    line,
+                    "dead-c-abi-export",
+                    format!("C-ABI export `{name}` is not referenced in `{DART_BRIDGE_API_REL}`."),
+                    format!(
+                        "Delete the unused C-ABI export and its Rust API wrapper, or bind `{name}` in `{DART_BRIDGE_API_REL}`."
+                    ),
+                ));
+            }
         }
     }
 }
