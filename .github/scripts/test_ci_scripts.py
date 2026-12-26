@@ -8,10 +8,12 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import stat
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent
@@ -497,6 +499,47 @@ class AutomergeWorkflowTests(unittest.TestCase):
         )
         self.assertNotEqual(conflict_proc.returncode, 0)
         self.assertEqual(sum(1 for c in conflict_calls if c["args"][:2] == ["pr", "merge"]), 1)
+
+
+class SqliteFlagsConfigTests(unittest.TestCase):
+    def test_cargo_config_libsqlite3_flags_uses_portable_dash_syntax(self) -> None:
+        config_path = REPO_ROOT / ".cargo/config.toml"
+        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        flags = config.get("env", {}).get("LIBSQLITE3_FLAGS")
+        self.assertIsInstance(flags, str)
+        tokens = flags.split()
+        self.assertTrue(tokens, "LIBSQLITE3_FLAGS in .cargo/config.toml must not be empty")
+        bad_tokens = [
+            tok for tok in tokens
+            if not re.fullmatch(r"-[DU][A-Za-z0-9_]+(?:=[A-Za-z0-9_]+)?", tok)
+        ]
+        self.assertEqual(
+            bad_tokens,
+            [],
+            f"LIBSQLITE3_FLAGS must only use -D/-U tokens (no MSVC /D or /U): {bad_tokens}",
+        )
+
+    def test_workflows_do_not_override_libsqlite3_flags(self) -> None:
+        workflows_dir = REPO_ROOT / ".github/workflows"
+        workflow_files = sorted(
+            p for p in workflows_dir.iterdir() if p.suffix in {".yml", ".yaml"}
+        )
+        self.assertTrue(workflow_files, "Expected workflow files under .github/workflows/")
+        forbidden_re = re.compile(r"\b(LIBSQLITE3_FLAGS|sqlite_omit_flags|sqlite_undef_flags)\b")
+        violations: list[str] = []
+        for wf in workflow_files:
+            for lineno, line in enumerate(wf.read_text(encoding="utf-8").splitlines(), start=1):
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                if forbidden_re.search(stripped):
+                    violations.append(f"{wf.name}:{lineno}: {stripped}")
+        self.assertEqual(
+            violations,
+            [],
+            "Workflows must inherit LIBSQLITE3_FLAGS from .cargo/config.toml without overrides:\n"
+            + "\n".join(violations),
+        )
 
 
 if __name__ == "__main__":

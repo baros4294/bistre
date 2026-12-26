@@ -147,16 +147,11 @@ jobs:
           set -euo pipefail
           # Keep bistre-daemon built with the size-optimized `release-daemon` profile (`panic=abort`,
           # isolated Cargo feature graph) and stage into target/release/ for uniform packaging.
-          sqlite_omit_flags="-DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_UTF16 -DSQLITE_OMIT_TRACE -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_TCL_VARIABLE -DSQLITE_OMIT_JSON -DSQLITE_OMIT_COMPLETE -DSQLITE_OMIT_GET_TABLE -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_OMIT_DESERIALIZE -DSQLITE_OMIT_AUTHORIZATION"
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            sqlite_undef_flags="-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_STAT4 -USQLITE_ENABLE_LOAD_EXTENSION -USQLITE_SOUNDEX -USQLITE_ENABLE_JSON1"
-            LIBSQLITE3_FLAGS="${sqlite_omit_flags} ${sqlite_undef_flags}" \
             CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
             RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs" \
               cargo build --locked --profile release-daemon -p bistre-daemon
           else
-            sqlite_undef_flags="/USQLITE_ENABLE_FTS3 /USQLITE_ENABLE_FTS3_PARENTHESIS /USQLITE_ENABLE_RTREE /USQLITE_ENABLE_DBSTAT_VTAB /USQLITE_ENABLE_STAT4 /USQLITE_ENABLE_LOAD_EXTENSION /USQLITE_SOUNDEX /USQLITE_ENABLE_JSON1"
-            LIBSQLITE3_FLAGS="${sqlite_omit_flags} ${sqlite_undef_flags}" \
             CFLAGS="/O1 ${CFLAGS:-}" \
               cargo build --locked --profile release-daemon -p bistre-daemon
           fi
