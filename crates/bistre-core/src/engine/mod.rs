@@ -1,3 +1,4 @@
+pub(crate) mod agent;
 pub(crate) mod chat_extras;
 pub(crate) mod crash_resume;
 pub(crate) mod durability;
@@ -9,7 +10,6 @@ pub(crate) mod engine_grounding;
 #[cfg(test)]
 mod engine_grounding_tests;
 pub(crate) mod engine_impl;
-pub(crate) mod engine_impl_agent;
 pub(crate) mod engine_impl_subagent;
 pub(crate) mod engine_queries;
 pub(crate) mod engine_rpc;

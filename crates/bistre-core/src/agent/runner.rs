@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use crate::durability::build_tool_result_meta;
-use crate::engine::engine_impl_agent::resolve_latest_branch_node;
+use crate::engine::agent::resolve_latest_branch_node;
 use crate::engine::run_machine::recovery::{
     collect_replayable_intents, find_indeterminate_tool_evidence, is_indeterminate_tool_step,
 };
