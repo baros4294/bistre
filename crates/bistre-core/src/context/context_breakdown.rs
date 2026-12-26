@@ -82,6 +82,9 @@ pub struct ContextBreakdown {
     /// Prompt cache hit percentage (`0..=100`) observed on the most recent assistant turn.
     #[serde(default)]
     pub prompt_cache_hit_pct: Option<u8>,
+    /// Whether `total_sent()` was calibrated against an exact provider token-counting endpoint.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exact_tokens: bool,
 }
 
 impl ContextBreakdown {
@@ -101,6 +104,36 @@ impl ContextBreakdown {
             .iter()
             .find(|c| c.kind == kind)
             .map_or(0, |c| c.tokens)
+    }
+
+    /// Calibrates sent category tokens proportionally to `exact_total`, updates pre-send cost,
+    /// and marks this breakdown as provider-exact.
+    pub(crate) fn apply_exact_total(
+        &mut self,
+        exact_total: u64,
+        cost_ctx: &crate::context::cost::RequestCostContext,
+    ) {
+        let weights: Vec<u64> = self
+            .categories
+            .iter()
+            .filter(|c| c.sent)
+            .map(|c| c.tokens)
+            .collect();
+        if !weights.is_empty() {
+            let calibrated =
+                bistre_protocol::token_count_wire::calibrate_category_tokens(&weights, exact_total);
+            for (cat, tok) in self
+                .categories
+                .iter_mut()
+                .filter(|c| c.sent)
+                .zip(calibrated)
+            {
+                cat.tokens = tok;
+            }
+        }
+        self.estimated_request_cost_micros =
+            crate::context::cost::estimate_request_cost_from_context(cost_ctx, exact_total);
+        self.exact_tokens = true;
     }
 }
 
@@ -250,6 +283,7 @@ pub(crate) fn build_invariant_breakdown(
         estimated_request_cost_micros: None,
         prompt_cache_hit_pct:
             crate::context::turn_context::cache_metrics::latest_prompt_cache_hit_pct(&history),
+        exact_tokens: false,
     };
     Ok(InvariantBreakdown {
         model,
@@ -338,12 +372,13 @@ pub struct InspectedRequest {
     pub body_json: String,
 }
 
-fn prepare_inspected_turn(
+pub(crate) fn prepare_inspected_turn(
     storage: &StorageHandle,
     settings: &bistre_protocol::AppSettings,
     thread: &bistre_protocol::ThreadSummary,
     assistant: Option<&bistre_protocol::AssistantRecord>,
     reads: Option<crate::registry::ModalitySet>,
+    leaf_override: Option<&str>,
     draft: &str,
 ) -> BistreResult<(
     Vec<NodeRecord>,
@@ -356,7 +391,10 @@ fn prepare_inspected_turn(
     ])
     .unwrap_or_default();
     let base = crate::engine_runs::with_user_name(base, &settings.user_display_name, thread.mode);
-    let leaf = thread.active_head_node_id.as_deref().unwrap_or("");
+    let leaf = leaf_override
+        .filter(|s| !s.trim().is_empty())
+        .or(thread.active_head_node_id.as_deref())
+        .unwrap_or("");
     let (mut history, mode, prompt) =
         crate::engine_runs::load_turn_context(storage, &thread.id, leaf, &base)?;
     crate::media_wire::carry_generated_media(&mut history, reads);
@@ -404,6 +442,7 @@ impl crate::InProcessEngine {
             &thread,
             assistant.as_ref(),
             reads,
+            None,
             draft,
         )?;
         let tools_wire = catalog.wire_tools_for_dialect(wired.dialect);

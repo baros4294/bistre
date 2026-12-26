@@ -79,6 +79,8 @@ pub(crate) struct StreamServices {
     pub(crate) host_actions: Arc<crate::computer_use::HostActionBroker>,
     /// Event-driven background shell coordinator.
     pub(crate) bg_tasks: Arc<crate::bg_tasks::BackgroundTaskManager>,
+    /// Bounded TTL/LRU cache for exact pre-send provider token counts.
+    pub(crate) exact_token_cache: bistre_protocol::token_count_wire::ExactTokenCountCache,
     /// Optional deterministic clock seam (`None` in production builds).
     pub(crate) clock: Option<Arc<dyn crate::run_machine::RuntimeClock>>,
     /// Optional scripted provider stream transport seam (`None` in production builds).
