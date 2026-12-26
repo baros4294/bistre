@@ -7892,6 +7892,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "settings.language.search": {
+      "message": "ابحث عن لغة...",
+      "context": "Search input placeholder inside the Settings interface language dropdown",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.model.context_limit": {
       "message": "حد المحادثة (رموز)",
       "context": "Model context window limit field",

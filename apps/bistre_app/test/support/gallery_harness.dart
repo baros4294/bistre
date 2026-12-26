@@ -267,8 +267,7 @@ const String kWalPatternReply =
     '## Clean Single-Writer WAL Pattern\n\nIsolating writes on one actor thread eliminates write-write `SQLITE_BUSY` while readers run concurrently:\n\n'
     '- **Writer**: One thread owning the `READ_WRITE` handle with `PRAGMA synchronous = NORMAL`.\n'
     '- **Readers**: Short-lived read-only connections dropped immediately so `wal_checkpoint(TRUNCATE)` never stalls.\n\n'
-    '```rust\npub fn checkpoint_truncate(conn: &Connection) -> Result<i64> {\n    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))\n}\n```\n\n'
-    '> Tip: Switch between versions using the `< 2 / 2 >` arrows above, or click **Reply** to quote this block.';
+    '```rust\npub fn checkpoint_truncate(conn: &Connection) -> Result<i64> {\n    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))\n}\n```';
 
 const String kRichReply =
     '## Pure-Widgets & Rust Core Budgets\n\n'
