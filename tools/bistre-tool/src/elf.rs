@@ -1,11 +1,9 @@
 //! Android 15+ 16 KiB ELF64 `PT_LOAD` alignment and congruence verification.
 
 use std::fs::{self, File};
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use zip::ZipArchive;
-
+use crate::apk_zip;
 use crate::io_util::{path_is_dir, path_is_file};
 
 /// Minimum Android 15+ page alignment for every ELF `PT_LOAD` segment (16 KiB).
@@ -225,7 +223,7 @@ pub fn verify_elf_path(path: &Path) -> Vec<ElfAlignmentResult> {
 }
 
 fn verify_apk_archive(path: &Path, display: &str) -> Vec<ElfAlignmentResult> {
-    let file = match File::open(path) {
+    let mut file = match File::open(path) {
         Ok(f) => f,
         Err(err) => {
             return vec![ElfAlignmentResult {
@@ -235,8 +233,8 @@ fn verify_apk_archive(path: &Path, display: &str) -> Vec<ElfAlignmentResult> {
             }];
         }
     };
-    let mut archive = match ZipArchive::new(file) {
-        Ok(a) => a,
+    let (file_len, entries) = match apk_zip::read_entries(&mut file) {
+        Ok(parsed) => parsed,
         Err(err) => {
             return vec![ElfAlignmentResult {
                 name: display.to_owned(),
@@ -246,26 +244,18 @@ fn verify_apk_archive(path: &Path, display: &str) -> Vec<ElfAlignmentResult> {
         }
     };
     let mut results = Vec::new();
-    for i in 0..archive.len() {
-        let Ok(mut entry) = archive.by_index(i) else {
-            continue;
-        };
-        let Ok(entry_name_cow) = entry.name() else {
-            continue;
-        };
-        let entry_name = entry_name_cow.into_owned();
-        if !entry_name.starts_with("lib/arm64-v8a/")
-            || !Path::new(&entry_name)
+    for entry in &entries {
+        if !entry.name.starts_with("lib/arm64-v8a/")
+            || !Path::new(&entry.name)
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("so"))
         {
             continue;
         }
-        let mut buf = Vec::new();
-        match entry.read_to_end(&mut buf) {
-            Ok(_) => results.push(verify_elf_bytes(&entry_name, &buf)),
+        match apk_zip::read_entry(&mut file, file_len, entry) {
+            Ok(buf) => results.push(verify_elf_bytes(&entry.name, &buf)),
             Err(err) => results.push(ElfAlignmentResult {
-                name: entry_name,
+                name: entry.name.clone(),
                 load_alignments: Vec::new(),
                 error: Some(format!("failed to decompress entry: {err}")),
             }),

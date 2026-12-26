@@ -282,34 +282,290 @@ fn text_checks_catches_em_dash_and_secret_leaks() {
     );
 }
 
-#[test]
-fn elf_verify_accepts_16k_aligned_and_rejects_4k() {
+fn build_test_elf(p_align: u64, p_offset: u64, p_vaddr: u64) -> Vec<u8> {
     fn put(buf: &mut [u8], off: usize, src: &[u8]) {
         if let Some(dst) = buf.get_mut(off..off + src.len()) {
             dst.copy_from_slice(src);
         }
     }
-    fn build_elf(p_align: u64, p_offset: u64, p_vaddr: u64) -> Vec<u8> {
-        let mut buf = vec![0u8; 64 + 56];
-        put(&mut buf, 0, &[0x7f, b'E', b'L', b'F', 2, 1]);
-        put(&mut buf, 0x20, &64u64.to_le_bytes()); // e_phoff
-        put(&mut buf, 0x36, &56u16.to_le_bytes()); // e_phentsize
-        put(&mut buf, 0x38, &1u16.to_le_bytes()); // e_phnum
-        put(&mut buf, 64, &1u32.to_le_bytes()); // PT_LOAD
-        put(&mut buf, 64 + 0x08, &p_offset.to_le_bytes());
-        put(&mut buf, 64 + 0x10, &p_vaddr.to_le_bytes());
-        put(&mut buf, 64 + 0x30, &p_align.to_le_bytes());
-        buf
+    let mut buf = vec![0u8; 64 + 56];
+    put(&mut buf, 0, &[0x7f, b'E', b'L', b'F', 2, 1]);
+    put(&mut buf, 0x20, &64u64.to_le_bytes()); // e_phoff
+    put(&mut buf, 0x36, &56u16.to_le_bytes()); // e_phentsize
+    put(&mut buf, 0x38, &1u16.to_le_bytes()); // e_phnum
+    put(&mut buf, 64, &1u32.to_le_bytes()); // PT_LOAD
+    put(&mut buf, 64 + 0x08, &p_offset.to_le_bytes());
+    put(&mut buf, 64 + 0x10, &p_vaddr.to_le_bytes());
+    put(&mut buf, 64 + 0x30, &p_align.to_le_bytes());
+    buf
+}
+
+fn write_test_bytes(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write as _;
+    let mut file = std::fs::File::create(path)
+        .map_err(|err| format!("failed to create {}: {err}", path.display()))?;
+    file.write_all(bytes)
+        .map_err(|err| format!("failed to write {}: {err}", path.display()))
+}
+
+fn build_test_zip(entries: &[(&str, &[u8], bool)], zip64: bool) -> Result<Vec<u8>, String> {
+    use flate2::write::DeflateEncoder;
+    use flate2::{Compression, Crc};
+    use std::io::Write as _;
+
+    struct Meta<'a> {
+        name: &'a [u8],
+        method: u16,
+        crc32: u32,
+        comp_size: u64,
+        uncomp_size: u64,
+        lfh_off: u64,
     }
 
-    let ok = crate::elf::verify_elf_bytes("ok.so", &build_elf(0x4000, 0x4000, 0x8000));
+    let mut out = Vec::new();
+    let mut metas = Vec::new();
+    for &(name, data, deflate) in entries {
+        let mut crc = Crc::new();
+        crc.update(data);
+        let crc32 = crc.sum();
+        let (method, payload) = if deflate {
+            let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
+            enc.write_all(data)
+                .map_err(|err| format!("deflate write failed: {err}"))?;
+            (
+                8_u16,
+                enc.finish()
+                    .map_err(|err| format!("deflate finish failed: {err}"))?,
+            )
+        } else {
+            (0_u16, data.to_vec())
+        };
+        let lfh_off = u64::try_from(out.len()).map_err(|err| err.to_string())?;
+        let name_bytes = name.as_bytes();
+        let name_len = u16::try_from(name_bytes.len()).map_err(|err| err.to_string())?;
+        let comp_u32 = u32::try_from(payload.len()).map_err(|err| err.to_string())?;
+        let uncomp_u32 = u32::try_from(data.len()).map_err(|err| err.to_string())?;
+        out.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&20_u16.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(&method.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&crc32.to_le_bytes());
+        out.extend_from_slice(&comp_u32.to_le_bytes());
+        out.extend_from_slice(&uncomp_u32.to_le_bytes());
+        out.extend_from_slice(&name_len.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(name_bytes);
+        out.extend_from_slice(&payload);
+        metas.push(Meta {
+            name: name_bytes,
+            method,
+            crc32,
+            comp_size: u64::from(comp_u32),
+            uncomp_size: u64::from(uncomp_u32),
+            lfh_off,
+        });
+    }
+
+    let cd_start = u64::try_from(out.len()).map_err(|err| err.to_string())?;
+    for m in &metas {
+        let name_len = u16::try_from(m.name.len()).map_err(|err| err.to_string())?;
+        let mut extra = Vec::new();
+        let (comp32, uncomp32, off32) = if zip64 {
+            extra.extend_from_slice(&0x0001_u16.to_le_bytes());
+            extra.extend_from_slice(&24_u16.to_le_bytes());
+            extra.extend_from_slice(&m.uncomp_size.to_le_bytes());
+            extra.extend_from_slice(&m.comp_size.to_le_bytes());
+            extra.extend_from_slice(&m.lfh_off.to_le_bytes());
+            (u32::MAX, u32::MAX, u32::MAX)
+        } else {
+            (
+                u32::try_from(m.comp_size).map_err(|err| err.to_string())?,
+                u32::try_from(m.uncomp_size).map_err(|err| err.to_string())?,
+                u32::try_from(m.lfh_off).map_err(|err| err.to_string())?,
+            )
+        };
+        let extra_len = u16::try_from(extra.len()).map_err(|err| err.to_string())?;
+        out.extend_from_slice(&0x0201_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&45_u16.to_le_bytes());
+        out.extend_from_slice(&45_u16.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(&m.method.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&m.crc32.to_le_bytes());
+        out.extend_from_slice(&comp32.to_le_bytes());
+        out.extend_from_slice(&uncomp32.to_le_bytes());
+        out.extend_from_slice(&name_len.to_le_bytes());
+        out.extend_from_slice(&extra_len.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&off32.to_le_bytes());
+        out.extend_from_slice(m.name);
+        out.extend_from_slice(&extra);
+    }
+
+    let cd_end = u64::try_from(out.len()).map_err(|err| err.to_string())?;
+    let cd_size = cd_end.saturating_sub(cd_start);
+    let count_u64 = u64::try_from(metas.len()).map_err(|err| err.to_string())?;
+    if zip64 {
+        let z64_off = cd_end;
+        out.extend_from_slice(&0x0606_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&44_u64.to_le_bytes());
+        out.extend_from_slice(&45_u16.to_le_bytes());
+        out.extend_from_slice(&45_u16.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&count_u64.to_le_bytes());
+        out.extend_from_slice(&count_u64.to_le_bytes());
+        out.extend_from_slice(&cd_size.to_le_bytes());
+        out.extend_from_slice(&cd_start.to_le_bytes());
+        out.extend_from_slice(&0x0706_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&z64_off.to_le_bytes());
+        out.extend_from_slice(&1_u32.to_le_bytes());
+        out.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&u16::MAX.to_le_bytes());
+        out.extend_from_slice(&u16::MAX.to_le_bytes());
+        out.extend_from_slice(&u32::MAX.to_le_bytes());
+        out.extend_from_slice(&u32::MAX.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+    } else {
+        let count16 = u16::try_from(metas.len()).map_err(|err| err.to_string())?;
+        let cd_size32 = u32::try_from(cd_size).map_err(|err| err.to_string())?;
+        let cd_off32 = u32::try_from(cd_start).map_err(|err| err.to_string())?;
+        out.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&count16.to_le_bytes());
+        out.extend_from_slice(&count16.to_le_bytes());
+        out.extend_from_slice(&cd_size32.to_le_bytes());
+        out.extend_from_slice(&cd_off32.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+    }
+    Ok(out)
+}
+
+#[test]
+fn elf_verify_accepts_16k_aligned_and_rejects_4k() {
+    let ok = crate::elf::verify_elf_bytes("ok.so", &build_test_elf(0x4000, 0x4000, 0x8000));
     assert!(ok.is_valid(), "expected 16 KiB ELF to pass: {ok:?}");
 
-    let bad_align = crate::elf::verify_elf_bytes("bad.so", &build_elf(0x1000, 0x1000, 0x1000));
+    let bad_align = crate::elf::verify_elf_bytes("bad.so", &build_test_elf(0x1000, 0x1000, 0x1000));
     assert!(!bad_align.is_valid(), "expected 4 KiB ELF to fail");
 
-    let bad_cong = crate::elf::verify_elf_bytes("cong.so", &build_elf(0x4000, 0x1000, 0x2000));
+    let bad_cong = crate::elf::verify_elf_bytes("cong.so", &build_test_elf(0x4000, 0x1000, 0x2000));
     assert!(!bad_cong.is_valid(), "expected incongruent ELF to fail");
+}
+
+#[test]
+fn elf_verify_apk_reads_stored_and_deflated_entries() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_apk_elf_test")?;
+    let apk = root.join("sample.apk");
+    let ok_elf = build_test_elf(0x4000, 0x4000, 0x8000);
+    let bad_elf = build_test_elf(0x1000, 0x1000, 0x1000);
+    let bytes = build_test_zip(
+        &[
+            ("classes.dex", b"dex\n035\0", true),
+            ("lib/armeabi-v7a/libignored.so", &bad_elf, false),
+            ("lib/arm64-v8a/libstored.so", &ok_elf, false),
+            ("lib/arm64-v8a/libdeflated.so", &ok_elf, true),
+            ("lib/arm64-v8a/libbad.so", &bad_elf, false),
+        ],
+        false,
+    )?;
+    write_test_bytes(&apk, &bytes)?;
+
+    let results = crate::elf::verify_elf_path(&apk);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(results.len(), 3, "unexpected results: {results:?}");
+    assert!(
+        results
+            .iter()
+            .any(|r| r.name == "lib/arm64-v8a/libstored.so" && r.is_valid())
+    );
+    assert!(
+        results
+            .iter()
+            .any(|r| r.name == "lib/arm64-v8a/libdeflated.so" && r.is_valid())
+    );
+    assert!(
+        results
+            .iter()
+            .any(|r| r.name == "lib/arm64-v8a/libbad.so" && !r.is_valid())
+    );
+    Ok(())
+}
+
+#[test]
+fn elf_verify_apk_rejects_missing_so_and_corrupt_archives() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_apk_corrupt_test")?;
+
+    let empty_apk = root.join("no_so.apk");
+    let no_so_bytes = build_test_zip(&[("AndroidManifest.xml", b"manifest", true)], false)?;
+    write_test_bytes(&empty_apk, &no_so_bytes)?;
+    let no_so = crate::elf::verify_elf_path(&empty_apk);
+    assert_eq!(no_so.len(), 1);
+    assert_eq!(
+        no_so.first().and_then(|r| r.error.as_deref()),
+        Some("no lib/arm64-v8a/*.so")
+    );
+
+    let bad_zip = root.join("corrupt.zip");
+    write_test_bytes(&bad_zip, b"not a zip archive at all")?;
+    let corrupt = crate::elf::verify_elf_path(&bad_zip);
+    assert_eq!(corrupt.len(), 1);
+    assert!(
+        corrupt
+            .first()
+            .and_then(|r| r.error.as_deref())
+            .is_some_and(|e| e.starts_with("invalid APK/ZIP:"))
+    );
+
+    let bad_crc_apk = root.join("bad_crc.apk");
+    let ok_elf = build_test_elf(0x4000, 0x4000, 0x8000);
+    let mut bad_crc_bytes = build_test_zip(&[("lib/arm64-v8a/libcrc.so", &ok_elf, false)], false)?;
+    if let Some(pos) = bad_crc_bytes
+        .windows(4)
+        .position(|w| w == [0x7f, b'E', b'L', b'F'])
+        && let Some(byte) = bad_crc_bytes.get_mut(pos)
+    {
+        *byte ^= 0xff;
+    }
+    write_test_bytes(&bad_crc_apk, &bad_crc_bytes)?;
+    let crc_res = crate::elf::verify_elf_path(&bad_crc_apk);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(crc_res.len(), 1);
+    assert!(
+        crc_res
+            .first()
+            .and_then(|r| r.error.as_deref())
+            .is_some_and(|e| e.starts_with("failed to decompress entry:"))
+    );
+    Ok(())
+}
+
+#[test]
+fn elf_verify_apk_supports_zip64_headers() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_apk_zip64_test")?;
+    let apk = root.join("zip64.apk");
+    let ok_elf = build_test_elf(0x4000, 0x4000, 0x8000);
+    let bytes = build_test_zip(&[("lib/arm64-v8a/libzip64.so", &ok_elf, true)], true)?;
+    write_test_bytes(&apk, &bytes)?;
+
+    let results = crate::elf::verify_elf_path(&apk);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(results.len(), 1, "unexpected ZIP64 results: {results:?}");
+    assert!(
+        results
+            .first()
+            .is_some_and(|r| r.name == "lib/arm64-v8a/libzip64.so" && r.is_valid())
+    );
+    Ok(())
 }
 
 #[test]

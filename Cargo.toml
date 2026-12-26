@@ -39,7 +39,6 @@ pulldown-cmark = { version = "0.13", default-features = false }
 cap-std = "4.0"
 regex-lite = "0.1"
 base64 = { version = "0.23", default-features = false, features = ["std"] }
-zip = { version = "9.8", default-features = false, features = ["deflate-flate2"] }
 uuid = { version = "1.18", default-features = false, features = ["std", "v7"] }
 tracing = { version = "0.1", default-features = false, features = ["std", "release_max_level_info"] }
 zeroize = { version = "1.8", features = ["derive"] }
