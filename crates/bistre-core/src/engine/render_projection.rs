@@ -1,7 +1,11 @@
-//! Canonical flat `RenderRow` projection RPC on `InProcessEngine`.
+//! Canonical flat `RenderRow` projection and lossless branch-unfold RPCs on `InProcessEngine`.
+
+use std::collections::BTreeMap;
 
 use bistre_protocol::{
-    BistreResult, RenderProjection, RenderProjectionInput, RenderProjectionRequest,
+    BistreError, BistreResult, DiagnosticKey, NodeId, NodePayload, RenderProjection,
+    RenderProjectionInput, RenderProjectionRequest, UnfoldBranchRequest, UnfoldBranchResponse,
+    dag::{project_dag_nodes_to_records, unfold_branch as replay_unfold_branch},
     project_thread_render_rows,
 };
 
@@ -15,6 +19,7 @@ macro_rules! with_render_rpc_table {
     ($callback:ident) => {
         $callback! {
             Reply Idempotent fn get_thread_render_projection(request: bistre_protocol::RenderProjectionRequest) -> bistre_protocol::RenderProjection;
+            Reply Idempotent fn unfold_branch(request: bistre_protocol::UnfoldBranchRequest) -> bistre_protocol::UnfoldBranchResponse;
         }
     };
 }
@@ -66,10 +71,89 @@ fn project_thread(
     Ok(project_thread_render_rows(&input))
 }
 
+fn validate_fold_node(
+    dag: &bistre_protocol::InMemoryDag,
+    raw_fold_id: &str,
+    head_id: &NodeId,
+) -> BistreResult<()> {
+    let fold_id = NodeId::parse(raw_fold_id).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_fold_node_id")
+    })?;
+    let fold_node = dag
+        .get(&fold_id)
+        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+    match &fold_node.payload {
+        NodePayload::BranchFold {
+            folded_branch_head, ..
+        } if folded_branch_head == head_id => Ok(()),
+        _ => Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "fold_node_mismatch",
+        )),
+    }
+}
+
+fn unfold_thread_branch(
+    storage: &bistre_storage::StorageHandle,
+    request: &UnfoldBranchRequest,
+) -> BistreResult<UnfoldBranchResponse> {
+    if request.thread_id.trim().is_empty() {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "empty_thread_id",
+        ));
+    }
+    let head_id = NodeId::parse(&request.folded_branch_head).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_folded_branch_head")
+    })?;
+    let dag = storage.load_thread_dag(&request.thread_id)?;
+    if let Some(raw_fold_id) = request.fold_node_id.as_deref() {
+        validate_fold_node(&dag, raw_fold_id, &head_id)?;
+    }
+    let unfolded = replay_unfold_branch(&dag, &head_id)?;
+    let nodes = project_dag_nodes_to_records(&unfolded);
+    let excluded = crate::context_exclusion::load(storage, &request.thread_id)?;
+    let pinned_context =
+        storage.get_kv_meta(&format!("thread_context_start:{}", request.thread_id))?;
+    let pinned_raw = storage.get_kv_meta(&format!("thread_pinned_nodes:{}", request.thread_id))?;
+    let pinned_replies = decode_pinned_reply_ids(pinned_raw.as_deref());
+    let proj_req = RenderProjectionRequest {
+        thread_id: request.thread_id.clone(),
+        selected_children: BTreeMap::new(),
+        show_thinking_cards: request.show_thinking_cards,
+        show_tool_cards: request.show_tool_cards,
+        is_streaming: false,
+        streaming_text: None,
+        streaming_thinking: None,
+        before_node_id: None,
+        limit: None,
+    };
+    let input = RenderProjectionInput {
+        request: &proj_req,
+        nodes: &nodes,
+        branch_folds: &[],
+        excluded_node_ids: &excluded,
+        pinned_context_node_id: pinned_context.as_deref(),
+        pinned_reply_ids: &pinned_replies,
+        has_earlier: false,
+    };
+    let proj = project_thread_render_rows(&input);
+    Ok(UnfoldBranchResponse {
+        thread_id: request.thread_id.clone(),
+        folded_branch_head: request.folded_branch_head.clone(),
+        fold_node_id: request.fold_node_id.clone(),
+        nodes,
+        rows: proj.rows,
+    })
+}
+
 impl InProcessEngine {
     crate::engine::engine_impl::async_methods! {
         self.get_thread_render_projection(request: RenderProjectionRequest) -> RenderProjection => crate::off_worker::off_worker(&self.storage, move |s| {
             project_thread(s, &request)
+        }).await;
+        self.unfold_branch(request: UnfoldBranchRequest) -> UnfoldBranchResponse => crate::off_worker::off_worker(&self.storage, move |s| {
+            unfold_thread_branch(s, &request)
         }).await;
     }
 }

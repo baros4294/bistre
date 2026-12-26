@@ -1,0 +1,378 @@
+//! Unit tests for Rust-projected Display Frames, diff slicing, and incremental streaming deltas.
+
+use super::*;
+
+#[test]
+fn diff_frame_slices_unified_hunks_split_rows() {
+    let raw = "--- a/lib.rs\n+++ b/lib.rs\n@@ -1,3 +1,4 @@\n fn keep() {}\n-let old = 1;\n+let new = 2;\n+let extra = 3;\n tail();";
+    let frame = project_diff_frame(raw);
+    assert_eq!(frame.schema_version, DISPLAY_FRAME_SCHEMA_VERSION);
+    assert_eq!(frame.added, 2);
+    assert_eq!(frame.removed, 1);
+    assert_eq!(frame.line_range.as_deref(), Some("L1-4"));
+    assert_eq!(frame.lines.len(), 8);
+
+    let headers: Vec<&str> = frame
+        .split_rows
+        .iter()
+        .filter(|r| r.is_header)
+        .filter_map(|r| r.left.as_deref())
+        .collect();
+    assert_eq!(
+        headers,
+        vec!["--- a/lib.rs", "+++ b/lib.rs", "@@ -1,3 +1,4 @@"]
+    );
+
+    let body: Vec<(Option<&str>, Option<&str>)> = frame
+        .split_rows
+        .iter()
+        .filter(|r| !r.is_header)
+        .map(|r| (r.left.as_deref(), r.right.as_deref()))
+        .collect();
+    assert_eq!(
+        body,
+        vec![
+            (Some(" fn keep() {}"), Some(" fn keep() {}")),
+            (Some("-let old = 1;"), Some("+let new = 2;")),
+            (None, Some("+let extra = 3;")),
+            (Some(" tail();"), Some(" tail();")),
+        ]
+    );
+
+    let summary = project_diff_summary(raw);
+    assert_eq!(summary.added, 2);
+    assert_eq!(summary.removed, 1);
+    assert_eq!(summary.line_range.as_deref(), Some("L1-4"));
+}
+
+#[test]
+fn detect_text_dir_identifies_rtl_ltr() {
+    assert_eq!(detect_text_dir("مرحبا بالعالم"), TextDir::Rtl);
+    assert_eq!(detect_text_dir("Hello world"), TextDir::Ltr);
+    assert_eq!(detect_text_dir("12345 !@#"), TextDir::Auto);
+}
+
+#[test]
+fn diff_render_rows_emits_patch_append_truncate() {
+    let make_row = |key: &str, body: &str| RenderRow {
+        key: key.to_owned(),
+        kind: crate::RenderRowKind::AssistantTurn,
+        node_id: None,
+        node_index: None,
+        covered_node_ids: Vec::new(),
+        role: crate::RenderRowRole::Assistant,
+        created_at_ms: 0,
+        title: None,
+        body: body.to_owned(),
+        badges: Vec::new(),
+        context_chips: Vec::new(),
+        actions: Vec::new(),
+        style: crate::RenderRowStyle::default(),
+        branch_pager: None,
+        turn: None,
+        ask_user: None,
+        plan_approval: None,
+        branch_fold: None,
+    };
+
+    let prev = vec![make_row("r1", "hello"), make_row("r2", "draft")];
+    let next = vec![
+        make_row("r1", "hello"),
+        make_row("r2", "updated"),
+        make_row("r3", "tail"),
+    ];
+    let delta = diff_render_rows(&prev, &next, 7);
+    assert_eq!(delta.frame_seq, 7);
+    assert_eq!(delta.ops.len(), 2);
+    assert!(matches!(
+        delta.ops.first(),
+        Some(TimelineDeltaOp::Patch { key, .. }) if key == "r2"
+    ));
+    assert!(matches!(
+        delta.ops.get(1),
+        Some(TimelineDeltaOp::Append { row }) if row.key == "r3"
+    ));
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn markdown_frame_flattens_runs_callouts_tables_details() {
+    let md = "# Title\n\n**Bold _both_** https://example.com [bad](javascript:alert(1))\n\n> [!WARNING]\n> Watch out\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n---\n\n<details>\n<summary>More</summary>\n\nHidden body\n\n</details>";
+    let frame = project_markdown_display_frame(md, false);
+    assert_eq!(frame.schema_version, DISPLAY_FRAME_SCHEMA_VERSION);
+    assert_eq!(frame.content_dir, TextDir::Ltr);
+    assert_eq!(frame.blocks.len(), 6);
+
+    assert!(matches!(
+        frame.blocks.first().map(|b| &b.kind),
+        Some(DisplayBlockKind::Heading { level: 1, plain, .. }) if plain == "Title"
+    ));
+
+    let para_runs = match frame.blocks.get(1).map(|b| &b.kind) {
+        Some(DisplayBlockKind::Paragraph { runs, .. }) => runs.as_slice(),
+        _ => &[],
+    };
+    assert!(
+        para_runs
+            .iter()
+            .any(|r| r.style == (RUN_STYLE_BOLD | RUN_STYLE_ITALIC) && r.text == "both")
+    );
+    assert!(
+        para_runs
+            .iter()
+            .any(|r| r.kind == DisplayRunKind::Link
+                && r.url.as_deref() == Some("https://example.com"))
+    );
+    assert!(
+        para_runs.iter().any(
+            |r| r.kind == DisplayRunKind::Text && r.text.contains("[bad](javascript:alert(1))")
+        )
+    );
+
+    assert!(matches!(
+        frame.blocks.get(2).map(|b| &b.kind),
+        Some(DisplayBlockKind::BlockQuote { callout: Some(CalloutKind::Warning), blocks }) if blocks.len() == 1
+    ));
+    assert!(matches!(
+        frame.blocks.get(3).map(|b| &b.kind),
+        Some(DisplayBlockKind::Table { csv, markdown, .. }) if csv == "A,B\n1,2" && markdown.contains("| A | B |")
+    ));
+    assert!(matches!(
+        frame.blocks.get(4).map(|b| &b.kind),
+        Some(DisplayBlockKind::Divider)
+    ));
+    assert!(matches!(
+        frame.blocks.get(5).map(|b| &b.kind),
+        Some(DisplayBlockKind::Details { summary, blocks }) if summary == "More" && blocks.len() == 1
+    ));
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn markdown_frame_normalizes_tex_plain_text() {
+    let md = r"Inline \(x + 1\) and display \[y = 2\]";
+    let frame = project_markdown_display_frame(md, false);
+    let has_latex_inline = frame.blocks.iter().any(|b| match &b.kind {
+        DisplayBlockKind::Paragraph { runs, .. } => runs
+            .iter()
+            .any(|r| r.kind == DisplayRunKind::Latex && r.text == "x + 1"),
+        _ => false,
+    });
+    let has_latex_block = frame.blocks.iter().any(
+        |b| matches!(&b.kind, DisplayBlockKind::Latex { expression } if expression == "y = 2"),
+    );
+    assert!(has_latex_inline);
+    assert!(has_latex_block);
+
+    let plain = project_markdown_plain_text("**Hello** `world`");
+    assert_eq!(plain, "Hello world");
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn stream_projector_emits_incremental_ops_utf16_fence() {
+    let mut projector = StreamFrameProjector::new();
+    let d1 = projector.push_delta("Intro 😀\n\n");
+    assert_eq!(d1.frame_seq, 1);
+    assert_eq!(d1.committed_count, 1);
+    assert!(matches!(
+        d1.ops.first(),
+        Some(DisplayFrameOp::Append { block })
+            if matches!(&block.kind, DisplayBlockKind::Paragraph { plain, .. } if plain == "Intro 😀")
+    ));
+
+    // UTF-16 offset after "Intro 😀\n\n" is 6 + 2 + 2 = 10; "```rust\n" adds 8 -> code starts at 18.
+    let d2 = projector.push_delta("```rust\nlet x = 1;\n");
+    assert_eq!(d2.committed_count, 1);
+    assert!(matches!(
+        d2.ops.first(),
+        Some(DisplayFrameOp::Append { block })
+            if matches!(
+                &block.kind,
+                DisplayBlockKind::CodeBlock {
+                    language,
+                    is_open: true,
+                    code_start_utf16: 18,
+                    code_end_utf16: 29,
+                    ..
+                } if language == "rust"
+            )
+    ));
+
+    let d3 = projector.push_delta("let y = 2;\n```\n");
+    assert_eq!(d3.committed_count, 2);
+    assert!(d3.ops.iter().any(|op| matches!(
+        op,
+        DisplayFrameOp::Append { block }
+            if matches!(
+                &block.kind,
+                DisplayBlockKind::CodeBlock {
+                    is_open: false,
+                    code_start_utf16: 18,
+                    code_end_utf16: 40,
+                    line_count: 2,
+                    ..
+                }
+            )
+    )));
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn diff_display_frames_patches_only_changed_blocks() {
+    let f1 = project_markdown_display_frame("First\n\nSecond", false);
+    let f2 = project_markdown_display_frame("First\n\nSecond edited", false);
+    let delta = diff_display_frames(&f1.blocks, &f2.blocks, 2, TextDir::Ltr);
+    assert_eq!(delta.ops.len(), 1);
+    assert!(matches!(
+        delta.ops.first(),
+        Some(DisplayFrameOp::Patch { id, .. }) if id == "b:1"
+    ));
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn markdown_frame_preserves_tex_in_code_spans_and_tilde_fences() {
+    let md = concat!(
+        "Run `grep '\\(foo\\)'` and `\\[bar\\]` or `` `\\(baz\\)` and \\[qux\\] `` now.\n\n",
+        "```sh\necho '\\(tick_inline\\)'\necho '\\[tick_display\\]'\n```\n\n",
+        "~~~sh\necho '\\(tilde_inline\\)'\necho '\\[tilde_display\\]'\n~~~\n\n",
+        "Prose \\(a + b\\) and existing $e = mc^2$.\n\n",
+        "\\[c^2 + d^2\\]\n"
+    );
+    let frame = project_markdown_display_frame(md, false);
+
+    let first_codes: Vec<&str> = match frame.blocks.first().map(|b| &b.kind) {
+        Some(DisplayBlockKind::Paragraph { runs, .. }) => runs
+            .iter()
+            .filter(|r| r.kind == DisplayRunKind::Code)
+            .map(|r| r.text.as_str())
+            .collect(),
+        _ => Vec::new(),
+    };
+    assert_eq!(
+        first_codes,
+        vec![r"grep '\(foo\)'", r"\[bar\]", r"`\(baz\)` and \[qux\]",]
+    );
+
+    let code_blocks: Vec<&str> = frame
+        .blocks
+        .iter()
+        .filter_map(|b| match &b.kind {
+            DisplayBlockKind::CodeBlock { code, .. } => Some(code.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(code_blocks.len(), 2);
+    assert!(
+        code_blocks
+            .first()
+            .is_some_and(|c| c.contains(r"\(tick_inline\)"))
+    );
+    assert!(
+        code_blocks
+            .first()
+            .is_some_and(|c| c.contains(r"\[tick_display\]"))
+    );
+    assert!(
+        code_blocks
+            .get(1)
+            .is_some_and(|c| c.contains(r"\(tilde_inline\)"))
+    );
+    assert!(
+        code_blocks
+            .get(1)
+            .is_some_and(|c| c.contains(r"\[tilde_display\]"))
+    );
+
+    let inline_latex: Vec<&str> = frame
+        .blocks
+        .iter()
+        .flat_map(|b| match &b.kind {
+            DisplayBlockKind::Paragraph { runs, .. } => runs
+                .iter()
+                .filter(|r| r.kind == DisplayRunKind::Latex)
+                .map(|r| r.text.as_str())
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        })
+        .collect();
+    assert_eq!(inline_latex, vec!["a + b", "e = mc^2"]);
+
+    let display_latex: Vec<&str> = frame
+        .blocks
+        .iter()
+        .filter_map(|b| match &b.kind {
+            DisplayBlockKind::Latex { expression } => Some(expression.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(display_latex, vec!["c^2 + d^2"]);
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn normalize_tex_isolates_unclosed_backticks_and_escaped_backticks() {
+    let md = "Unclosed `backtick here\n\nNext paragraph \\(x + 1\\) and \\`\\(y\\)\\`.";
+    let normalized = markdown::normalize_tex_delimiters(md);
+    assert!(normalized.contains("$x + 1$"));
+    assert!(normalized.contains("$y$"));
+
+    let mut pathological = String::new();
+    for i in 1..=120 {
+        for _ in 0..i {
+            pathological.push('`');
+        }
+        pathological.push_str(" a ");
+    }
+    pathological.push_str(r"\(z\)");
+    assert!(markdown::normalize_tex_delimiters(&pathological).ends_with("$z$"));
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn bare_url_trimming_strips_punctuation_and_preserves_balanced_delimiters() {
+    let md = concat!(
+        "Check https://example.com/a. Also https://example.com/b, ",
+        "https://example.com/c: https://example.com/d; ",
+        "https://example.com/e! https://example.com/f? ",
+        "\"https://example.com/g\" ",
+        "(https://en.wikipedia.org/wiki/Rust_(programming_language)). ",
+        "[https://example.com/arr[0]]. ",
+        "Scheme-only https://."
+    );
+    let frame = project_markdown_display_frame(md, false);
+    let links: Vec<&str> = match frame.blocks.first().map(|b| &b.kind) {
+        Some(DisplayBlockKind::Paragraph { runs, .. }) => runs
+            .iter()
+            .filter(|r| r.kind == DisplayRunKind::Link)
+            .filter_map(|r| r.url.as_deref())
+            .collect(),
+        _ => Vec::new(),
+    };
+    assert_eq!(
+        links,
+        vec![
+            "https://example.com/a",
+            "https://example.com/b",
+            "https://example.com/c",
+            "https://example.com/d",
+            "https://example.com/e",
+            "https://example.com/f",
+            "https://example.com/g",
+            "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+            "https://example.com/arr[0]",
+        ]
+    );
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn untitled_details_emits_empty_summary_for_ui_localization() {
+    let md = "<details>\n\nHidden body.\n\n</details>";
+    let frame = project_markdown_display_frame(md, false);
+    assert!(matches!(
+        frame.blocks.first().map(|b| &b.kind),
+        Some(DisplayBlockKind::Details { summary, blocks }) if summary.is_empty() && blocks.len() == 1
+    ));
+}

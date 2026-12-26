@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -94,12 +95,22 @@ class _FolioSidebarState extends State<FolioSidebar> {
   }
 
   void _beginRename(EngineThread thread) {
+    _renameController.value = TextEditingValue(
+      text: thread.title,
+      selection: TextSelection(
+        baseOffset: 0,
+        extentOffset: thread.title.length,
+      ),
+    );
     setState(() {
       _pendingDeleteThreadId = null;
       _renamingThreadId = thread.id;
-      _renameController.text = thread.title;
     });
-    _renameFocus.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _renamingThreadId == thread.id) {
+        _renameFocus.requestFocus();
+      }
+    });
   }
 
   void _finishRename(String threadId, {required bool commit}) {
@@ -386,31 +397,44 @@ class _FolioSidebarState extends State<FolioSidebar> {
     final isSelected = ctrl.activeThread?.id == thread.id;
     if (_renamingThreadId == thread.id) {
       return BistreSpacing.only(b: 4).pad(
-        bistreRow([
-          QuillInput(
-            controller: _renameController,
-            focusNode: _renameFocus,
-            placeholder: l10n.t(L10nKey.threadRenamePlaceholder),
-            semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
-            maxLines: 1,
-            compact: true,
-            onSubmitted: () => _finishRename(thread.id, commit: true),
-          ).exp,
-          const SizedBox(width: 4),
-          BistreIconButton(
-            icon: BistreUiIcon.check,
-            size: 14,
-            dimension: 28,
-            color: theme.statusOk,
-            semanticsLabel: l10n.t(L10nKey.threadSave),
-            onPressed: () => _finishRename(thread.id, commit: true),
-          ),
-          bistreCloseButton(
-            l10n.t(L10nKey.threadCancel),
-            () => _finishRename(thread.id, commit: false),
-            size: 14,
-          ),
-        ], max: true),
+        Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent &&
+                event.logicalKey == LogicalKeyboardKey.escape &&
+                !isImeComposing(_renameController.value)) {
+              _finishRename(thread.id, commit: false);
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: bistreRow([
+            QuillInput(
+              controller: _renameController,
+              focusNode: _renameFocus,
+              placeholder: l10n.t(L10nKey.threadRenamePlaceholder),
+              semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
+              maxLines: 1,
+              compact: true,
+              onSubmitted: () => _finishRename(thread.id, commit: true),
+            ).exp,
+            const SizedBox(width: 4),
+            BistreIconButton(
+              icon: BistreUiIcon.check,
+              size: 14,
+              dimension: 28,
+              color: theme.statusOk,
+              semanticsLabel: l10n.t(L10nKey.threadSave),
+              onPressed: () => _finishRename(thread.id, commit: true),
+            ),
+            bistreCloseButton(
+              l10n.t(L10nKey.threadCancel),
+              () => _finishRename(thread.id, commit: false),
+              size: 14,
+            ),
+          ], max: true),
+        ),
       );
     }
 

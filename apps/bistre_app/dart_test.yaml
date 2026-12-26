@@ -2,8 +2,11 @@ tags:
   ffi:
   gallery:
     skip: Gallery captures run only via `-P gallery` or `--tags gallery --run-skipped`.
+  perf:
 
 presets:
   gallery:
     include_tags: gallery
     run_skipped: true
+  perf:
+    include_tags: perf

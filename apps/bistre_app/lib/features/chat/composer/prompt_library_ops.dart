@@ -88,7 +88,7 @@ extension FolioPromptLibraryOps on FolioControllerBase {
         catalog.library
           ..promptsLoaded = true
           ..promptTemplates = List<EnginePromptTemplate>.unmodifiable(items);
-        notify(StoreMask.catalog);
+        notify(StoreMask.catalogComposer);
       });
 
   Future<T?> _runPromptOp<T>(
@@ -151,7 +151,7 @@ extension FolioPromptLibraryOps on FolioControllerBase {
               for (final p in catalog.library.promptTemplates)
                 p.id == id ? p.copyWith(usageCount: p.usageCount + 1) : p,
             ]);
-        notify(StoreMask.catalog);
+        notify(StoreMask.catalogComposer);
       });
 
   Future<String?> exportPromptTemplatesJson() =>

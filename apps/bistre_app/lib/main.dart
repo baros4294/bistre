@@ -141,6 +141,9 @@ Future<void> main(List<String> args) async {
   scheduleBootstrapAfterFirstFrame(
     bootClock: bootClock,
     onBootstrap: () {
+      debugPrint(
+        '[BISTRE_PERF] bootstrap_start_ms=${bootClock.elapsedMilliseconds}',
+      );
       unawaited(
         _bootstrapAfterFirstFrame(
           bootClock: bootClock,
@@ -309,12 +312,15 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(
-        BistreAndroidHostCallbacks.consumePendingHandoffs().then((xs) {
-          if (mounted) xs.forEach(ctrl.enqueueHostHandoff);
-        }),
-      );
+      unawaited(_consumePendingHandoffsAfterDisplay(ctrl));
     });
+  }
+
+  Future<void> _consumePendingHandoffsAfterDisplay(FolioController ctrl) async {
+    await BistreAndroidHostCallbacks.waitForFirstFrameDisplayed();
+    if (!mounted) return;
+    final xs = await BistreAndroidHostCallbacks.consumePendingHandoffs();
+    if (mounted) xs.forEach(ctrl.enqueueHostHandoff);
   }
 
   @override

@@ -3,8 +3,8 @@
 
 Computes per-OS selective CI job matrices (`rust_linux`, `rust_windows`,
 `desktop_linux`, `desktop_windows`, `ffi_roundtrip`, `flutter`, `android`,
-`packaging`, `security`) from transitive workspace crate dependencies,
-platform `cfg(...)` edits, and changed paths.
+`packaging`, `security`) from transitive workspace crate dependencies
+and changed paths.
 Dependencies: Python standard library only.
 """
 
@@ -28,36 +28,22 @@ DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
     "bistre-protocol-macros": {
         "rel_dir": "crates/bistre-protocol-macros",
         "workspace_deps": [],
-        "platform_cfg_files": [],
     },
     "bistre-protocol": {
         "rel_dir": "crates/bistre-protocol",
         "workspace_deps": ["bistre-protocol-macros"],
-        "platform_cfg_files": [],
     },
     "bistre-crypto": {
         "rel_dir": "crates/bistre-crypto",
         "workspace_deps": ["bistre-protocol"],
-        "platform_cfg_files": [
-            "crates/bistre-crypto/src/lib.rs",
-            "crates/bistre-crypto/src/containment.rs",
-            "crates/bistre-crypto/src/fs_confinement.rs",
-            "crates/bistre-crypto/src/pipe_identity.rs",
-        ],
     },
     "bistre-ipc-client": {
         "rel_dir": "crates/bistre-ipc-client",
         "workspace_deps": ["bistre-protocol", "bistre-crypto"],
-        "platform_cfg_files": [
-            "crates/bistre-ipc-client/src/client.rs",
-            "crates/bistre-ipc-client/src/locks.rs",
-            "crates/bistre-ipc-client/src/raw_client.rs",
-        ],
     },
     "bistre-storage": {
         "rel_dir": "crates/bistre-storage",
         "workspace_deps": ["bistre-protocol", "bistre-crypto"],
-        "platform_cfg_files": [],
     },
     "bistre-core": {
         "rel_dir": "crates/bistre-core",
@@ -71,12 +57,6 @@ DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
             "bistre-protocol",
             "bistre-crypto",
             "bistre-storage",
-        ],
-        "platform_cfg_files": [
-            "crates/bistre-core/src/platform/process_util.rs",
-            "crates/bistre-core/src/platform/vault_key.rs",
-            "crates/bistre-core/src/ota/ota_install.rs",
-            "crates/bistre-core/src/daemon/daemon_launch.rs",
         ],
     },
     "bistre-ffi": {
@@ -92,11 +72,6 @@ DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
             "bistre-protocol",
             "bistre-core",
         ],
-        "platform_cfg_files": [
-            "crates/bistre-ffi/src/lib.rs",
-            "crates/bistre-ffi/src/state.rs",
-            "crates/bistre-ffi/src/api/mod.rs",
-        ],
     },
     "bistre-daemon": {
         "rel_dir": "crates/bistre-daemon",
@@ -107,18 +82,10 @@ DEFAULT_RUST_CRATES: Dict[str, Dict[str, Any]] = {
             "bistre-storage",
             "bistre-core",
         ],
-        "platform_cfg_files": [
-            "crates/bistre-daemon/src/main.rs",
-            "crates/bistre-daemon/src/ipc_server.rs",
-            "crates/bistre-daemon/src/power_win32.rs",
-            "crates/bistre-daemon/src/power_linux.rs",
-            "crates/bistre-daemon/src/tray_linux.rs",
-        ],
     },
     "bistre-tool": {
         "rel_dir": "tools/bistre-tool",
         "workspace_deps": [],
-        "platform_cfg_files": [],
     },
 }
 
@@ -143,10 +110,13 @@ ANDROID_PERF_TRIGGER_PREFIXES = (
     "android/",
     "apps/bistre_app/android/",
     "crates/bistre-ffi/",
-    "apps/bistre_app/lib/",
+    "apps/bistre_app/lib/app/",
+    "apps/bistre_app/lib/bridge/",
 )
 
 ANDROID_PERF_TRIGGER_FILES: Set[str] = {
+    "apps/bistre_app/lib/main.dart",
+    "apps/bistre_app/lib/platform/android_host_contract.dart",
     "Cargo.lock",
     "Cargo.toml",
     "rust-toolchain.toml",
@@ -484,7 +454,6 @@ def discover_workspace_crates(repo_root: pathlib.Path) -> Dict[str, Dict[str, An
             "android_workspace_deps": _extract_workspace_deps(
                 member_data, ws_deps_table, crate_names, android_only=True
             ),
-            "platform_cfg_files": [],
         }
         for name, (member_data, rel_dir) in sorted(crate_manifests.items())
     }
@@ -560,7 +529,6 @@ def inspect_git_diff_flags(
         for f in files
     )
     touches_public_api = False
-    touches_platform_cfg = False
     touches_android_cfg = False
     crates_graph = rust_crates if rust_crates is not None else DEFAULT_RUST_CRATES
     crate_prefixes = tuple(
@@ -598,7 +566,6 @@ def inspect_git_diff_flags(
         "touches_lockfile": touches_lockfile,
         "touches_ffi_abi": touches_ffi_abi,
         "touches_public_api": touches_public_api,
-        "touches_platform_cfg": touches_platform_cfg,
         "touches_android_cfg": touches_android_cfg,
     }
 
@@ -695,7 +662,10 @@ def plan_single_pr(
             elif f.startswith(".github/scripts/"):
                 script_jobs = GITHUB_SCRIPT_JOBS.get(f, ALL_JOBS)
                 extra_jobs.update(script_jobs)
-                if f == ".github/scripts/gradle-maven-mirror.init.gradle.kts":
+                if f in (
+                    ".github/scripts/gradle-maven-mirror.init.gradle.kts",
+                    ".github/scripts/run-android-emulator-perf.sh",
+                ):
                     has_direct_android_edit = True
                 if len(script_jobs) == len(ALL_JOBS):
                     has_dart_guard = True
@@ -777,7 +747,7 @@ def plan_single_pr(
             has_flutter_ui = True
             has_guard_lint = True
             has_dart_guard = True
-        if f == "apps/bistre_app/integration_test/streaming_perf_test.dart" or f.startswith(
+        if f == "apps/bistre_app/integration_test/ui_frame_jank_trace_test.dart" or f.startswith(
             "apps/bistre_app/test_driver/"
         ):
             has_desktop_linux = True
