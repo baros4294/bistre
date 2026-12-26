@@ -158,11 +158,12 @@ fi
 "$adb_bin" shell dumpsys package dexopt | grep -A 3 'dev.bistre.app' || true
 "$adb_bin" shell am force-stop dev.bistre.app || true
 
-launch_out="$("$adb_bin" shell am start -W -n dev.bistre.app/.MainActivity 2>&1)"
+launch_rc=0
+launch_out="$("$adb_bin" shell am start -W -n dev.bistre.app/dev.bistre.bistre_app.MainActivity 2>&1)" || launch_rc=$?
 echo "$launch_out"
 total_ms="$(printf '%s\n' "$launch_out" | sed -nE 's/^TotalTime:[[:space:]]*([0-9]+).*/\1/p' | head -n 1)"
-if [ -z "$total_ms" ]; then
-  echo "ERROR: Android launch did not report TotalTime; recent logcat tail:" >&2
+if [ "$launch_rc" -ne 0 ] || [ -z "$total_ms" ]; then
+  echo "ERROR: Android launch failed (exit=${launch_rc}, total_ms=${total_ms:-missing}); recent logcat tail:" >&2
   "$adb_bin" logcat -d -t 80 >&2 || true
   exit 1
 fi

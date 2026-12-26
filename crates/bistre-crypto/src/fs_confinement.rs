@@ -181,7 +181,7 @@ pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<
             opts.mode(if private { 0o600 } else { 0o644 });
         }
         #[cfg(not(unix))]
-        ConfinedOpen::CreateNew { private: _ } => {
+        ConfinedOpen::CreateNew { .. } => {
             opts.write(true).create_new(true);
         }
     }
