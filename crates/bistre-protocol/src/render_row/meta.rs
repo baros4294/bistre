@@ -2,7 +2,9 @@
 
 use serde_json::Value;
 
-use crate::{NodeRecord, NodeRole, StoredAttachment, project_node_meta_single_pass};
+use crate::{
+    ContextAttachmentChip, NodeRecord, NodeRole, StoredAttachment, project_node_meta_single_pass,
+};
 
 use super::{RenderAskUserPayload, RenderPlanApprovalPayload, RenderTurnUsage};
 
@@ -38,6 +40,7 @@ pub(super) struct ParsedNodeMeta {
     pub model_id: String,
     pub usage: Option<SingleUsage>,
     pub attachments: Vec<StoredAttachment>,
+    pub context_chips: Vec<ContextAttachmentChip>,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -61,6 +64,7 @@ pub(super) fn parse_node_meta(node: &NodeRecord) -> ParsedNodeMeta {
     out.interrupted = projected.interrupted;
     out.truncated = projected.truncated;
     out.attachments = projected.attachments;
+    out.context_chips = projected.context_chips;
     let Some(raw) = node.provider_meta_json.as_deref().filter(|s| !s.is_empty()) else {
         return out;
     };

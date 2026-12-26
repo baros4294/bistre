@@ -220,6 +220,8 @@ pub struct InProcessEngine {
     tray_config_changed: Arc<Notify>,
     /// Bounded TTL cache for draft-invariant composer context breakdowns.
     breakdown_cache: context_breakdown::InvariantBreakdownCache,
+    /// Bounded TTL/LRU cache for exact pre-send provider token counts.
+    exact_token_cache: bistre_protocol::token_count_wire::ExactTokenCountCache,
     /// Optional deterministic replay seams (`None` in production builds).
     replay: run_machine::replay::ReplayConfig,
 }
@@ -362,6 +364,7 @@ impl InProcessEngine {
             bg_tasks,
             tray_config_changed: Arc::new(Notify::new()),
             breakdown_cache: context_breakdown::InvariantBreakdownCache::default(),
+            exact_token_cache: bistre_protocol::token_count_wire::ExactTokenCountCache::default(),
             replay,
         }))
     }

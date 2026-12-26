@@ -7,8 +7,9 @@ use bistre_protocol::{NodeRecord, NodeRole};
 use serde_json::Value;
 
 use crate::context::parsed_history::ParsedHistory;
-use crate::tokenizer::{count_node_tokens, count_tokens};
+use crate::tokenizer::{count_node_tokens_for_model, count_tokens_for_model};
 
+#[cfg(test)]
 pub(crate) use crate::tokenizer::count_tokens as estimate_tokens_for_text;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -18,12 +19,12 @@ pub(crate) struct TurnHistoryOptions {
     pub(crate) history_open_permitted: Option<bool>,
 }
 
-pub(crate) fn estimate_tokens_for_model(text: &str, _model_id: Option<&str>) -> u64 {
-    count_tokens(text)
+pub(crate) fn estimate_tokens_for_model(text: &str, model_id: Option<&str>) -> u64 {
+    count_tokens_for_model(text, model_id)
 }
 
-pub(crate) fn estimate_node_tokens_for_model(node: &NodeRecord, _model_id: Option<&str>) -> u64 {
-    count_node_tokens(node).saturating_add(replayed_meta_tokens(node))
+pub(crate) fn estimate_node_tokens_for_model(node: &NodeRecord, model_id: Option<&str>) -> u64 {
+    count_node_tokens_for_model(node, model_id).saturating_add(replayed_meta_tokens(node, model_id))
 }
 
 pub(crate) fn estimate_history_tokens_for_model(
@@ -42,19 +43,20 @@ pub(crate) fn estimate_branch_tokens_for_model(
 ) -> u64 {
     #[cfg(test)]
     crate::engine::engine_runs_step_tests::note_full_branch_token_estimate();
-    count_tokens(system_prompt).saturating_add(estimate_history_tokens_for_model(history, model_id))
+    count_tokens_for_model(system_prompt, model_id)
+        .saturating_add(estimate_history_tokens_for_model(history, model_id))
 }
 
-fn replayed_meta_tokens(node: &NodeRecord) -> u64 {
+fn replayed_meta_tokens(node: &NodeRecord, model_id: Option<&str>) -> u64 {
     let meta = crate::replay_policy::parse_turn_wire_meta(node.provider_meta_json.as_deref());
     let mut total = 0_u64;
     if let Some(thinking) = meta.thinking_text.as_deref() {
-        total = total.saturating_add(count_tokens(thinking));
+        total = total.saturating_add(count_tokens_for_model(thinking, model_id));
     }
     for call in &meta.tool_calls {
         total = total
-            .saturating_add(count_tokens(&call.name))
-            .saturating_add(count_tokens(&call.arguments_json));
+            .saturating_add(count_tokens_for_model(&call.name, model_id))
+            .saturating_add(count_tokens_for_model(&call.arguments_json, model_id));
     }
     total
 }

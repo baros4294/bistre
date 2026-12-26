@@ -515,6 +515,9 @@ void main() {
     'Settings wrappers, budget, model picker, and vault inputs expose semantics labels',
     (t) async {
       await withShell(t, (s) async {
+        await s.controller.updateSettings(
+          s.controller.settings.copyWith(walletDailyCeilingMicros: 5000000),
+        );
         final ctrls = List<TextEditingController>.generate(
           5,
           (_) => TextEditingController(),

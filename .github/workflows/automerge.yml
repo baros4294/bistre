@@ -27,12 +27,13 @@ jobs:
       contents: write # squash-merge verified PRs and delete head branch
       pull-requests: write # approve Dependabot PRs and inspect PR metadata
       checks: read # verify CI check run succeeded on exact head SHA
-      actions: write # dispatch CI on main after GITHUB_TOKEN squash-merge
+      actions: write # dispatch CI on main when falling back to GITHUB_TOKEN
     steps:
       - name: Evaluate and squash-merge eligible PR
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          STITCH_AUTOMERGE_TOKEN: ${{ secrets.STITCH_AUTOMERGE_TOKEN }} # zizmor: ignore[secrets-outside-env] -- repo secret for unattended allowlisted PR automerge without checkout
+          GITHUB_FALLBACK_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
           INPUT_PR: ${{ github.event.inputs.pr_number }}
@@ -40,6 +41,15 @@ jobs:
           RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
+
+          if [ -n "${STITCH_AUTOMERGE_TOKEN:-}" ]; then
+            export GH_TOKEN="$STITCH_AUTOMERGE_TOKEN"
+            used_custom_token="true"
+          else
+            export GH_TOKEN="$GITHUB_FALLBACK_TOKEN"
+            used_custom_token="false"
+          fi
+          unset STITCH_AUTOMERGE_TOKEN GITHUB_FALLBACK_TOKEN
 
           # Locate candidate open PR targeting main.
           if [ -n "$INPUT_PR" ]; then
@@ -113,6 +123,10 @@ jobs:
           gh pr merge "$pr_num" --repo "$REPO" --squash --delete-branch --match-head-commit "$head_sha"
           echo "Squash-merged PR #${pr_num} (${head_ref} @ ${head_sha})."
 
-          # GITHUB_TOKEN merges do not trigger push workflows; dispatch CI on main explicitly.
-          gh workflow run ci.yml --repo "$REPO" --ref main
-          echo "Dispatched ci.yml on main."
+          if [ "$used_custom_token" = "true" ]; then
+            echo "Merged with STITCH_AUTOMERGE_TOKEN; push event on main will trigger ci.yml."
+          else
+            # GITHUB_TOKEN merges do not trigger push workflows; dispatch CI on main explicitly.
+            gh workflow run ci.yml --repo "$REPO" --ref main
+            echo "Dispatched ci.yml on main."
+          fi

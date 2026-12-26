@@ -350,5 +350,86 @@ class VerifyReleaseManifestTests(unittest.TestCase):
                 verify_release_manifest.verify_post_sign(mpath, sig_path, updater_rs, stub_fail)
 
 
+def _extract_automerge_run_script(workflow_text: str) -> str:
+    lines = workflow_text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip() == "run: |") + 1
+    body: list[str] = []
+    for line in lines[start:]:
+        if line and not line.startswith(" " * 10):
+            break
+        body.append(line[10:] if line.startswith(" " * 10) else "")
+    return "\n".join(body) + "\n"
+
+
+def _run_automerge_with_stub_gh(
+    script: str, stitch_token: str, fallback_token: str
+) -> list[dict[str, object]]:
+    with tempfile.TemporaryDirectory() as td:
+        root = pathlib.Path(td)
+        log_path = root / "gh_calls.jsonl"
+        stub_gh = root / "gh"
+        stub_gh.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, os, pathlib, sys\n"
+            f"log = pathlib.Path({str(log_path)!r})\n"
+            "args = sys.argv[1:]\n"
+            "with log.open('a', encoding='utf-8') as f:\n"
+            "    f.write(json.dumps({\n"
+            "        'args': args,\n"
+            "        'gh_token': os.environ.get('GH_TOKEN'),\n"
+            "        'stitch_token': os.environ.get('STITCH_AUTOMERGE_TOKEN'),\n"
+            "        'fallback_token': os.environ.get('GITHUB_FALLBACK_TOKEN'),\n"
+            "    }) + '\\n')\n"
+            "if args[:1] == ['api'] and '/pulls/42' in args[1]:\n"
+            "    print(json.dumps({\n"
+            "        'number': 42, 'state': 'open', 'draft': False,\n"
+            "        'base': {'ref': 'main'},\n"
+            "        'head': {'ref': 'stitch/test-pr', 'sha': 'abc1234', 'repo': {'full_name': 'baros4294/bistre'}},\n"
+            "        'user': {'login': 'bot'},\n"
+            "    }))\n"
+            "elif args[:1] == ['api'] and '/check-runs' in args[1]:\n"
+            "    print('1')\n",
+            encoding="utf-8",
+        )
+        os.chmod(stub_gh, stat.S_IRWXU)
+        env = {
+            **os.environ,
+            "PATH": f"{root}{os.pathsep}{os.environ.get('PATH', '')}",
+            "STITCH_AUTOMERGE_TOKEN": stitch_token,
+            "GITHUB_FALLBACK_TOKEN": fallback_token,
+            "REPO": "baros4294/bistre",
+            "EVENT_NAME": "workflow_dispatch",
+            "INPUT_PR": "42",
+            "RUN_SHA": "",
+            "RUN_BRANCH": "",
+        }
+        subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True, text=True)
+        return [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+
+
+class AutomergeWorkflowTests(unittest.TestCase):
+    def test_automerge_token_fallback_and_conditional_ci_dispatch(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        self.assertIn("STITCH_AUTOMERGE_TOKEN: ${{ secrets.STITCH_AUTOMERGE_TOKEN }}", workflow_text)
+        self.assertIn("GITHUB_FALLBACK_TOKEN: ${{ github.token }}", workflow_text)
+        self.assertNotIn("\u2014", workflow_text)
+
+        script = _extract_automerge_run_script(workflow_text)
+        self.assertLess(len(script.encode("utf-8")), 63 * 1024)
+
+        custom_calls = _run_automerge_with_stub_gh(script, "ghp_custom_token", "ghs_fallback_token")
+        self.assertTrue(all(c["gh_token"] == "ghp_custom_token" for c in custom_calls))
+        self.assertTrue(all(c["stitch_token"] is None and c["fallback_token"] is None for c in custom_calls))
+        custom_cmds = [c["args"] for c in custom_calls]
+        self.assertIn(["pr", "merge", "42", "--repo", "baros4294/bistre", "--squash", "--delete-branch", "--match-head-commit", "abc1234"], custom_cmds)
+        self.assertFalse(any(args[:2] == ["workflow", "run"] for args in custom_cmds))
+
+        fallback_calls = _run_automerge_with_stub_gh(script, "", "ghs_fallback_token")
+        self.assertTrue(all(c["gh_token"] == "ghs_fallback_token" for c in fallback_calls))
+        fallback_cmds = [c["args"] for c in fallback_calls]
+        self.assertIn(["pr", "merge", "42", "--repo", "baros4294/bistre", "--squash", "--delete-branch", "--match-head-commit", "abc1234"], fallback_cmds)
+        self.assertIn(["workflow", "run", "ci.yml", "--repo", "baros4294/bistre", "--ref", "main"], fallback_cmds)
+
+
 if __name__ == "__main__":
     unittest.main()

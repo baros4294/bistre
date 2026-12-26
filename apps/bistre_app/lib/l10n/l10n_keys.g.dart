@@ -530,6 +530,7 @@ enum L10nKey {
   composerToolsShow('composer.tools_show'),
   composerVoiceDictate('composer.voice_dictate'),
   diagAttachmentNotSent('diag.attachment.not_sent'),
+  diagContextMentionFailed('diag.context.mention_failed'),
   diagCryptoSignatureInvalid('diag.crypto.signature_invalid'),
   diagCryptoVaultUnavailable('diag.crypto.vault_unavailable'),
   diagDaemonDisconnected('diag.daemon.disconnected'),

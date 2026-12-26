@@ -37,37 +37,77 @@ ComposerAttachment buildSentAttachmentPreview(
   isImage: attachment.mimeType.startsWith('image/'),
 );
 
-/// Reads the workspace's top-level entries once per root asynchronously for the `@` menu.
+const int _kMaxWorkspaceScanDepth = 4;
+
+String _workspaceRootBasename(String root) =>
+    root
+        .replaceAll(r'\', '/')
+        .split('/')
+        .where((p) => p.isNotEmpty)
+        .lastOrNull ??
+    '';
+
+/// Indexes subdirectories across all mounted workspace [roots] via bounded BFS for the `@` menu.
 Future<void> loadWorkspaceEntriesIntoStore(
   FolioControllerBase ctrl, {
-  required String root,
+  required List<String> roots,
   required int maxEntries,
 }) {
-  final clean = root.trim();
-  if (clean.isEmpty || !BistreDesktopHost.isSafeLocalFolder(clean)) {
-    return Future<void>.value();
-  }
+  final cleanRoots = <String>[
+    for (final raw in roots)
+      if (raw.trim().isNotEmpty &&
+          BistreDesktopHost.isSafeLocalFolder(raw.trim()))
+        raw.trim(),
+  ];
+  if (cleanRoots.isEmpty) return Future<void>.value();
+  final cacheKey = cleanRoots.join('\n');
   final store = ctrl.threadStore;
-  if (store.workspaceEntriesRoot == clean) return Future<void>.value();
+  if (store.workspaceEntriesRoot == cacheKey) return Future<void>.value();
   return store.workspaceEntriesLoading ??= () async {
     store.workspaceEntryLoads++;
     final found = <(String, bool)>[];
-    try {
-      await for (final ent in Directory(clean).list(followLinks: false)) {
-        final name = ent.path
-            .replaceAll(r'\', '/')
-            .split('/')
-            .where((p) => p.isNotEmpty)
-            .lastOrNull;
-        if (name == null || name.startsWith('.')) continue;
-        found.add((name, ent is Directory));
+    final queue = <(Directory, String, int)>[];
+    for (var i = 0; i < cleanRoots.length; i++) {
+      final rootPath = cleanRoots[i];
+      if (i == 0) {
+        queue.add((Directory(rootPath), '', 0));
+      } else {
+        final base = _workspaceRootBasename(rootPath);
+        if (base.isEmpty || base.startsWith('.')) continue;
+        found.add((base, true));
         if (found.length >= maxEntries) break;
+        queue.add((Directory(rootPath), '$base/', 1));
       }
-    } on FileSystemException catch (e) {
-      ctrl.noteNonFatal('workspace_entries', e);
+    }
+    var head = 0;
+    while (head < queue.length && found.length < maxEntries) {
+      final (dir, prefix, depth) = queue[head++];
+      try {
+        final children = <(String, bool, Directory?)>[];
+        await for (final ent in dir.list(followLinks: false)) {
+          final name = ent.path
+              .replaceAll(r'\', '/')
+              .split('/')
+              .where((p) => p.isNotEmpty)
+              .lastOrNull;
+          if (name == null || name.startsWith('.')) continue;
+          children.add((name, ent is Directory, ent is Directory ? ent : null));
+        }
+        children.sort((a, b) => a.$1.compareTo(b.$1));
+        for (final (name, isDir, subDir) in children) {
+          final rel = '$prefix$name';
+          found.add((rel, isDir));
+          if (found.length >= maxEntries) break;
+          if (subDir != null && depth < _kMaxWorkspaceScanDepth) {
+            queue.add((subDir, '$rel/', depth + 1));
+          }
+        }
+      } on FileSystemException catch (e) {
+        ctrl.noteNonFatal('workspace_entries', e);
+      }
     }
     store.workspaceEntries = found;
-    store.workspaceEntriesRoot = clean;
+    store.workspaceEntriesRoot = cacheKey;
     store.workspaceEntriesLoading = null;
     ctrl.notify(StoreMask.thread);
   }();

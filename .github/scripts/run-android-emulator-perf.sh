@@ -174,11 +174,12 @@ cold_start_samples=()
 pss_kb_samples=()
 for ((run = 1; run <= perf_runs; run++)); do
   "$adb_bin" shell am force-stop dev.bistre.app || true
-  launch_out="$("$adb_bin" shell am start -W -S -n dev.bistre.app/.MainActivity 2>&1)"
+  launch_rc=0
+  launch_out="$("$adb_bin" shell am start -W -S -n dev.bistre.app/dev.bistre.bistre_app.MainActivity 2>&1)" || launch_rc=$?
   echo "[run ${run}/${perf_runs}] ${launch_out}"
   total_ms="$(printf '%s\n' "$launch_out" | sed -nE 's/^TotalTime:[[:space:]]*([0-9]+).*/\1/p' | head -n 1)"
-  if [ -z "$total_ms" ]; then
-    echo "ERROR: Android launch ${run}/${perf_runs} did not report TotalTime; recent logcat tail:" >&2
+  if [ "$launch_rc" -ne 0 ] || [ -z "$total_ms" ]; then
+    echo "ERROR: Android launch ${run}/${perf_runs} failed (exit=${launch_rc}, total_ms=${total_ms:-missing}); recent logcat tail:" >&2
     "$adb_bin" logcat -d -t 80 >&2 || true
     exit 1
   fi
