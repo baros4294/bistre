@@ -472,7 +472,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun coldStartGuardsUseImpellerMergeAfterLaunchEarlyFlutterLoaderAndSkipPluginReflection() {
+    fun coldStartGuardsUseDefaultImpellerEarlyFlutterLoaderAndSkipPluginReflection() {
         assertTrue(
             "Application must be BistreApplication to pre-initialize FlutterLoader before MainActivity",
             app is BistreApplication,
@@ -491,10 +491,9 @@ class MainActivityTest {
             "Dead ImpellerLazyShaderInitialization flag (no-op in Flutter 3.50.1) must not be declared",
             metaData.containsKey("io.flutter.embedding.android.ImpellerLazyShaderInitialization"),
         )
-        assertEquals(
-            "MergedPlatformUIThread must be mergeAfterLaunch so LaunchRootIsolate overlaps SurfaceView creation",
-            "mergeAfterLaunch",
-            metaData.getString("io.flutter.embedding.android.MergedPlatformUIThread"),
+        assertFalse(
+            "MergedPlatformUIThread must not be overridden; keep Flutter's default merged platform/UI thread",
+            metaData.containsKey("io.flutter.embedding.android.MergedPlatformUIThread"),
         )
 
         val initCalls = AtomicInteger(0)

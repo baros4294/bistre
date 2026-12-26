@@ -100,12 +100,6 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
-        <!-- Keep Impeller enabled (EnableImpeller=false is deprecated and slower on GLES) and
-             overlap LaunchRootIsolate on the UI thread with Activity/SurfaceView creation before
-             merging onto the platform thread right after launch. -->
-        <meta-data
-            android:name="io.flutter.embedding.android.MergedPlatformUIThread"
-            android:value="mergeAfterLaunch" />
     </application>
     <queries>
         <intent>
