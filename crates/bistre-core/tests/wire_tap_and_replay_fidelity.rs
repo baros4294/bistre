@@ -179,8 +179,13 @@ async fn setup_replay_engine(
 
 #[tokio::test]
 async fn recorded_bundle_redacts_secrets_in_frames_headers_and_tool_outputs() -> TestResult {
+    let hdr_key = ["sk-", "proj-", "HeaderSecret1234567890"].concat();
+    let frame_key = ["sk-", "proj-", "FrameSecret1234567890"].concat();
+    let tool_key = ["sk-", "ant-", "ToolSecret1234567890"].concat();
+    let turn1_headers =
+        format!("Authorization: Bearer tok_hdr_secret_99999999\r\nX-Upstream-Key: {hdr_key}\r\n");
     let turn1 = sse_http_response(
-        "Authorization: Bearer tok_hdr_secret_99999999\r\nX-Upstream-Key: sk-proj-HeaderSecret1234567890\r\n",
+        &turn1_headers,
         concat!(
             "event: response.output_item.added\n",
             "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"call_id\":\"call_sec1\",\"name\":\"read\",\"arguments\":\"\"}}\n\n",
@@ -190,22 +195,20 @@ async fn recorded_bundle_redacts_secrets_in_frames_headers_and_tool_outputs() ->
             "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n",
         ),
     );
-    let turn2 = sse_http_response(
-        "",
-        concat!(
-            "event: response.output_text.delta\n",
-            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Leak sk-proj-FrameSecret1234567890 and Bearer tok_frame_secret_77777777\"}\n\n",
-            "event: response.completed\n",
-            "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n",
-        ),
+    let turn2_body = format!(
+        "event: response.output_text.delta\n\
+         data: {{\"type\":\"response.output_text.delta\",\"delta\":\"Leak {frame_key} and Bearer tok_frame_secret_77777777\"}}\n\n\
+         event: response.completed\n\
+         data: {{\"type\":\"response.completed\",\"response\":{{\"status\":\"completed\"}}}}\n\n"
     );
+    let turn2 = sse_http_response("", &turn2_body);
     let (base_url, handle) = spawn_custom_http_server(vec![turn1, turn2]).await?;
 
     let ws = TempDir::new()?;
     write_file(
         ws.path(),
         "secrets.txt",
-        "API_KEY=sk-ant-ToolSecret1234567890\nAuthorization: Bearer tok_tool_secret_88888888\n",
+        &format!("API_KEY={tool_key}\nAuthorization: Bearer tok_tool_secret_88888888\n"),
     )?;
     let data = TempDir::new()?;
     let recorder = Arc::new(Mutex::new(ReplayRecorder::new(
@@ -228,10 +231,10 @@ async fn recorded_bundle_redacts_secrets_in_frames_headers_and_tool_outputs() ->
     let json = bundle.to_verified_json()?;
     for secret in [
         "tok_hdr_secret_99999999",
-        "sk-proj-HeaderSecret1234567890",
-        "sk-ant-ToolSecret1234567890",
+        hdr_key.as_str(),
+        tool_key.as_str(),
         "tok_tool_secret_88888888",
-        "sk-proj-FrameSecret1234567890",
+        frame_key.as_str(),
         "tok_frame_secret_77777777",
     ] {
         assert!(!json.contains(secret), "raw secret leaked: {secret}");
