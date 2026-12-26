@@ -8,7 +8,7 @@ export 'folio_overlay.dart'
 export 'folio_surfaces.dart'
     show BistreScaffold, FolioDivider, FolioSurface, FolioTone;
 export 'ink_chip.dart' show InkChip;
-export 'ink_text.dart' show InkText;
+export 'ink_text.dart' show InkText, buildPaletteKeycaps;
 export 'ink_text_style.dart' show InkTextRole;
 export 'quill_input.dart' show QuillInput;
 export 'quill_input_helpers.dart'

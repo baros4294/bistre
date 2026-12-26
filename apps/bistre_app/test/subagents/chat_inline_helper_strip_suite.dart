@@ -298,7 +298,6 @@ void main() {
               controller: ctrl,
               isWide: isWide,
               sidebarOpen: false,
-              stacked: !isWide,
               onToggleSearch: () {},
             ),
           ),

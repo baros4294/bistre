@@ -155,3 +155,78 @@ fn goal_policy_respects_abnormal_stop_and_active_tasks() {
         assert_eq!(reloaded.status, GoalStatus::Checking);
     }
 }
+
+#[tokio::test]
+async fn delayed_killed_finalization_after_kill_thread_tasks_does_not_inject_wakeup_turn()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let storage = engine.storage();
+    let thread = storage.create_thread(None, "wakeup-race", ThreadMode::Act, None, None)?;
+    let user = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "new prompt".to_owned(),
+        None,
+    )?;
+    let reply = storage.append_node(
+        thread.id.clone(),
+        Some(user.id),
+        NodeRole::Assistant,
+        "done".to_owned(),
+        None,
+    )?;
+    let wake = Arc::new(tokio::sync::Notify::new());
+    let services = engine.stream_services(&wake)?;
+    let (events_tx, _rx) = broadcast::channel::<EngineEvent>(16);
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+
+    let mut old_sup =
+        services
+            .bg_tasks
+            .register_test_supervisor("task_stale", &thread.id, "run-1", false);
+    services.bg_tasks.kill_thread_tasks(&thread.id);
+    assert!(old_sup.kill_rx.try_recv().is_ok());
+
+    // Simulate delayed supervisor exit completing after the next run has already started.
+    old_sup.finalize_with(BackgroundTaskStatus::Killed, None, "late teardown output");
+    assert!(services.bg_tasks.drain_wakeups(&thread.id).is_empty());
+
+    let mut step_index = 1;
+    let mut reactive_wakeups = 0;
+    let (steering, interrupted, waited) = super::resolve_turn_continuation(
+        &storage,
+        &services,
+        &events_tx,
+        &cancel_flag,
+        &thread.id,
+        "run-2",
+        reply.id,
+        &mut step_index,
+        bistre_protocol::MoneyMicros::ZERO,
+        &mut reactive_wakeups,
+        false,
+        false,
+        false,
+        None,
+    )
+    .await;
+
+    assert!(matches!(steering, crate::turn_context::Steering::Done));
+    assert!(!interrupted);
+    assert!(!waited);
+    assert_eq!(reactive_wakeups, 0);
+
+    let nodes = storage.list_nodes(&thread.id)?;
+    assert_eq!(nodes.len(), 2);
+    assert!(!nodes.iter().any(|n| {
+        n.provider_meta_json
+            .as_deref()
+            .is_some_and(|m| m.contains("bg_task_wakeup"))
+    }));
+    let persisted = storage.get_background_task("task_stale")?;
+    assert!(persisted.is_some_and(|r| r.status == BackgroundTaskStatus::Killed));
+    Ok(())
+}

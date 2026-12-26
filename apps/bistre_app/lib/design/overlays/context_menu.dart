@@ -512,6 +512,7 @@ class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
           ctrl.hide();
         },
         preferredWidth: widget.preferredWidth,
+        preferredMaxHeight: 560,
         alignStart: false,
         preferBelow: true,
         reduceMotionOverride: widget.reduceMotionOverride,

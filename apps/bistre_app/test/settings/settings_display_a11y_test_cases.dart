@@ -1,4 +1,6 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_color_picker.dart';
+import 'package:bistre_app/design/controls/bistre_settings_anchor.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
@@ -8,6 +10,7 @@ import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/gallery_harness.dart' show loadBundledFonts;
 import '../support/ota_fixtures.dart';
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
@@ -140,6 +143,54 @@ void registerSettingsDisplayA11yTests() {
           () => expect(c.mcpServers.length, 1),
         );
         expect((r2, c.mcpServers.length), ((true, false), 0));
+      });
+    },
+  );
+
+  testWidgets(
+    'SettingsWorkspace keeps desktop layout at 1280x800 200% scale with unclipped custom hex row and >= 3:1 swatch border',
+    (t) async {
+      await t.runAsync(loadBundledFonts);
+      await t.pump();
+      await withShell(t, scale: 2.0, (s) async {
+        t.view.physicalSize = const Size(1280, 800);
+        t.view.devicePixelRatio = 1.0;
+        await s.controller.applySettingMutation(
+          const EngineSettingMutation.textValue('theme', 'night'),
+          quiet: true,
+        );
+        await openSettingsTab(t, s.controller, SettingsTab.appearance);
+        await t.pumpAndSettle();
+
+        expect(t.takeException(), isNull);
+        expect(find.text(s.t(L10nKey.settingsBackToChat)), findsOneWidget);
+
+        final hexAnchor = find.byWidgetPredicate(
+          (w) =>
+              w is BistreSettingAnchor &&
+              w.anchorKey == 'appearance.custom_accent_hex',
+        );
+        expect(hexAnchor, findsOneWidget);
+        final hexRect = t.getRect(hexAnchor);
+        expect(hexRect.bottom, lessThanOrEqualTo(800.0 - 44.0));
+
+        final swatchBtn = find.byKey(
+          const ValueKey('appearance_accent_picker_toggle'),
+        );
+        final dotBox = t.widget<DecoratedBox>(
+          find
+              .descendant(of: swatchBtn, matching: find.byType(DecoratedBox))
+              .last,
+        );
+        final borderColor =
+            ((dotBox.decoration as BoxDecoration).border! as Border).top.color;
+        expect(
+          BistreAccentOption.contrastRatio(
+            borderColor,
+            BistreThemeData.warmDark.bgElevated,
+          ),
+          greaterThanOrEqualTo(3.0),
+        );
       });
     },
   );

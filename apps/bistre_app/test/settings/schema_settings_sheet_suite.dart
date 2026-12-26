@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_color_picker.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_slash_commands.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
@@ -869,6 +870,73 @@ void main() {
       expect(slider.valueLabel, '85% full');
       expect(slider.valueLabel, isNot(contains('{percent}')));
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Compact Interface Language selector switches locales cleanly and stays safe at 320 dp @ 200%',
+    (tester) async {
+      final gw = RecordingStubGateway();
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_compact_locale');
+      await ctrl.refreshSettingsProjection();
+
+      await pumpFresh(
+        tester,
+        SingleChildScrollView(
+          child: SchemaSettingsSheet(
+            controller: ctrl,
+            sectionIds: const ['general.language'],
+          ),
+        ),
+        size: const Size(960, 640),
+        settle: true,
+      );
+
+      expect(find.text('Interface language'), findsOneWidget);
+      final segFinder = find.byType(BistreSegmentedControl<String>);
+      expect(segFinder, findsOneWidget);
+      final expanders = find.descendant(
+        of: segFinder,
+        matching: find.byType(TapTargetExpander),
+      );
+      expect(expanders, findsNWidgets(3));
+      for (final el in expanders.evaluate()) {
+        expect(
+          (el.widget as TapTargetExpander).minSize,
+          greaterThanOrEqualTo(44.0),
+        );
+      }
+
+      await tester.tap(find.text('Tiếng Việt'));
+      await tester.pumpAndSettle();
+      expect(ctrl.settings.locale, 'vi');
+
+      await tester.tap(find.text('العربية'));
+      await tester.pumpAndSettle();
+      expect(ctrl.settings.locale, 'ar');
+
+      for (final locale in const ['en', 'vi', 'ar']) {
+        await pumpFresh(
+          tester,
+          SingleChildScrollView(
+            child: SchemaSettingsSheet(
+              controller: ctrl,
+              sectionIds: const ['general.language'],
+            ),
+          ),
+          size: const Size(320, 720),
+          textScale: 2.0,
+          locale: locale,
+          settle: true,
+        );
+        expect(find.byType(BistreSegmentedControl<String>), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
     },
   );
 }

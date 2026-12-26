@@ -372,6 +372,16 @@ EngineThreadSummary? readOptThreadSummaryBin(BinReader r) =>
       _ => throw const FormatException('binary_opt_summary_tag'),
     };
 
+List<EngineSearchHighlightRange> _readHighlightRanges(BinReader r) {
+  final n = r.readLen();
+  if (n == 0) return const <EngineSearchHighlightRange>[];
+  return List<EngineSearchHighlightRange>.generate(
+    n,
+    (_) => (start: r.readU32(), end: r.readU32()),
+    growable: false,
+  );
+}
+
 List<EngineSearchHit>? readOptSearchHitsBin(BinReader r) =>
     switch (r.readU8()) {
       0 => null,
@@ -387,6 +397,7 @@ List<EngineSearchHit>? readOptSearchHitsBin(BinReader r) =>
             workspaceId: r.readString(),
             role: readNodeRole(r),
             snippet: r.readString(),
+            highlightRanges: _readHighlightRanges(r),
             createdAtMs: r.readI64(),
           ),
           growable: false,
