@@ -15,6 +15,18 @@ const CATALOG_SUFFIX: &str = ".bistre-l10n.json";
 const GENERATED_KEYS_DART: &str = "apps/bistre_app/lib/l10n/l10n_keys.g.dart";
 const ASSETS_L10N_DIR: &str = "apps/bistre_app/assets/l10n";
 const PROTOCOL_LIB_RS: &str = "crates/bistre-protocol/src/lib.rs";
+const DART_LIB_DIR: &str = "apps/bistre_app/lib";
+const RUST_CRATES_DIR: &str = "crates";
+const ANDROID_DIR: &str = "apps/bistre_app/android";
+
+/// Verified dynamic localization key prefixes constructed at runtime rather than
+/// referenced by exact `L10nKey.<camel>` or string literal.
+/// Each entry is `(key_prefix, constructing_file_and_reason)`.
+/// Currently empty: every live catalog key (including `diag.*` in
+/// `crates/bistre-protocol/src/lib.rs` and settings schema keys in
+/// `crates/bistre-protocol/src/settings_ui/`) is matched directly by identifier
+/// or string literal in production Dart/Rust code.
+pub const DYNAMIC_KEY_PREFIXES: &[(&str, &str)] = &[];
 
 const ARABIC_PLURAL_GROUPS: &[(&str, &[&str])] = &[
     ("zero", &["zero", "=0"]),
@@ -104,6 +116,7 @@ pub fn check_i18n(repo_root: &Path) -> Vec<Finding> {
     }
 
     check_diagnostic_key_parity(repo_root, &en_keys, &mut findings);
+    check_unused_keys_with_prefixes(repo_root, &en_keys, DYNAMIC_KEY_PREFIXES, &mut findings);
     check_generated_artifacts(repo_root, &catalogs, en, &mut findings);
 
     findings
@@ -342,6 +355,213 @@ fn check_diagnostic_key_parity(
                 "Add the diagnostic key to all l10n catalogs and run `just i18n-gen`.",
             ));
         }
+    }
+}
+
+/// Validates that every key in `en_keys` is referenced in production Dart, Rust, or
+/// Android code (`L10nKey.<camel>` or string literal) or covered by `dynamic_prefixes`.
+pub fn check_unused_keys_with_prefixes(
+    repo_root: &Path,
+    en_keys: &BTreeSet<&str>,
+    dynamic_prefixes: &[(&str, &str)],
+    findings: &mut Vec<Finding>,
+) {
+    let (used_idents, used_literals) = collect_prod_key_refs(repo_root);
+    let en_rel = format!("{CATALOG_DIR}/en{CATALOG_SUFFIX}");
+
+    for &key in en_keys {
+        if dynamic_prefixes
+            .iter()
+            .any(|(prefix, _)| key.starts_with(prefix))
+        {
+            continue;
+        }
+        if used_literals.contains(key) {
+            continue;
+        }
+        let ident = key_to_dart_ident(key);
+        if used_idents.contains(&ident) {
+            continue;
+        }
+        findings.push(Finding::error(
+            &en_rel,
+            1,
+            "i18n-unused-key",
+            format!(
+                "Localization key `{key}` (`L10nKey.{ident}`) is not referenced in production Dart, Rust, or Android code."
+            ),
+            "Remove the dead key from all l10n catalogs and run `just i18n-gen`, or document its dynamic prefix in `tools/bistre-tool/src/i18n.rs`.",
+        ));
+    }
+}
+
+fn collect_prod_key_refs(repo_root: &Path) -> (BTreeSet<String>, BTreeSet<String>) {
+    let mut idents = BTreeSet::new();
+    let mut literals = BTreeSet::new();
+
+    for path in collect_files(&repo_root.join(DART_LIB_DIR)) {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if path
+            .extension()
+            .is_none_or(|e| !e.eq_ignore_ascii_case("dart"))
+            || name.ends_with(".g.dart")
+        {
+            continue;
+        }
+        if let Some(src) = read_string_opt(&path) {
+            extract_l10n_idents(&src, &mut idents);
+            extract_key_literals(&src, true, &mut literals);
+        }
+    }
+
+    for path in collect_files(&repo_root.join(RUST_CRATES_DIR)) {
+        if path
+            .extension()
+            .is_none_or(|e| !e.eq_ignore_ascii_case("rs"))
+            || is_rust_test_file(&path)
+        {
+            continue;
+        }
+        if let Some(src) = read_string_opt(&path) {
+            let prod = strip_inline_cfg_test(&src);
+            extract_key_literals(prod, false, &mut literals);
+        }
+    }
+
+    for path in collect_files(&repo_root.join(ANDROID_DIR)) {
+        let is_android_src = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| matches!(e, "kt" | "java" | "xml"));
+        if is_android_src && let Some(src) = read_string_opt(&path) {
+            extract_key_literals(&src, false, &mut literals);
+        }
+    }
+
+    (idents, literals)
+}
+
+fn collect_files(root: &Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                stack.push(path);
+            } else {
+                out.push(path);
+            }
+        }
+    }
+    out
+}
+
+fn is_rust_test_file(path: &Path) -> bool {
+    if path.components().any(|c| c.as_os_str() == "tests") {
+        return true;
+    }
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n == "tests.rs" || n.ends_with("_tests.rs"))
+}
+
+fn strip_inline_cfg_test(src: &str) -> &str {
+    let marker = "#[cfg(test)]";
+    let mut search_from = 0;
+    while let Some(rel) = src.get(search_from..).and_then(|s| s.find(marker)) {
+        let abs = search_from + rel;
+        if is_inline_mod_block(src.get(abs + marker.len()..).unwrap_or("")) {
+            return src.get(..abs).unwrap_or(src);
+        }
+        search_from = abs + marker.len();
+    }
+    src
+}
+
+fn is_inline_mod_block(mut rest: &str) -> bool {
+    loop {
+        rest = rest.trim_start();
+        if let Some(after_attr) = rest.strip_prefix("#[")
+            && let Some(close) = after_attr.find(']')
+        {
+            rest = after_attr.get(close + 1..).unwrap_or("");
+            continue;
+        }
+        break;
+    }
+    let Some(after_mod) = rest.strip_prefix("mod") else {
+        return false;
+    };
+    if !after_mod
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_whitespace())
+    {
+        return false;
+    }
+    let after_ident = after_mod
+        .trim_start()
+        .trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+    after_ident.trim_start().starts_with('{')
+}
+
+fn extract_l10n_idents(src: &str, out: &mut BTreeSet<String>) {
+    let marker = "L10nKey.";
+    let mut from = 0;
+    while let Some(rel) = src.get(from..).and_then(|s| s.find(marker)) {
+        let start = from + rel + marker.len();
+        let tail = src.get(start..).unwrap_or("");
+        let len = tail
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+            .count();
+        if len > 0
+            && let Some(ident) = tail.get(..len)
+        {
+            out.insert(ident.to_owned());
+        }
+        from = start + len;
+    }
+}
+
+fn extract_key_literals(src: &str, single_quotes: bool, out: &mut BTreeSet<String>) {
+    let bytes = src.as_bytes();
+    let mut i = 0;
+    while let Some(&quote) = bytes.get(i) {
+        if quote != b'"' && (!single_quotes || quote != b'\'') {
+            i += 1;
+            continue;
+        }
+        let start = i + 1;
+        let mut end = start;
+        let mut has_dot = false;
+        while let Some(&b) = bytes.get(end) {
+            if b == quote {
+                if end > start
+                    && has_dot
+                    && bytes.get(start) != Some(&b'.')
+                    && bytes.get(end - 1) != Some(&b'.')
+                    && let Some(lit) = src.get(start..end)
+                {
+                    out.insert(lit.to_owned());
+                    i = end;
+                }
+                break;
+            }
+            if b == b'.' {
+                has_dot = true;
+            } else if !(b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+                break;
+            }
+            end += 1;
+        }
+        i += 1;
     }
 }
 

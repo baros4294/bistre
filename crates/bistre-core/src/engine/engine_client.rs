@@ -193,7 +193,6 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent fn list_skills_state(thread_id: Option<String>) -> Vec<SkillStateEntry>;
             Reply Mutating fn set_skill_enabled(slug: String, enabled: bool, thread_id: Option<String>) -> SkillStateEntry;
             Work Idempotent fn resolve_context_mentions(thread_id: String, mentions: Vec<bistre_protocol::ContextMentionRequest>) -> bistre_protocol::ResolveContextResponse;
-            Reply Idempotent fn project_markdown_ast(markdown: String) -> bistre_protocol::MarkdownDocument;
             Reply Idempotent fn list_todos_for_branch(thread_id: String, head_node_id: Option<String>) -> Vec<bistre_protocol::TodoItemRecord>;
             Reply Mutating fn create_todo(input: bistre_protocol::CreateTodoInput) -> bistre_protocol::TodoItemRecord;
             Reply Mutating fn update_todo(id: String, patch: bistre_protocol::UpdateTodoPatch) -> bistre_protocol::TodoItemRecord;

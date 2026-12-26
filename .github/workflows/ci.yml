@@ -1448,7 +1448,7 @@ jobs:
             target/release/bistre-daemon.exe
             target/release/libbistre_ffi.so
             target/release/bistre_ffi.dll
-          key: bistre-desktop-rust-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock') }}
+          key: bistre-desktop-rust-bin-v2-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
       - name: Restore cached bistre-tool binary
         id: bistre-tool-bin-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1495,25 +1495,27 @@ jobs:
               set -euo pipefail
               sqlite_omit_flags="-DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_UTF16 -DSQLITE_OMIT_TRACE -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_TCL_VARIABLE -DSQLITE_OMIT_JSON -DSQLITE_OMIT_COMPLETE -DSQLITE_OMIT_GET_TABLE -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_OMIT_DESERIALIZE -DSQLITE_OMIT_AUTHORIZATION"
               if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-                sqlite_undef_flags="-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_STAT4 -USQLITE_SOUNDEX -USQLITE_ENABLE_JSON1"
-                CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${sqlite_omit_flags} ${sqlite_undef_flags} ${CFLAGS:-}" \
-                RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr" \
+                sqlite_undef_flags="-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_STAT4 -USQLITE_ENABLE_LOAD_EXTENSION -USQLITE_SOUNDEX -USQLITE_ENABLE_JSON1"
+                LIBSQLITE3_FLAGS="${sqlite_omit_flags} ${sqlite_undef_flags}" \
+                CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
+                RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs" \
                   cargo build --locked --profile release-daemon -p bistre-daemon
               else
-                sqlite_undef_flags="/USQLITE_ENABLE_FTS3 /USQLITE_ENABLE_FTS3_PARENTHESIS /USQLITE_ENABLE_RTREE /USQLITE_ENABLE_DBSTAT_VTAB /USQLITE_ENABLE_STAT4 /USQLITE_SOUNDEX /USQLITE_ENABLE_JSON1"
-                CFLAGS="/O1 ${sqlite_omit_flags} ${sqlite_undef_flags} ${CFLAGS:-}" \
+                sqlite_undef_flags="/USQLITE_ENABLE_FTS3 /USQLITE_ENABLE_FTS3_PARENTHESIS /USQLITE_ENABLE_RTREE /USQLITE_ENABLE_DBSTAT_VTAB /USQLITE_ENABLE_STAT4 /USQLITE_ENABLE_LOAD_EXTENSION /USQLITE_SOUNDEX /USQLITE_ENABLE_JSON1"
+                LIBSQLITE3_FLAGS="${sqlite_omit_flags} ${sqlite_undef_flags}" \
+                CFLAGS="/O1 ${CFLAGS:-}" \
                   cargo build --locked --profile release-daemon -p bistre-daemon
               fi
               mkdir -p target/release
               if [ "$RUNNER_OS_NAME" = "Linux" ]; then
                 cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
-              else
-                cp -f target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
-              fi
-              cargo build --locked --profile release-ffi -p bistre-ffi
-              if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+                CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
+                RUSTFLAGS="${RUSTFLAGS} -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,-z,pack-relative-relocs" \
+                  cargo build --locked --profile release-ffi -p bistre-ffi
                 cp -f target/release-ffi/libbistre_ffi.so target/release/libbistre_ffi.so
               else
+                cp -f target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
+                cargo build --locked --profile release-ffi -p bistre-ffi
                 cp -f target/release-ffi/bistre_ffi.dll target/release/bistre_ffi.dll
               fi
             ) 2>&1 | tee "$log_tmp"
@@ -1530,6 +1532,56 @@ jobs:
             fi
             printf 'Build Release Daemon & FFI\tpass\t%s\tjust build-desktop-rust --release\tok\n' "$dur" >> "$gates_tsv"
             rm -f "$log_tmp"
+          fi
+
+          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+            t0="$(date +%s)"
+            daemon_max_bytes=10800000
+            ffi_max_bytes=2100000
+            rela_max_bytes=65536
+            daemon_bytes="$(stat -c %s "$daemon_bin")"
+            ffi_bytes="$(stat -c %s "$ffi_lib")"
+            echo "Linux binary size ratchet: bistre-daemon=${daemon_bytes} bytes (max ${daemon_max_bytes}), libbistre_ffi.so=${ffi_bytes} bytes (max ${ffi_max_bytes})"
+            ratchet_err=""
+            if [ "$daemon_bytes" -gt "$daemon_max_bytes" ]; then
+              ratchet_err="bistre-daemon ${daemon_bytes} bytes exceeds ceiling ${daemon_max_bytes}"
+            elif [ "$ffi_bytes" -gt "$ffi_max_bytes" ]; then
+              ratchet_err="libbistre_ffi.so ${ffi_bytes} bytes exceeds ceiling ${ffi_max_bytes}"
+            fi
+            if [ -z "$ratchet_err" ]; then
+              for bin in "$daemon_bin" "$ffi_lib"; do
+                sections="$(readelf -SW "$bin")"
+                if ! printf '%s\n' "$sections" | grep -q '\.relr\.dyn'; then
+                  ratchet_err="${bin} missing .relr.dyn RELR section"
+                  break
+                fi
+                rela_hex="$(printf '%s\n' "$sections" | awk '{ for (i=1; i<=NF; i++) if ($i == ".rela.dyn") { print $(i+4); exit } }')"
+                if [ -n "$rela_hex" ]; then
+                  rela_bytes="$((16#${rela_hex}))"
+                  if [ "$rela_bytes" -gt "$rela_max_bytes" ]; then
+                    ratchet_err="${bin} .rela.dyn ${rela_bytes} bytes exceeds RELR ceiling ${rela_max_bytes}"
+                    break
+                  fi
+                fi
+              done
+            fi
+            if [ -z "$ratchet_err" ]; then
+              omitted_sqlite="$(strings "$daemon_bin" | grep -E 'ENABLE_FTS3|ENABLE_FTS3_PARENTHESIS|ENABLE_RTREE|ENABLE_DBSTAT_VTAB|ENABLE_STAT4|ENABLE_LOAD_EXTENSION|fts3_tokenizer|rtreecheck' || true)"
+              fts5_hits="$(strings "$daemon_bin" | grep -Fc 'ENABLE_FTS5' || true)"
+              if [ -n "$omitted_sqlite" ]; then
+                ratchet_err="omitted SQLite extension strings found in bistre-daemon: $(printf '%s\n' "$omitted_sqlite" | head -n 5 | tr '\n' ' ')"
+              elif [ "${fts5_hits:-0}" -eq 0 ]; then
+                ratchet_err="ENABLE_FTS5 missing from bistre-daemon"
+              fi
+            fi
+            t1="$(date +%s)"
+            if [ -n "$ratchet_err" ]; then
+              echo "ERROR: ${ratchet_err}" >&2
+              printf 'Linux Binary Size & Symbol Ratchet\tfail\t%s\treadelf -SW target/release/bistre-daemon\t%s\n' "$((t1 - t0))" "$ratchet_err" >> "$gates_tsv"
+              printf '%s\n' "$ratchet_err" > "$fail_log"
+              exit 1
+            fi
+            printf 'Linux Binary Size & Symbol Ratchet\tpass\t%s\treadelf -SW target/release/bistre-daemon\tdaemon=%sB ffi=%sB RELR ok\n' "$((t1 - t0))" "$daemon_bytes" "$ffi_bytes" >> "$gates_tsv"
           fi
 
           t0="$(date +%s)"
@@ -1592,7 +1644,7 @@ jobs:
             target/release/bistre-daemon.exe
             target/release/libbistre_ffi.so
             target/release/bistre_ffi.dll
-          key: bistre-desktop-rust-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock') }}
+          key: bistre-desktop-rust-bin-v2-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
       - name: Build desktop release bundle and enforce Spec 11 budgets
         shell: bash
         env:

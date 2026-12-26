@@ -172,7 +172,6 @@ const IDEMPOTENT_RPCS: &[&str] = &[
     "list_subagent_transcript",
     "list_skills_state",
     "resolve_context_mentions",
-    "project_markdown_ast",
     "list_todos_for_branch",
     "_host_linux_clipboard",
 ];
@@ -209,10 +208,6 @@ mod tests {
         );
         assert_eq!(
             classify_rpc_method("get_checkpoint_diff"),
-            (RpcWaitKind::Reply, RpcMutabilityKind::Idempotent)
-        );
-        assert_eq!(
-            classify_rpc_method("project_markdown_ast"),
             (RpcWaitKind::Reply, RpcMutabilityKind::Idempotent)
         );
         assert_eq!(

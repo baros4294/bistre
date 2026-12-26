@@ -420,18 +420,18 @@ void registerResponsivePrimitivesCases() {
     },
   );
 
-  test('prompt vars_badge pluralizes across en, vi, and ar and default_models uses sentence case', () {
+  test('activity files_count pluralizes across en, vi, and ar and default_models uses sentence case', () {
     final l10n = loadShellCatalogs();
     l10n.setLocale('en');
-    expect(l10n.t(L10nKey.composerPromptsVarsBadge, {'count': 1}), '1 field');
-    expect(l10n.t(L10nKey.composerPromptsVarsBadge, {'count': 3}), '3 fields');
+    expect(l10n.t(L10nKey.chatActivityFilesCount, {'count': 1}), '1 file');
+    expect(l10n.t(L10nKey.chatActivityFilesCount, {'count': 3}), '3 files');
     expect(l10n.t(L10nKey.settingsTabDefaultModels), 'Default models');
     l10n.setLocale('vi');
-    expect(l10n.t(L10nKey.composerPromptsVarsBadge, {'count': 1}), '1 trường');
-    expect(l10n.t(L10nKey.composerPromptsVarsBadge, {'count': 3}), '3 trường');
+    expect(l10n.t(L10nKey.chatActivityFilesCount, {'count': 1}), '1 tệp');
+    expect(l10n.t(L10nKey.chatActivityFilesCount, {'count': 3}), '3 tệp');
     l10n.setLocale('ar');
-    expect(l10n.t(L10nKey.composerPromptsVarsBadge, {'count': 1}), 'حقل واحد');
-    expect(l10n.t(L10nKey.composerPromptsVarsBadge, {'count': 2}), 'حقلان');
-    expect(l10n.t(L10nKey.composerPromptsVarsBadge, {'count': 3}), '3 حقول');
+    expect(l10n.t(L10nKey.chatActivityFilesCount, {'count': 1}), 'ملف واحد');
+    expect(l10n.t(L10nKey.chatActivityFilesCount, {'count': 2}), 'ملفان');
+    expect(l10n.t(L10nKey.chatActivityFilesCount, {'count': 3}), '3 ملفات');
   });
 }

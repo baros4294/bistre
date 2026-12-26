@@ -20,7 +20,7 @@ desktop-in-process = ["in-process-engine", "bistre-core/desktop-ipc"]
 
 [dependencies]
 bistre-core = { workspace = true, optional = true, default-features = false }
-bistre-protocol.workspace = true
+bistre-protocol = { workspace = true, features = ["markdown"] }
 parking_lot.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time", "macros"] }

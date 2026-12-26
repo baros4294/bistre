@@ -340,6 +340,84 @@ fn i18n_helpers_parse_placeholders_and_dart_idents() {
 }
 
 #[test]
+fn i18n_unused_key_checks_direct_dynamic_and_dead_keys() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_i18n_unused_test")?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/lib/demo.dart"),
+        "final a = L10nKey.appTitle;\nfinal b = 'chat.literal_key';\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/lib/l10n/l10n_keys.g.dart"),
+        "enum L10nKey { deadOnlyInGenerated('dead.only_in_generated') }\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/lib.rs"),
+        concat!(
+            "#[cfg(test)]\nmod tests;\n",
+            "const PROD_KEY: &str = \"diag.ok\";\n",
+            "#[cfg(test)]\nmod inline_tests {\n",
+            "    const TEST_ONLY: &str = \"dead.only_in_rust_test\";\n",
+            "}\n",
+        ),
+    )?;
+
+    let en_keys: std::collections::BTreeSet<&str> = [
+        "app.title",
+        "chat.literal_key",
+        "diag.ok",
+        "dyn.prefix.item",
+        "dead.only_in_generated",
+        "dead.only_in_rust_test",
+        "dead.unreferenced",
+    ]
+    .into_iter()
+    .collect();
+
+    let mut findings = Vec::new();
+    crate::i18n::check_unused_keys_with_prefixes(
+        &root,
+        &en_keys,
+        &[("dyn.prefix.", "apps/bistre_app/lib/demo.dart")],
+        &mut findings,
+    );
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    let rules: Vec<&str> = findings.iter().map(|f| f.rule.as_str()).collect();
+    assert_eq!(
+        rules,
+        vec!["i18n-unused-key", "i18n-unused-key", "i18n-unused-key"]
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("`dead.only_in_generated`"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("`dead.only_in_rust_test`"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("`dead.unreferenced`"))
+    );
+    assert!(!findings.iter().any(|f| f.message.contains("`app.title`")));
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.message.contains("`chat.literal_key`"))
+    );
+    assert!(!findings.iter().any(|f| f.message.contains("`diag.ok`")));
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.message.contains("`dyn.prefix.item`"))
+    );
+    Ok(())
+}
+
+#[test]
 fn doc_links_catches_broken_and_allows_valid_external_anchor_and_fenced() -> Result<(), String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
         "../../target/bistre-doc-links-test-{}-{}",

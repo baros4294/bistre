@@ -33,9 +33,11 @@ pub use dag::{
     NodeKind, NodePayload, PlanScope,
 };
 pub mod markdown_ast;
+#[cfg(feature = "markdown")]
+pub use markdown_ast::parse_markdown_ast;
 pub use markdown_ast::{
     MARKDOWN_AST_SCHEMA_VERSION, MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownListItem,
-    MarkdownTableAlignment, MarkdownTableRow, parse_markdown_ast,
+    MarkdownTableAlignment, MarkdownTableRow,
 };
 pub mod todo;
 pub use todo::{

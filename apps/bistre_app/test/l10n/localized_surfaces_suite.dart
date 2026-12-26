@@ -371,30 +371,23 @@ void main() {
         },
       );
 
-      test(
-        'domain prompt and ledger l10n keys are translated in en, ar, and vi',
-        () {
-          for (final locale in const ['en', 'ar', 'vi']) {
-            final l10n = loadShellCatalogs()..setLocale(locale);
-            expect(
-              l10n.t(L10nKey.composerPromptsDelete),
-              isNot(l10n.t(L10nKey.threadDelete)),
-            );
-            expect(
-              l10n.t(L10nKey.toastPromptDeleted),
-              isNot(l10n.t(L10nKey.toastDeleted)),
-            );
-            expect(
-              l10n.t(L10nKey.toastPromptsExported),
-              isNot(l10n.t(L10nKey.toastExported)),
-            );
-            expect(
-              l10n.t(L10nKey.toastLedgerExported),
-              isNot(l10n.t(L10nKey.toastExported)),
-            );
-          }
-        },
-      );
+      test('domain prompt l10n keys are translated in en, ar, and vi', () {
+        for (final locale in const ['en', 'ar', 'vi']) {
+          final l10n = loadShellCatalogs()..setLocale(locale);
+          expect(
+            l10n.t(L10nKey.composerPromptsDelete),
+            isNot(l10n.t(L10nKey.threadDelete)),
+          );
+          expect(
+            l10n.t(L10nKey.toastPromptDeleted),
+            isNot(l10n.t(L10nKey.toastDeleted)),
+          );
+          expect(
+            l10n.t(L10nKey.toastPromptsExported),
+            isNot(l10n.t(L10nKey.toastExported)),
+          );
+        }
+      });
 
       test('confirmation dialogs, todo ledger, mentions, and effort labels localize in en, ar, and vi', () {
         final en = loadShellCatalogs()..setLocale('en');

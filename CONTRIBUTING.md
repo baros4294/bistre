@@ -46,7 +46,7 @@ Each one cost a session time before it was written here. Add the next one you fi
 1. Copy `l10n/catalog/en.bistre-l10n.json` to `l10n/catalog/<bcp47>.bistre-l10n.json`.
 2. Update `"locale"` and `"direction"` (`"ltr"` or `"rtl"`).
 3. Translate every `entries.<key>.message` using the per-key `context`, `tone`, `max_chars`, and `placeholders` metadata.
-4. Validate and regenerate typed Dart keys and bundled locale assets:
+4. Validate (including `i18n-unused-key` dead-key checks) and regenerate typed Dart keys and bundled locale assets:
    ```bash
    just i18n-gen
    just i18n-check
