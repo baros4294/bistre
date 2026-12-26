@@ -15,7 +15,7 @@ use crate::boot_snapshot::{health_on, set_kv_meta_on};
 use crate::durability::{
     append_os_suffix, enable_fts5_secure_delete, err_detail, exec_batch, fts_table_exists,
     harden_sqlite_sidecars, map_sqlite_err, not_found, open_configured_writer,
-    storage_downgrade_error, verify_db_integrity,
+    remove_clean_shutdown_sentinel, storage_downgrade_error, verify_db_integrity,
 };
 use crate::schema::{ensure_default_assistant_if_empty, run_migrations, run_reclaim_storage};
 use crate::{
@@ -224,6 +224,7 @@ pub(crate) fn swap_live_database_with_rename(
         return finish_swap_failure(writer_conn, db_path, &safety_path, io_err(detail));
     }
     remove_sqlite_sidecars(db_path);
+    remove_clean_shutdown_sentinel(db_path);
 
     match reopen_restored_writer(db_path) {
         Ok((fresh, health, seed_cursor, fts_stale)) => {
@@ -263,9 +264,9 @@ fn finish_swap_failure(
 }
 
 fn reopen_restored_writer(db_path: &Path) -> BistreResult<(Connection, StorageHealth, u64, bool)> {
+    remove_clean_shutdown_sentinel(db_path);
     let mut fresh = open_configured_writer(db_path, false)?;
     verify_db_integrity(&fresh, db_path)?;
-    crate::boot_snapshot::delete_kv_meta_on(&fresh, crate::KV_CLEAN_SHUTDOWN_KEY)?;
     // Rebuild stale FTS5 indexes BEFORE enabling `secure-delete = 1` so rebuild never resets it.
     let fts_stale = search::rebuild_stale_search_index(&mut fresh);
     let secure_delete_enabled = enable_fts5_secure_delete(&fresh)?;
@@ -293,6 +294,7 @@ fn rollback_from_safety(db_path: &Path, safety_path: &Path) -> BistreResult<Conn
     guard.disarm();
     sync_parent_dir(db_path).map_err(map_rb("sync_parent_dir"))?;
     remove_sqlite_sidecars(db_path);
+    remove_clean_shutdown_sentinel(db_path);
     harden_sqlite_sidecars(db_path);
     open_configured_writer(db_path, false)
 }
