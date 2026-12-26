@@ -458,13 +458,14 @@ void main() {
       final searchTooltip = formatHeaderTooltip(
         s.l10n,
         searchLabel,
-        c.shortcutFor('search'),
+        c.shortcutFor('find_in_chat'),
       );
       expect(_headerSem(searchLabel), findsOneWidget);
       expect(_headerSem(studioLabel), findsOneWidget);
       expect(_headerSem(actionsLabel), findsOneWidget);
       expect(_headerIconBtn(t, searchLabel).tooltip, searchTooltip);
-      expect(searchTooltip, contains(c.shortcutFor('search')));
+      expect(searchTooltip, contains(c.shortcutFor('find_in_chat')));
+      expect(searchTooltip, isNot(contains(c.shortcutFor('search'))));
       expect(
         find.descendant(
           of: find.byType(ChatHeaderActions),

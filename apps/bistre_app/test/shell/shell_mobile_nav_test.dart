@@ -15,6 +15,7 @@ import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/settings/shell/settings_error_banner.dart';
+import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -717,6 +718,35 @@ void main() {
       } finally {
         sem.dispose();
       }
+    },
+  );
+
+  testWidgets(
+    'CommandPalette Toggle sidebar opens and closes the mobile sidebar drawer',
+    (t) async {
+      await withShell(t, layout: ShellLayout.phone, (s) async {
+        final c = s.controller;
+        final toggleLabel = s.t(L10nKey.shortcutSidebar);
+        expect(find.byType(FolioSidebar), findsNothing);
+
+        c.toggleCommandPalette();
+        await t.pumpAndSettle();
+        await tapSettled(
+          t,
+          _in(find.byType(CommandPalette), _txt(toggleLabel)),
+        );
+        expect(find.byType(CommandPalette), findsNothing);
+        expect(find.byType(FolioSidebar), findsOneWidget);
+
+        c.toggleCommandPalette();
+        await t.pumpAndSettle();
+        await tapSettled(
+          t,
+          _in(find.byType(CommandPalette), _txt(toggleLabel)),
+        );
+        expect(find.byType(CommandPalette), findsNothing);
+        expect(find.byType(FolioSidebar), findsNothing);
+      });
     },
   );
 

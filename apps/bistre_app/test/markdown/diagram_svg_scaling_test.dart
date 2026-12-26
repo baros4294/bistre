@@ -688,6 +688,7 @@ flowchart LR
           controller: ctrl,
           onTriggerFindInChat: () {},
           onTriggerSearch: () {},
+          onToggleSidebar: () {},
         ),
         size: const Size(960, 720),
         settle: true,

@@ -108,7 +108,7 @@ class ChatHeaderActions extends StatelessWidget {
       L10nKey.shellHeaderSearchMessages,
       onToggleSearch,
       controller.searchPanelOpen,
-      'search',
+      'find_in_chat',
     ),
   ];
 

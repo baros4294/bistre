@@ -114,10 +114,10 @@ Widget buildBootStateGate(
 /// Leaf-scoped modal and drawer overlay layer for `FolioShellScreen`.
 Widget buildFolioModalOverlays({
   required FolioController controller,
-  required bool isWide,
   required bool canDockInspector,
   required VoidCallback onTriggerFindInChat,
   required VoidCallback onTriggerSearch,
+  required VoidCallback onToggleSidebar,
   required void Function(EngineSearchHit hit, String query)
   onSelectGlobalSearchHit,
   String globalSearchInitialQuery = '',
@@ -144,6 +144,7 @@ Widget buildFolioModalOverlays({
       canDockInspector: canDockInspector,
       onTriggerFindInChat: onTriggerFindInChat,
       onTriggerSearch: onTriggerSearch,
+      onToggleSidebar: onToggleSidebar,
       onSelectGlobalSearchHit: onSelectGlobalSearchHit,
       globalSearchInitialQuery: globalSearchInitialQuery,
     ),
@@ -166,6 +167,7 @@ List<Widget> _buildNavigationOverlays(
   required bool canDockInspector,
   required VoidCallback onTriggerFindInChat,
   required VoidCallback onTriggerSearch,
+  required VoidCallback onToggleSidebar,
   required void Function(EngineSearchHit hit, String query)
   onSelectGlobalSearchHit,
   required String globalSearchInitialQuery,
@@ -185,6 +187,7 @@ List<Widget> _buildNavigationOverlays(
       controller: ctrl,
       onTriggerFindInChat: onTriggerFindInChat,
       onTriggerSearch: onTriggerSearch,
+      onToggleSidebar: onToggleSidebar,
       onTriggerExport: () => unawaited(
         pushBistreModal(
           context,
