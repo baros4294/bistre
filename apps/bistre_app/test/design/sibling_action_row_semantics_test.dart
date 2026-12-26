@@ -301,6 +301,64 @@ void main() {
     },
   );
 
+  testWidgets(
+    'PassageItem pins branch pager flush to the far-right edge at rest and on reveal',
+    (tester) async {
+      final l10n = await pumpFresh(
+        tester,
+        SizedBox(
+          width: 640,
+          child: PassageItem(
+            node: const EngineNode(
+              id: 'n1',
+              threadId: 't1',
+              role: 'assistant',
+              content: 'Hello world',
+              createdAtMs: 1000,
+            ),
+            onOpenAttachment: (_) {},
+            assistantName: 'Bistre',
+            activeProvider: null,
+            showTokenMetrics: false,
+            branchInfo: const BranchSlotInfo(
+              parentKey: 'p1',
+              index: 1,
+              total: 2,
+            ),
+            showBottomDivider: false,
+            reduceMotionOverride: true,
+            onCopy: () {},
+            onCopyCode: (_) {},
+            onSaveCode: (_, _) async {},
+            onReply: () {},
+            onQuoteThinking: (_) {},
+            onToggleContextPin: () {},
+            onEditResend: (_) async => true,
+            onRegenerate: () {},
+            onDelete: () {},
+            onBranchDelta: (_) {},
+            onToggleBranchCompare: () {},
+          ),
+        ),
+        size: const Size(800, 600),
+      );
+
+      final passageRect = tester.getRect(find.byType(PassageItem));
+      final compareBtn = iconButtonByLabel(l10n.t(L10nKey.chatBranchCompare));
+      final copyBtn = iconButtonByLabel(l10n.t(L10nKey.chatActionCopy));
+      final compareRightAtRest = tester.getRect(compareBtn).right;
+      final copyRightAtRest = tester.getRect(copyBtn).right;
+
+      // Branch pager sits to the right of the hidden actions and flush with the far-right edge.
+      expect(compareRightAtRest, greaterThan(copyRightAtRest));
+      expect(passageRect.right - compareRightAtRest, lessThanOrEqualTo(8.0));
+
+      _focusButton(tester, copyBtn);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(compareBtn).right, equals(compareRightAtRest));
+    },
+  );
+
   group('WCAG 2.2 control contrast and dual-color focus rings', () {
     bool hasDualRing(List<BoxShadow>? shadows, BistreThemeData theme) {
       if (shadows == null || shadows.length < 2) return false;

@@ -814,10 +814,12 @@ class _PassageItemState extends State<PassageItem>
         child: child!,
       ),
     );
+    // Keep the branch pager at the trailing edge so it stays flush with the far end
+    // of the message header at rest and never shifts horizontally when actions appear.
     final bar = branchPager == null
         ? hiddenActions
         : bistreWrap(
-            [branchPager, hiddenActions],
+            [hiddenActions, branchPager],
             spacing: 6,
             runSpacing: 4,
             alignment: WrapAlignment.end,
