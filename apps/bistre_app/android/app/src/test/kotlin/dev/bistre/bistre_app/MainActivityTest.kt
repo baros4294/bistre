@@ -472,7 +472,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun coldStartGuardsEnableSkiaOpenGlesEarlyFlutterLoaderAndSkipPluginReflection() {
+    fun coldStartGuardsUseImpellerMergeAfterLaunchEarlyFlutterLoaderAndSkipPluginReflection() {
         assertTrue(
             "Application must be BistreApplication to pre-initialize FlutterLoader before MainActivity",
             app is BistreApplication,
@@ -483,18 +483,18 @@ class MainActivityTest {
         )
         val metaData = appInfo.metaData
         assertNotNull("Application manifest metadata must be present", metaData)
-        assertTrue(
-            "EnableImpeller must be declared to avoid Impeller's eager ~45-shader Frame 1 compilation",
+        assertFalse(
+            "Deprecated EnableImpeller opt-out must not be declared; keep Impeller default",
             metaData!!.containsKey("io.flutter.embedding.android.EnableImpeller"),
-        )
-        assertEquals(
-            "EnableImpeller must be false so Skia OpenGL ES compiles only Frame 1's solid canvas before Displayed",
-            false,
-            metaData.getBoolean("io.flutter.embedding.android.EnableImpeller", true),
         )
         assertFalse(
             "Dead ImpellerLazyShaderInitialization flag (no-op in Flutter 3.50.1) must not be declared",
             metaData.containsKey("io.flutter.embedding.android.ImpellerLazyShaderInitialization"),
+        )
+        assertEquals(
+            "MergedPlatformUIThread must be mergeAfterLaunch so LaunchRootIsolate overlaps SurfaceView creation",
+            "mergeAfterLaunch",
+            metaData.getString("io.flutter.embedding.android.MergedPlatformUIThread"),
         )
 
         val initCalls = AtomicInteger(0)
