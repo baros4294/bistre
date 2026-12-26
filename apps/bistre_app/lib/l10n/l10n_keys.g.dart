@@ -158,6 +158,7 @@ enum L10nKey {
   chatContextTokens('chat.context_tokens'),
   chatCostUnavailableBody('chat.cost_unavailable_body'),
   chatCostUnavailableTitle('chat.cost_unavailable_title'),
+  chatDetailsDefaultSummary('chat.details.default_summary'),
   chatDiagProviderReason('chat.diag.provider_reason'),
   chatDiagUnknownCode('chat.diag.unknown_code'),
   chatEffortAdaptive('chat.effort.adaptive'),

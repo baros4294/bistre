@@ -1373,6 +1373,13 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "chat.details.default_summary": {
+      "message": "Details",
+      "context": "Default toggle summary label for a collapsible HTML details block without a summary element",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "chat.diag.provider_reason": {
       "message": "The provider said: {reason}",
       "context": "Second line of a provider error: what the provider itself said; {reason} is its message, shown as is",
