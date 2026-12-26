@@ -234,6 +234,12 @@ fn rewrite_descendants(
     })
 }
 
+const KV_NODE_ID_LIST_PREFIXES: [&str; 3] = [
+    "thread_excluded:",
+    "thread_masked_tools:",
+    "thread_pinned_nodes:",
+];
+
 fn remap_kv_id_list_in_tx(
     tx: &Transaction<'_>,
     key: &str,
@@ -270,9 +276,13 @@ fn remap_kv_id_list_in_tx(
         }
     }
     if updated != parsed {
-        let encoded = serde_json::to_string(&updated)
-            .map_err(|_| err_detail(DiagnosticKey::InternalError, "kv_remap_encode"))?;
-        crate::boot_snapshot::set_kv_meta_on(tx, key, &encoded)?;
+        if updated.is_empty() {
+            exec_cached(tx, "DELETE FROM kv_meta WHERE key = ?1", [key])?;
+        } else {
+            let encoded = serde_json::to_string(&updated)
+                .map_err(|_| err_detail(DiagnosticKey::InternalError, "kv_remap_encode"))?;
+            crate::boot_snapshot::set_kv_meta_on(tx, key, &encoded)?;
+        }
     }
     Ok(())
 }
@@ -358,6 +368,48 @@ pub(crate) fn remap_fold_tail_side_tables_in_tx(
     remap_kv_context_start_in_tx(tx, thread_id, &empty_removed, &id_map)
 }
 
+/// Prunes `thread_context_start`, `thread_pinned_nodes`, `thread_excluded`, and
+/// `thread_masked_tools` in `kv_meta` and deletes matching `workspace_checkpoints` rows
+/// for deleted nodes (or all thread entries when `removed_ids` is `None`).
+fn cleanup_deleted_node_refs_in_tx(
+    tx: &Transaction<'_>,
+    thread_id: &str,
+    removed_ids: Option<&HashSet<&str>>,
+    id_map: &HashMap<String, NodeId>,
+) -> BistreResult<()> {
+    let Some(removed) = removed_ids else {
+        exec_cached(
+            tx,
+            "DELETE FROM workspace_checkpoints WHERE thread_id = ?1",
+            [thread_id],
+        )?;
+        for prefix in KV_NODE_ID_LIST_PREFIXES {
+            exec_cached(
+                tx,
+                "DELETE FROM kv_meta WHERE key = ?1",
+                [format!("{prefix}{thread_id}")],
+            )?;
+        }
+        exec_cached(
+            tx,
+            "DELETE FROM kv_meta WHERE key = ?1",
+            [format!("thread_context_start:{thread_id}")],
+        )?;
+        return Ok(());
+    };
+    for &removed_id in removed {
+        exec_cached(
+            tx,
+            "DELETE FROM workspace_checkpoints WHERE thread_id = ?1 AND node_id = ?2",
+            params![thread_id, removed_id],
+        )?;
+    }
+    for prefix in KV_NODE_ID_LIST_PREFIXES {
+        remap_kv_id_list_in_tx(tx, &format!("{prefix}{thread_id}"), removed, id_map, false)?;
+    }
+    remap_kv_context_start_in_tx(tx, thread_id, removed, id_map)
+}
+
 fn remap_node_side_tables(
     tx: &Transaction<'_>,
     thread_id: &str,
@@ -382,20 +434,7 @@ fn remap_node_side_tables(
             params![thread_id, removed_id],
         )?;
     }
-    for prefix in [
-        "thread_excluded:",
-        "thread_masked_tools:",
-        "thread_pinned_nodes:",
-    ] {
-        remap_kv_id_list_in_tx(
-            tx,
-            &format!("{prefix}{thread_id}"),
-            removed_ids,
-            id_map,
-            false,
-        )?;
-    }
-    remap_kv_context_start_in_tx(tx, thread_id, removed_ids, id_map)
+    Ok(())
 }
 
 fn update_refs_before_node_delete(
@@ -496,6 +535,7 @@ pub(crate) fn delete_node_in_tx(
         outcome.spliced_parents.keys().map(String::as_str).collect();
     removed_ids.insert(node_id);
     remap_node_side_tables(tx, thread_id, &removed_ids, &outcome.id_map)?;
+    cleanup_deleted_node_refs_in_tx(tx, thread_id, Some(&removed_ids), &outcome.id_map)?;
     let main_ref_removed =
         update_refs_before_node_delete(tx, thread_id, node_id, primary_parent, &outcome, now)?;
 
@@ -625,6 +665,11 @@ pub(crate) fn delete_from_node_in_tx(
         "UPDATE todo_items SET completed_at_node_id = NULL WHERE thread_id = ?1 AND completed_at_node_id IN (SELECT id FROM doomed_nodes)",
         [thread_id],
     )?;
+    let doomed_ids = query_all(tx, "SELECT id FROM doomed_nodes", [], |r| {
+        r.get::<_, String>(0)
+    })?;
+    let doomed_set: HashSet<&str> = doomed_ids.iter().map(String::as_str).collect();
+    cleanup_deleted_node_refs_in_tx(tx, thread_id, Some(&doomed_set), &HashMap::new())?;
     exec_cached(
         tx,
         "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IN (SELECT id FROM doomed_nodes)",
@@ -680,6 +725,7 @@ pub(crate) fn clear_thread_messages_in_tx(
         "UPDATE todo_items SET completed_at_node_id = NULL WHERE thread_id = ?1 AND completed_at_node_id IS NOT NULL",
         [thread_id],
     )?;
+    cleanup_deleted_node_refs_in_tx(tx, thread_id, None, &HashMap::new())?;
     exec_cached(
         tx,
         "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IS NOT NULL",

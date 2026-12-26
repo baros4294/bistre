@@ -772,6 +772,14 @@ fn bench_cold_start_shutdown_10k_nodes() -> TestResult {
     }
     report_ms("cold_start_clean_shutdown_10k_nodes_1k_logs", &open_us);
     assert_eq!(open_us.len(), n_open);
+    if !cfg!(debug_assertions) {
+        let p50_ms = percentile_us(&open_us, 50);
+        let p95_ms = percentile_us(&open_us, 95);
+        assert!(
+            p50_ms <= 5.0 && p95_ms <= 8.0,
+            "cold-start 10k-node release latency exceeded ratchet: p50={p50_ms:.3}ms p95={p95_ms:.3}ms"
+        );
+    }
     Ok(())
 }
 
@@ -1031,10 +1039,21 @@ fn cold_start_clean_shutdown_scaling_ratchet() -> TestResult {
     emit_line(&format!(
         "[PERF_BENCH] cold_start_clean_shutdown_scaling_ratchet: N({base_nodes})={small_us}us 2N={medium_us}us 4N={large_us}us"
     ));
-    let ceiling_us = small_us.saturating_mul(3).saturating_add(25_000);
+    let headroom_us = if cfg!(debug_assertions) {
+        15_000
+    } else {
+        5_000
+    };
+    let ceiling_us = small_us.saturating_mul(2).saturating_add(headroom_us);
     assert!(
         large_us <= ceiling_us,
         "4N clean cold-start exceeded sub-linear ceiling: N={small_us}us 2N={medium_us}us 4N={large_us}us ceiling={ceiling_us}us"
     );
+    if !cfg!(debug_assertions) {
+        assert!(
+            large_us <= 6_000,
+            "4N clean cold-start exceeded release absolute ceiling (6000us): 4N={large_us}us"
+        );
+    }
     Ok(())
 }

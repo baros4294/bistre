@@ -3,11 +3,12 @@
 //! duplicate payloads, `fork_thread`, and `import_threads_atomic`.
 
 use bistre_protocol::{
-    DagNode, ImportedNodeInput, ImportedThreadInput, NodeId, NodePayload, NodeRole, PlanScope,
-    ThreadMode, UnattendedPolicy,
+    CreateTodoInput, DagNode, ImportedNodeInput, ImportedThreadInput, NodeId, NodePayload,
+    NodeRole, PlanScope, ThreadExportOptions, ThreadMode, TodoStatus, UnattendedPolicy,
 };
 use bistre_storage::harness::CreateAgentRunParams;
 use bistre_storage::{AtomicAssistantCommit, AtomicTurnFinalization, StorageHandle};
+use rusqlite::Connection;
 use tempfile::tempdir;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -655,5 +656,332 @@ fn fork_thread_preserves_branch_fold_unfold_summary() -> TestResult {
         })
         .collect();
     assert_eq!(recovered, vec!["secret-1", "secret-2", "tail-msg"]);
+    Ok(())
+}
+
+fn msg_payload(role: NodeRole, text: &str) -> NodePayload {
+    NodePayload::Message {
+        role,
+        content: text.to_owned(),
+        provider_meta_json: None,
+        sub_run_id: None,
+        legacy_node_id: None,
+    }
+}
+
+struct PinnedFoldFixture {
+    thread: String,
+    m1: String,
+    m2: String,
+    head: String,
+}
+
+fn seed_pinned_fold_branch(
+    storage: &StorageHandle,
+) -> Result<PinnedFoldFixture, Box<dyn std::error::Error>> {
+    let t = storage.create_thread(None, "PinnedFold", ThreadMode::Act, None, None)?;
+    let p1 = storage.append_node(
+        t.id.clone(),
+        None,
+        NodeRole::User,
+        "pinned-intro".into(),
+        None,
+    )?;
+    let m1 = storage.append_node(
+        t.id.clone(),
+        Some(p1.id.clone()),
+        NodeRole::Assistant,
+        "folded-step-1".into(),
+        None,
+    )?;
+    let m2 = storage.append_node(
+        t.id.clone(),
+        Some(m1.id.clone()),
+        NodeRole::User,
+        "folded-step-2".into(),
+        None,
+    )?;
+    let fold = DagNode::new(
+        t.id.clone(),
+        vec![NodeId::parse(&p1.id)?, NodeId::parse(&m2.id)?],
+        NodePayload::BranchFold {
+            summary: "[Folded 2 nodes]".to_owned(),
+            folded_branch_head: NodeId::parse(&m2.id)?,
+            folded_count: 2,
+        },
+        100,
+    )?;
+    storage.persist_branch_fold(&fold, &[], &[], Some("folded"))?;
+    let tail = storage.append_node(
+        t.id.clone(),
+        Some(fold.id.to_string()),
+        NodeRole::Assistant,
+        "tail-reply".into(),
+        None,
+    )?;
+    Ok(PinnedFoldFixture {
+        thread: t.id,
+        m1: m1.id,
+        m2: m2.id,
+        head: tail.id,
+    })
+}
+
+#[test]
+fn pinned_fold_preserves_todos_on_branch() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_todos.sqlite"))?;
+    let fx = seed_pinned_fold_branch(&storage)?;
+
+    let open_todo = storage.create_todo(CreateTodoInput {
+        thread_id: fx.thread.clone(),
+        title: "Open inside fold".to_owned(),
+        created_at_node_id: Some(fx.m1.clone()),
+        ..CreateTodoInput::default()
+    })?;
+    let done_todo = storage.create_todo(CreateTodoInput {
+        thread_id: fx.thread.clone(),
+        title: "Done inside fold".to_owned(),
+        status: TodoStatus::Completed,
+        created_at_node_id: Some(fx.m1),
+        completed_at_node_id: Some(fx.m2),
+        ..CreateTodoInput::default()
+    })?;
+
+    let branch_todos = storage.list_todos_for_branch(&fx.thread, Some(&fx.head))?;
+    assert_eq!(branch_todos.len(), 2);
+    let got_open = branch_todos
+        .iter()
+        .find(|item| item.id == open_todo.id)
+        .ok_or("missing open todo")?;
+    let got_done = branch_todos
+        .iter()
+        .find(|item| item.id == done_todo.id)
+        .ok_or("missing done todo")?;
+    assert_eq!(got_open.status, TodoStatus::Pending);
+    assert_eq!(got_done.status, TodoStatus::Completed);
+    Ok(())
+}
+
+#[test]
+fn pinned_fold_active_export_omits_summary() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_export.sqlite"))?;
+    let fx = seed_pinned_fold_branch(&storage)?;
+
+    let md = storage.export_thread_with_options(
+        &fx.thread,
+        "markdown",
+        ThreadExportOptions::default(),
+    )?;
+    let p_intro = md.find("pinned-intro").ok_or("missing pinned-intro")?;
+    let p_step1 = md.find("folded-step-1").ok_or("missing folded-step-1")?;
+    let p_step2 = md.find("folded-step-2").ok_or("missing folded-step-2")?;
+    let p_tail = md.find("tail-reply").ok_or("missing tail-reply")?;
+    assert!(p_intro < p_step1 && p_step1 < p_step2 && p_step2 < p_tail);
+    assert!(!md.contains("[Folded 2 nodes]"));
+    Ok(())
+}
+
+#[test]
+fn rewind_clear_prunes_kv_meta_checkpoints() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("rewind_clear.sqlite"))?;
+    let t = storage.create_thread(None, "RewindClear", ThreadMode::Act, None, None)?;
+    let n1 = storage.append_node(t.id.clone(), None, NodeRole::User, "m1".into(), None)?;
+    let n2 = storage.append_node(
+        t.id.clone(),
+        Some(n1.id.clone()),
+        NodeRole::Assistant,
+        "m2".into(),
+        None,
+    )?;
+    let n3 = storage.append_node(
+        t.id.clone(),
+        Some(n2.id.clone()),
+        NodeRole::User,
+        "m3".into(),
+        None,
+    )?;
+
+    storage.set_kv_meta(format!("thread_context_start:{}", t.id), n2.id.clone())?;
+    storage.set_kv_meta(
+        format!("thread_pinned_nodes:{}", t.id),
+        serde_json::json!([n1.id, n2.id]).to_string(),
+    )?;
+    storage.set_kv_meta(
+        format!("thread_excluded:{}", t.id),
+        serde_json::json!([n2.id]).to_string(),
+    )?;
+    storage.set_kv_meta(
+        format!("thread_masked_tools:{}", t.id),
+        serde_json::json!([n3.id]).to_string(),
+    )?;
+    storage.save_workspace_checkpoint(
+        t.id.clone(),
+        None,
+        Some(n1.id.clone()),
+        "a.rs".into(),
+        "h0".into(),
+        "h1".into(),
+        b"a".to_vec(),
+    )?;
+    storage.save_workspace_checkpoint(
+        t.id.clone(),
+        None,
+        Some(n2.id.clone()),
+        "b.rs".into(),
+        "h1".into(),
+        "h2".into(),
+        b"b".to_vec(),
+    )?;
+
+    storage.delete_from_node(t.id.clone(), n2.id)?;
+    assert_eq!(
+        storage.get_kv_meta(&format!("thread_context_start:{}", t.id))?,
+        None
+    );
+    assert_eq!(
+        storage.get_kv_meta(&format!("thread_excluded:{}", t.id))?,
+        None
+    );
+    assert_eq!(
+        storage.get_kv_meta(&format!("thread_masked_tools:{}", t.id))?,
+        None
+    );
+    assert_eq!(
+        storage.get_kv_meta(&format!("thread_pinned_nodes:{}", t.id))?,
+        Some(serde_json::json!([n1.id]).to_string())
+    );
+    let cps = storage.list_checkpoints_metadata(&t.id, 10)?;
+    assert_eq!(cps.len(), 1);
+    assert_eq!(
+        cps.first().and_then(|c| c.node_id.as_deref()),
+        Some(n1.id.as_str())
+    );
+
+    storage.set_kv_meta(format!("thread_context_start:{}", t.id), n1.id.clone())?;
+    storage.set_kv_meta(
+        format!("thread_excluded:{}", t.id),
+        serde_json::json!([n1.id]).to_string(),
+    )?;
+    storage.set_kv_meta(
+        format!("thread_masked_tools:{}", t.id),
+        serde_json::json!([n1.id]).to_string(),
+    )?;
+    storage.clear_thread_messages(t.id.clone())?;
+    assert_eq!(
+        storage.get_kv_meta(&format!("thread_context_start:{}", t.id))?,
+        None
+    );
+    assert_eq!(
+        storage.get_kv_meta(&format!("thread_pinned_nodes:{}", t.id))?,
+        None
+    );
+    assert_eq!(
+        storage.get_kv_meta(&format!("thread_excluded:{}", t.id))?,
+        None
+    );
+    assert_eq!(
+        storage.get_kv_meta(&format!("thread_masked_tools:{}", t.id))?,
+        None
+    );
+    assert_eq!(storage.list_checkpoints_metadata(&t.id, 10)?.len(), 0);
+    Ok(())
+}
+
+#[test]
+fn nested_fold_unfolds_cycle_rejected() -> TestResult {
+    let dir = tempdir()?;
+    let db = dir.path().join("nested_fold.sqlite");
+    let storage = StorageHandle::open(&db)?;
+    let fx = seed_pinned_fold_branch(&storage)?;
+    let p1 = storage
+        .list_nodes(&fx.thread)?
+        .first()
+        .ok_or("missing p1")?
+        .id
+        .clone();
+    let outer_fold = DagNode::new(
+        fx.thread.clone(),
+        vec![NodeId::parse(&p1)?, NodeId::parse(&fx.head)?],
+        NodePayload::BranchFold {
+            summary: "[Outer fold]".to_owned(),
+            folded_branch_head: NodeId::parse(&fx.head)?,
+            folded_count: 3,
+        },
+        200,
+    )?;
+    storage.persist_branch_fold(&outer_fold, &[], &[], Some("folded"))?;
+    let latest = storage.append_node(
+        fx.thread.clone(),
+        Some(outer_fold.id.to_string()),
+        NodeRole::User,
+        "outer-tail".into(),
+        None,
+    )?;
+
+    let ids = storage.list_branch_node_ids(&fx.thread, &latest.id)?;
+    assert!(ids.contains(&p1) && ids.contains(&fx.m1) && ids.contains(&fx.m2));
+    assert!(ids.contains(&fx.head) && ids.contains(&latest.id));
+    let md = storage.export_thread_with_options(
+        &fx.thread,
+        "markdown",
+        ThreadExportOptions::default(),
+    )?;
+    assert!(md.contains("folded-step-1") && md.contains("outer-tail"));
+    assert!(!md.contains("[Outer fold]") && !md.contains("[Folded 2 nodes]"));
+
+    // Inject a cycle in dag_edges and verify InvalidInput instead of infinite loop.
+    let conn = Connection::open(&db)?;
+    conn.execute(
+        "INSERT INTO dag_edges (thread_id, child_id, parent_id, ord) VALUES (?1, ?2, ?3, 0)",
+        rusqlite::params![&fx.thread, &p1, &latest.id],
+    )?;
+    let err = storage
+        .list_branch_node_ids(&fx.thread, &latest.id)
+        .err()
+        .ok_or("expected cycle error")?;
+    assert_eq!(err.key, bistre_protocol::DiagnosticKey::InvalidInput);
+    Ok(())
+}
+
+#[test]
+fn put_dag_node_recovers_corrupt_fts() -> TestResult {
+    let dir = tempdir()?;
+    let db = dir.path().join("dag_fts.sqlite");
+    let storage = StorageHandle::open(&db)?;
+    let t = storage.create_thread(None, "DagFts", ThreadMode::Act, None, None)?;
+    let root = DagNode::new(
+        t.id.clone(),
+        vec![],
+        msg_payload(NodeRole::User, "alpha"),
+        10,
+    )?;
+    storage.put_dag_node(root.clone())?;
+    {
+        let conn = Connection::open(&db)?;
+        conn.execute("DELETE FROM nodes_fts_data WHERE id = 1", [])?;
+    }
+    let child = DagNode::new(
+        t.id.clone(),
+        vec![root.id],
+        msg_payload(NodeRole::Assistant, "beta"),
+        20,
+    )?;
+    let saved = storage.put_dag_node(child.clone())?;
+    assert_eq!(saved.id, child.id);
+    assert!(storage.get_dag_node(&t.id, &child.id)?.is_some());
+    assert_eq!(
+        storage.get_kv_meta("search.fts_stale")?.as_deref(),
+        Some("1")
+    );
+    let conn = Connection::open(&db)?;
+    let trigger_count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'nodes_ai'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert_eq!(trigger_count, 0);
     Ok(())
 }

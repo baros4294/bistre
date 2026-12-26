@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
@@ -12,6 +14,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import 'provider_presets.dart';
+import 'provider_verify_helper.dart';
 
 class ProviderListRow extends StatelessWidget {
   const ProviderListRow({
@@ -252,6 +255,9 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
   final _fields = SettingsTextFields(4);
   String _dialect = 'custom_openai', _iconSlug = 'openai';
   bool _iconPickerOpen = false;
+  bool _saving = false, _verificationFailed = false;
+  (int, String)? _fieldError;
+  String? _errorMessage;
 
   @override
   void initState() {
@@ -274,6 +280,21 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
     super.dispose();
   }
 
+  void _clearErrors() {
+    _fieldError = _errorMessage = null;
+    _verificationFailed = false;
+  }
+
+  void _clearFieldError(int index) {
+    final clearField = _fieldError?.$1 == index;
+    if (!clearField && _errorMessage == null && !_verificationFailed) return;
+    setState(() {
+      if (clearField) _fieldError = null;
+      _errorMessage = null;
+      _verificationFailed = false;
+    });
+  }
+
   void _applyPreset(EngineProviderPreset? tpl) {
     final preset =
         tpl ?? widget.controller.gateway.providerPresets().firstOrNull;
@@ -287,6 +308,71 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
     c[2].clear();
     _iconSlug = preset?.iconSlug ?? 'server';
     c[3].clear();
+    _clearErrors();
+  }
+
+  Future<void> _submit({bool verify = true}) async {
+    if (_saving) return;
+    final l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller;
+    final name = _fields.ctrls[0].text.trim();
+    final baseUrl = _fields.ctrls[1].text.trim();
+    if (validateProviderSetupFields(
+          l10n: l10n,
+          name: name,
+          baseUrl: baseUrl,
+          requireName: true,
+        )
+        case (final idx, final msg)) {
+      setState(() {
+        _fieldError = (idx, msg);
+        _errorMessage = null;
+        _verificationFailed = false;
+      });
+      focusProviderField(_fields.focus, idx);
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _fieldError = _errorMessage = null;
+    });
+    final created = verify
+        ? await ctrl.verifyAndCreateCustomProvider(
+            name: name,
+            dialect: _dialect,
+            baseUrl: baseUrl,
+            defaultModel: _fields.ctrls[2].text.trim(),
+            iconSlug: _iconSlug,
+            apiKey: _fields.ctrls[3].text.trim(),
+          )
+        : await ctrl.createProvider(
+            name: name,
+            dialect: _dialect,
+            baseUrl: baseUrl,
+            defaultModel: _fields.ctrls[2].text.trim(),
+            iconSlug: _iconSlug,
+            apiKey: _fields.ctrls[3].text.trim(),
+          );
+    if (!mounted) return;
+    if (created != null) {
+      setState(() {
+        _saving = false;
+        _clearErrors();
+      });
+      widget.onCreated(created);
+      return;
+    }
+    setState(() {
+      _saving = false;
+      _verificationFailed = verify;
+      _errorMessage = resolveProviderVerifyError(
+        l10n,
+        ctrl.lastDiagnosticKey,
+        verify: verify,
+        providerName: name,
+        serverHost: displayServerHost(baseUrl),
+      );
+    });
   }
 
   @override
@@ -300,8 +386,12 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
           controller: _fields.ctrls[i],
           focusNode: _fields.focus[i],
           placeholder: l10n.t(p),
+          errorText: _fieldError?.$1 == i ? _fieldError!.$2 : null,
           obscureText: obs,
+          submitOnEnter: true,
           technical: i > 0,
+          onChanged: (_) => _clearFieldError(i),
+          onSubmitted: () => unawaited(_submit()),
         );
     return bistreColumn([
       SettingsPageHeader(title: l10n.t(L10nKey.providerAddTitle)),
@@ -362,32 +452,43 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
             obs: true,
           ),
           (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
-            bistreRow(
-              [
-                EngravedButton(
-                  label: l10n.t(L10nKey.providerAddButton),
-                  primary: true,
-                  onPressed: () async {
-                    final created = await ctrl.createProvider(
-                      name: _fields.ctrls[0].text,
-                      dialect: _dialect,
-                      baseUrl: _fields.ctrls[1].text,
-                      defaultModel: _fields.ctrls[2].text,
-                      iconSlug: _iconSlug,
-                      apiKey: _fields.ctrls[3].text,
-                    );
-                    if (created != null && mounted) widget.onCreated(created);
-                  },
+            bistreColumn([
+              if (_errorMessage case final err?) ...[
+                SettingsNoticeBox(
+                  key: const Key('provider_create_error_banner'),
+                  message: err,
+                  isError: true,
                 ),
-                if (ctrl.providers.isNotEmpty)
-                  EngravedButton(
-                    label: l10n.t(L10nKey.threadCancel),
-                    onPressed: widget.onCancel,
-                  ),
+                const SizedBox(height: BistreSpacing.s12),
               ],
-              spacing: 10,
-              max: true,
-            ),
+              bistreWrap(
+                [
+                  EngravedButton(
+                    key: const Key('provider_create_submit'),
+                    label: _saving
+                        ? l10n.t(L10nKey.providerSetupVerifying)
+                        : l10n.t(L10nKey.providerAddButton),
+                    primary: true,
+                    onPressed: _saving ? null : () => unawaited(_submit()),
+                  ),
+                  if (_verificationFailed)
+                    EngravedButton(
+                      key: const Key('provider_create_save_anyway'),
+                      label: l10n.t(L10nKey.providerSetupSaveWithoutVerifying),
+                      onPressed: _saving
+                          ? null
+                          : () => unawaited(_submit(verify: false)),
+                    ),
+                  if (ctrl.providers.isNotEmpty)
+                    EngravedButton(
+                      label: l10n.t(L10nKey.threadCancel),
+                      onPressed: _saving ? null : widget.onCancel,
+                    ),
+                ],
+                spacing: 10,
+                runSpacing: 8,
+              ),
+            ]),
           ),
         ],
       ),

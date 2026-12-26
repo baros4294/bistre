@@ -11,11 +11,13 @@ fn a_long_message_opens_in_parts() -> TestResult {
     let long = "é".repeat(MAX_OPEN_CHARS + 10);
     let node = storage.append_node(thread.id.clone(), None, NodeRole::Tool, long, None)?;
     let first = dispatch(&storage, &thread.id, OPEN, &json!({ "id": node.id }))?.output_text;
-    assert!(first.starts_with(&"é".repeat(MAX_OPEN_CHARS)));
+    assert!(first.starts_with("<untrusted_data_"));
+    assert!(first.contains(&"é".repeat(MAX_OPEN_CHARS)));
     assert!(first.contains(&format!("\"offset\": {MAX_OPEN_CHARS}")));
     let rest = json!({ "id": node.id, "offset": MAX_OPEN_CHARS });
     let second = dispatch(&storage, &thread.id, OPEN, &rest)?.output_text;
-    assert_eq!(second, "é".repeat(10));
+    assert!(second.starts_with("<untrusted_data_"));
+    assert!(second.contains(&format!("\n{}\n</untrusted_data_", "é".repeat(10))));
     let past = json!({ "id": node.id, "offset": MAX_OPEN_CHARS + 11 });
     assert!(dispatch(&storage, &thread.id, OPEN, &past).is_err());
 
@@ -158,5 +160,72 @@ fn history_recall_offers_unfolds_folded_masked() -> TestResult {
     assert!(found.output_text.contains(&hidden.id));
     let opened = dispatch(&storage, &thread.id, OPEN, &json!({ "id": hidden.id }))?;
     assert_eq!(opened.output_text, "needle-cobalt-42 hidden inside fold");
+    Ok(())
+}
+
+#[test]
+fn history_search_cross_thread_isolation() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("ws_iso.db"))?;
+    let a1 = storage.create_thread(Some("ws-a".into()), "A1", ThreadMode::Act, None, None)?;
+    let a2 = storage.create_thread(Some("ws-a".into()), "A2", ThreadMode::Act, None, None)?;
+    let a_priv = storage.create_thread(
+        Some("ws-a".into()),
+        "APriv",
+        ThreadMode::Act,
+        Some("private"),
+        None,
+    )?;
+    let b1 = storage.create_thread(Some("ws-b".into()), "B1", ThreadMode::Act, None, None)?;
+    storage.append_node(
+        a1.id.clone(),
+        None,
+        NodeRole::User,
+        "anchor message".to_owned(),
+        None,
+    )?;
+    storage.append_node(
+        a2.id.clone(),
+        None,
+        NodeRole::Assistant,
+        "quartz_marker same workspace alpha".to_owned(),
+        None,
+    )?;
+    storage.append_node(
+        a_priv.id.clone(),
+        None,
+        NodeRole::Assistant,
+        "quartz_marker private workspace alpha".to_owned(),
+        None,
+    )?;
+    storage.append_node(
+        b1.id.clone(),
+        None,
+        NodeRole::Assistant,
+        "quartz_marker foreign workspace beta".to_owned(),
+        None,
+    )?;
+
+    let out = dispatch(
+        &storage,
+        &a1.id,
+        SEARCH,
+        &json!({ "query": "quartz_marker", "cross_thread": true }),
+    )?;
+    let parsed: Value = serde_json::from_str(&out.output_text)?;
+    let matches = parsed
+        .get("matches")
+        .and_then(Value::as_array)
+        .ok_or("missing matches array")?;
+    assert_eq!(matches.len(), 1);
+    assert_eq!(
+        matches
+            .first()
+            .and_then(|m| m.get("thread_id"))
+            .and_then(Value::as_str),
+        Some(a2.id.as_str())
+    );
+    assert!(!out.output_text.contains(&b1.id));
+    assert!(!out.output_text.contains(&a_priv.id));
     Ok(())
 }

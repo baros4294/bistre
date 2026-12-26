@@ -140,7 +140,7 @@ class SidebarPinnedList extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final pinnedThreads = ctrl.pinnedThreads;
-    final pinnedNodes = ctrl.pinnedNodes;
+    final pinnedNodes = ctrl.filteredPinnedNodes;
     if (pinnedThreads.isEmpty && pinnedNodes.isEmpty) {
       return SidebarEmptyListState(
         icon: BistreUiIcon.pin,
@@ -167,7 +167,7 @@ class SidebarPinnedList extends StatelessWidget {
             EngravedButton(
               label: l10n.t(L10nKey.chatPinnedRepliesOpen),
               compact: true,
-              onPressed: ctrl.togglePinnedPanel,
+              onPressed: () => onCloseThen(ctrl.togglePinnedPanel),
             ),
           ], max: true),
         ),

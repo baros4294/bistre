@@ -138,7 +138,7 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating fn kill_background_task(task_id: String) -> bool;
             Reply Idempotent fn get_background_task_output(task_id: String) -> Option<BackgroundTaskRecord>;
             Reply Idempotent fn list_run_steps(run_id: String) -> Vec<RunStepRecord>;
-            Reply Mutating fn enqueue_steering(thread_id: String, content: String, lane: SteeringLane) -> SteeringMessage;
+            Reply Mutating fn enqueue_steering(thread_id: String, content: String, lane: SteeringLane, attachments: Vec<AttachmentInput>, context_items: Vec<bistre_protocol::ResolvedContextItem>) -> SteeringMessage;
             Reply Idempotent fn list_pending_steering(thread_id: String) -> Vec<SteeringMessage>;
             Reply Mutating fn promote_steering(steering_id: String) -> Option<SteeringMessage>;
             Reply Mutating fn take_steering_message(thread_id: String, steering_id: Option<String>) -> Option<SteeringMessage>;

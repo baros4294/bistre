@@ -415,12 +415,6 @@ pub(crate) fn is_trailing_turn_context(node: &NodeRecord) -> bool {
     }
 }
 
-/// Returns `true` for any ephemeral trailing user context message (goal reminder or turn delta).
-#[must_use]
-pub(crate) fn is_ephemeral_trailing_context(node: &NodeRecord) -> bool {
-    crate::goal::is_goal_reminder(node) || is_trailing_turn_context(node)
-}
-
 /// Appends or refreshes a single ephemeral trailing `User` note outside `frozen_system_prompt`.
 fn append_ephemeral_user_note(
     thread_id: &str,

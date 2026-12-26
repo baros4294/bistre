@@ -34,6 +34,42 @@ impl InProcessEngine {
         Ok(ring.all_keys())
     }
 
+    pub(crate) fn enqueue_steering_inner(
+        &self,
+        thread_id: &str,
+        content: &str,
+        lane: bistre_protocol::SteeringLane,
+        attachment_inputs: &[AttachmentInput],
+        context_items: &[bistre_protocol::ResolvedContextItem],
+    ) -> BistreResult<bistre_protocol::SteeringMessage> {
+        let trimmed = content.trim();
+        if trimmed.is_empty() && attachment_inputs.is_empty() {
+            return Err(crate::tool_spill::err_invalid("empty_steering_message"));
+        }
+        let mut stored_attachments = Vec::with_capacity(attachment_inputs.len());
+        for input in attachment_inputs {
+            stored_attachments.push(attachments::ingest_attachment(&self.data_dir, input)?);
+        }
+        let sanitized_ctx = sanitize_context_attachments(context_items);
+        let attachments_json =
+            crate::turn_context::encode_steering_payload(&stored_attachments, &sanitized_ctx);
+        let run_id = self
+            .storage
+            .list_agent_runs(Some(thread_id), true, 1)?
+            .into_iter()
+            .next()
+            .map(|r| r.id);
+        let msg = self.storage.enqueue_steering_message(
+            thread_id.to_owned(),
+            run_id,
+            trimmed,
+            attachments_json,
+            lane,
+        )?;
+        self.emit_steering_queue_changed(thread_id, lane == bistre_protocol::SteeringLane::Steer)?;
+        Ok(msg)
+    }
+
     pub(crate) fn send_with_attachments_and_context_inner(
         &self,
         thread_id: String,
@@ -100,11 +136,7 @@ impl InProcessEngine {
         ));
 
         let effective_text = if trimmed.is_empty() {
-            stored_attachments
-                .iter()
-                .map(|a| format!("[Attachment: {} ({})]", a.name, a.mime_type))
-                .collect::<Vec<_>>()
-                .join("\n")
+            crate::turn_context::fallback_attachment_text(stored_attachments)
         } else {
             trimmed
         };
