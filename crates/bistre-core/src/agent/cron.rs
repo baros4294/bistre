@@ -226,6 +226,7 @@ fn poll_due_cron_jobs_with_misfire_inner(
                     job.next_run_ms = next_run_ms;
                     if fire {
                         "started".clone_into(&mut job.last_status);
+                        job.last_run_id = None;
                     }
                     let updated = storage.upsert_cron_job(job)?;
                     let next = updated.enabled.then_some(updated.next_run_ms);

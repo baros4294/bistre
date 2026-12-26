@@ -363,8 +363,8 @@ fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
         --remap-path-prefix --codegen --target --crate-name --crate-type";
     const CMAKE: &str = "--toolchain --build --install --open --preset --install-prefix \
         --trace-redirect --profiling-output --profiling-format --graphviz --fresh --file";
-    const PYTEST: &str =
-        "--override-ini --confcutdir --rootdir --basetemp --junitxml --log-file --cache-clear";
+    const PYTEST: &str = "--override-ini --confcutdir --rootdir --basetemp \
+        --junitxml --junit-xml --log-file --debug --cache-clear";
     let sub = argv.first().copied().filter(|s| !s.starts_with('-'))?;
     let sub2 = argv.get(1).copied().unwrap_or("");
     let blocked = match exe {
