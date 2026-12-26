@@ -212,12 +212,20 @@ class MainActivityTest {
         activity.onFlutterUiDisplayed()
         activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
 
-        assertEquals("TLS verifier must init once after onFlutterUiDisplayed", 1, tlsInitCalls.get())
-        assertTrue("Vault key must be prewarmed after onFlutterUiDisplayed", wrappedFile.exists())
+        assertEquals(
+            "onFlutterUiDisplayed callback must defer until after Choreographer frame and main-looper post",
+            0,
+            messenger.outgoingCalls.count { (ch, call) ->
+                ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
+                    call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
+            },
+        )
+        assertEquals("TLS verifier must defer until after Choreographer frame", 0, tlsInitCalls.get())
+        assertFalse("Vault key prewarm must defer until after Choreographer frame", wrappedFile.exists())
         assertEquals("Baseline profile write must defer until post-display idle", 0, profileInstallCalls.get())
         assertTrue("Stale cache pruning must defer until post-display idle", staleFile.exists())
 
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS)
         activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
 
         assertEquals(
@@ -228,6 +236,8 @@ class MainActivityTest {
                     call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
             },
         )
+        assertEquals("TLS verifier must init once after deferred post-display bootstrap", 1, tlsInitCalls.get())
+        assertTrue("Vault key must be prewarmed after deferred post-display bootstrap", wrappedFile.exists())
         assertEquals("Baseline profile write must run once after post-display idle", 1, profileInstallCalls.get())
         assertFalse("Stale cache must be pruned after post-display idle", staleFile.exists())
 
@@ -235,6 +245,55 @@ class MainActivityTest {
         assertTrue("Expected prewarmed vault key success, got $keyOutcome", keyOutcome is ChannelOutcome.Success)
         val keyBytes = (keyOutcome as ChannelOutcome.Success).value as ByteArray
         assertEquals(VaultKeyStore.DATA_KEY_LEN, keyBytes.size)
+    }
+
+    @Test
+    fun onDestroyBeforeDeferredPostDisplayCallbackCancelsCleanly() {
+        val tlsInitCalls = AtomicInteger(0)
+        val profileInstallCalls = AtomicInteger(0)
+        MainActivity.tlsVerifierInitHook = {
+            tlsInitCalls.incrementAndGet()
+            true
+        }
+        MainActivity.profileInstallHook = {
+            profileInstallCalls.incrementAndGet()
+        }
+        VaultKeyStore.backendOverride = InMemoryAesKeyBackend()
+        val wrappedFile = File(app.noBackupFilesDir, VaultKeyStore.WRAPPED_FILE)
+
+        val ctrl = Robolectric.buildActivity(MainActivity::class.java).create()
+        controller = ctrl
+        val activity = ctrl.get()
+        val messenger = FakeBinaryMessenger()
+        activity.registerMethodChannels(messenger)
+
+        activity.onFlutterUiDisplayed()
+        assertEquals("TLS verifier must not run synchronously", 0, tlsInitCalls.get())
+        assertFalse("Vault key must not prewarm synchronously", wrappedFile.exists())
+        assertEquals(
+            "onFlutterUiDisplayed callback must not emit synchronously",
+            0,
+            messenger.outgoingCalls.count { (ch, call) ->
+                ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
+                    call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
+            },
+        )
+
+        ctrl.destroy()
+        controller = null
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS)
+
+        assertEquals(
+            "Destroyed activity must not emit onFlutterUiDisplayed callback",
+            0,
+            messenger.outgoingCalls.count { (ch, call) ->
+                ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
+                    call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
+            },
+        )
+        assertEquals("Destroyed activity must not init TLS verifier", 0, tlsInitCalls.get())
+        assertFalse("Destroyed activity must not prewarm vault key", wrappedFile.exists())
+        assertEquals("Destroyed activity must not write baseline profile", 0, profileInstallCalls.get())
     }
 
     @Test
@@ -271,6 +330,7 @@ class MainActivityTest {
         assertEquals(1, tlsInitCalls.get())
 
         activity.onFlutterUiDisplayed()
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS)
         activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
         assertEquals("onFlutterUiDisplayed must not re-init TLS verifier", 1, tlsInitCalls.get())
     }

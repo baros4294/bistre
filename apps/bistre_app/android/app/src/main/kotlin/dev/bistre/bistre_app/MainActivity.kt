@@ -21,6 +21,7 @@ import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import android.view.Choreographer
 import android.view.DragEvent
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -73,6 +74,7 @@ class MainActivity : FlutterActivity() {
     private var prewarmedVaultKey: Future<Result<ByteArray>>? = null
     private var vaultKeyRequested: Boolean = false
     private var postFramePrewarmStarted: Boolean = false
+    private var postDisplayFrameCallback: Choreographer.FrameCallback? = null
     private var deferredMaintenanceIdleHandler: MessageQueue.IdleHandler? = null
     internal val mirrorSyncScheduleCountForTest = AtomicInteger(0)
     internal val isAudioPlayerInitializedForTest: Boolean
@@ -251,14 +253,27 @@ class MainActivity : FlutterActivity() {
 
     override fun onFlutterUiDisplayed() {
         super.onFlutterUiDisplayed()
-        if (postFramePrewarmStarted) return
+        if (postFramePrewarmStarted || lifecycleCoordinator.isDestroyed) return
         postFramePrewarmStarted = true
         listenForDrops()
+        val appContext = applicationContext
+        val callback = Choreographer.FrameCallback {
+            postDisplayFrameCallback = null
+            if (lifecycleCoordinator.isDestroyed) return@FrameCallback
+            lifecycleCoordinator.postMain {
+                startPostDisplayBootstrap(appContext)
+            }
+        }
+        postDisplayFrameCallback = callback
+        Choreographer.getInstance().postFrameCallback(callback)
+    }
+
+    private fun startPostDisplayBootstrap(appContext: Context) {
+        if (lifecycleCoordinator.isDestroyed) return
         lifecycleCoordinator.invokeChannelMethod(
             HOST_CHANNEL,
             AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED,
         )
-        val appContext = applicationContext
         if (!vaultKeyRequested && prewarmedVaultKey == null) {
             prewarmedVaultKey = lifecycleCoordinator.submitIo(Callable {
                 runCatching {
@@ -1127,6 +1142,10 @@ class MainActivity : FlutterActivity() {
         if (activePowerChannel === ownPowerChannel) {
             activePowerChannel = null
         }
+        postDisplayFrameCallback?.let {
+            runCatching { Choreographer.getInstance().removeFrameCallback(it) }
+        }
+        postDisplayFrameCallback = null
         prewarmedVaultKey?.cancel(false)
         prewarmedVaultKey = null
         deferredMaintenanceIdleHandler?.let {
