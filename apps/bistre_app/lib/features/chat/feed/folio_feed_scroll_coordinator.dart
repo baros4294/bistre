@@ -32,10 +32,9 @@ class FolioFeedScrollCoordinator {
          isMounted: isMounted,
        ) {
     final proj = matchingProjection;
-    _syncPosition(proj.rows, _liveSize());
+    _syncPosition(proj.rows);
     _lastThreadId = controller.activeThread?.id;
     controller.stores.feedUpdates.addListener(_onControllerUpdated);
-    controller.liveTurn.addListener(_onLiveTurnGrew);
     controller.revealRequest.addListener(_onRevealRequested);
     scrollController.addListener(_onScrollPositionChanged);
     if (proj.rows.isNotEmpty) {
@@ -52,13 +51,14 @@ class FolioFeedScrollCoordinator {
   final VoidCallback _onRevealTargetChanged;
 
   final FolioNavRailCooldown navRailCooldown;
-  final ScrollController scrollController = ScrollController();
+  late final ScrollController scrollController = _AnchoredFeedScrollController(
+    shouldAnchorToBottom: _shouldAnchorToBottom,
+  );
   final ValueNotifier<bool> showJumpToLatest = ValueNotifier<bool>(false);
   final ValueNotifier<bool> completionNotice = ValueNotifier<bool>(false);
 
   bool _autoFollow = true;
-  bool _liveScrollScheduled = false;
-  bool _autoFollowOnlyIfBelowMax = true;
+  bool _pendingAppendFollow = false;
   bool _programmaticScroll = false;
   bool _jumpingToLatest = false;
   bool _pendingBottomAnchor = false;
@@ -69,11 +69,16 @@ class FolioFeedScrollCoordinator {
   double? _lastViewport;
   double? _lastMaxExtent;
   late int _lastRowCount;
-  late int _lastStreamLen;
   String? _lastHeadKey;
   String? _lastTailKey;
   String? _lastThreadId;
   String? _appendedRowKey;
+
+  @visibleForTesting
+  double? get debugLastViewport => _lastViewport;
+
+  @visibleForTesting
+  double? get debugLastMaxExtent => _lastMaxExtent;
 
   /// The message being revealed carries this key so it can be scrolled into
   /// view once the lazy list has built it.
@@ -99,7 +104,6 @@ class FolioFeedScrollCoordinator {
     navRailCooldown.dispose();
     controller.liveTurn.setUserScrolling(false);
     controller.stores.feedUpdates.removeListener(_onControllerUpdated);
-    controller.liveTurn.removeListener(_onLiveTurnGrew);
     controller.revealRequest.removeListener(_onRevealRequested);
     scrollController.removeListener(_onScrollPositionChanged);
     scrollController.dispose();
@@ -107,11 +111,10 @@ class FolioFeedScrollCoordinator {
     completionNotice.dispose();
   }
 
-  void _syncPosition(List<EngineRenderRow> rows, int streamLen) {
+  void _syncPosition(List<EngineRenderRow> rows) {
     _lastRowCount = rows.length;
     _lastHeadKey = rows.firstOrNull?.key;
     _lastTailKey = rows.lastOrNull?.key;
-    _lastStreamLen = streamLen;
   }
 
   void _jumpProgrammatically(double offset) {
@@ -125,6 +128,7 @@ class FolioFeedScrollCoordinator {
 
   void _interruptAutoFollow() {
     _autoFollow = false;
+    _pendingAppendFollow = false;
     _jumpingToLatest = false;
     _programmaticScroll = false;
     _pendingBottomAnchor = false;
@@ -139,29 +143,20 @@ class FolioFeedScrollCoordinator {
     });
   }
 
-  void _scheduleAutoFollowJump({bool onlyIfBelowMax = false}) {
-    if (!_autoFollow || _jumpingToLatest) return;
-    if (_liveScrollScheduled) {
-      _autoFollowOnlyIfBelowMax = _autoFollowOnlyIfBelowMax && onlyIfBelowMax;
-      return;
+  bool _shouldAnchorToBottom(
+    ScrollMetrics oldPosition,
+    ScrollMetrics newPosition,
+  ) {
+    if (!_autoFollow || _jumpingToLatest) return false;
+    if (newPosition.viewportDimension < oldPosition.viewportDimension - 0.5) {
+      return true;
     }
-    _liveScrollScheduled = true;
-    _autoFollowOnlyIfBelowMax = onlyIfBelowMax;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final requireBelowMax = _autoFollowOnlyIfBelowMax;
-      _liveScrollScheduled = false;
-      _autoFollowOnlyIfBelowMax = true;
-      if (!_isMounted() ||
-          !_autoFollow ||
-          _jumpingToLatest ||
-          !scrollController.hasClients) {
-        return;
-      }
-      final pos = scrollController.position;
-      if (!requireBelowMax || pos.maxScrollExtent - pos.pixels > 0.5) {
-        _jumpProgrammatically(pos.maxScrollExtent);
-      }
-    });
+    if (newPosition.maxScrollExtent <= oldPosition.maxScrollExtent + 0.5) {
+      return false;
+    }
+    return _pendingAppendFollow ||
+        _anchoringThread ||
+        (controller.isStreaming && controller.uiPrefs.followWhileStreaming);
   }
 
   void _anchorAtBottom([int attempts = 3]) {
@@ -180,39 +175,12 @@ class FolioFeedScrollCoordinator {
     });
   }
 
-  int _liveSize() {
-    final turn = controller.liveTurn.value;
-    var size = (turn?.textLength ?? 0) + (turn?.thinkingLength ?? 0);
-    for (final row in controller.toolApprovalController.toolActivities) {
-      size += 1 + row.outputText.length + (row.diffText?.length ?? 0);
-    }
-    return size;
-  }
-
-  /// Follows the live reply without rebuilding the feed (leaf notifier, no setState).
-  /// Coalesced to at most one post-frame `jumpTo` per frame.
-  void _onLiveTurnGrew() {
-    final len = _liveSize();
-    final grew = len > _lastStreamLen;
-    _lastStreamLen = len;
-    if (!grew ||
-        !controller.uiPrefs.followWhileStreaming ||
-        !_autoFollow ||
-        _jumpingToLatest) {
-      return;
-    }
-    _scheduleAutoFollowJump(onlyIfBelowMax: true);
-  }
-
-  void _handleThreadChanged(
-    String? threadId,
-    List<EngineRenderRow> rows,
-    int streamLen,
-  ) {
+  void _handleThreadChanged(String? threadId, List<EngineRenderRow> rows) {
     _lastThreadId = threadId;
     _appendedRowKey = null;
-    _syncPosition(rows, streamLen);
+    _syncPosition(rows);
     _autoFollow = true;
+    _pendingAppendFollow = false;
     completionNotice.value = false;
     navRailCooldown.reset();
     _codeWrapOverrides.clear();
@@ -227,6 +195,7 @@ class FolioFeedScrollCoordinator {
   void _preservePrependAnchor() {
     // Preserve viewport anchor delta when history prepends above the reader.
     _autoFollow = false;
+    _pendingAppendFollow = false;
     _pendingBottomAnchor = false;
     _anchoringThread = false;
     if (!scrollController.hasClients) return;
@@ -249,21 +218,20 @@ class FolioFeedScrollCoordinator {
     final rowCount = rows.length;
     final headKey = rows.firstOrNull?.key;
     final tailKey = rows.lastOrNull?.key;
-    final streamLen = _liveSize();
 
     final streaming = controller.isStreaming;
     if (_wasStreaming != streaming) completionNotice.value = !streaming;
     _wasStreaming = streaming;
 
     if (threadId != _lastThreadId) {
-      _handleThreadChanged(threadId, rows, streamLen);
+      _handleThreadChanged(threadId, rows);
       return;
     }
     if (_pendingBottomAnchor &&
         threadId != null &&
         (rowCount > 0 || streaming)) {
       _pendingBottomAnchor = false;
-      _syncPosition(rows, streamLen);
+      _syncPosition(rows);
       if (_autoFollow) _anchorAtBottom();
       return;
     }
@@ -272,21 +240,17 @@ class FolioFeedScrollCoordinator {
         _lastRowCount > 0 &&
         tailKey == _lastTailKey &&
         headKey != _lastHeadKey;
-    if (rowCount > _lastRowCount &&
-        tailKey != null &&
-        tailKey != _lastTailKey &&
-        !prepended) {
+    final appended =
+        rowCount > _lastRowCount && tailKey != null && tailKey != _lastTailKey;
+    if (appended && !prepended) {
       _appendedRowKey = tailKey;
     }
-    final grew =
-        (rowCount > _lastRowCount && tailKey != _lastTailKey) ||
-        (streamLen > _lastStreamLen && controller.uiPrefs.followWhileStreaming);
-    _syncPosition(rows, streamLen);
+    _syncPosition(rows);
     if (prepended) {
       _preservePrependAnchor();
       return;
     }
-    if (grew && _autoFollow) _scheduleAutoFollowJump();
+    if (appended && _autoFollow) _pendingAppendFollow = true;
   }
 
   void _onScrollPositionChanged() {
@@ -297,25 +261,17 @@ class FolioFeedScrollCoordinator {
     // Jump to latest, never mid-drag, so a slow upward drag is not pulled back down.
   }
 
-  /// A notice or a taller composer shortens the chat from below; a reader at the bottom
-  /// stays there, so the last reply's usage line is never hidden under the change.
+  /// Tracks vertical depth-0 viewport and content extents while ignoring nested
+  /// horizontal scrollers (such as `FencedCodeCard` code panes).
   bool handleMetrics(ScrollMetricsNotification notification) {
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
     final m = notification.metrics;
-    final shrank =
-        _lastViewport != null && m.viewportDimension < _lastViewport!;
-    final grew =
-        !_programmaticScroll &&
-        _lastMaxExtent != null &&
-        m.maxScrollExtent > _lastMaxExtent! + 0.5 &&
-        (_anchoringThread ||
-            (controller.isStreaming &&
-                controller.uiPrefs.followWhileStreaming));
     _lastViewport = m.viewportDimension;
     _lastMaxExtent = m.maxScrollExtent;
-    if (shrank && _autoFollow) {
-      _scheduleAutoFollowJump();
-    } else if (grew && _autoFollow && m.maxScrollExtent - m.pixels > 0.5) {
-      _scheduleAutoFollowJump(onlyIfBelowMax: true);
+    if (_pendingAppendFollow && m.maxScrollExtent - m.pixels <= 0.5) {
+      _pendingAppendFollow = false;
     }
     return false;
   }
@@ -532,5 +488,56 @@ class FolioFeedScrollCoordinator {
   void selectBranchIndexAndClamp(String parentKey, int index) {
     controller.selectSiblingBranchIndex(parentKey, index);
     _clampIfPastBottom();
+  }
+}
+
+class _AnchoredFeedScrollController extends ScrollController {
+  _AnchoredFeedScrollController({required this.shouldAnchorToBottom});
+
+  final bool Function(ScrollMetrics oldPosition, ScrollMetrics newPosition)
+  shouldAnchorToBottom;
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _AnchoredFeedScrollPosition(
+    physics: physics,
+    context: context,
+    initialPixels: initialScrollOffset,
+    keepScrollOffset: keepScrollOffset,
+    oldPosition: oldPosition,
+    debugLabel: debugLabel,
+    shouldAnchorToBottom: shouldAnchorToBottom,
+  );
+}
+
+class _AnchoredFeedScrollPosition extends ScrollPositionWithSingleContext {
+  _AnchoredFeedScrollPosition({
+    required super.physics,
+    required super.context,
+    super.initialPixels,
+    super.keepScrollOffset,
+    super.oldPosition,
+    super.debugLabel,
+    required this.shouldAnchorToBottom,
+  });
+
+  final bool Function(ScrollMetrics oldPosition, ScrollMetrics newPosition)
+  shouldAnchorToBottom;
+
+  @override
+  bool correctForNewDimensions(
+    ScrollMetrics oldPosition,
+    ScrollMetrics newPosition,
+  ) {
+    if (shouldAnchorToBottom(oldPosition, newPosition) &&
+        !(activity?.isScrolling ?? false) &&
+        newPosition.maxScrollExtent - pixels > 0.5) {
+      correctPixels(newPosition.maxScrollExtent);
+      return false;
+    }
+    return super.correctForNewDimensions(oldPosition, newPosition);
   }
 }
