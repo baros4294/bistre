@@ -13,7 +13,9 @@ pub mod replay;
 mod tests;
 
 use core::fmt;
-use serde::{Deserialize, Serialize};
+use core::hash::{BuildHasherDefault, Hash, Hasher};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::{HashMap, HashSet};
 
 use crate::{BistreError, BistreResult, DiagnosticKey, NodeRole, ToolRiskTier};
 
@@ -32,48 +34,190 @@ pub use replay::{
     project_folded_context, unfold_branch,
 };
 
-/// Content-addressed 64-character lowercase hex BLAKE3 digest identifying a [`DagNode`].
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct NodeId(String);
+const HEX_LUT: &[u8; 16] = b"0123456789abcdef";
+
+const fn lower_hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        _ => None,
+    }
+}
+
+/// Stack-allocated 64-character lowercase hex representation of a [`NodeId`].
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct NodeIdHex([u8; 64]);
+
+impl NodeIdHex {
+    /// Returns the 64-character lowercase hex string slice.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.0).unwrap_or("")
+    }
+
+    /// Returns the raw 64-byte ASCII lowercase hex buffer.
+    #[must_use]
+    pub const fn as_bytes(&self) -> &[u8; 64] {
+        &self.0
+    }
+}
+
+impl core::ops::Deref for NodeIdHex {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        self.as_str()
+    }
+}
+
+impl AsRef<str> for NodeIdHex {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl fmt::Debug for NodeIdHex {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self.as_str(), f)
+    }
+}
+
+impl fmt::Display for NodeIdHex {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Content-addressed 32-byte BLAKE3 digest identifying a [`DagNode`].
+///
+/// Serializes and displays as a 64-character lowercase hex string.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct NodeId([u8; 32]);
 
 impl NodeId {
     /// Parses and validates a 64-character lowercase hex BLAKE3 digest.
     pub fn parse(raw: &str) -> BistreResult<Self> {
-        let valid = raw.len() == 64 && raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-        if !valid {
+        let raw_bytes = raw.as_bytes();
+        if raw_bytes.len() != 64 {
             return Err(BistreError::with_detail(
                 DiagnosticKey::InvalidInput,
                 "invalid_node_id",
             ));
         }
-        Ok(Self(raw.to_owned()))
+        let mut out = [0_u8; 32];
+        for (&[hi_b, lo_b], dst) in raw_bytes.as_chunks::<2>().0.iter().zip(out.iter_mut()) {
+            let (Some(hi), Some(lo)) = (lower_hex_nibble(hi_b), lower_hex_nibble(lo_b)) else {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "invalid_node_id",
+                ));
+            };
+            *dst = (hi << 4) | lo;
+        }
+        Ok(Self(out))
     }
 
     /// Constructs a [`NodeId`] directly from a computed BLAKE3 hash.
     #[must_use]
-    pub fn from_hash(hash: blake3::Hash) -> Self {
-        Self(hash.to_hex().to_string())
+    pub const fn from_hash(hash: blake3::Hash) -> Self {
+        Self(*hash.as_bytes())
     }
 
-    /// Returns the 64-character lowercase hex string slice.
+    /// Returns the raw 32-byte BLAKE3 digest.
     #[must_use]
-    pub fn as_str(&self) -> &str {
+    pub const fn as_bytes(&self) -> &[u8; 32] {
         &self.0
+    }
+
+    /// Formats the digest into a stack-allocated 64-character lowercase hex string.
+    #[must_use]
+    pub fn to_hex(&self) -> NodeIdHex {
+        let mut out = [0_u8; 64];
+        for (&byte, dst) in self.0.iter().zip(out.as_chunks_mut::<2>().0.iter_mut()) {
+            if let (Some(&hi), Some(&lo)) = (
+                HEX_LUT.get(usize::from(byte >> 4)),
+                HEX_LUT.get(usize::from(byte & 0x0f)),
+            ) {
+                *dst = [hi, lo];
+            }
+        }
+        NodeIdHex(out)
+    }
+}
+
+impl Hash for NodeId {
+    #[inline]
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write(&self.0);
+    }
+}
+
+impl fmt::Debug for NodeId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("NodeId")
+            .field(&self.to_hex().as_str())
+            .finish()
     }
 }
 
 impl fmt::Display for NodeId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(self.to_hex().as_str())
     }
 }
 
-impl AsRef<str> for NodeId {
-    fn as_ref(&self) -> &str {
-        &self.0
+impl Serialize for NodeId {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.to_hex().as_str())
     }
 }
+
+impl<'de> Deserialize<'de> for NodeId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct NodeIdVisitor;
+
+        impl serde::de::Visitor<'_> for NodeIdVisitor {
+            type Value = NodeId;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a 64-character lowercase hex BLAKE3 digest")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
+                NodeId::parse(value).map_err(|_| E::custom("invalid_node_id"))
+            }
+        }
+
+        deserializer.deserialize_str(NodeIdVisitor)
+    }
+}
+
+/// Fast prefix hasher for [`NodeId`] keys whose 32 bytes are already a uniform BLAKE3 digest.
+#[derive(Default)]
+pub(super) struct NodeIdHasher(u64);
+
+impl Hasher for NodeIdHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        if let Some((first, _)) = bytes.split_first_chunk::<8>() {
+            self.0 = u64::from_ne_bytes(*first);
+        } else {
+            for &b in bytes {
+                self.0 = self.0.wrapping_mul(31).wrapping_add(u64::from(b));
+            }
+        }
+    }
+}
+
+pub(super) type NodeIdBuildHasher = BuildHasherDefault<NodeIdHasher>;
+pub(super) type NodeIdMap<V> = HashMap<NodeId, V, NodeIdBuildHasher>;
+pub(super) type NodeIdSet = HashSet<NodeId, NodeIdBuildHasher>;
+pub(super) type NodeIdRefSet<'a> = HashSet<&'a NodeId, NodeIdBuildHasher>;
 
 /// Discriminator for the canonical unified Node DAG payload variants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

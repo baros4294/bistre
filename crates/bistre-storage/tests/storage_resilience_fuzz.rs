@@ -630,8 +630,8 @@ fn atomic_commit_manual_continue_clears_wal() -> TestResult {
     let dag = storage.load_thread_dag(&thread_id)?;
     assert_eq!(
         dag.get_ref(&thread_id, "main")
-            .map(|r| r.head_node_id.as_str()),
-        Some(continued.id.as_str())
+            .map(|r| r.head_node_id.to_string()),
+        Some(continued.id)
     );
     assert_eq!(
         storage

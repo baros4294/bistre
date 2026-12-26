@@ -38,22 +38,22 @@ fn dag_persists_deduplicates_branches_refs() -> TestResult {
 
     let a = DagNode::new(
         thread.id.clone(),
-        vec![root.id.clone()],
+        vec![root.id],
         msg_payload(NodeRole::Assistant, "branch a"),
         20,
     )?;
     let b = DagNode::new(
         thread.id.clone(),
-        vec![root.id.clone()],
+        vec![root.id],
         msg_payload(NodeRole::Assistant, "branch b"),
         30,
     )?;
     let fold = DagNode::new(
         thread.id.clone(),
-        vec![a.id.clone(), b.id.clone()],
+        vec![a.id, b.id],
         NodePayload::BranchFold {
             summary: "merged".to_owned(),
-            folded_branch_head: b.id.clone(),
+            folded_branch_head: b.id,
             folded_count: 1,
         },
         40,
@@ -62,14 +62,14 @@ fn dag_persists_deduplicates_branches_refs() -> TestResult {
     storage.put_dag_node(b.clone())?;
     storage.put_dag_node(fold.clone())?;
 
-    storage.set_dag_ref(thread.id.clone(), "main".to_owned(), fold.id.clone())?;
-    storage.set_dag_ref(thread.id.clone(), "branch-a".to_owned(), a.id.clone())?;
+    storage.set_dag_ref(thread.id.clone(), "main".to_owned(), fold.id)?;
+    storage.set_dag_ref(thread.id.clone(), "branch-a".to_owned(), a.id)?;
 
     assert_eq!(
         storage
             .get_dag_ref(&thread.id, "main")?
             .map(|r| r.head_node_id),
-        Some(fold.id.clone())
+        Some(fold.id)
     );
     assert_eq!(storage.list_dag_refs(&thread.id)?.len(), 2);
     assert_eq!(
@@ -122,7 +122,7 @@ fn dag_rejects_tampered_missing_cross_thread() -> TestResult {
 
     let cross = DagNode::new(
         t2.id.clone(),
-        vec![root.id.clone()],
+        vec![root.id],
         msg_payload(NodeRole::Assistant, "cross"),
         3,
     )?;
@@ -172,7 +172,7 @@ fn live_append_node_mirrors_into_dag() -> TestResult {
     let leaf = dag_nodes.last().ok_or("expected mirrored assistant node")?;
     assert_eq!(head_ref.head_node_id, leaf.id);
     assert_eq!(leaf.parents.len(), 1);
-    assert_eq!(leaf.id.as_str(), a.id.as_str());
+    assert_eq!(leaf.id.to_hex().as_str(), a.id.as_str());
 
     storage.delete_thread(thread.id.clone())?;
     assert_eq!(storage.list_dag_nodes(&thread.id, None)?.len(), 0);
@@ -263,8 +263,7 @@ fn persist_branch_fold_roundtrip_unfolds_losslessly() -> TestResult {
     let main_head = dag
         .get_ref(&thread.id, "main")
         .ok_or("missing main ref")?
-        .head_node_id
-        .clone();
+        .head_node_id;
     let req = FoldBranchRequest {
         thread_id: &thread.id,
         head_id: &main_head,
@@ -320,7 +319,7 @@ fn walk_dag_branch_matches_in_memory_linear_branch_with_siblings() -> TestResult
     )?;
     storage.put_dag_node(root.clone())?;
 
-    let mut target_head = root.id.clone();
+    let mut target_head = root.id;
     for i in 0..8_i64 {
         let node = DagNode::new(
             thread.id.clone(),
@@ -328,11 +327,11 @@ fn walk_dag_branch_matches_in_memory_linear_branch_with_siblings() -> TestResult
             msg_payload(NodeRole::Assistant, &format!("main-{i}")),
             10 + i,
         )?;
-        target_head = node.id.clone();
+        target_head = node.id;
         storage.put_dag_node(node)?;
     }
     // Add unrelated sibling branches off root that walk_dag_branch must ignore.
-    let mut side_head = root.id.clone();
+    let mut side_head = root.id;
     for i in 0..20_i64 {
         let node = DagNode::new(
             thread.id.clone(),
@@ -340,7 +339,7 @@ fn walk_dag_branch_matches_in_memory_linear_branch_with_siblings() -> TestResult
             msg_payload(NodeRole::Assistant, &format!("side-{i}")),
             100 + i,
         )?;
-        side_head = node.id.clone();
+        side_head = node.id;
         storage.put_dag_node(node)?;
     }
     let fold = DagNode::new(
@@ -348,7 +347,7 @@ fn walk_dag_branch_matches_in_memory_linear_branch_with_siblings() -> TestResult
         vec![target_head, side_head],
         NodePayload::BranchFold {
             summary: "folded side".to_owned(),
-            folded_branch_head: root.id.clone(),
+            folded_branch_head: root.id,
             folded_count: 20,
         },
         200,
@@ -393,7 +392,7 @@ fn tampered_branch_fold_hash_fails_load_closed() -> TestResult {
     let head = NodeId::parse(&u.id)?;
     let fold = DagNode::new(
         thread.id.clone(),
-        vec![head.clone()],
+        vec![head],
         NodePayload::BranchFold {
             summary: "[Folded 1 nodes]".to_owned(),
             folded_branch_head: head,
@@ -401,7 +400,7 @@ fn tampered_branch_fold_hash_fails_load_closed() -> TestResult {
         },
         10,
     )?;
-    let fold_id = fold.id.as_str().to_owned();
+    let fold_id = fold.id.to_hex().as_str().to_owned();
     storage.persist_branch_fold(&fold, &[], &[], Some("folded"))?;
 
     let conn = rusqlite::Connection::open(&db_path)?;
@@ -474,7 +473,7 @@ fn persist_branch_fold_remaps_side_tables_pins() -> TestResult {
     let old_n2 = NodeId::parse(&n2.id)?;
     let fold = DagNode::new(
         thread.id.clone(),
-        vec![old_n1.clone()],
+        vec![old_n1],
         NodePayload::BranchFold {
             summary: "[Folded 1 nodes]".to_owned(),
             folded_branch_head: old_n1,
@@ -484,24 +483,20 @@ fn persist_branch_fold_remaps_side_tables_pins() -> TestResult {
     )?;
     let new_n2 = DagNode::new(
         thread.id.clone(),
-        vec![fold.id.clone()],
+        vec![fold.id],
         msg_payload(NodeRole::Assistant, "tail-1"),
         200,
     )?;
-    let new_n2_id = new_n2.id.clone();
-    storage.persist_branch_fold(
-        &fold,
-        &[new_n2],
-        &[(old_n2, new_n2_id.clone())],
-        Some("folded"),
-    )?;
+    let new_n2_id = new_n2.id;
+    let new_n2_hex = new_n2_id.to_hex();
+    storage.persist_branch_fold(&fold, &[new_n2], &[(old_n2, new_n2_id)], Some("folded"))?;
 
     let atts = super::list_attachment_nodes(&storage, &thread.id)?;
     assert_eq!(
         atts.iter()
             .find(|(id, _)| id == &att_id)
             .and_then(|(_, nid)| nid.as_deref()),
-        Some(new_n2_id.as_str())
+        Some(new_n2_hex.as_str())
     );
     let todos = storage.list_todos(&thread.id)?;
     let got_todo = todos
@@ -510,22 +505,22 @@ fn persist_branch_fold_remaps_side_tables_pins() -> TestResult {
         .ok_or("missing todo")?;
     assert_eq!(
         got_todo.created_at_node_id.as_deref(),
-        Some(new_n2_id.as_str())
+        Some(new_n2_hex.as_str())
     );
     assert_eq!(
         got_todo.completed_at_node_id.as_deref(),
-        Some(new_n2_id.as_str())
+        Some(new_n2_hex.as_str())
     );
     let cps = storage.list_checkpoints_metadata(&thread.id, 10)?;
     assert_eq!(
         cps.first().and_then(|c| c.node_id.as_deref()),
-        Some(new_n2_id.as_str())
+        Some(new_n2_hex.as_str())
     );
     let pinned = storage.list_pinned_nodes(&thread.id)?;
     assert_eq!(pinned.len(), 1);
     assert_eq!(
         pinned.first().map(|n| n.id.as_str()),
-        Some(new_n2_id.as_str())
+        Some(new_n2_hex.as_str())
     );
     Ok(())
 }
