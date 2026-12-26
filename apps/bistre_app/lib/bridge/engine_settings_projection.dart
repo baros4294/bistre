@@ -29,6 +29,7 @@ String _readPlatform(BinReader r) => switch (r.readU8()) {
 String _readPresentation(BinReader r) => switch (r.readU8()) {
   0 => 'segmented',
   1 => 'option_list',
+  3 => 'searchable_dropdown',
   _ => 'dropdown',
 };
 
@@ -39,10 +40,12 @@ class EngineSettingChoice {
     required this.labelKey,
     this.literalLabel,
     this.icon,
+    this.searchTerms = const [],
   });
 
   final String value, labelKey;
   final String? literalLabel, icon;
+  final List<String> searchTerms;
 }
 
 /// Typed UI control specification projected by Rust for one setting row.
@@ -218,6 +221,11 @@ EngineSettingControlSpec _readControl(BinReader r) => switch (r.readU8()) {
         labelKey: r.readString(),
         literalLabel: r.readOptString(),
         icon: r.readOptString(),
+        searchTerms: List<String>.generate(
+          r.readLen(),
+          (_) => r.readString(),
+          growable: false,
+        ),
       ),
       growable: false,
     );

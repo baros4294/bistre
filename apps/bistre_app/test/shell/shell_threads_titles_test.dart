@@ -223,10 +223,14 @@ void main() {
         c.dismissToast();
         c.openSettings(SettingsTab.general);
         await t.pumpAndSettle(const Duration(milliseconds: 250));
-        await scrollSettingsTo(t, find.text('Tiếng Việt'));
+        final langTrigger = find.byKey(
+          const ValueKey<String>('general_language_dropdown'),
+        );
+        await scrollSettingsTo(t, langTrigger);
+        await tapVisible(t, langTrigger);
         await tapVisible(t, find.text('Tiếng Việt'));
         expect(find.text('Quay lại trò chuyện'), findsOne);
-        await scrollSettingsTo(t, find.text('العربية'));
+        await tapVisible(t, langTrigger);
         await tapVisible(t, find.text('العربية'));
         final ar = find.text('العودة إلى المحادثة');
         expect(ar, findsOne);

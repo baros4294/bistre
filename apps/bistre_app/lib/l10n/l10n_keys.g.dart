@@ -1066,6 +1066,7 @@ enum L10nKey {
   settingsHistoryLimitHint('settings.history_limit_hint'),
   settingsImportAnyway('settings.import_anyway'),
   settingsLanguageHeading('settings.language.heading'),
+  settingsLanguageSearch('settings.language.search'),
   settingsModelContextLimit('settings.model.context_limit'),
   settingsModelFillCatalog('settings.model.fill_catalog'),
   settingsModelInvalidLimit('settings.model.invalid_limit'),

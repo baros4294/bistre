@@ -7,9 +7,11 @@ import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/gallery_gateway.dart' show GalleryGateway;
 import '../support/shell_harness.dart';
 
 void main() {
@@ -282,6 +284,33 @@ void main() {
       final longHeader = tester.getRect(find.byKey(headerKey));
       final longToggle = tester.getRect(find.byKey(toggleKey));
       expect(longToggle.right, closeTo(longHeader.right - 8.0, 1.0));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Branched AI response omits redundant Tip callout while keeping 2/2 switching and inline compare',
+    (tester) async {
+      final gw = GalleryGateway(connected: true);
+      final h = await ShellHarness.pump(tester, gateway: gw);
+      addTearDown(h.dispose);
+
+      expect(find.textContaining('Tip: Switch between versions'), findsNothing);
+      expect(find.text('2 / 2'), findsWidgets);
+
+      final prevBtn = find.bySemanticsLabel('Previous version');
+      expect(prevBtn, findsWidgets);
+      await tester.tap(prevBtn.first);
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 2'), findsWidgets);
+
+      final compareBtn = find.bySemanticsLabel(
+        h.l10n.t(L10nKey.chatBranchCompare),
+      );
+      expect(compareBtn, findsWidgets);
+      await tester.tap(compareBtn.first);
+      await tester.pumpAndSettle();
+      expect(find.byType(InlineBranchCompareCard), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

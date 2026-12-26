@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_color_picker.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
-import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_slash_commands.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
@@ -12,6 +12,7 @@ import 'package:bistre_app/features/settings/shell/schema_settings_sheet.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -873,8 +874,45 @@ void main() {
     },
   );
 
+  test('filterDropdownOptions matches English, native, locale code, diacritics, fuzzy subsequences, and empty state', () {
+    const options = <BistreDropdownOption<String>>[
+      BistreDropdownOption(
+        value: 'en',
+        label: 'English',
+        badge: 'EN',
+        searchTerms: ['English', 'en'],
+      ),
+      BistreDropdownOption(
+        value: 'vi',
+        label: 'Tiếng Việt',
+        badge: 'VI',
+        searchTerms: ['Vietnamese', 'Tiếng Việt', 'vi'],
+      ),
+      BistreDropdownOption(
+        value: 'ar',
+        label: 'العربية',
+        badge: 'AR',
+        searchTerms: ['Arabic', 'العربية', 'ar'],
+      ),
+    ];
+
+    expect(filterDropdownOptions(options, 'viet').map((o) => o.value), ['vi']);
+    expect(filterDropdownOptions(options, 'tieng').map((o) => o.value), ['vi']);
+    expect(filterDropdownOptions(options, 'vtnm').map((o) => o.value), ['vi']);
+    expect(filterDropdownOptions(options, 'arab').map((o) => o.value), ['ar']);
+    expect(filterDropdownOptions(options, 'العربية').map((o) => o.value), [
+      'ar',
+    ]);
+    expect(
+      filterDropdownOptions(options, 'en').map((o) => o.value).first,
+      'en',
+    );
+    expect(filterDropdownOptions(options, 'ngl').map((o) => o.value), ['en']);
+    expect(filterDropdownOptions(options, 'klingon'), isEmpty);
+  });
+
   testWidgets(
-    'Compact Interface Language selector switches locales cleanly and stays safe at 320 dp @ 200%',
+    'general.language renders compact searchable vertical dropdown with fuzzy filtering and keyboard nav',
     (tester) async {
       final gw = RecordingStubGateway();
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -898,27 +936,53 @@ void main() {
       );
 
       expect(find.text('Interface language'), findsOneWidget);
-      final segFinder = find.byType(BistreSegmentedControl<String>);
-      expect(segFinder, findsOneWidget);
-      final expanders = find.descendant(
-        of: segFinder,
-        matching: find.byType(TapTargetExpander),
+      expect(find.byType(BistreSegmentedControl<String>), findsNothing);
+      final dropdownFinder = find.byKey(
+        const ValueKey<String>('general_language_dropdown'),
       );
-      expect(expanders, findsNWidgets(3));
-      for (final el in expanders.evaluate()) {
-        expect(
-          (el.widget as TapTargetExpander).minSize,
-          greaterThanOrEqualTo(44.0),
-        );
-      }
+      expect(dropdownFinder, findsOneWidget);
 
-      await tester.tap(find.text('Tiếng Việt'));
+      await tester.tap(dropdownFinder);
       await tester.pumpAndSettle();
-      expect(ctrl.settings.locale, 'vi');
+      final searchInput = find.byKey(
+        const ValueKey<String>('bistre_dropdown_search_input'),
+      );
+      expect(searchInput, findsOneWidget);
 
-      await tester.tap(find.text('العربية'));
+      await tester.enterText(searchInput, 'viet');
+      await tester.pumpAndSettle();
+      expect(find.text('Tiếng Việt'), findsOneWidget);
+      expect(find.text('العربية'), findsNothing);
+
+      await tester.enterText(searchInput, 'zzz-none');
+      await tester.pumpAndSettle();
+      expect(find.text('No matches'), findsOneWidget);
+
+      await tester.enterText(searchInput, 'arab');
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(ctrl.settings.locale, 'ar');
+
+      await tester.tap(dropdownFinder);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(searchInput, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'general.language searchable dropdown stays overflow-free at 320 dp @ 200% and RTL Arabic',
+    (tester) async {
+      final gw = RecordingStubGateway();
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_locale_a11y');
+      await ctrl.refreshSettingsProjection();
 
       for (final locale in const ['en', 'vi', 'ar']) {
         await pumpFresh(
@@ -934,8 +998,19 @@ void main() {
           locale: locale,
           settle: true,
         );
-        expect(find.byType(BistreSegmentedControl<String>), findsOneWidget);
+        final trigger = find.byKey(
+          const ValueKey<String>('general_language_dropdown'),
+        );
+        expect(trigger, findsOneWidget);
+        await tester.tap(trigger);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('bistre_dropdown_search_input')),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
       }
     },
   );

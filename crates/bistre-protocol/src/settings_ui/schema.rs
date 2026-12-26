@@ -194,6 +194,7 @@ pub enum SettingPlatform {
 pub enum ChoicePresentation {
     Segmented,
     OptionList,
+    SearchableDropdown,
     #[default]
     #[serde(other)]
     Dropdown,
@@ -208,6 +209,8 @@ pub struct ControlChoice {
     pub literal_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub search_terms: Vec<String>,
 }
 
 /// Typed UI control specification projected from Rust for generic rendering in Flutter.
