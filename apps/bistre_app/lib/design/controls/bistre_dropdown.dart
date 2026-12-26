@@ -271,6 +271,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       preferAbove: widget.preferAbove,
       preferBelow: !widget.preferAbove,
       reduceMotionOverride: widget.reduceMotionOverride,
+      restoreFocusOnlyIfUnclaimed: true,
       surfaceKey: const ValueKey<String>('bistre_dropdown_menu'),
       padding: const EdgeInsetsDirectional.all(5),
       borderRadius: BistreRadius.r10,
