@@ -167,6 +167,11 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
         "guard-and-lint",
         "workflow-security",
     },
+    ".github/scripts/gradle-maven-mirror.init.gradle.kts": {
+        "android-arm64-16kb",
+        "guard-and-lint",
+        "workflow-security",
+    },
     ".github/scripts/ensure-windows-unzip.sh": {
         "rust-windows",
         "flutter-desktop-windows",
@@ -197,6 +202,14 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
         "workflow-security",
     },
     ".github/scripts/test_ci_scripts.py": {
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/prune_caches.py": {
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/test_prune_caches.py": {
         "guard-and-lint",
         "workflow-security",
     },
@@ -515,6 +528,8 @@ def plan_single_pr(
             elif f.startswith(".github/scripts/"):
                 script_jobs = GITHUB_SCRIPT_JOBS.get(f, ALL_JOBS)
                 extra_jobs.update(script_jobs)
+                if f == ".github/scripts/gradle-maven-mirror.init.gradle.kts":
+                    has_direct_android_edit = True
                 if len(script_jobs) == len(ALL_JOBS):
                     has_dart_guard = True
                     has_rust_full_workspace = True

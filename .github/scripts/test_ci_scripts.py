@@ -209,6 +209,46 @@ class CiPlannerTests(unittest.TestCase):
         )
         self.assertEqual(unknown_main["selected_jobs"], ci_planner.ALL_JOBS)
 
+    def test_all_github_scripts_are_mapped_in_github_script_jobs(self) -> None:
+        unmapped = []
+        for path in sorted(SCRIPTS_DIR.rglob("*")):
+            if path.is_dir():
+                continue
+            rel_parts = path.relative_to(SCRIPTS_DIR).parts
+            if "__pycache__" in rel_parts or path.suffix == ".pyc":
+                continue
+            rel_path = f".github/scripts/{path.relative_to(SCRIPTS_DIR).as_posix()}"
+            if rel_path == ".github/scripts/ci_planner.py":
+                continue
+            if rel_path not in ci_planner.GITHUB_SCRIPT_JOBS:
+                unmapped.append(rel_path)
+        self.assertEqual(
+            unmapped,
+            [],
+            f"Unmapped scripts under .github/scripts/ (add to GITHUB_SCRIPT_JOBS): {unmapped}",
+        )
+
+        for script_path in (
+            ".github/scripts/prune_caches.py",
+            ".github/scripts/test_prune_caches.py",
+        ):
+            plan = ci_planner.plan_single_pr([script_path], NO_FLAGS)
+            self.assertEqual(plan["selected_jobs"], ["guard-and-lint", "workflow-security"])
+            self.assertFalse(plan["dart_guard"])
+            self.assertFalse(plan["rust_full_workspace"])
+
+        gradle_script = ".github/scripts/gradle-maven-mirror.init.gradle.kts"
+        for is_main in (False, True):
+            gradle_plan = ci_planner.plan_single_pr(
+                [gradle_script], NO_FLAGS, is_main_commit=is_main
+            )
+            self.assertEqual(
+                gradle_plan["selected_jobs"],
+                ["guard-and-lint", "workflow-security", "android-arm64-16kb"],
+            )
+            self.assertFalse(gradle_plan["dart_guard"])
+            self.assertFalse(gradle_plan["rust_full_workspace"])
+
     def test_inspect_git_diff_flags_lockfile_and_ffi_abi(self) -> None:
         lock_flags = ci_planner.inspect_git_diff_flags("", "", ["pubspec.lock"])
         self.assertTrue(lock_flags["touches_lockfile"])
