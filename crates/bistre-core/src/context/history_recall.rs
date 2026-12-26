@@ -25,16 +25,35 @@ const SNIPPET_CHARS: usize = 240;
 const MAX_OPEN_CHARS: usize = 8_000;
 const MAX_STEP_LABEL_CHARS: usize = 80;
 
+/// Returns `true` when `node` represents condensed, folded, spilled, or masked history.
+#[must_use]
+pub(crate) fn is_condensed_node(n: &NodeRecord) -> bool {
+    let is_fold_meta = n.provider_meta_json.as_deref().is_some_and(|raw| {
+        raw.contains("\"branch_fold\"")
+            && match serde_json::from_str::<Value>(raw) {
+                Ok(v) => v.get("branch_fold").and_then(Value::as_bool) == Some(true),
+                Err(_) => false,
+            }
+    });
+    is_fold_meta
+        || n.content.contains("[Folded ")
+        || n.content.contains("[tool output masked;")
+        || n.content.contains("[tool output spilled:")
+        || n.content.contains("[omitted")
+        || n.content.contains("[masked")
+        || n.content.contains("[trimmed")
+}
+
+/// Returns `true` when any node in `history` is condensed, folded, spilled, or masked.
+#[must_use]
+pub(crate) fn has_condensed_history(history: &[NodeRecord]) -> bool {
+    history.iter().any(is_condensed_node)
+}
+
 /// Adds both tools strictly at the deterministic tail of `canonical_schemas` whenever
 /// any message in `history` is condensed, masked, compacted, or trimmed and tools are on.
 pub(crate) fn offer(catalog: &mut ActiveToolCatalog, history: &[NodeRecord]) {
-    let any_condensed = history.iter().any(|n| {
-        n.content.contains("[tool output spilled:")
-            || n.content.contains("[omitted")
-            || n.content.contains("[masked")
-            || n.content.contains("[trimmed")
-    });
-    if catalog.trust_preset == TrustPreset::Off || !any_condensed {
+    if catalog.trust_preset == TrustPreset::Off || !has_condensed_history(history) {
         return;
     }
     for (name, schema) in [(OPEN, open_schema()), (SEARCH, search_schema())] {
@@ -103,7 +122,18 @@ fn active_branch(
         .and_then(|t| t.active_head_node_id)
         .ok_or_else(|| crate::tool_spill::err_not_found("no_messages"))?;
     let excluded = crate::context_exclusion::load(storage, thread_id)?;
-    let branch = crate::context_exclusion::apply(storage.list_branch(thread_id, &head)?, &excluded);
+    let raw_branch = if let Ok(head_id) = bistre_protocol::NodeId::parse(&head) {
+        let dag = storage.load_thread_dag(thread_id)?;
+        if dag.get(&head_id).is_some() {
+            let unfolded = bistre_protocol::dag::unfold_branch(&dag, &head_id)?;
+            bistre_protocol::dag::project_dag_nodes_to_records(&unfolded)
+        } else {
+            storage.list_branch(thread_id, &head)?
+        }
+    } else {
+        storage.list_branch(thread_id, &head)?
+    };
+    let branch = crate::context_exclusion::apply(raw_branch, &excluded);
     let pin = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
     Ok((branch, pin))
 }

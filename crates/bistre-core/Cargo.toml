@@ -24,10 +24,6 @@ name = "office_text_alloc"
 required-features = ["heavy-tests"]
 
 [[test]]
-name = "sandbox_confinement_redteam"
-required-features = ["heavy-tests"]
-
-[[test]]
 name = "privacy_fail_closed_proptest"
 required-features = ["heavy-tests"]
 

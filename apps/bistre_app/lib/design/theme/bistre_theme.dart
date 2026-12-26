@@ -404,31 +404,40 @@ class BistreThemeData {
 
   List<BoxShadow> _cachedShadow(
     bool floating,
-    (double, double, double) dark,
-    (double, double, double) light,
+    (double, double, double, double, double, double) dark,
+    (double, double, double, double, double, double) light,
   ) {
     if (reducedEffects) return const <BoxShadow>[];
     final key = (floating, isDark, scrim, inkPrimary);
     return _shadowCache[key] ??= () {
       if (_shadowCache.length >= 16) _shadowCache.clear();
-      final spec = isDark ? dark : light;
+      final s = isDark ? dark : light;
+      final tint = isDark ? scrim : inkPrimary;
       return List<BoxShadow>.unmodifiable(<BoxShadow>[
         BoxShadow(
-          color: (isDark ? scrim : inkPrimary).withValues(alpha: spec.$1),
-          blurRadius: spec.$2,
-          offset: Offset(0, spec.$3),
+          color: tint.withValues(alpha: s.$1),
+          blurRadius: s.$2,
+          offset: Offset(0, s.$3),
+        ),
+        BoxShadow(
+          color: tint.withValues(alpha: s.$4),
+          blurRadius: s.$5,
+          offset: Offset(0, s.$6),
         ),
       ]);
     }();
   }
 
-  /// Soft warm diffused shadow for elevated surfaces and tactile active controls (cached).
-  List<BoxShadow> get cardShadow =>
-      _cachedShadow(false, (0.42, 8, 2), (0.06, 6, 1));
+  /// Layered warm ambient + key shadow for elevated cards and active controls (cached).
+  List<BoxShadow> get cardShadow => _cachedShadow(
+    false,
+    (0.34, 10, 3, 0.22, 2, 1),
+    (0.06, 10, 3, 0.05, 2, 1),
+  );
 
-  /// Single-pass architectural shadow for floating composer, popovers, and drawers (cached).
+  /// Layered architectural shadow for floating composer, popovers, and drawers (cached).
   List<BoxShadow> get floatingShadow =>
-      _cachedShadow(true, (0.58, 16, 6), (0.10, 14, 5));
+      _cachedShadow(true, (0.50, 22, 8, 0.28, 5, 2), (0.11, 22, 8, 0.06, 4, 1));
 
   static const BistreThemeData warmSepia = BistreThemeData(
     isDark: false,

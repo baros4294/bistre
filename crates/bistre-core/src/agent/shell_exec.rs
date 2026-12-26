@@ -152,14 +152,18 @@ fn has_unsafe_arg(exe: &str, argv: &[&str]) -> bool {
 }
 
 fn validate_safe_subcommand_and_flags(exe: &str, argv: &[&str]) -> Option<String> {
-    const RG: &str = "--pre --pre-glob --preprocessor --follow --search-zip";
-    const FD: &str = "--exec --exec-batch --follow --base-directory --search-path";
+    const RG: &str = "--pre --pre-glob --preprocessor --follow --search-zip \
+        --hidden --no-ignore --no-ignore-dot --no-ignore-vcs --no-ignore-parent \
+        --no-ignore-global --unrestricted";
+    const FD: &str = "--exec --exec-batch --follow --base-directory --search-path \
+        --hidden --no-ignore --no-ignore-dot --no-ignore-vcs --no-ignore-parent \
+        --no-ignore-global --unrestricted";
     if argv.is_empty() || has_unsafe_arg(exe, argv) {
         return None;
     }
     match exe {
-        "rg" => (!has_blocked_flag(argv, RG, "Lz", None)).then(|| "rg".to_owned()),
-        "fd" => (!has_blocked_flag(argv, FD, "xXL", None)).then(|| "fd".to_owned()),
+        "rg" => (!has_blocked_flag(argv, RG, "Lz.u", None)).then(|| "rg".to_owned()),
+        "fd" => (!has_blocked_flag(argv, FD, "xXLHIu.", None)).then(|| "fd".to_owned()),
         "go" => validate_go_args(argv),
         "make" | "just" | "gradle" | "gradlew" => validate_build_runner_args(exe, argv),
         _ => validate_other_scoped_tool(exe, argv),

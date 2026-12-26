@@ -40,10 +40,6 @@ impl TrustPreset {
 pub(crate) fn default_theme() -> String {
     "system".to_owned()
 }
-/// Messenger bubbles by default; the document/page view stays one tap away.
-pub(crate) fn default_layout_mode() -> String {
-    "bubbles".to_owned()
-}
 pub(crate) fn default_locale() -> String {
     "en".to_owned()
 }
@@ -127,8 +123,6 @@ impl UnattendedPolicy {
 pub struct AppSettings {
     #[serde(default = "default_theme")]
     pub theme: String,
-    #[serde(default = "default_layout_mode")]
-    pub layout_mode: String,
     #[serde(default = "default_locale")]
     pub locale: String,
     #[serde(default = "default_trust_preset")]
@@ -249,7 +243,6 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             theme: default_theme(),
-            layout_mode: default_layout_mode(),
             locale: default_locale(),
             trust_preset: default_trust_preset(),
             wallet_daily_ceiling_micros: default_wallet_ceiling(),

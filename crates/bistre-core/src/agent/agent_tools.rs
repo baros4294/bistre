@@ -479,9 +479,12 @@ pub(crate) async fn dispatch_single_tool(
                 .ok_or_else(|| err_invalid("web_search_off"))?;
             crate::web_tools::tool_web_search_with_endpoint(&services.web, q, max, ep).await
         }
-        "skill_load" => {
-            crate::tools::skills::dispatch_skill_load(storage, &catalog.workspace_roots, args)
-        }
+        "skill_load" => crate::tools::skills::dispatch_skill_load(
+            storage,
+            &catalog.workspace_roots,
+            Some(thread_id),
+            args,
+        ),
         "blob_grep" => {
             let (blob, pat) = (
                 ac::req_str(args, "blob_id")?.to_owned(),

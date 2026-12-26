@@ -185,6 +185,7 @@ impl StepTestHarness {
             accumulated_res: None,
             manual_continue_source_id: None,
             disable_chain_next_step: false,
+            overflow_compacted_step: None,
             resume_paused: false,
             last_workspace_root: None,
             frozen_prefix: super::prefix::FrozenPrefixState::default(),
@@ -500,5 +501,172 @@ async fn auto_branch_fold_projects_renders_unfolds() -> Result<(), Box<dyn std::
         })
         .collect();
     assert_eq!(recovered, expected);
+    Ok(())
+}
+
+#[tokio::test]
+async fn folded_thread_paginated_keeps_banner_only() -> Result<(), Box<dyn std::error::Error>> {
+    use bistre_protocol::dag::NodeId;
+    use bistre_protocol::{DagNode, NodePayload, RenderProjectionRequest, RenderRowKind};
+
+    let dir = tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let storage = engine.storage();
+    let thread = storage.create_thread(None, "PagedFold", ThreadMode::Act, None, None)?;
+    let root = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "r0".to_owned(),
+        None,
+    )?;
+    let root_id = NodeId::parse(&root.id)?;
+
+    // Sibling branch with its own fold that must not leak onto the active branch.
+    let sib_fold = DagNode::new(
+        thread.id.clone(),
+        vec![root_id.clone()],
+        NodePayload::BranchFold {
+            summary: "[Folded 99 sibling]".to_owned(),
+            folded_branch_head: root_id.clone(),
+            folded_count: 99,
+        },
+        10,
+    )?;
+    storage.persist_branch_fold(&sib_fold, &[], &[], Some("sibling"))?;
+
+    // Active branch fold followed by >80 nodes so default limit (80) has_earlier == true.
+    let active_fold = DagNode::new(
+        thread.id.clone(),
+        vec![root_id.clone()],
+        NodePayload::BranchFold {
+            summary: "[Folded 1 active]".to_owned(),
+            folded_branch_head: root_id,
+            folded_count: 1,
+        },
+        20,
+    )?;
+    let mut parent = storage
+        .persist_branch_fold(&active_fold, &[], &[], Some("folded"))?
+        .as_str()
+        .to_owned();
+    for i in 0..84 {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let n = storage.append_node(
+            thread.id.clone(),
+            Some(parent),
+            role,
+            format!("turn-{i}"),
+            None,
+        )?;
+        parent = n.id;
+    }
+
+    let proj = engine
+        .get_thread_render_projection(RenderProjectionRequest {
+            thread_id: thread.id,
+            selected_children: std::collections::BTreeMap::new(),
+            show_thinking_cards: true,
+            show_tool_cards: true,
+            is_streaming: false,
+            streaming_text: None,
+            streaming_thinking: None,
+            before_node_id: None,
+            limit: None,
+        })
+        .await?;
+    assert!(proj.has_earlier);
+    let banners: Vec<_> = proj
+        .rows
+        .iter()
+        .filter(|r| r.kind == RenderRowKind::BranchFoldBanner)
+        .collect();
+    assert_eq!(banners.len(), 1);
+    assert_eq!(
+        banners.first().map(|r| r.body.as_str()),
+        Some("[Folded 1 active]")
+    );
+    assert!(
+        proj.rows
+            .iter()
+            .filter(|r| r.kind == RenderRowKind::UserMessage)
+            .all(|r| !r.body.contains("[Folded "))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn reserve_step_budget_enforces_thread_cap_priority_multiplier_and_code_fee()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::provider_prefs::ProviderAdvancedPrefs;
+    use crate::registry::ModelRates;
+    use bistre_protocol::{DiagnosticKey, MoneyMicros, ServiceTier};
+
+    let harness = StepTestHarness::new(2, 0)?;
+    let rates = ModelRates {
+        input_per_mtok: 2_000_000,
+        output_per_mtok: 8_000_000,
+        per_search_micros: Some(10_000),
+        per_code_session_micros: Some(30_000),
+        ..ModelRates::default()
+    };
+    let mut run = harness.durable_run();
+    run.model_rates = Some(rates.clone());
+    let mut prov_adv = ProviderAdvancedPrefs {
+        service_tier: ServiceTier::Priority,
+        paid_provider_tools: true,
+        ..ProviderAdvancedPrefs::default()
+    };
+    prov_adv.model_overrides.insert(
+        TEST_CHAT_MODEL.to_owned(),
+        crate::provider_prefs::ModelOverride {
+            input_per_mtok: Some(2_000_000),
+            output_per_mtok: Some(8_000_000),
+            ..Default::default()
+        },
+    );
+    let catalog = crate::agent_tools::resolve_active_tool_catalog(
+        &harness.storage,
+        Some(&harness.thread_id),
+        ThreadMode::Act,
+    )?;
+
+    // Base 100k tokens * $2/M * 2x = 400k; schema 50k * $2/M * 2x = 200k; search 10k + code 30k = 640k total.
+    let (base_res, extra_res, total_est) = run
+        .reserve_step_budget(&prov_adv, &[], &catalog, (100_000, 50_000))
+        .await
+        .map_err(|(err, _)| err)?;
+    assert_eq!(total_est, 150_000);
+    assert!(base_res.is_some());
+    assert_eq!(extra_res.len(), 1);
+    let reserved = harness.storage.sum_wallet_spend_since_micros(0)?;
+    assert_eq!(reserved, MoneyMicros::from_micros(640_000));
+    drop(extra_res);
+    drop(base_res);
+    assert_eq!(
+        harness.storage.sum_wallet_spend_since_micros(0)?,
+        MoneyMicros::ZERO
+    );
+
+    // Per-thread spend cap above base (400k) but below base + surcharge (640k) must deny.
+    harness.storage.set_kv_meta(
+        format!("thread_spend_limit:{}", harness.thread_id),
+        "500000".to_owned(),
+    )?;
+    let err = run
+        .reserve_step_budget(&prov_adv, &[], &catalog, (100_000, 50_000))
+        .await
+        .err()
+        .ok_or("expected thread spend cap rejection")?;
+    assert_eq!(err.0.key, DiagnosticKey::WalletCeilingExceeded);
+    assert_eq!(
+        harness.storage.sum_wallet_spend_since_micros(0)?,
+        MoneyMicros::ZERO
+    );
     Ok(())
 }

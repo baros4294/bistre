@@ -263,3 +263,18 @@ fn commit_failure_preserves_cost_delta_and_finalizes_failed() {
         }]
     );
 }
+
+#[test]
+fn sleep_paused_allows_live_worker_completion_and_parking() {
+    for target in [
+        RunStatus::Completed,
+        RunStatus::Incomplete,
+        RunStatus::WaitingApproval,
+        RunStatus::WaitingForTasks,
+    ] {
+        assert!(
+            validate_run_status_transition("r-sleep", RunStatus::SleepPaused, target).is_ok(),
+            "SleepPaused -> {target:?} should be allowed"
+        );
+    }
+}

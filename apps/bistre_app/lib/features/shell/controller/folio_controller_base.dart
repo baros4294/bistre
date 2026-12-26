@@ -473,14 +473,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void onToolActivityEvent(BistreEvent event);
   Future<void> handleHostActionRequested(HostActionRequestedEvent event);
 
-  void closeInlineEditor({bool respectGuard = false}) {
-    if (prefs.dismissAssistantEditor(respectGuard: respectGuard)) {
-      notify(StoreMask.prefs);
-    }
-  }
-
-  void dismissAssistantEditor() => closeInlineEditor(respectGuard: true);
-
   @override
   void dispose() {
     session.disposed = true;

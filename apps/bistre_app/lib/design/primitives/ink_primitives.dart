@@ -287,6 +287,16 @@ class _EngravedButtonState extends State<EngravedButton> {
           hoverScale: 1.012,
           builder: (context, hovered, focused) {
             // Disabled buttons stay legible: no fill, visible outline, muted ink (zero saveLayer).
+            final destructiveTint = BistreHsv.blendOver(
+              theme.statusErr.withValues(
+                alpha: _pressed
+                    ? (theme.isDark ? 0.22 : 0.14)
+                    : hovered
+                    ? (theme.isDark ? 0.16 : 0.10)
+                    : (theme.isDark ? 0.10 : 0.05),
+              ),
+              theme.bgElevated,
+            );
             final bg = !enabled
                 ? theme.bgElevated.withValues(alpha: 0)
                 : widget.primary
@@ -297,6 +307,8 @@ class _EngravedButtonState extends State<EngravedButton> {
                           amount: _pressed ? 0.14 : 0.07,
                         )
                       : theme.accentWax)
+                : widget.destructive
+                ? destructiveTint
                 : (hovered || _pressed
                       ? BistreHsv.blendOver(theme.hoverTint, theme.bgElevated)
                       : theme.bgElevated);
@@ -325,7 +337,11 @@ class _EngravedButtonState extends State<EngravedButton> {
                   size: widget.iconSize ?? (widget.compact ? 13 : 14),
                   color:
                       widget.iconColor ??
-                      (widget.primary ? fg : theme.inkSecondary),
+                      (widget.primary
+                          ? fg
+                          : widget.destructive
+                          ? theme.statusErr
+                          : theme.inkSecondary),
                 );
             Widget tint(Widget w) =>
                 enabled ? w : BistreIconTintScope(color: fg, child: w);
@@ -409,14 +425,21 @@ class WaxSealBadge extends StatelessWidget {
       WaxSealStatus.error => theme.statusErr,
       WaxSealStatus.neutral => theme.inkSecondary,
     };
+    final fill = BistreHsv.blendOver(
+      accent.withValues(alpha: theme.isDark ? 0.14 : 0.08),
+      theme.bgSurface,
+    );
+    final border = theme.reducedEffects
+        ? accent
+        : accent.withValues(alpha: theme.isDark ? 0.42 : 0.34);
 
     return Semantics(
       label: label,
       child: bistrePanel(
-        theme.bgSurface,
+        fill,
         radius: BistreRadius.full,
-        border: accent,
-        padding: BistreSpacing.xy(BistreSpacing.s12, 6),
+        border: border,
+        padding: BistreSpacing.xy(10, 4),
         child: bistreRow([
           CustomPaint(
             size: const Size.square(10),

@@ -231,7 +231,7 @@ pub(crate) fn append_agent_prompt_context_with_home(
     append_prompt_section(prompt, &static_instr);
 
     if tools_on {
-        let skills_section = skills::build_skills_index_section(storage, &roots);
+        let skills_section = skills::build_skills_index_section(storage, &roots, Some(thread_id));
         append_prompt_section(prompt, &skills_section);
     }
 
@@ -293,11 +293,12 @@ fn format_memory_entries(
     let output_text = if items.is_empty() {
         empty_msg.to_owned()
     } else {
-        items
+        let body = items
             .iter()
             .map(|m| format!("[{}] ({}) {}: {}", m.id, m.scope, m.key, m.content))
             .collect::<Vec<_>>()
-            .join("\n")
+            .join("\n");
+        crate::tools::untrusted::wrap_untrusted("saved_memory", &body)
     };
     ok_tool_output(
         "agent_memory",

@@ -186,7 +186,7 @@ fn mutation_validation_fails_closed_without_mutating() {
     assert_eq!(u, orig_u);
 }
 
-fn slash_verb_parity_cases() -> [(&'static str, SettingMutation); 9] {
+fn slash_verb_parity_cases() -> [(&'static str, SettingMutation); 8] {
     [
         (
             "/theme dark",
@@ -200,13 +200,6 @@ fn slash_verb_parity_cases() -> [(&'static str, SettingMutation); 9] {
             SettingMutation {
                 id: SettingId::FontSizePx,
                 value: SettingValue::Int(18),
-            },
-        ),
-        (
-            "/layout document",
-            SettingMutation {
-                id: SettingId::LayoutMode,
-                value: SettingValue::Text("open_folio".to_owned()),
             },
         ),
         (
@@ -315,6 +308,30 @@ fn reasoning_effort_uses_localized_keys_and_locale_keeps_autonyms()
     assert_eq!(
         autonyms,
         vec![Some("English"), Some("Tiếng Việt"), Some("العربية")]
+    );
+    Ok(())
+}
+
+#[test]
+fn unknown_settings_keys_deserialize_cleanly_without_ui_projection()
+-> Result<(), Box<dyn std::error::Error>> {
+    let settings: AppSettings = serde_json::from_str(r#"{"layout_mode":"open_folio"}"#)?;
+    assert_eq!(settings, AppSettings::default());
+
+    let legacy_id: SettingId = serde_json::from_str(r#""layout_mode""#)?;
+    assert_eq!(legacy_id, SettingId::Unknown);
+
+    assert!(parse_slash_setting("/layout document").is_none());
+
+    let proj = project_settings(&settings, &UiPrefsRecord::default());
+    let has_layout_row = proj
+        .sections
+        .iter()
+        .flat_map(|sec| sec.rows.iter())
+        .any(|row| row.anchor_key == "appearance.layout");
+    assert!(
+        !has_layout_row,
+        "unknown settings keys must not project into UI rows"
     );
     Ok(())
 }

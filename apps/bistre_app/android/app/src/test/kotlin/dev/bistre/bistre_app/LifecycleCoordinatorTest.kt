@@ -205,6 +205,12 @@ class LifecycleCoordinatorTest {
                 "Keep-alive must be <= 3s so idle thread exits before 10s PSS capture",
                 pool.getKeepAliveTime(TimeUnit.SECONDS) <= 3L,
             )
+            val priority = coordinator.submitIo(Callable { Thread.currentThread().priority })?.get(3, TimeUnit.SECONDS)
+            assertEquals(
+                "bistre-android-io must run at Thread.MIN_PRIORITY to avoid preempting cold-start UI/Raster threads",
+                Thread.MIN_PRIORITY,
+                priority,
+            )
         } finally {
             coordinator.destroy()
         }

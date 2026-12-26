@@ -152,9 +152,11 @@ Widget tonalAccentSurface(
   Widget child, {
   EdgeInsetsGeometry? padding,
 }) => bistrePanel(
-  theme.accentWax.withValues(alpha: theme.isDark ? 0.12 : 0.08),
+  theme.accentWax.withValues(alpha: theme.isDark ? 0.11 : 0.07),
   radius: BistreRadius.card,
-  border: theme.accentWax.withValues(alpha: 0.35),
+  border: theme.reducedEffects
+      ? theme.accentWax
+      : theme.accentWax.withValues(alpha: theme.isDark ? 0.28 : 0.22),
   child: padding?.pad(child) ?? child,
 );
 

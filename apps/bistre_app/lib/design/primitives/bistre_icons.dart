@@ -45,7 +45,6 @@ enum BistreUiIcon {
   moon('moon'),
   systemTheme('system_theme'),
   document('document'),
-  bubbles('bubbles'),
   key('key'),
   server('server'),
   eye('eye'),

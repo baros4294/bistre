@@ -204,11 +204,23 @@ pub(crate) fn handle_power_event(
         }
         SystemPowerEvent::DidResume => {
             crate::providers::note_app_resumed();
-            reconcile_interrupted_runs(storage, settings, events_tx, spent_today)
+            reconcile_runs_filtered(
+                storage,
+                settings,
+                events_tx,
+                spent_today,
+                ReconcileScope::LiveWake,
+            )
         }
         SystemPowerEvent::NetworkRestored => {
             crate::providers::note_app_resumed();
-            reconcile_runs_filtered(storage, settings, events_tx, spent_today, false)
+            reconcile_runs_filtered(
+                storage,
+                settings,
+                events_tx,
+                spent_today,
+                ReconcileScope::NetworkRestore,
+            )
         }
         SystemPowerEvent::AppResumed => {
             crate::providers::note_app_resumed();
@@ -220,6 +232,24 @@ pub(crate) fn handle_power_event(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReconcileScope {
+    #[cfg(test)]
+    ColdBoot,
+    LiveWake,
+    NetworkRestore,
+}
+
+impl ReconcileScope {
+    const fn skip_waiting_for_tasks(self) -> bool {
+        match self {
+            #[cfg(test)]
+            Self::ColdBoot => false,
+            Self::LiveWake | Self::NetworkRestore => true,
+        }
+    }
+}
+
 /// Inspects unfinished SQLite WAL runs after wake/restart and computes deterministic safe recovery actions.
 ///
 /// Safety invariants:
@@ -227,13 +257,20 @@ pub(crate) fn handle_power_event(
 /// 2. Any in-flight Tier-2 side-effecting tool transitions to `RunStatus::IndeterminateHalt`
 ///    and emits `DiagnosticKey::RunIndeterminateHalt` so paid/destructive actions NEVER double-run.
 /// 3. Tier-0 reads, verified Tier-1 edits, and stateless LLM calls resume safely.
+#[cfg(test)]
 pub(crate) fn reconcile_interrupted_runs(
     storage: &StorageHandle,
     settings: &AppSettings,
     events_tx: &broadcast::Sender<EngineEvent>,
     spent_today: MoneyMicros,
 ) -> BistreResult<Vec<RecoveryAction>> {
-    reconcile_runs_filtered(storage, settings, events_tx, spent_today, true)
+    reconcile_runs_filtered(
+        storage,
+        settings,
+        events_tx,
+        spent_today,
+        ReconcileScope::ColdBoot,
+    )
 }
 
 fn reconcile_runs_filtered(
@@ -241,7 +278,7 @@ fn reconcile_runs_filtered(
     settings: &AppSettings,
     events_tx: &broadcast::Sender<EngineEvent>,
     spent_today: MoneyMicros,
-    include_running: bool,
+    scope: ReconcileScope,
 ) -> BistreResult<Vec<RecoveryAction>> {
     let active_runs = storage.list_agent_runs(None, true, 100)?;
     let now_ms = crate::turn_context::utc_now_unix_ms();
@@ -264,7 +301,8 @@ fn reconcile_runs_filtered(
         if matches!(
             run.status,
             RunStatus::WaitingApproval | RunStatus::IndeterminateHalt
-        ) || (!include_running && run.status == RunStatus::Running)
+        ) || (scope == ReconcileScope::NetworkRestore && run.status == RunStatus::Running)
+            || (scope.skip_waiting_for_tasks() && run.status == RunStatus::WaitingForTasks)
         {
             continue;
         }
@@ -285,9 +323,12 @@ fn reconcile_runs_filtered(
         }
 
         if let Some(retry_until) = run.retry_after_ms
-            && run.status == RunStatus::BackoffWait
+            && matches!(run.status, RunStatus::BackoffWait | RunStatus::SleepPaused)
             && retry_until > now_ms
         {
+            if run.status == RunStatus::SleepPaused {
+                apply(&run, RunStatus::BackoffWait, None)?;
+            }
             actions.push(RecoveryAction::WaitUntil {
                 run_id: run.id,
                 retry_after_ms: retry_until,

@@ -377,27 +377,6 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
         'settings.appearance.layout_section',
         [
           _choiceRow(
-            'layout_mode',
-            'appearance.layout',
-            'appearance',
-            'appearance.layout',
-            'settings.appearance.layout',
-            s.layoutMode,
-            const [
-              EngineSettingChoice(
-                value: 'open_folio',
-                labelKey: 'shell.layout.folio',
-                icon: 'document',
-              ),
-              EngineSettingChoice(
-                value: 'bubbles',
-                labelKey: 'shell.layout.bubbles',
-                icon: 'bubbles',
-              ),
-            ],
-            slashVerb: '/layout',
-          ),
-          _choiceRow(
             'chat_density',
             'appearance.chat_density',
             'appearance',
@@ -815,8 +794,6 @@ EngineSettingMutationResult applyStubSettingMutation(
       s = s.copyWith(lineHeightBps: raw! as int);
     case 'reading_width_px':
       s = s.copyWith(readingWidthPx: raw! as int);
-    case 'layout_mode':
-      s = s.copyWith(layoutMode: raw! as String);
     case 'code_wrap_mode':
       s = s.copyWith(codeWrapMode: raw! as String);
     case 'show_token_metrics':
@@ -881,10 +858,6 @@ EngineSettingMutationResult applyStubSlashSetting(
     '/font-size' => EngineSettingMutation.intValue(
       'font_size_px',
       int.parse(arg),
-    ),
-    '/layout' => EngineSettingMutation.textValue(
-      'layout_mode',
-      arg == 'folio' ? 'open_folio' : arg,
     ),
     '/density' => EngineSettingMutation.textValue('chat_density', arg),
     '/trust' => EngineSettingMutation.textValue('trust_preset', arg),

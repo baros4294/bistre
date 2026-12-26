@@ -106,6 +106,107 @@ Widget _sidebarRowFrame(
   },
 );
 
+class AssistantListTile extends StatelessWidget {
+  const AssistantListTile({
+    super.key,
+    required this.assistant,
+    required this.isSelected,
+    required this.canDelete,
+    required this.onTap,
+    this.onEdit,
+    required this.onDelete,
+  });
+
+  final EngineAssistant assistant;
+  final bool isSelected, canDelete;
+  final VoidCallback onTap;
+  final VoidCallback? onEdit, onDelete;
+
+  Widget _buildIcon(BistreThemeData theme) {
+    final slug = assistant.iconSlug;
+    if (slug.startsWith('emoji:')) {
+      final emoji = slug.substring('emoji:'.length).trim();
+      if (emoji.isNotEmpty) {
+        return InkText.compact(emoji, singleLine: true).centered;
+      }
+    }
+    return BistreUiIcon.assistant
+        .glyph(15, isSelected ? theme.accentBrass : theme.inkSecondary)
+        .centered;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    String aLabel(L10nKey k) => l10n.t(k, {'name': assistant.name});
+    final preview = assistant.roleSubtitle.isNotEmpty
+        ? assistant.roleSubtitle
+        : assistant.systemPrompt;
+
+    return BistreSpacing.only(b: 3).pad(
+      _sidebarRowFrame(
+        theme,
+        isSelected: isSelected,
+        forceShowActions: false,
+        padding: BistreSpacing.steb(10, 8, 8, 8),
+        semanticsLabel: assistant.name,
+        onTap: onTap,
+        leading: bistreRow(
+          [
+            SizedBox.square(
+              dimension: 28,
+              child: bistrePanel(
+                isSelected
+                    ? theme.bgSurface
+                    : theme.bgCanvas.withValues(alpha: 0.7),
+                radius: BistreRadius.control,
+                child: _buildIcon(theme),
+              ),
+            ),
+            bistreColumn([
+              InkText(
+                assistant.name,
+                role: isSelected
+                    ? InkTextRole.labelStrong
+                    : InkTextRole.bodyCompact,
+                color: theme.inkPrimary,
+                singleLine: true,
+              ),
+              if (preview.isNotEmpty)
+                InkText.caption(preview, singleLine: true),
+            ], start: true).exp,
+          ],
+          spacing: 10,
+          max: true,
+        ),
+        actions: [
+          if (onEdit != null)
+            BistreIconButton(
+              icon: BistreUiIcon.edit,
+              size: 13,
+              dimension: 24,
+              semanticsLabel: aLabel(L10nKey.settingsAssistantsEditNamed),
+              onPressed: onEdit,
+            ),
+          if (canDelete && onDelete != null)
+            BistreIconButton(
+              icon: BistreUiIcon.trash,
+              size: 13,
+              dimension: 24,
+              color: theme.inkMuted,
+              semanticsLabel: aLabel(L10nKey.settingsAssistantsDeleteNamed),
+              onPressed: onDelete,
+            ),
+        ],
+        restBadge: isSelected
+            ? const BistreIcon.accent(BistreUiIcon.check, size: 13)
+            : null,
+      ),
+    );
+  }
+}
+
 class ThreadListTile extends StatefulWidget {
   const ThreadListTile({
     super.key,

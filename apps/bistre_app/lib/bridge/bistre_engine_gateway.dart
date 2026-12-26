@@ -328,6 +328,31 @@ abstract interface class EngineCatalogGateway
   Future<void> refreshPrices();
   Future<int?> modelContextTokens(String providerId, String model);
   Future<List<EngineAssistant>> listAssistants();
+  Future<EngineAssistant> createAssistant({
+    required String name,
+    required String roleSubtitle,
+    required String systemPrompt,
+    required String defaultMode,
+    required String badgeCode,
+  });
+  Future<EngineAssistant> updateAssistant({
+    required String assistantId,
+    String? name,
+    String? roleSubtitle,
+    String? systemPrompt,
+    String? defaultMode,
+    String? badgeCode,
+    String? iconSlug,
+    String? defaultProviderId,
+    String? defaultModelId,
+    int? temperatureMilli,
+    bool clearTemperature = false,
+    int? maxOutputTokens,
+    bool clearMaxOutputTokens = false,
+    int? topPMilli,
+    bool clearTopP = false,
+  });
+  Future<void> deleteAssistant(String assistantId);
   Future<int> moveThreadsToProjectBatch(
     List<String> threadIds,
     String? projectId,

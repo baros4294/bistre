@@ -307,6 +307,30 @@ impl DurableRun<'_> {
     ) -> RunEvent {
         drop(step.reservation.take());
         step.extra_reservations.clear();
+        if !self.cancel_flag.load(Ordering::SeqCst)
+            && err.key == bistre_protocol::DiagnosticKey::ProviderContextOverflow
+            && self.overflow_compacted_step != Some(state.step_index)
+        {
+            self.overflow_compacted_step = Some(state.step_index);
+            match crate::turn_context::force_fold_active_branch(
+                self.storage,
+                self.thread_id,
+                &mut self.current_parent_id,
+                self.services.now_unix_ms(),
+            ) {
+                Ok(Some(_)) => {
+                    self.disable_chain_next_step = true;
+                    self.accumulated_res = None;
+                    self.reset_turn_wal();
+                    self.complete_error_step(step_rec_id, "compacting", &err, elapsed_ms, None);
+                    return RunEvent::ContextCompacted;
+                }
+                Ok(None) => {}
+                Err(fold_err) => {
+                    crate::events::warn_err(&fold_err, "overflow compaction fold failed");
+                }
+            }
+        }
         // Transport retry arm precedes `accumulated_res.is_some()` so transient 429/5xx on
         // continuation hops retry without dropping progress or bumping `auto_continue_count`.
         if !self.cancel_flag.load(Ordering::SeqCst)

@@ -17,8 +17,8 @@ use bistre_protocol::{
 };
 use bistre_storage::{AgentRunUpdate, ToolIntentState};
 use eval_support::{
-    CrashPowerFixture, EvalResult, McpFailoverFixture, PlanModeFixture, PrefetchFixture,
-    ReplayEngineSpec, ReplayEnv, RunFixture, ScriptedTransport, SteerFixture,
+    CrashPowerFixture, EvalResult, McpFailoverFixture, OverflowCompactionFixture, PlanModeFixture,
+    PrefetchFixture, ReplayEngineSpec, ReplayEnv, RunFixture, ScriptedTransport, SteerFixture,
     ToolFailureBreakerFixture, WaitingApprovalFixture, build_replay_engine, build_turns,
     latest_assistant_text, load_fixture, spawn_mcp_failover_server, wait_for_run_finished,
     write_sandbox_file, write_workspace_files,
@@ -430,5 +430,105 @@ async fn eval_mcp_transport_failover() -> EvalResult {
             .any(|n| n.role == NodeRole::Tool && n.content.contains(&fx.tool_result_text))
     );
     server_handle.abort();
+    env.shutdown().await
+}
+
+#[tokio::test]
+async fn eval_overflow_compaction_recovery() -> EvalResult {
+    let fx: OverflowCompactionFixture = load_fixture("v1_overflow_compaction.json")?;
+    assert_eq!(fx.schema_version, 1);
+    let env = ReplayEnv::open(
+        ScriptedTransport::primary_only(build_turns(&fx.llm_turns)),
+        &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model).without_ws(),
+    )
+    .await?;
+    let mut parent: Option<String> = None;
+    for pair in 0..fx.seed_pairs {
+        let u = env.engine.storage().append_node(
+            env.thread_id.clone(),
+            parent,
+            NodeRole::User,
+            format!("Seed user turn {pair}: discussing context compaction details."),
+            None,
+        )?;
+        let a = env.engine.storage().append_node(
+            env.thread_id.clone(),
+            Some(u.id),
+            NodeRole::Assistant,
+            format!("Seed assistant reply {pair}: recording findings for summary."),
+            None,
+        )?;
+        parent = Some(a.id);
+    }
+    let mut rx = env.engine.subscribe_events();
+    env.engine
+        .send_and_stream_reply(env.thread_id.clone(), parent, fx.user_prompt.clone())
+        .await?;
+    let (cancelled, failed, _) = wait_for_run_finished(&mut rx, &env.thread_id).await?;
+    assert!(!cancelled && !failed);
+    assert_eq!(env.primary_run()?.status.as_str(), fx.expected.final_status);
+    assert_eq!(env.assistant_text()?, fx.expected.final_assistant_text);
+    let reqs = env.transport.recorded_requests().await;
+    assert_eq!(reqs.len(), fx.expected.expected_llm_calls);
+    assert!(
+        reqs.get(1)
+            .zip(reqs.first())
+            .is_some_and(|(second, first)| second.history.len() < first.history.len())
+    );
+    let dag = env.engine.storage().load_thread_dag(&env.thread_id)?;
+    assert!(
+        bistre_protocol::dag::project_dag_ref_records(&dag, &env.thread_id, "folded")?.is_some()
+    );
+    env.shutdown().await
+}
+
+#[tokio::test]
+async fn eval_resolve_indeterminate_run_resumes_worker() -> EvalResult {
+    let mut turn = StreamOutcome::default();
+    turn.full_text = "Resumed after indeterminate halt.".to_owned();
+    turn.finish = Some(FinishKind::Stop);
+    turn.dispatched = true;
+    let env = ReplayEnv::open(
+        ScriptedTransport::primary_only(vec![Ok(turn)]),
+        &ReplayEngineSpec::new(1_700_009_000_000, "test-chat-model").without_ws(),
+    )
+    .await?;
+    let root = env.engine.storage().append_node(
+        env.thread_id.clone(),
+        None,
+        NodeRole::User,
+        "Resume the halted work.".to_owned(),
+        None,
+    )?;
+    let run = env
+        .engine
+        .storage()
+        .create_agent_run(bistre_storage::CreateAgentRunParams {
+            thread_id: env.thread_id.clone(),
+            parent_run_id: None,
+            root_node_id: Some(root.id),
+            mode: ThreadMode::Act,
+            max_steps: 4,
+            unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+            worktree_path: None,
+        })?;
+    env.engine.storage().update_agent_run(
+        run.id.clone(),
+        AgentRunUpdate {
+            status: Some(RunStatus::IndeterminateHalt),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+    let mut rx = env.engine.subscribe_events();
+    let resolved = env
+        .engine
+        .resolve_indeterminate_run(run.id.clone(), true)
+        .await?;
+    assert_eq!(resolved.status, RunStatus::Running);
+    let (cancelled, failed, _) = wait_for_run_finished(&mut rx, &env.thread_id).await?;
+    assert!(!cancelled && !failed);
+    assert_eq!(env.primary_run()?.status, RunStatus::Completed);
+    assert_eq!(env.assistant_text()?, "Resumed after indeterminate halt.");
+    assert_eq!(env.transport.recorded_requests().await.len(), 1);
     env.shutdown().await
 }

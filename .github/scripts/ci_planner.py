@@ -522,6 +522,7 @@ def plan_single_pr(
             has_guard_lint = True
             if f == ".github/workflows/ci.yml":
                 extra_jobs.update(ALL_JOBS)
+                has_direct_android_edit = True
                 has_dart_guard = True
                 has_rust_full_workspace = True
                 has_rust_callgrind = True
