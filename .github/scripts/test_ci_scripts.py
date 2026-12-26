@@ -2024,14 +2024,14 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
         for wf_name in ("ci.yml", "release.yml"):
             wf_text = (workflows_dir / wf_name).read_text(encoding="utf-8")
             self.assertIn(
-                "flutter build linux --release --no-pub --split-debug-info=build/debug-info",
+                "flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info",
                 wf_text,
-                f"{wf_name} must pass --split-debug-info for Linux desktop release builds",
+                f"{wf_name} must pass --obfuscate and --split-debug-info for Linux desktop release builds",
             )
             self.assertIn(
-                "flutter build windows --release --no-pub --split-debug-info=build/debug-info",
+                "flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info",
                 wf_text,
-                f"{wf_name} must pass --split-debug-info for Windows desktop release builds",
+                f"{wf_name} must pass --obfuscate and --split-debug-info for Windows desktop release builds",
             )
             self.assertIn(
                 'CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}"',
@@ -2059,6 +2059,18 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
         )
         self.assertIn("$<$<CONFIG:Release>:/GL>", runner_cmake)
         self.assertIn("$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF;/LTCG;/DEBUG:NONE>", runner_cmake)
+
+        linux_cmake = (REPO_ROOT / "apps/bistre_app/linux/CMakeLists.txt").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            "$<$<NOT:$<CONFIG:Debug>>:-O3;-ffunction-sections;-fdata-sections>",
+            linux_cmake,
+        )
+        self.assertIn(
+            "$<$<NOT:$<CONFIG:Debug>>:-Wl,--gc-sections;-Wl,--strip-all>",
+            linux_cmake,
+        )
 
 
 class DenyTomlGuardTests(unittest.TestCase):
