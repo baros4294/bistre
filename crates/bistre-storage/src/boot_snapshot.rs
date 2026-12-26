@@ -6,7 +6,8 @@ use std::path::Path;
 
 use bistre_protocol::{
     AppHealthSnapshot, AppSettings, BistreError, BistreResult, BootSnapshot, DiagnosticKey,
-    DraftRecord, RenderProjectionInput, RenderProjectionRequest, project_thread_render_rows,
+    DraftRecord, RenderProjectionInput, RenderProjectionRequest, ThreadGoal,
+    project_thread_render_rows,
 };
 use rusqlite::Connection;
 
@@ -138,7 +139,7 @@ fn hydrate_boot_active_thread(
     snap.active_spend_limit_micros = kv.spend_limit_micros;
     snap.active_excluded_node_ids = excluded;
     snap.active_persistent_override = kv.persistent_override;
-    snap.active_goal_json = kv.goal_json;
+    snap.active_goal = ThreadGoal::decode_json(kv.goal_json.as_deref())?;
     snap.active_nodes = nodes;
     snap.active_has_earlier_nodes = has_earlier;
     Ok(())
@@ -202,7 +203,7 @@ fn load_boot_snapshot_in_tx(
         active_persistent_override: None,
         active_todos: Vec::new(),
         active_background_tasks: Vec::new(),
-        active_goal_json: None,
+        active_goal: None,
         event_cursor: i64::try_from(crate::harness_recovery::seed_latest_cursor(&conn)?)
             .unwrap_or(i64::MAX),
     };

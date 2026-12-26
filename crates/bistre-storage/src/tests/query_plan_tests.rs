@@ -324,6 +324,41 @@ fn load_boot_snapshot_window_meta_spend() -> TestResult {
 }
 
 #[test]
+fn load_boot_snapshot_decodes_goal_and_fails_closed_on_malformed_json() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("boot_goal.sqlite"))?;
+    let t = storage.create_thread(None, "Goal Boot", ThreadMode::Act, None, None)?;
+    let goal = bistre_protocol::ThreadGoal {
+        objective: "Ship typed boot goal".to_owned(),
+        completed: false,
+        summary: "working".to_owned(),
+        verification: "just check-all".to_owned(),
+        status: bistre_protocol::GoalStatus::Active,
+        check_count: 1,
+        max_checks: 4,
+        updated_at_ms: 1_700_000_000_000,
+    };
+    storage.set_kv_meta(
+        format!("thread_goal:{}", t.id),
+        serde_json::to_string(&goal)?,
+    )?;
+
+    let snap = storage.load_boot_snapshot(10)?;
+    assert_eq!(snap.active_goal, Some(goal));
+
+    storage.set_kv_meta(
+        format!("thread_goal:{}", t.id),
+        "{not valid json".to_owned(),
+    )?;
+    let Err(err) = storage.load_boot_snapshot(10) else {
+        return Err("malformed thread_goal json must fail closed".into());
+    };
+    assert_eq!(err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(err.detail_code.as_deref(), Some("goal_decode"));
+    Ok(())
+}
+
+#[test]
 fn load_thread_snapshot_single_tx_reads_metadata_and_optional_panels() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("thread_snap.sqlite"))?;

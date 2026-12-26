@@ -173,7 +173,16 @@ Uint8List _sampleBootSnapshotBin() {
     ..writeOptBool(true)
     ..writeU32(0)
     ..writeU32(0)
-    ..writeOptString('{"objective":"Goal","status":"active"}')
+    // activeGoal = Some(...)
+    ..writeU8(1)
+    ..writeString('Goal')
+    ..writeBool(false)
+    ..writeString('in progress')
+    ..writeString('flutter test')
+    ..writeU8(0)
+    ..writeU32(1)
+    ..writeU32(4)
+    ..writeI64(1500)
     ..writeI64(42);
   return w.takeBytes();
 }
@@ -308,6 +317,8 @@ void main() {
       expect(boot.activeRenderProjection?.threadId, 't-1');
       expect(boot.activePersistentOverride, isTrue);
       expect(boot.activeGoal?.objective, 'Goal');
+      expect(boot.activeGoal?.status, 'active');
+      expect(boot.activeGoal?.maxChecks, 4);
       expect(boot.eventCursor, 42);
     },
   );
