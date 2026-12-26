@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub(crate) fn path_is_dir(path: &Path) -> bool {
     match fs::metadata(path) {
@@ -18,6 +19,42 @@ pub(crate) fn path_is_file(path: &Path) -> bool {
         Ok(meta) => meta.is_file(),
         Err(_) => false,
     }
+}
+
+pub(crate) fn file_size_bytes(path: &Path) -> Result<u64, String> {
+    let meta = fs::metadata(path)
+        .map_err(|err| format!("missing or unreadable file {}: {err}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("expected regular file at {}", path.display()));
+    }
+    Ok(meta.len())
+}
+
+pub(crate) fn dir_size_bytes(path: &Path) -> Result<u64, String> {
+    let meta = fs::metadata(path)
+        .map_err(|err| format!("missing or unreadable directory {}: {err}", path.display()))?;
+    if !meta.is_dir() {
+        return Err(format!("expected directory at {}", path.display()));
+    }
+    let mut total = 0_u64;
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let entries = fs::read_dir(&dir)
+            .map_err(|err| format!("failed to read directory {}: {err}", dir.display()))?;
+        for entry in entries {
+            let entry =
+                entry.map_err(|err| format!("dir entry error in {}: {err}", dir.display()))?;
+            let entry_path = entry.path();
+            let entry_meta = fs::symlink_metadata(&entry_path)
+                .map_err(|err| format!("metadata error for {}: {err}", entry_path.display()))?;
+            if entry_meta.is_dir() {
+                stack.push(entry_path);
+            } else if entry_meta.is_file() {
+                total = total.saturating_add(entry_meta.len());
+            }
+        }
+    }
+    Ok(total)
 }
 
 pub(crate) fn read_string_opt(path: &Path) -> Option<String> {
@@ -49,6 +86,62 @@ pub(crate) fn run_cmd(program: &str, args: &[&str], cwd: &Path) -> Result<Output
         .current_dir(cwd)
         .output()
         .map_err(|err| format!("failed to run `{program}`: {err}"))
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "bistre-tool is a standalone developer CLI outside bistre-core."
+)]
+pub(crate) fn run_program(program: &Path, args: &[&str]) -> Result<Output, String> {
+    Command::new(program)
+        .args(args)
+        .output()
+        .map_err(|err| format!("failed to run `{}`: {err}", program.display()))
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "bistre-tool is a standalone developer CLI outside bistre-core."
+)]
+pub(crate) fn spawn_piped(
+    program: &Path,
+    args: &[&str],
+    env_vars: &[(&str, &str)],
+) -> Result<Child, String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for &(k, v) in env_vars {
+        cmd.env(k, v);
+    }
+    cmd.spawn()
+        .map_err(|err| format!("failed to spawn `{}`: {err}", program.display()))
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "bistre-tool is a standalone synchronous developer CLI outside Tokio."
+)]
+pub(crate) fn sleep_ms(ms: u64) {
+    std::thread::sleep(Duration::from_millis(ms));
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "bistre-tool creates isolated per-run scratch dirs for perf harnesses."
+)]
+pub(crate) fn create_scratch_dir(prefix: &str) -> Result<PathBuf, String> {
+    let base = std::env::temp_dir();
+    let pid = std::process::id();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0_u128, |d| d.as_nanos());
+    let dir = base.join(format!("{prefix}_{pid}_{nanos}"));
+    fs::create_dir_all(&dir)
+        .map_err(|err| format!("failed to create scratch dir {}: {err}", dir.display()))?;
+    Ok(dir)
 }
 
 pub fn find_repo_root() -> Result<PathBuf, String> {

@@ -62,7 +62,7 @@ fn save_masked_tools(storage: &StorageHandle, thread_id: &str, ids: &[String]) -
 
 /// Applies reversible tool-output masks to `history` while preserving `tool_result` metadata
 /// (`call_id`, `name`, `is_error`) so provider pairing never produces orphan `tool_use` HTTP 400s.
-pub(crate) fn apply_masked_tools(
+pub fn apply_masked_tools(
     history: Vec<NodeRecord>,
     masked_tool_ids: &[String],
     history_open_available: bool,

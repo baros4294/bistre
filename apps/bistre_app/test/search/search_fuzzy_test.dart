@@ -392,7 +392,7 @@ void main() {
         await ctrl.fetchModelsForProvider('extra_local');
         await tester.pumpAndSettle();
 
-        await _tap(tester, find.textContaining('OpenAI').first);
+        await _tap(tester, find.byKey(const Key('composer_model_switcher')));
         expect(find.text(kTestChatModel), findsWidgets);
         expect(find.text('Google Gemini'), findsNothing);
         expect(

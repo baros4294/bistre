@@ -1,11 +1,30 @@
 //! Cross-crate test-support fixtures and seeders gated behind `cfg(feature = "test-support")`.
 
-use bistre_protocol::BistreResult;
+use std::path::Path;
+
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use rusqlite::params;
 use uuid::Uuid;
 
 use crate::thread_repo::exec_cached;
-use crate::{StorageHandle, now_unix_ms};
+use crate::{CURRENT_SCHEMA_VERSION, StorageHandle, now_unix_ms};
+
+/// Builds a genuine historical SQLite database at `target_version` (`1..CURRENT_SCHEMA_VERSION`).
+///
+/// Under unified Schema v1 (`CURRENT_SCHEMA_VERSION == 1`), no historical schema versions exist,
+/// so any request returns `InvalidInput(invalid_fixture_version)`.
+pub fn build_legacy_schema_fixture(_db_path: &Path, target_version: u32) -> BistreResult<()> {
+    if target_version == 0 || target_version >= CURRENT_SCHEMA_VERSION {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "invalid_fixture_version",
+        ));
+    }
+    Err(BistreError::with_detail(
+        DiagnosticKey::InvalidInput,
+        "invalid_fixture_version",
+    ))
+}
 
 impl StorageHandle {
     /// Seeds a legacy `attachments` table row directly via SQL for cross-crate storage tests.
