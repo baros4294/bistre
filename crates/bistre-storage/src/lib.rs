@@ -41,6 +41,7 @@ mod thread_batch_repo;
 mod thread_commit;
 mod thread_queries;
 mod thread_repo;
+mod thread_snapshot;
 mod todo_repo;
 mod tool_commit;
 mod tool_intents;
@@ -97,6 +98,7 @@ pub use thread_commit::{
 pub use thread_queries::{
     CheckpointMetadata, LiveStorageRefSnapshot, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
+pub use thread_snapshot::StorageThreadSnapshot;
 pub use tool_commit::{AtomicToolPostDispatch, AtomicToolPreDispatch, ToolStepSettlement};
 pub use tool_intents::{ToolExecutionIntent, ToolIntentState};
 

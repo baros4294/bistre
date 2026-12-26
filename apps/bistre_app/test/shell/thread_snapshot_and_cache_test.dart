@@ -1,0 +1,204 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/fake_context.dart';
+import '../support/recording_stub_gateway.dart';
+import '../support/render_projection_stub.dart';
+
+Future<void> _drainMicrotasks() async {
+  for (var i = 0; i < 8; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('thread switch executes <= 2 thread-load/viewed RPCs and 0 redundant projections', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final t1 = gw.seedThread(title: 'First', updatedAtMs: 20);
+    final t2 = gw.seedThread(title: 'Second', updatedAtMs: 10);
+    final u1 = gw.seedNode(threadId: t1.id, role: 'user', content: 'hi 1');
+    gw.seedNode(
+      threadId: t1.id,
+      parentId: u1.id,
+      role: 'assistant',
+      content: 'reply 1',
+    );
+    final u2 = gw.seedNode(threadId: t2.id, role: 'user', content: 'hi 2');
+    gw.seedNode(
+      threadId: t2.id,
+      parentId: u2.id,
+      role: 'assistant',
+      content: 'reply 2',
+    );
+
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(ctrl.dispose);
+    await ctrl.bootstrap('/tmp/test');
+    await _drainMicrotasks();
+    expect(ctrl.activeThread?.id, t1.id);
+
+    gw.calls.clear();
+    await ctrl.selectThread(t2.id);
+    await _drainMicrotasks();
+
+    final switchCalls = gw.calls
+        .where((c) => c.method != 'contextBreakdown')
+        .map((c) => c.method)
+        .toList(growable: false);
+    expect(switchCalls.length, lessThanOrEqualTo(2));
+    expect(gw.callsTo('loadThreadSnapshot'), hasLength(1));
+    expect(gw.callsTo('setKvMeta'), hasLength(1));
+    expect(gw.callsTo('threadHistoryRev'), isEmpty);
+    expect(gw.callsTo('getThreadRenderProjection'), isEmpty);
+    for (final legacy in const <String>[
+      'listNodesWindow',
+      'listPendingSteering',
+      'getContextStartPin',
+      'listCheckpoints',
+      'loadDraft',
+      'getKvMeta',
+      'listPinnedNodes',
+      'listThreadGrounding',
+      'listTodosForBranch',
+      'listExcludedNodes',
+      'getThreadGoal',
+      'listChatFiles',
+      'listBackgroundTasks',
+    ]) {
+      expect(gw.callsTo(legacy), isEmpty, reason: 'unexpected $legacy RPC');
+    }
+    expect(ctrl.renderProjection.threadId, t2.id);
+    expect(ctrl.renderProjection.rows, isNotEmpty);
+
+    // Toggling display prefs still triggers a fresh render projection.
+    gw.calls.clear();
+    await ctrl.saveUiPrefs(
+      ctrl.uiPrefs.copyWith(chatDensity: ChatDensity.compact),
+    );
+    await _drainMicrotasks();
+    expect(gw.callsTo('getThreadRenderProjection'), hasLength(1));
+  });
+
+  test('boot with BootSnapshot.activeRenderProjection skips redundant projection RPC', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final t1 = gw.seedThread(title: 'Booted', updatedAtMs: 30);
+    final u1 = gw.seedNode(threadId: t1.id, role: 'user', content: 'hello');
+    gw.seedNode(
+      threadId: t1.id,
+      parentId: u1.id,
+      role: 'assistant',
+      content: 'world',
+    );
+    final proj = buildStubRenderProjection(
+      gw,
+      EngineRenderProjectionRequest(threadId: t1.id),
+    );
+    gw.on<EngineBootSnapshot?>(
+      'loadBootSnapshot',
+      (_) => EngineBootSnapshot(
+        health: testHealth(gw),
+        settings: gw.settings,
+        providers: gw.providers,
+        assistants: gw.assistants,
+        threads: gw.threads,
+        activeThreadId: t1.id,
+        activeNodes: gw.nodesOf(t1.id),
+        activeRenderProjection: proj,
+        activeHistoryRev: 2,
+      ),
+    );
+
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(ctrl.dispose);
+    await ctrl.bootstrap('/tmp/test');
+    await _drainMicrotasks();
+
+    expect(ctrl.activeThread?.id, t1.id);
+    expect(ctrl.renderProjection.threadId, t1.id);
+    expect(ctrl.renderProjection.rows, isNotEmpty);
+    expect(gw.callsTo('getThreadRenderProjection'), isEmpty);
+    expect(gw.callsTo('threadHistoryRev'), isEmpty);
+  });
+
+  test('RunFinishedEvent refreshes active thread via loadThreadSnapshot without legacy fanout', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final t1 = gw.seedThread(title: 'Streaming', updatedAtMs: 40);
+    final u1 = gw.seedNode(threadId: t1.id, role: 'user', content: 'run');
+    final a1 = gw.seedNode(
+      threadId: t1.id,
+      parentId: u1.id,
+      role: 'assistant',
+      content: 'done',
+    );
+
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(ctrl.dispose);
+    await ctrl.bootstrap('/tmp/test');
+    await _drainMicrotasks();
+
+    ctrl.session.liveRuns[t1.id] = a1.id;
+    gw.calls.clear();
+    gw.emit(RunFinishedEvent(threadId: t1.id, nodeId: a1.id, cancelled: false));
+    await _drainMicrotasks();
+
+    expect(gw.callsTo('loadThreadSnapshot'), hasLength(1));
+    expect(gw.callsTo('getThreadRenderProjection'), isEmpty);
+    for (final legacy in const <String>[
+      'listThreadGrounding',
+      'listTodosForBranch',
+      'listExcludedNodes',
+      'getThreadGoal',
+      'listChatFiles',
+      'listCheckpoints',
+      'listNodesWindow',
+      'listPendingSteering',
+    ]) {
+      expect(gw.callsTo(legacy), isEmpty, reason: 'unexpected $legacy RPC');
+    }
+  });
+
+  test('MarkdownFolioView parse cache enforces 4 MiB byte cap and clears on thread switch', () async {
+    MarkdownFolioView.debugClearParseCache();
+    addTearDown(MarkdownFolioView.debugClearParseCache);
+
+    // Each ~24 KB Markdown doc (<= 32768 chars) produces ~100+ KB estimated bytes
+    // across UTF-16 source + DisplayFrame blocks, hitting the 4 MiB cap well
+    // before the 128-entry count cap.
+    const blockLine = 'Lorem ipsum dolor sit amet **bold** and `code` line.\n';
+    for (var i = 0; i < 90; i++) {
+      final doc = '# Doc $i\n\n${blockLine * 420}';
+      expect(doc.length, lessThanOrEqualTo(32768));
+      MarkdownFolioView.parseBlocks(doc);
+      expect(
+        MarkdownFolioView.debugParseCacheBytes,
+        lessThanOrEqualTo(MarkdownFolioView.kMaxCacheBytes),
+      );
+    }
+    expect(MarkdownFolioView.debugParseCacheBytes, greaterThan(0));
+    expect(MarkdownFolioView.debugParseCacheEntries, lessThan(90));
+
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final t1 = gw.seedThread(title: 'First', updatedAtMs: 20);
+    final t2 = gw.seedThread(title: 'Second', updatedAtMs: 10);
+    gw.seedNode(threadId: t1.id, role: 'user', content: 'a');
+    gw.seedNode(threadId: t2.id, role: 'user', content: 'b');
+
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(ctrl.dispose);
+    await ctrl.bootstrap('/tmp/test');
+    await _drainMicrotasks();
+
+    MarkdownFolioView.parseBlocks('# Cached on thread 1\n\nHello world.');
+    expect(MarkdownFolioView.debugParseCacheEntries, greaterThan(0));
+    expect(MarkdownFolioView.debugParseCacheBytes, greaterThan(0));
+
+    await ctrl.selectThread(t2.id);
+    await _drainMicrotasks();
+    expect(MarkdownFolioView.debugParseCacheEntries, 0);
+    expect(MarkdownFolioView.debugParseCacheBytes, 0);
+  });
+}

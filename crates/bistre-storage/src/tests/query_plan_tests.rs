@@ -294,6 +294,78 @@ fn load_boot_snapshot_window_meta_spend() -> TestResult {
     assert!(paged.active_has_earlier_nodes);
     assert_eq!(paged.active_nodes, expected);
     assert_eq!(paged.active_thread_spend_micros, Some(42_000));
+    let boot_proj = paged
+        .active_render_projection
+        .as_ref()
+        .ok_or("missing active_render_projection")?;
+    assert_eq!(boot_proj.thread_id, t.id);
+    assert_eq!(boot_proj.rows.len(), 3);
+    assert!(boot_proj.has_earlier);
+    assert!(paged.active_history_rev > 0);
+    Ok(())
+}
+
+#[test]
+fn load_thread_snapshot_single_tx_reads_metadata_and_optional_panels() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("thread_snap.sqlite"))?;
+    let t = storage.create_thread(None, "Thread Snap", ThreadMode::Act, None, None)?;
+    let n1 = storage.append_node(t.id.clone(), None, NodeRole::User, "hello".to_owned(), None)?;
+    let n2 = storage.append_node(
+        t.id.clone(),
+        Some(n1.id.clone()),
+        NodeRole::Assistant,
+        "world".to_owned(),
+        None,
+    )?;
+    storage.set_kv_meta(format!("thread_context_start:{}", t.id), n1.id.clone())?;
+    storage.set_kv_meta(
+        format!("thread_pinned_nodes:{}", t.id),
+        serde_json::to_string(std::slice::from_ref(&n2.id))?,
+    )?;
+    storage.set_kv_meta(
+        format!("thread_reply_prefill:{}", t.id),
+        "Draft:".to_owned(),
+    )?;
+    storage.set_kv_meta(format!("thread_spend_limit:{}", t.id), "95000".to_owned())?;
+    storage.set_kv_meta(format!("thread_persistent:{}", t.id), "1".to_owned())?;
+    storage.save_draft(t.id.clone(), "wip draft".to_owned())?;
+    storage.enqueue_steering_message(
+        t.id.clone(),
+        None,
+        "queued steer",
+        "[]".to_owned(),
+        bistre_protocol::SteeringLane::Steer,
+    )?;
+
+    let base_req = bistre_protocol::ThreadSnapshotRequest {
+        thread_id: t.id.clone(),
+        node_window_limit: 10,
+        ..Default::default()
+    };
+    let snap = storage.load_thread_snapshot(&base_req)?;
+    assert_eq!(snap.nodes.len(), 2);
+    assert!(!snap.has_earlier_nodes);
+    assert!(snap.history_rev > 0);
+    assert_eq!(snap.context_start_pin.as_deref(), Some(n1.id.as_str()));
+    assert_eq!(snap.pinned_node_ids, vec![n2.id.clone()]);
+    assert_eq!(snap.pinned_nodes.len(), 1);
+    assert_eq!(snap.reply_prefill.as_deref(), Some("Draft:"));
+    assert_eq!(snap.spend_limit_micros, Some(95_000));
+    assert_eq!(snap.persistent_override, Some(true));
+    assert_eq!(snap.draft.as_deref(), Some("wip draft"));
+    assert_eq!(snap.pending_steering.len(), 1);
+    assert!(snap.thread_summary.is_none());
+    assert!(snap.tree_outline.is_none());
+
+    let full_req = bistre_protocol::ThreadSnapshotRequest {
+        include_thread_summary: true,
+        include_tree_outline: true,
+        ..base_req
+    };
+    let full = storage.load_thread_snapshot(&full_req)?;
+    assert_eq!(full.thread_summary.as_ref().map(|s| s.total_nodes), Some(2));
+    assert_eq!(full.tree_outline.as_ref().map(Vec::len), Some(2));
     Ok(())
 }
 

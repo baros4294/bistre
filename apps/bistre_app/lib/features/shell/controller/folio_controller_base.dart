@@ -331,7 +331,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     bool deferExtras = false,
     EngineBootSnapshot? snapshot,
   });
-  void flushDeferredThreadExtras(String threadId, int generation);
   void handleEngineEvent(BistreEvent event);
   bool isStillOn(String threadId, int generation);
   Future<void> refreshRunsAndPower();
@@ -349,7 +348,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
         const <EngineResolvedContextItem>[],
   });
   Future<void> reloadSteering(String tid, {L10nKey? toast});
-  Future<void> markThreadViewed(String threadId);
+  Future<void> markThreadViewed(String threadId, {int? historyRev});
   Future<void> restoreUnreadDone();
   Future<void> restorePendingApprovals();
   Future<void> reconcileLiveRuns();
