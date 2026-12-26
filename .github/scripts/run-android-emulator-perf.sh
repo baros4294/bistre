@@ -320,6 +320,7 @@ extract_display_gap_ms() {
 cold_start_samples=()
 display_gap_samples=()
 pss_kb_samples=()
+diag_log_traces=()
 for ((run = 1; run <= perf_runs; run++)); do
   # Run 1 clears app data/code_cache (pm clear) while keeping ART speed-profile dexopt;
   # Run 2+ retain code_cache (force-stop only) so Impeller/shader cache impact can be isolated.
@@ -364,6 +365,8 @@ for ((run = 1; run <= perf_runs; run++)); do
       display_gap_samples+=("$run_gap_ms")
     fi
   fi
+  diag_trace="$(printf '%s\n' "$raw_logcat" | grep -E 'flutter|Impeller|Vulkan|EGL|SurfaceControl|Bistre|Displayed|BISTRE_PERF' | tail -n 60 || true)"
+  diag_log_traces+=("$diag_trace")
 
   mem_out="$("$adb_bin" shell dumpsys meminfo dev.bistre.app 2>&1 || true)"
   pss_kb="$(printf '%s\n' "$mem_out" | awk '/TOTAL PSS:/ {print $3; exit} /TOTAL[[:space:]]+[0-9]+/ {print $2; exit}')"
@@ -379,6 +382,8 @@ for ((run = 1; run <= perf_runs; run++)); do
   pss_kb_samples+=("$pss_kb")
 done
 
+py_rc=0
+set +e
 COLD_START_SAMPLES="${cold_start_samples[*]}" \
 COLOREDBOX_SAMPLES="${coloredbox_samples[*]}" \
 DISPLAY_GAP_SAMPLES="${display_gap_samples[*]}" \
@@ -880,3 +885,14 @@ if not pss_passed:
 if failures > 0:
     raise SystemExit(1)
 PY
+py_rc=$?
+set -e
+if [ "$py_rc" -ne 0 ]; then
+  echo "Diagnostic Android logcat (flutter|Impeller|Vulkan|EGL|SurfaceControl|Bistre|Displayed|BISTRE_PERF):" >&2
+  for ((idx = 0; idx < ${#diag_log_traces[@]}; idx++)); do
+    if [ -n "${diag_log_traces[$idx]}" ]; then
+      printf '[run %s/%s] diagnostic logcat:\n%s\n' "$((idx + 1))" "$perf_runs" "${diag_log_traces[$idx]}" >&2
+    fi
+  done
+  exit "$py_rc"
+fi
