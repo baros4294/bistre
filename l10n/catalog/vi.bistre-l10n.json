@@ -3281,6 +3281,29 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.table.dimensions": {
+      "message": "{rows, plural, other{{rows} hàng}} × {cols, plural, other{{cols} cột}}",
+      "context": "Rendered Markdown table header dimensions metadata showing row and column counts",
+      "tone": "diagnostic",
+      "max_chars": 36,
+      "placeholders": {
+        "rows": {
+          "type": "int",
+          "example": "3"
+        },
+        "cols": {
+          "type": "int",
+          "example": "4"
+        }
+      }
+    },
+    "chat.table.title": {
+      "message": "Bảng",
+      "context": "Header label on a rendered Markdown table card",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "chat.thinking.custom_apply": {
       "message": "Áp dụng",
       "context": "Button applying a custom thinking effort or budget",
