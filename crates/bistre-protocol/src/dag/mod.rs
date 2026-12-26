@@ -265,6 +265,29 @@ impl DagNode {
         })
     }
 
+    /// Constructs a new [`DagNode`] alongside its canonical serialized `payload_json` so storage
+    /// batch inserts can persist both without serializing or hashing a second time.
+    pub fn new_with_payload_json(
+        thread_id: String,
+        parents: Vec<NodeId>,
+        payload: NodePayload,
+        created_at_ms: i64,
+    ) -> BistreResult<(Self, String)> {
+        let kind = payload.kind();
+        let (id, payload_json) = compute_node_id_and_json(&thread_id, kind, &parents, &payload)?;
+        Ok((
+            Self {
+                id,
+                thread_id,
+                parents,
+                kind,
+                payload,
+                created_at_ms,
+            },
+            payload_json,
+        ))
+    }
+
     /// Verifies that `self.id` matches the canonical BLAKE3 digest of
     /// `(thread_id, kind, parents, payload)` and that `self.kind` matches `self.payload.kind()`.
     pub fn verify_id(&self) -> BistreResult<()> {
