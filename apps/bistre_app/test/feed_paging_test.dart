@@ -608,9 +608,7 @@ void main() {
         size: const Size(1000, 1200),
         settle: true,
       );
-      await tester.tap(
-        find.text(l10n.t(L10nKey.settingsSubtabAgentMcpRuntime)),
-      );
+      await tester.tap(find.text(l10n.t(L10nKey.settingsSubtabAgentMcp)));
       await tester.pumpAndSettle();
       final mcp = ink(l10n.t(L10nKey.settingsAgentMcpTitle));
       await tester.ensureVisible(mcp);

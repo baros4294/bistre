@@ -716,13 +716,13 @@ void main() {
         );
         expect(_anchorFinder('agent.mcp'), findsNothing);
         await go(
-          L10nKey.settingsSubtabAgentMcpRuntime,
+          L10nKey.settingsSubtabAgentMcp,
           _anchorFinder('agent.mcp'),
           _anchorFinder('agent.persistent_mode'),
         );
         await tapSettled(t, find.text(s.t(L10nKey.settingsBack)));
         await go(
-          L10nKey.settingsSubtabAgentMemorySchedules,
+          L10nKey.settingsSubtabAgentMemory,
           find.byType(MemorySkillsSettingsView),
         );
         await openSettingsTab(t, c, SettingsTab.general);
@@ -751,6 +751,85 @@ void main() {
           _anchorFinder('updates.data_dir'),
         );
         await tapSettled(t, find.text(s.t(L10nKey.settingsBack)));
+      });
+    },
+  );
+
+  testWidgets(
+    'Agent hub exposes seven single-job subpages and routes search anchors cleanly',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        final proj = c.settingsProjection;
+        expect(
+          <String, String?>{
+            for (final a in const [
+              'agent.mcp',
+              'agent.keep_awake',
+              'agent.computer_use',
+              'agent.phone_use',
+              'agent.termux',
+              'agent.memory',
+              'agent.automations',
+              'agent.skills',
+            ])
+              a: settingsSearchEntryByAnchor(proj, a)?.sectionKey,
+          },
+          const <String, String?>{
+            'agent.mcp': 'mcp',
+            'agent.keep_awake': 'sleep',
+            'agent.computer_use': 'device',
+            'agent.phone_use': 'device',
+            'agent.termux': 'device',
+            'agent.memory': 'memory',
+            'agent.automations': 'schedules',
+            'agent.skills': 'skills',
+          },
+        );
+
+        await openSettingsTab(t, c, SettingsTab.agent);
+        for (final key in const [
+          L10nKey.settingsSubtabAgentWorkspaceTools,
+          L10nKey.settingsSubtabAgentMcp,
+          L10nKey.settingsSubtabAgentBackground,
+          L10nKey.settingsSubtabAgentDevice,
+          L10nKey.settingsSubtabAgentMemory,
+          L10nKey.settingsSubtabAgentSchedules,
+          L10nKey.skillsHubTitle,
+        ]) {
+          expect(find.text(s.t(key)), findsOneWidget);
+        }
+
+        // Verify each anchor routes to its dedicated isolated subpage.
+        Future<void> checkRoute(
+          String anc,
+          String present,
+          String absent,
+        ) async {
+          c.openSettingsAt(SettingsTab.agent, anchorKey: anc);
+          await t.pumpAndSettle();
+          expect(_anchorFinder(present), findsOneWidget);
+          expect(_anchorFinder(absent), findsNothing);
+        }
+
+        await checkRoute('agent.mcp', 'agent.mcp', 'agent.keep_awake');
+        await checkRoute(
+          'agent.keep_awake',
+          'agent.keep_awake',
+          'agent.computer_use',
+        );
+        await checkRoute(
+          'agent.computer_use',
+          'agent.computer_use',
+          'agent.keep_awake',
+        );
+        await checkRoute('agent.memory', 'agent.memory', 'agent.automations');
+        await checkRoute(
+          'agent.automations',
+          'agent.automations',
+          'agent.memory',
+        );
+        await checkRoute('agent.skills', 'agent.skills', 'agent.memory');
       });
     },
   );
