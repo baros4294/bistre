@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -61,62 +62,94 @@ Widget buildComposerSteeringBanner(
       ).align(AlignmentDirectional.centerStart),
       for (final (i, item) in items.indexed) ...[
         if (i > 0) const FolioDivider(),
-        bistreColumn([
-          bistreRow(
-            [
-              WaxSealBadge(
-                key: ValueKey('steering_lane_${item.id}'),
-                label: l.t(
-                  item.isSteerLane
-                      ? L10nKey.composerSteerLaneSteer
-                      : L10nKey.composerSteerLaneFollowUp,
-                ),
-                status: item.isSteerLane
-                    ? WaxSealStatus.warn
-                    : WaxSealStatus.neutral,
-              ),
-              InkText.caption(
-                item.content,
-                color: t.inkPrimary,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ).exp,
-            ],
-            spacing: 6,
-            max: true,
-            crossAxisAlignment: CrossAxisAlignment.start,
-          ),
-          bistreWrap(
-            [
-              EngravedButton(
-                key: ValueKey('steering_edit_${item.id}'),
-                label: l.t(L10nKey.chatActionEdit),
-                compact: true,
-                onPressed: () => onEdit(item.id),
-              ),
-              if (!item.isSteerLane)
-                EngravedButton(
-                  key: ValueKey('steering_promote_${item.id}'),
-                  label: l.t(L10nKey.composerSteerNextAction),
-                  compact: true,
-                  onPressed: () =>
-                      unawaited(controller.promoteQueuedSteering(item)),
-                ),
-              bistreCloseButton(
-                l.t(L10nKey.shellRemove),
-                () => unawaited(controller.removeSteeringMessage(item.id)),
-                size: 12,
-                dimension: 22,
-              ),
-            ],
-            spacing: 4,
-            alignment: WrapAlignment.end,
-            center: true,
-          ),
-        ], spacing: 4),
+        _buildSteeringItemRow(t, l, controller, item, onEdit),
       ],
     ], spacing: 5),
   );
+}
+
+Widget _buildSteeringItemRow(
+  BistreThemeData t,
+  BistreLocalizationController l,
+  FolioController controller,
+  EngineSteeringMessage item,
+  void Function(String steeringId) onEdit,
+) {
+  final atts = item.attachments;
+  final ctxCount = item.contextAttachmentCount;
+  return bistreColumn([
+    bistreRow(
+      [
+        WaxSealBadge(
+          key: ValueKey('steering_lane_${item.id}'),
+          label: l.t(
+            item.isSteerLane
+                ? L10nKey.composerSteerLaneSteer
+                : L10nKey.composerSteerLaneFollowUp,
+          ),
+          status: item.isSteerLane ? WaxSealStatus.warn : WaxSealStatus.neutral,
+        ),
+        if (item.content.isNotEmpty)
+          InkText.caption(
+            item.content,
+            color: t.inkPrimary,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ).exp,
+      ],
+      spacing: 6,
+      max: true,
+      crossAxisAlignment: CrossAxisAlignment.start,
+    ),
+    if (atts.isNotEmpty || ctxCount > 0)
+      bistreWrap(
+        [
+          for (final a in atts)
+            bistreRow([
+              BistreIcon(
+                BistreUiIcon.paperclip,
+                size: 11,
+                color: t.inkSecondary,
+              ),
+              InkText.caption(a.name, color: t.inkSecondary, singleLine: true),
+            ], spacing: 3),
+          if (ctxCount > 0)
+            WaxSealBadge(
+              key: ValueKey('steering_ctx_${item.id}'),
+              label: '@$ctxCount',
+              status: WaxSealStatus.neutral,
+            ),
+        ],
+        spacing: 6,
+        center: true,
+      ),
+    bistreWrap(
+      [
+        EngravedButton(
+          key: ValueKey('steering_edit_${item.id}'),
+          label: l.t(L10nKey.chatActionEdit),
+          compact: true,
+          onPressed: () => onEdit(item.id),
+        ),
+        if (!item.isSteerLane)
+          EngravedButton(
+            key: ValueKey('steering_promote_${item.id}'),
+            label: l.t(L10nKey.composerSteerNextAction),
+            compact: true,
+            onPressed: () => unawaited(controller.promoteQueuedSteering(item)),
+          ),
+        bistreCloseButton(
+          l.t(L10nKey.shellRemove),
+          () => unawaited(controller.removeSteeringMessage(item.id)),
+          size: 12,
+          dimension: 22,
+        ),
+      ],
+      spacing: 4,
+      alignment: WrapAlignment.end,
+      center: true,
+    ),
+  ], spacing: 4);
 }
 
 Widget buildComposerQuoteBanner(

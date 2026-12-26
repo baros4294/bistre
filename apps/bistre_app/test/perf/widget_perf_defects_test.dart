@@ -1,7 +1,10 @@
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -417,6 +420,185 @@ void main() {
     expect(ctrl.pinnedThreads, isEmpty);
   });
 
+  testWidgets(
+    'SidebarDock(trailing: false) preserves child State across open, close, and overlay transitions',
+    (tester) async {
+      var initCount = 0;
+      var disposeCount = 0;
+      var open = false;
+      var width = 1024.0;
+      late StateSetter rebuild;
+
+      await pumpThemed(
+        tester,
+        StatefulBuilder(
+          builder: (_, setState) {
+            rebuild = setState;
+            return MediaQuery(
+              data: MediaQueryData(size: Size(width, 768)),
+              child: SidebarDock(
+                open: open,
+                minDockedContentWidth: 420,
+                reduceMotionOverride: true,
+                onDismissOverlay: () => setState(() => open = false),
+                sidebar: const SizedBox(width: 240),
+                child: _ChildIdentityProbe(
+                  onInit: () => initCount++,
+                  onDispose: () => disposeCount++,
+                ),
+              ),
+            );
+          },
+        ),
+        size: const Size(1024, 768),
+        settle: true,
+      );
+
+      expect(
+        tester.widget<SidebarDock>(find.byType(SidebarDock)).trailing,
+        isFalse,
+      );
+      final initialState = tester.state<_ChildIdentityProbeState>(
+        find.byType(_ChildIdentityProbe),
+      );
+      expect(initCount, 1);
+      expect(disposeCount, 0);
+
+      // Open docked-left: Expanded shifts from index 0 to index 1 without unmounting child.
+      rebuild(() => open = true);
+      await tester.pumpAndSettle();
+      expect(
+        identical(
+          tester.state<_ChildIdentityProbeState>(
+            find.byType(_ChildIdentityProbe),
+          ),
+          initialState,
+        ),
+        isTrue,
+      );
+      expect(initCount, 1);
+      expect(disposeCount, 0);
+
+      // Close docked-left.
+      rebuild(() => open = false);
+      await tester.pumpAndSettle();
+      expect(
+        identical(
+          tester.state<_ChildIdentityProbeState>(
+            find.byType(_ChildIdentityProbe),
+          ),
+          initialState,
+        ),
+        isTrue,
+      );
+
+      // Open narrow overlay (Row -> Stack reparenting via GlobalKey).
+      rebuild(() {
+        width = 500.0;
+        open = true;
+      });
+      await tester.pumpAndSettle();
+      expect(
+        identical(
+          tester.state<_ChildIdentityProbeState>(
+            find.byType(_ChildIdentityProbe),
+          ),
+          initialState,
+        ),
+        isTrue,
+      );
+      expect(initCount, 1);
+      expect(disposeCount, 0);
+
+      // Return to wide docked-left (Stack -> Row reparenting).
+      rebuild(() {
+        width = 1024.0;
+        open = true;
+      });
+      await tester.pumpAndSettle();
+      expect(
+        identical(
+          tester.state<_ChildIdentityProbeState>(
+            find.byType(_ChildIdentityProbe),
+          ),
+          initialState,
+        ),
+        isTrue,
+      );
+      expect(initCount, 1);
+      expect(disposeCount, 0);
+    },
+  );
+
+  testWidgets(
+    'BistreThemeData emits single-pass shadows and FencedCodeCard emits zero box shadows',
+    (tester) async {
+      for (final preset in BistreThemePreset.presets) {
+        final theme = preset.theme;
+        expect(theme.cardShadow.length, lessThanOrEqualTo(1));
+        expect(theme.floatingShadow.length, lessThanOrEqualTo(1));
+        final reduced = BistreThemeData.resolve(
+          isDark: theme.isDark,
+          themeId: preset.id,
+          reducedEffects: true,
+        );
+        expect(reduced.cardShadow, isEmpty);
+        expect(reduced.floatingShadow, isEmpty);
+      }
+
+      await pumpFresh(
+        tester,
+        FencedCodeCard(
+          language: 'dart',
+          code: 'void main() {}',
+          onCopyCode: (_) {},
+        ),
+        settle: true,
+      );
+      final shadowed = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(
+              of: find.byType(FencedCodeCard),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .where((box) {
+            final dec = box.decoration;
+            return dec is BoxDecoration &&
+                dec.boxShadow != null &&
+                dec.boxShadow!.isNotEmpty;
+          });
+      expect(shadowed, isEmpty);
+    },
+  );
+
   registerThinkingToolFrameProbeTests();
   registerStreamingPanelIdlePerfTests();
+}
+
+class _ChildIdentityProbe extends StatefulWidget {
+  const _ChildIdentityProbe({required this.onInit, required this.onDispose});
+
+  final VoidCallback onInit;
+  final VoidCallback onDispose;
+
+  @override
+  State<_ChildIdentityProbe> createState() => _ChildIdentityProbeState();
+}
+
+class _ChildIdentityProbeState extends State<_ChildIdentityProbe> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  void dispose() {
+    widget.onDispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.expand();
 }

@@ -87,8 +87,14 @@ async fn restore_resets_stream_replay() -> TestResult {
     assert_eq!(ready.cursor, 0);
 
     for i in 1..=10_u32 {
-        app.enqueue_steering(thread.id.clone(), format!("pre-{i}"), SteeringLane::Steer)
-            .await?;
+        app.enqueue_steering(
+            thread.id.clone(),
+            format!("pre-{i}"),
+            SteeringLane::Steer,
+            Vec::new(),
+            Vec::new(),
+        )
+        .await?;
         let frame = read_frame(&mut live).await?;
         assert_eq!(frame.cursor, u64::from(i));
     }
@@ -101,8 +107,14 @@ async fn restore_resets_stream_replay() -> TestResult {
 
     let mut live_cursors = Vec::new();
     for i in 1..=3_u32 {
-        app.enqueue_steering(thread.id.clone(), format!("post-{i}"), SteeringLane::Steer)
-            .await?;
+        app.enqueue_steering(
+            thread.id.clone(),
+            format!("post-{i}"),
+            SteeringLane::Steer,
+            Vec::new(),
+            Vec::new(),
+        )
+        .await?;
         let frame = read_frame(&mut live).await?;
         assert_eq!(frame.daemon_epoch, restored.daemon_epoch);
         live_cursors.push(frame.cursor);
@@ -218,8 +230,14 @@ async fn data_wipe_restart_resets_client_cursor() -> TestResult {
         .await?;
     let mut old_epoch = None;
     for i in 1..=5_u32 {
-        app1.enqueue_steering(t1.id.clone(), format!("w-{i}"), SteeringLane::Steer)
-            .await?;
+        app1.enqueue_steering(
+            t1.id.clone(),
+            format!("w-{i}"),
+            SteeringLane::Steer,
+            Vec::new(),
+            Vec::new(),
+        )
+        .await?;
         let ev = tokio::time::timeout(Duration::from_secs(3), seq_rx.recv()).await??;
         old_epoch = ev.daemon_epoch;
         assert_eq!(ev.event_seq, Some(u64::from(i)));
@@ -251,8 +269,14 @@ async fn data_wipe_restart_resets_client_cursor() -> TestResult {
         .await?;
     let mut post_seqs = Vec::new();
     for i in 1..=2_u32 {
-        app2.enqueue_steering(t2.id.clone(), format!("after-{i}"), SteeringLane::Steer)
-            .await?;
+        app2.enqueue_steering(
+            t2.id.clone(),
+            format!("after-{i}"),
+            SteeringLane::Steer,
+            Vec::new(),
+            Vec::new(),
+        )
+        .await?;
         let ev = tokio::time::timeout(Duration::from_secs(3), seq_rx.recv()).await??;
         assert_ne!(ev.daemon_epoch, Some(old_epoch));
         post_seqs.push(ev.event_seq);

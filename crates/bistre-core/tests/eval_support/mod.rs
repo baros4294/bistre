@@ -347,3 +347,88 @@ pub(crate) async fn spawn_mcp_failover_server(
     });
     Ok((url, handle))
 }
+
+/// Spawns a local loopback MCP server that signals `started_tx` on `tools/call` and blocks
+/// deterministically until `release_rx` resolves.
+pub(crate) async fn spawn_blocking_mcp_server(
+    remote_tool: String,
+    result_text: String,
+    started_tx: tokio::sync::oneshot::Sender<()>,
+    release_rx: tokio::sync::oneshot::Receiver<()>,
+) -> EvalResult<(String, tokio::task::JoinHandle<()>)> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let url = format!("http://{addr}/mcp");
+    let handle = tokio::spawn(async move {
+        let mut started_tx = Some(started_tx);
+        let mut release_rx = Some(release_rx);
+        for _ in 0..8 {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                break;
+            };
+            let mut buf = [0_u8; 8192];
+            let n = sock.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(buf.get(..n).unwrap_or(&[]));
+            let (status, body) = if req.contains("server/discover") {
+                ("404 Not Found", r#"{"error":"not_supported"}"#.to_owned())
+            } else if req.contains("notifications/initialized") {
+                ("202 Accepted", String::new())
+            } else if req.contains("\"initialize\"") {
+                (
+                    "200 OK\r\nMcp-Session-Id: sess-power-1",
+                    r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25"}}"#
+                        .to_owned(),
+                )
+            } else if req.contains("\"tools/list\"") {
+                (
+                    "200 OK",
+                    serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "result": {
+                            "tools": [{
+                                "name": remote_tool,
+                                "description": "Non-idempotent deploy tool",
+                                "inputSchema": {"type": "object"}
+                            }]
+                        }
+                    })
+                    .to_string(),
+                )
+            } else if req.contains("\"tools/call\"") {
+                if let Some(tx) = started_tx.take()
+                    && tx.send(()).is_err()
+                {
+                    tracing::debug!("blocking mcp server started_tx receiver dropped");
+                }
+                if let Some(rx) = release_rx.take()
+                    && rx.await.is_err()
+                {
+                    tracing::debug!("blocking mcp server release_rx sender dropped");
+                }
+                (
+                    "200 OK",
+                    serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "result": {
+                            "content": [{"type": "text", "text": result_text}],
+                            "isError": false
+                        }
+                    })
+                    .to_string(),
+                )
+            } else {
+                ("200 OK", "{}".to_owned())
+            };
+            let resp = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            if sock.write_all(resp.as_bytes()).await.is_err() {
+                break;
+            }
+        }
+    });
+    Ok((url, handle))
+}

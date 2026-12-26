@@ -754,3 +754,64 @@ fn pinned_nodes_batched_512_and_branch_id_dag_plans_use_indexes() -> TestResult 
     );
     Ok(())
 }
+
+#[test]
+fn redundant_prefix_indexes_removed_and_queries_stay_indexed() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("prefix_idx.sqlite"))?;
+    let conn = storage.open_reader()?;
+
+    for removed in [
+        "idx_wallet_ledger_created",
+        "idx_agent_runs_thread",
+        "idx_steering_queue_thread_status",
+    ] {
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?1",
+            params![removed],
+            |r| r.get(0),
+        )?;
+        assert_eq!(count, 0, "redundant index {removed} should not exist");
+    }
+
+    let wallet_plan = explain_plan(
+        &conn,
+        "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE created_at_ms >= ?1",
+        params![1_700_000_000_000_i64],
+    )?;
+    assert!(
+        wallet_plan
+            .iter()
+            .any(|l| l.contains("idx_wallet_ledger_created_cost")),
+        "wallet_ledger query missed covering index: {wallet_plan:?}"
+    );
+    assert!(!has_full_table_scan(&wallet_plan, "wallet_ledger"));
+
+    let runs_plan = explain_plan(
+        &conn,
+        "SELECT id FROM agent_runs WHERE thread_id = ?1",
+        params!["t-1"],
+    )?;
+    assert!(
+        runs_plan
+            .iter()
+            .any(|l| l.contains("idx_agent_runs_thread_updated")
+                || l.contains("idx_agent_runs_thread_status")),
+        "agent_runs query missed composite index: {runs_plan:?}"
+    );
+    assert!(!has_full_table_scan(&runs_plan, "agent_runs"));
+
+    let steer_plan = explain_plan(
+        &conn,
+        "SELECT id FROM steering_queue WHERE thread_id = ?1 AND status = 'pending'",
+        params!["t-1"],
+    )?;
+    assert!(
+        steer_plan
+            .iter()
+            .any(|l| l.contains("idx_steering_queue_thread_status_lane")),
+        "steering_queue query missed composite index: {steer_plan:?}"
+    );
+    assert!(!has_full_table_scan(&steer_plan, "steering_queue"));
+    Ok(())
+}

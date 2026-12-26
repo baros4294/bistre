@@ -477,7 +477,10 @@ fn evaluate_goal_check_step(
 #[path = "../steering.rs"]
 mod steering;
 
-pub(crate) use steering::{format_turn_meter, has_pending_steer_lane, take_steering};
+pub(crate) use steering::{
+    encode_steering_payload, fallback_attachment_text, format_turn_meter, has_pending_steer_lane,
+    take_steering,
+};
 
 /// The run that goes on with a user turn it adds itself (queued steering or a work check).
 pub(crate) struct RunTurn<'a> {
