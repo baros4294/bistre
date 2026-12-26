@@ -189,7 +189,6 @@ List<Widget> buildPassageMoreActions(
   required BistreThemeData theme,
   required bool editing,
   required VoidCallback onStartEdit,
-  VoidCallback? onRegenerateWithModel,
 }) {
   final isAssistant = w.node.role == 'assistant';
   final (exIcon, exKey) = _excludeAction(w.isExcluded);
@@ -198,13 +197,6 @@ List<Widget> buildPassageMoreActions(
   return <Widget>[
     if (isAssistant)
       ?btn(BistreUiIcon.reply, L10nKey.chatActionReply, w.onReply, size: 14),
-    if (isAssistant && onRegenerateWithModel != null)
-      ?btn(
-        BistreUiIcon.server,
-        L10nKey.chatActionRegenerateWithModel,
-        onRegenerateWithModel,
-        size: 14,
-      ),
     if (!editing) ...[
       ?btn(
         pinIcon,

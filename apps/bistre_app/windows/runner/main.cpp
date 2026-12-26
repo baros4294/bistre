@@ -1,6 +1,7 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
+#include <dxgi.h>
 
 #include <cstdint>
 #include <cwctype>
@@ -84,11 +85,79 @@ std::wstring ResolveSingleInstanceMutexName() {
          GetSingleInstanceScopeSuffix();
 }
 
+struct ScopedDxgiModule {
+  HMODULE handle = nullptr;
+  explicit ScopedDxgiModule(HMODULE h) : handle(h) {}
+  ~ScopedDxgiModule() {
+    if (handle != nullptr) {
+      ::FreeLibrary(handle);
+    }
+  }
+  ScopedDxgiModule(const ScopedDxgiModule&) = delete;
+  ScopedDxgiModule& operator=(const ScopedDxgiModule&) = delete;
+};
+
+template <typename T>
+struct ScopedComPtr {
+  T* ptr = nullptr;
+  ScopedComPtr() = default;
+  ~ScopedComPtr() {
+    if (ptr != nullptr) {
+      ptr->Release();
+    }
+  }
+  ScopedComPtr(const ScopedComPtr&) = delete;
+  ScopedComPtr& operator=(const ScopedComPtr&) = delete;
+};
+
+// Returns true when DXGI enumerates at least one non-software hardware GPU adapter.
+// Headless Windows runners and VMs without GPU passthrough expose only Microsoft Basic
+// Render Driver (D3D11 WARP), where Impeller's shader bank JIT-compiles in-process and
+// allocates CPU-side MSAA render targets in private committed memory.
+bool HasHardwareDxgiAdapter() {
+  ScopedDxgiModule dxgi(::LoadLibraryExW(
+      L"dxgi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32));
+  if (dxgi.handle == nullptr) {
+    return false;
+  }
+  using CreateDXGIFactory1Fn = HRESULT(WINAPI*)(REFIID, void**);
+  const auto create_factory = reinterpret_cast<CreateDXGIFactory1Fn>(
+      ::GetProcAddress(dxgi.handle, "CreateDXGIFactory1"));
+  if (create_factory == nullptr) {
+    return false;
+  }
+  ScopedComPtr<IDXGIFactory1> factory;
+  if (FAILED(create_factory(__uuidof(IDXGIFactory1),
+                            reinterpret_cast<void**>(&factory.ptr))) ||
+      factory.ptr == nullptr) {
+    return false;
+  }
+  for (UINT i = 0; i < 64; ++i) {
+    ScopedComPtr<IDXGIAdapter1> adapter;
+    const HRESULT hr = factory.ptr->EnumAdapters1(i, &adapter.ptr);
+    if (hr == DXGI_ERROR_NOT_FOUND || FAILED(hr) || adapter.ptr == nullptr) {
+      break;
+    }
+    DXGI_ADAPTER_DESC1 desc{};
+    if (FAILED(adapter.ptr->GetDesc1(&desc))) {
+      continue;
+    }
+    const bool is_software = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
+    const bool is_basic_render =
+        (desc.VendorId == 0x1414U && desc.DeviceId == 0x008CU);
+    if (!is_software && !is_basic_render) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void ConfigureWindowsRenderer(flutter::DartProject& project) {
   // Default to Flutter's production Windows backend (`ImpellerSwitch::Default`, Impeller on
-  // Flutter 3.47+): A/B profile runs on Flutter 3.50.1 measured 4-6x lower raster p50/p99
-  // than Skia (`BISTRE_IMPELLER=off`, Spec 11 §5). `BISTRE_IMPELLER=on|off` remains for live
-  // A/B profiling alongside `BISTRE_UI_THREAD`, `BISTRE_GPU_PREF`, and `BISTRE_ANGLE_PLATFORM`.
+  // Flutter 3.47+) when a hardware DXGI GPU is present, and fall back to Skia on software-only
+  // WARP hosts (headless CI runners, VMs without GPU passthrough). `BISTRE_IMPELLER=on|off`
+  // always overrides auto-detection alongside `BISTRE_UI_THREAD`, `BISTRE_GPU_PREF`, and
+  // `BISTRE_ANGLE_PLATFORM`.
   const std::wstring angle = ReadEnvVar(L"BISTRE_ANGLE_PLATFORM");
   if (!angle.empty()) {
     ::SetEnvironmentVariableW(L"ANGLE_DEFAULT_PLATFORM", angle.c_str());
@@ -99,8 +168,10 @@ void ConfigureWindowsRenderer(flutter::DartProject& project) {
     project.set_impeller_switch(flutter::ImpellerSwitch::Enabled);
   } else if (impeller == L"off" || impeller == L"false" || impeller == L"0") {
     project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
-  } else {
+  } else if (HasHardwareDxgiAdapter()) {
     project.set_impeller_switch(flutter::ImpellerSwitch::Default);
+  } else {
+    project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
   }
 
   const std::wstring ui_thread = ReadEnvVar(L"BISTRE_UI_THREAD");

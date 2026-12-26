@@ -1,51 +1,16 @@
 #!/usr/bin/env bash
 # Boot a headless x86_64 Android emulator on Linux CI, install the built x86_64 release APK,
 # and measure cold start TotalTime and 10s idle TOTAL PSS directly via adb.
-# Usage: run-android-emulator-perf.sh [--prepare-only | [--baseline-apk <path>] <apk-path>]
+# Usage: run-android-emulator-perf.sh [--prepare-only | <apk-path>]
 set -euo pipefail
 
 prepare_only=false
 apk=""
-baseline_apk="${ANDROID_COLOREDBOX_BASELINE_APK:-}"
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    --prepare-only)
-      prepare_only=true
-      shift
-      ;;
-    --baseline-apk)
-      if [ "$#" -lt 2 ] || [ -z "${2:-}" ]; then
-        echo "ERROR: --baseline-apk requires a file path" >&2
-        exit 2
-      fi
-      baseline_apk="$2"
-      shift 2
-      ;;
-    --baseline-apk=*)
-      baseline_apk="${1#*=}"
-      shift
-      ;;
-    *)
-      if [ -z "$apk" ]; then
-        apk="$1"
-        shift
-      else
-        echo "ERROR: Unexpected argument '${1}'" >&2
-        exit 2
-      fi
-      ;;
-  esac
-done
-
-if [ "$prepare_only" != true ]; then
-  if [ -z "$apk" ]; then
-    echo "ERROR: APK path required" >&2
-    exit 2
-  fi
+if [ "${1:-}" = "--prepare-only" ]; then
+  prepare_only=true
+else
+  apk="${1:?APK path required}"
   test -f "$apk"
-  if [ -n "$baseline_apk" ]; then
-    test -f "$baseline_apk"
-  fi
 fi
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -117,7 +82,7 @@ emu_log="$(mktemp)"
 phase_dir="$(mktemp -d)"
 emu_pid=""
 cleanup() {
-  if [ "$prepare_only" != true ]; then
+  if [ "$prepare_only" != true ] && [ -n "$emu_pid" ]; then
     "$adb_bin" emu kill >/dev/null 2>&1 || true
   fi
   if [ -n "$emu_pid" ] && kill -0 "$emu_pid" 2>/dev/null; then
@@ -153,6 +118,66 @@ fi
 if [ "$prepare_only" = true ]; then
   echo "Prepared Android emulator image and AVD '${avd_name}' (${sys_image})."
   exit 0
+fi
+
+perf_runs="${ANDROID_PERF_RUNS:-5}"
+settle_secs="${ANDROID_PERF_SETTLE_S:-10}"
+default_boot_settle=$(( settle_secs > 5 ? 5 : settle_secs ))
+boot_settle_secs="${ANDROID_PERF_BOOT_SETTLE_S:-$default_boot_settle}"
+cold_start_budget_ms="${ANDROID_COLD_START_BUDGET_MS:-650}"
+coloredbox_floor_ms_env="${ANDROID_COLOREDBOX_FLOOR_MS:-}"
+coloredbox_floor_apk="${ANDROID_COLOREDBOX_FLOOR_APK:-}"
+coloredbox_floor_component="${ANDROID_COLOREDBOX_FLOOR_COMPONENT:-dev.bistre.coloredbox_floor/dev.bistre.coloredbox_floor.MainActivity}"
+coloredbox_floor_runs="${ANDROID_COLOREDBOX_FLOOR_RUNS:-$perf_runs}"
+coloredbox_delta_hard_fail_ms="${ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS:-150}"
+idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"
+idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-85}"
+perf_mode="${ANDROID_PERF_MODE:-strict}"
+ratchet_pct="${ANDROID_PERF_RATCHET_PCT:-5}"
+main_best_delta_ms_env="${ANDROID_MAIN_BEST_DELTA_MS:-}"
+baseline_file="${ANDROID_PERF_BASELINE_FILE:-}"
+update_baseline_file="${ANDROID_PERF_UPDATE_BASELINE_FILE:-}"
+fallback_main_best_delta_ms="${ANDROID_PERF_FALLBACK_MAIN_BEST_DELTA_MS:-$coloredbox_delta_hard_fail_ms}"
+json_out="${ANDROID_PERF_JSON_OUT:-}"
+summary_out="${ANDROID_PERF_SUMMARY_OUT:-}"
+
+if ! [[ "$perf_runs" =~ ^[0-9]+$ ]] || [ "$perf_runs" -lt 1 ]; then
+  echo "ERROR: ANDROID_PERF_RUNS must be a positive integer (got '${perf_runs}')" >&2
+  exit 2
+fi
+if ! [[ "$coloredbox_floor_runs" =~ ^[0-9]+$ ]] || [ "$coloredbox_floor_runs" -lt 1 ]; then
+  echo "ERROR: ANDROID_COLOREDBOX_FLOOR_RUNS must be a positive integer (got '${coloredbox_floor_runs}')" >&2
+  exit 2
+fi
+if [ "$perf_mode" != "strict" ] && [ "$perf_mode" != "pr_ratchet" ]; then
+  echo "ERROR: ANDROID_PERF_MODE must be 'strict' or 'pr_ratchet' (got '${perf_mode}')" >&2
+  exit 2
+fi
+if ! [[ "$ratchet_pct" =~ ^[0-9]+$ ]]; then
+  echo "ERROR: ANDROID_PERF_RATCHET_PCT must be a non-negative integer (got '${ratchet_pct}')" >&2
+  exit 2
+fi
+if ! [[ "$coloredbox_delta_hard_fail_ms" =~ ^[0-9]+$ ]]; then
+  echo "ERROR: ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS must be a non-negative integer (got '${coloredbox_delta_hard_fail_ms}')" >&2
+  exit 2
+fi
+if [ -n "$coloredbox_floor_ms_env" ]; then
+  if ! [[ "$coloredbox_floor_ms_env" =~ ^[0-9]+$ ]] || [ "$coloredbox_floor_ms_env" -le 0 ]; then
+    echo "ERROR: ANDROID_COLOREDBOX_FLOOR_MS must be a positive integer (got '${coloredbox_floor_ms_env}')" >&2
+    exit 2
+  fi
+elif [ -n "$coloredbox_floor_apk" ]; then
+  if [ ! -f "$coloredbox_floor_apk" ]; then
+    echo "ERROR: ANDROID_COLOREDBOX_FLOOR_APK does not exist: '${coloredbox_floor_apk}'" >&2
+    exit 2
+  fi
+  if [[ "$coloredbox_floor_component" != */* ]]; then
+    echo "ERROR: ANDROID_COLOREDBOX_FLOOR_COMPONENT must be '<package>/<activity>' (got '${coloredbox_floor_component}')" >&2
+    exit 2
+  fi
+else
+  echo "ERROR: ColoredBox floor calibration required: set ANDROID_COLOREDBOX_FLOOR_APK or ANDROID_COLOREDBOX_FLOOR_MS." >&2
+  exit 2
 fi
 
 "$adb_bin" start-server >/dev/null
@@ -200,84 +225,6 @@ fi
 "$adb_bin" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
 "$adb_bin" shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
 
-perf_runs="${ANDROID_PERF_RUNS:-5}"
-settle_secs="${ANDROID_PERF_SETTLE_S:-10}"
-default_boot_settle=$(( settle_secs > 5 ? 5 : settle_secs ))
-boot_settle_secs="${ANDROID_PERF_BOOT_SETTLE_S:-$default_boot_settle}"
-cold_start_budget_ms="${ANDROID_COLD_START_BUDGET_MS:-650}"
-cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-1250}"
-coloredbox_floor_ms_env="${ANDROID_COLOREDBOX_FLOOR_MS:-}"
-coloredbox_delta_hard_fail_ms="${ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS:-150}"
-idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"
-idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-85}"
-perf_mode="${ANDROID_PERF_MODE:-strict}"
-ratchet_pct="${ANDROID_PERF_RATCHET_PCT:-5}"
-main_best_ms_env="${ANDROID_MAIN_BEST_MS:-}"
-baseline_file="${ANDROID_PERF_BASELINE_FILE:-}"
-update_baseline_file="${ANDROID_PERF_UPDATE_BASELINE_FILE:-}"
-fallback_main_best_ms="${ANDROID_PERF_FALLBACK_MAIN_BEST_MS:-1250}"
-json_out="${ANDROID_PERF_JSON_OUT:-}"
-summary_out="${ANDROID_PERF_SUMMARY_OUT:-}"
-
-if ! [[ "$perf_runs" =~ ^[0-9]+$ ]] || [ "$perf_runs" -lt 1 ]; then
-  echo "ERROR: ANDROID_PERF_RUNS must be a positive integer (got '${perf_runs}')" >&2
-  exit 2
-fi
-if [ "$perf_mode" != "strict" ] && [ "$perf_mode" != "pr_ratchet" ]; then
-  echo "ERROR: ANDROID_PERF_MODE must be 'strict' or 'pr_ratchet' (got '${perf_mode}')" >&2
-  exit 2
-fi
-if ! [[ "$ratchet_pct" =~ ^[0-9]+$ ]]; then
-  echo "ERROR: ANDROID_PERF_RATCHET_PCT must be a non-negative integer (got '${ratchet_pct}')" >&2
-  exit 2
-fi
-if ! [[ "$coloredbox_delta_hard_fail_ms" =~ ^[0-9]+$ ]]; then
-  echo "ERROR: ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS must be a non-negative integer (got '${coloredbox_delta_hard_fail_ms}')" >&2
-  exit 2
-fi
-
-if [ "$boot_settle_secs" -gt 0 ]; then
-  sleep "$boot_settle_secs"
-fi
-
-coloredbox_samples=()
-coloredbox_pss_kb_samples=()
-if [ -n "$baseline_apk" ]; then
-  echo "Measuring same-runner ColoredBox baseline APK '${baseline_apk}' (${perf_runs} cold starts + ${settle_secs}s idle PSS)..."
-  "$adb_bin" install -r -g "$baseline_apk"
-  "$adb_bin" shell am broadcast \
-    -a androidx.profileinstaller.action.INSTALL_PROFILE \
-    dev.bistre.app/androidx.profileinstaller.ProfileInstallReceiver || true
-  "$adb_bin" shell cmd package compile -m speed-profile -f dev.bistre.app
-  "$adb_bin" shell am force-stop dev.bistre.app || true
-
-  for ((run = 1; run <= perf_runs; run++)); do
-    if [ "$run" -eq 1 ]; then
-      "$adb_bin" shell pm clear dev.bistre.app >/dev/null 2>&1 || true
-    fi
-    "$adb_bin" shell am force-stop dev.bistre.app || true
-    cb_rc=0
-    cb_out="$("$adb_bin" shell am start -W -S -n dev.bistre.app/dev.bistre.bistre_app.MainActivity 2>&1)" || cb_rc=$?
-    echo "[coloredbox run ${run}/${perf_runs}] ${cb_out}"
-    cb_total_ms="$(printf '%s\n' "$cb_out" | sed -nE 's/^TotalTime:[[:space:]]*([0-9]+).*/\1/p' | head -n 1)"
-    if [ "$cb_rc" -ne 0 ] || [ -z "$cb_total_ms" ]; then
-      echo "ERROR: ColoredBox baseline launch ${run}/${perf_runs} failed (exit=${cb_rc}, total_ms=${cb_total_ms:-missing}); recent crash and main logcat:" >&2
-      "$adb_bin" logcat -b crash -d -t 80 >&2 || true
-      "$adb_bin" logcat -d -t 120 >&2 || true
-      exit 1
-    fi
-    coloredbox_samples+=("$cb_total_ms")
-    sleep "$settle_secs"
-    cb_mem_out="$("$adb_bin" shell dumpsys meminfo dev.bistre.app 2>&1 || true)"
-    printf '%s\n' "$cb_mem_out" > "${phase_dir}/coloredbox_meminfo_${run}.txt"
-    cb_pss_kb="$(printf '%s\n' "$cb_mem_out" | awk '/TOTAL PSS:/ {print $3; exit} /TOTAL[[:space:]]+[0-9]+/ {print $2; exit}')"
-    if [ -n "$cb_pss_kb" ] && [[ "$cb_pss_kb" =~ ^[0-9]+$ ]] && [ "$cb_pss_kb" -gt 0 ]; then
-      coloredbox_pss_kb_samples+=("$cb_pss_kb")
-    fi
-  done
-  "$adb_bin" shell am force-stop dev.bistre.app || true
-fi
-
 if command -v unzip >/dev/null 2>&1; then
   if ! apk_entries="$(unzip -l "$apk")" || [[ "$apk_entries" != *'assets/dexopt/baseline.prof'* ]]; then
     echo "ERROR: APK '${apk}' is missing assets/dexopt/baseline.prof" >&2
@@ -296,6 +243,44 @@ fi
 "$adb_bin" shell cmd package compile -m speed-profile -f dev.bistre.app
 "$adb_bin" shell dumpsys package dexopt | grep -A 3 'dev.bistre.app' || true
 "$adb_bin" shell am force-stop dev.bistre.app || true
+
+if [ "$boot_settle_secs" -gt 0 ]; then
+  sleep "$boot_settle_secs"
+fi
+
+coloredbox_floor_samples=()
+coloredbox_pss_kb_samples=()
+if [ -z "$coloredbox_floor_ms_env" ]; then
+  floor_pkg="${coloredbox_floor_component%%/*}"
+  "$adb_bin" install -r -g "$coloredbox_floor_apk"
+  "$adb_bin" shell cmd package compile -m speed-profile -f "$floor_pkg" >/dev/null 2>&1 || true
+  "$adb_bin" shell am force-stop "$floor_pkg" || true
+  for ((run = 1; run <= coloredbox_floor_runs; run++)); do
+    if [ "$run" -eq 1 ]; then
+      "$adb_bin" shell pm clear "$floor_pkg" >/dev/null 2>&1 || true
+    fi
+    "$adb_bin" shell am force-stop "$floor_pkg" || true
+    floor_rc=0
+    floor_out="$("$adb_bin" shell am start -W -S -n "$coloredbox_floor_component" 2>&1)" || floor_rc=$?
+    echo "[coloredbox floor ${run}/${coloredbox_floor_runs}] ${floor_out}"
+    floor_ms="$(printf '%s\n' "$floor_out" | sed -nE 's/^TotalTime:[[:space:]]*([0-9]+).*/\1/p' | head -n 1)"
+    if [ "$floor_rc" -ne 0 ] || [ -z "$floor_ms" ] || [ "$floor_ms" -le 0 ]; then
+      echo "ERROR: ColoredBox floor launch ${run}/${coloredbox_floor_runs} failed (exit=${floor_rc}, total_ms=${floor_ms:-missing})" >&2
+      "$adb_bin" logcat -b crash -d -t 80 >&2 || true
+      exit 1
+    fi
+    coloredbox_floor_samples+=("$floor_ms")
+    sleep "$settle_secs"
+    cb_mem_out="$("$adb_bin" shell dumpsys meminfo "$floor_pkg" 2>&1 || true)"
+    printf '%s\n' "$cb_mem_out" > "${phase_dir}/coloredbox_meminfo_${run}.txt"
+    cb_pss_kb="$(printf '%s\n' "$cb_mem_out" | awk '/TOTAL PSS:/ {print $3; exit} /TOTAL[[:space:]]+[0-9]+/ {print $2; exit}')"
+    if [ -n "$cb_pss_kb" ] && [[ "$cb_pss_kb" =~ ^[0-9]+$ ]] && [ "$cb_pss_kb" -gt 0 ]; then
+      coloredbox_pss_kb_samples+=("$cb_pss_kb")
+    fi
+  done
+  "$adb_bin" shell am force-stop "$floor_pkg" || true
+  "$adb_bin" uninstall "$floor_pkg" >/dev/null 2>&1 || true
+fi
 
 extract_display_gap_ms() {
   awk '
@@ -394,7 +379,7 @@ done
 py_rc=0
 set +e
 COLD_START_SAMPLES="${cold_start_samples[*]}" \
-COLOREDBOX_SAMPLES="${coloredbox_samples[*]}" \
+COLOREDBOX_FLOOR_SAMPLES="${coloredbox_floor_samples[*]}" \
 COLOREDBOX_PSS_KB_SAMPLES="${coloredbox_pss_kb_samples[*]}" \
 DISPLAY_GAP_SAMPLES="${display_gap_samples[*]}" \
 PSS_KB_SAMPLES="${pss_kb_samples[*]}" \
@@ -402,15 +387,14 @@ PERF_RUNS="$perf_runs" \
 PERF_MODE="$perf_mode" \
 RATCHET_PCT="$ratchet_pct" \
 COLD_START_BUDGET_MS="$cold_start_budget_ms" \
-COLD_START_HARD_FAIL_MS="$cold_start_hard_fail_ms" \
 COLOREDBOX_FLOOR_MS_ENV="$coloredbox_floor_ms_env" \
 COLOREDBOX_DELTA_HARD_FAIL_MS="$coloredbox_delta_hard_fail_ms" \
 IDLE_PSS_BUDGET_MIB="$idle_pss_budget_mib" \
 IDLE_PSS_HARD_FAIL_MIB="$idle_pss_hard_fail_mib" \
-MAIN_BEST_MS_ENV="$main_best_ms_env" \
+MAIN_BEST_DELTA_MS_ENV="$main_best_delta_ms_env" \
 BASELINE_FILE="$baseline_file" \
 UPDATE_BASELINE_FILE="$update_baseline_file" \
-FALLBACK_MAIN_BEST_MS="$fallback_main_best_ms" \
+FALLBACK_MAIN_BEST_DELTA_MS="$fallback_main_best_delta_ms" \
 PHASE_DIR="$phase_dir" \
 JSON_OUT="$json_out" \
 SUMMARY_OUT="$summary_out" \
@@ -438,7 +422,14 @@ def parse_positive_int(raw: str) -> int | None:
     return None
 
 
-def read_baseline_ms(path_str: str) -> int | None:
+def parse_non_negative_int(raw: str) -> int | None:
+    raw = (raw or "").strip()
+    if raw.isdigit() and int(raw) >= 0:
+        return int(raw)
+    return None
+
+
+def read_baseline_field(path_str: str, key: str, *, allow_zero: bool = False) -> int | None:
     if not path_str:
         return None
     p = pathlib.Path(path_str)
@@ -448,8 +439,9 @@ def read_baseline_ms(path_str: str) -> int | None:
         data = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError, ValueError):
         return None
-    val = data.get("main_best_ms")
-    if isinstance(val, int) and not isinstance(val, bool) and val > 0:
+    val = data.get(key)
+    min_val = 0 if allow_zero else 1
+    if isinstance(val, int) and not isinstance(val, bool) and val >= min_val:
         return val
     return None
 
@@ -572,25 +564,27 @@ def median_meminfo_categories(runs: list[dict[str, int]]) -> dict[str, int | Non
 
 
 cold_start_samples = [int(x) for x in os.environ["COLD_START_SAMPLES"].split()]
-coloredbox_samples = [int(x) for x in os.environ.get("COLOREDBOX_SAMPLES", "").split()]
-coloredbox_pss_kb_samples = [int(x) for x in os.environ.get("COLOREDBOX_PSS_KB_SAMPLES", "").split()]
+coloredbox_floor_samples = [
+    int(x) for x in os.environ.get("COLOREDBOX_FLOOR_SAMPLES", "").split() if x.strip()
+]
+coloredbox_pss_kb_samples = [
+    int(x) for x in os.environ.get("COLOREDBOX_PSS_KB_SAMPLES", "").split() if x.strip()
+]
 display_gap_samples = [int(x) for x in os.environ.get("DISPLAY_GAP_SAMPLES", "").split()]
 pss_kb_samples = [int(x) for x in os.environ["PSS_KB_SAMPLES"].split()]
 perf_runs = int(os.environ["PERF_RUNS"])
 perf_mode = os.environ["PERF_MODE"]
 ratchet_pct = int(os.environ["RATCHET_PCT"])
 cold_start_budget_ms = int(os.environ["COLD_START_BUDGET_MS"])
-cold_start_hard_fail_ms = int(os.environ["COLD_START_HARD_FAIL_MS"])
-coloredbox_floor_ms_env = parse_positive_int(os.environ.get("COLOREDBOX_FLOOR_MS_ENV", ""))
-if coloredbox_samples:
-    coloredbox_floor_ms: int | None = median_int(coloredbox_samples)
-    coloredbox_floor_source = "same_runner_apk"
-elif coloredbox_floor_ms_env is not None:
-    coloredbox_floor_ms = coloredbox_floor_ms_env
-    coloredbox_floor_source = "env"
-else:
-    coloredbox_floor_ms = None
-    coloredbox_floor_source = "none"
+coloredbox_floor_ms = parse_positive_int(os.environ.get("COLOREDBOX_FLOOR_MS_ENV", ""))
+coloredbox_floor_source = "env" if coloredbox_floor_ms is not None else "measured"
+if coloredbox_floor_ms is None and coloredbox_floor_samples:
+    coloredbox_floor_ms = median_int(coloredbox_floor_samples)
+if coloredbox_floor_ms is None or coloredbox_floor_ms <= 0:
+    sys.stderr.write(
+        "ERROR: ColoredBox floor calibration missing or invalid (must provide ANDROID_COLOREDBOX_FLOOR_APK or positive ANDROID_COLOREDBOX_FLOOR_MS)\n"
+    )
+    raise SystemExit(1)
 coloredbox_delta_hard_fail_ms = int(os.environ["COLOREDBOX_DELTA_HARD_FAIL_MS"])
 idle_pss_budget_mib = int(os.environ["IDLE_PSS_BUDGET_MIB"])
 idle_pss_hard_fail_mib = int(os.environ["IDLE_PSS_HARD_FAIL_MIB"])
@@ -618,7 +612,7 @@ if idle_pss_categories_median_kb.get("TOTAL PSS") is None:
     idle_pss_categories_median_kb["TOTAL PSS"] = median_pss_kb
 
 coloredbox_meminfo_runs: list[dict[str, int]] = []
-for idx in range(1, perf_runs + 1):
+for idx in range(1, max(perf_runs, len(coloredbox_floor_samples)) + 1):
     cb_mem_path = phase_dir / f"coloredbox_meminfo_{idx}.txt"
     if cb_mem_path.is_file():
         coloredbox_meminfo_runs.append(
@@ -734,41 +728,80 @@ impeller_diagnostic: dict[str, object] = {
     ),
 }
 
+coloredbox_delta_ms = median_cold_start_ms - coloredbox_floor_ms
+clamped_delta_for_baseline = max(0, coloredbox_delta_ms)
+
+main_best_delta_ms: int | None = None
 main_best_ms: int | None = None
 baseline_source = "none"
 if perf_mode == "pr_ratchet":
-    env_best = parse_positive_int(os.environ.get("MAIN_BEST_MS_ENV", ""))
-    file_best = read_baseline_ms(os.environ.get("BASELINE_FILE", ""))
-    fallback_best = parse_positive_int(os.environ.get("FALLBACK_MAIN_BEST_MS", "")) or cold_start_hard_fail_ms
-    if env_best is not None:
-        main_best_ms = env_best
+    env_best_delta = parse_non_negative_int(os.environ.get("MAIN_BEST_DELTA_MS_ENV", ""))
+    file_best_delta = read_baseline_field(
+        os.environ.get("BASELINE_FILE", ""), "main_best_delta_ms", allow_zero=True
+    )
+    fallback_best_delta = parse_non_negative_int(os.environ.get("FALLBACK_MAIN_BEST_DELTA_MS", ""))
+    if fallback_best_delta is None:
+        fallback_best_delta = coloredbox_delta_hard_fail_ms
+    if env_best_delta is not None:
+        main_best_delta_ms = env_best_delta
         baseline_source = "env"
-    elif file_best is not None:
-        main_best_ms = file_best
+        effective_delta_threshold_ms = (main_best_delta_ms * (100 + ratchet_pct) + 99) // 100
+    elif file_best_delta is not None:
+        main_best_delta_ms = file_best_delta
         baseline_source = "baseline_file"
+        effective_delta_threshold_ms = (main_best_delta_ms * (100 + ratchet_pct) + 99) // 100
     else:
-        main_best_ms = fallback_best
+        main_best_delta_ms = fallback_best_delta
         baseline_source = "fallback"
-    raw_ratchet_ms = (main_best_ms * (100 + ratchet_pct) + 99) // 100
-    effective_threshold_ms = min(raw_ratchet_ms, cold_start_hard_fail_ms)
+        effective_delta_threshold_ms = main_best_delta_ms
+    main_best_ms = read_baseline_field(os.environ.get("BASELINE_FILE", ""), "main_best_ms")
     gate_kind = "pr_ratchet"
 else:
-    prior_best = read_baseline_ms(os.environ.get("BASELINE_FILE", ""))
-    main_best_ms = min(prior_best, median_cold_start_ms) if prior_best is not None else median_cold_start_ms
+    prior_best_delta = read_baseline_field(
+        os.environ.get("BASELINE_FILE", ""), "main_best_delta_ms", allow_zero=True
+    )
+    main_best_delta_ms = (
+        min(prior_best_delta, clamped_delta_for_baseline)
+        if prior_best_delta is not None
+        else clamped_delta_for_baseline
+    )
+    prior_best_ms = read_baseline_field(os.environ.get("BASELINE_FILE", ""), "main_best_ms")
+    main_best_ms = min(prior_best_ms, median_cold_start_ms) if prior_best_ms is not None else median_cold_start_ms
     baseline_source = "main_measured"
-    effective_threshold_ms = cold_start_hard_fail_ms
-    gate_kind = f"swiftshader_main_{cold_start_hard_fail_ms}ms"
+    effective_delta_threshold_ms = coloredbox_delta_hard_fail_ms
+    gate_kind = f"coloredbox_delta_main_{coloredbox_delta_hard_fail_ms}ms"
 
 update_path_str = os.environ.get("UPDATE_BASELINE_FILE", "").strip()
 if update_path_str:
     update_path = pathlib.Path(update_path_str)
-    existing_best = read_baseline_ms(update_path_str) or read_baseline_ms(os.environ.get("BASELINE_FILE", ""))
-    new_best = min(existing_best, median_cold_start_ms) if existing_best is not None else median_cold_start_ms
+    existing_best_delta = read_baseline_field(
+        update_path_str, "main_best_delta_ms", allow_zero=True
+    )
+    if existing_best_delta is None:
+        existing_best_delta = read_baseline_field(
+            os.environ.get("BASELINE_FILE", ""), "main_best_delta_ms", allow_zero=True
+        )
+    new_best_delta = (
+        min(existing_best_delta, clamped_delta_for_baseline)
+        if existing_best_delta is not None
+        else clamped_delta_for_baseline
+    )
+    existing_best_ms = read_baseline_field(update_path_str, "main_best_ms") or read_baseline_field(
+        os.environ.get("BASELINE_FILE", ""), "main_best_ms"
+    )
+    new_best_ms = (
+        min(existing_best_ms, median_cold_start_ms)
+        if existing_best_ms is not None
+        else median_cold_start_ms
+    )
     update_path.parent.mkdir(parents=True, exist_ok=True)
     update_path.write_text(
         json.dumps(
             {
-                "main_best_ms": new_best,
+                "main_best_delta_ms": new_best_delta,
+                "last_delta_ms": coloredbox_delta_ms,
+                "last_coloredbox_floor_ms": coloredbox_floor_ms,
+                "main_best_ms": new_best_ms,
                 "last_median_ms": median_cold_start_ms,
                 "sha": os.environ.get("GITHUB_SHA", ""),
             },
@@ -777,31 +810,12 @@ if update_path_str:
         + "\n",
         encoding="utf-8",
     )
-    main_best_ms = new_best
+    main_best_delta_ms = new_best_delta
+    main_best_ms = new_best_ms
 
-coloredbox_delta_ms = (
-    median_cold_start_ms - coloredbox_floor_ms
-    if coloredbox_floor_ms is not None
-    else None
-)
-coloredbox_delta_passed = (
-    coloredbox_delta_ms <= coloredbox_delta_hard_fail_ms
-    if coloredbox_delta_ms is not None
-    else True
-)
-raw_cold_start_gate_active = coloredbox_floor_ms is None
-if coloredbox_floor_ms is not None:
-    effective_threshold_ms = coloredbox_floor_ms + coloredbox_delta_hard_fail_ms
-    gate_kind = (
-        f"coloredbox_delta_pr_{coloredbox_delta_hard_fail_ms}ms"
-        if perf_mode == "pr_ratchet"
-        else f"coloredbox_delta_{coloredbox_delta_hard_fail_ms}ms"
-    )
-    cold_start_passed = True
-else:
-    cold_start_passed = median_cold_start_ms <= effective_threshold_ms
+coloredbox_delta_passed = coloredbox_delta_ms <= effective_delta_threshold_ms
 pss_passed = median_pss_kb <= idle_pss_hard_fail_kb
-overall_passed = cold_start_passed and coloredbox_delta_passed and pss_passed
+overall_passed = coloredbox_delta_passed and pss_passed
 
 fmt_phase = lambda v: f"{v}ms" if isinstance(v, int) else "n/a"
 phase_line = (
@@ -837,27 +851,26 @@ else:
 
 print(
     f"Android emulator perf (median of {perf_runs} runs): "
-    f"cold_start={median_cold_start_ms}ms (budget {cold_start_budget_ms}ms, hard-fail {cold_start_hard_fail_ms}ms) "
+    f"cold_start={median_cold_start_ms}ms (hardware target <=900ms, budget {cold_start_budget_ms}ms) "
+    f"coloredbox_delta={coloredbox_delta_ms}ms (floor {coloredbox_floor_ms}ms [{coloredbox_floor_source}], threshold {effective_delta_threshold_ms}ms) "
     f"display_gap={median_display_gap_ms}ms (diagnostic) "
     f"idle_total_pss={median_pss_kb}KB/{median_pss_mib}MiB (budget {idle_pss_budget_mib}MiB, hard-fail {idle_pss_hard_fail_mib}MiB)"
 )
 print(
     f"  cold_start_runs_ms=[{' '.join(str(x) for x in cold_start_samples)}] "
+    f"coloredbox_floor_runs_ms=[{' '.join(str(x) for x in coloredbox_floor_samples)}] "
     f"display_gap_runs_ms=[{' '.join(str(x) for x in display_gap_samples)}] "
     f"idle_total_pss_runs_kb=[{' '.join(str(x) for x in pss_kb_samples)}]"
 )
 print(
-    f"  mode={perf_mode} gate={gate_kind} effective_threshold_ms={effective_threshold_ms} "
-    f"main_best_ms={main_best_ms if main_best_ms is not None else 'n/a'} baseline_source={baseline_source}"
+    f"  mode={perf_mode} gate={gate_kind} effective_delta_threshold_ms={effective_delta_threshold_ms} "
+    f"main_best_delta_ms={main_best_delta_ms if main_best_delta_ms is not None else 'n/a'} "
+    f"baseline_source={baseline_source}"
 )
-if coloredbox_delta_ms is not None:
-    print(
-        f"  coloredbox_delta_ms={coloredbox_delta_ms}ms "
-        f"(coloredbox_floor={coloredbox_floor_ms}ms from {coloredbox_floor_source}, "
-        f"hard-fail={coloredbox_delta_hard_fail_ms}ms)"
-    )
-    if coloredbox_samples:
-        print(f"  coloredbox_runs_ms=[{' '.join(str(x) for x in coloredbox_samples)}]")
+print(
+    f"  coloredbox_delta_ms={coloredbox_delta_ms}ms "
+    f"(coloredbox_floor={coloredbox_floor_ms}ms, hard-fail={coloredbox_delta_hard_fail_ms}ms)"
+)
 print(f"  phases_median_ms: {phase_line}")
 print(f"  phase_deltas_median_ms: {delta_line}")
 fmt_kb = lambda v: f"{v}KB" if isinstance(v, int) else "n/a"
@@ -888,17 +901,16 @@ payload = {
     "cold_start_runs_ms": cold_start_samples,
     "median_cold_start_ms": median_cold_start_ms,
     "cold_start_budget_ms": cold_start_budget_ms,
-    "cold_start_hard_fail_ms": cold_start_hard_fail_ms,
-    "effective_threshold_ms": effective_threshold_ms,
+    "effective_delta_threshold_ms": effective_delta_threshold_ms,
+    "main_best_delta_ms": main_best_delta_ms,
     "main_best_ms": main_best_ms,
     "baseline_source": baseline_source,
     "ratchet_pct": ratchet_pct,
-    "coloredbox_runs_ms": coloredbox_samples,
-    "coloredbox_floor_ms": coloredbox_floor_ms,
+    "coloredbox_floor_runs_ms": coloredbox_floor_samples,
     "coloredbox_floor_source": coloredbox_floor_source,
+    "coloredbox_floor_ms": coloredbox_floor_ms,
     "coloredbox_delta_ms": coloredbox_delta_ms,
     "coloredbox_delta_hard_fail_ms": coloredbox_delta_hard_fail_ms,
-    "raw_cold_start_gate_active": raw_cold_start_gate_active,
     "display_gap_runs_ms": display_gap_samples,
     "median_display_gap_ms": median_display_gap_ms,
     "idle_pss_runs_kb": pss_kb_samples,
@@ -932,30 +944,19 @@ if summary_out_str:
     sp = pathlib.Path(summary_out_str)
     with sp.open("a", encoding="utf-8") as fh:
         fh.write("### Android x86_64 Emulator Perf\n\n")
-        if coloredbox_delta_ms is not None:
-            fh.write(
-                f"- **Mode:** `{perf_mode}` (`{gate_kind}`; same-runner ColoredBox delta `<= {coloredbox_delta_hard_fail_ms} ms` "
-                f"for `v3.0.0` CI, raw SwiftShader `TotalTime` logged as telemetry, physical `arm64-v8a` hardware targets `<= 900 ms` hard / `350 ms` stretch)\n"
-            )
-            fh.write(
-                f"- **ColoredBox baseline delta:** `{coloredbox_delta_ms} ms` "
-                f"(floor `{coloredbox_floor_ms} ms` from `{coloredbox_floor_source}`, hard-fail `<= {coloredbox_delta_hard_fail_ms} ms`)\n"
-            )
-            fh.write(
-                f"- **Cold start (median of {perf_runs}):** `{median_cold_start_ms} ms` "
-                f"(effective delta ceiling `{effective_threshold_ms} ms`, raw fallback ceiling `{cold_start_hard_fail_ms} ms`, "
-                f"main_best `{main_best_ms} ms` from `{baseline_source}`)\n"
-            )
-        else:
-            fh.write(
-                f"- **Mode:** `{perf_mode}` (`{gate_kind}`; headless SwiftShader ceiling `<= {cold_start_hard_fail_ms} ms` "
-                f"for `v3.0.0` CI, physical `arm64-v8a` hardware targets `<= 900 ms` hard / `350 ms` stretch)\n"
-            )
-            fh.write(
-                f"- **Cold start (median of {perf_runs}):** `{median_cold_start_ms} ms` "
-                f"(threshold `{effective_threshold_ms} ms`, SwiftShader ceiling `{cold_start_hard_fail_ms} ms`, "
-                f"main_best `{main_best_ms} ms` from `{baseline_source}`)\n"
-            )
+        fh.write(
+            f"- **Mode:** `{perf_mode}` (`{gate_kind}`; headless SwiftShader `ColoredBox` delta ratchet "
+            f"`<= {effective_delta_threshold_ms} ms` for `v3.0.0` CI, physical `arm64-v8a` hardware targets `<= 900 ms` hard / `350 ms` stretch)\n"
+        )
+        fh.write(
+            f"- **ColoredBox baseline delta:** `{coloredbox_delta_ms} ms` "
+            f"(median `{median_cold_start_ms} ms` - floor `{coloredbox_floor_ms} ms` [{coloredbox_floor_source}], "
+            f"threshold `<= {effective_delta_threshold_ms} ms`, main_best_delta `{main_best_delta_ms} ms` from `{baseline_source}`)\n"
+        )
+        fh.write(
+            f"- **Cold start (median of {perf_runs}):** `{median_cold_start_ms} ms` "
+            f"(telemetry on headless SwiftShader; physical `arm64-v8a` targets `<= 900 ms` hard / `350 ms` stretch)\n"
+        )
         fh.write(
             f"- **Display gap (median of {perf_runs}):** `{median_display_gap_ms} ms` "
             f"(telemetry/diagnostic; not hard-failed on SwiftShader)\n"
@@ -1000,20 +1001,16 @@ if summary_out_str:
         fh.write(f"| `process_start -> first_frame` | `{fmt_phase(phase_deltas_median['process_start_to_first_frame_ms'])}` |\n")
         fh.write(f"| `ffi_dlopen` self-time (`dur_ms`) | `{fmt_phase(phase_deltas_median['ffi_dlopen_dur_ms'])}` |\n")
         fh.write(f"| `first_frame -> Displayed` (`display_gap`) | `{fmt_phase(phase_deltas_median['first_frame_to_displayed_ms'])}` |\n")
-        fh.write(f"| `TotalTime` (`am start -W`) | `{median_cold_start_ms}ms` |\n\n")
+        fh.write(f"| `ColoredBox` floor (`{coloredbox_floor_source}`) | `{coloredbox_floor_ms}ms` |\n")
+        fh.write(f"| `TotalTime` (`am start -W`) | `{median_cold_start_ms}ms` |\n")
+        fh.write(f"| `ColoredBox` delta (`TotalTime - floor`) | `{coloredbox_delta_ms}ms` |\n\n")
 
 failures = 0
-if not cold_start_passed:
-    sys.stderr.write(
-        f"FAIL: Android median cold_start {median_cold_start_ms}ms exceeds "
-        f"{gate_kind} threshold {effective_threshold_ms}ms\n"
-    )
-    failures += 1
 if not coloredbox_delta_passed:
     sys.stderr.write(
         f"FAIL: Android ColoredBox baseline delta {coloredbox_delta_ms}ms "
         f"(median {median_cold_start_ms}ms - floor {coloredbox_floor_ms}ms) exceeds "
-        f"hard-fail threshold {coloredbox_delta_hard_fail_ms}ms\n"
+        f"{gate_kind} threshold {effective_delta_threshold_ms}ms\n"
     )
     failures += 1
 if not pss_passed:

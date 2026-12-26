@@ -104,6 +104,14 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
         c.arg(0)! as EngineRenderProjectionRequest,
       ),
     ),
+    'unfoldBranch' => g(() {
+      final req = c.arg(0)! as EngineUnfoldBranchRequest;
+      return EngineUnfoldBranchResult(
+        threadId: req.threadId,
+        foldedBranchHead: req.foldedBranchHead,
+        foldNodeId: req.foldNodeId,
+      );
+    }),
     'applySettingMutation' => g(
       () => applyStubSettingMutation(gw, c.arg(0)! as EngineSettingMutation),
     ),
