@@ -257,6 +257,17 @@ class _RenderSidebarDock extends RenderBox
   }
 }
 
+class _ClampedUnitAnimation extends Animation<double>
+    with AnimationWithParentMixin<double> {
+  _ClampedUnitAnimation(this.parent);
+
+  @override
+  final Animation<double> parent;
+
+  @override
+  double get value => parent.value.clamp(0.0, 1.0);
+}
+
 class _SidebarDockState extends State<SidebarDock>
     with SingleTickerProviderStateMixin {
   final GlobalKey _childBoundaryKey = GlobalKey(
@@ -272,6 +283,15 @@ class _SidebarDockState extends State<SidebarDock>
     vsync: this,
     value: widget.open ? 1.0 : 0.0,
   );
+  late final Animation<double> _unitSlide = _ClampedUnitAnimation(_slideAnim);
+  late final Animation<Offset> _slideFromRight = Tween<Offset>(
+    begin: const Offset(1.0, 0.0),
+    end: Offset.zero,
+  ).animate(_unitSlide);
+  late final Animation<Offset> _slideFromLeft = Tween<Offset>(
+    begin: const Offset(-1.0, 0.0),
+    end: Offset.zero,
+  ).animate(_unitSlide);
   bool _overlayActive = false;
   bool _overlaySyncScheduled = false;
   double? _lastLayoutWidth;
@@ -388,19 +408,13 @@ class _SidebarDockState extends State<SidebarDock>
         : RepaintBoundary(key: _panelBoundaryKey, child: panel);
     final animatedPanel = boundedPanel == null
         ? null
-        : AnimatedBuilder(
-            animation: _slideAnim,
-            child: boundedPanel,
-            builder: (_, child) {
-              final t = _slideAnim.value.clamp(0.0, 1.0);
-              final dx = t >= 1.0
-                  ? 0.0
-                  : (panelOnRight ? 1.0 : -1.0) * (1.0 - t);
-              return FractionalTranslation(
-                translation: Offset(dx, 0),
-                child: child,
-              );
-            },
+        : FadeTransition(
+            opacity: _unitSlide,
+            alwaysIncludeSemantics: true,
+            child: SlideTransition(
+              position: panelOnRight ? _slideFromRight : _slideFromLeft,
+              child: boundedPanel,
+            ),
           );
     final panelSlot = animatedPanel == null
         ? null

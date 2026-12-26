@@ -290,8 +290,8 @@ class ChatHeaderActions extends StatelessWidget {
           children: [
             overflowButton,
             PositionedDirectional(
-              top: 5,
-              end: 5,
+              top: (8.0 * iconScaleOf(context)).roundToDouble(),
+              end: (8.0 * iconScaleOf(context)).roundToDouble(),
               child: IgnorePointer(
                 key: const ValueKey<String>('chat_header_ota_dot'),
                 child: bistreDot(theme.accentBrass, 6),

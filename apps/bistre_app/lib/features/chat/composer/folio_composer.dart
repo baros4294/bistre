@@ -612,13 +612,20 @@ class _FolioComposerState extends State<FolioComposer> {
         ),
       ),
     ];
-    final placeholder = ctrl.isStreaming
+    final rawPlaceholder = ctrl.isStreaming
         ? l10n.t(L10nKey.composerSteerPlaceholder)
         : assistant != null &&
               !(assistant.isBuiltin &&
                   assistant.name.trim().toLowerCase() == 'default')
-        ? l10n.t(L10nKey.composerPlaceholderAssistant, {'name': assistant.name})
+        ? l10n.t(L10nKey.composerPlaceholderAssistant, {
+            'name': l10n.isolate(assistant.name),
+          })
         : l10n.t(L10nKey.shellComposerMessageBistre);
+    final placeholder =
+        l10n.textDirection == TextDirection.rtl &&
+            !rawPlaceholder.contains('\u2066')
+        ? rawPlaceholder.replaceAll('Bistre', bidiIsolateLtr('Bistre'))
+        : rawPlaceholder;
 
     final Widget composerField = Focus(
       onKeyEvent: (_, event) => _onComposerKeyEvent(event, l10n),
@@ -775,35 +782,44 @@ class _FolioComposerState extends State<FolioComposer> {
       textController: _textController,
       focusNode: widget.focusNode,
       onTextInserted: _handleTextChanged,
-      child: BistreSpacing.steb(24, short ? 4 : 8, 24, short ? 8 : 16)
-          .pad(
-            bistreColumn([
-              if (ctrl.backoffRetryAt != null)
-                FolioFadeSlide(
-                  beginOffset: const Offset(0, 0.08),
-                  fade: true,
-                  duration: BistreMotion.micro,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  child: ComposerBackoffNotice(
-                    retryAt: ctrl.backoffRetryAt!,
-                    attempt: ctrl.sessionOpsController.backoffAttempt,
-                    reasonDetail: ctrl.sessionOpsController.retryReasonDetail,
-                    onRetryNow: () => unawaited(ctrl.retryNow()),
-                  ),
-                ),
-              if (ComposerAsides.shows(ctrl)) ComposerAsides(controller: ctrl),
-              if (ComposerNotice.shows(ctrl)) ComposerNotice(controller: ctrl),
-              if (ctrl.activeTodos.isNotEmpty)
-                SharedTodoLedgerBar(
-                  todos: ctrl.activeTodos,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                ),
-              if (_triggerPrefix.isNotEmpty) _buildTriggerMenu(l10n),
-              sheet,
-            ], spacing: 8),
-          )
-          .constrain(maxWidth: readingWidth)
-          .centered,
+      child:
+          BistreSpacing.steb(
+                24,
+                short ? 6 : (scale >= kHeaderStackTextScale ? 10 : 8),
+                24,
+                short ? 8 : 16,
+              )
+              .pad(
+                bistreColumn([
+                  if (ctrl.backoffRetryAt != null)
+                    FolioFadeSlide(
+                      beginOffset: const Offset(0, 0.08),
+                      fade: true,
+                      duration: BistreMotion.micro,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      child: ComposerBackoffNotice(
+                        retryAt: ctrl.backoffRetryAt!,
+                        attempt: ctrl.sessionOpsController.backoffAttempt,
+                        reasonDetail:
+                            ctrl.sessionOpsController.retryReasonDetail,
+                        onRetryNow: () => unawaited(ctrl.retryNow()),
+                      ),
+                    ),
+                  if (ComposerAsides.shows(ctrl))
+                    ComposerAsides(controller: ctrl),
+                  if (ComposerNotice.shows(ctrl))
+                    ComposerNotice(controller: ctrl),
+                  if (ctrl.activeTodos.isNotEmpty)
+                    SharedTodoLedgerBar(
+                      todos: ctrl.activeTodos,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                    ),
+                  if (_triggerPrefix.isNotEmpty) _buildTriggerMenu(l10n),
+                  sheet,
+                ], spacing: 8),
+              )
+              .constrain(maxWidth: readingWidth)
+              .centered,
     );
   }
 }

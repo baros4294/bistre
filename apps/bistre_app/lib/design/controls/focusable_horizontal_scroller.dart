@@ -173,25 +173,23 @@ class _FocusableHorizontalScrollerState
         ),
       ),
     );
-    if (widget.fadeColor != null && _everOverflowed) {
+    if (_everOverflowed && widget.fadeColor != null) {
       final theme = BistreTheme.of(context);
-      scrollView = RawScrollbar(
+      scrollView = ScrollEdgeFade(
+        axis: Axis.horizontal,
+        fadeColor: widget.fadeColor,
         controller: _ctrl,
-        thumbVisibility: _canScroll,
-        fadeDuration: const Duration(milliseconds: 200),
-        thumbColor: theme.inkMuted.withValues(alpha: 0.28),
-        radius: const Radius.circular(999),
-        thickness: 4,
-        scrollbarOrientation: ScrollbarOrientation.bottom,
-        child: scrollView,
-      );
-      if (_canScroll) {
-        scrollView = ScrollEdgeFade(
-          axis: Axis.horizontal,
-          fadeColor: widget.fadeColor,
+        child: RawScrollbar(
+          controller: _ctrl,
+          thumbVisibility: _canScroll,
+          fadeDuration: const Duration(milliseconds: 200),
+          thumbColor: theme.inkMuted.withValues(alpha: 0.28),
+          radius: const Radius.circular(999),
+          thickness: 4,
+          scrollbarOrientation: ScrollbarOrientation.bottom,
           child: scrollView,
-        );
-      }
+        ),
+      );
     }
     if (!_canScroll) {
       return widget.semanticsLabel != null

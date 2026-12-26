@@ -375,14 +375,17 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
       },
       onRetry: () => unawaited(_loadIndex()),
       emptyAnnouncement: emptyText,
-      emptyBuilder: (_) =>
-          const EdgeInsetsDirectional.all(14)
-              .pad(InkText.compact(emptyText, color: t.inkMuted)),
+      emptyBuilder: (_) => const EdgeInsetsDirectional.fromSTEB(
+        16,
+        14,
+        16,
+        14,
+      ).pad(InkText.compact(emptyText, color: t.inkMuted)),
       builder: (_, rows) => ScrollEdgeFade(
         fadeColor: t.bgElevated,
         child: ListView.builder(
           controller: _scroll,
-          padding: const EdgeInsetsDirectional.all(14),
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 14),
           itemCount: streamWidgets.length + rows.length,
           itemBuilder: (_, i) {
             if (i < streamWidgets.length) return streamWidgets[i];

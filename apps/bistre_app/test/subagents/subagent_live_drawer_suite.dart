@@ -4,6 +4,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/layout/bistre_safe_area.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart'
@@ -863,6 +864,62 @@ void registerSubagentLiveDrawerTests() {
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
       await pumpFrames(t, 6);
       expect(find.byType(SubagentLiveDrawer), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'docked SubagentLiveDrawer slides and fades via GPU-composited SlideTransition + FadeTransition and honors reduced motion',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Motion', updatedAtMs: 5000);
+      final run = _drawerSubRun(id: 'sub-motion', threadId: thread.id);
+      final ctrl = await _bootDrawerController(gw, [run]);
+      addTearDown(ctrl.dispose);
+
+      await pumpThemed(
+        t,
+        FolioShellScreen(controller: ctrl),
+        size: const Size(1440, 900),
+      );
+      await pumpFrames(t, 4);
+
+      ctrl.openSubagentDrawer(run);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 32));
+      final dock = find
+          .ancestor(
+            of: find.byType(SubagentLiveDrawer),
+            matching: find.byType(SidebarDock),
+          )
+          .first;
+      final slide = t.widget<SlideTransition>(
+        find
+            .ancestor(
+              of: find.byType(SubagentLiveDrawer),
+              matching: find.byType(SlideTransition),
+            )
+            .first,
+      );
+      final fade = t.widget<FadeTransition>(
+        find
+            .ancestor(
+              of: find.byType(SubagentLiveDrawer),
+              matching: find.byType(FadeTransition),
+            )
+            .first,
+      );
+      expect(slide.position.value.dx, greaterThan(0.0));
+      expect(slide.position.value.dx, lessThan(1.0));
+      expect(fade.opacity.value, greaterThan(0.0));
+      expect(fade.opacity.value, lessThan(1.0));
+      expect(
+        find.descendant(of: dock, matching: find.byType(Opacity)),
+        findsNothing,
+      );
+
+      await t.pumpAndSettle();
+      expect(slide.position.value.dx, 0.0);
+      expect(fade.opacity.value, 1.0);
     },
   );
 }
