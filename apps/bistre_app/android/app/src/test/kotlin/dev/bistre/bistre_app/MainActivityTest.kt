@@ -472,7 +472,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun coldStartGuardsUseDefaultImpellerEarlyFlutterLoaderAndSkipPluginReflection() {
+    fun coldStartGuardsEnableLazyImpellerEarlyFlutterLoaderAndSkipPluginReflection() {
         assertTrue(
             "Application must be BistreApplication to pre-initialize FlutterLoader before MainActivity",
             app is BistreApplication,
@@ -484,12 +484,12 @@ class MainActivityTest {
         val metaData = appInfo.metaData
         assertNotNull("Application manifest metadata must be present", metaData)
         assertFalse(
-            "Deprecated EnableImpeller opt-out must not be declared; keep Impeller default",
+            "Deprecated EnableImpeller opt-out must not be declared; keep Impeller enabled",
             metaData!!.containsKey("io.flutter.embedding.android.EnableImpeller"),
         )
-        assertFalse(
-            "Dead ImpellerLazyShaderInitialization flag (no-op in Flutter 3.50.1) must not be declared",
-            metaData.containsKey("io.flutter.embedding.android.ImpellerLazyShaderInitialization"),
+        assertTrue(
+            "ImpellerLazyShaderInitialization must be true to avoid eager pre-Frame-1 shader compilation",
+            metaData.getBoolean("io.flutter.embedding.android.ImpellerLazyShaderInitialization", false),
         )
         assertFalse(
             "MergedPlatformUIThread must not be overridden; keep Flutter's default merged platform/UI thread",
