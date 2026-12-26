@@ -335,7 +335,7 @@ mod pipe_tests {
                 let resp = DaemonRpcResponse {
                     protocol_version: IPC_PROTOCOL_VERSION,
                     request_id: req.request_id,
-                    payload: serde_json::Value::Null,
+                    payload: Box::default(),
                     error: None,
                 };
                 drop(write_ipc_frame(&mut conn, &resp).await);
@@ -347,7 +347,7 @@ mod pipe_tests {
                 protocol_version: IPC_PROTOCOL_VERSION,
                 request_id: 7,
                 method: "ping".to_owned(),
-                params: serde_json::Value::Null,
+                params: Box::default(),
             },
             IPC_REPLY_TIMEOUT,
         )

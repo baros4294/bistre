@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'async_panel_cases.dart';
 import 'streaming_panel_idle_cases.dart';
 import 'thinking_frame_probe_cases.dart';
 
@@ -572,6 +573,7 @@ void main() {
     },
   );
 
+  registerAsyncPanelTests();
   registerThinkingToolFrameProbeTests();
   registerStreamingPanelIdlePerfTests();
 }
