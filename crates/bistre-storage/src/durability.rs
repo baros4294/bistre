@@ -70,6 +70,11 @@ pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> B
 /// deferred from clean-boot open so `StorageHandle::open` avoids synchronous `sqlite_master`
 /// parsing while still guaranteeing `synchronous = FULL` before the first write.
 pub(crate) fn apply_deferred_writer_pragmas(conn: &Connection) -> BistreResult<()> {
+    crate::fail_point_bail!("apply_deferred_writer_pragmas");
+    #[cfg(feature = "failpoints")]
+    if let Some(path) = conn.path() {
+        crate::fail_point_bail!(&format!("apply_deferred_writer_pragmas:{path}"));
+    }
     let cache = sqlite_cache_size(ConnectionRole::ReadWrite, cfg!(target_os = "android"));
     exec_batch(
         conn,

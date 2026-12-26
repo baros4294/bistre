@@ -350,3 +350,42 @@ pub(crate) fn path_to_string(path: &syn::Path) -> String {
         .collect::<Vec<_>>()
         .join("::")
 }
+
+/// Returns true when `path` invokes `debug_assert`, `debug_assert_eq`, or `debug_assert_ne`.
+pub(crate) fn is_debug_assert_macro(path: &syn::Path) -> bool {
+    let last = path.segments.last().map(|seg| seg.ident.to_string());
+    matches!(
+        last.as_deref(),
+        Some("debug_assert" | "debug_assert_eq" | "debug_assert_ne")
+    )
+}
+
+/// Returns true when a macro token stream references `libc::` or `windows_sys::` (outside literals).
+pub(crate) fn tokens_contain_ffi_path(tokens: proc_macro2::TokenStream) -> bool {
+    let mut iter = tokens.into_iter().peekable();
+    while let Some(tt) = iter.next() {
+        match tt {
+            proc_macro2::TokenTree::Group(group) => {
+                if tokens_contain_ffi_path(group.stream()) {
+                    return true;
+                }
+            }
+            proc_macro2::TokenTree::Ident(ident) if ident == "libc" || ident == "windows_sys" => {
+                if matches!(
+                    iter.peek(),
+                    Some(proc_macro2::TokenTree::Punct(p)) if p.as_char() == ':'
+                ) {
+                    let _first_colon = iter.next();
+                    if matches!(
+                        iter.peek(),
+                        Some(proc_macro2::TokenTree::Punct(p)) if p.as_char() == ':'
+                    ) {
+                        return true;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}

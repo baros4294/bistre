@@ -156,6 +156,7 @@ class AndroidHostContractTest {
             add(AndroidHostContract.POWER_GUARD_CHANNEL)
             add(AndroidHostContract.METHOD_CONSUME_PENDING_SHARED_TEXT)
             add(AndroidHostContract.METHOD_CONSUME_PENDING_HANDOFFS)
+            add(AndroidHostContract.METHOD_WAIT_FOR_FIRST_FRAME_DISPLAYED)
             add(AndroidHostContract.METHOD_START_AGENT_SERVICE)
             add(AndroidHostContract.CALLBACK_POWER_EVENT)
             addAll(AndroidHostContract.DESKTOP_HOST_CALLBACKS)
