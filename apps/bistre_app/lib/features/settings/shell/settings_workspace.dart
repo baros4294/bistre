@@ -216,6 +216,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
           [
             EngravedButton(
               label: l10n.t(L10nKey.settingsBackToChat),
+              tonal: true,
               compact: true,
               icon: BistreUiIcon.arrowBack,
               iconSize: 14,
@@ -418,9 +419,11 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     builder: (_, hovered) => bistrePanel(
       selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
       radius: BistreRadius.card,
-      border: selected ? theme.borderHairline : null,
+      border: selected
+          ? (theme.reducedEffects ? theme.borderControl : theme.borderHairline)
+          : null,
       boxShadow: selected ? theme.cardShadow : null,
-      padding: BistreSpacing.xy(11, 9),
+      padding: BistreSpacing.xy(11, 8.5),
       child: bistreRow([
         if (selected) const RubricMark.bar(height: 16),
         icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),

@@ -196,14 +196,17 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
         child: BistreSettingAnchor(
           anchorKey: row.anchorKey,
           child: bistreColumn([
-            for (final opt in c.choices)
+            for (var i = 0; i < c.choices.length; i++) ...[
+              if (i > 0) const FolioDivider(),
               buildSettingsOptionTile(
                 context,
-                label: _choiceLabel(l10n, opt),
-                selected: opt.value == c.textValue,
-                onTap: () => onSelect(opt.value),
+                label: _choiceLabel(l10n, c.choices[i]),
+                selected: c.choices[i].value == c.textValue,
+                cardRow: true,
+                onTap: () => onSelect(c.choices[i].value),
               ),
-          ], spacing: 2),
+            ],
+          ]),
         ),
       );
     }

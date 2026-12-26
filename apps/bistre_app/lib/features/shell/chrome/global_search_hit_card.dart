@@ -45,29 +45,41 @@ class PaletteModalFrame extends StatelessWidget {
   final Widget? trailing;
   final List<Widget> children;
 
-  Widget _buildSearchHeader() => BistreSpacing.steb(16, 12, 10, 12).pad(
-    bistreRow([
-      const BistreIcon.accent(BistreUiIcon.search),
-      const SizedBox(width: BistreSpacing.s12),
-      QuillInput(
-        controller: queryController,
-        focusNode: queryFocus,
-        placeholder: placeholder,
-        semanticsLabel: semanticsLabel,
-        maxLines: 1,
-        submitOnEnter: false,
-        frameless: true,
-        showFocusBorder: false,
-        onSubmitted: onSubmitted,
-        onChanged: onChanged,
-      ).exp,
-      ?trailing,
-    ], max: true),
+  Widget _buildSearchHeader(BistreThemeData theme) => ColoredBox(
+    color: theme.reducedEffects
+        ? theme.bgElevated
+        : BistreHsv.blendOver(
+            theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.65),
+            theme.bgElevated,
+          ),
+    child: BistreSpacing.steb(16, 13, 12, 13).pad(
+      bistreRow([
+        const BistreIcon.accent(BistreUiIcon.search),
+        const SizedBox(width: BistreSpacing.s12),
+        QuillInput(
+          controller: queryController,
+          focusNode: queryFocus,
+          placeholder: placeholder,
+          semanticsLabel: semanticsLabel,
+          maxLines: 1,
+          submitOnEnter: false,
+          frameless: true,
+          showFocusBorder: false,
+          onSubmitted: onSubmitted,
+          onChanged: onChanged,
+        ).exp,
+        ?trailing,
+      ], max: true),
+    ),
   );
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final showKeyHints =
+        !isPhoneWidth(context) &&
+        !isCompactHeight(context) &&
+        MediaQuery.textScalerOf(context).scale(1.0) < 1.5;
     return FolioModalBackdrop(
       onDismiss: onDismiss,
       reduceMotionOverride: reduceMotionOverride,
@@ -94,15 +106,17 @@ class PaletteModalFrame extends StatelessWidget {
                     padding: EdgeInsetsDirectional.zero,
                     borderRadius: BistreRadius.r14,
                     child: bistreColumn([
-                      _buildSearchHeader(),
+                      _buildSearchHeader(theme),
                       const FolioDivider(),
                       ...children,
-                      if (!isTouchPlatform) ...[
+                      if (showKeyHints) ...[
                         const FolioDivider(),
                         ColoredBox(
-                          color: theme.bgSurface.withValues(
-                            alpha: theme.isDark ? 0.65 : 0.75,
-                          ),
+                          color: theme.reducedEffects
+                              ? theme.bgSurface
+                              : theme.bgSurface.withValues(
+                                  alpha: theme.isDark ? 0.50 : 0.60,
+                                ),
                           child: BistreSpacing.xy(14, 7).pad(
                             bistreRow(
                               [
@@ -165,18 +179,31 @@ Widget buildPaletteTile({
     if (inside) onHoverEnter();
   },
   onTap: onTap,
-  builder: (_, _, _) => bistrePanel(
-    isSelected
-        ? BistreHsv.blendOver(
-            theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08),
-            theme.bgElevated,
-          )
-        : restingFill,
-    radius: BistreRadius.control,
-    border: isSelected
-        ? theme.accentBrass
-        : (restingBorder ?? theme.accentBrass.withValues(alpha: 0)),
-    child: padding.pad(child),
+  builder: (_, _, _) => Stack(
+    children: [
+      bistrePanel(
+        isSelected
+            ? BistreHsv.blendOver(
+                theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.09),
+                theme.bgElevated,
+              )
+            : restingFill,
+        radius: BistreRadius.control,
+        border: isSelected && theme.reducedEffects
+            ? theme.accentBrass
+            : (restingBorder ?? theme.accentBrass.withValues(alpha: 0)),
+        borderWidth: isSelected && theme.reducedEffects ? 1.5 : 1,
+        child: padding.pad(child),
+      ),
+      if (isSelected)
+        PositionedDirectional(
+          start: 3,
+          top: 7,
+          bottom: 7,
+          width: 3,
+          child: bistrePanel(theme.accentBrass, radius: BistreRadius.tiny),
+        ),
+    ],
   ),
 );
 
@@ -303,26 +330,20 @@ class GlobalSearchHitCard extends StatelessWidget {
         ? ''
         : '${dt.year}-${pad2(dt.month)}-${pad2(dt.day)} · '
               '${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
-    return BistreSpacing.only(b: 6).pad(
-      buildPaletteTile(
-        theme: theme,
-        semanticsLabel: '$title, $roleLabel, $timestamp: ${hit.snippet}',
-        isSelected: isSelected,
-        onHoverEnter: onHoverEnter,
-        onTap: onTap,
-        restingFill: theme.bgSurface.withValues(
-          alpha: theme.isDark ? 0.42 : 0.55,
-        ),
-        restingBorder: theme.borderHairline,
-        padding: BistreSpacing.xy(12, 9),
-        child: bistreColumn(
-          [
-            _buildHeader(context, theme, title, roleLabel, timestamp),
-            _buildSnippet(theme),
-          ],
-          spacing: 4,
-          start: true,
-        ),
+    return buildPaletteTile(
+      theme: theme,
+      semanticsLabel: '$title, $roleLabel, $timestamp: ${hit.snippet}',
+      isSelected: isSelected,
+      onHoverEnter: onHoverEnter,
+      onTap: onTap,
+      padding: BistreSpacing.xy(12, 10),
+      child: bistreColumn(
+        [
+          _buildHeader(context, theme, title, roleLabel, timestamp),
+          _buildSnippet(theme),
+        ],
+        spacing: 4,
+        start: true,
       ),
     );
   }

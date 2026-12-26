@@ -10,6 +10,9 @@ import 'bistre_settings_anchor.dart';
 
 export 'bistre_settings_anchor.dart';
 
+/// Maximum editorial column width for desktop Settings content pages.
+const double kSettingsContentMaxWidth = 780.0;
+
 /// Responsive horizontal page padding for settings views: `16 dp` on phones (`< 720 dp`) so
 /// segmented controls and input rows keep generous breathing room, `28 dp` on desktop.
 EdgeInsetsDirectional settingsPagePadding(
@@ -64,15 +67,17 @@ Widget _buildSectionHeading(
   BistreThemeData theme,
   String title,
   String? subtitle,
-) => bistreColumn([
-  SettingsPageHeader(
-    title: title,
-    role: InkTextRole.titleMedium,
-    fontWeight: FontWeight.w600,
-  ),
-  if (subtitle != null && subtitle.isNotEmpty)
-    InkText.caption(subtitle, color: theme.inkMuted),
-], spacing: 3);
+) => BistreSpacing.only(s: 2).pad(
+  bistreColumn([
+    SettingsPageHeader(
+      title: title,
+      role: InkTextRole.titleMedium,
+      fontWeight: FontWeight.w600,
+    ),
+    if (subtitle != null && subtitle.isNotEmpty)
+      InkText.caption(subtitle, color: theme.inkMuted),
+  ], spacing: 3),
+);
 
 /// Spacious vertical settings card & section header enforcing consistent Studio Atelier rhythm.
 class BistreSettingsSection extends StatelessWidget {
@@ -110,7 +115,7 @@ class BistreSettingsSection extends StatelessWidget {
             ]),
           ),
         ),
-      ], spacing: BistreSpacing.s12),
+      ], spacing: BistreSpacing.s8),
     );
     return anchorKey == null
         ? section

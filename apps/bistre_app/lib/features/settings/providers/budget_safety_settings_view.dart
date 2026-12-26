@@ -165,81 +165,92 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
       child: SingleChildScrollView(
         controller: _scrollCtrl,
         padding: settingsPagePadding(context, top: 22, bottom: 40),
-        child: bistreColumn([
-          BudgetTodaySpendCard(
-            spendBadgeLabel: spendBadgeLabel,
-            isUnlimited: isUnlimited,
-            ratio: ratio,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-          ),
-          SchemaSettingsSheet(
-            controller: ctrl,
-            sectionIds: const [
-              'trust.budget',
-              'trust.prices',
-              'trust.privacy',
-              'trust.preset',
-            ],
-            excludeRowIds: isUnlimited
-                ? const {'wallet_daily_ceiling_micros'}
-                : const <String>{},
-            customRowBuilders: {
-              'wallet_unlimited': (_) => settingsToggleRow(
-                anchorKey: 'trust.unlimited',
-                label: l10n.t(L10nKey.settingsBudgetUnlimitedToggle),
-                value: isUnlimited,
+        child: Align(
+          alignment: AlignmentDirectional.topStart,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: settingsContentMaxWidth(context),
+            ),
+            child: bistreColumn([
+              BudgetTodaySpendCard(
+                spendBadgeLabel: spendBadgeLabel,
+                isUnlimited: isUnlimited,
+                ratio: ratio,
                 reduceMotionOverride: ctrl.reduceMotionOverride,
-                onChanged: (unlimited) {
-                  if (unlimited) {
-                    setState(() => _customAmountInvalid = false);
-                    unawaited(
-                      ctrl.applySettingMutation(
-                        const EngineSettingMutation.boolValue(
-                          'wallet_unlimited',
-                          true,
-                        ),
-                      ),
-                    );
-                  } else {
-                    final parsed =
-                        FolioController.parseUsdToMicros(
-                          _customAmountCtrl.text,
-                        ) ??
-                        10000000;
-                    _applyCap(parsed > 0 ? parsed : 10000000);
-                  }
+              ),
+              SchemaSettingsSheet(
+                controller: ctrl,
+                sectionIds: const [
+                  'trust.budget',
+                  'trust.prices',
+                  'trust.privacy',
+                  'trust.preset',
+                ],
+                excludeRowIds: isUnlimited
+                    ? const {'wallet_daily_ceiling_micros'}
+                    : const <String>{},
+                customRowBuilders: {
+                  'wallet_unlimited': (_) => settingsToggleRow(
+                    anchorKey: 'trust.unlimited',
+                    label: l10n.t(L10nKey.settingsBudgetUnlimitedToggle),
+                    value: isUnlimited,
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    onChanged: (unlimited) {
+                      if (unlimited) {
+                        setState(() => _customAmountInvalid = false);
+                        unawaited(
+                          ctrl.applySettingMutation(
+                            const EngineSettingMutation.boolValue(
+                              'wallet_unlimited',
+                              true,
+                            ),
+                          ),
+                        );
+                      } else {
+                        final parsed =
+                            FolioController.parseUsdToMicros(
+                              _customAmountCtrl.text,
+                            ) ??
+                            10000000;
+                        _applyCap(parsed > 0 ? parsed : 10000000);
+                      }
+                    },
+                  ),
+                  'wallet_daily_ceiling_micros': (ctx) => BistreSettingRow(
+                    anchorKey: 'trust.daily_limit',
+                    label: l10n.t(L10nKey.settingsBudgetCustomAmount),
+                    bottom: bistreColumn([
+                      _buildDailyLimitInput(ctx, l10n),
+                      bistreWrap([
+                        for (final preset in _quickCaps)
+                          InkChip(
+                            label: rtl ? l10n.isolateLtr(preset.$2) : preset.$2,
+                            tooltip: l10n.t(
+                              L10nKey.settingsBudgetQuickCapHint,
+                              {
+                                'amount': rtl
+                                    ? l10n.isolateLtr(preset.$2)
+                                    : preset.$2,
+                              },
+                            ),
+                            selected: capMicros == preset.$1,
+                            onSelected: () => _applyCap(preset.$1),
+                          ),
+                      ], spacing: 6),
+                    ], spacing: 10),
+                  ),
+                },
+                rowBottomBuilders: {
+                  'pricing_auto_refresh': (_) => EngravedButton(
+                    label: l10n.t(L10nKey.settingsPricesRefreshNow),
+                    compact: true,
+                    onPressed: () => unawaited(ctrl.refreshPrices()),
+                  ).align(AlignmentDirectional.centerStart),
                 },
               ),
-              'wallet_daily_ceiling_micros': (ctx) => BistreSettingRow(
-                anchorKey: 'trust.daily_limit',
-                label: l10n.t(L10nKey.settingsBudgetCustomAmount),
-                bottom: bistreColumn([
-                  _buildDailyLimitInput(ctx, l10n),
-                  bistreWrap([
-                    for (final preset in _quickCaps)
-                      InkChip(
-                        label: rtl ? l10n.isolateLtr(preset.$2) : preset.$2,
-                        tooltip: l10n.t(L10nKey.settingsBudgetQuickCapHint, {
-                          'amount': rtl
-                              ? l10n.isolateLtr(preset.$2)
-                              : preset.$2,
-                        }),
-                        selected: capMicros == preset.$1,
-                        onSelected: () => _applyCap(preset.$1),
-                      ),
-                  ], spacing: 6),
-                ], spacing: 10),
-              ),
-            },
-            rowBottomBuilders: {
-              'pricing_auto_refresh': (_) => EngravedButton(
-                label: l10n.t(L10nKey.settingsPricesRefreshNow),
-                compact: true,
-                onPressed: () => unawaited(ctrl.refreshPrices()),
-              ).align(AlignmentDirectional.centerStart),
-            },
+            ], spacing: BistreSpacing.s24),
           ),
-        ], spacing: BistreSpacing.s24),
+        ),
       ),
     );
     return SettingsScrollAnchorHost(controller: _scrollCtrl, child: body);

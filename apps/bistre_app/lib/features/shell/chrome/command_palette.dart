@@ -192,7 +192,7 @@ class _CommandPaletteState extends State<CommandPalette>
       reduceMotionOverride: ctrl.reduceMotionOverride,
       topPadding: 68,
       maxWidth: 580,
-      maxHeight: 460,
+      maxHeight: 454,
       queryController: queryController,
       queryFocus: queryFocus,
       placeholder: placeholder,
