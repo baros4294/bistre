@@ -54,7 +54,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
               literalLabel: 'العربية',
             ),
           ],
-          presentation: 'option_list',
+          presentation: 'segmented',
           slashVerb: '/locale',
         ),
       ]),
