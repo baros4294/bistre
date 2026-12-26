@@ -12,10 +12,12 @@ class LineSelection extends StatefulWidget {
     super.key,
     required this.child,
     this.appendOrder = false,
+    this.slotOrder,
   });
 
   final Widget child;
   final bool appendOrder;
+  final int? slotOrder;
 
   @override
   State<LineSelection> createState() => _LineSelectionState();
@@ -24,12 +26,15 @@ class LineSelection extends StatefulWidget {
 class _LineSelectionState extends State<LineSelection> {
   late final _LineJoinDelegate _delegate = _LineJoinDelegate(
     appendOrder: widget.appendOrder,
+    slotOrder: widget.slotOrder,
   );
 
   @override
   void didUpdateWidget(covariant LineSelection oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _delegate.appendOrder = widget.appendOrder;
+    _delegate
+      ..appendOrder = widget.appendOrder
+      ..slotOrder = widget.slotOrder;
   }
 
   @override
@@ -44,9 +49,10 @@ class _LineSelectionState extends State<LineSelection> {
 }
 
 class _LineJoinDelegate extends StaticSelectionContainerDelegate {
-  _LineJoinDelegate({required this.appendOrder});
+  _LineJoinDelegate({required this.appendOrder, this.slotOrder});
 
   bool appendOrder;
+  int? slotOrder;
   final Map<Selectable, int> _registrationOrder = {};
   int _nextOrder = 0;
 
@@ -66,7 +72,19 @@ class _LineJoinDelegate extends StaticSelectionContainerDelegate {
   Comparator<Selectable> get compareOrder =>
       appendOrder ? _compareRegistrationOrder : super.compareOrder;
 
+  static int? _slotOrderOf(Selectable selectable) {
+    if (selectable case final State<SelectionContainer> state) {
+      if (state.widget.delegate case final _LineJoinDelegate delegate) {
+        return delegate.slotOrder;
+      }
+    }
+    return null;
+  }
+
   int _compareRegistrationOrder(Selectable a, Selectable b) {
+    final sa = _slotOrderOf(a);
+    final sb = _slotOrderOf(b);
+    if (sa != null && sb != null && sa != sb) return sa.compareTo(sb);
     final oa = _registrationOrder[a];
     final ob = _registrationOrder[b];
     if (oa != null && ob != null) return oa.compareTo(ob);
