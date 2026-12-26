@@ -269,7 +269,7 @@ fn retired_ref_fix_hint(matched: &str) -> &'static str {
     let lower = matched.to_ascii_lowercase();
     match lower.as_str() {
         "frb" | "flutter_rust_bridge" => {
-            "Bistre uses a direct `dart:ffi` C ABI bridge (`crates/bistre-ffi/src/c_abi.rs`); update the reference (see `docs/ARCHITECTURE.md` and `docs/CI_AND_RELEASE.md`)."
+            "Bistre uses a direct `dart:ffi` C ABI bridge (`crates/bistre-ffi/src/c_abi/`); update the reference (see `docs/ARCHITECTURE.md` and `docs/CI_AND_RELEASE.md`)."
         }
         "layout_mode" => {
             "Bistre uses the Living Folio reading stream without `layout_mode`; update or remove the reference (see `docs/UI_DESIGN.md`)."

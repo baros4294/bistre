@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../layout/label_control_layout.dart';
 import '../motion/scroll_edge_fade.dart';
+import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
@@ -378,40 +379,43 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
     final showRestingPill = isSelected && !_gliding;
     return KeyedSubtree(
       key: tileKey,
-      child: BistreInteractive(
-        onTap: () {
-          BistreHaptics.selection();
-          widget.onSelected(option.value);
-        },
-        selected: isSelected,
-        inMutuallyExclusiveGroup: true,
-        semanticsLabel: option.label,
-        pressScale: 1.0,
-        builder: (context, hovered, _) => bistrePanel(
-          showRestingPill
-              ? theme.bgElevated
-              : (hovered && !isSelected ? theme.hoverTint : null),
-          radius: BistreRadius.control,
-          border: showRestingPill && theme.cardShadow.isEmpty
-              ? theme.borderControl
-              : theme.borderControl.withValues(alpha: 0),
-          boxShadow: showRestingPill ? theme.cardShadow : null,
-          padding: BistreSpacing.xy(padH, 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            spacing: 5,
-            children: [
-              if (option.leading != null) option.leading!,
-              InkText.caption(
-                option.label,
-                color: isSelected ? theme.inkPrimary : theme.inkSecondary,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                singleLine: true,
-              ).flexible,
-            ],
-          ),
-        ).constrain(minHeight: 32),
+      child: TapTargetExpander(
+        minSize: math.max(minTapTarget, 44.0),
+        child: BistreInteractive(
+          onTap: () {
+            BistreHaptics.selection();
+            widget.onSelected(option.value);
+          },
+          selected: isSelected,
+          inMutuallyExclusiveGroup: true,
+          semanticsLabel: option.label,
+          pressScale: 1.0,
+          builder: (context, hovered, _) => bistrePanel(
+            showRestingPill
+                ? theme.bgElevated
+                : (hovered && !isSelected ? theme.hoverTint : null),
+            radius: BistreRadius.control,
+            border: showRestingPill && theme.cardShadow.isEmpty
+                ? theme.borderControl
+                : theme.borderControl.withValues(alpha: 0),
+            boxShadow: showRestingPill ? theme.cardShadow : null,
+            padding: BistreSpacing.xy(padH, 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 5,
+              children: [
+                if (option.leading != null) option.leading!,
+                InkText.caption(
+                  option.label,
+                  color: isSelected ? theme.inkPrimary : theme.inkSecondary,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                  singleLine: true,
+                ).flexible,
+              ],
+            ),
+          ).constrain(minHeight: 32),
+        ),
       ),
     );
   }

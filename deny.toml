@@ -40,7 +40,7 @@ deny = [
   { crate = "openssl", reason = "Use rustls + rustls-platform-verifier instead of OpenSSL." },
   { crate = "native-tls", reason = "Use rustls + rustls-platform-verifier instead of native-tls." },
   # Enforce strict hexagonal layer boundaries across workspace crates.
-  { crate = "flutter_rust_bridge", reason = "Use the direct dart:ffi C-ABI bridge in bistre-ffi/src/c_abi.rs instead of flutter_rust_bridge." },
+  { crate = "flutter_rust_bridge", reason = "Use the direct dart:ffi C-ABI bridge in bistre-ffi/src/c_abi/ instead of flutter_rust_bridge." },
   { crate = "rusqlite", wrappers = ["bistre-storage"], reason = "Only bistre-storage may execute SQLite queries directly." },
   { crate = "libsqlite3-sys", wrappers = ["rusqlite"], reason = "SQLite FFI must remain isolated inside rusqlite / bistre-storage." },
   { crate = "minisign-verify", wrappers = ["bistre-crypto"], reason = "All Minisign verification must route through bistre-crypto." },

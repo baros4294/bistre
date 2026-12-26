@@ -167,7 +167,7 @@ fn general_language_section(s: &AppSettings) -> SettingSection {
                     literal_choice("vi", "Tiếng Việt"),
                     literal_choice("ar", "العربية"),
                 ],
-                presentation: ChoicePresentation::OptionList,
+                presentation: ChoicePresentation::Segmented,
             },
         )],
     }

@@ -43,7 +43,7 @@ Canonical presets live in `docs/tokens/sepia_palettes.json` and mirror `BistreTh
 
 ## 10 Ink Primitives
 
-All screens compose from 10 primitives in `apps/bistre_app/lib/design/primitives/ink_primitives.dart`: `BistreScaffold`, `FolioSurface`, `InkText`, `EngravedButton`, `WaxSealBadge`, `QuillInput`, `FolioDivider`, `InkChip`, `FolioOverlay`, and `EngravedIcon`.
+All screens compose from 10 primitives implemented in cohesive modules under `apps/bistre_app/lib/design/primitives/` (`folio_surfaces.dart`, `ink_text.dart`, `engraved_button.dart`, `wax_seal_badge.dart`, `quill_input.dart`, `ink_chip.dart`, `folio_overlay.dart`, `engraved_icon.dart`) and re-exported through the `apps/bistre_app/lib/design/primitives/ink_primitives.dart` barrel: `BistreScaffold`, `FolioSurface`, `InkText`, `EngravedButton`, `WaxSealBadge`, `QuillInput`, `FolioDivider`, `InkChip`, `FolioOverlay`, and `EngravedIcon`.
 
 ## Motion, Accessibility, and Localization
 
