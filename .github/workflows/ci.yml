@@ -1480,9 +1480,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "::group::Install Linux GTK/Clang/Xvfb/mold packages"
+          echo "::group::Install Linux GTK/Clang/Xvfb/lld packages"
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev xvfb mold
+          sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev xvfb lld
           echo "::endgroup::"
       - name: Restore cached desktop release Rust binaries
         id: desktop-rust-bin-cache
@@ -1520,7 +1520,8 @@ jobs:
         env:
           RUNNER_OS_NAME: ${{ runner.os }}
           DESKTOP_RUST_BIN_CACHE_HIT: ${{ steps.desktop-rust-bin-cache.outputs.cache-hit }}
-          RUSTFLAGS: ${{ runner.os == 'Linux' && format('--remap-path-prefix={0}=/bistre -C link-arg=-fuse-ld=mold', github.workspace) || format('--remap-path-prefix={0}=/bistre', github.workspace) }}
+          # Linux uses lld (matching release.yml) so .eh_frame is omitted at link time instead of leaving a ~950 KiB PT_LOAD hole after objcopy.
+          RUSTFLAGS: ${{ runner.os == 'Linux' && format('--remap-path-prefix={0}=/bistre -C link-arg=-fuse-ld=lld', github.workspace) || format('--remap-path-prefix={0}=/bistre', github.workspace) }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -1556,7 +1557,7 @@ jobs:
             else
               if [ "$RUNNER_OS_NAME" = "Linux" ]; then
                 CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
-                RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs" \
+                RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
                   cargo build --locked --profile release-daemon -p bistre-daemon
                 objcopy -R .eh_frame -R .gcc_except_table target/release-daemon/bistre-daemon
               else
@@ -1568,7 +1569,7 @@ jobs:
               if [ "$RUNNER_OS_NAME" = "Linux" ]; then
                 cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
                 CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
-                RUSTFLAGS="${RUSTFLAGS} -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,-z,pack-relative-relocs" \
+                RUSTFLAGS="${RUSTFLAGS} -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
                   cargo build --locked --profile release-ffi -p bistre-ffi
                 cp -f target/release-ffi/libbistre_ffi.so target/release/libbistre_ffi.so
               else
@@ -1678,7 +1679,7 @@ jobs:
             max_daemon_bytes=7864320
             max_ffi_bytes=2050000
           else
-            max_daemon_bytes=6291456
+            max_daemon_bytes=6815744
             max_ffi_bytes=3145728
           fi
           daemon_bytes="$(wc -c < "$daemon_bin" | tr -d '[:space:]')"

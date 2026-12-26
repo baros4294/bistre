@@ -2296,6 +2296,37 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
             linux_cmake,
         )
 
+    def test_desktop_release_linux_uses_lld_and_calibrated_daemon_ratchets(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        size_check_text = (REPO_ROOT / "tools/bistre-tool/src/size_check.rs").read_text(
+            encoding="utf-8"
+        )
+        desktop_job = ci_text.split("  flutter-desktop:\n", 1)[1].split("  android-apk-verify:\n", 1)[0]
+
+        self.assertIn("xvfb lld", desktop_job)
+        self.assertNotIn("-fuse-ld=mold", desktop_job)
+        for wf_name, wf_block in (("ci.yml", desktop_job), ("release.yml", release_text)):
+            self.assertIn("-C link-arg=-fuse-ld=lld", wf_block, f"{wf_name} must link Linux desktop release binaries with lld")
+            for flag in (
+                "-C link-arg=-Wl,--gc-sections",
+                "-C link-arg=-Wl,--as-needed",
+                "-C link-arg=-Wl,--exclude-libs,ALL",
+                "-C link-arg=-Wl,-z,pack-relative-relocs",
+                "-C link-arg=-Wl,-O2",
+            ):
+                self.assertIn(flag, wf_block, f"{wf_name} must preserve {flag} from .cargo/config.toml")
+
+        match = re.search(r"DESKTOP_DAEMON_HARD_FAIL_BYTES:\s*u64\s*=\s*([0-9_]+)\s*\*\s*1024", size_check_text)
+        self.assertIsNotNone(match, "Expected DESKTOP_DAEMON_HARD_FAIL_BYTES in size_check.rs")
+        hard_fail_bytes = int(match.group(1).replace("_", "")) * 1024
+        ratchets = [int(v) for v in re.findall(r"max_daemon_bytes=(\d+)", desktop_job)]
+        self.assertEqual(ratchets, [7864320, 6815744])
+        for limit in ratchets:
+            self.assertLessEqual(limit, hard_fail_bytes)
+        self.assertNotIn("\u2014", desktop_job)
+        self.assertNotIn("\u2014", release_text)
+
 
 class DenyTomlGuardTests(unittest.TestCase):
     def test_deny_toml_bans_frb_without_wrappers(self) -> None:
