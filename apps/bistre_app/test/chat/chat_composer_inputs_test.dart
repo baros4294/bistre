@@ -91,7 +91,7 @@ void main() {
           iconButtonByLabel(s.t(L10nKey.composerToolsShow)),
         );
         final trailing = t.getRect(
-          BistreDesktopHost.canDictate
+          BistreDesktopHost.canDictateOrCaptureMic
               ? iconButtonByLabel(s.t(L10nKey.composerVoiceDictate))
               : find.byType(ComposerCircleAction),
         );
