@@ -623,6 +623,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final proj = ctrl.renderProjection;
     final rows = proj.rows;
     final nodesById = <String, EngineNode>{
+      ...ctrl.unfoldedNodesById,
       for (final n in visibleNodes) n.id: n,
     };
     final hasStreamingRow = rows.any((r) => r.kind == 'streaming_turn');
@@ -714,7 +715,27 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     Widget col(Widget child) => ReadingColumn(key: revealKey, child: child);
 
     if (row.kind == 'branch_fold_banner' && row.branchFold != null) {
-      return col(BranchFoldBannerCard(fold: row.branchFold!));
+      final fold = row.branchFold!;
+      final head = fold.foldedBranchHead;
+      final canUnfold =
+          row.actions.contains('unfold_branch') &&
+          head != null &&
+          head.isNotEmpty;
+      return col(
+        BranchFoldBannerCard(
+          fold: fold,
+          unfolding: ctrl.isUnfoldingBranch(row.key),
+          onUnfold: canUnfold
+              ? () => unawaited(
+                  ctrl.unfoldBranch(
+                    rowKey: row.key,
+                    foldedBranchHead: head,
+                    foldNodeId: row.nodeId,
+                  ),
+                )
+              : null,
+        ),
+      );
     }
     if (row.kind == 'ask_user_prompt' && row.askQuestion != null) {
       return col(

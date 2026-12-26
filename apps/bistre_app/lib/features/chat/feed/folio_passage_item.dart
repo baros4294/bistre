@@ -774,7 +774,6 @@ class _PassageItemState extends State<PassageItem>
             theme: theme,
             editing: editing,
             onStartEdit: _startEdit,
-            onRegenerateWithModel: _openModelPicker(phone),
           ),
         ?btn(
           _moreActionsOpen ? BistreUiIcon.chevronEnd : BistreUiIcon.sliders,
