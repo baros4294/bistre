@@ -1,4 +1,4 @@
-//! Storage-independent settings schema, legacy UI-prefs migration, and flat projection DTOs.
+//! Storage-independent settings schema and flat projection DTOs.
 //!
 //! Rust owns the single canonical descriptor for every user-facing setting, its current value,
 //! control specification, platform visibility, and slash-verb binding. Flutter renders one
@@ -309,7 +309,7 @@ pub struct SettingMutationResult {
     pub projection: SettingsProjection,
 }
 
-/// Canonical Rust representation of `kv_meta['settings.ui_prefs']` with legacy migration.
+/// Canonical Rust representation of `kv_meta['settings.ui_prefs']`.
 #[expect(
     clippy::struct_excessive_bools,
     reason = "Flat persisted UI preference record mirroring settings.ui_prefs JSON."
@@ -329,7 +329,6 @@ pub struct UiPrefsRecord {
     pub confirm_before_regenerating: bool,
     pub code_syntax_theme_light: String,
     pub code_syntax_theme_dark: String,
-    pub syntax_theme_auto_migrated: bool,
     pub desktop_notify_on_complete: bool,
     pub desktop_notify_on_approval: bool,
     pub desktop_notify_on_failure: bool,
@@ -368,7 +367,6 @@ impl Default for UiPrefsRecord {
             confirm_before_regenerating: false,
             code_syntax_theme_light: String::new(),
             code_syntax_theme_dark: String::new(),
-            syntax_theme_auto_migrated: true,
             desktop_notify_on_complete: true,
             desktop_notify_on_approval: true,
             desktop_notify_on_failure: true,
@@ -386,17 +384,13 @@ impl Default for UiPrefsRecord {
 }
 
 impl UiPrefsRecord {
-    /// Parses persisted `settings.ui_prefs` JSON, migrating legacy density and syntax keys.
+    /// Parses persisted `settings.ui_prefs` JSON using canonical defaults for missing fields.
     #[must_use]
-    pub fn from_legacy_json(raw: Option<&str>) -> Self {
+    pub fn from_json(raw: Option<&str>) -> Self {
         let Some(text) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
             return Self::default();
         };
-        let Ok(Value::Object(mut obj)) = serde_json::from_str::<Value>(text) else {
-            return Self::default();
-        };
-        migrate_legacy_ui_prefs_map(&mut obj);
-        let Ok(record) = crate::from_json_value(&Value::Object(obj)) else {
+        let Ok(record) = serde_json::from_str::<Self>(text) else {
             return Self::default();
         };
         record
@@ -409,59 +403,14 @@ impl UiPrefsRecord {
     }
 }
 
-fn migrate_legacy_ui_prefs_map(obj: &mut serde_json::Map<String, Value>) {
-    let valid_density = obj
-        .get("chatDensity")
-        .and_then(Value::as_str)
-        .is_some_and(|v| matches!(v, "compact" | "balanced" | "detailed"));
-    if !valid_density {
-        let density = if obj.get("showUserTimestamp").and_then(Value::as_bool) == Some(true) {
-            "detailed"
-        } else if [
-            "showModelIcon",
-            "showProviderAfterModel",
-            "showThinkingCards",
-            "showToolCards",
-            "showChatListDates",
-            "showUserName",
-        ]
-        .iter()
-        .any(|k| obj.get(*k).and_then(Value::as_bool) == Some(false))
-        {
-            "compact"
-        } else {
-            "balanced"
-        };
-        obj.insert("chatDensity".to_owned(), Value::String(density.to_owned()));
-    }
-    let already_migrated = obj
-        .get("syntaxThemeAutoMigrated")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let legacy_pair = obj.get("codeSyntaxThemeLight").and_then(Value::as_str) == Some("sepia_warm")
-        && obj.get("codeSyntaxThemeDark").and_then(Value::as_str) == Some("espresso_amber");
-    if !already_migrated && legacy_pair {
-        obj.insert(
-            "codeSyntaxThemeLight".to_owned(),
-            Value::String(String::new()),
-        );
-        obj.insert(
-            "codeSyntaxThemeDark".to_owned(),
-            Value::String(String::new()),
-        );
-    }
-    obj.insert("syntaxThemeAutoMigrated".to_owned(), Value::Bool(true));
-}
-
-/// Normalizes persisted theme IDs, migrating retired legacy presets deterministically.
+/// Normalizes persisted theme IDs to one of the canonical presets.
 #[must_use]
 pub fn normalize_theme_id(raw: &str) -> &'static str {
     match raw.trim() {
         "system" => "system",
         "deep_sepia" => "deep_sepia",
-        "night" | "night_blue" | "dark_slate" => "night",
+        "night" => "night",
         "pure_black" => "pure_black",
-        // Includes "day" and retired light presets ("blue_cream", "warm_ivory", "clean_paper").
         _ => "day",
     }
 }

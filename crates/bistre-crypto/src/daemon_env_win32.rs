@@ -96,7 +96,7 @@ pub(crate) fn build_windows_env_block_from(env: &[(OsString, OsString)]) -> Vec<
         .iter()
         .map(|(k, v)| (k.as_os_str(), v.as_os_str()))
         .collect();
-    pairs.sort_unstable_by(|a, b| {
+    bistre_protocol::sort_by_thin(&mut pairs, &mut |a, b| {
         a.0.to_string_lossy()
             .to_ascii_uppercase()
             .cmp(&b.0.to_string_lossy().to_ascii_uppercase())

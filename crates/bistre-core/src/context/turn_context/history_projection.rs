@@ -358,28 +358,30 @@ fn fold_active_branch_with_budget(
 }
 
 /// Projects the active branch via the content-addressed thread DAG (`load_thread_dag` +
-/// `project_folded_context`), falling back to `list_effective_branch` strictly for legacy
-/// non-DAG imported threads whose nodes lack `payload_json`.
+/// `project_folded_context`).
 pub(crate) fn project_branch_via_dag_fold(
     storage: &StorageHandle,
     thread_id: &str,
     leaf_id: &str,
     pinned_start: Option<&str>,
 ) -> BistreResult<Vec<NodeRecord>> {
-    if let Ok(head_id) = NodeId::parse(leaf_id) {
-        let dag = storage.load_thread_dag(thread_id)?;
-        if dag.get(&head_id).is_some() {
-            let projected = project_folded_context(&dag, &head_id)?;
-            let records = project_dag_nodes_to_records(&projected);
-            return Ok(compaction::from_pin(&records, pinned_start).to_vec());
-        }
-        if !dag.is_empty() {
-            return Err(bistre_protocol::BistreError::new(
-                bistre_protocol::DiagnosticKey::StorageNotFound,
-            ));
-        }
+    if leaf_id.trim().is_empty() {
+        return Ok(Vec::new());
     }
-    storage.list_effective_branch(thread_id, leaf_id, pinned_start)
+    let Ok(head_id) = NodeId::parse(leaf_id) else {
+        return Err(bistre_protocol::BistreError::new(
+            bistre_protocol::DiagnosticKey::StorageNotFound,
+        ));
+    };
+    let dag = storage.load_thread_dag(thread_id)?;
+    if dag.get(&head_id).is_none() {
+        return Err(bistre_protocol::BistreError::new(
+            bistre_protocol::DiagnosticKey::StorageNotFound,
+        ));
+    }
+    let projected = project_folded_context(&dag, &head_id)?;
+    let records = project_dag_nodes_to_records(&projected);
+    Ok(compaction::from_pin(&records, pinned_start).to_vec())
 }
 
 /// Metadata marker identifying an ephemeral trailing turn context message (dynamic tool notices,

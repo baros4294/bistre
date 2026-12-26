@@ -595,54 +595,58 @@ void main() {
     },
   );
 
-  test('UiDisplayPrefs deterministically migrates legacy density flags', () {
-    expect(
-      UiDisplayPrefs.fromJson(const <String, Object?>{}).chatDensity,
-      ChatDensity.balanced,
-    );
-    expect(
-      UiDisplayPrefs.fromJson(const <String, Object?>{
-        'showUserTimestamp': true,
-      }).chatDensity,
-      ChatDensity.detailed,
-    );
-    expect(
-      UiDisplayPrefs.fromJson(const <String, Object?>{'showUserName': false})
-          .chatDensity,
-      ChatDensity.compact,
-    );
-    expect(
-      UiDisplayPrefs.fromJson(const <String, Object?>{
-        'showUserTimestamp': true,
-        'showModelIcon': false,
-      }).chatDensity,
-      ChatDensity.detailed,
-    );
-    expect(
-      UiDisplayPrefs.fromJson(const <String, Object?>{
-        'chatDensity': 'compact',
-        'showUserTimestamp': true,
-      }).chatDensity,
-      ChatDensity.compact,
-    );
-    const compact = UiDisplayPrefs(chatDensity: ChatDensity.compact);
-    expect(
-      (
-        compact.showUserName,
-        compact.showUserTimestamp,
-        compact.showModelIcon,
-        compact.showModelName,
-        compact.showProviderAfterModel,
-        compact.showThinkingCards,
-        compact.showToolCards,
-        compact.showSentFiles,
-        compact.showChatListDates,
-      ),
-      (false, false, false, true, false, false, false, true, false),
-    );
-    const detailed = UiDisplayPrefs(chatDensity: ChatDensity.detailed);
-    expect((detailed.showUserTimestamp, detailed.showModelIcon), (true, true));
-  });
+  test(
+    'UiDisplayPrefs parses canonical chatDensity and ignores unknown keys',
+    () {
+      expect(
+        UiDisplayPrefs.fromJson(const <String, Object?>{}).chatDensity,
+        ChatDensity.balanced,
+      );
+      expect(
+        UiDisplayPrefs.fromJson(const <String, Object?>{
+          'chatDensity': 'detailed',
+        }).chatDensity,
+        ChatDensity.detailed,
+      );
+      expect(
+        UiDisplayPrefs.fromJson(const <String, Object?>{
+          'chatDensity': 'compact',
+        }).chatDensity,
+        ChatDensity.compact,
+      );
+      expect(
+        UiDisplayPrefs.fromJson(const <String, Object?>{
+          'showUserTimestamp': true,
+        }).chatDensity,
+        ChatDensity.balanced,
+      );
+      expect(
+        UiDisplayPrefs.fromJson(const <String, Object?>{'showUserName': false})
+            .chatDensity,
+        ChatDensity.balanced,
+      );
+      const compact = UiDisplayPrefs(chatDensity: ChatDensity.compact);
+      expect(
+        (
+          compact.showUserName,
+          compact.showUserTimestamp,
+          compact.showModelIcon,
+          compact.showModelName,
+          compact.showProviderAfterModel,
+          compact.showThinkingCards,
+          compact.showToolCards,
+          compact.showSentFiles,
+          compact.showChatListDates,
+        ),
+        (false, false, false, true, false, false, false, true, false),
+      );
+      const detailed = UiDisplayPrefs(chatDensity: ChatDensity.detailed);
+      expect(
+        (detailed.showUserTimestamp, detailed.showModelIcon),
+        (true, true),
+      );
+    },
+  );
 
   schema_suite.main();
 }

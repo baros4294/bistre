@@ -201,7 +201,10 @@ void main() {
         durationsS: [4, 8],
       ),
     );
-    await vidGw.setKvMeta(MediaOptions.kvKey, '{"aspect_ratio":"16:9"}');
+    await vidGw.setKvMeta(
+      MediaOptions.kvKey,
+      '{"video":{"aspect_ratio":"16:9"}}',
+    );
     await withShell(t, gw: vidGw, (s) async {
       expect(find.byType(ThinkingControl), findsNothing);
       expect(find.byType(MediaOptionsControl), findsOne);

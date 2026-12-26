@@ -241,19 +241,28 @@ fn v2_import_accepts_unknown_fields_while_guarding_version_and_safety()
         Some("duckduckgo")
     );
 
-    // Unsupported version must still fail closed.
-    let mut bad_ver = bundle.clone();
-    if let Some(obj) = bad_ver.as_object_mut() {
-        obj.insert("version".to_owned(), Value::from(99_u32));
+    // Any version other than BUNDLE_VERSION (v1, missing, or future) must fail closed.
+    for bad_version in [None, Some(1_u32), Some(99_u32)] {
+        let mut bad_ver = bundle.clone();
+        if let Some(obj) = bad_ver.as_object_mut() {
+            match bad_version {
+                Some(v) => {
+                    obj.insert("version".to_owned(), Value::from(v));
+                }
+                None => {
+                    obj.remove("version");
+                }
+            }
+        }
+        let err = import_settings_json(&storage, &bad_ver.to_string(), true)
+            .err()
+            .ok_or("expected unsupported version error")?;
+        assert_eq!(err.key, DiagnosticKey::InvalidInput);
+        assert_eq!(
+            err.detail_code.as_deref(),
+            Some("import_unsupported_version")
+        );
     }
-    let err = import_settings_json(&storage, &bad_ver.to_string(), true)
-        .err()
-        .ok_or("expected unsupported version error")?;
-    assert_eq!(err.key, DiagnosticKey::InvalidInput);
-    assert_eq!(
-        err.detail_code.as_deref(),
-        Some("import_unsupported_version")
-    );
 
     // Unsafe safety loosening must still fail closed without allow_loosening.
     if let Some(settings_obj) = bundle.get_mut("settings").and_then(Value::as_object_mut) {

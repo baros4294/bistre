@@ -24,7 +24,7 @@ pub(crate) fn scrubbed_daemon_env() -> Vec<(OsString, OsString)> {
     let mut pairs: Vec<(OsString, OsString)> = std::env::vars_os()
         .filter(|(k, _)| !should_scrub_daemon_env(k))
         .collect();
-    pairs.sort_unstable_by(|a, b| {
+    bistre_protocol::sort_by_thin(&mut pairs, &mut |a, b| {
         a.0.to_string_lossy()
             .to_ascii_uppercase()
             .cmp(&b.0.to_string_lossy().to_ascii_uppercase())

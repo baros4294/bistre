@@ -157,25 +157,24 @@ void main() {
       }
     });
 
-    test('curated 4 presets and legacy preset migration', () {
+    test('curated 4 presets and unknown preset fallback', () {
       const defaults = EngineSettings();
       expect((defaults.accentPreset, defaults.theme), ('brass', 'system'));
       expect(
         BistreThemePreset.presets.map((p) => p.id).toList(),
         const <String>['day', 'deep_sepia', 'night', 'pure_black'],
       );
-      for (final (legacy, expected, dark) in const [
-        ('blue_cream', 'day', false),
-        ('warm_ivory', 'day', false),
-        ('clean_paper', 'day', false),
-        ('night_blue', 'night', true),
-        ('dark_slate', 'night', true),
+      for (final (raw, expected, dark) in const [
+        ('day', 'day', false),
+        ('deep_sepia', 'deep_sepia', false),
+        ('night', 'night', true),
+        ('pure_black', 'pure_black', true),
         ('unknown_theme', 'day', false),
       ]) {
-        expect(BistreThemePreset.migratePresetId(legacy), expected);
-        expect(BistreThemePreset.isDarkFor(legacy, systemIsDark: !dark), dark);
+        expect(BistreThemePreset.migratePresetId(raw), expected);
+        expect(BistreThemePreset.isDarkFor(raw, systemIsDark: !dark), dark);
         expect(
-          EngineSettings.fromJson(<String, Object?>{'theme': legacy}).theme,
+          EngineSettings.fromJson(<String, Object?>{'theme': raw}).theme,
           expected,
         );
       }
@@ -197,12 +196,12 @@ void main() {
         greaterThanOrEqualTo(4.5),
       );
 
-      final migratedDark = BistreThemeData.resolve(
+      final nightTheme = BistreThemeData.resolve(
         isDark: false,
-        themeId: 'dark_slate',
+        themeId: 'night',
       );
       expect(
-        (migratedDark.isDark, migratedDark.codeCardSurface.toARGB32()),
+        (nightTheme.isDark, nightTheme.codeCardSurface.toARGB32()),
         (true, 0xFF201914),
       );
     });

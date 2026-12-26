@@ -239,7 +239,6 @@ MediaControlKind mediaControlKindFor(EngineModelCatalogInfo info) {
 }
 
 /// Modality-scoped media generation options persisted under `settings.media_options`.
-/// Migrates legacy flat `{aspect_ratio, resolution, duration_s}` JSON cleanly.
 @immutable
 class MediaOptions {
   const MediaOptions({
@@ -248,26 +247,11 @@ class MediaOptions {
     this.audio = const AudioMediaOptions(),
   });
 
-  factory MediaOptions.fromJson(Map<String, Object?> json) {
-    final img = ImageMediaOptions.fromJson(_subMap(json['image']));
-    final vid = VideoMediaOptions.fromJson(_subMap(json['video']));
-    final aud = AudioMediaOptions.fromJson(_subMap(json['audio']));
-    // Migrate legacy flat keys when scoped keys are absent.
-    final legacyRatio = _optStr(json['aspect_ratio']),
-        legacyRes = _optStr(json['resolution']);
-    return MediaOptions(
-      image: img.copyWith(
-        aspectRatio: img.aspectRatio ?? legacyRatio,
-        resolution: img.resolution ?? legacyRes,
-      ),
-      video: vid.copyWith(
-        aspectRatio: vid.aspectRatio ?? legacyRatio,
-        resolution: vid.resolution ?? legacyRes,
-        durationS: vid.durationS ?? _optInt(json['duration_s']),
-      ),
-      audio: aud,
-    );
-  }
+  factory MediaOptions.fromJson(Map<String, Object?> json) => MediaOptions(
+    image: ImageMediaOptions.fromJson(_subMap(json['image'])),
+    video: VideoMediaOptions.fromJson(_subMap(json['video'])),
+    audio: AudioMediaOptions.fromJson(_subMap(json['audio'])),
+  );
 
   /// The settings key core reads (`media_gen::MEDIA_OPTIONS_KEY`).
   static const String kvKey = 'settings.media_options';

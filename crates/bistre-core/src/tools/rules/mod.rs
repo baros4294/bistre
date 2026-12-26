@@ -324,7 +324,7 @@ fn collect_claude_rule_files(canon_root: &Path) -> Vec<(String, Vec<String>, Str
     }
     let mut rel_paths = Vec::new();
     walk_claude_rules_dir(canon_root, &rules_rel, 0, &mut rel_paths);
-    rel_paths.sort();
+    bistre_protocol::sort_by_thin(&mut rel_paths, &mut Ord::cmp);
     rel_paths.truncate(MAX_CLAUDE_RULE_FILES);
     rel_paths
         .into_iter()
@@ -347,7 +347,7 @@ fn walk_claude_rules_dir(canon_root: &Path, rel_dir: &Path, depth: usize, out: &
         return;
     };
     let mut names: Vec<_> = entries.flatten().map(|e| e.file_name()).collect();
-    names.sort();
+    bistre_protocol::sort_by_thin(&mut names, &mut Ord::cmp);
     for name_os in names {
         if out.len() >= MAX_CLAUDE_RULE_FILES {
             break;

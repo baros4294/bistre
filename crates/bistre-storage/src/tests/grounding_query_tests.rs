@@ -25,8 +25,8 @@ fn seed_grounding_corpus(
             params![thread_id, DEFAULT_WORKSPACE_ID, DEFAULT_ASSISTANT_ID],
         )?;
         let mut ins = tx.prepare(
-            "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, payload_json, created_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, '{\"kind\":\"message\",\"role\":\"user\",\"content\":\"\"}', ?7)",
         )?;
         let body = "A".repeat(4096);
         let plain_meta = r#"{"origin":{"dialect":"openai_compatible","provider_id":"p","model_id":"test-chat-model","system_hash":"s","tools_hash":"t"},"usage":{"input_tokens":10,"output_tokens":20}}"#;

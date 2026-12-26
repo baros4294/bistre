@@ -83,7 +83,7 @@ String formatContextPercent(
   return isolateRtlPercent(l10n, l10n.t(key, {'percent': pct}), pct);
 }
 
-/// Normalizes legacy trust preset names (`parchment`, `parchment_safe`) to canonical ids.
+/// Normalizes trust preset ids to canonical values, failing closed to `'strict'`.
 String normalizeTrustPreset(String raw) => switch (raw) {
   'off' || 'guided_craft' || 'unchained_sandbox' => raw,
   _ => 'strict',

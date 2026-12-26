@@ -211,7 +211,7 @@ fn hash_canonical_json(hasher: &mut blake3::Hasher, val: &Value) {
         }
         Value::Object(map) => {
             let mut entries: Vec<(&String, &Value)> = map.iter().collect();
-            entries.sort_unstable_by(cmp_str_key_value_ref);
+            crate::sort_by_thin(&mut entries, &mut |a, b| cmp_str_key_value_ref(a, b));
             hasher.update(b"O");
             hasher.update(&(entries.len() as u64).to_le_bytes());
             for (k, v) in entries {

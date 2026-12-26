@@ -15,7 +15,7 @@ use super::{
     subscribe_events,
 };
 use crate::DaemonRelauncher;
-use crate::client::{read_ipc_frame, write_ipc_frame};
+use crate::client::{DAEMON_VERSION_PROBE, read_ipc_frame, write_ipc_frame};
 use crate::{CORE_VERSION, SUBSCRIBE_EVENTS};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -77,10 +77,10 @@ async fn handle_mock_connection<S>(
     let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
         return;
     };
-    if req.method == "health" {
+    if req.method == DAEMON_VERSION_PROBE {
         let snap = AppHealthSnapshot {
             core_version: CORE_VERSION.to_owned(),
-            schema_version: 6,
+            schema_version: 1,
             wal_mode_active: true,
             thread_count: 0,
             node_count: 0,
@@ -89,12 +89,16 @@ async fn handle_mock_connection<S>(
             vault_state: bistre_protocol::VaultState::Unlocked,
             vault_detail: None,
         };
-        let Ok(payload) = serde_json::value::to_raw_value(&snap) else {
+        let Ok(payload) = serde_json::value::to_raw_value(&serde_json::json!({
+            "protocol_version": IPC_PROTOCOL_VERSION,
+            "core_version": CORE_VERSION,
+            "health": snap,
+        })) else {
             return;
         };
         let resp = DaemonRpcResponse::ok_json(req.request_id, payload);
         if let Err(err) = write_ipc_frame(&mut stream, &resp).await {
-            tracing::debug!(diagnostic = %err, "mock health write failed");
+            tracing::debug!(diagnostic = %err, "mock version probe write failed");
         }
         return;
     }
@@ -474,10 +478,10 @@ async fn serve_epoch_swap_frames(
         let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
             continue;
         };
-        if req.method == "health" {
+        if req.method == DAEMON_VERSION_PROBE {
             let snap = AppHealthSnapshot {
                 core_version: CORE_VERSION.to_owned(),
-                schema_version: 6,
+                schema_version: 1,
                 wal_mode_active: true,
                 thread_count: 0,
                 node_count: 0,
@@ -486,12 +490,16 @@ async fn serve_epoch_swap_frames(
                 vault_state: bistre_protocol::VaultState::Unlocked,
                 vault_detail: None,
             };
-            let Ok(payload) = serde_json::value::to_raw_value(&snap) else {
+            let Ok(payload) = serde_json::value::to_raw_value(&serde_json::json!({
+                "protocol_version": IPC_PROTOCOL_VERSION,
+                "core_version": CORE_VERSION,
+                "health": snap,
+            })) else {
                 continue;
             };
             let resp = DaemonRpcResponse::ok_json(req.request_id, payload);
             if write_ipc_frame(&mut stream, &resp).await.is_err() {
-                tracing::debug!("epoch swap mock health write failed");
+                tracing::debug!("epoch swap mock version probe write failed");
             }
             continue;
         }

@@ -233,7 +233,7 @@ pub(crate) fn load_active_branch_folds_on(
             out.push(fold.clone());
         }
     }
-    out.sort_unstable_by(|a, b| {
+    bistre_protocol::sort_by_thin(&mut out, &mut |a, b| {
         a.created_at_ms
             .cmp(&b.created_at_ms)
             .then_with(|| a.id.cmp(&b.id))

@@ -55,7 +55,7 @@ pub mod civil_date;
 pub mod context_resolve;
 pub use context_resolve::{
     ContextAttachmentChip, ContextMentionKind, ContextMentionRequest, ResolveContextResponse,
-    ResolvedContextItem, format_context_attachment_blocks, split_legacy_context_blocks,
+    ResolvedContextItem, format_context_attachment_blocks,
 };
 pub mod dag;
 pub use dag::{
@@ -162,7 +162,7 @@ mod subagent;
 mod sync;
 pub mod thin_serde;
 pub mod thin_sort;
-pub use thin_serde::from_json_value;
+pub use thin_serde::{from_json_value, to_json_value};
 pub use thin_sort::{sort_by_thin, sort_stable_by_thin};
 mod text_utils;
 pub mod token_count_wire;

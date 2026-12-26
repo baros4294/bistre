@@ -56,8 +56,8 @@ fn corrupt_db_rejected_before_version_bump() -> TestResult {
         conn.pragma_update(None, "user_version", 1_u32)?;
         // Insert a dangling node whose thread_id does not exist (FK violation).
         conn.execute(
-            "INSERT INTO nodes (id, thread_id, parent_id, role, content, created_at_ms)
-             VALUES ('orphan', 'missing-thread', NULL, 'user', 'bad', 1)",
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, payload_json, created_at_ms)
+             VALUES ('orphan', 'missing-thread', NULL, 'user', 'bad', '{\"kind\":\"message\",\"role\":\"user\",\"content\":\"bad\"}', 1)",
             [],
         )?;
     }
@@ -459,8 +459,8 @@ fn clean_shutdown_skips_scan_forced_drop_checks() -> TestResult {
         let conn = open_writer_connection(&db_path, false)?;
         conn.pragma_update(None, "foreign_keys", "OFF")?;
         conn.execute(
-            "INSERT INTO nodes (id, thread_id, parent_id, role, content, created_at_ms)
-             VALUES ('orphan-drop', 'missing-thread', NULL, 'user', 'bad', 1)",
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, payload_json, created_at_ms)
+             VALUES ('orphan-drop', 'missing-thread', NULL, 'user', 'bad', '{\"kind\":\"message\",\"role\":\"user\",\"content\":\"bad\"}', 1)",
             [],
         )?;
     }
@@ -489,8 +489,8 @@ fn invalid_clean_marker_runs_sync_integrity() -> TestResult {
         let conn = open_writer_connection(&db_path, false)?;
         conn.pragma_update(None, "foreign_keys", "OFF")?;
         conn.execute(
-            "INSERT INTO nodes (id, thread_id, parent_id, role, content, created_at_ms)
-             VALUES ('orphan-invalid', 'missing-thread', NULL, 'user', 'bad', 1)",
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, payload_json, created_at_ms)
+             VALUES ('orphan-invalid', 'missing-thread', NULL, 'user', 'bad', '{\"kind\":\"message\",\"role\":\"user\",\"content\":\"bad\"}', 1)",
             [],
         )?;
     }
@@ -568,8 +568,8 @@ fn clean_sentinel_rejects_mismatched_counter_and_nonempty_wal() -> TestResult {
         let conn = open_writer_connection(&db_path, false)?;
         conn.pragma_update(None, "foreign_keys", "OFF")?;
         conn.execute(
-            "INSERT INTO nodes (id, thread_id, parent_id, role, content, created_at_ms)
-             VALUES ('orphan-counter', 'missing-thread', NULL, 'user', 'bad', 1)",
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, payload_json, created_at_ms)
+             VALUES ('orphan-counter', 'missing-thread', NULL, 'user', 'bad', '{\"kind\":\"message\",\"role\":\"user\",\"content\":\"bad\"}', 1)",
             [],
         )?;
         let _stats = checkpoint_truncate_checked_with_pool(&conn, 4, None)?;

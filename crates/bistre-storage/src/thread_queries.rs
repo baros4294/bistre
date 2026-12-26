@@ -140,22 +140,6 @@ impl StorageHandle {
             list_unfolded_branch_records_on(&snap, thread_id, leaf_id)
         })
     }
-
-    /// Bounded effective-branch projection stopping at the latest `CompactionSummary` and its
-    /// `first_kept_node_id`, while preserving any `pinned_start_node_id` prefix verbatim.
-    pub fn list_effective_branch(
-        &self,
-        thread_id: &str,
-        leaf_id: &str,
-        pinned_start_node_id: Option<&str>,
-    ) -> BistreResult<Vec<NodeRecord>> {
-        list_effective_branch_on(
-            &*self.open_reader()?,
-            thread_id,
-            leaf_id,
-            pinned_start_node_id,
-        )
-    }
 }
 
 pub(crate) const LIST_THREADS_ALL_SQL: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads ORDER BY is_pinned DESC, updated_at_ms DESC";
@@ -422,36 +406,14 @@ pub(crate) fn list_branch_on(
     thread_id: &str,
     leaf_id: &str,
 ) -> BistreResult<Vec<NodeRecord>> {
-    walk_branch_until_on(conn, thread_id, leaf_id, None, None, None)
-}
-
-fn walk_branch_until_on(
-    conn: &Connection,
-    tid: &str,
-    start: &str,
-    stop_a: Option<&str>,
-    stop_b: Option<&str>,
-    stop_role: Option<&str>,
-) -> BistreResult<Vec<NodeRecord>> {
     let mut nodes = crate::query_all(
         conn,
-        "WITH RECURSIVE suffix(id, parent_id, role, depth) AS ( SELECT id, parent_id, role, 0 FROM nodes WHERE id = ?2 AND thread_id = ?1 UNION ALL SELECT n.id, n.parent_id, n.role, s.depth + 1 FROM suffix s JOIN nodes n ON n.id = s.parent_id AND n.thread_id = ?1 WHERE s.parent_id IS NOT NULL AND s.depth < ?3 AND (?4 IS NULL OR s.id != ?4) AND (?5 IS NULL OR s.id != ?5) AND (?6 IS NULL OR s.role != ?6) ) SELECT n.id, n.thread_id, n.parent_id, n.role, n.content, n.provider_meta_json, n.created_at_ms FROM suffix s CROSS JOIN nodes n ON n.id = s.id AND n.thread_id = ?1",
-        params![tid, start, MAX_BRANCH_DEPTH, stop_a, stop_b, stop_role],
+        "WITH RECURSIVE suffix(id, parent_id, depth) AS ( SELECT id, parent_id, 0 FROM nodes WHERE id = ?2 AND thread_id = ?1 UNION ALL SELECT n.id, n.parent_id, s.depth + 1 FROM suffix s JOIN nodes n ON n.id = s.parent_id AND n.thread_id = ?1 WHERE s.parent_id IS NOT NULL AND s.depth < ?3 ) SELECT n.id, n.thread_id, n.parent_id, n.role, n.content, n.provider_meta_json, n.created_at_ms FROM suffix s CROSS JOIN nodes n ON n.id = s.id AND n.thread_id = ?1",
+        params![thread_id, leaf_id, MAX_BRANCH_DEPTH],
         map_node_row,
     )?;
     nodes.reverse();
     Ok(nodes)
-}
-
-/// Walks a legacy non-DAG branch (`payload_json IS NULL`) from `leaf_id` back to the root
-/// (or `pin` when provided). DAG-backed threads use `load_thread_dag` + `project_folded_context`.
-pub(crate) fn list_effective_branch_on(
-    conn: &Connection,
-    tid: &str,
-    leaf_id: &str,
-    pin: Option<&str>,
-) -> BistreResult<Vec<NodeRecord>> {
-    walk_branch_until_on(conn, tid, leaf_id, pin, None, None)
 }
 
 pub(crate) fn list_checkpoints_metadata_on(

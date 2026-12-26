@@ -132,65 +132,6 @@ pub fn format_context_attachment_blocks(items: &[ResolvedContextItem]) -> String
     blocks.join("\n\n")
 }
 
-/// Splits legacy prepended `<context ...>...</context>` blocks from older stored user messages.
-///
-/// Returns `(chips, clean_prose)` so legacy messages render compact chips and clean prose without
-/// mutating stored SQLite history.
-#[must_use]
-pub fn split_legacy_context_blocks(content: &str) -> (Vec<ContextAttachmentChip>, &str) {
-    let mut rest = content;
-    let mut chips = Vec::new();
-    loop {
-        let trimmed = rest.trim_start();
-        let Some(after_open) = trimmed.strip_prefix("<context ") else {
-            break;
-        };
-        let Some((attrs, body_start)) = after_open.split_once('>') else {
-            break;
-        };
-        let Some((_, after_close)) = body_start.split_once("</context>") else {
-            break;
-        };
-        if let Some(chip) = parse_legacy_context_chip(attrs) {
-            chips.push(chip);
-        }
-        rest = after_close;
-    }
-    if chips.is_empty() {
-        return (chips, content);
-    }
-    (chips, rest.trim_start_matches(['\r', '\n']))
-}
-
-fn parse_legacy_context_chip(attrs: &str) -> Option<ContextAttachmentChip> {
-    let kind_raw = extract_xml_attr(attrs, "kind")?;
-    let kind = ContextMentionKind::parse(&kind_raw);
-    let target = extract_xml_attr(attrs, "target").unwrap_or_default();
-    let label = extract_xml_attr(attrs, "label")
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| {
-            if target.is_empty() {
-                format!("@{}", kind.as_str())
-            } else {
-                format!("@{}:{target}", kind.as_str())
-            }
-        });
-    let truncated = extract_xml_attr(attrs, "truncated").as_deref() == Some("true");
-    Some(ContextAttachmentChip {
-        kind,
-        target,
-        label,
-        truncated,
-    })
-}
-
-fn extract_xml_attr(attrs: &str, name: &str) -> Option<String> {
-    let needle = format!("{name}=\"");
-    let (_, tail) = attrs.split_once(&needle)?;
-    let (value, _) = tail.split_once('"')?;
-    Some(value.replace("&quot;", "\"").replace("&amp;", "&"))
-}
-
 fn escape_xml_attr(raw: &str) -> String {
     raw.replace('&', "&amp;").replace('"', "&quot;")
 }
@@ -199,35 +140,4 @@ fn escape_xml_attr(raw: &str) -> String {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResolveContextResponse {
     pub items: Vec<ResolvedContextItem>,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn splits_legacy_prepended_context_blocks_preserving_prose() {
-        let raw = "<context kind=\"file\" target=\"src/lib.rs\" label=\"@file:src/lib.rs\">\nfn main() {}\n</context>\n\n<context kind=\"diff\" label=\"@diff\" truncated=\"true\">\n+hello\n</context>\n\nExplain this change.";
-        let (chips, prose) = split_legacy_context_blocks(raw);
-        assert_eq!(prose, "Explain this change.");
-        assert_eq!(chips.len(), 2);
-        assert_eq!(
-            chips.first().map(|c| c.kind),
-            Some(ContextMentionKind::File)
-        );
-        assert_eq!(
-            chips.first().map(|c| c.label.as_str()),
-            Some("@file:src/lib.rs")
-        );
-        assert_eq!(chips.get(1).map(|c| c.kind), Some(ContextMentionKind::Diff));
-        assert_eq!(chips.get(1).map(|c| c.truncated), Some(true));
-    }
-
-    #[test]
-    fn leaves_plain_prose_untouched() {
-        let raw = "Hello world, no context blocks here.";
-        let (chips, prose) = split_legacy_context_blocks(raw);
-        assert_eq!(chips.len(), 0);
-        assert_eq!(prose, raw);
-    }
 }

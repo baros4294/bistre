@@ -496,8 +496,8 @@ fn cjk_bigram_search_fast_20k_nodes() -> BistreResult<()> {
     store.write_tx(move |tx| {
         let mut stmt = tx
             .prepare(
-                "INSERT INTO nodes (id, thread_id, parent_id, role, content, created_at_ms)
-                 VALUES (?1, ?2, NULL, ?3, ?4, ?5)",
+                "INSERT INTO nodes (id, thread_id, parent_id, role, content, payload_json, created_at_ms)
+                 VALUES (?1, ?2, NULL, ?3, ?4, '{\"kind\":\"message\",\"role\":\"user\",\"content\":\"\"}', ?5)",
             )
             .map_err(crate::map_sqlite_err)?;
         for i in 0..20_000_i64 {
