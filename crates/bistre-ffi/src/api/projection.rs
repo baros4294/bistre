@@ -1,6 +1,11 @@
 //! Single-pass UI JSON projection helpers for `bistre-ffi` responses.
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord, ProviderDialect};
+use bistre_protocol::ProviderDialect;
+#[cfg(any(
+    all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")),
+    test
+))]
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord};
 use serde_json::{Value, json};
 
 #[cfg(any(
