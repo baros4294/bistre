@@ -196,11 +196,9 @@ class AppearanceThemeCustomizer extends StatelessWidget {
       onChanged: (hex) => _updateOverrides(overrides.withToken(tokenKey, hex)),
       triggerBuilder: (context, isOpen, toggle) => BistreActionRow(
         builder: (_, hovered, hasFocusWithin) => bistrePanel(
-          isOpen || hovered ? theme.hoverTint : theme.bgElevated,
+          isOpen || hovered ? theme.hoverTint : null,
           radius: BistreRadius.control,
-          border: isOpen || hasFocusWithin
-              ? theme.accentBrass
-              : theme.borderHairline,
+          border: isOpen || hasFocusWithin ? theme.accentBrass : null,
           padding: BistreSpacing.steb(10, 8, 6, 8),
           child: Row(
             spacing: 4,
@@ -229,6 +227,7 @@ class AppearanceThemeCustomizer extends StatelessWidget {
                       hexLabel,
                       color: isOverridden ? theme.accentWax : theme.inkMuted,
                       textDirection: TextDirection.ltr,
+                      tabularFigures: true,
                     ),
                     const SizedBox(width: 6),
                     (isOpen ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)

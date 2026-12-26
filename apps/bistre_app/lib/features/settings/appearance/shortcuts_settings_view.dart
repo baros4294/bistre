@@ -346,12 +346,16 @@ Widget _keycapStrip(BistreThemeData theme, String combo) => Directionality(
         bistrePanel(
           theme.bgSurface,
           radius: BistreRadius.chip,
-          border: theme.borderHairline,
+          border: theme.reducedEffects
+              ? theme.borderControl
+              : theme.borderHairline,
+          boxShadow: theme.cardShadow,
           padding: BistreSpacing.xy(8, 3),
           child: InkText(
             key,
             role: InkTextRole.kbdKey,
             color: theme.inkPrimary,
+            tabularFigures: true,
           ),
         ),
     ],

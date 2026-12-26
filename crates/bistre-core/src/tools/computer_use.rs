@@ -322,19 +322,14 @@ impl HostActionBroker {
                 Duration::from_secs(clamped_secs.saturating_add(5)),
             )
             .await?;
-        let mut output_text = response.output_text;
-        if output_text.len() > crate::tools::MAX_TOOL_OUTPUT_BYTES {
-            let cut = output_text.floor_char_boundary(crate::tools::MAX_TOOL_OUTPUT_BYTES);
-            output_text.truncate(cut);
-            output_text.push_str("\n...[output truncated]");
-        }
         Ok(ToolExecutionOutput::simple(
             "shell",
             ToolRiskTier::Tier2ExternalSideEffect,
             response.ok,
             format!("termux shell ({} chars)", cmd.chars().count()),
-            output_text,
-        ))
+            response.output_text,
+        )
+        .untrusted_source("termux_shell", None))
     }
 
     /// Emits `EngineEvent::HostActionRequested` and waits for the native host result, racing
@@ -385,7 +380,8 @@ impl HostActionBroker {
                     .unwrap_or("action")
             ),
             note,
-        ))
+        )
+        .untrusted_source("computer_use", None))
     }
 }
 

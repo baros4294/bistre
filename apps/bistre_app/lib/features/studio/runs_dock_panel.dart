@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
@@ -288,6 +289,16 @@ Widget _dockIconBtn(BistreUiIcon icon, String label, VoidCallback onPressed) =>
       onPressed: onPressed,
     );
 
+String _prettyRequestJson(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '{}';
+  try {
+    return const JsonEncoder.withIndent('  ').convert(jsonDecode(trimmed));
+  } on FormatException {
+    return raw;
+  }
+}
+
 Widget _nextRequestSectionBody(
   BistreThemeData theme,
   BistreLocalizationController l10n,
@@ -305,40 +316,71 @@ Widget _nextRequestSectionBody(
       onPressed: () => unawaited(controller.refreshPromptInspector()),
     ).align(AlignmentDirectional.centerStart);
   }
+  final prettyBody = _prettyRequestJson(req.bodyJson);
   return bistreColumn(
     [
-      bistreRow([
-        InkText.caption(
-          '${req.method} ${req.model}',
-          color: theme.inkSecondary,
-          singleLine: true,
-        ).exp,
-        _dockIconBtn(
-          BistreUiIcon.copy,
-          l10n.t(L10nKey.chatActionCopy),
-          () => unawaited(controller.copyText(req.bodyJson)),
+      FolioSurface(
+        tone: FolioTone.elevated,
+        boxShadow: theme.cardShadow,
+        padding: BistreSpacing.steb(10, 8, 6, 8),
+        child: bistreColumn(
+          [
+            bistreRow(
+              [
+                WaxSealBadge(label: req.method, status: WaxSealStatus.neutral),
+                InkText.caption(
+                  req.model,
+                  color: theme.inkPrimary,
+                  singleLine: true,
+                ).exp,
+                _dockIconBtn(
+                  BistreUiIcon.copy,
+                  l10n.t(L10nKey.chatActionCopy),
+                  () => unawaited(controller.copyText(prettyBody)),
+                ),
+                _dockIconBtn(
+                  BistreUiIcon.refresh,
+                  l10n.t(L10nKey.studioTabPrompt),
+                  () => unawaited(controller.refreshPromptInspector()),
+                ),
+              ],
+              spacing: 6,
+              max: true,
+            ),
+            InkText.caption(
+              req.url,
+              color: theme.inkMuted,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textDirection: TextDirection.ltr,
+            ),
+          ],
+          spacing: 4,
+          start: true,
         ),
-        _dockIconBtn(
-          BistreUiIcon.refresh,
-          l10n.t(L10nKey.studioTabPrompt),
-          () => unawaited(controller.refreshPromptInspector()),
+      ),
+      DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.codeCardSurface,
+          borderRadius: BistreRadius.circular(BistreRadius.r10),
+          border: Border.all(
+            color: theme.reducedEffects
+                ? theme.borderControl
+                : theme.borderHairline,
+          ),
         ),
-      ], max: true),
-      InkText.caption(req.url, maxLines: 2, overflow: TextOverflow.ellipsis),
-      ColoredBox(
-        color: theme.bgCanvas,
         child: ScrollEdgeFade.singleChild(
-          fadeColor: theme.bgCanvas,
-          padding: const EdgeInsetsDirectional.all(8),
+          fadeColor: theme.codeCardSurface,
+          padding: const EdgeInsetsDirectional.all(10),
           child: InkText(
-            req.bodyJson,
+            prettyBody,
             role: InkTextRole.codeBlock,
             color: theme.inkSecondary,
           ),
         ),
       ).constrain(maxHeight: 240),
     ],
-    spacing: 6,
+    spacing: 8,
     max: true,
   );
 }

@@ -135,6 +135,23 @@ pub(crate) struct ParsedToolCall {
     pub healed_from_text: bool,
 }
 
+/// Explicit trust and framing policy for a [`ToolExecutionOutput`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputTrustPolicy {
+    /// Engine-generated control or status output containing no untrusted external data.
+    #[default]
+    TrustedControl,
+    /// Tool handler already wrapped untrusted content in a balanced randomized-nonce envelope.
+    AlreadyFramed,
+    /// Raw untrusted payload that must be truncated and wrapped at the tool batch boundary.
+    Untrusted {
+        source: String,
+        #[serde(default)]
+        max_bytes: Option<usize>,
+    },
+}
+
 /// Result returned by executing a built-in workspace, web, or MCP tool.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolExecutionOutput {
@@ -149,6 +166,9 @@ pub struct ToolExecutionOutput {
     /// Optional rich media attachments (e.g. screenshots or audio returned by MCP tools).
     #[serde(default)]
     pub media_attachments: Vec<bistre_protocol::StoredAttachment>,
+    /// Explicit trust and framing policy enforced at the tool batch boundary.
+    #[serde(default)]
+    pub trust_policy: OutputTrustPolicy,
 }
 
 /// Statically + dynamically classifies a tool call into Risk Tiers 0..=3 (Spec 06).
