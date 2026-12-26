@@ -17,6 +17,7 @@ mod action_stream;
 mod display_frame;
 mod projection;
 pub mod runtime_handler;
+mod shell_state;
 mod stream;
 pub use action_stream::{
     parse_action_trigger_json, project_branch_compare_json, query_action_stream_json,
@@ -33,6 +34,10 @@ pub use display_frame::{
 pub(crate) use projection::project_nodes_to_json;
 pub(crate) use projection::{
     needs_ui_projection, project_agent_run_json, project_node_json, project_ui_response,
+};
+pub use shell_state::{
+    shell_reducer_create, shell_reducer_destroy, shell_reducer_dispatch_json,
+    shell_reducer_snapshot_json,
 };
 pub(crate) use stream::pump_event_stream;
 #[cfg(test)]

@@ -9,12 +9,12 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/power_guard_host.dart';
-import '../../chat/timeline/tool_timeline_view.dart';
 import 'catalog_store.dart';
 import 'folio_controller_models.dart';
 import 'live_turn_notifier.dart';
 import 'media_voice_store.dart';
 import 'session_store.dart';
+import 'shell_state_adapter.dart';
 import 'store_routing.dart';
 import 'thread_store.dart';
 import 'ui_display_prefs.dart';
@@ -40,6 +40,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
        media = MediaVoiceStore() {
     session = SessionStore(
       pendingCrashReport: pendingCrashReport,
+      shellState: shellState,
       shouldPace: () =>
           !session.lowMemoryMode &&
           !session.safeMode &&
@@ -47,6 +48,10 @@ abstract class FolioControllerBase extends ChangeNotifier {
     );
     prefs = UiPrefsStore(computeAppearance: currentAppearance);
     stores = ShellStoreBindings(session, threadStore, catalog, media, prefs);
+    prefs.sidebarFilterQuery.addListener(_onSidebarFilterChanged);
+    if (pendingCrashReport != null) {
+      shellState.setCrashReport(pendingCrashReport);
+    }
   }
 
   final BistreEngineGateway gateway;
@@ -65,6 +70,135 @@ abstract class FolioControllerBase extends ChangeNotifier {
   final MediaVoiceStore media;
   late final UiPrefsStore prefs;
   late final ShellStoreBindings stores;
+  final ShellStateAdapter shellState = ShellStateAdapter();
+
+  Object? _catSig, _thrSig, _setSig, _runSig;
+  String? _filterSig;
+
+  void _onSidebarFilterChanged() {
+    if (session.disposed) return;
+    shellState.setSidebarFilter(_filterSig = prefs.sidebarFilterQuery.value);
+  }
+
+  /// Pushes changed domain inputs into the authoritative Rust `ShellReducer`.
+  void syncShellState(int mask) {
+    if (session.disposed) return;
+    if ((mask & (StoreMask.catalog | StoreMask.composerCatalog)) != 0) {
+      _syncCatalogToRust();
+    }
+    if ((mask & (StoreMask.thread | StoreMask.contextUsage)) != 0) {
+      _syncThreadsToRust();
+    }
+    if ((mask & (StoreMask.prefs | StoreMask.appearance)) != 0) {
+      _syncSettingsToRust();
+    }
+    if ((mask & StoreMask.run) != 0) {
+      _syncRunsToRust();
+      shellState.setBootState(
+        session.bootState,
+        safeMode: session.safeMode,
+        lowMemoryMode: session.lowMemoryMode,
+      );
+    }
+    if ((mask & (StoreMask.panel | StoreMask.prefs)) != 0) {
+      shellState
+        ..setSidebarOpen(prefs.sidebarOpen)
+        ..setSidebarTab(prefs.sidebarTab)
+        ..setChromePanel(
+          settingsOpen: prefs.settingsOpen,
+          settingsOpenedExplicitly: prefs.settingsOpenedExplicitly,
+          settingsTab: prefs.settingsTab.name,
+          workbenchOpen: prefs.workbenchOpen,
+          workbenchTab: prefs.workbenchTab.name,
+          searchPanelOpen: prefs.searchPanelOpen,
+          globalSearchOpen: prefs.globalSearchOpen,
+          commandPaletteOpen: prefs.commandPaletteOpen,
+          pinnedPanelOpen: prefs.pinnedPanelOpen,
+          rewindMenuOpen: prefs.rewindMenuOpen,
+        );
+    }
+  }
+
+  /// Ensures Rust `ShellReducer` reflects any direct store mutations before reading a projection.
+  void ensureShellStateSynced() {
+    if (session.disposed) return;
+    if (_catSig != _curCatSig()) _syncCatalogToRust();
+    if (_thrSig != _curThrSig()) _syncThreadsToRust();
+    if (_setSig != _curSetSig()) _syncSettingsToRust();
+    if (_runSig != _curRunSig()) _syncRunsToRust();
+    final q = prefs.sidebarFilterQuery.value;
+    if (_filterSig != q) shellState.setSidebarFilter(_filterSig = q);
+  }
+
+  Object _curCatSig() => (
+    identityHashCode(catalog.providers),
+    catalog.providers.length,
+    identityHashCode(catalog.assistants),
+    catalog.assistants.length,
+    identityHashCode(catalog.defaultModels),
+    catalog.activeAssistantId,
+  );
+
+  Object _curThrSig() => (
+    identityHashCode(threadStore.threads),
+    threadStore.threads.length,
+    identityHashCode(threadStore.activeThread),
+    identityHashCode(threadStore.renderProjection),
+    threadStore.renderProjection.rows.length,
+    threadStore.partialThreadSpendMicros,
+    threadStore.pinnedNodeIds.length,
+  );
+
+  Object _curSetSig() => (identityHashCode(prefs.settings), prefs.systemIsDark);
+
+  Object _curRunSig() =>
+      (identityHashCode(session.agentRuns), session.agentRuns.length);
+
+  void _syncCatalogToRust() {
+    _catSig = _curCatSig();
+    shellState.syncCatalog(
+      providers: catalog.providers,
+      assistants: catalog.assistants,
+      defaultModels: catalog.defaultModels,
+      fallbackAssistantId: catalog.activeAssistantId,
+    );
+  }
+
+  void _syncThreadsToRust() {
+    _thrSig = _curThrSig();
+    var loadedSpend = 0;
+    for (final n in threadStore.visibleBranchNodes) {
+      loadedSpend += n.usageMeta?.costMicros ?? 0;
+    }
+    shellState.syncThreads(
+      threads: threadStore.threads,
+      activeThreadId: threadStore.activeThread?.id,
+      pinnedNodes: threadStore.pinnedNodes,
+      partialThreadSpendMicros: threadStore.partialThreadSpendMicros,
+      loadedNodesSpendMicros: loadedSpend,
+    );
+  }
+
+  void _syncSettingsToRust() {
+    _setSig = _curSetSig();
+    shellState.syncSettings(
+      settings: prefs.settings,
+      systemIsDark: prefs.systemIsDark,
+    );
+  }
+
+  void _syncRunsToRust() {
+    _runSig = _curRunSig();
+    shellState.syncRuns(
+      runs: session.agentRuns,
+      pendingStartThreadIds: session.pendingStartThreadIds(now()),
+      unreadDoneThreadIds: session.unreadDone,
+      pendingSteeringCount: session
+          .pendingSteeringFor(threadStore.activeThread?.id)
+          .length,
+      eventStreamDisconnected: session.eventStreamDisconnected,
+    );
+  }
 
   DateTime now() => clock();
   bool get disposed => session.disposed;
@@ -85,7 +219,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
   List<EngineMcpServerConfig> get mcpServers => catalog.mcpServers;
   String? get pinnedContextNodeId => threadStore.pinnedContextNodeId;
   List<EngineCheckpoint> get checkpoints => threadStore.checkpoints;
-  String get activeThreadMode => threadStore.activeThread?.mode ?? 'act';
+  String get activeThreadMode {
+    ensureShellStateSynced();
+    return shellState.current.activeThreadMode;
+  }
+
   ToastNotifier get toast => prefs.toast;
   ValueNotifier<({String threadId, int rev})> get threadLiveRevision =>
       threadStore.threadLiveRevision;
@@ -244,6 +382,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     prefs.sidebarOpen = prefs.sidebarOpenNotifier.value = next.sidebarOpen;
     prefs.disabledThinkingLevels = next.disabledThinkingLevels.toSet();
     prefs.profileAvatarPath = next.userAvatarPath;
+    _syncSettingsToRust();
   }
 
   EngineSettings get settings => prefs.settings;
@@ -269,8 +408,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
   List<EngineThread> get threads => threadStore.threads;
   EngineThread? get activeThread => threadStore.activeThread;
   List<EngineNode> get nodes => threadStore.visibleBranchNodes;
-  String get activeAssistantId =>
-      threadStore.activeThread?.assistantId ?? catalog.activeAssistantId;
+  String get activeAssistantId {
+    ensureShellStateSynced();
+    return shellState.current.activeAssistantId;
+  }
+
   EngineAssistant? get activeAssistant =>
       catalog.assistants.where((a) => a.id == activeAssistantId).firstOrNull ??
       catalog.assistants.firstOrNull;
@@ -308,71 +450,14 @@ abstract class FolioControllerBase extends ChangeNotifier {
     return (raw == null || raw.isEmpty) ? null : raw;
   }
 
-  // Cross-mixin contracts.
+  // Minimal contracts invoked via FolioControllerBase helpers.
   bool isThreadStreaming(String threadId);
-  bool isDefaultThreadTitle(String title);
-  void selectSiblingNodeById(String parentKey, String nodeId);
   EngineProvider? get activeProvider;
-  String get activeModelId;
   String get workspaceRootPath;
-  bool get androidKeepReadyInBackground;
-  AndroidPowerState get androidPowerState;
-  List<EngineBackgroundTask> get backgroundTasks;
-  bool get dictationPaused;
-  bool get liveVoiceHandsFree;
   String? get lastDiagnosticDetail;
   List<ComposerAttachment> get attachments;
-  ({EngineProvider provider, String modelId})? get readAloudModel;
-  String get sideQuestion;
-  String? get sideAnswer;
-
-  Future<bool> refreshAgentRuns();
-  void maybeEnsureSubagentRunsLoaded({bool forceRefresh = false});
-  Future<({List<EngineNode> nodes, bool earlier})> loadNodes(
-    String threadId, {
-    int keep = 0,
-  });
   Future<void> reloadActiveNodes(String threadId);
-  Future<int> refreshThreadSummary({bool notifyOnComplete = true});
-  Future<int> refreshTreeOutline({bool notifyOnComplete = true});
-  void syncChatFolder();
-  void setLowMemoryMode(bool enabled);
-  Future<void> activateThread(
-    EngineThread thread, {
-    bool deferExtras = false,
-    EngineBootSnapshot? snapshot,
-  });
-  void handleEngineEvent(BistreEvent event);
   bool isStillOn(String threadId, int generation);
-  Future<void> refreshRunsAndPower();
-  Future<void> selectThread(String threadId);
-  Future<void> createNewFolio({
-    String? title,
-    String? assistantId,
-    String? projectId,
-  });
-  Future<bool> enqueueSteeringMessage(
-    String text, {
-    String lane = 'steer',
-    List<EngineAttachmentInput> attachments = const <EngineAttachmentInput>[],
-    List<EngineResolvedContextItem> contextItems =
-        const <EngineResolvedContextItem>[],
-  });
-  Future<void> reloadSteering(String tid, {L10nKey? toast});
-  Future<void> markThreadViewed(String threadId, {int? historyRev});
-  Future<void> restoreUnreadDone();
-  Future<void> restorePendingApprovals();
-  Future<void> reconcileLiveRuns();
-  Future<void> reconcileAfterReconnect();
-  Future<void> syncAndroidService();
-  void attachLocalFile(String path, {String? threadId, String? displayName});
-  void swapLiveTurnFor(String? previousThreadId, String nextThreadId);
-  void onRunStarted(String threadId, String nodeId);
-  void onStepCommitted(EngineNode node);
-  void onTextDelta(String threadId, String delta, String nodeId);
-  void onThinkingDelta(String threadId, String delta, String nodeId);
-  bool onRunFinished(String threadId, String nodeId, {required bool cancelled});
-  void recordToolActivityFor(ToolActivityEntry entry);
   void showToast(
     L10nKey key, {
     Map<String, Object?>? args,
@@ -381,17 +466,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     L10nKey? actionKey,
     VoidCallback? onAction,
   });
-  void dismissToast({bool triggerExpire = false});
-  void openSettings([SettingsTab? tab]);
-  void openSettingsAt(
-    SettingsTab tab, {
-    String? sectionKey,
-    String? anchorKey,
-    String? disclosureId,
-    String? settingKey,
-    String? providerId,
-  });
-  void closeSettings();
   Future<void> openWebLink(String url);
   void openLink(String url) => unawaited(openWebLink(url));
   Future<void> copyText(String text);
@@ -401,88 +475,13 @@ abstract class FolioControllerBase extends ChangeNotifier {
     bool quiet = false,
     bool notifyUi = true,
   });
-  Future<void> persistCurrentWindowBounds();
-  Future<void> refreshPrices();
-  Future<void> refreshCatalogPrices();
-  Future<void> recordRecentModel(String providerId, String modelId);
-  Future<void> clearProviderModelCache(String providerId);
-  Future<void> checkForUpdates({
-    String? feedUrlOverride,
-    bool background = false,
-  });
-  Future<void> loadPendingUpdate();
-  Future<void> persistMcpServers({L10nKey? toast});
-  Future<int?> fetchModelsForProvider(
-    String providerId, {
-    bool showErrorToast = false,
-  });
-  Future<bool> saveProviderApiKey(String providerId, String rawKey);
-  Future<void> loadAgentWorkspaceConfig();
-  Future<int> loadThreadKvExtras(
-    String threadId,
-    int generation, {
-    bool notifyOnComplete = true,
-  });
   Future<void> flushPendingDraft();
-  Future<void> shutdownEngine();
-  Future<bool> submitPassage(String rawText);
-  Future<void> regenerateFromAssistantNode(
-    EngineNode assistantNode, {
-    String guidance = '',
-    String? providerId,
-    String? modelId,
-  });
-  Future<void> updateSearch(String query);
-  Future<void> revealNode(String threadId, String nodeId);
-  void refreshInlineFindMatches({
-    String? preferredNodeId,
-    List<EngineSearchHit>? hits,
-  });
-  Future<void> setWorkspaceRootPath(String path);
-  Future<void> setWebSearchEndpoint(String endpoint);
-  Future<void> addMcpServer(EngineMcpServerConfig server);
-  Future<bool> setMcpToken(String serverId, String token);
-  void closeAttachmentPreview();
-  void closePinnedPanel();
-  void closeTurnDetails();
-  Future<int> refreshChatActionState({
-    bool notifyOnComplete = true,
-    int? generation,
-  });
-  Future<int> refreshBackgroundTasks({
-    bool notifyOnComplete = true,
-    int? generation,
-  });
-  Future<void> refreshAndroidHostStates();
   void recordUiLog(String level, String category, String message);
-  void insertDraftText(String text);
-  void focusBranchNode(String targetNodeId);
   void onBranchProjectionSynced() {}
-  void recordToolActivity(ToolActivityEntry entry);
-  Future<int> refreshChatFiles({bool notifyOnComplete = true, int? generation});
-  Future<void> refreshCheckpoints();
-  Future<void> refreshLibrary();
-  Future<void> loadExtendedKvPrefs();
-  Future<int> refreshThreadGrounding({
-    bool notifyOnComplete = true,
-    int? generation,
-  });
-  Future<void> refreshWorkspaceHooks();
-  Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId);
-  EngineResolvedEndpoint resolveProviderEndpoint(
-    String dialect,
-    String baseUrl,
-  );
   Future<void> saveCachedModels(
     String providerId,
     List<EngineProviderModel> models,
   );
-  Future<void> loadAllAssistantTools();
-  void handleLiveVoiceStateEvent(LiveVoiceStateEvent event);
-  void handleLiveVoiceTranscriptEvent(LiveVoiceTranscriptEvent event);
-  void handleLiveVoiceAudioEvent(LiveVoiceAudioEvent event);
-  void onToolActivityEvent(BistreEvent event);
-  Future<void> handleHostActionRequested(HostActionRequestedEvent event);
 
   @override
   void dispose() {
@@ -496,6 +495,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
       media.liveVoiceSessionId = null;
       unawaited(gateway.stopLiveVoiceSession(activeVoiceId));
     }
+    prefs.sidebarFilterQuery.removeListener(_onSidebarFilterChanged);
+    shellState.dispose();
     stores.dispose();
     super.dispose();
   }

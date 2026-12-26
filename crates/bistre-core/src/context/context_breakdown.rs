@@ -349,7 +349,9 @@ fn tool_rows(
         }
     }
     let mut deferred: Vec<(&String, &Value)> = catalog.deferred_mcp_schemas.iter().collect();
-    deferred.sort_unstable_by(bistre_protocol::token_count_wire::cmp_str_key_value_ref);
+    bistre_protocol::sort_by_thin(&mut deferred, &mut |a, b| {
+        bistre_protocol::token_count_wire::cmp_str_key_value_ref(a, b)
+    });
     for (exposed, schema) in deferred {
         let tokens = tool_schema_tokens(schema, model);
         rows.deferred = bump(rows.deferred, tokens);

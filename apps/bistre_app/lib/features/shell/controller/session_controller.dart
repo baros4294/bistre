@@ -772,18 +772,17 @@ class SessionController {
 
   // --- Active Provider/Model, Event Bus & Thread Activation ---
 
-  EngineProvider? get activeProvider => _cat.resolveActiveProvider(
-    activeThread: _ts.activeThread,
-    activeAssistant: _folio.activeAssistant,
-    settings: _prefs.settings,
-  );
+  EngineProvider? get activeProvider {
+    _folio.ensureShellStateSynced();
+    final pid = _folio.shellState.current.activeProviderId;
+    if (pid == null) return null;
+    return _cat.providers.where((p) => p.id == pid).firstOrNull;
+  }
 
-  String get activeModelId => _cat.resolveActiveModelId(
-    activeThread: _ts.activeThread,
-    activeAssistant: _folio.activeAssistant,
-    selectedProvider: activeProvider,
-    settings: _prefs.settings,
-  );
+  String get activeModelId {
+    _folio.ensureShellStateSynced();
+    return _folio.shellState.current.activeModelId;
+  }
 
   String get activeProviderModelDisplay {
     final p = activeProvider;

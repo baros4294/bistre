@@ -140,53 +140,6 @@ class CatalogStore extends ChangeNotifier {
     }
   }
 
-  EngineProvider? findProvider(String? rawId, {bool requireEnabled = true}) {
-    final id = rawId?.trim() ?? '';
-    if (id.isEmpty) return null;
-    for (final p in providers) {
-      if (p.id == id && (!requireEnabled || p.isEnabled)) return p;
-    }
-    return null;
-  }
-
-  /// Active provider resolved with the same precedence as Rust core (`lib.rs`):
-  /// thread override -> assistant default -> Settings > Default Models -> last pick -> ready.
-  EngineProvider? resolveActiveProvider({
-    required EngineThread? activeThread,
-    required EngineAssistant? activeAssistant,
-    required EngineSettings settings,
-  }) =>
-      findProvider(activeThread?.providerIdOverride, requireEnabled: false) ??
-      findProvider(activeAssistant?.defaultProviderId) ??
-      findProvider(defaultModels.globalProviderId) ??
-      findProvider(settings.activeProviderId) ??
-      providers.where((p) => p.isReady).firstOrNull;
-
-  /// Active model resolved with the same precedence as Rust core (`lib.rs`).
-  String resolveActiveModelId({
-    required EngineThread? activeThread,
-    required EngineAssistant? activeAssistant,
-    required EngineProvider? selectedProvider,
-    required EngineSettings settings,
-  }) {
-    String? matching(String? rawModel, [String rawPid = '']) {
-      final m = rawModel?.trim() ?? '', pid = rawPid.trim();
-      return m.isNotEmpty &&
-              (pid.isEmpty ||
-                  selectedProvider == null ||
-                  pid == selectedProvider.id)
-          ? m
-          : null;
-    }
-
-    return matching(activeThread?.modelIdOverride) ??
-        matching(activeAssistant?.defaultModelId) ??
-        matching(defaultModels.globalModelId, defaultModels.globalProviderId) ??
-        matching(settings.activeModelId, settings.activeProviderId) ??
-        selectedProvider?.defaultModel ??
-        '';
-  }
-
   void notifyComposer() {
     if (!_disposed) composerRevision.value++;
   }

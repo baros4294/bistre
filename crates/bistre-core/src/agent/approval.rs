@@ -47,33 +47,15 @@ pub(crate) struct ToolApprovalBroker {
     authority: CapabilityAuthority,
 }
 
-impl Default for ToolApprovalBroker {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl ToolApprovalBroker {
-    pub(crate) fn new() -> Self {
-        let key = match bistre_crypto::VaultKey::generate() {
-            Ok(vk) => *vk.as_bytes(),
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "OS CSPRNG unavailable for capability key; deriving ephemeral fallback"
-                );
-                let seed = format!(
-                    "bistre-cap-fallback:{}:{}",
-                    uuid::Uuid::now_v7(),
-                    crate::turn_context::utc_now_unix_ms()
-                );
-                *blake3::hash(seed.as_bytes()).as_bytes()
-            }
-        };
-        Self {
+    /// Creates a new broker sealed with a fresh 32-byte OS CSPRNG capability signing key.
+    /// Fails closed if the OS CSPRNG is unavailable.
+    pub(crate) fn try_new() -> BistreResult<Self> {
+        let vk = bistre_crypto::VaultKey::generate()?;
+        Ok(Self {
             revision: AtomicU64::new(0),
-            authority: CapabilityAuthority::new(key),
-        }
+            authority: CapabilityAuthority::new(*vk.as_bytes()),
+        })
     }
 
     /// Returns the sealed capability authority for token verification and monotonic narrowing.
@@ -517,8 +499,8 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn permits_are_exact_one_use_and_revoked_synchronously() {
-        let broker = ToolApprovalBroker::new();
+    fn permits_are_exact_one_use_and_revoked_synchronously() -> BistreResult<()> {
+        let broker = ToolApprovalBroker::try_new()?;
         let args = json!({"command": "cargo test"});
         let permit = broker.issue("thread-1", "shell", &args);
         assert!(
@@ -546,6 +528,36 @@ mod tests {
                 .is_err(),
             "invalidate must revoke outstanding permits immediately"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn try_new_produces_distinct_signing_keys_across_instances()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("distinct.sqlite"))?;
+        let broker_a = ToolApprovalBroker::try_new()?;
+        let broker_b = ToolApprovalBroker::try_new()?;
+        let catalog = ActiveToolCatalog {
+            canonical_schemas: vec![json!({"name": "read"})],
+            trust_preset: TrustPreset::GuidedCraft,
+            ..ActiveToolCatalog::default()
+        };
+        let now_ms = 1_700_000_000_000;
+        let token = broker_a.mint_turn_capability(
+            &storage,
+            &catalog,
+            "t1",
+            "r1",
+            "r1:turn:1".to_owned(),
+            now_ms,
+        )?;
+        assert!(broker_a.authority().verify(&token, now_ms).is_ok());
+        assert_eq!(
+            broker_b.authority().verify(&token, now_ms).err(),
+            Some(bistre_protocol::CapabilityError::InvalidSignature)
+        );
+        Ok(())
     }
 
     #[test]
@@ -553,7 +565,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("cap.sqlite"))?;
-        let broker = ToolApprovalBroker::new();
+        let broker = ToolApprovalBroker::try_new()?;
         let ws = dir.path().join("ws");
         std::fs::create_dir_all(&ws)?;
         let mut catalog = ActiveToolCatalog {
@@ -676,7 +688,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("net.sqlite"))?;
-        let broker = ToolApprovalBroker::new();
+        let broker = ToolApprovalBroker::try_new()?;
         let now_ms = 1_700_000_000_000;
         let args = json!({"query": "bistre security"});
 
@@ -766,6 +778,14 @@ mod tests {
             "spawn_subagent.rs must enforce VerifiedCapability::check_spend_budget in production code"
         );
         let approval_src = include_str!("approval.rs");
+        let prod_end = approval_src
+            .find("#[cfg(test)]")
+            .unwrap_or(approval_src.len());
+        let prod_src = approval_src.get(..prod_end).unwrap_or("");
+        assert!(
+            !prod_src.contains("cap-fallback"),
+            "ToolApprovalBroker must fail closed on CSPRNG failure without a fallback seed"
+        );
         let fn_start = approval_src
             .find("fn verify_tool_network(")
             .unwrap_or(approval_src.len());

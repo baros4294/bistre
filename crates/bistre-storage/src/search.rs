@@ -11,7 +11,7 @@ use bistre_protocol::{
 };
 
 use crate::StorageHandle;
-use crate::durability::{exec_batch, map_sqlite_err, query_exists};
+use crate::durability::{exec_batch, map_sqlite_err};
 
 macro_rules! search_sql {
     ($fts:literal) => {
@@ -252,11 +252,87 @@ pub(crate) fn build_cjk_fts_query(terms: &[String]) -> Option<(String, Vec<&str>
 }
 
 pub(crate) fn cjk_index_active(conn: &Connection) -> BistreResult<bool> {
-    query_exists(
-        conn,
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?1)",
-        "nodes_cjk_ad",
-    )
+    let active: i64 = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'nodes_ai') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'nodes_fts_cjk')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(map_sqlite_err)?;
+    Ok(active != 0)
+}
+
+/// Removes all FTS5 word and CJK index entries for `thread_id` in two set-based statements.
+pub(crate) fn delete_fts_for_thread_in_tx(
+    tx: &Transaction<'_>,
+    thread_id: &str,
+    fts_active: bool,
+    cjk_active: bool,
+) -> BistreResult<()> {
+    if fts_active {
+        crate::thread_repo::exec_cached(
+            tx,
+            "INSERT INTO nodes_fts(nodes_fts, rowid, content) SELECT 'delete', rowid, content FROM nodes WHERE thread_id = ?1",
+            [thread_id],
+        )?;
+    }
+    if cjk_active {
+        crate::thread_repo::exec_cached(
+            tx,
+            "DELETE FROM nodes_fts_cjk WHERE rowid IN (SELECT rowid FROM nodes WHERE thread_id = ?1)",
+            [thread_id],
+        )?;
+    }
+    Ok(())
+}
+
+/// Removes FTS5 word and CJK index entries for all nodes in the temp table `doomed_nodes`.
+pub(crate) fn delete_fts_for_doomed_nodes_in_tx(
+    tx: &Transaction<'_>,
+    thread_id: &str,
+    fts_active: bool,
+    cjk_active: bool,
+) -> BistreResult<()> {
+    if fts_active {
+        crate::thread_repo::exec_cached(
+            tx,
+            "INSERT INTO nodes_fts(nodes_fts, rowid, content) SELECT 'delete', rowid, content FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",
+            [thread_id],
+        )?;
+    }
+    if cjk_active {
+        crate::thread_repo::exec_cached(
+            tx,
+            "DELETE FROM nodes_fts_cjk WHERE rowid IN (SELECT rowid FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes))",
+            [thread_id],
+        )?;
+    }
+    Ok(())
+}
+
+/// Removes FTS5 word and CJK index entries for a single node `(thread_id, node_id)`.
+pub(crate) fn delete_fts_for_single_node_in_tx(
+    tx: &Transaction<'_>,
+    thread_id: &str,
+    node_id: &str,
+    fts_active: bool,
+    cjk_active: bool,
+) -> BistreResult<()> {
+    if fts_active {
+        crate::thread_repo::exec_cached(
+            tx,
+            "INSERT INTO nodes_fts(nodes_fts, rowid, content) SELECT 'delete', rowid, content FROM nodes WHERE thread_id = ?1 AND id = ?2",
+            params![thread_id, node_id],
+        )?;
+    }
+    if cjk_active {
+        crate::thread_repo::exec_cached(
+            tx,
+            "DELETE FROM nodes_fts_cjk WHERE rowid IN (SELECT rowid FROM nodes WHERE thread_id = ?1 AND id = ?2)",
+            params![thread_id, node_id],
+        )?;
+    }
+    Ok(())
 }
 
 /// Indexes extracted CJK tokens for a newly inserted `nodes` row when search triggers are active.
@@ -548,7 +624,7 @@ pub(crate) fn map_search_hit(
 fn rebuild_cjk_index_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     exec_batch(
         tx,
-        "DROP TABLE IF EXISTS nodes_fts_cjk; CREATE VIRTUAL TABLE nodes_fts_cjk USING fts5(content, content='', contentless_delete=1, tokenize='unicode61', detail=none); INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('secure-delete', 1), ('pgsz', 512), ('automerge', 2);",
+        "DROP TABLE IF EXISTS nodes_fts_cjk; CREATE VIRTUAL TABLE nodes_fts_cjk USING fts5(content, content='', contentless_delete=1, tokenize='ascii', detail=none); INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('pgsz', 4096);",
     )?;
     let mut select = tx
         .prepare("SELECT rowid, content FROM nodes")
@@ -584,7 +660,7 @@ pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) -> bool {
         exec_batch(&tx, crate::schema::DROP_SEARCH_TRIGGERS_SQL)?;
         exec_batch(
             &tx,
-            "DROP TABLE IF EXISTS nodes_fts; CREATE VIRTUAL TABLE nodes_fts USING fts5(content, content='nodes', content_rowid='rowid', tokenize='unicode61 tokenchars ''_'''); INSERT INTO nodes_fts(nodes_fts, rank) VALUES('secure-delete', 1), ('pgsz', 512), ('automerge', 2); INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild');",
+            "DROP TABLE IF EXISTS nodes_fts; CREATE VIRTUAL TABLE nodes_fts USING fts5(content, content='nodes', content_rowid='rowid', tokenize='unicode61 tokenchars ''_'''); INSERT INTO nodes_fts(nodes_fts, rank) VALUES('pgsz', 4096); INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild');",
         )?;
         rebuild_cjk_index_tx(&tx)?;
         exec_batch(

@@ -177,7 +177,7 @@ fn dag_node_has_tool_calls(node: &DagNode) -> bool {
 /// tool calls is never separated from its immediately following `NodeRole::Tool` results.
 #[must_use]
 pub fn partition_dag_turn_groups(nodes: &[&DagNode]) -> Vec<(usize, usize)> {
-    let mut groups: Vec<(usize, usize)> = Vec::new();
+    let mut groups: Vec<(usize, usize)> = Vec::with_capacity(nodes.len());
     let mut i = 0_usize;
     while let Some(&node) = nodes.get(i) {
         if dag_node_is_tool_result(node) {
@@ -214,22 +214,34 @@ fn cumulative_folded_count(nodes: &[&DagNode]) -> u32 {
     })
 }
 
-fn select_split_index(
+fn select_split_index_direct(
     foldable: &[&DagNode],
-    groups: &[(usize, usize)],
     budget: &FoldBudget,
     tail_token_cap: Option<u64>,
     token_fn: &dyn Fn(&DagNode) -> u64,
-) -> Option<usize> {
-    if groups.len() <= 1 {
+) -> Option<(usize, u64)> {
+    if foldable.len() < 2 {
         return None;
     }
     let min_groups = budget.min_recent_groups;
     let effective_keep = tail_token_cap.map_or(budget.keep_recent_tokens, |cap| {
         budget.keep_recent_tokens.min(cap)
     });
-    let (mut kept_tokens, mut kept_groups, mut split_group) = (0_u64, 0_usize, groups.len());
-    for (g_idx, &(start, end)) in groups.iter().enumerate().rev() {
+    let (mut kept_tokens, mut kept_groups, mut split_idx) = (0_u64, 0_usize, foldable.len());
+    let mut end = foldable.len();
+    while end > 0 {
+        let mut start = end - 1;
+        while start > 0
+            && foldable
+                .get(start)
+                .is_some_and(|n| dag_node_is_tool_result(n))
+        {
+            start -= 1;
+        }
+        // If we are at the very first group (`start == 0`), folding nothing is invalid.
+        if start == 0 {
+            break;
+        }
         let group_tokens = sum_tokens(foldable.get(start..end).unwrap_or_default(), token_fn);
         let next_tokens = kept_tokens.saturating_add(group_tokens);
         let exceeds_hard_cap = tail_token_cap.is_some_and(|cap| next_tokens > cap);
@@ -241,24 +253,34 @@ fn select_split_index(
         }
         kept_tokens = next_tokens;
         kept_groups = kept_groups.saturating_add(1);
-        split_group = g_idx;
+        split_idx = start;
+        end = start;
     }
-    if split_group == 0 {
-        return None;
-    }
-    groups
-        .get(split_group)
-        .map(|&(start, _)| start)
-        .filter(|&idx| idx > 0 && idx < foldable.len())
+    (split_idx > 0 && split_idx < foldable.len()).then_some((split_idx, kept_tokens))
 }
 
 struct FoldSplit {
-    pin_start: usize,
     prefix_end: usize,
     kept_start: usize,
     fold_ancestor: Option<NodeId>,
     folded_branch_head: NodeId,
     folded_count: u32,
+    retained_tokens: u64,
+}
+
+fn exceeds_token_budget(
+    nodes: &[&DagNode],
+    limit: u64,
+    token_fn: &dyn Fn(&DagNode) -> u64,
+) -> bool {
+    let mut acc = 0_u64;
+    for node in nodes {
+        acc = acc.saturating_add(token_fn(node));
+        if acc > limit {
+            return true;
+        }
+    }
+    false
 }
 
 fn plan_branch_fold_split(
@@ -269,16 +291,21 @@ fn plan_branch_fold_split(
 ) -> Option<FoldSplit> {
     let pin_pos = pinned_start.and_then(|pin| active.iter().position(|n| &n.id == pin));
     let pin_start = pin_pos.unwrap_or(0);
-    let total_tokens = sum_tokens(active.get(pin_start..).unwrap_or_default(), token_fn);
-    if budget.max_context_tokens > 0 && total_tokens <= budget.max_context_tokens {
+    if budget.max_context_tokens > 0
+        && !exceeds_token_budget(
+            active.get(pin_start..).unwrap_or_default(),
+            budget.max_context_tokens,
+            token_fn,
+        )
+    {
         return None;
     }
-    let all_groups = partition_dag_turn_groups(active);
     let prefix_end = pin_pos.map_or(0, |pos| {
-        all_groups
-            .iter()
-            .find(|&&(s, e)| pos >= s && pos < e)
-            .map_or(pos.saturating_add(1), |&(_, e)| e)
+        let mut end = pos.saturating_add(1);
+        while active.get(end).is_some_and(|n| dag_node_is_tool_result(n)) {
+            end = end.saturating_add(1);
+        }
+        end
     });
     let fold_ancestor = prefix_end
         .checked_sub(1)
@@ -288,26 +315,21 @@ fn plan_branch_fold_split(
     if foldable.len() < 2 {
         return None;
     }
-    let pinned_tokens = sum_tokens(
-        active.get(pin_start..prefix_end).unwrap_or_default(),
-        token_fn,
-    );
+    let pinned_tokens = if prefix_end > pin_start {
+        sum_tokens(
+            active.get(pin_start..prefix_end).unwrap_or_default(),
+            token_fn,
+        )
+    } else {
+        0
+    };
     let summary_floor_tokens = u64::try_from(MIN_FOLD_SUMMARY_CHARS / 4 + 4).unwrap_or(20);
     let tail_cap = (budget.max_context_tokens > 0).then(|| {
         budget
             .max_context_tokens
             .saturating_sub(pinned_tokens.saturating_add(summary_floor_tokens))
     });
-    let groups: Vec<(usize, usize)> = if prefix_end == 0 {
-        all_groups
-    } else {
-        all_groups
-            .into_iter()
-            .filter(|&(_, e)| e > prefix_end)
-            .map(|(s, e)| (s.saturating_sub(prefix_end), e - prefix_end))
-            .collect()
-    };
-    let split_idx = select_split_index(foldable, &groups, budget, tail_cap, token_fn)?;
+    let (split_idx, kept_tokens) = select_split_index_direct(foldable, budget, tail_cap, token_fn)?;
     let to_fold = foldable.get(..split_idx)?;
     if to_fold.is_empty()
         || (to_fold.len() == 1
@@ -319,12 +341,12 @@ fn plan_branch_fold_split(
     }
     let folded_branch_head = to_fold.last()?.id;
     Some(FoldSplit {
-        pin_start,
         prefix_end,
         kept_start: prefix_end.saturating_add(split_idx),
         fold_ancestor,
         folded_branch_head,
         folded_count: cumulative_folded_count(to_fold),
+        retained_tokens: pinned_tokens.saturating_add(kept_tokens),
     })
 }
 
@@ -495,6 +517,17 @@ impl BoundedSummaryWriter {
             self.push_str(trimmed);
             return;
         }
+        if trimmed.is_ascii() {
+            if max_item_chars <= 3 {
+                if let Some(prefix) = trimmed.get(..max_item_chars) {
+                    self.push_str(prefix);
+                }
+            } else if let Some(prefix) = trimmed.get(..max_item_chars - 3) {
+                self.push_str(prefix);
+                self.push_str("...");
+            }
+            return;
+        }
         if let Some((cut_byte, _)) = trimmed.char_indices().nth(max_item_chars) {
             if max_item_chars <= 3 {
                 if let Some(prefix) = trimmed.get(..cut_byte) {
@@ -641,14 +674,11 @@ pub fn fold_branch_in_dag(
             projected_tokens: sum_tokens(visible_active, token_fn),
         });
     };
-    let pinned = active
-        .get(split.pin_start..split.prefix_end)
-        .unwrap_or_default();
     let to_fold = active
         .get(split.prefix_end..split.kept_start)
         .unwrap_or_default();
     let kept = active.get(split.kept_start..).unwrap_or_default();
-    let retained_tokens = sum_tokens(pinned, token_fn).saturating_add(sum_tokens(kept, token_fn));
+    let retained_tokens = split.retained_tokens;
     let char_cap = summary_char_cap(&req.budget, retained_tokens);
     let bounded_summary = truncate_summary_owned(summarize(to_fold, char_cap), char_cap);
     let kept_payloads: Vec<(NodePayload, i64)> = kept

@@ -33,43 +33,6 @@ class ThreadStore extends ChangeNotifier {
   final Set<String> defaultTitles;
 
   List<EngineThread> threads = const [];
-  ({List<EngineThread> src, int len, String q, List<EngineThread> list})?
-  _filteredCache;
-  ({List<EngineThread> src, int len, List<EngineThread> list})? _pinnedCache;
-
-  List<EngineThread> filteredThreadsFor(String rawQuery) {
-    final q = rawQuery.trim().toLowerCase();
-    if (q.isEmpty) return threads;
-    final c = _filteredCache;
-    if (c != null &&
-        identical(c.src, threads) &&
-        c.len == threads.length &&
-        c.q == q) {
-      return c.list;
-    }
-    final list = <EngineThread>[
-      for (final t in threads)
-        if (t.title.toLowerCase().contains(q) ||
-            t.topic.toLowerCase().contains(q))
-          t,
-    ];
-    _filteredCache = (src: threads, len: threads.length, q: q, list: list);
-    return list;
-  }
-
-  List<EngineThread> pinnedThreadsFor(String rawQuery) {
-    final src = filteredThreadsFor(rawQuery);
-    final c = _pinnedCache;
-    if (c != null && identical(c.src, src) && c.len == src.length) {
-      return c.list;
-    }
-    final list = <EngineThread>[
-      for (final t in src)
-        if (t.isPinned) t,
-    ];
-    _pinnedCache = (src: src, len: src.length, list: list);
-    return list;
-  }
 
   EngineThread? activeThread;
   List<EngineTodoItemRecord> activeTodos = const <EngineTodoItemRecord>[];
@@ -531,16 +494,6 @@ class ThreadStore extends ChangeNotifier {
         if (pinnedNodeIds.contains(n.id) && seen.add(n.id)) n,
       for (final n in visibleBranchNodes)
         if (pinnedNodeIds.contains(n.id) && seen.add(n.id)) n,
-    ];
-  }
-
-  List<EngineNode> pinnedNodesFor(String rawQuery) {
-    final all = pinnedNodes;
-    final q = rawQuery.trim().toLowerCase();
-    if (q.isEmpty || all.isEmpty) return all;
-    return [
-      for (final n in all)
-        if (n.content.toLowerCase().contains(q)) n,
     ];
   }
 

@@ -52,6 +52,10 @@ pub fn normalize_path_lexical(path: &Path) -> PathBuf {
     out
 }
 
+fn can_canonicalize_path(path: &Path) -> bool {
+    path.is_absolute() || path.file_name().is_some()
+}
+
 /// Canonicalizes `path` or its deepest existing ancestor, stripping Windows verbatim prefixes
 /// from canonicalized results and re-appending any non-existent trailing segments.
 ///
@@ -60,7 +64,9 @@ pub fn normalize_path_lexical(path: &Path) -> PathBuf {
 #[must_use]
 pub fn canonicalize_existing_ancestor(path: &Path) -> PathBuf {
     let lexical = normalize_path_lexical(path);
-    if let Ok(canon) = std::fs::canonicalize(&lexical) {
+    if can_canonicalize_path(&lexical)
+        && let Ok(canon) = std::fs::canonicalize(&lexical)
+    {
         return normalize_windows_verbatim(canon);
     }
     let mut tail: Vec<OsString> = Vec::new();
@@ -69,7 +75,9 @@ pub fn canonicalize_existing_ancestor(path: &Path) -> PathBuf {
         if let Some(name) = cur.file_name() {
             tail.push(name.to_os_string());
         }
-        if let Ok(canon_parent) = std::fs::canonicalize(parent) {
+        if can_canonicalize_path(parent)
+            && let Ok(canon_parent) = std::fs::canonicalize(parent)
+        {
             let mut base = normalize_windows_verbatim(canon_parent);
             for seg in tail.into_iter().rev() {
                 base.push(seg);
@@ -205,5 +213,22 @@ mod tests {
         }
 
         Ok(())
+    }
+
+    #[test]
+    fn canonicalize_existing_ancestor_preserves_nonexistent_rooted_path_without_drive() {
+        let missing_rooted = Path::new("/bistre_nonexistent_root_7f3a/project");
+        assert_eq!(
+            canonicalize_existing_ancestor(missing_rooted),
+            PathBuf::from("/bistre_nonexistent_root_7f3a/project")
+        );
+        assert!(!can_canonicalize_path(Path::new("")));
+        assert!(can_canonicalize_path(Path::new("nested/leaf")));
+        #[cfg(windows)]
+        {
+            assert!(!can_canonicalize_path(Path::new(r"\")));
+            assert!(!can_canonicalize_path(Path::new("C:")));
+            assert!(can_canonicalize_path(Path::new(r"C:\")));
+        }
     }
 }
