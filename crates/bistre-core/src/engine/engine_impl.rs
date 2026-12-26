@@ -9,7 +9,7 @@ use crate::{
     ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter, SteeringLane,
     SteeringMessage, StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode,
     ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode, UnreadDoneEntry,
-    UpdateCheckResult, broadcast, credentials, hooks, mcp, providers, skills,
+    UpdateCheckResult, broadcast, credentials, hooks, mcp, skills,
 };
 use crate::{
     chat_files::ChatFile,
@@ -30,7 +30,7 @@ use bistre_protocol::{
     BackgroundTaskRecord, BootSnapshot, ContextMentionRequest, CreateTodoInput, PurposeUsage,
     ResolveContextResponse, RestoreDatabaseResult, SkillStateEntry, SubagentControlRequest,
     SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, TodoItemRecord,
-    ToolApprovalResponse, UpdateTodoPatch, WalletSpendBreakdown, lock_or_recover,
+    ToolApprovalResponse, UpdateTodoPatch, WalletSpendBreakdown,
 };
 
 /// Longest direction a guided Regenerate sends, in characters.
@@ -101,7 +101,7 @@ impl InProcessEngine {
         self.fork_thread(thread_id: String, node_id: String) -> ThreadSummary => { let data_dir = self.data_dir.clone(); off_worker(&self.storage, move |s| { let forked = s.fork_thread(&thread_id, &node_id, &[crate::context_exclusion::KEY_PREFIX, crate::context_prune::MASKED_TOOL_KEY_PREFIX, crate::goal::KEY_PREFIX])?; let copied = crate::tool_spill::copy_thread_blobs_for_fork(&data_dir, &thread_id, &forked.id); tracing::debug!(%thread_id, forked_id = %forked.id, copied, "fork blob copy completed"); Ok(forked) }).await };
         self.storage_stats() -> StorageStats => { let (data_dir, active_runs) = (self.data_dir.to_string_lossy().into_owned(), std::sync::Arc::clone(&self.active_runs)); off_worker(&self.storage, move |s| { let h = s.health()?; Ok(StorageStats { data_dir, db_size_bytes: s.storage_file_size_bytes(), core_version: CORE_VERSION.to_owned(), schema_version: h.schema_version, wal_mode_active: h.wal_mode_active, thread_count: h.thread_count, node_count: h.node_count, active_runs: active_runs.load(Ordering::Relaxed) }) }).await };
         self.install_staged_update() -> crate::engine_client::StagedInstall => self.install_staged_update_inner().await;
-        self.cancel_active_run(thread_id: String) -> bool => { self.bg_tasks.kill_thread_tasks(&thread_id); let guard = lock_or_recover(&self.cancellations, "cancellations"); if let Some(flag) = guard.get(&thread_id) { providers::trigger_cancel(flag); self.wake_run(&thread_id); return Ok(true); } Ok(false) };
+        self.cancel_active_run(thread_id: String) -> bool => { self.bg_tasks.kill_thread_tasks(&thread_id); Ok(self.run_registry.cancel_and_wake(&thread_id)) };
         self.save_settings(settings: AppSettings) -> AppSettings => { let saved = self.storage.save_settings(settings)?; self.revoke_approvals(); let status = self.power.update_policy(PowerLeasePolicy { keep_awake_while_running: saved.keep_awake_while_running, windows_keep_awake_on_battery: saved.windows_keep_awake_on_battery }); emit(&self.events_tx, EngineEvent::PowerStatusChanged { status }); Ok(saved) };
         self.update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile => { let sets_default = matches!(&patch.default_model, Some(m) if !m.trim().is_empty()); let updated = self.storage.update_provider(provider_id, patch)?; self.exact_token_cache.invalidate_provider(&updated.id); if crate::provider_prefs::drop_headers_if_origin_changed(&self.storage, &updated.id, &updated.base_url)? { crate::events::emit_diag(&self.events_tx, DiagnosticKey::ProviderHeadersCleared, None); }
             if sets_default { self.activate_provider_if_unset(&updated.id, &updated.default_model, false)?; } Ok(self.hydrate_provider(updated)) };
@@ -189,7 +189,8 @@ impl InProcessEngine {
                     .get_or_init(crate::ota_manifest::OtaTarget::current),
             )
             .await?;
-            *lock_or_recover(&self.verified_update, "verified_update") = Some(verified);
+            *bistre_protocol::lock_or_recover(&self.verified_update, "verified_update") =
+                Some(verified);
             Ok(summary)
         }
         #[cfg(not(feature = "desktop-host"))]

@@ -5793,6 +5793,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.agent.background_hub_hint": {
+      "message": "Chống ngủ, chính sách tự chạy",
+      "context": "Subtitle on the Background hub row in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "settings.agent.choose_folder": {
       "message": "Chọn thư mục...",
       "context": "Choose workspace folder button",
@@ -5812,6 +5819,13 @@
       "context": "Safety description for opt-in computer use",
       "tone": "calm_editorial",
       "max_chars": 120,
+      "placeholders": {}
+    },
+    "settings.agent.device_hub_hint": {
+      "message": "Điều khiển máy tính, điện thoại, Termux",
+      "context": "Subtitle on the Device Control hub row in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 48,
       "placeholders": {}
     },
     "settings.agent.hooks_allow": {
@@ -6049,10 +6063,10 @@
       "placeholders": {}
     },
     "settings.agent.mcp_hub_hint": {
-      "message": "Máy chủ MCP, chế độ ngủ, điều khiển thiết bị",
+      "message": "Máy chủ MCP, nhập JSON, danh mục",
       "context": "Subtitle on the MCP hub row in Agent settings",
       "tone": "calm_editorial",
-      "max_chars": 72,
+      "max_chars": 48,
       "placeholders": {}
     },
     "settings.agent.mcp_import_action": {
@@ -6297,10 +6311,10 @@
       "placeholders": {}
     },
     "settings.agent.memory_hub_hint": {
-      "message": "Bộ nhớ đã lưu và tác vụ định kỳ",
+      "message": "Bộ nhớ đã lưu giữa các cuộc trò chuyện",
       "context": "Subtitle on the Memory hub row in Agent settings",
       "tone": "calm_editorial",
-      "max_chars": 72,
+      "max_chars": 48,
       "placeholders": {}
     },
     "settings.agent.no_folders": {
@@ -6431,6 +6445,13 @@
           "example": "/workspace/docs"
         }
       }
+    },
+    "settings.agent.schedules_hub_hint": {
+      "message": "Tác vụ định kỳ chạy nền",
+      "context": "Subtitle on the Schedules hub row in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
     },
     "settings.agent.shell_allowlist_clear": {
       "message": "Xóa tất cả",
@@ -9397,16 +9418,37 @@
       "max_chars": 64,
       "placeholders": {}
     },
-    "settings.subtab.agent.mcp_runtime": {
-      "message": "MCP",
-      "context": "Sub-tab label in Agent, Tools & Schedules settings for MCP servers, sleep survival, and unattended runtime policies",
+    "settings.subtab.agent.background": {
+      "message": "Chạy nền",
+      "context": "Hub row title in Agent settings for sleep survival and unattended policy",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
-    "settings.subtab.agent.memory_schedules": {
+    "settings.subtab.agent.device": {
+      "message": "Điều khiển thiết bị",
+      "context": "Hub row and section title in Agent settings for Computer Use, Phone Use, and Termux",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.mcp": {
+      "message": "MCP",
+      "context": "Hub row title in Agent settings for MCP servers and registry",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.memory": {
       "message": "Bộ nhớ",
-      "context": "Sub-tab label in Agent, Tools & Schedules settings for saved memory, scheduled tasks, and skills",
+      "context": "Hub row title in Agent settings for cross-chat saved memory",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.schedules": {
+      "message": "Lịch trình",
+      "context": "Hub row title in Agent settings for recurring scheduled tasks",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
