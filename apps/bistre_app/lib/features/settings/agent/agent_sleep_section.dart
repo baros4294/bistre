@@ -24,7 +24,6 @@ Widget buildAgentSleepSection(
 }) {
   final isAndroid = BistrePowerGuardHost.isAndroid;
   final exclude = <String>{
-    'persistent_mode',
     if (!ctrl.powerStatus.daemonConnected) 'daemon_keep_alive_when_active',
     if (isAndroid) ...const ['android_keep_ready', 'termux_bridge_enabled'],
   };
@@ -33,7 +32,7 @@ Widget buildAgentSleepSection(
       (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty;
   return SchemaSettingsSheet(
     controller: ctrl,
-    sectionIds: const ['agent.behavior'],
+    sectionIds: const ['agent.sleep'],
     excludeRowIds: exclude,
     customRowBuilders: {
       if (!hideComputerUse)
@@ -42,7 +41,7 @@ Widget buildAgentSleepSection(
     },
     sectionExtraChildren: {
       if (isAndroid)
-        'agent.behavior': [
+        'agent.sleep': [
           _phoneUseRow(context, ctrl, l10n, true, onTogglePhoneUse),
           ...buildAndroidPowerSettingsRows(ctrl, l10n),
         ],

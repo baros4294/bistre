@@ -110,19 +110,6 @@ const NodeUsageMeta kSampleLastReqUsage = NodeUsageMeta(
   costMicros: 2500,
 );
 
-const List<EnginePurposeUsage> kSamplePurposeUsage = [
-  EnginePurposeUsage(
-    purpose: EngineSpendPurpose.chat,
-    requests: 12,
-    costMicros: 840000,
-  ),
-  EnginePurposeUsage(
-    purpose: EngineSpendPurpose.title,
-    requests: 1,
-    costMicros: 2000,
-  ),
-];
-
 /// Sample timeline steps combining thinking, web search, image result, and pending edit.
 List<TurnTimelineStep> sampleDrawerApprovalSteps() => [
   makeThoughtStep('th-1', 'Inspecting files and searching docs.', 2100),

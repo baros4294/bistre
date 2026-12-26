@@ -256,7 +256,8 @@ fn walk_branch_until_on(
     Ok(nodes)
 }
 
-/// Walks the active branch from `leaf_id` back to the root (or `pin` when provided).
+/// Walks a legacy non-DAG branch (`payload_json IS NULL`) from `leaf_id` back to the root
+/// (or `pin` when provided). DAG-backed threads use `load_thread_dag` + `project_folded_context`.
 pub(crate) fn list_effective_branch_on(
     conn: &Connection,
     tid: &str,

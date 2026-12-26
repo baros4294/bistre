@@ -40,26 +40,38 @@ class ToolActivityEntry {
   final String? allowlistPrefix;
   final List<EngineNodeAttachment> attachments;
 
-  ToolActivityEntry _copy({String? status, String? outputText}) =>
-      ToolActivityEntry(
-        id: id,
-        toolName: toolName,
-        summary: summary,
-        status: status ?? this.status,
-        argumentsJson: argumentsJson,
-        riskTier: riskTier,
-        outputText: outputText ?? this.outputText,
-        diffText: diffText,
-        checkpointId: checkpointId,
-        durationMs: durationMs,
-        threadId: threadId,
-        runId: runId,
-        allowlistPrefix: allowlistPrefix,
-        attachments: attachments,
-      );
+  ToolActivityEntry _copy({
+    String? status,
+    String? argumentsJson,
+    String? outputText,
+    String? diffText,
+  }) => ToolActivityEntry(
+    id: id,
+    toolName: toolName,
+    summary: summary,
+    status: status ?? this.status,
+    argumentsJson: argumentsJson ?? this.argumentsJson,
+    riskTier: riskTier,
+    outputText: outputText ?? this.outputText,
+    diffText: diffText ?? this.diffText,
+    checkpointId: checkpointId,
+    durationMs: durationMs,
+    threadId: threadId,
+    runId: runId,
+    allowlistPrefix: allowlistPrefix,
+    attachments: attachments,
+  );
 
-  /// This row with its output replaced (the timeline keeps a capped copy).
-  ToolActivityEntry copyWithOutput(String output) => _copy(outputText: output);
+  /// This row with capped payload fields (the timeline keeps bounded copies).
+  ToolActivityEntry copyWithPayloads({
+    String? argumentsJson,
+    String? outputText,
+    String? diffText,
+  }) => _copy(
+    argumentsJson: argumentsJson,
+    outputText: outputText,
+    diffText: diffText,
+  );
 
   ToolActivityEntry withStatus(String next) => _copy(status: next);
 }

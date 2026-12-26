@@ -165,36 +165,39 @@ fn run_bitflip_case(
     atomic_write_bytes(&case_db, &mutated)?;
 
     match StorageHandle::open(&case_db) {
-        Ok(handle) => match handle.health() {
-            Ok(health) => {
-                assert!(
-                    health.wal_mode_active,
-                    "seed=0x{:016x} case={case_idx}: WAL mode inactive",
-                    cfg.seed
-                );
-                assert_eq!(
-                    health.schema_version, CURRENT_SCHEMA_VERSION,
-                    "seed=0x{:016x} case={case_idx}: unexpected schema version",
-                    cfg.seed
-                );
-                let _stats = handle.shutdown()?;
-                Ok(true)
+        Ok(handle) => {
+            let verify_result = Connection::open_with_flags(
+                &case_db,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .map_err(map_sqlite_err)
+            .and_then(|conn| verify_db_integrity(&conn, &case_db));
+            match verify_result {
+                Ok(()) => {
+                    assert!(
+                        handle.health()?.wal_mode_active,
+                        "seed=0x{:016x} case={case_idx}: WAL mode inactive",
+                        cfg.seed
+                    );
+                    let _stats = handle.shutdown()?;
+                    Ok(true)
+                }
+                Err(err) => {
+                    let kind = classify_storage_error(&err);
+                    assert!(
+                        matches!(
+                            kind,
+                            StorageErrorKind::StorageCorrupt
+                                | StorageErrorKind::StorageIoError
+                                | StorageErrorKind::StorageSearchIndexCorrupt
+                        ),
+                        "seed=0x{:016x} case={case_idx}: unexpected deep-check error kind: {kind:?} ({err:?})",
+                        cfg.seed
+                    );
+                    Ok(false)
+                }
             }
-            Err(err) => {
-                let kind = classify_storage_error(&err);
-                assert!(
-                    matches!(
-                        kind,
-                        StorageErrorKind::StorageCorrupt
-                            | StorageErrorKind::StorageIoError
-                            | StorageErrorKind::StorageSearchIndexCorrupt
-                    ),
-                    "seed=0x{:016x} case={case_idx}: unexpected health error kind: {kind:?} ({err:?})",
-                    cfg.seed
-                );
-                Ok(false)
-            }
-        },
+        }
         Err(err) => {
             let kind = classify_storage_error(&err);
             assert!(
@@ -202,7 +205,6 @@ fn run_bitflip_case(
                     kind,
                     StorageErrorKind::StorageCorrupt
                         | StorageErrorKind::StorageIoError
-                        | StorageErrorKind::StorageSearchIndexCorrupt
                         | StorageErrorKind::StorageDowngradeUnsupported
                         | StorageErrorKind::StorageMigrationFailed
                 ),
@@ -285,14 +287,33 @@ fn fuzz_config_defaults_replay_seed_deterministic() -> TestResult {
     Ok(())
 }
 
-/// Fresh v0 open reaches `CURRENT_SCHEMA_VERSION`, creates `pending_remote_deletions` and
-/// `tool_execution_intents` as standard rowid tables with their indexes, and rejects
-/// `CURRENT_SCHEMA_VERSION + 1` fail-closed.
+/// Clean-sheet `v0 -> CURRENT_SCHEMA_VERSION` initialization rolls back cleanly on mid-migration
+/// failure, creates `pending_remote_deletions` and `tool_execution_intents` as standard rowid
+/// tables with their indexes, and rejects `CURRENT_SCHEMA_VERSION + 1` fail-closed.
 #[test]
 fn schema_upgrade_matrix_rejects_downgrade() -> TestResult {
     let dir = tempdir()?;
-    // Fresh v0 open initializes cleanly to CURRENT_SCHEMA_VERSION.
     let matrix_path = dir.path().join("fresh_v0.sqlite");
+
+    // Mid-migration failure rolls back atomically leaving user_version at 0.
+    {
+        let mut fp = bistre_storage::failpoints::FailpointScope::new();
+        fp.arm_once_current_thread(
+            "migration_between_steps",
+            bistre_storage::failpoints::FailAction::Error,
+            0,
+        );
+        assert!(StorageHandle::open(&matrix_path).is_err());
+    }
+    if let Ok(check) = Connection::open_with_flags(
+        &matrix_path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    ) {
+        let ver: u32 = check.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        assert_eq!(ver, 0);
+    }
+
+    // Fresh v0 open upgrades cleanly to CURRENT_SCHEMA_VERSION.
     let fresh = StorageHandle::open(&matrix_path)?;
     assert_eq!(fresh.health()?.schema_version, CURRENT_SCHEMA_VERSION);
     let _stats = fresh.shutdown()?;

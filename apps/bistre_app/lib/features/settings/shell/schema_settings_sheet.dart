@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
@@ -14,6 +13,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'schema_settings_controls.dart';
 import 'settings_rows.dart';
+import 'settings_search.dart' show settingsPlatformMatches;
 
 /// Range constants accepted by Rust core for `auto_compact_at_percent`.
 const int kAutoCompactMinPercent = 50;
@@ -86,20 +86,6 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
   void _mutate(EngineSettingMutation m, {bool quiet = true}) =>
       unawaited(widget.controller.applySettingMutation(m, quiet: quiet));
 
-  bool _matchesPlatform(String platform) {
-    final desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
-    return switch (platform) {
-      'desktop' => desktop,
-      'windows' => Platform.isWindows,
-      'android' => Platform.isAndroid,
-      'desktop_non_wayland' =>
-        desktop &&
-            !(Platform.isLinux &&
-                (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty),
-      _ => true,
-    };
-  }
-
   String _tr(BistreLocalizationController l10n, String key) =>
       L10nKey.byKey[key] == null ? key : l10n.t(L10nKey.byKey[key]!);
 
@@ -152,22 +138,43 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
             ? null
             : _tr(l10n, (c.kind == 'slider' ? c.unitKey : c.placeholderKey)!),
       ),
-      _ => BistreSettingRow(
-        key: rowKey,
-        anchorKey: row.anchorKey,
-        label: label,
-        description: desc,
-        bottom: bottom,
-        trailing: EngravedButton(
-          label: _tr(l10n, c.labelKey),
-          destructive: c.destructive,
-          compact: true,
-          onPressed: () => widget.onAction != null
-              ? widget.onAction!(c.actionId)
-              : _mutate(EngineSettingMutation.action(row.id), quiet: false),
-        ),
-      ),
+      _ => _buildActionRow(l10n, row, rowKey, label, desc, bottom: bottom),
     };
+  }
+
+  Widget _buildActionRow(
+    BistreLocalizationController l10n,
+    EngineSettingRowSpec row,
+    ValueKey<String> rowKey,
+    String label,
+    String? desc, {
+    Widget? bottom,
+  }) {
+    final c = row.control;
+    void runAction() => widget.onAction != null
+        ? widget.onAction!(c.actionId)
+        : _mutate(EngineSettingMutation.action(row.id), quiet: false);
+    final confirmKey = row.id == 'reset_user_settings'
+        ? L10nKey.settingsStorageResetSettingsConfirm
+        : L10nKey.threadConfirmDelete;
+    return BistreSettingRow(
+      key: rowKey,
+      anchorKey: row.anchorKey,
+      label: label,
+      description: desc,
+      bottom: bottom,
+      trailing: c.destructive
+          ? BistreTwoPressConfirmButton.labeled(
+              label: _tr(l10n, c.labelKey),
+              confirmLabel: l10n.t(confirmKey),
+              onConfirmed: runAction,
+            )
+          : EngravedButton(
+              label: _tr(l10n, c.labelKey),
+              compact: true,
+              onPressed: runAction,
+            ),
+    );
   }
 
   Widget _buildChoiceRow(
@@ -260,7 +267,7 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
           final items = [
             for (final row in sec.rows)
               if (!widget.excludeRowIds.contains(row.id) &&
-                  _matchesPlatform(row.platform))
+                  settingsPlatformMatches(row.platform))
                 _buildRow(context, l10n, row),
             ...?widget.sectionExtraChildren[sec.id],
           ];
@@ -268,7 +275,7 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
           if (widget.wrapInSection) {
             widgets.add(
               BistreSettingsSection(
-                anchorKey: sec.id == 'trust.budget' ? 'trust.prices' : null,
+                anchorKey: sec.id == 'trust.prices' ? 'trust.prices' : null,
                 title: _tr(l10n, sec.titleKey),
                 children: items,
               ),
