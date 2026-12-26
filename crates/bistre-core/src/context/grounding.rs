@@ -84,29 +84,55 @@ fn is_canonical_simple_http_url(url: &str) -> bool {
     else {
         return false;
     };
-    let bytes = rest.as_bytes();
-    let mut slash_idx = None;
-    let mut has_non_hex_label_char = false;
-    for (idx, &b) in bytes.iter().enumerate() {
-        if b == b'/' {
-            slash_idx = Some(idx);
-            break;
-        }
-        if matches!(b, b'g'..=b'w' | b'y'..=b'z' | b'-') {
-            has_non_hex_label_char = true;
-        } else if !matches!(b, b'a'..=b'f' | b'x' | b'0'..=b'9' | b'.') {
-            return false;
-        }
-    }
-    let Some(host_end) = slash_idx else {
+    let Some(host_end) = rest.find('/') else {
         return false;
     };
-    if host_end == 0 || !has_non_hex_label_char {
+    let bytes = rest.as_bytes();
+    let Some(host) = bytes.get(..host_end) else {
+        return false;
+    };
+    let Some(tail) = bytes.get(host_end..) else {
+        return false;
+    };
+    is_canonical_ascii_host(host) && is_canonical_ascii_tail(tail)
+}
+
+fn is_canonical_ascii_host(host: &[u8]) -> bool {
+    if host.is_empty() {
         return false;
     }
-    bytes
-        .get(host_end..)
-        .is_some_and(|tail| tail.iter().all(|&b| b > 0x20 && b != 0x7F))
+    let mut has_non_hex_label_char = false;
+    for label in host.split(|&b| b == b'.') {
+        let (Some(&first), Some(&last)) = (label.first(), label.last()) else {
+            return false;
+        };
+        if first == b'-' || last == b'-' || label.starts_with(b"xn--") {
+            return false;
+        }
+        for &b in label {
+            if matches!(b, b'g'..=b'w' | b'y'..=b'z' | b'-') {
+                has_non_hex_label_char = true;
+            } else if !matches!(b, b'a'..=b'f' | b'x' | b'0'..=b'9') {
+                return false;
+            }
+        }
+    }
+    has_non_hex_label_char
+}
+
+fn is_canonical_ascii_tail(tail: &[u8]) -> bool {
+    let mut prev_slash = false;
+    for &b in tail {
+        if b <= 0x20
+            || b >= 0x7F
+            || matches!(b, b'\\' | b'"' | b'<' | b'>' | b'`' | b'{' | b'}' | b'%')
+            || (prev_slash && b == b'.')
+        {
+            return false;
+        }
+        prev_slash = b == b'/';
+    }
+    true
 }
 
 fn bounded(text: &str, max_chars: usize) -> String {
@@ -422,5 +448,62 @@ mod tests {
         assert_eq!(parse_grounding_meta(Some(&meta)), sources);
         let v2 = r#"{"grounding":{"v":2,"sources":[{"url":"https://a.example/","title":"A"}]}}"#;
         assert_eq!(parse_grounding_meta(Some(v2)), Vec::new());
+    }
+
+    #[test]
+    fn canonical_fast_path_rejects_edge_cases_and_matches_url_parse() {
+        let canonical_cases = [
+            "https://docs.example/guide?a=1&b=2#top",
+            "http://a-b.example.com/wiki/Rust_(lang)",
+            "https://en.wikipedia.org/wiki/Claude_Shannon",
+        ];
+        for raw in canonical_cases {
+            assert!(
+                is_canonical_simple_http_url(raw),
+                "expected fast path: {raw}"
+            );
+        }
+
+        let fallback_cases = [
+            "https://example.com/a/../b",
+            "https://example.com/a/./b",
+            "https://example.com/.hidden",
+            r"https://example.com/a\b",
+            "https://example.com/caf\u{00e9}",
+            "https://example.com/a\"b",
+            "https://example.com/a<b>c",
+            "https://example.com/a`b",
+            "https://example.com/a{b}c",
+            "https://example.com/a%20b",
+            "https://---/a",
+            "https://-a.example/a",
+            "https://a-.example/a",
+            "https://a..b/a",
+            "https://.a/a",
+            "https://a./a",
+            "https://xn--bcher-kva.example/a",
+            "https://EXAMPLE.com/a",
+            "https://example.com",
+        ];
+        for raw in fallback_cases {
+            assert!(
+                !is_canonical_simple_http_url(raw),
+                "expected fallback to Url::parse: {raw}"
+            );
+            let expected = match crate::url_parse::Url::parse(raw) {
+                Ok(parsed)
+                    if matches!(parsed.scheme(), "http" | "https")
+                        && parsed.host_str().is_some() =>
+                {
+                    Some(String::from(parsed))
+                }
+                _ => None,
+            };
+            let actual = GroundingSource::parse(raw, "t", None).map(|s| s.url().to_owned());
+            assert_eq!(
+                actual, expected,
+                "GroundingSource::parse mismatch for {raw}"
+            );
+        }
     }
 }

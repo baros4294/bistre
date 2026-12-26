@@ -103,6 +103,23 @@ fn rejects_invalid_schemes_hosts_controls_and_enforces_bounds() {
     assert_eq!(link_pairs(&many).len(), MAX_LINKS);
 }
 
+#[test]
+fn backslash_before_multibyte_utf8_preserves_subsequent_links() {
+    let md = concat!(
+        "Prefix \\é and \\中 before [First](https://ok.example/first) ",
+        "and [Label \\é \\中](https://ok.example/second) ",
+        "then [Third](https://ok.example/third) \\",
+    );
+    assert_eq!(
+        link_pairs(md),
+        owned_pairs(&[
+            ("First", "https://ok.example/first"),
+            ("Label \\é \\中", "https://ok.example/second"),
+            ("Third", "https://ok.example/third"),
+        ])
+    );
+}
+
 fn adversarial_payload(unit: &str, target_bytes: usize) -> String {
     let mut s = unit.repeat(target_bytes.div_ceil(unit.len()));
     s.truncate(target_bytes);
