@@ -48,7 +48,7 @@ pub(crate) fn default_accent_preset() -> String {
     "brass".to_owned()
 }
 pub(crate) fn default_font_size_px() -> u32 {
-    15
+    14
 }
 pub(crate) fn default_line_height_bps() -> u32 {
     16_000

@@ -46,14 +46,7 @@ use bistre_protocol::ota_handover::{
 #[cfg(not(any(windows, target_os = "android")))]
 use std::path::PathBuf;
 
-/// What happens after core hands an update over.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct StagedInstall {
-    pub version: String,
-    /// Android: the verified APK the app hands to the system installer. Empty on desktop,
-    /// where core already started the installer and the app quits.
-    pub android_apk_path: String,
-}
+pub(crate) use crate::engine_client::StagedInstall;
 
 #[cfg(windows)]
 /// The Windows installer's switches: no window or prompts, close Bistre if it still runs,

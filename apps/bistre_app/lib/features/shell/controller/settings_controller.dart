@@ -608,6 +608,7 @@ class SettingsController {
 
   void openSettings([SettingsTab? tab]) {
     _prefs.openSettingsState(tab: tab, clearTarget: true);
+    unawaited(_folio.sessionController.ensureSecondaryPostBootMetadataLoaded());
     setSettingsTab(_prefs.settingsTab);
   }
 
@@ -627,6 +628,7 @@ class SettingsController {
       settingKey: settingKey,
       providerId: providerId,
     );
+    unawaited(_folio.sessionController.ensureSecondaryPostBootMetadataLoaded());
     setSettingsTab(tab);
   }
 

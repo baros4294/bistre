@@ -229,7 +229,7 @@ fn branch_fold_banner_projects_turns() -> crate::BistreResult<()> {
     let folded_head = NodeId::parse(&"a".repeat(64))?;
     let fold_dag = DagNode::new(
         "t1".to_owned(),
-        vec![folded_head.clone()],
+        vec![folded_head],
         NodePayload::BranchFold {
             summary: "Folded 4 earlier turns.".to_owned(),
             folded_branch_head: folded_head,
@@ -375,17 +375,17 @@ fn branch_fold_in_nodes_renders_banner_once() -> crate::BistreResult<()> {
     let folded_head = NodeId::parse(&"a".repeat(64))?;
     let active_fold = DagNode::new(
         "t1".to_owned(),
-        vec![folded_head.clone()],
+        vec![folded_head],
         NodePayload::BranchFold {
             summary: "[Folded 2 nodes]".to_owned(),
-            folded_branch_head: folded_head.clone(),
+            folded_branch_head: folded_head,
             folded_count: 2,
         },
         500,
     )?;
     let sibling_fold = DagNode::new(
         "t1".to_owned(),
-        vec![folded_head.clone()],
+        vec![folded_head],
         NodePayload::BranchFold {
             summary: "[Folded 9 sibling]".to_owned(),
             folded_branch_head: folded_head,
@@ -394,15 +394,17 @@ fn branch_fold_in_nodes_renders_banner_once() -> crate::BistreResult<()> {
         400,
     )?;
     let root = make_node("r1", None, NodeRole::User, "Start", None);
+    let sib_hex = sibling_fold.id.to_hex();
+    let active_hex = active_fold.id.to_hex();
     let sib_rec = make_node(
-        sibling_fold.id.as_str(),
+        sib_hex.as_str(),
         Some("r1"),
         NodeRole::System,
         "[Folded 9 sibling]",
         None,
     );
     let active_rec = make_node(
-        active_fold.id.as_str(),
+        active_hex.as_str(),
         Some("r1"),
         NodeRole::System,
         "[Folded 2 nodes]",
@@ -410,7 +412,7 @@ fn branch_fold_in_nodes_renders_banner_once() -> crate::BistreResult<()> {
     );
     let tail = make_node(
         "u2",
-        Some(active_fold.id.as_str()),
+        Some(active_hex.as_str()),
         NodeRole::User,
         "After fold",
         None,

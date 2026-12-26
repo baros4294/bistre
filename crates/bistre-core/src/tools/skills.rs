@@ -121,7 +121,7 @@ fn discover_skills_under(root: &Path, subdirs: &[&str]) -> Vec<SkillIndexEntry> 
             found.extend(discover_skills_in(&canon.join(rel_path)));
         }
     }
-    found.sort_by(|a, b| a.name.cmp(&b.name));
+    found.sort_by(cmp_skill_by_name);
     found.dedup_by(|a, b| a.name == b.name);
     found.truncate(MAX_INDEXED_SKILLS);
     found
@@ -224,9 +224,13 @@ pub fn discover_skills_in(dir: &Path) -> Vec<SkillIndexEntry> {
             path: canon_dir.join(&rel).display().to_string(),
         });
     }
-    found.sort_by(|a, b| a.name.cmp(&b.name));
+    found.sort_by(cmp_skill_by_name);
     found.truncate(MAX_INDEXED_SKILLS);
     found
+}
+
+fn cmp_skill_by_name(a: &SkillIndexEntry, b: &SkillIndexEntry) -> std::cmp::Ordering {
+    a.name.cmp(&b.name)
 }
 
 fn path_component_eq(a: std::path::Component<'_>, b: std::path::Component<'_>) -> bool {

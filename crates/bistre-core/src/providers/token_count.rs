@@ -127,7 +127,11 @@ async fn read_bounded_json(mut resp: HttpResponse) -> Option<Value> {
         }
     }
     buf.truncate(MAX_COUNT_RESPONSE_BYTES);
-    match serde_json::from_slice::<Value>(&buf) {
+    let Ok(text) = std::str::from_utf8(&buf) else {
+        tracing::debug!("exact token count response was not valid UTF-8");
+        return None;
+    };
+    match serde_json::from_str::<Value>(text) {
         Ok(val) => Some(val),
         Err(err) => {
             tracing::debug!(error = %err, "exact token count response JSON parse failed");

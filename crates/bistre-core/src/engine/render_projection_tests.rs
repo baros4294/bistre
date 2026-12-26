@@ -148,7 +148,7 @@ async fn render_projection_branch_fold_stream() -> Result<(), Box<dyn std::error
     let folded_head = engine.storage.put_dag_node(root_dag)?.id;
     let fold_dag = DagNode::new(
         th.id.clone(),
-        vec![folded_head.clone()],
+        vec![folded_head],
         NodePayload::BranchFold {
             summary: "Earlier branch summary".to_owned(),
             folded_branch_head: folded_head,

@@ -123,7 +123,7 @@ fn walk_dir_entries<F: FnMut(String) -> ControlFlow<()>>(
         };
         entries.push((entry.file_name(), entry.path(), ft));
     }
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
 
     for (name, path, ft) in entries {
         state.visited_entries = state.visited_entries.saturating_add(1);

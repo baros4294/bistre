@@ -54,7 +54,9 @@ async fn read_stt_json_response(resp: crate::http_clients::HttpResponse) -> Bist
     )
     .await
     .map_err(|_| fail(DiagnosticKey::ProviderStreamInterrupted, "stt_read_timeout"))??;
-    serde_json::from_slice(&raw)
+    let raw_text = std::str::from_utf8(&raw)
+        .map_err(|_| fail(DiagnosticKey::ProviderRequestFailed, "stt_reply_unreadable"))?;
+    serde_json::from_str(raw_text)
         .map_err(|_| fail(DiagnosticKey::ProviderRequestFailed, "stt_reply_unreadable"))
 }
 

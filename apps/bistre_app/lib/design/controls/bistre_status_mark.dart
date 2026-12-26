@@ -58,20 +58,34 @@ Widget buildDiagnosticBannerSurface(
       padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
       child: bistreRow(
         [
-          Builder(
-            builder: (context) => BistreSpacing.only(
-              t: ((14 * 1.44 * textScaleOf(context)) - 6) / 2,
-            ).pad(bistreDot(dotColor, 6)),
-          ),
           LabelControlLayout(
             gap: BistreSpacing.s8,
-            label: Semantics(
-              liveRegion: true,
-              child: bistreColumn([
-                InkText.compact(message, fontWeight: FontWeight.w500),
-                if (reason case final r? when r.isNotEmpty)
-                  InkText.caption(r, color: theme.inkSecondary),
-              ], start: true),
+            label: bistreRow(
+              [
+                Builder(
+                  builder: (context) => BistreSpacing.only(
+                    t:
+                        (((theme.typography.baseFontSizePx - 1.0).clamp(
+                                  12.0,
+                                  24.0,
+                                ) *
+                                1.44 *
+                                textScaleOf(context)) -
+                            6) /
+                        2,
+                  ).pad(bistreDot(dotColor, 6)),
+                ),
+                Semantics(
+                  liveRegion: true,
+                  child: bistreColumn([
+                    InkText.compact(message, fontWeight: FontWeight.w500),
+                    if (reason case final r? when r.isNotEmpty)
+                      InkText.caption(r, color: theme.inkSecondary),
+                  ], start: true),
+                ).exp,
+              ],
+              spacing: BistreSpacing.s8,
+              crossAxisAlignment: CrossAxisAlignment.start,
             ),
             control: allActions.isEmpty
                 ? const SizedBox.shrink()

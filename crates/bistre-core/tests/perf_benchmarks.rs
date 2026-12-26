@@ -190,7 +190,7 @@ async fn bench_ipc_mux_boot_snapshot_300() -> TestResult {
             protocol_version: IPC_PROTOCOL_VERSION,
             request_id: u64::try_from(idx).unwrap_or(1),
             method: "health".to_owned(),
-            params: serde_json::Value::Null,
+            params: serde_json::value::RawValue::from_string("null".to_owned())?,
         };
         let t0 = Instant::now();
         let resp = pool
@@ -463,7 +463,7 @@ fn append_dag_turns(
             payload,
             i64::try_from(i).unwrap_or(0),
         )?;
-        let id = node.id.clone();
+        let id = node.id;
         dag.insert(node)?;
         parent = Some(id);
     }
@@ -586,6 +586,12 @@ fn bench_dag_fold_projection_scaling() -> TestResult {
         fold_ratio <= 1.25 || us1600 <= us200.saturating_add(150),
         "fold_ratio={fold_ratio:.2}x (200={us200}us, 1600={us1600}us)"
     );
+    if !cfg!(debug_assertions) {
+        assert!(
+            us1600 <= 25,
+            "release dag fold+projection median exceeded 25us budget: 1600={us1600}us (200={us200}us)"
+        );
+    }
     Ok(())
 }
 
@@ -846,7 +852,7 @@ fn seed_scaling_thread(
         1,
     )?;
     storage.put_dag_node(root.clone())?;
-    let mut dag_head = root.id.clone();
+    let mut dag_head = root.id;
     for i in 1..16_i64 {
         let n = DagNode::new(
             tid.clone(),
@@ -860,7 +866,7 @@ fn seed_scaling_thread(
             },
             10 + i,
         )?;
-        dag_head = n.id.clone();
+        dag_head = n.id;
         storage.put_dag_node(n)?;
     }
     let mut noise_head = root.id;
@@ -877,7 +883,7 @@ fn seed_scaling_thread(
             },
             1_000 + i64::try_from(i).unwrap_or(0),
         )?;
-        noise_head = n.id.clone();
+        noise_head = n.id;
         storage.put_dag_node(n)?;
     }
     Ok(ScalingFixture {

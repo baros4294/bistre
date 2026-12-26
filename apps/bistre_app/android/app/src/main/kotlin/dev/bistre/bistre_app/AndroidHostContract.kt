@@ -13,6 +13,7 @@ object AndroidHostContract {
     const val POWER_GUARD_CHANNEL = "dev.bistre.app/power_guard"
 
     // Host-to-Dart callbacks emitted on `bistre/desktop_host`.
+    const val CALLBACK_FLUTTER_UI_DISPLAYED = "onFlutterUiDisplayed"
     const val CALLBACK_SHARED_TEXT = "onSharedText"
     const val CALLBACK_WORKSPACE_SYNC_RESULT = "onWorkspaceSyncResult"
     const val CALLBACK_PENDING_PICKER_RESULT = "onPendingPickerResult"
@@ -21,6 +22,7 @@ object AndroidHostContract {
     const val CALLBACK_MEDIA_PLAYBACK_FAILED = "onMediaPlaybackFailed"
 
     val DESKTOP_HOST_CALLBACKS: Set<String> = setOf(
+        CALLBACK_FLUTTER_UI_DISPLAYED,
         CALLBACK_SHARED_TEXT,
         CALLBACK_WORKSPACE_SYNC_RESULT,
         CALLBACK_PENDING_PICKER_RESULT,
