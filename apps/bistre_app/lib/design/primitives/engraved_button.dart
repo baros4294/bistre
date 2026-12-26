@@ -61,7 +61,19 @@ class _EngravedButtonState extends State<EngravedButton> {
     required bool enabled,
     required bool hovered,
   }) {
-    // Disabled buttons stay legible: no fill, visible outline, muted ink (zero saveLayer).
+    // Disabled buttons stay legible with distinct tonal fills and zero saveLayer.
+    final disabledPrimaryBg = BistreHsv.blendOver(
+      theme.accentWax.withValues(alpha: theme.isDark ? 0.18 : 0.14),
+      theme.bgElevated,
+    );
+    final disabledPrimaryOutline = BistreHsv.blendOver(
+      theme.accentWax.withValues(alpha: theme.isDark ? 0.36 : 0.28),
+      theme.bgElevated,
+    );
+    final disabledSecondaryBg = BistreHsv.blendOver(
+      theme.bgCanvas.withValues(alpha: theme.isDark ? 0.45 : 0.55),
+      theme.bgSurface,
+    );
     final destructiveTint = BistreHsv.blendOver(
       theme.statusErr.withValues(
         alpha: _pressed
@@ -73,7 +85,7 @@ class _EngravedButtonState extends State<EngravedButton> {
       theme.bgElevated,
     );
     final bg = !enabled
-        ? theme.bgElevated.withValues(alpha: 0)
+        ? (widget.primary ? disabledPrimaryBg : disabledSecondaryBg)
         : widget.primary
         ? (_pressed || hovered
               ? opaqueStateFill(
@@ -95,7 +107,9 @@ class _EngravedButtonState extends State<EngravedButton> {
               ? BistreHsv.blendOver(theme.hoverTint, theme.bgElevated)
               : theme.bgElevated);
     final baseFg = !enabled
-        ? theme.inkMuted
+        ? (widget.primary
+              ? (theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary)
+              : theme.inkMuted)
         : widget.primary
         ? theme.onAccentWax
         : widget.destructive
@@ -105,7 +119,11 @@ class _EngravedButtonState extends State<EngravedButton> {
         ? baseFg
         : baseFg.withValues(alpha: baseFg.a * (_pressed ? 0.84 : 0.93));
     final outline = !enabled
-        ? theme.borderHairline
+        ? (widget.primary
+              ? disabledPrimaryOutline
+              : (theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.borderHairline))
         : widget.primary
         ? bg
         : widget.destructive

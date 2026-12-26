@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -211,9 +212,10 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     int n,
     IndexedWidgetBuilder b, {
     bool shrink = false,
+    Color? fadeColor,
   }) => ScrollEdgeFade(
     key: ValueKey(k),
-    fadeColor: _t.bgElevated,
+    fadeColor: fadeColor ?? _t.bgElevated,
     child: ListView.builder(
       padding: EdgeInsets.zero,
       shrinkWrap: shrink,
@@ -266,6 +268,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         MediaQuery.sizeOf(context).width >= kPhoneBreakpoint;
     return BistreModalDialog(
       key: const ValueKey('turn_rewind_modal'),
+      icon: BistreUiIcon.rewind,
       title: _l.t(
         _isCheckpointMode ? L10nKey.rewindCheckpointTitle : L10nKey.rewindTitle,
       ),
@@ -282,8 +285,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         if (split)
           bistreRow(
             [
-              _buildTurnRail(turns).exp,
-              const FolioDivider(vertical: true),
+              _buildTurnRail(turns, ready).exp,
               Expanded(flex: 2, child: _buildPreviewPane(blocked)),
             ],
             spacing: 12,
@@ -291,7 +293,10 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
           ).exp
         else ...[
-          if (!_isCheckpointMode) ...[_buildTurnRail(turns, maxH: 168), _sep],
+          if (!_isCheckpointMode) ...[
+            _buildTurnRail(turns, ready, maxH: 168),
+            _sep,
+          ],
           _buildPreviewPane(blocked).exp,
         ],
         _sep,
@@ -300,7 +305,11 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     );
   }
 
-  Widget _buildTurnRail(List<RewindTurnEntry> turns, {double? maxH}) {
+  Widget _buildTurnRail(
+    List<RewindTurnEntry> turns,
+    EngineRewindPreview? ready, {
+    double? maxH,
+  }) {
     if (turns.isEmpty) {
       return InkText.compact(
         _l.t(L10nKey.rewindEmptyTurns),
@@ -311,34 +320,45 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       'rewind_turn_rail',
       turns.length,
       shrink: maxH != null && turns.length <= 4,
+      fadeColor: _t.bgSurface,
       (_, idx) {
         final e = turns[idx], id = e.turn.id;
+        final isSelected = _selectedTurnId == id;
         return buildRewindTurnRow(
           _t,
           _l,
           e,
-          _selectedTurnId == id,
+          isSelected,
           _submitting
               ? null
               : () {
                   setState(() => _selectedTurnId = id);
                   unawaited(_loadPreview(EngineRewindTarget.turn(id)));
                 },
+          fileCountOverride: isSelected && ready != null
+              ? ready.files.length
+              : null,
         );
       },
     );
-    return bistreColumn(
-      [
-        InkText.caption(
-          _l.t(L10nKey.rewindTurnsHeading),
-          color: _t.inkMuted,
-          fontWeight: FontWeight.w600,
-          isHeader: true,
-        ),
-        maxH != null ? list.constrain(maxHeight: maxH) : list.exp,
-      ],
-      spacing: 8,
-      max: maxH == null,
+    return bistrePanel(
+      _t.bgSurface,
+      radius: BistreRadius.card,
+      border: _t.borderHairline,
+      padding: BistreSpacing.xy(10, 10),
+      child: bistreColumn(
+        [
+          InkText.caption(
+            _l.t(L10nKey.rewindTurnsHeading),
+            color: _t.inkMuted,
+            fontWeight: FontWeight.w600,
+            isHeader: true,
+          ),
+          maxH != null ? list.constrain(maxHeight: maxH) : list.exp,
+        ],
+        spacing: 8,
+        max: maxH == null,
+      ),
     );
   }
 
@@ -385,20 +405,29 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
   Widget _buildPreviewBody() {
     final files = _readyPreview?.files ?? const <EngineRewindFilePreview>[];
     if (files.isNotEmpty) {
-      return _list('rewind_diff_pane', files.length, (_, idx) {
-        final f = files[idx];
-        return buildRewindFileCard(
-          _t,
-          _l,
-          f,
-          _overwriteConflicts.contains(f.filePath),
-          (add) => setState(
-            () => (add ? _overwriteConflicts.add : _overwriteConflicts.remove)(
-              f.filePath,
+      return bistrePanel(
+        _t.bgCanvas,
+        radius: BistreRadius.card,
+        border: _t.borderHairline,
+        padding: BistreSpacing.xy(12, 12),
+        child: _list('rewind_diff_pane', files.length, fadeColor: _t.bgCanvas, (
+          _,
+          idx,
+        ) {
+          final f = files[idx];
+          return buildRewindFileCard(
+            _t,
+            _l,
+            f,
+            _overwriteConflicts.contains(f.filePath),
+            (add) => setState(
+              () => (add
+                  ? _overwriteConflicts.add
+                  : _overwriteConflicts.remove)(f.filePath),
             ),
-          ),
-        );
-      });
+          );
+        }),
+      );
     }
     final content = switch (_phase) {
       _PreviewPhase.loading => FolioSurface(
@@ -419,15 +448,50 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
             ? null
             : () => unawaited(_loadPreview(_target!)),
       ),
-      _PreviewPhase.ready => InkText.compact(
-        _l.t(L10nKey.rewindNoFileChanges),
-        color: _t.inkMuted,
+      _PreviewPhase.ready => Center(
+        child: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24).pad(
+          Column(
+            key: const ValueKey('rewind_empty_preview_state'),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              bistrePanel(
+                _t.bgSurface,
+                radius: BistreRadius.full,
+                border: _t.borderHairline,
+                padding: const EdgeInsetsDirectional.all(10),
+                child: BistreUiIcon.document.glyph(18, _t.inkMuted),
+              ),
+              const SizedBox(height: BistreSpacing.s12),
+              InkText.label(
+                _l.t(L10nKey.rewindNoFileChanges),
+                color: _t.inkPrimary,
+              ),
+              const SizedBox(height: BistreSpacing.s4),
+              InkText.caption(
+                _l.t(L10nKey.rewindNoFileChangesHint),
+                color: _t.inkMuted,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
       ),
     };
-    return ScrollEdgeFade.singleChild(
-      key: const ValueKey('rewind_diff_pane'),
-      fadeColor: _t.bgElevated,
-      child: content,
+    return bistrePanel(
+      _t.bgCanvas,
+      radius: BistreRadius.card,
+      border: _t.borderHairline,
+      padding: BistreSpacing.xy(12, 12),
+      child: _phase == _PreviewPhase.ready
+          ? KeyedSubtree(
+              key: const ValueKey('rewind_diff_pane'),
+              child: content,
+            )
+          : ScrollEdgeFade.singleChild(
+              key: const ValueKey('rewind_diff_pane'),
+              fadeColor: _t.bgCanvas,
+              child: content,
+            ),
     );
   }
 

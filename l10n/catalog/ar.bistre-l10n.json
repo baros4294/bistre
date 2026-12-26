@@ -3036,6 +3036,13 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "chat.pinned.empty_hint": {
+      "message": "ثبّت أي رد من قائمة الرسالة للاحتفاظ به هنا.",
+      "context": "One-line guidance shown below the empty title in the pinned replies modal",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
     "chat.pinned.show": {
       "message": "عرض",
       "context": "Button on a pinned reply in the pinned replies panel: closes the panel and scrolls the chat to that message",
@@ -3980,6 +3987,18 @@
       "tone": "concise_action",
       "max_chars": 16,
       "placeholders": {}
+    },
+    "composer.prompts.var_hint": {
+      "message": "استخدم {token} لإضافة عناصر نائبة قابلة لإعادة الاستخدام.",
+      "context": "Inline syntax hint below the prompt body input in the prompt editor dialog",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {
+        "token": {
+          "type": "string",
+          "example": "{{variable}}"
+        }
+      }
     },
     "composer.queue_action": {
       "message": "إضافة",
@@ -5669,6 +5688,13 @@
       "context": "Message when selecting a turn that did not modify workspace files",
       "tone": "calm_editorial",
       "max_chars": 72,
+      "placeholders": {}
+    },
+    "rewind.no_file_changes_hint": {
+      "message": "لا يزال بإمكانك استعادة سجل المحادثة من هذه الجولة.",
+      "context": "Secondary line in the empty diff preview state of the turn rewind overlay",
+      "tone": "calm_editorial",
+      "max_chars": 80,
       "placeholders": {}
     },
     "rewind.preview_error": {
@@ -7413,6 +7439,20 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "settings.assistants.sampling_custom": {
+      "message": "مخصص",
+      "context": "Compact summary badge label when assistant sampling overrides are set",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.assistants.sampling_section": {
+      "message": "معاملات أخذ العينات",
+      "context": "Collapsible section header for temperature, max tokens, and top P in assistant editor",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.assistants.save_action": {
       "message": "حفظ التغييرات",
       "context": "Primary button saving assistant edits",
@@ -9092,6 +9132,13 @@
       "max_chars": 110,
       "placeholders": {}
     },
+    "settings.storage.active_runs_notice": {
+      "message": "غير متاح أثناء رد المحادثات النشطة.",
+      "context": "Inline notice below Storage database actions explaining why Restore and Clean unused are disabled during active runs",
+      "tone": "diagnostic",
+      "max_chars": 100,
+      "placeholders": {}
+    },
     "settings.storage.app_log_clear": {
       "message": "مسح",
       "context": "Button clearing the in-memory app debug log",
@@ -9139,13 +9186,6 @@
       "context": "Row label for the redacted copyable app log in Settings > Updates & Storage",
       "tone": "calm_editorial",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.storage.active_runs_notice": {
-      "message": "غير متاح أثناء رد المحادثات النشطة.",
-      "context": "Inline notice below Storage database actions explaining why Restore and Clean unused are disabled during active runs",
-      "tone": "diagnostic",
-      "max_chars": 100,
       "placeholders": {}
     },
     "settings.storage.backup_db": {

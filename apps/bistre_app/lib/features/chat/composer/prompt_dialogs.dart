@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_status_mark.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -15,10 +16,23 @@ void _focusNextFrame(State s, FocusNode? n) =>
       if (s.mounted) n?.requestFocus();
     });
 
+final RegExp _kTemplateVarPattern = RegExp(r'\{\{\s*([a-zA-Z0-9_\-.]+)\s*\}\}');
+
+List<String> _extractTemplateVars(String text) {
+  final vars = <String>[];
+  final seen = <String>{};
+  for (final m in _kTemplateVarPattern.allMatches(text)) {
+    final name = m.group(1);
+    if (name != null && seen.add(name)) vars.add(name);
+  }
+  return vars;
+}
+
 Widget _promptDialogFrame(
   BuildContext context, {
   required Key key,
   required String title,
+  BistreUiIcon? icon,
   required VoidCallback? onCancel,
   required Key primaryKey,
   required String primaryLabel,
@@ -31,6 +45,8 @@ Widget _promptDialogFrame(
   return BistreModalDialog(
     key: key,
     title: title,
+    icon: icon,
+    showDivider: true,
     closeLabel: l10n.t(L10nKey.shellClose),
     onClose: onCancel,
     maxWidth: 520,
@@ -180,10 +196,12 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
     final titleKey = isEdit
         ? L10nKey.composerPromptsEditorEditTitle
         : L10nKey.composerPromptsEditorNewTitle;
+    final detectedVars = _extractTemplateVars(_body.text);
     return _promptDialogFrame(
       context,
       key: const Key('prompt_editor_dialog'),
       title: l10n.t(titleKey),
+      icon: isEdit ? BistreUiIcon.edit : BistreUiIcon.bookOpen,
       onCancel: _saving ? null : widget.onCancel,
       primaryKey: const Key('prompt_editor_save_btn'),
       primaryLabel: l10n.t(L10nKey.threadSave),
@@ -209,19 +227,56 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
           focusNode: _focus[1],
           onSubmitted: _focus[2].requestFocus,
         ),
-        _labeledField(
-          theme,
-          inputKey: const Key('prompt_editor_body_input'),
-          label: l10n.t(L10nKey.composerPromptsBodyLabel),
-          placeholder: l10n.t(L10nKey.composerPromptsBodyHint),
-          controller: _body,
-          focusNode: _focus[2],
-          minLines: 4,
-          maxLines: 8,
-          submitOnEnter: false,
-          onChanged: (_) => setState(() {}),
-          onSubmitted: () => unawaited(_submit()),
-        ),
+        bistreColumn([
+          _labeledField(
+            theme,
+            inputKey: const Key('prompt_editor_body_input'),
+            label: l10n.t(L10nKey.composerPromptsBodyLabel),
+            placeholder: l10n.t(L10nKey.composerPromptsBodyHint),
+            controller: _body,
+            focusNode: _focus[2],
+            minLines: 4,
+            maxLines: 8,
+            submitOnEnter: false,
+            onChanged: (_) => setState(() {}),
+            onSubmitted: () => unawaited(_submit()),
+          ),
+          InkText.caption(
+            l10n.t(L10nKey.composerPromptsVarHint, {
+              'token': l10n.isolate('{{variable}}'),
+            }),
+            key: const Key('prompt_editor_var_hint'),
+            color: theme.inkMuted,
+          ),
+          if (detectedVars.isNotEmpty)
+            KeyedSubtree(
+              key: const Key('prompt_editor_var_chips'),
+              child: bistreWrap(
+                [
+                  for (final v in detectedVars)
+                    bistrePanel(
+                      BistreHsv.blendOver(
+                        theme.accentBrass.withValues(
+                          alpha: theme.isDark ? 0.16 : 0.10,
+                        ),
+                        theme.bgSurface,
+                      ),
+                      radius: BistreRadius.full,
+                      border: theme.borderHairline,
+                      padding: BistreSpacing.xy(8, 2),
+                      child: InkText.caption(
+                        '{{$v}}',
+                        color: theme.accentBrass,
+                        fontWeight: FontWeight.w600,
+                        textDirection: TextDirection.ltr,
+                      ),
+                    ),
+                ],
+                spacing: 6,
+                runSpacing: 6,
+              ),
+            ),
+        ], spacing: 6),
         if (_saveFailed)
           KeyedSubtree(
             key: const Key('prompt_editor_error_banner'),

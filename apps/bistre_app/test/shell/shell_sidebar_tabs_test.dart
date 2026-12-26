@@ -513,6 +513,10 @@ void main() {
           ),
           'Keep replies concise and concrete.',
         );
+        await tapSettled(
+          t,
+          find.byKey(const Key('assistant_editor_sampling_toggle')),
+        );
         await t.enterText(
           find.descendant(
             of: find.byKey(const Key('assistant_editor_temp_input')),
@@ -783,6 +787,10 @@ void main() {
           findsOneWidget,
         );
 
+        await tapSettled(
+          t,
+          find.byKey(const Key('assistant_editor_sampling_toggle')),
+        );
         await t.enterText(
           find.descendant(
             of: find.byKey(const Key('assistant_editor_temp_input')),
@@ -985,6 +993,11 @@ void main() {
               t,
               find.byKey(const Key('sidebar_add_assistant_btn')),
             );
+            final samplingToggle = find.byKey(
+              const Key('assistant_editor_sampling_toggle'),
+            );
+            await t.ensureVisible(samplingToggle);
+            await tapSettled(t, samplingToggle);
             final tempTop = t
                 .getTopLeft(
                   find.byKey(const Key('assistant_editor_temp_input')),

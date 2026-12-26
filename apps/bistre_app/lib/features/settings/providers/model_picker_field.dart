@@ -34,6 +34,7 @@ class ModelPickerField extends StatefulWidget {
     required this.placeholder,
     required this.onSelectedModel,
     this.semanticsLabel,
+    this.formField = false,
   });
 
   final FolioController controller;
@@ -42,6 +43,7 @@ class ModelPickerField extends StatefulWidget {
   final FocusNode focusNode;
   final ValueChanged<String> onSelectedModel;
   final String? semanticsLabel;
+  final bool formField;
 
   @override
   State<ModelPickerField> createState() => _ModelPickerFieldState();
@@ -275,7 +277,8 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
               semanticsLabel: widget.semanticsLabel ?? widget.placeholder,
               tapRegionGroupId: _tapGroup,
               maxLines: 1,
-              inset: true,
+              compact: widget.formField,
+              inset: !widget.formField,
               textDirection: TextDirection.ltr,
               onSubmitted: _submit,
               trailing: BistreIconButton(
@@ -283,7 +286,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                     ? BistreUiIcon.chevronUp
                     : BistreUiIcon.chevronDown,
                 size: 13,
-                dimension: 28,
+                dimension: widget.formField ? 24 : 28,
                 expanded: _portal.isShowing,
                 semanticsLabel: widget.semanticsLabel ?? widget.placeholder,
                 onPressed: _toggleFromChevron,
@@ -292,7 +295,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                 if (!_portal.isShowing) _open();
                 setState(() => _highlight = 0);
               },
-            ),
+            ).constrain(minHeight: widget.formField ? 40 : 0),
           ),
         ),
       ),

@@ -50,6 +50,7 @@ class BistreDropdown<T> extends StatefulWidget {
     this.preferAbove = false,
     this.expand = false,
     this.pill = false,
+    this.formField = false,
     this.active = false,
     this.searchable = false,
     this.searchPlaceholder,
@@ -69,6 +70,7 @@ class BistreDropdown<T> extends StatefulWidget {
       preferAbove,
       expand,
       pill,
+      formField,
       active,
       searchable,
       reduceMotionOverride,
@@ -242,9 +244,10 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
             },
             onTap: _toggleMenu,
             builder: (context, hovered, focused) {
+              final isForm = widget.formField;
               final radius = widget.pill
                   ? BistreRadius.full
-                  : BistreRadius.control;
+                  : (isForm ? BistreRadius.card : BistreRadius.control);
               final fill = widget.active
                   ? BistreHsv.blendOver(
                       theme.accentBrass.withValues(
@@ -252,66 +255,86 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                       ),
                       theme.bgElevated,
                     )
-                  : (_open || hovered ? theme.bgElevated : theme.bgSurface);
+                  : (isForm || _open || hovered
+                        ? theme.bgElevated
+                        : theme.bgSurface);
               final restBorder = widget.active
                   ? theme.accentBrass
                   : (widget.pill && !theme.reducedEffects
                         ? theme.borderHairline
                         : theme.borderControl);
-              return EaseDecoration(
+              final chevron = BistreIcon(
+                _open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
+                size: isForm ? 13 : 11,
+                color: widget.active ? theme.accentBrass : theme.inkSecondary,
+              );
+              final box = EaseDecoration(
                 decoration: bistreBox(
                   color: fill,
                   radius: radius,
                   borderColor: focused || _open
                       ? theme.accentBrass
                       : restBorder,
-                  borderWidth: focused ? 2 : 1,
+                  borderWidth: focused ? (isForm ? 1.5 : 2) : 1,
                 ),
                 child:
-                    BistreSpacing.xy(
-                      widget.pill ? 12 : 10,
-                      widget.pill ? 6 : 7,
-                    ).pad(
-                      Row(
-                        mainAxisSize: widget.expand
-                            ? MainAxisSize.max
-                            : MainAxisSize.min,
-                        spacing: 6,
-                        children: [
-                          if (current?.leading != null) current!.leading!,
-                          Flexible(
-                            fit: widget.expand ? FlexFit.tight : FlexFit.loose,
-                            child: InkText.caption(
-                              currentLabel,
-                              color: widget.active
-                                  ? theme.accentBrass
-                                  : theme.inkPrimary,
-                              fontWeight: widget.active
-                                  ? FontWeight.w600
-                                  : null,
-                              singleLine: true,
-                            ),
+                    (isForm
+                            ? BistreSpacing.only(
+                                s: BistreSpacing.s12,
+                                e: BistreSpacing.s4,
+                                t: 7,
+                                b: 7,
+                              )
+                            : BistreSpacing.xy(
+                                widget.pill ? 12 : 10,
+                                widget.pill ? 6 : 7,
+                              ))
+                        .pad(
+                          Row(
+                            mainAxisSize: widget.expand
+                                ? MainAxisSize.max
+                                : MainAxisSize.min,
+                            spacing: isForm ? BistreSpacing.s8 : 6,
+                            children: [
+                              if (current?.leading != null) current!.leading!,
+                              Flexible(
+                                fit: widget.expand
+                                    ? FlexFit.tight
+                                    : FlexFit.loose,
+                                child:
+                                    (isForm
+                                    ? InkText.compact
+                                    : InkText.caption)(
+                                      currentLabel,
+                                      color: widget.active
+                                          ? theme.accentBrass
+                                          : theme.inkPrimary,
+                                      fontWeight: widget.active
+                                          ? FontWeight.w600
+                                          : null,
+                                      singleLine: true,
+                                    ),
+                              ),
+                              if (current?.badge case final badge?
+                                  when badge.isNotEmpty)
+                                InkText.caption(
+                                  badge,
+                                  color: theme.inkSecondary,
+                                  singleLine: true,
+                                ),
+                              if (isForm)
+                                SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: Center(child: chevron),
+                                )
+                              else
+                                chevron,
+                            ],
                           ),
-                          if (current?.badge case final badge?
-                              when badge.isNotEmpty)
-                            InkText.caption(
-                              badge,
-                              color: theme.inkSecondary,
-                              singleLine: true,
-                            ),
-                          BistreIcon(
-                            _open
-                                ? BistreUiIcon.chevronUp
-                                : BistreUiIcon.chevronDown,
-                            size: 11,
-                            color: widget.active
-                                ? theme.accentBrass
-                                : theme.inkSecondary,
-                          ),
-                        ],
-                      ),
-                    ),
+                        ),
               );
+              return isForm ? box.constrain(minHeight: 40) : box;
             },
           ),
         ),

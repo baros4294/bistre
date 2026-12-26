@@ -301,7 +301,15 @@ void registerLabeledSemanticsTests() {
           )
           ..on<EngineRewindPreview>(
             'previewRewind',
-            (_) => const EngineRewindPreview(),
+            (_) => const EngineRewindPreview(
+              files: [
+                EngineRewindFilePreview(
+                  filePath: 'lib/parser.dart',
+                  action: EngineRewindFileAction.restore,
+                  diffText: '@@ -1 +1 @@\n-old\n+new',
+                ),
+              ],
+            ),
           );
         final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
         addTearDown(ctrl.dispose);

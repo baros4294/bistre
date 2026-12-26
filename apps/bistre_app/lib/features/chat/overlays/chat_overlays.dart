@@ -36,6 +36,7 @@ class PinnedRepliesModal extends StatelessWidget {
     final t = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
     final pinned = controller.pinnedNodes, media = MediaQuery.sizeOf(context);
     return BistreModalDialog(
+      icon: BistreUiIcon.pin,
       title: l10n.t(L10nKey.chatPinnedTitle, {'count': pinned.length}),
       closeLabel: l10n.t(L10nKey.shellClose),
       onClose: onClose,
@@ -44,12 +45,35 @@ class PinnedRepliesModal extends StatelessWidget {
       maxHeight: media.height * 0.76,
       reduceMotionOverride: controller.reduceMotionOverride,
       child: pinned.isEmpty
-          ? BistreSpacing.xy(0, BistreSpacing.s24).pad(
+          ? BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24).pad(
               Center(
                 heightFactor: 1,
-                child: InkText.compact(
-                  l10n.t(L10nKey.chatPinnedEmpty),
-                  color: t.inkMuted,
+                child: Column(
+                  key: const Key('pinned_replies_empty_state'),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    bistrePanel(
+                      t.bgSurface,
+                      radius: BistreRadius.full,
+                      border: t.borderHairline,
+                      padding: const EdgeInsetsDirectional.all(10),
+                      child: const BistreIcon.accent(
+                        BistreUiIcon.pin,
+                        size: 18,
+                      ),
+                    ),
+                    const SizedBox(height: BistreSpacing.s12),
+                    InkText.label(
+                      l10n.t(L10nKey.chatPinnedEmpty),
+                      color: t.inkPrimary,
+                    ),
+                    const SizedBox(height: BistreSpacing.s4),
+                    InkText.caption(
+                      l10n.t(L10nKey.chatPinnedEmptyHint),
+                      color: t.inkMuted,
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
                 ),
               ),
             )

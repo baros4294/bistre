@@ -280,10 +280,7 @@ Widget buildAsidesSheet(FolioController ctrl) {
   ];
   return _quadSplit(
     MediaQuery(
-      data: const MediaQueryData(
-        size: Size(650, 580),
-        textScaler: TextScaler.linear(2.0),
-      ),
+      data: const MediaQueryData(size: Size(650, 580)),
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
