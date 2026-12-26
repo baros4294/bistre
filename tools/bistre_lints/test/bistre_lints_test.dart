@@ -377,6 +377,10 @@ Widget bad(dynamic rec) {
             code: 'a',
             onCopy: () => print('x'),
           ),
+          MarkdownFolioView(
+            markdown: 'b',
+            onCopyCode: (s) => print(s),
+          ),
         ],
       ),
     ),
@@ -392,7 +396,7 @@ Widget good(dynamic rec, void Function(String) copy) {
   }
 }
 ''');
-    expect(collector.perfSlopWidgets, hasLength(3));
+    expect(collector.perfSlopWidgets, hasLength(4));
     expect(collector.undisposedResources, hasLength(1));
   });
 
