@@ -578,7 +578,7 @@ pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) -> bool {
         rebuild_cjk_index_tx(&tx)?;
         exec_batch(
             &tx,
-            "DROP TABLE IF EXISTS memory_entries_fts; CREATE VIRTUAL TABLE memory_entries_fts USING fts5(key, content, content='memory_entries', content_rowid='rowid', tokenize='unicode61'); INSERT INTO memory_entries_fts(memory_entries_fts) VALUES('rebuild');",
+            "DROP TABLE IF EXISTS memory_entries_fts; CREATE VIRTUAL TABLE memory_entries_fts USING fts5(key, content, content='memory_entries', content_rowid='rowid', tokenize='unicode61'); INSERT INTO memory_entries_fts(memory_entries_fts, rank) VALUES('secure-delete', 1); INSERT INTO memory_entries_fts(memory_entries_fts) VALUES('rebuild');",
         )?;
         exec_batch(&tx, crate::schema::CREATE_SEARCH_TRIGGERS_SQL)?;
         crate::boot_snapshot::delete_kv_meta_on(&tx, "search.fts_stale")?;

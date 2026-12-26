@@ -104,6 +104,13 @@ mod rewind;
 mod rpc_meta;
 pub mod run_machine;
 pub use run_machine::{replay_types, stream_stitch};
+pub mod hybrid_search;
+pub use hybrid_search::{
+    DagBranchRelation, HybridCandidate, HybridScoreBreakdown, HybridSearchHit, HybridSourceKind,
+    MemoryScopeKind, RECENCY_HALF_LIFE_DAYS, ToolOutcomeSignal, WEIGHT_ANCESTRY, WEIGHT_BM25,
+    WEIGHT_PINNED, WEIGHT_RECENCY, WEIGHT_TOOL_OUTCOME, classify_tool_outcome, normalize_fts5_bm25,
+    rank_hybrid_candidates, recency_decay, scan_lexical_relevance, score_hybrid_candidate,
+};
 mod search_filter;
 pub mod semver;
 mod settings;
