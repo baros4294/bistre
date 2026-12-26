@@ -256,7 +256,7 @@ impl StreamState {
             }
             "function_call" => {
                 let key = self.resolve_gemini_call_key(val, Some(step));
-                let entry = self.gemini_calls_by_slot.entry(key).or_default();
+                let entry = self.gemini_calls_by_slot.entry_or_default(key);
                 if let Some(cid) = step.get("id").and_then(Value::as_str) {
                     cid.clone_into(&mut entry.call_id);
                 }
@@ -313,14 +313,14 @@ impl StreamState {
                 match raw_arg {
                     Some(Value::String(chunk)) if !chunk.is_empty() => {
                         self.mark_visible_token(chunk);
-                        let entry = self.gemini_calls_by_slot.entry(key).or_default();
+                        let entry = self.gemini_calls_by_slot.entry_or_default(key);
                         entry.arguments.push_str(chunk);
                         self.gemini_streamed_calls = true;
                     }
                     Some(Value::Object(obj)) if !obj.is_empty() => {
                         let serialized = Value::Object(obj.clone()).to_string();
                         self.mark_visible_token(&serialized);
-                        let entry = self.gemini_calls_by_slot.entry(key).or_default();
+                        let entry = self.gemini_calls_by_slot.entry_or_default(key);
                         entry.arguments = serialized;
                         self.gemini_streamed_calls = true;
                     }

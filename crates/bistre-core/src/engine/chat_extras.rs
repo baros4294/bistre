@@ -102,11 +102,8 @@ pub(crate) fn export_chats_zip(
     let mut guard = bistre_protocol::TempFileGuard::new(tmp.clone());
     let file = std::fs::File::create(&tmp).map_err(io_err("zip_create"))?;
     bistre_protocol::restrict_file_permissions(&tmp).map_err(io_err("zip_perms"))?;
-    let mut zip = zip::ZipWriter::new(file);
-    let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated)
-        .large_file(true);
-    zip.start_file(CHATS_FILE, opts)
+    let mut zip = crate::platform::mini_zip::MiniZipWriter::new(file);
+    zip.start_file(CHATS_FILE, true)
         .map_err(|_| invalid("zip_write"))?;
     zip.write_all(json.as_bytes())
         .map_err(io_err("zip_write"))?;
@@ -125,7 +122,7 @@ pub(crate) fn export_chats_zip(
             tracing::warn!("export: a file path outside attachments/ was left out");
             continue;
         };
-        if stream_bounded_attachment_to_zip(&path, &rel, opts, &mut copy_buf, &mut zip)? {
+        if stream_bounded_attachment_to_zip(&path, &rel, &mut copy_buf, &mut zip)? {
             count = count.saturating_add(1);
         }
     }
@@ -142,9 +139,8 @@ pub(crate) fn export_chats_zip(
 fn stream_bounded_attachment_to_zip(
     path: &Path,
     rel: &str,
-    opts: zip::write::SimpleFileOptions,
     buf: &mut [u8],
-    zip: &mut zip::ZipWriter<std::fs::File>,
+    zip: &mut crate::platform::mini_zip::MiniZipWriter<std::fs::File>,
 ) -> BistreResult<bool> {
     let (src, expected) =
         match crate::platform::storage_gc::open_regular_bounded_file(path, MAX_ATTACHMENT_BYTES) {
@@ -157,7 +153,7 @@ fn stream_bounded_attachment_to_zip(
                 return Ok(false);
             }
         };
-    zip.start_file(rel.replace('\\', "/"), opts)
+    zip.start_file(rel.replace('\\', "/"), true)
         .map_err(|_| invalid("zip_write"))?;
     let mut limited = src.take(expected);
     loop {
@@ -185,24 +181,25 @@ pub(crate) fn import_chats_zip(
     if !meta.is_file() || meta.len() > MAX_CHATS_ZIP_BYTES {
         return Err(invalid("import_too_large"));
     }
-    let mut zip = zip::ZipArchive::new(file).map_err(|_| invalid("zip_unreadable"))?;
+    let mut zip = crate::platform::mini_zip::MiniZipArchive::new(file)
+        .map_err(|_| invalid("zip_unreadable"))?;
     if zip.len() > MAX_CHATS_ZIP_ENTRIES {
         return Err(invalid("import_too_large"));
     }
     let chats = {
-        let mut entry = zip
-            .by_name(CHATS_FILE)
-            .map_err(|_| invalid("zip_without_chats"))?;
-        let mut text = String::new();
-        entry
-            .by_ref()
-            .take(MAX_CHATS_JSON_BYTES + 1)
-            .read_to_string(&mut text)
+        let idx = zip
+            .find_index(CHATS_FILE)
+            .ok_or_else(|| invalid("zip_without_chats"))?;
+        let raw = zip
+            .read_entry_bounded(
+                idx,
+                usize::try_from(MAX_CHATS_JSON_BYTES + 1).unwrap_or(usize::MAX),
+            )
             .map_err(|_| invalid("zip_unreadable"))?;
-        if u64::try_from(text.len()).unwrap_or(u64::MAX) > MAX_CHATS_JSON_BYTES {
+        if u64::try_from(raw.len()).unwrap_or(u64::MAX) > MAX_CHATS_JSON_BYTES {
             return Err(invalid("import_too_large"));
         }
-        text
+        String::from_utf8(raw).map_err(|_| invalid("zip_unreadable"))?
     };
     let archive: Value = serde_json::from_str(&chats).map_err(|_| invalid("zip_unreadable"))?;
     let referenced =
@@ -326,11 +323,10 @@ mod tests {
         assert_eq!(files.len(), 1);
 
         let bad = src_dir.path().join("bad.zip");
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&bad)?);
-        let opts = zip::write::SimpleFileOptions::default();
-        zip.start_file(CHATS_FILE, opts)?;
+        let mut zip = crate::platform::mini_zip::MiniZipWriter::new(std::fs::File::create(&bad)?);
+        zip.start_file(CHATS_FILE, true)?;
         zip.write_all(crate::storage_files::export_all_threads_json(&src)?.as_bytes())?;
-        zip.start_file(att.blob_rel_path.clone(), opts)?;
+        zip.start_file(att.blob_rel_path.clone(), true)?;
         zip.write_all(b"changed")?;
         zip.finish()?;
         let fresh = StorageHandle::open(dest_dir.path().join("c.sqlite"))?;

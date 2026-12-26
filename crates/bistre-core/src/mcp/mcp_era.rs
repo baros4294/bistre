@@ -63,16 +63,6 @@ pub(crate) fn sanitize_mcp_tool_metadata(
     Some((name, desc, schema))
 }
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WireTool {
-    name: String,
-    #[serde(default)]
-    description: Option<String>,
-    #[serde(default)]
-    input_schema: Option<Value>,
-}
-
 /// Normalizes, sanitizes, bounds (`MAX_MCP_TOOLS_PER_SERVER`), and deterministically sorts raw
 /// MCP tool entries (`D1-04`, `D2-2`).
 pub(crate) fn canonicalize_tools_bounded(
@@ -84,11 +74,16 @@ pub(crate) fn canonicalize_tools_bounded(
         .iter()
         .take(MAX_MCP_TOOLS_PER_SERVER.saturating_mul(2))
         .filter_map(|raw| {
-            let Ok(tool) = bistre_protocol::from_json_value::<WireTool>(raw) else {
-                return None;
+            let obj = raw.as_object()?;
+            let raw_name = obj.get("name")?.as_str()?;
+            let raw_desc = match obj.get("description") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(s)) => Some(s.clone()),
+                Some(_) => return None,
             };
+            let raw_schema = obj.get("inputSchema").filter(|v| !v.is_null()).cloned();
             let (name, description, input_schema) =
-                sanitize_mcp_tool_metadata(&tool.name, tool.description, tool.input_schema)?;
+                sanitize_mcp_tool_metadata(raw_name, raw_desc, raw_schema)?;
             Some(crate::mcp::McpDiscoveredTool {
                 server_id: server_id.to_owned(),
                 cache_ttl_ms: cache.ttl_ms,

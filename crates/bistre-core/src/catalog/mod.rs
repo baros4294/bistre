@@ -3,6 +3,7 @@ mod catalog_bridge_tests;
 pub(crate) mod engine_catalog;
 pub(crate) mod prompts;
 pub(crate) mod registry;
+mod registry_cache_codec;
 pub(crate) mod registry_parse;
 pub(crate) mod settings_bundle;
 pub(crate) mod settings_import_guard;

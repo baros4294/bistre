@@ -13,7 +13,7 @@ use bistre_protocol::{BistreResult, NodeRole, StorageFileEntry, ThreadMode};
 use bistre_storage::{
     ImportedNodeInput, ImportedThreadInput, StorageHandle, sanitize_portable_meta,
 };
-use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 
 pub(crate) use super::storage_gc::clean_unused_storage_files;
 use crate::net::is_windows_unc_path;
@@ -203,63 +203,150 @@ pub(super) fn is_stale_update(_rel_path: &str) -> bool {
 /// Intentionally excluded local/ephemeral tables (schemas v6..v16): `agent_runs`, `run_steps`,
 /// `agent_run_chunks`, `steering_queue`, `workspace_checkpoints`, `background_tasks`,
 /// `engine_events_log`, `wallet_ledger`, `ota_state`, `nodes_fts*`, and opaque provider signatures.
-#[derive(Debug, Serialize, Deserialize)]
-struct ChatArchiveBundle {
-    format_version: u32,
-    exported_at_ms: i64,
-    threads: Vec<ExportedThreadBundle>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug)]
 struct ExportedThreadMeta {
     title: String,
     mode: ThreadMode,
-    #[serde(default)]
     topic: String,
-    #[serde(default)]
     is_pinned: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     active_head_node_id: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 struct ExportedThreadBundle {
-    #[serde(flatten)]
     meta: ExportedThreadMeta,
     nodes: Vec<ExportedNodeBundle>,
 }
 
-impl<'de> Deserialize<'de> for ExportedThreadBundle {
-    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        struct NodesOnly {
-            nodes: Vec<ExportedNodeBundle>,
-        }
-        let raw = Box::<serde_json::value::RawValue>::deserialize(de)?;
-        let meta = serde_json::from_str(raw.get()).map_err(serde::de::Error::custom)?;
-        let nodes_only: NodesOnly =
-            serde_json::from_str(raw.get()).map_err(serde::de::Error::custom)?;
-        Ok(Self {
-            meta,
-            nodes: nodes_only.nodes,
-        })
-    }
-}
-
-#[derive(Debug, Deserialize)]
-struct LegacySingleThreadExport {
-    thread: ExportedThreadMeta,
-    nodes: Vec<ExportedNodeBundle>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug)]
 struct ExportedNodeBundle {
     id: String,
     parent_id: Option<String>,
     role: NodeRole,
     content: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     provider_meta_json: Option<String>,
+}
+
+fn parse_thread_mode(v: &Value) -> Option<ThreadMode> {
+    let Ok(raw) = serde_json::to_string(v) else {
+        return None;
+    };
+    match serde_json::from_str(&raw) {
+        Ok(val) => Some(val),
+        Err(_) => None,
+    }
+}
+
+fn parse_node_role(v: &Value) -> Option<NodeRole> {
+    let Ok(raw) = serde_json::to_string(v) else {
+        return None;
+    };
+    match serde_json::from_str(&raw) {
+        Ok(val) => Some(val),
+        Err(_) => None,
+    }
+}
+
+fn parse_opt_str(m: &Map<String, Value>, k: &str) -> Result<Option<String>, ()> {
+    match m.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(()),
+    }
+}
+
+fn parse_exported_meta(m: &Map<String, Value>) -> Option<ExportedThreadMeta> {
+    let title = m.get("title")?.as_str()?.to_owned();
+    let mode = parse_thread_mode(m.get("mode")?)?;
+    let topic = match m.get("topic") {
+        None => String::new(),
+        Some(Value::String(s)) => s.clone(),
+        Some(_) => return None,
+    };
+    let is_pinned = match m.get("is_pinned") {
+        None => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return None,
+    };
+    let Ok(active_head_node_id) = parse_opt_str(m, "active_head_node_id") else {
+        return None;
+    };
+    Some(ExportedThreadMeta {
+        title,
+        mode,
+        topic,
+        is_pinned,
+        active_head_node_id,
+    })
+}
+
+fn parse_exported_nodes(v: &Value) -> Option<Vec<ExportedNodeBundle>> {
+    let arr = v.as_array()?;
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let m = item.as_object()?;
+        let Ok(parent_id) = parse_opt_str(m, "parent_id") else {
+            return None;
+        };
+        let Ok(provider_meta_json) = parse_opt_str(m, "provider_meta_json") else {
+            return None;
+        };
+        out.push(ExportedNodeBundle {
+            id: m.get("id")?.as_str()?.to_owned(),
+            parent_id,
+            role: parse_node_role(m.get("role")?)?,
+            content: m.get("content")?.as_str()?.to_owned(),
+            provider_meta_json,
+        });
+    }
+    Some(out)
+}
+
+fn parse_exported_thread_bundle(v: &Value) -> Option<ExportedThreadBundle> {
+    let m = v.as_object()?;
+    Some(ExportedThreadBundle {
+        meta: parse_exported_meta(m)?,
+        nodes: parse_exported_nodes(m.get("nodes")?)?,
+    })
+}
+
+fn exported_thread_to_value(b: &ExportedThreadBundle) -> BistreResult<Value> {
+    let mode_raw =
+        serde_json::to_string(&b.meta.mode).map_err(|_| internal_err("export_threads_json"))?;
+    let mode_val: Value =
+        serde_json::from_str(&mode_raw).map_err(|_| internal_err("export_threads_json"))?;
+    let mut nodes = Vec::with_capacity(b.nodes.len());
+    for n in &b.nodes {
+        let role_raw =
+            serde_json::to_string(&n.role).map_err(|_| internal_err("export_threads_json"))?;
+        let role_val: Value =
+            serde_json::from_str(&role_raw).map_err(|_| internal_err("export_threads_json"))?;
+        let mut nm = Map::new();
+        nm.insert("id".to_owned(), Value::String(n.id.clone()));
+        nm.insert(
+            "parent_id".to_owned(),
+            n.parent_id.clone().map_or(Value::Null, Value::String),
+        );
+        nm.insert("role".to_owned(), role_val);
+        nm.insert("content".to_owned(), Value::String(n.content.clone()));
+        if let Some(meta) = &n.provider_meta_json {
+            nm.insert("provider_meta_json".to_owned(), Value::String(meta.clone()));
+        }
+        nodes.push(Value::Object(nm));
+    }
+    let mut tm = Map::new();
+    tm.insert("title".to_owned(), Value::String(b.meta.title.clone()));
+    tm.insert("mode".to_owned(), mode_val);
+    tm.insert("topic".to_owned(), Value::String(b.meta.topic.clone()));
+    tm.insert("is_pinned".to_owned(), Value::Bool(b.meta.is_pinned));
+    if let Some(head) = &b.meta.active_head_node_id {
+        tm.insert(
+            "active_head_node_id".to_owned(),
+            Value::String(head.clone()),
+        );
+    }
+    tm.insert("nodes".to_owned(), Value::Array(nodes));
+    Ok(Value::Object(tm))
 }
 
 use crate::platform::archive_validate::validate_imported_attachments_meta;
@@ -296,11 +383,15 @@ pub(crate) fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<S
                 .collect(),
         });
     }
-    let bundle = ChatArchiveBundle {
-        format_version: SUPPORTED_CHAT_ARCHIVE_MAX_VERSION,
-        exported_at_ms: crate::engine_runs::utc_now_unix_ms(),
-        threads: exported,
-    };
+    let threads_val: Vec<Value> = exported
+        .iter()
+        .map(exported_thread_to_value)
+        .collect::<BistreResult<_>>()?;
+    let bundle = json!({
+        "format_version": SUPPORTED_CHAT_ARCHIVE_MAX_VERSION,
+        "exported_at_ms": crate::engine_runs::utc_now_unix_ms(),
+        "threads": threads_val,
+    });
     serde_json::to_string_pretty(&bundle).map_err(|_| internal_err("export_threads_json"))
 }
 
@@ -311,23 +402,36 @@ pub(crate) fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> Bi
     if raw_json.len() > MAX_IMPORT_JSON_BYTES {
         return Err(invalid_input("import_too_large"));
     }
-    let bundles: Vec<ExportedThreadBundle> = if let Ok(multi) =
-        serde_json::from_str::<ChatArchiveBundle>(raw_json)
+    let parsed: Value =
+        serde_json::from_str(raw_json).map_err(|_| invalid_input("import_threads_invalid_json"))?;
+    let Some(root) = parsed.as_object() else {
+        return Err(invalid_input("import_threads_invalid_json"));
+    };
+    let bundles: Vec<ExportedThreadBundle> = if let Some(fv_val) = root.get("format_version")
+        && let Some(fv_u64) = fv_val.as_u64()
+        && let Ok(format_version) = u32::try_from(fv_u64)
+        && root.get("exported_at_ms").and_then(Value::as_i64).is_some()
+        && let Some(threads_arr) = root.get("threads").and_then(Value::as_array)
     {
-        if multi.format_version == 0 || multi.format_version > SUPPORTED_CHAT_ARCHIVE_MAX_VERSION {
+        if format_version == 0 || format_version > SUPPORTED_CHAT_ARCHIVE_MAX_VERSION {
             return Err(invalid_input(format!(
-                "import_unsupported_version:v{}",
-                multi.format_version
+                "import_unsupported_version:v{format_version}"
             )));
         }
-        multi.threads
-    } else if let Ok(single) = serde_json::from_str::<ExportedThreadBundle>(raw_json) {
+        threads_arr
+            .iter()
+            .map(|t| {
+                parse_exported_thread_bundle(t)
+                    .ok_or_else(|| invalid_input("import_threads_invalid_json"))
+            })
+            .collect::<BistreResult<_>>()?
+    } else if let Some(single) = parse_exported_thread_bundle(&parsed) {
         vec![single]
-    } else if let Ok(legacy) = serde_json::from_str::<LegacySingleThreadExport>(raw_json) {
-        vec![ExportedThreadBundle {
-            meta: legacy.thread,
-            nodes: legacy.nodes,
-        }]
+    } else if let Some(thread_obj) = root.get("thread").and_then(Value::as_object)
+        && let Some(meta) = parse_exported_meta(thread_obj)
+        && let Some(nodes) = root.get("nodes").and_then(parse_exported_nodes)
+    {
+        vec![ExportedThreadBundle { meta, nodes }]
     } else {
         return Err(invalid_input("import_threads_invalid_json"));
     };

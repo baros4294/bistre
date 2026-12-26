@@ -407,8 +407,7 @@ pub(crate) fn image_reply_media(reply: &Value) -> Vec<MediaRef> {
 
 /// Which video job API a provider speaks; an `OpenAI`-shaped provider that answers 404 on
 /// one is tried on the next.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum VideoApi {
     /// `POST /videos`, poll `GET /videos/{id}`.
     Videos,

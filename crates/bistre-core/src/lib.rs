@@ -40,6 +40,8 @@ pub use media::{attachments, remote_cleanup};
 pub use ota::release_cli::run_ota_manifest_cli;
 #[cfg(feature = "desktop-host")]
 pub use platform::desktop_helpers;
+#[doc(hidden)]
+pub use platform::mini_zip;
 pub use platform::{data_wipe, net, process_util, url_parse, vault_key};
 pub use providers::{credentials, privacy_policy};
 pub use tools::{
