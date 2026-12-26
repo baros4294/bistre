@@ -1999,6 +1999,9 @@ jobs:
             "https://repo1.maven.org/maven2"
             "https://maven-central.storage-download.googleapis.com/maven2"
           )
+          # Exclude both compileFlutterBuildDebug and copyFlutterAssetsDebug together:
+          # CopyFlutterAssetsTask validates intermediates/flutter/debug as an input directory,
+          # which does not exist on a clean build when compileFlutterBuildDebug is excluded.
           offline_tried=0
           if [ "${GRADLE_CACHE_HIT:-}" = "true" ]; then
             offline_tried=1
