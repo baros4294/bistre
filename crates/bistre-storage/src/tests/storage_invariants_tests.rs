@@ -420,3 +420,133 @@ fn nodes_payload_json_not_null_enforced() -> TestResult {
     assert!(msg.contains("nodes.payload_json"), "unexpected msg: {msg}");
     Ok(())
 }
+
+fn count_prod_sloc(src: &str) -> usize {
+    let mut in_block_comment = false;
+    let mut count = 0;
+    for line in src.lines() {
+        let trimmed = line.trim();
+        if in_block_comment {
+            if let Some(idx) = trimmed.find("*/") {
+                in_block_comment = false;
+                let rest = trimmed.get(idx + 2..).unwrap_or("").trim();
+                if !rest.is_empty() && !rest.starts_with("//") {
+                    count += 1;
+                }
+            }
+            continue;
+        }
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            continue;
+        }
+        if trimmed.starts_with("/*") {
+            if !trimmed.contains("*/") {
+                in_block_comment = true;
+            }
+            continue;
+        }
+        count += 1;
+    }
+    count
+}
+
+fn collect_prod_rs_files(
+    dir: &std::path::Path,
+    src_root: &std::path::Path,
+    out: &mut Vec<(String, std::path::PathBuf)>,
+) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let file_type = entry.file_type()?;
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if file_type.is_dir() {
+            if name != "tests" {
+                collect_prod_rs_files(&path, src_root, out)?;
+            }
+            continue;
+        }
+        if path
+            .extension()
+            .is_none_or(|ext| !ext.eq_ignore_ascii_case("rs"))
+            || name == "tests.rs"
+            || name.ends_with("_tests.rs")
+        {
+            continue;
+        }
+        let rel = path
+            .strip_prefix(src_root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        out.push((rel, path));
+    }
+    Ok(())
+}
+
+#[test]
+fn bistre_storage_prod_files_stay_within_sloc_budget() -> TestResult {
+    const MAX_PROD_SLOC: usize = 450;
+    const MIN_PROD_SLOC: usize = 30;
+
+    let src_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    collect_prod_rs_files(&src_root, &src_root, &mut files)?;
+
+    let mut checked = std::collections::BTreeSet::new();
+    let mut violations = Vec::new();
+    for (rel, path) in files {
+        let src = std::fs::read_to_string(&path)?;
+        let sloc = count_prod_sloc(&src);
+        let is_mod = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n == "mod.rs");
+        if sloc > MAX_PROD_SLOC {
+            violations.push(format!(
+                "crates/bistre-storage/src/{rel}: {sloc} prod SLOC (budget <= {MAX_PROD_SLOC})"
+            ));
+        } else if !is_mod && sloc < MIN_PROD_SLOC {
+            violations.push(format!(
+                "crates/bistre-storage/src/{rel}: {sloc} prod SLOC (no <{MIN_PROD_SLOC}-SLOC splinters)"
+            ));
+        }
+        checked.insert(rel);
+    }
+
+    assert!(
+        violations.is_empty(),
+        "bistre-storage SLOC budget violations:\n{}",
+        violations.join("\n")
+    );
+    assert!(
+        checked.len() >= 40,
+        "expected at least 40 production files under crates/bistre-storage/src/, found {}",
+        checked.len()
+    );
+    for required in [
+        "lib.rs",
+        "writer.rs",
+        "query_util.rs",
+        "hybrid_search.rs",
+        "search/mod.rs",
+        "search/tokenizer.rs",
+        "search/sql_builder.rs",
+        "search/maintenance.rs",
+        "schema/mod.rs",
+        "schema/ddl.rs",
+        "thread_queries/mod.rs",
+        "thread_queries/branch.rs",
+        "durability/mod.rs",
+        "durability/sentinel.rs",
+        "durability/integrity.rs",
+    ] {
+        assert!(
+            checked.contains(required),
+            "expected {required} to be covered by SLOC guard"
+        );
+    }
+    Ok(())
+}

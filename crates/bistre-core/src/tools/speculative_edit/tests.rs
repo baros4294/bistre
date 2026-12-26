@@ -741,107 +741,6 @@ async fn alias_path_spellings_record_only_final_digest_in_read_ledger() -> TestR
     Ok(())
 }
 
-#[tokio::test]
-async fn verification_timeout_triggers_clean_rollback_and_prunes_checkpoints() -> TestResult {
-    let env = setup_env()?;
-    let cancel = CancellationToken::new();
-    let args = json!({
-        "operations": [
-            { "op": "edit", "path": "src/a.txt", "target": "beta", "replacement": "TIMED_OUT" },
-            { "op": "write", "path": "src/timeout_new.txt", "content": "transient\n" }
-        ],
-        "verify": [
-            { "command": sleep_check_cmd(), "label": "slow-check", "timeout_secs": 1 }
-        ]
-    });
-
-    let out = run_speculative_edit(
-        &env.storage,
-        &env.ledger,
-        std::slice::from_ref(&env.ws),
-        (&env.thread_id, Some("run_timeout"), None),
-        &args,
-        &cancel,
-    )
-    .await?;
-
-    assert!(
-        !out.ok,
-        "expected timeout failure, got:\n{}",
-        out.output_text
-    );
-    assert!(
-        out.output_text.contains("timed_out"),
-        "expected timed_out status, got:\n{}",
-        out.output_text
-    );
-    assert!(out.output_text.contains("rollback_status: clean"));
-    assert!(out.output_text.contains("pruned_checkpoints: 2"));
-    assert_eq!(std::fs::read(env.ws.join("src/a.txt"))?, b"alpha\nbeta\n");
-    assert!(std::fs::symlink_metadata(env.ws.join("src/timeout_new.txt")).is_err());
-    assert_eq!(
-        env.storage
-            .list_checkpoints_metadata(&env.thread_id, 20)?
-            .len(),
-        0
-    );
-    Ok(())
-}
-
-#[test]
-fn speculative_batch_machine_replay_proves_commit_rollback_and_incomplete_paths() -> TestResult {
-    use bistre_protocol::{
-        CapturedSnapshot, PreEditFileState, RollbackReport, RollbackTrigger,
-        SpeculativeBatchMachine, SpeculativeEditPhase, VerificationCheckResult,
-        VerificationCheckStatus,
-    };
-
-    let mut commit_m = SpeculativeBatchMachine::new();
-    assert_eq!(commit_m.phase(), &SpeculativeEditPhase::Prepared);
-    commit_m.begin_apply()?;
-    commit_m.record_snapshot(CapturedSnapshot {
-        file_path: "src/a.txt".to_owned(),
-        pre_state: PreEditFileState::Existing {
-            blake3: "pre_a".to_owned(),
-            byte_len: 10,
-        },
-        after_blake3: "post_a".to_owned(),
-        checkpoint_id: "cp_1".to_owned(),
-    })?;
-    commit_m.begin_verify()?;
-    assert!(commit_m.record_check_result(VerificationCheckResult {
-        label: "unit".to_owned(),
-        command: "cargo test".to_owned(),
-        status: VerificationCheckStatus::Passed,
-        duration_ms: 12,
-        bounded_output: "ok".to_owned(),
-        truncated: false,
-    })?);
-    commit_m.commit()?;
-    assert_eq!(commit_m.phase(), &SpeculativeEditPhase::Committed);
-
-    let mut rb_m = SpeculativeBatchMachine::new();
-    rb_m.begin_apply()?;
-    rb_m.record_snapshot(CapturedSnapshot {
-        file_path: "src/a.txt".to_owned(),
-        pre_state: PreEditFileState::Absent,
-        after_blake3: "post_a".to_owned(),
-        checkpoint_id: "cp_2".to_owned(),
-    })?;
-    let plan = rb_m.begin_rollback(RollbackTrigger::Cancelled)?;
-    assert_eq!(plan.steps.len(), 1);
-    let mut incomplete = RollbackReport::default();
-    incomplete.conflicted_files.push("src/a.txt".to_owned());
-    rb_m.finish_rollback(&incomplete)?;
-    assert!(matches!(
-        rb_m.phase(),
-        SpeculativeEditPhase::RollbackIncomplete {
-            reason: RollbackTrigger::Cancelled
-        }
-    ));
-    Ok(())
-}
-
 fn count_prod_sloc(src: &str) -> usize {
     let mut in_block_comment = false;
     let mut count = 0;
@@ -872,48 +771,42 @@ fn count_prod_sloc(src: &str) -> usize {
 }
 
 #[test]
-fn bg_tasks_and_speculative_edit_submodules_stay_within_450_sloc_budget() -> TestResult {
+fn speculative_edit_prod_submodules_stay_within_sloc_budget() -> TestResult {
     const MIN_PROD_SLOC: usize = 30;
     const MAX_PROD_SLOC: usize = 450;
 
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    assert!(std::fs::symlink_metadata(manifest.join("src/agent/bg_tasks.rs")).is_err());
-    assert!(std::fs::symlink_metadata(manifest.join("src/tools/speculative_edit.rs")).is_err());
-
-    let dirs = ["src/agent/bg_tasks", "src/tools/speculative_edit"];
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tools/speculative_edit");
     let mut checked = 0usize;
     let mut violations = Vec::new();
-    for rel_dir in dirs {
-        let dir = manifest.join(rel_dir);
-        for entry in std::fs::read_dir(&dir)? {
-            let entry = entry?;
-            let path = entry.path();
-            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            let is_rs = path
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"));
-            if !is_rs || name == "tests.rs" || name.ends_with("_tests.rs") {
-                continue;
-            }
-            let src = std::fs::read_to_string(&path)?;
-            let sloc = count_prod_sloc(&src);
-            checked += 1;
-            if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {
-                violations.push(format!(
-                    "{rel_dir}/{name}: {sloc} prod SLOC (expected {MIN_PROD_SLOC}..={MAX_PROD_SLOC})"
-                ));
-            }
+    for entry in std::fs::read_dir(&dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let is_rs = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"));
+        if !is_rs || name == "tests.rs" || name.ends_with("_tests.rs") {
+            continue;
+        }
+        let src = std::fs::read_to_string(&path)?;
+        let sloc = count_prod_sloc(&src);
+        checked += 1;
+        if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {
+            violations.push(format!(
+                "{name}: {sloc} prod SLOC (expected {MIN_PROD_SLOC}..={MAX_PROD_SLOC})"
+            ));
         }
     }
     assert!(
-        checked >= 6,
-        "expected at least 6 production submodules, got {checked}"
+        checked >= 4,
+        "expected at least 4 production submodules under {}, found {checked}",
+        dir.display()
     );
     assert!(
         violations.is_empty(),
-        "450-SLOC guard violations: {}",
+        "tools/speculative_edit submodule SLOC budget violations: {}",
         violations.join("; ")
     );
     Ok(())

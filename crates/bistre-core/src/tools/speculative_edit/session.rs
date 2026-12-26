@@ -1,4 +1,5 @@
-//! RAII speculative edit session, deterministic state transitions, and conflict-checked rollback.
+//! RAII transaction session, state-machine ownership, and framed tool output builders
+//! for checkpoint-verified speculative edits.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -6,14 +7,15 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bistre_protocol::{
-    BistreResult, CapturedSnapshot, DiagnosticKey, RollbackAction, RollbackPlan, RollbackReport,
-    RollbackTrigger, SpeculativeBatchMachine, VerificationCheckResult,
+    BistreResult, CapturedSnapshot, DiagnosticKey, RollbackReport, RollbackTrigger,
+    SpeculativeBatchMachine, SpeculativeEditOutcome, ToolRiskTier, VerificationCheckResult,
+    format_rollback_confirmation, format_speculative_summary,
 };
 use bistre_storage::StorageHandle;
 
-use super::{build_commit_output, build_rollback_output};
-use crate::tools::rewind::{ConflictedRestoreOutcome, restore_file_checked};
-use crate::tools::{ReadLedger, ToolExecutionOutput};
+use super::rollback::execute_rollback_plan;
+use crate::tools::untrusted::wrap_untrusted;
+use crate::tools::{OutputTrustPolicy, ReadLedger, ToolExecutionOutput};
 
 pub(super) struct PreImageEntry {
     pub(super) root: PathBuf,
@@ -29,9 +31,9 @@ pub(super) struct SpeculativeEditSession {
     pub(super) read_ledger: Arc<ReadLedger>,
     thread_id: String,
     machine: SpeculativeBatchMachine,
-    pub(super) pre_images: HashMap<String, PreImageEntry>,
-    pub(super) final_digests: HashMap<String, Option<String>>,
-    pub(super) diffs: Vec<String>,
+    pre_images: HashMap<String, PreImageEntry>,
+    final_digests: HashMap<String, Option<String>>,
+    diffs: Vec<String>,
     started: Instant,
     settled: bool,
 }
@@ -58,8 +60,24 @@ impl SpeculativeEditSession {
         })
     }
 
+    pub(super) fn has_pre_image(&self, snap_key: &str) -> bool {
+        self.pre_images.contains_key(snap_key)
+    }
+
+    pub(super) fn insert_pre_image(&mut self, snap_key: String, entry: PreImageEntry) {
+        self.pre_images.insert(snap_key, entry);
+    }
+
     pub(super) fn record_snapshot(&mut self, snapshot: CapturedSnapshot) -> BistreResult<()> {
         self.machine.record_snapshot(snapshot)
+    }
+
+    pub(super) fn record_final_digest(&mut self, snap_key: String, digest: Option<String>) {
+        self.final_digests.insert(snap_key, digest);
+    }
+
+    pub(super) fn push_diff(&mut self, diff: String) {
+        self.diffs.push(diff);
     }
 
     pub(super) fn begin_verify(&mut self) -> BistreResult<()> {
@@ -142,81 +160,81 @@ impl Drop for SpeculativeEditSession {
     }
 }
 
-fn execute_rollback_plan(
-    storage: &StorageHandle,
-    plan: &RollbackPlan,
-    pre_images: &HashMap<String, PreImageEntry>,
-) -> RollbackReport {
-    let mut report = RollbackReport::default();
-    let mut prunable_ids: Vec<String> = Vec::new();
-    for step in &plan.steps {
-        let Some(entry) = pre_images.get(&step.file_path) else {
-            report.failed_files.push(step.file_path.clone());
-            continue;
-        };
-        if step.action == RollbackAction::Unknown {
-            report.failed_files.push(step.file_path.clone());
-            continue;
-        }
-        let res = restore_file_checked(
-            &entry.root,
-            &entry.rel,
-            &step.expected_pre_blake3,
-            &step.expected_after_blake3,
-            entry.bytes.as_deref(),
-        );
-        match res {
-            Ok(ConflictedRestoreOutcome::Restored) => {
-                report.restored_files.push(step.file_path.clone());
-                prunable_ids.extend(step.checkpoint_ids.iter().cloned());
-            }
-            Ok(ConflictedRestoreOutcome::Deleted) => {
-                report.deleted_files.push(step.file_path.clone());
-                prunable_ids.extend(step.checkpoint_ids.iter().cloned());
-            }
-            Ok(ConflictedRestoreOutcome::AlreadyRestored) => {
-                match step.action {
-                    RollbackAction::RestoreContent => {
-                        report.restored_files.push(step.file_path.clone());
-                    }
-                    RollbackAction::DeleteCreatedFile => {
-                        report.deleted_files.push(step.file_path.clone());
-                    }
-                    RollbackAction::Unknown => {}
-                }
-                prunable_ids.extend(step.checkpoint_ids.iter().cloned());
-            }
-            Ok(ConflictedRestoreOutcome::Conflict) => {
-                tracing::warn!(
-                    key = DiagnosticKey::ToolStaleRead.as_key(),
-                    file_path = %step.file_path,
-                    "speculative_edit rollback skipped conflicted file; retaining checkpoint"
-                );
-                report.conflicted_files.push(step.file_path.clone());
-            }
-            Err(err) => {
-                tracing::error!(
-                    key = err.key.as_key(),
-                    file_path = %step.file_path,
-                    error = ?err,
-                    "speculative_edit rollback failed for file; retaining checkpoint"
-                );
-                report.failed_files.push(step.file_path.clone());
-            }
+fn build_commit_output(
+    outcome: &SpeculativeEditOutcome,
+    diffs: &[String],
+    started: Instant,
+) -> ToolExecutionOutput {
+    let summary = format_speculative_summary(outcome);
+    let sections = vec![
+        "status: committed".to_owned(),
+        format!("files: {}", outcome.committed_files.join(", ")),
+        format!("checkpoints: {}", outcome.checkpoint_ids.join(", ")),
+    ];
+    let mut out = build_speculative_output(
+        true,
+        summary,
+        sections,
+        &outcome.verification_results,
+        started,
+    );
+    out.checkpoint_id = outcome.checkpoint_ids.first().cloned();
+    if !diffs.is_empty() {
+        out.diff_text = Some(diffs.join("\n"));
+    }
+    out
+}
+
+fn build_rollback_output(
+    outcome: &SpeculativeEditOutcome,
+    started: Instant,
+) -> ToolExecutionOutput {
+    let summary = format_speculative_summary(outcome);
+    let mut sections = vec![format!("status: {summary}")];
+    if let Some(ref rb) = outcome.rollback {
+        sections.push(format_rollback_confirmation(rb));
+    }
+    build_speculative_output(
+        false,
+        summary,
+        sections,
+        &outcome.verification_results,
+        started,
+    )
+}
+
+fn build_speculative_output(
+    ok: bool,
+    summary: String,
+    mut sections: Vec<String>,
+    checks: &[VerificationCheckResult],
+    started: Instant,
+) -> ToolExecutionOutput {
+    append_framed_checks(&mut sections, checks);
+    let mut out = ToolExecutionOutput::simple(
+        "speculative_edit",
+        ToolRiskTier::Tier2ExternalSideEffect,
+        ok,
+        summary,
+        sections.join("\n"),
+    )
+    .with_duration(started);
+    out.trust_policy = OutputTrustPolicy::AlreadyFramed;
+    out
+}
+
+fn append_framed_checks(sections: &mut Vec<String>, checks: &[VerificationCheckResult]) {
+    for (idx, check) in checks.iter().enumerate() {
+        sections.push(format!(
+            "verify[{idx}]: {} | command: {} | duration_ms: {} | truncated: {}",
+            check.status.summary_label(),
+            check.command,
+            check.duration_ms,
+            check.truncated
+        ));
+        if !check.bounded_output.trim().is_empty() {
+            let source = format!("speculative_edit:verify:{idx}");
+            sections.push(wrap_untrusted(&source, &check.bounded_output));
         }
     }
-    if !prunable_ids.is_empty() {
-        match storage.delete_workspace_checkpoints(prunable_ids.clone()) {
-            Ok(_) => report.pruned_checkpoint_ids = prunable_ids,
-            Err(err) => {
-                tracing::error!(
-                    key = err.key.as_key(),
-                    %err,
-                    "failed to prune rolled-back speculative checkpoints"
-                );
-                report.unpruned_checkpoint_ids = prunable_ids;
-            }
-        }
-    }
-    report
 }

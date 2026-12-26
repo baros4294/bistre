@@ -2,12 +2,16 @@
 //! explicit verification command execution, and automatic rollback with checkpoint pruning.
 
 #[cfg(feature = "desktop-host")]
-mod session;
+mod apply;
 #[cfg(feature = "desktop-host")]
-mod staging;
+mod rollback;
+#[cfg(feature = "desktop-host")]
+mod session;
 #[cfg(feature = "desktop-host")]
 mod verify;
 
+#[cfg(feature = "desktop-host")]
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 #[cfg(feature = "desktop-host")]
@@ -15,22 +19,17 @@ use std::time::Instant;
 
 use bistre_protocol::BistreResult;
 #[cfg(feature = "desktop-host")]
-use bistre_protocol::{
-    SpeculativeEditOutcome, SpeculativeEditRequest, ToolRiskTier, VerificationCheckResult,
-    format_rollback_confirmation, format_speculative_summary, validate_speculative_request,
-};
+use bistre_protocol::{SpeculativeEditRequest, validate_speculative_request};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
-#[cfg(feature = "desktop-host")]
-use self::session::SpeculativeEditSession;
 use crate::mcp::mcp_cancel::CancellationToken;
 use crate::tool_spill::err_invalid;
 #[cfg(feature = "desktop-host")]
-use crate::tools::OutputTrustPolicy;
+use crate::tool_spill::{err_not_found, err_tier};
 use crate::tools::secret_paths::{is_forbidden_secret_path, shell_command_targets_secret_path};
 #[cfg(feature = "desktop-host")]
-use crate::tools::untrusted::wrap_untrusted;
+use crate::tools::secret_paths::{normalize_rel, verify_no_reparse_ancestors};
 use crate::tools::{ReadLedger, ToolExecutionOutput};
 
 /// Canonical JSON schema for the `speculative_edit` built-in tool.
@@ -98,23 +97,28 @@ pub(crate) async fn run_speculative_edit(
     let req: SpeculativeEditRequest = bistre_protocol::from_json_value(args)
         .map_err(|_| err_invalid("invalid_speculative_request"))?;
     validate_speculative_request(&req)?;
-    let primary = staging::preflight_confinement(roots, &req, cancel)?;
+    let (primary, resolved_paths) = preflight_confinement(roots, &req, cancel)?;
 
-    let mut session = SpeculativeEditSession::begin(
+    let mut session = session::SpeculativeEditSession::begin(
         Arc::clone(storage),
         Arc::clone(read_ledger),
         ids.0.to_owned(),
         started,
     )?;
 
-    if let Some(trigger) =
-        staging::apply_operations(roots, ids, &req.operations, cancel, &mut session)
-    {
+    if let Some(trigger) = apply::apply_operations(
+        roots,
+        ids,
+        &req.operations,
+        &resolved_paths,
+        cancel,
+        &mut session,
+    ) {
         return Ok(session.rollback(trigger));
     }
 
     if let Some(trigger) =
-        verify::run_verification_suite(primary, &req.verify, cancel, &mut session).await?
+        verify::run_verification_checks(primary, &req.verify, cancel, &mut session).await?
     {
         return Ok(session.rollback(trigger));
     }
@@ -123,71 +127,56 @@ pub(crate) async fn run_speculative_edit(
 }
 
 #[cfg(feature = "desktop-host")]
-pub(super) fn build_commit_output(
-    outcome: &SpeculativeEditOutcome,
-    diffs: &[String],
-    started: Instant,
-) -> ToolExecutionOutput {
-    let summary = format_speculative_summary(outcome);
-    let mut sections = vec![
-        "status: committed".to_owned(),
-        format!("files: {}", outcome.committed_files.join(", ")),
-        format!("checkpoints: {}", outcome.checkpoint_ids.join(", ")),
-    ];
-    append_framed_checks(&mut sections, &outcome.verification_results);
-    let mut out = ToolExecutionOutput::simple(
-        "speculative_edit",
-        ToolRiskTier::Tier2ExternalSideEffect,
-        true,
-        summary,
-        sections.join("\n"),
-    )
-    .with_duration(started);
-    out.trust_policy = OutputTrustPolicy::AlreadyFramed;
-    out.checkpoint_id = outcome.checkpoint_ids.first().cloned();
-    if !diffs.is_empty() {
-        out.diff_text = Some(diffs.join("\n"));
+fn preflight_confinement<'a>(
+    roots: &'a [PathBuf],
+    req: &SpeculativeEditRequest,
+    cancel: &CancellationToken,
+) -> BistreResult<(&'a Path, Vec<(PathBuf, String)>)> {
+    let primary = roots
+        .first()
+        .map(PathBuf::as_path)
+        .ok_or_else(|| err_not_found("no_workspace"))?;
+    if cancel.is_cancelled() {
+        return Err(crate::tool_spill::err_stream("cancelled"));
     }
-    out
-}
-
-#[cfg(feature = "desktop-host")]
-pub(super) fn build_rollback_output(
-    outcome: &SpeculativeEditOutcome,
-    started: Instant,
-) -> ToolExecutionOutput {
-    let summary = format_speculative_summary(outcome);
-    let mut sections = vec![format!("status: {summary}")];
-    if let Some(ref rb) = outcome.rollback {
-        sections.push(format_rollback_confirmation(rb));
+    let mut resolved = Vec::with_capacity(req.operations.len());
+    for op in &req.operations {
+        let (root, rel) = resolve_confined_path(roots, op.path())?;
+        let _canon = verify_no_reparse_ancestors(&root, &rel)?;
+        resolved.push((root, rel));
     }
-    append_framed_checks(&mut sections, &outcome.verification_results);
-    let mut out = ToolExecutionOutput::simple(
-        "speculative_edit",
-        ToolRiskTier::Tier2ExternalSideEffect,
-        false,
-        summary,
-        sections.join("\n"),
-    )
-    .with_duration(started);
-    out.trust_policy = OutputTrustPolicy::AlreadyFramed;
-    out
-}
-
-#[cfg(feature = "desktop-host")]
-fn append_framed_checks(sections: &mut Vec<String>, checks: &[VerificationCheckResult]) {
-    for (idx, check) in checks.iter().enumerate() {
-        sections.push(format!(
-            "verify[{idx}]: {} | command: {} | duration_ms: {} | truncated: {}",
-            check.status.summary_label(),
-            check.command,
-            check.duration_ms,
-            check.truncated
-        ));
-        if !check.bounded_output.trim().is_empty() {
-            let source = format!("speculative_edit:verify:{idx}");
-            sections.push(wrap_untrusted(&source, &check.bounded_output));
+    for check in &req.verify {
+        if shell_command_targets_secret_path(&check.command) {
+            return Err(err_tier("tier3_shell_blocked"));
         }
+    }
+    Ok((primary, resolved))
+}
+
+#[cfg(feature = "desktop-host")]
+fn resolve_confined_path(roots: &[PathBuf], raw: &str) -> BistreResult<(PathBuf, String)> {
+    let (root, rel) = crate::agent_context::resolve_workspace_path(roots, raw)
+        .ok_or_else(|| err_not_found("no_workspace"))?;
+    let clean = normalize_rel(rel);
+    if clean.is_empty() {
+        return Err(err_invalid("speculative_empty_path"));
+    }
+    if is_forbidden_secret_path(&clean) {
+        return Err(err_tier("tier3_secret_path_blocked"));
+    }
+    Ok((root.to_path_buf(), clean))
+}
+
+#[cfg(feature = "desktop-host")]
+pub(super) fn snapshot_key(roots: &[PathBuf], root: &Path, rel: &str) -> String {
+    if roots.len() <= 1 || roots.first().is_some_and(|p| p == root) {
+        rel.to_owned()
+    } else {
+        let name = root
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("workspace");
+        format!("{name}/{rel}")
     }
 }
 

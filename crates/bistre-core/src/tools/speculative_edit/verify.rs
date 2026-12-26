@@ -1,4 +1,5 @@
-//! Explicit verification command execution, timeout/cancellation classification, and output bounding.
+//! Explicit verification command execution and bounded output sanitization
+//! for speculative edit batches.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -12,7 +13,7 @@ use bistre_protocol::{
 use super::session::SpeculativeEditSession;
 use crate::mcp::mcp_cancel::CancellationToken;
 
-pub(super) async fn run_verification_suite(
+pub(super) async fn run_verification_checks(
     workspace_root: &Path,
     checks: &[VerificationCommand],
     cancel: &CancellationToken,
@@ -24,9 +25,10 @@ pub(super) async fn run_verification_suite(
             return Ok(Some(RollbackTrigger::Cancelled));
         }
         let res = run_verification_check(workspace_root, check, cancel).await;
-        let status = res.status.clone();
+        let failed_status = (!res.status.is_passed()).then(|| res.status.clone());
         let passed = session.record_check_result(res)?;
         if !passed {
+            let status = failed_status.unwrap_or(VerificationCheckStatus::Cancelled);
             let trigger = if status == VerificationCheckStatus::Cancelled {
                 RollbackTrigger::Cancelled
             } else {
