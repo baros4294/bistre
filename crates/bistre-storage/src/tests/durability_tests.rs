@@ -1000,3 +1000,53 @@ fn reclaim_idle_memory_drains_readers_and_preserves_clean_boot() -> TestResult {
     assert_eq!(stats.checkpointed_frames, 0);
     Ok(())
 }
+
+/// Reopening a non-empty database through `MigrationOutcome::MigratedNonEmpty` must preserve
+/// the persisted `engine_events_log` cursor and rebuild a stale FTS index on boot.
+#[test]
+fn non_empty_migration_preserves_latest_cursor_and_rebuilds_stale_fts_on_boot() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("migrated_non_empty.sqlite");
+    let expected_cursor = {
+        let storage = StorageHandle::open(&db_path)?;
+        let thread = storage.create_thread(None, "MigrateBoot", ThreadMode::Act, None, None)?;
+        storage.append_node(
+            thread.id.clone(),
+            None,
+            NodeRole::User,
+            "migration_fts_rebuild_token".to_owned(),
+            None,
+        )?;
+        let ev = bistre_protocol::EngineEvent::DiagnosticRaised {
+            key: DiagnosticKey::Ok,
+            detail_code: Some("cursor_probe".to_owned()),
+        };
+        storage.append_engine_event_log(Some(thread.id), &ev)?;
+        let cursor = storage.latest_event_cursor()?.cursor;
+        assert!(cursor > 0);
+        storage.set_kv_meta("search.fts_stale".to_owned(), "1".to_owned())?;
+        storage.shutdown()?;
+        cursor
+    };
+
+    // Simulate a non-empty database entering schema migration with a stale FTS index.
+    crate::durability::remove_clean_shutdown_sentinel(&db_path);
+    {
+        let raw = Connection::open(&db_path)?;
+        raw.execute_batch(
+            "INSERT INTO nodes_fts(nodes_fts) VALUES('delete-all'); PRAGMA user_version = 0;",
+        )?;
+    }
+
+    let reopened = StorageHandle::open(&db_path)?;
+    assert_eq!(reopened.latest_event_cursor()?.cursor, expected_cursor);
+    assert_eq!(reopened.get_kv_meta("search.fts_stale")?, None);
+    assert_eq!(
+        reopened
+            .search_nodes("migration_fts_rebuild_token", None, 5)?
+            .len(),
+        1
+    );
+    reopened.shutdown()?;
+    Ok(())
+}

@@ -320,7 +320,7 @@ impl InProcessEngine {
         let done_rx = self.run_registry.done_receiver(&thread_id);
         let storage = Arc::clone(&self.storage);
         let data_dir = self.data_dir.clone();
-        tokio::spawn(async move {
+        self.spawn_tracked_run_task(async move {
             if let Some(mut rx) = done_rx
                 && rx.wait_for(|done| *done).await.is_err()
             {

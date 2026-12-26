@@ -178,3 +178,71 @@ async fn shutdown_inner_awaits_stdio_mcp_graceful_exit_before_returning() -> Tes
     reopened.shutdown()?;
     Ok(())
 }
+
+#[tokio::test]
+async fn shutdown_drains_inflight_cron_completion_watcher_before_closing_storage() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("bistre.sqlite");
+    let ready = Arc::new(tokio::sync::Notify::new());
+    let server = crate::test_support::MockServer::start(vec![
+        crate::test_support::Scripted::sse(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"working\"}}]}\n\n",
+        )
+        .notify_on_sent(Arc::clone(&ready)),
+    ])
+    .await?;
+    let engine =
+        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let storage = engine.storage();
+    let prov = engine
+        .create_provider(
+            "Local".to_owned(),
+            bistre_protocol::ProviderDialect::CustomOpenAi,
+            format!("{}/v1", server.base()),
+            "test-chat-model".to_owned(),
+            String::new(),
+            String::new(),
+            Some("k".to_owned()),
+        )
+        .await?;
+    let mut settings = storage.load_settings()?;
+    settings.active_provider_id = prov.id;
+    "test-chat-model".clone_into(&mut settings.active_model_id);
+    storage.save_settings(settings)?;
+
+    let job = bistre_protocol::CronJobRecord {
+        id: String::new(),
+        name: "ShutdownCron".to_owned(),
+        workspace_id: "default".to_owned(),
+        assistant_id: "default_assistant".to_owned(),
+        schedule_expr: "every 5m".to_owned(),
+        prompt: "Check status".to_owned(),
+        mode: ThreadMode::Act,
+        unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+        use_worktree: false,
+        enabled: true,
+        next_run_ms: 0,
+        last_run_id: None,
+        last_status: "idle".to_owned(),
+    };
+    let saved = storage.upsert_cron_job(job)?;
+    let _tid = engine.start_scheduled_run(saved.clone()).await?;
+    tokio::time::timeout(Duration::from_secs(5), ready.notified()).await?;
+
+    engine.shutdown().await?;
+    drop(engine);
+
+    let reopened = StorageHandle::open(&db_path)?;
+    let reconciled = reopened
+        .list_cron_jobs()?
+        .into_iter()
+        .find(|j| j.id == saved.id)
+        .ok_or("cron job missing after shutdown")?;
+    assert_eq!(
+        reconciled.last_status, "cancelled",
+        "shutdown must drain cron completion watcher before closing storage"
+    );
+    reopened.shutdown()?;
+    drop(server.finish().await);
+    Ok(())
+}
