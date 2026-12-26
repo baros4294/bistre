@@ -29,7 +29,11 @@ final class BinReader {
     return _bytes[_offset++];
   }
 
-  bool readBool() => readU8() != 0;
+  bool readBool() => switch (readU8()) {
+    0 => false,
+    1 => true,
+    _ => throw const FormatException('binary_bool_tag'),
+  };
 
   int readU32() {
     _require(4);

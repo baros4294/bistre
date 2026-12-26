@@ -184,12 +184,7 @@ impl ActiveEngine {
         match self {
             #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
             Self::Ipc(client) => {
-                if !matches!(
-                    method,
-                    "get_thread_render_projection"
-                        | "get_settings_projection"
-                        | "apply_setting_mutation"
-                ) {
+                if !is_rpc_bin_method(method) {
                     return Err(BistreError::with_detail(
                         DiagnosticKey::InvalidInput,
                         "rpc_bin_method",
@@ -577,27 +572,58 @@ pub(crate) async fn wait_subscriber_cancelled(rx: &mut watch::Receiver<u64>, gen
 }
 
 #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+fn is_rpc_bin_method(method: &str) -> bool {
+    matches!(
+        method,
+        "get_thread_render_projection"
+            | "get_settings_projection"
+            | "apply_setting_mutation"
+            | "list_threads"
+            | "list_tree_outline"
+            | "list_nodes"
+            | "list_nodes_window"
+            | "list_nodes_window_around"
+            | "list_pinned_nodes"
+    )
+}
+
+#[cfg(any(
+    all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")),
+    feature = "in-process-engine"
+))]
+fn encode_bin_slice<T>(
+    items: &[T],
+    encode: fn(&[T], &mut Vec<u8>) -> BistreResult<()>,
+) -> BistreResult<Vec<u8>> {
+    let mut out = Vec::new();
+    encode(items, &mut out)?;
+    Ok(out)
+}
+
+#[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
 pub(crate) fn extract_rpc_bin_payload(
     method: &str,
     payload: Option<bistre_protocol::BinaryRpcPayload>,
 ) -> BistreResult<Vec<u8>> {
+    use bistre_protocol::BinaryRpcPayload;
+
     match (method, payload) {
+        ("get_thread_render_projection", Some(BinaryRpcPayload::RenderProjectionBytes(bytes)))
+        | ("get_settings_projection", Some(BinaryRpcPayload::SettingsProjectionBytes(bytes)))
+        | ("apply_setting_mutation", Some(BinaryRpcPayload::SettingMutationResultBytes(bytes))) => {
+            Ok(bytes)
+        }
+        ("list_threads", Some(BinaryRpcPayload::Threads(threads))) => {
+            encode_bin_slice(&threads, bistre_protocol::encode_thread_summaries)
+        }
+        ("list_tree_outline", Some(BinaryRpcPayload::TreeOutline(outline))) => {
+            encode_bin_slice(&outline, bistre_protocol::encode_tree_outline)
+        }
         (
-            "get_thread_render_projection",
-            Some(bistre_protocol::BinaryRpcPayload::RenderProjectionBytes(bytes)),
-        )
-        | (
-            "get_settings_projection",
-            Some(bistre_protocol::BinaryRpcPayload::SettingsProjectionBytes(bytes)),
-        )
-        | (
-            "apply_setting_mutation",
-            Some(bistre_protocol::BinaryRpcPayload::SettingMutationResultBytes(bytes)),
-        ) => Ok(bytes),
-        (
-            "get_thread_render_projection" | "get_settings_projection" | "apply_setting_mutation",
-            _,
-        ) => Err(BistreError::with_detail(
+            "list_nodes" | "list_nodes_window" | "list_nodes_window_around" | "list_pinned_nodes",
+            Some(BinaryRpcPayload::Nodes(nodes)),
+        ) => encode_bin_slice(&nodes, bistre_protocol::encode_projected_nodes),
+        (m, _) if is_rpc_bin_method(m) => Err(BistreError::with_detail(
             DiagnosticKey::InternalError,
             "rpc_bin_payload_mismatch",
         )),
@@ -609,6 +635,11 @@ pub(crate) fn extract_rpc_bin_payload(
 }
 
 #[cfg(feature = "in-process-engine")]
+fn rpc_params_err(_err: serde_json::Error) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params")
+}
+
+#[cfg(feature = "in-process-engine")]
 async fn dispatch_in_process_rpc_bin(
     client: &dyn EngineClient,
     method: &str,
@@ -617,9 +648,7 @@ async fn dispatch_in_process_rpc_bin(
     match method {
         "get_thread_render_projection" => {
             let (req,): (bistre_protocol::RenderProjectionRequest,) =
-                serde_json::from_str(params_json).map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params")
-                })?;
+                serde_json::from_str(params_json).map_err(rpc_params_err)?;
             let proj = client.get_thread_render_projection(req).await?;
             bistre_protocol::encode_render_projection(&proj)
         }
@@ -629,11 +658,49 @@ async fn dispatch_in_process_rpc_bin(
         }
         "apply_setting_mutation" => {
             let (mutation,): (bistre_protocol::SettingMutation,) =
-                serde_json::from_str(params_json).map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params")
-                })?;
+                serde_json::from_str(params_json).map_err(rpc_params_err)?;
             let res = client.apply_setting_mutation(mutation).await?;
             bistre_protocol::encode_setting_mutation_result(&res)
+        }
+        "list_threads" => {
+            let (workspace_id,): (Option<String>,) =
+                serde_json::from_str(params_json).map_err(rpc_params_err)?;
+            let threads = client.list_threads(workspace_id).await?;
+            encode_bin_slice(&threads, bistre_protocol::encode_thread_summaries)
+        }
+        "list_tree_outline" => {
+            let (thread_id,): (String,) =
+                serde_json::from_str(params_json).map_err(rpc_params_err)?;
+            let outline = client.list_tree_outline(thread_id).await?;
+            encode_bin_slice(&outline, bistre_protocol::encode_tree_outline)
+        }
+        "list_nodes" => {
+            let (thread_id,): (String,) =
+                serde_json::from_str(params_json).map_err(rpc_params_err)?;
+            let nodes = client.list_nodes(thread_id).await?;
+            encode_bin_slice(&nodes, bistre_protocol::encode_projected_nodes)
+        }
+        "list_nodes_window" => {
+            let (thread_id, before_node_id, limit): (String, Option<String>, usize) =
+                serde_json::from_str(params_json).map_err(rpc_params_err)?;
+            let nodes = client
+                .list_nodes_window(thread_id, before_node_id, limit)
+                .await?;
+            encode_bin_slice(&nodes, bistre_protocol::encode_projected_nodes)
+        }
+        "list_nodes_window_around" => {
+            let (thread_id, anchor_node_id, before, after): (String, String, u32, u32) =
+                serde_json::from_str(params_json).map_err(rpc_params_err)?;
+            let nodes = client
+                .list_nodes_window_around(thread_id, anchor_node_id, before, after)
+                .await?;
+            encode_bin_slice(&nodes, bistre_protocol::encode_projected_nodes)
+        }
+        "list_pinned_nodes" => {
+            let (thread_id,): (String,) =
+                serde_json::from_str(params_json).map_err(rpc_params_err)?;
+            let nodes = client.list_pinned_nodes(thread_id).await?;
+            encode_bin_slice(&nodes, bistre_protocol::encode_projected_nodes)
         }
         _ => Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
@@ -648,7 +715,10 @@ async fn dispatch_in_process_rpc_bin(
     not(feature = "desktop-in-process")
 ))]
 mod rpc_bin_passthrough_tests {
-    use bistre_protocol::{BinaryRpcPayload, DiagnosticKey};
+    use bistre_protocol::{
+        BinaryRpcPayload, DiagnosticKey, NodeRecord, NodeRole, ThreadMode, ThreadSummary,
+        TreeOutlineNode, decode_projected_nodes, decode_thread_summaries, decode_tree_outline,
+    };
 
     use super::extract_rpc_bin_payload;
 
@@ -713,7 +783,7 @@ mod rpc_bin_passthrough_tests {
             ))
         );
 
-        let unknown = extract_rpc_bin_payload("list_threads", None);
+        let unknown = extract_rpc_bin_payload("health", None);
         assert_eq!(
             unknown
                 .as_ref()
@@ -721,5 +791,86 @@ mod rpc_bin_passthrough_tests {
                 .map(|e| (e.key, e.detail_code.as_deref())),
             Some((DiagnosticKey::InvalidInput, Some("rpc_bin_method")))
         );
+    }
+
+    #[test]
+    fn encodes_history_payloads_and_rejects_mismatches() -> Result<(), Box<dyn std::error::Error>> {
+        let threads = vec![ThreadSummary {
+            id: "t1".into(),
+            workspace_id: "w1".into(),
+            title: "Chat".into(),
+            mode: ThreadMode::Act,
+            topic: "general".into(),
+            assistant_id: "default_assistant".into(),
+            is_pinned: false,
+            active_head_node_id: Some("n1".into()),
+            provider_id_override: None,
+            model_id_override: None,
+            system_prompt_override: None,
+            temperature_milli: None,
+            max_output_tokens: None,
+            top_p_milli: None,
+            created_at_ms: 10,
+            updated_at_ms: 20,
+        }];
+        let t_bytes = extract_rpc_bin_payload(
+            "list_threads",
+            Some(BinaryRpcPayload::Threads(threads.clone())),
+        )?;
+        assert_eq!(decode_thread_summaries(&t_bytes)?, threads);
+
+        let outline = vec![TreeOutlineNode {
+            id: "n1".into(),
+            parent_id: None,
+            role: NodeRole::User,
+            preview: "hello".into(),
+            created_at_ms: 10,
+        }];
+        let o_bytes = extract_rpc_bin_payload(
+            "list_tree_outline",
+            Some(BinaryRpcPayload::TreeOutline(outline.clone())),
+        )?;
+        assert_eq!(decode_tree_outline(&o_bytes)?, outline);
+
+        let node = NodeRecord {
+            id: "n1".into(),
+            thread_id: "t1".into(),
+            parent_id: None,
+            role: NodeRole::Assistant,
+            content: "reply".into(),
+            provider_meta_json: Some(r#"{"truncated":true,"origin":"hidden"}"#.into()),
+            created_at_ms: 30,
+        };
+        for method in [
+            "list_nodes",
+            "list_nodes_window",
+            "list_nodes_window_around",
+            "list_pinned_nodes",
+        ] {
+            let n_bytes =
+                extract_rpc_bin_payload(method, Some(BinaryRpcPayload::Nodes(vec![node.clone()])))?;
+            let decoded = decode_projected_nodes(&n_bytes)?;
+            assert_eq!(decoded.len(), 1);
+            let first = decoded.first().ok_or("missing projected node")?;
+            assert!(first.truncated);
+            assert_eq!(
+                first.provider_meta_json.as_deref(),
+                Some(r#"{"truncated":true}"#)
+            );
+        }
+
+        let bad_nodes =
+            extract_rpc_bin_payload("list_nodes", Some(BinaryRpcPayload::Threads(Vec::new())));
+        assert_eq!(
+            bad_nodes
+                .as_ref()
+                .err()
+                .map(|e| (e.key, e.detail_code.as_deref())),
+            Some((
+                DiagnosticKey::InternalError,
+                Some("rpc_bin_payload_mismatch"),
+            ))
+        );
+        Ok(())
     }
 }
