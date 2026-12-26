@@ -201,6 +201,7 @@ impl StreamState {
         if let Some(kind) = gemini_server_tool_kind(st) {
             self.enter_server_tool(gemini_server_tool_key(kind, val, step));
         } else if let Some(kind) = gemini_server_tool_result_kind(st) {
+            self.mark_server_tool_observed();
             let removed = first_non_empty_str(step, &["call_id", "tool_call_id", "id"])
                 .or_else(|| first_non_empty_str(val, &["step_id"]))
                 .is_some_and(|id| self.exit_server_tool(&format!("gemini:{kind}:{id}")));
@@ -324,6 +325,11 @@ impl StreamState {
         let (mut call_steps, mut result_steps): (usize, usize) = (0, 0);
         let (mut combined_text, mut combined_thought) = (String::new(), String::new());
         for item in items {
+            if opt_str(item, "type").is_some_and(|t| {
+                gemini_server_tool_kind(t).is_some() || gemini_server_tool_result_kind(t).is_some()
+            }) {
+                self.mark_server_tool_observed();
+            }
             match opt_str(item, "type") {
                 Some("google_search_call" | "google_search") => call_steps += 1,
                 Some("google_search_result") => result_steps += 1,

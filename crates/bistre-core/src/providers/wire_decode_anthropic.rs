@@ -87,10 +87,11 @@ impl StreamState {
             }
             "redacted_thinking" => push_opt(&mut acc.redacted_data, cb, "data"),
             "compaction" => push_opt(&mut acc.text, cb, "content"),
-            "server_tool_use" => {
+            "server_tool_use" | "mcp_tool_use" => {
                 self.enter_server_tool(anthropic_server_tool_key(opt_str(cb, "id"), idx));
             }
             t if t.ends_with("_tool_result") => {
+                self.mark_server_tool_observed();
                 if let Some(id) = opt_str(cb, "tool_use_id").filter(|s| !s.is_empty()) {
                     self.exit_server_tool(&format!("anthropic:{id}"));
                 } else {
@@ -135,7 +136,8 @@ impl StreamState {
             "signature_delta" => push_opt(&mut entry.signature, delta, "signature"),
             "input_json_delta" => {
                 if let Some(j) = opt_str(delta, "partial_json") {
-                    saw_tool_delta = !j.is_empty() && entry.kind != "server_tool_use";
+                    saw_tool_delta = !j.is_empty()
+                        && !matches!(entry.kind.as_str(), "server_tool_use" | "mcp_tool_use");
                     entry.tool_json.push_str(j);
                 }
             }
@@ -163,6 +165,10 @@ impl StreamState {
         let mut plain_thinking = String::new();
         for b in blocks {
             let kind = opt_str(b, "type").unwrap_or("");
+            if matches!(kind, "server_tool_use" | "mcp_tool_use") || kind.ends_with("_tool_result")
+            {
+                self.mark_server_tool_observed();
+            }
             if kind == "text" {
                 push_opt(&mut plain_text, b, "text");
                 continue;

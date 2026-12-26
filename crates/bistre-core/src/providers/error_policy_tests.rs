@@ -172,8 +172,6 @@ fn unrelated_400_never_blindly_strips_quality_or_cache_fields() {
         body.get("tools").and_then(Value::as_array).map(Vec::len),
         Some(2)
     );
-    assert!(may_retry_stream("", 0));
-    assert!(!may_retry_stream("partial", 0));
 }
 
 /// Targeted error messages apply only the implicated heal (effort step-down, service tier,

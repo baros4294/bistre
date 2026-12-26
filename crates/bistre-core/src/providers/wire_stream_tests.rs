@@ -1212,3 +1212,135 @@ fn server_tool_ledger_structural_guard() {
         );
     }
 }
+
+#[test]
+fn can_safely_retry_latches_monotonically_across_dialects() {
+    let clean = StreamState::default();
+    assert!(clean.can_safely_retry());
+
+    for (idx, tool_type) in OPENAI_HOSTED_TOOL_TYPES.iter().enumerate() {
+        let mut st = StreamState::default();
+        let added = format!(
+            r#"{{"type":"response.output_item.added","output_index":{idx},"item":{{"type":"{tool_type}","id":"id_{idx}"}}}}"#
+        );
+        let done = format!(
+            r#"{{"type":"response.output_item.done","output_index":{idx},"item":{{"type":"{tool_type}","id":"id_{idx}"}}}}"#
+        );
+        st.handle_payload(ProviderDialect::OpenAi, &added, &mut |_| {}, &mut |_| {});
+        assert!(
+            !st.can_safely_retry(),
+            "{tool_type} active must block retry"
+        );
+        st.handle_payload(ProviderDialect::OpenAi, &done, &mut |_| {}, &mut |_| {});
+        st.finalize(ProviderDialect::OpenAi);
+        assert!(
+            !st.can_safely_retry(),
+            "{tool_type} must stay latched after exit and finalize"
+        );
+    }
+
+    let mut anth = StreamState::default();
+    anth.handle_payload(
+        ProviderDialect::Anthropic,
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srv_1","name":"web_search"}}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    anth.handle_payload(
+        ProviderDialect::Anthropic,
+        r#"{"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","tool_use_id":"srv_1","content":[]}}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    anth.finalize(ProviderDialect::Anthropic);
+    assert!(!anth.can_safely_retry());
+
+    let mut gem_code = StreamState::default();
+    gem_code.handle_payload(
+        ProviderDialect::GoogleGemini,
+        r#"{"candidates":[{"content":{"parts":[{"executableCode":{"language":"PYTHON","code":"print(1)"}}]}}]}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    assert!(!gem_code.can_safely_retry());
+
+    let mut billed = StreamState::default();
+    billed.out.usage.web_searches = 1;
+    assert!(!billed.can_safely_retry());
+
+    let mut paused = StreamState::default();
+    paused.out.server_tool_pause_ms = 5;
+    assert!(!paused.can_safely_retry());
+}
+
+#[test]
+fn finish_stream_blocks_retry_after_server_tool_but_retries_clean_stream()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut clean_eof = StreamState::default();
+    let eof_err = crate::long_decode::finish_stream(ProviderDialect::OpenAi, &mut clean_eof)
+        .err()
+        .ok_or("clean premature EOF must stay retryable")?;
+    assert_eq!(eof_err.key, DiagnosticKey::ProviderStreamInterrupted);
+    assert!(crate::turn_context::is_auto_retryable(&eof_err));
+
+    let mut mcp_eof = StreamState::default();
+    mcp_eof.handle_payload(
+        ProviderDialect::OpenAi,
+        r#"{"type":"response.output_item.added","output_index":0,"item":{"type":"mcp_call","id":"mcp_1"}}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    mcp_eof.handle_payload(
+        ProviderDialect::OpenAi,
+        r#"{"type":"response.output_item.done","output_index":0,"item":{"type":"mcp_call","id":"mcp_1"}}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    crate::long_decode::finish_stream(ProviderDialect::OpenAi, &mut mcp_eof)?;
+    assert!(mcp_eof.out.interrupted);
+
+    let mut anth_err = StreamState::default();
+    anth_err.handle_payload(
+        ProviderDialect::Anthropic,
+        r#"{"type":"message_delta","usage":{"server_tool_use":{"web_search_requests":1}}}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    anth_err.handle_payload(
+        ProviderDialect::Anthropic,
+        r#"{"type":"error","error":{"type":"overloaded_error","message":"busy"}}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    crate::long_decode::finish_stream(ProviderDialect::Anthropic, &mut anth_err)?;
+    assert!(anth_err.out.interrupted);
+    Ok(())
+}
+
+#[test]
+fn single_stream_retry_predicate_structural_guard() {
+    let sources = [
+        ("transport.rs", include_str!("client/transport.rs")),
+        ("error_policy.rs", include_str!("error_policy.rs")),
+        ("long_decode.rs", include_str!("../context/long_decode.rs")),
+        (
+            "wire_replay.rs",
+            include_str!("../engine/run_machine/wire_replay.rs"),
+        ),
+    ];
+    for (name, src) in sources {
+        assert!(
+            !src.contains("may_retry_stream"),
+            "{name} must not define/call may_retry_stream"
+        );
+        assert!(
+            !src.contains("can_retry_stream"),
+            "{name} must not define/call can_retry_stream"
+        );
+    }
+    assert!(include_str!("client/transport.rs").contains("state.can_safely_retry()"));
+    assert!(include_str!("../context/long_decode.rs").contains("state.can_safely_retry()"));
+    assert!(
+        include_str!("../engine/run_machine/wire_replay.rs").contains("state.can_safely_retry()")
+    );
+}
