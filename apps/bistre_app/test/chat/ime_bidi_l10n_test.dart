@@ -682,23 +682,19 @@ void main() {
     },
   );
 
-  test('Arabic breakdown_daily_bar_semantics renders all six CLDR forms', () {
+  test('Arabic chat.activity.actions_count renders all six CLDR forms', () {
     final l10n = loadShellCatalogs()..setLocale('ar');
     final expected = <int, String>{
-      0: '2026-01-01، \$0.10، لا طلبات',
-      1: '2026-01-01، \$0.10، طلب واحد',
-      2: '2026-01-01، \$0.10، طلبان',
-      3: '2026-01-01، \$0.10، 3 طلبات',
-      11: '2026-01-01، \$0.10، 11 طلبًا',
-      100: '2026-01-01، \$0.10، 100 طلب',
+      0: '0 إجراءات',
+      1: 'إجراء واحد',
+      2: 'إجراءان',
+      3: '3 إجراءات',
+      11: '11 إجراءً',
+      100: '100 إجراء',
     };
     for (final entry in expected.entries) {
       expect(
-        l10n.t(L10nKey.settingsBudgetBreakdownDailyBarSemantics, {
-          'day': '2026-01-01',
-          'cost': r'$0.10',
-          'requests': entry.key,
-        }),
+        l10n.t(L10nKey.chatActivityActionsCount, {'count': entry.key}),
         entry.value,
       );
     }

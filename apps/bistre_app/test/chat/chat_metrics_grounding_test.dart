@@ -398,17 +398,7 @@ void main() {
     },
   );
 
-  testWidgets('empty usage hides; Studio and Turn details show grounding', (
-    tester,
-  ) async {
-    await withShell(tester, (s) async {
-      s.controller.openSettings();
-      await tester.pumpAndSettle();
-      expect(
-        find.text(s.t(L10nKey.settingsDefaultModelsUsageHeading)),
-        findsNothing,
-      );
-    });
+  testWidgets('Studio and Turn details show grounding', (tester) async {
     final (s, reply) = await _chatWithSources(tester);
     s.controller.toggleStudioPane();
     await tester.pumpAndSettle();

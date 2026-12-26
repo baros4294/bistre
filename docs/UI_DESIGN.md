@@ -51,4 +51,4 @@ All screens compose from 10 primitives in `apps/bistre_app/lib/design/primitives
 
 - **Motion**: Vsync-only (`TickerProvider` / `AnimationController`), zero fixed-Hz polling, instant under Reduce Motion. Actions fire immediately (`0 ms`); `BistreMotion.arriving` is 150 ms, `leaving` 110 ms, `travelling` 180 ms.
 - **Accessibility (WCAG 2.2 AA)**: Keyboard-focusable controls (`>= 40 px` desktop / `48 dp` touch), keyboard-only focus rings, modal focus traps (`BistreOverlayFocusTrap`) with `ExcludeSemantics`/`ExcludeFocus` on background, `BistreLiveStatus` live regions, full RTL mirroring, and zero overflow at 200% text scale down to 320 dp.
-- **Localization**: Runtime ICU-style catalogs under `l10n/catalog/*.bistre-l10n.json` (`en`, `vi`, `ar`) compiled to `apps/bistre_app/lib/l10n/l10n_keys.g.dart` via `just i18n-gen`.
+- **Localization**: Runtime ICU-style catalogs under `l10n/catalog/*.bistre-l10n.json` (`en`, `vi`, `ar`) compiled to `apps/bistre_app/lib/l10n/l10n_keys.g.dart` via `just i18n-gen` and validated by `just i18n-check` (including `i18n-unused-key` dead-key enforcement against production Dart, Rust, and Android sources).

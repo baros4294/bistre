@@ -601,9 +601,7 @@ void main() {
         );
         expect(find.text(s.t(L10nKey.chatToolsWebSearch)), findsOneWidget);
         expect(find.text(s.t(L10nKey.modeAct)), findsOneWidget);
-        expect(find.text(s.t(L10nKey.chatPersistentMode)), findsNothing);
         expect(find.byType(ComposerFolderButton), findsOneWidget);
-        expect(find.text(s.t(L10nKey.chatToolsPrefillLabel)), findsNothing);
 
         await c.setEffectiveWebSearchEndpoint('auto');
         await t.pumpAndSettle();

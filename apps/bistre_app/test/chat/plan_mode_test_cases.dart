@@ -277,7 +277,6 @@ void registerPlanModeTests() {
         await tapSettled(t, find.byType(ComposerToolsControl));
         expect(find.byType(BistreSegmentedControl<String>), findsOneWidget);
         expect(find.text(s.t(L10nKey.chatModeHeading)), findsOneWidget);
-        expect(find.text(s.t(L10nKey.chatPersistentMode)), findsNothing);
         expect(
           find.text(s.t(L10nKey.settingsTrustPresetHeading)),
           findsOneWidget,
