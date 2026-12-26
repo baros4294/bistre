@@ -32,6 +32,9 @@ abstract interface class EngineSessionGateway implements EngineVaultGateway {
     required String threadId,
     required String content,
     String lane = 'steer',
+    List<EngineAttachmentInput> attachments = const <EngineAttachmentInput>[],
+    List<EngineResolvedContextItem> contextItems =
+        const <EngineResolvedContextItem>[],
   });
   Future<List<EngineSteeringMessage>> listPendingSteering(String threadId);
   Future<void> deleteSteering(String steeringId);

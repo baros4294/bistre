@@ -227,7 +227,15 @@ class _FolioComposerState extends State<FolioComposer> {
     final msg = await widget.controller.pullSteeringMessageToComposer(
       steeringId: steeringId,
     );
-    _appendDraft(msg?.content, '\n\n', focus: true);
+    if (msg == null || !mounted) return;
+    if (msg.attachments.isNotEmpty) {
+      widget.controller.restoreSteeringAttachments(msg.attachments);
+    }
+    if (msg.content.isNotEmpty) {
+      _appendDraft(msg.content, '\n\n', focus: true);
+    } else if (msg.attachments.isNotEmpty) {
+      widget.focusNode.requestFocus();
+    }
   }
 
   List<ComposerTriggerItem> _buildTriggerItems(
