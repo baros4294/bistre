@@ -454,6 +454,8 @@ pub(crate) async fn open_engine(
     data_dir: &str,
     vault_key: Option<Vec<u8>>,
 ) -> Result<OpenedEngine, String> {
+    #[cfg(feature = "in-process-engine")]
+    bistre_core::register_allocator_reclaim_hook(crate::reclaim_allocator_memory);
     let vault_key = vault_key.map(zeroize::Zeroizing::new);
     #[cfg(feature = "in-process-engine")]
     if let Some(bytes) = vault_key {

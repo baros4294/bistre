@@ -23,9 +23,10 @@ import 'platform/android_host_contract.dart';
 import 'platform/crash_recorder.dart';
 import 'platform/desktop_host.dart';
 import 'platform/host_memory.dart';
+import 'platform/vault_key_host.dart';
 
 const MethodChannel _kHostDataDirChannel = MethodChannel(
-  'dev.bistre.bistre_app/host',
+  AndroidHostContract.desktopHostChannel,
 );
 
 /// Resolves the isolated local data directory for SQLite + encrypted `SecretVault`:
@@ -33,7 +34,9 @@ const MethodChannel _kHostDataDirChannel = MethodChannel(
 /// 2. Debug / dev builds: `<repo>/.bistre-dev/` (strictly isolated from real user data;
 ///    falls back to OS app-data directory if launched detached outside repo)
 /// 3. Release / production builds: direct OS application data directory (no `path_provider`).
-Future<(Directory, bool)> resolveBistreDataDir() async {
+Future<(Directory, bool)> resolveBistreDataDir({
+  String? prewarmedAndroidDir,
+}) async {
   (Directory, bool) ensure(Directory d, bool dev) {
     if (!d.existsSync()) d.createSync(recursive: true);
     return (d, dev);
@@ -45,6 +48,10 @@ Future<(Directory, bool)> resolveBistreDataDir() async {
       Directory(envOverride),
       kDebugMode || envOverride.contains('.bistre-dev'),
     );
+  }
+  final prewarmed = prewarmedAndroidDir?.trim() ?? '';
+  if (prewarmed.isNotEmpty) {
+    return (Directory(prewarmed), kDebugMode);
   }
   if (kDebugMode) {
     final repoRoot =
@@ -216,7 +223,11 @@ Future<void> _bootstrapAfterFirstFrame({
 }) async {
   unawaited(configureGpuResourceCacheCap(lowMemory: false));
   final l10nFuture = l10nController.hydrateBundled();
-  final (dataDir, isDevEnv) = await resolveBistreDataDir();
+  final prewarm = BistreAndroidHostCallbacks.takeBootstrapPrewarm();
+  primePrewarmedAndroidVaultKey(prewarm?.vaultKey);
+  final (dataDir, isDevEnv) = await resolveBistreDataDir(
+    prewarmedAndroidDir: prewarm?.dataDir,
+  );
 
   // Local-only redacted crash recorder (zero telemetry; scrubs API keys/bearer tokens).
   void recordCrash(Object error, StackTrace? stack) {

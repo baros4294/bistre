@@ -35,6 +35,24 @@ final class AndroidVaultKeyFailure extends AndroidVaultKeyResult {
   }
 }
 
+AndroidVaultKeyResult? _prewarmedAndroidVaultKey;
+
+/// Stores a one-shot Android vault key delivered by `MainActivity.onFlutterUiDisplayed`.
+void primePrewarmedAndroidVaultKey(AndroidVaultKeyResult? result) {
+  final prev = _prewarmedAndroidVaultKey;
+  if (prev is AndroidVaultKeyReady && !identical(prev, result)) {
+    wipeVaultKeyBytes(prev.bytes);
+  }
+  _prewarmedAndroidVaultKey = result;
+}
+
+/// Consumes and clears any pre-warmed Android vault key handed off during bootstrap.
+AndroidVaultKeyResult? takePrewarmedAndroidVaultKey() {
+  final result = _prewarmedAndroidVaultKey;
+  _prewarmedAndroidVaultKey = null;
+  return result;
+}
+
 /// Android only: unwraps the secret vault data key via Android Keystore (`VaultKeyStore.kt`, ADR-0010).
 Future<AndroidVaultKeyResult> obtainAndroidVaultKey({
   @visibleForTesting bool? isAndroidOverride,
