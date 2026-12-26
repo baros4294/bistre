@@ -581,3 +581,184 @@ fn narrow_roots_resolves_canonical_parent_alias_and_rejects_internal_or_loop_sym
     }
     Ok(())
 }
+
+#[test]
+fn windows_path_prefix_handles_root_only_and_rejects_kind_mismatches() {
+    assert_eq!(
+        strip_windows_path_prefix("/workspace/project/crates", "/workspace/project"),
+        Some(PathBuf::from("crates"))
+    );
+    assert_eq!(
+        strip_windows_path_prefix(r"\Workspace\Project\Crates\Sub", "/workspace/project"),
+        Some(PathBuf::from("Crates").join("Sub"))
+    );
+    assert_eq!(
+        strip_windows_path_prefix("/workspace/project/crates", r"D:\workspace\project"),
+        None
+    );
+    assert_eq!(
+        strip_windows_path_prefix(r"D:\workspace\project\crates", "/workspace/project"),
+        None
+    );
+    assert_eq!(
+        strip_windows_path_prefix("crates", "/workspace/project"),
+        None
+    );
+    assert_eq!(
+        strip_windows_path_prefix(r"C:workspace\project", r"C:\workspace"),
+        None
+    );
+}
+
+#[test]
+fn narrow_and_reissue_preserve_nonexistent_root_under_canonical_ancestor_and_reject_relative()
+-> Result<(), Box<dyn std::error::Error>> {
+    let authority = CapabilityAuthority::new([23_u8; 32]);
+    let now_ms = 1_700_000_000_000;
+    let tmp = tempfile::tempdir()?;
+    let real_parent = tmp.path().join("real_parent");
+    std::fs::create_dir_all(&real_parent)?;
+
+    let alias_parent = tmp.path().join("alias_parent");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&real_parent, &alias_parent)?;
+    #[cfg(windows)]
+    if let Err(err) = std::os::windows::fs::symlink_dir(&real_parent, &alias_parent) {
+        if err.raw_os_error() == Some(1314) {
+            return Ok(());
+        }
+        return Err(err.into());
+    }
+
+    let alias_future_ws = alias_parent.join("future_project");
+    let alias_future_crates = alias_future_ws.join("crates");
+    let expected_crates = normalize_root_lexical(&std::fs::canonicalize(&real_parent)?)
+        .join("future_project")
+        .join("crates");
+
+    let mut claims = sample_claims(now_ms);
+    claims.workspace_roots = vec![alias_future_ws.clone()];
+    let parent = authority.mint(claims.clone())?;
+
+    let child = authority.narrow(
+        &parent,
+        &CapabilityNarrowRequest {
+            workspace_roots: Some(vec![alias_future_crates.clone()]),
+            ..Default::default()
+        },
+        now_ms + 100,
+    )?;
+    assert_eq!(
+        child.claims().workspace_roots,
+        vec![expected_crates.clone()]
+    );
+
+    let verified = authority.verify(&child, now_ms + 100)?;
+    assert!(
+        verified
+            .check_workspace_path(&alias_future_crates, "src/lib.rs")
+            .is_ok()
+    );
+    assert!(matches!(
+        verified.check_workspace_path(&alias_future_ws, "src/lib.rs"),
+        Err(CapabilityError::PathDenied { .. })
+    ));
+
+    for bad in [PathBuf::from("crates"), alias_parent.join("other_project")] {
+        assert_eq!(
+            authority
+                .narrow(
+                    &parent,
+                    &CapabilityNarrowRequest {
+                        workspace_roots: Some(vec![bad]),
+                        ..Default::default()
+                    },
+                    now_ms + 100,
+                )
+                .err(),
+            Some(CapabilityError::WideningAttempt {
+                field: "workspace_roots"
+            })
+        );
+    }
+
+    authority.invalidate();
+    let reissued = authority.reissue_monotonic(&child, claims, now_ms + 200)?;
+    assert_eq!(reissued.claims().workspace_roots, vec![expected_crates]);
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_roots_handle_driveless_drive_and_verbatim_consistently()
+-> Result<(), Box<dyn std::error::Error>> {
+    let authority = CapabilityAuthority::new([29_u8; 32]);
+    let now_ms = 1_700_000_000_000;
+
+    // Drive-qualified + mixed case + verbatim prefix on non-existent roots.
+    let mut drive_claims = sample_claims(now_ms);
+    drive_claims.workspace_roots = vec![PathBuf::from(r"\\?\C:\BistreMissingWs\Project")];
+    let drive_parent = authority.mint(drive_claims)?;
+    let drive_child = authority.narrow(
+        &drive_parent,
+        &CapabilityNarrowRequest {
+            workspace_roots: Some(vec![PathBuf::from(r"c:/bistremissingws/project/crates")]),
+            ..Default::default()
+        },
+        now_ms + 100,
+    )?;
+    let drive_verified = authority.verify(&drive_child, now_ms + 100)?;
+    assert!(
+        drive_verified
+            .check_workspace_path(Path::new(r"\\?\C:\BistreMissingWs\Project\crates"), "a.rs")
+            .is_ok()
+    );
+    assert!(matches!(
+        drive_verified
+            .check_workspace_path(Path::new(r"D:\BistreMissingWs\Project\crates"), "a.rs"),
+        Err(CapabilityError::PathDenied { .. })
+    ));
+
+    // Existing directory referenced via drive-less rooted path on the current drive.
+    let tmp = tempfile::tempdir()?;
+    let real_sub = tmp.path().join("crates");
+    std::fs::create_dir_all(&real_sub)?;
+    let canon_tmp = normalize_root_lexical(&std::fs::canonicalize(tmp.path())?);
+    let cwd = std::env::current_dir()?;
+    let tmp_str = canon_tmp.to_string_lossy();
+    let cwd_str = cwd.to_string_lossy();
+    if let (Some(tmp_drive), Some(cwd_drive), Some(rooted_rest)) = (
+        tmp_str.as_bytes().first(),
+        cwd_str.as_bytes().first(),
+        tmp_str.get(2..),
+    ) && tmp_drive.eq_ignore_ascii_case(cwd_drive)
+        && rooted_rest.starts_with('\\')
+    {
+        let rooted_ws = PathBuf::from(rooted_rest);
+        let rooted_crates = rooted_ws.join("crates");
+        let mut rooted_claims = sample_claims(now_ms);
+        rooted_claims.workspace_roots = vec![rooted_ws];
+        let rooted_parent = authority.mint(rooted_claims.clone())?;
+        let rooted_child = authority.narrow(
+            &rooted_parent,
+            &CapabilityNarrowRequest {
+                workspace_roots: Some(vec![rooted_crates.clone()]),
+                ..Default::default()
+            },
+            now_ms + 100,
+        )?;
+        let rooted_verified = authority.verify(&rooted_child, now_ms + 100)?;
+        assert!(
+            rooted_verified
+                .check_workspace_path(&rooted_crates, "lib.rs")
+                .is_ok()
+        );
+        authority.invalidate();
+        let reissued = authority.reissue_monotonic(&rooted_child, rooted_claims, now_ms + 200)?;
+        assert_eq!(
+            reissued.claims().workspace_roots,
+            vec![normalize_root_lexical(&std::fs::canonicalize(&real_sub)?)]
+        );
+    }
+    Ok(())
+}

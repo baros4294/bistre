@@ -512,7 +512,7 @@ async fn tool_approval_permits_bind_arguments_and_trust_preset_off_hides_tools()
 {
     let dir = tempdir().map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
-    let broker = approval::ToolApprovalBroker::new();
+    let broker = approval::ToolApprovalBroker::try_new()?;
 
     // An approval permit for different arguments cannot be claimed.
     let edit_args = serde_json::json!({"path": "a.txt", "content": "two\n"});

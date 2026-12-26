@@ -16,7 +16,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../composer/composer_context_mentions.dart';
 import '../markdown/markdown_code_card.dart' show CopiedFeedbackMixin;
 import '../markdown/markdown_folio_view.dart';
 import '../timeline/inline_sources_drawer.dart';
@@ -182,18 +181,13 @@ class _PassageItemState extends State<PassageItem>
 
   static void _noopLink(String _) {}
 
-  String get _displayContent =>
-      widget.displayContent ??
-      (widget.node.role == 'assistant'
-          ? widget.node.content
-          : splitLegacyContextPrefix(widget.node.content).cleanText);
+  String get _displayContent => widget.displayContent ?? widget.node.content;
 
   List<EngineContextChip> get _effectiveContextChips {
     if (widget.node.role == 'assistant') return const <EngineContextChip>[];
     if (widget.displayContent != null) return widget.contextChips;
     if (widget.contextChips.isNotEmpty) return widget.contextChips;
-    if (widget.node.contextChips.isNotEmpty) return widget.node.contextChips;
-    return splitLegacyContextPrefix(widget.node.content).chips;
+    return widget.node.contextChips;
   }
 
   void _startEdit() => beginEdit(_displayContent);
@@ -698,8 +692,7 @@ class _PassageItemState extends State<PassageItem>
   Widget _phoneBar(
     Widget bar, {
     EdgeInsetsGeometry pad = const EdgeInsetsDirectional.only(top: 6),
-    bool alignStart = false,
-  }) => pad.pad(alignStart ? bar.align(AlignmentDirectional.centerStart) : bar);
+  }) => pad.pad(bar);
 
   Widget _buildActionBar(
     BistreThemeData theme,
@@ -817,12 +810,15 @@ class _PassageItemState extends State<PassageItem>
     final bar = branchPager == null
         ? hiddenActions
         : bistreWrap(
-            [branchPager, hiddenActions],
+            [hiddenActions, branchPager],
             spacing: 6,
             runSpacing: 4,
             alignment: WrapAlignment.end,
             center: true,
           );
+    final alignedBar = phone && branchPager != null
+        ? bar.align(AlignmentDirectional.centerEnd)
+        : bar;
     return BistreLiveStatus(
       excludeSemantics: false,
       announcement: copiedFeedback
@@ -830,7 +826,7 @@ class _PassageItemState extends State<PassageItem>
           : _regenerateArmed
           ? l10n.t(L10nKey.chatActionRegenerateConfirm)
           : '',
-      child: bar,
+      child: alignedBar,
     );
   }
 

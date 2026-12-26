@@ -553,15 +553,16 @@ void main() {
     (t) async {
       final gw = wireOtaCheckGateway(
         check: const EngineUpdateCheck(
-          currentVersion: '2.5.0',
-          latestVersion: '2.6.0',
+          currentVersion: kTestCoreVersion,
+          latestVersion: kTestNextVersion,
           updateAvailable: true,
           track: 'stable',
           ownershipMode: 'direct',
           signatureVerified: true,
           activeRunsBlocking: false,
           releaseNotes: '',
-          downloadUrl: 'https://example.invalid/bistre-2.6.0.tar.gz',
+          downloadUrl:
+              'https://example.invalid/bistre-$kTestNextVersion.tar.gz',
           sha256Hex: '',
           downloadSizeBytes: 1024,
           checkedAtMs: 0,
@@ -575,7 +576,7 @@ void main() {
         await t.pumpAndSettle();
 
         final availText = s.t(L10nKey.settingsUpdatesAvailable, const {
-          'version': '2.6.0',
+          'version': kTestNextVersion,
         });
         expect(_txt(availText), findsOneWidget);
 
@@ -592,7 +593,7 @@ void main() {
         unawaited(s.controller.stageAvailableUpdate());
         await t.pump();
         await t.pump(const Duration(milliseconds: 250));
-        expect(find.textContaining('2.6.0'), findsOneWidget);
+        expect(find.textContaining(kTestNextVersion), findsOneWidget);
         gw.release('stageUpdate');
         await t.pumpAndSettle();
 

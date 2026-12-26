@@ -221,7 +221,7 @@ pub fn query_action_stream(req: &ActionQueryRequest) -> ActionStreamProjection {
     }
 
     let total_matches = ranked.len();
-    ranked.sort_by(|a, b| {
+    crate::sort_stable_by_thin(&mut ranked, &mut |a, b| {
         b.0.cmp(&a.0)
             .then_with(|| b.1.cmp(&a.1))
             .then_with(|| b.2.cmp(&a.2))

@@ -122,9 +122,6 @@ impl<'de> de::Deserialize<'de> for UiPrefsRecord {
                         }
                         "codeSyntaxThemeLight" => out.code_syntax_theme_light = map.next_value()?,
                         "codeSyntaxThemeDark" => out.code_syntax_theme_dark = map.next_value()?,
-                        "syntaxThemeAutoMigrated" => {
-                            out.syntax_theme_auto_migrated = map.next_value()?;
-                        }
                         "desktopNotifyOnComplete" => {
                             out.desktop_notify_on_complete = map.next_value()?;
                         }

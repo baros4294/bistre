@@ -360,7 +360,7 @@ impl InProcessEngine {
             run_registry: Arc::new(engine::thread_run_registry::ThreadRunRegistry::new()),
             provider_backoff: Arc::new(provider_backoff::ProviderBackoff::default()),
             read_ledger: Arc::new(tools::ReadLedger::default()),
-            broker: Arc::new(approval::ToolApprovalBroker::new()),
+            broker: Arc::new(approval::ToolApprovalBroker::try_new()?),
             pending_approvals: Arc::new(Mutex::new(HashMap::new())),
             thread_auto_approvals: Arc::new(Mutex::new(agent_tools::ApprovalMemory::default())),
             unpriced_allowed: Arc::new(Mutex::new(std::collections::HashSet::new())),

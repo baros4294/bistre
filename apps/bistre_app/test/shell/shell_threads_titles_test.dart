@@ -200,7 +200,7 @@ void main() {
           () => c.openSettingsAt(SettingsTab.data, sectionKey: 'updates'),
         );
         await tapVisible(t, find.text('Check for updates'));
-        has(const ['Update available: v2.6.0', 'Verified']);
+        has(const ['Update available: v$kTestNextVersion', 'Verified']);
         await pumpAct(t, () => t.sendKeyEvent(LogicalKeyboardKey.escape));
         await pumpAct(t, () => t.sendKeyEvent(LogicalKeyboardKey.escape));
         await t.enterText(edIn('composer_input'), 'Xin chào từ Bistre: مرحبا');

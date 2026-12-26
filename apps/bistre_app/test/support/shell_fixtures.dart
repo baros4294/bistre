@@ -306,7 +306,7 @@ Widget buildOverlayShowcase({
           FolioTopBanner(
             visible: true,
             icon: BistreUiIcon.download,
-            message: 'Update v0.2.0 is available',
+            message: 'Update v$kTestNextVersion is available',
             actionLabel: 'Update',
             onAction: _noop,
             onDismiss: onDismiss,

@@ -421,12 +421,12 @@ fn build_user_turn_meta(
         serde_json::Value::String(crate::goal::ORIGIN_HUMAN.to_owned()),
     );
     if !stored_attachments.is_empty()
-        && let Ok(val) = serde_json::to_value(stored_attachments)
+        && let Ok(val) = bistre_protocol::to_json_value(&stored_attachments)
     {
         map.insert("attachments".to_owned(), val);
     }
     if !context_attachments.is_empty()
-        && let Ok(val) = serde_json::to_value(context_attachments)
+        && let Ok(val) = bistre_protocol::to_json_value(&context_attachments)
     {
         map.insert("context_attachments".to_owned(), val);
     }

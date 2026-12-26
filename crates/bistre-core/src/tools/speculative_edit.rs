@@ -227,7 +227,7 @@ pub(crate) async fn run_speculative_edit(
     cancel: &CancellationToken,
 ) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
-    let req: SpeculativeEditRequest = serde_json::from_value(args.clone())
+    let req: SpeculativeEditRequest = bistre_protocol::from_json_value(args)
         .map_err(|_| err_invalid("invalid_speculative_request"))?;
     validate_speculative_request(&req)?;
     let primary = preflight_confinement(roots, &req, cancel)?;

@@ -160,8 +160,7 @@ fn verify_settings_trust_preset_roundtrip(storage: &StorageHandle) -> TestResult
         loaded.as_ref().map(|s| s.trust_preset),
         Some(TrustPreset::Strict)
     );
-    assert_eq!(TrustPreset::parse("parchment"), TrustPreset::Strict);
-    assert_eq!(TrustPreset::parse("parchment_safe"), TrustPreset::Strict);
+    assert_eq!(TrustPreset::parse("strict"), TrustPreset::Strict);
     assert_eq!(TrustPreset::parse("off"), TrustPreset::Off);
     // An unknown preset is the strictest one that still allows tools, never looser.
     assert_eq!(TrustPreset::parse("guided-craft"), TrustPreset::Strict);

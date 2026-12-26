@@ -5,7 +5,9 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 
 import 'recording_stub_gateway.dart';
 
-const String kTestCoreVersion = '2.5.0';
+/// Timeless synthetic version fixtures shared across Flutter tests and goldens.
+const String kTestCoreVersion = '0.0.0-dev';
+const String kTestNextVersion = '0.0.0-next';
 const int kTestSchemaVersion = 15;
 const String kTestDefaultTitlePrompt =
     'Write a short title for this conversation.';
@@ -141,14 +143,14 @@ const EngineModelCatalogInfo kDefaultCatalogInfo = EngineModelCatalogInfo(
 
 const EngineUpdateCheck kDefaultUpdateCheck = EngineUpdateCheck(
   currentVersion: kTestCoreVersion,
-  latestVersion: '2.6.0',
+  latestVersion: kTestNextVersion,
   updateAvailable: true,
   track: 'track_b',
   ownershipMode: 'self_managed',
   signatureVerified: true,
   activeRunsBlocking: false,
   releaseNotes: 'Silent Track-B update ready.',
-  downloadUrl: 'https://example.invalid/bistre-2.6.0.zip',
+  downloadUrl: 'https://example.invalid/bistre-$kTestNextVersion.zip',
   sha256Hex: '0000',
   downloadSizeBytes: 12400000,
   checkedAtMs: 1700000000000,

@@ -18,7 +18,7 @@ static STALE_SPEC_REF_RE: LazyLock<Option<Regex>> =
     );
 
 static STALE_LEGACY_REF_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    let pat = r"(?i)\b(?:frb|flutter_rust_bridge|layout_mode|bistre[-_]lint[-_]ast)\b";
+    let pat = r"(?i)\b(?:frb|flutter_rust_bridge|layout_mode|bistre[-_]lint[-_]ast|imara[-_]diff|tracing[-_]subscriber)\b";
     match Regex::new(pat) {
         Ok(re) => Some(re),
         Err(_) => None,
@@ -437,6 +437,10 @@ fn retired_ref_fix_hint(matched: &str) -> &'static str {
         "Bistre uses a direct `dart:ffi` C ABI bridge (`crates/bistre-ffi/src/c_abi.rs`); update the reference (see `docs/ARCHITECTURE.md` and `docs/CI_AND_RELEASE.md`)."
     } else if lower == "layout_mode" {
         "Bistre uses the Living Folio reading stream without `layout_mode`; update or remove the reference (see `docs/UI_DESIGN.md`)."
+    } else if lower == "imara-diff" || lower == "imara_diff" {
+        "Bistre uses the built-in pure-Rust unified diff formatter (`crates/bistre-core/src/tools/diff.rs`) without `imara-diff`; update or remove the reference (see `docs/PROVIDERS_AND_AGENT.md`)."
+    } else if lower == "tracing-subscriber" || lower == "tracing_subscriber" {
+        "Bistre uses a direct `tracing` subscriber in `crates/bistre-daemon/src/log_init.rs` without `tracing-subscriber`; update or remove the reference (see `docs/ARCHITECTURE.md`)."
     } else {
         "AST and hygiene checks were consolidated into `tools/bistre-tool` (`just check`); update the reference (see `docs/CI_AND_RELEASE.md`)."
     }
