@@ -93,4 +93,10 @@ mixin FrbModelCatalogRpcMixin {
   ) async => EngineRenderProjection.fromJson(
     await _settingsRpc('get_thread_render_projection', [request.toJson()]),
   );
+
+  Future<EngineUnfoldBranchResult> unfoldBranch(
+    EngineUnfoldBranchRequest request,
+  ) async => EngineUnfoldBranchResult.fromJson(
+    await _settingsRpc('unfold_branch', [request.toJson()]),
+  );
 }
