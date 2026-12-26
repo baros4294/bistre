@@ -73,19 +73,13 @@ mixin CopiedFeedbackMixin<T extends StatefulWidget> on State<T> {
 Widget buildMarkdownCardFrame(
   BistreThemeData theme, {
   required List<Widget> children,
-}) => DecoratedBox(
-  decoration: BoxDecoration(
-    borderRadius: BistreRadius.card,
-    boxShadow: theme.cardShadow,
-  ),
-  child: ClipRRect(
-    borderRadius: BistreRadius.card,
-    child: bistrePanel(
-      theme.isDark ? theme.bgCanvas : theme.bgElevated,
-      radius: BistreRadius.card,
-      border: theme.borderHairline,
-      child: bistreColumn(children, max: true),
-    ),
+}) => ClipRRect(
+  borderRadius: BistreRadius.card,
+  child: bistrePanel(
+    theme.isDark ? theme.bgCanvas : theme.bgElevated,
+    radius: BistreRadius.card,
+    border: theme.borderHairline,
+    child: bistreColumn(children, max: true),
   ),
 );
 
@@ -237,7 +231,6 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
           codeSurface,
           radius: BistreRadius.card,
           border: theme.borderHairline,
-          boxShadow: theme.cardShadow,
           child: bistreColumn([
             SelectionContainer.disabled(
               child: bistrePanel(

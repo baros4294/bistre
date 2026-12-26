@@ -161,7 +161,8 @@ fn steering_wakeup_advances_step_or_finalizes() {
             commit_failed_key: None,
         }),
     );
-    assert_eq!(s2.phase, RunPhase::WaitingForTasks);
+    assert_eq!(s2.phase, RunPhase::Streaming);
+    assert_eq!(s2.status, RunStatus::Running);
     assert_eq!(fx, vec![RunEffect::ResolveSteering]);
 
     let (s3, fx3) = AgentRunMachine::step(
@@ -277,4 +278,80 @@ fn sleep_paused_allows_live_worker_completion_and_parking() {
             "SleepPaused -> {target:?} should be allowed"
         );
     }
+}
+
+#[test]
+fn wait_state_events_own_phase_status_transitions() {
+    let mut state = RunMachineState::new(test_config(RunKind::Primary, 10, 2));
+    state.phase = RunPhase::ExecutingTools;
+
+    let (wait_ap, fx_ap) = AgentRunMachine::step(state, RunEvent::ToolApprovalRequested);
+    assert_eq!(wait_ap.phase, RunPhase::WaitingApproval);
+    assert_eq!(wait_ap.status, RunStatus::WaitingApproval);
+    assert_eq!(
+        fx_ap,
+        vec![RunEffect::TransitionStatus {
+            from: RunStatus::Running,
+            to: RunStatus::WaitingApproval,
+            error_key: None,
+        }]
+    );
+
+    let (resumed, fx_res) = AgentRunMachine::step(
+        wait_ap.clone(),
+        RunEvent::ToolApprovalResolved { cancelled: false },
+    );
+    assert_eq!(resumed.phase, RunPhase::ExecutingTools);
+    assert_eq!(resumed.status, RunStatus::Running);
+    assert_eq!(
+        fx_res,
+        vec![RunEffect::TransitionStatus {
+            from: RunStatus::WaitingApproval,
+            to: RunStatus::Running,
+            error_key: None,
+        }]
+    );
+
+    let (cancelled, fx_can) =
+        AgentRunMachine::step(wait_ap, RunEvent::ToolApprovalResolved { cancelled: true });
+    assert_eq!(cancelled.phase, RunPhase::Finalizing);
+    assert!(cancelled.cancelled);
+    assert!(matches!(
+        fx_can.as_slice(),
+        [RunEffect::FinalizeRun {
+            final_status: RunStatus::Cancelled,
+            ..
+        }]
+    ));
+
+    let (wait_t, fx_wt) = AgentRunMachine::step(resumed, RunEvent::WaitingForTasksEntered);
+    assert_eq!(wait_t.phase, RunPhase::WaitingForTasks);
+    assert_eq!(wait_t.status, RunStatus::WaitingForTasks);
+    assert_eq!(
+        fx_wt,
+        vec![RunEffect::TransitionStatus {
+            from: RunStatus::Running,
+            to: RunStatus::WaitingForTasks,
+            error_key: None,
+        }]
+    );
+
+    let (woke, fx_woke) = AgentRunMachine::step(
+        wait_t,
+        RunEvent::TasksWokeUp {
+            has_work: true,
+            cancelled: false,
+        },
+    );
+    assert_eq!(woke.phase, RunPhase::Preparing);
+    assert_eq!(woke.status, RunStatus::Running);
+    assert_eq!(woke.step_index, 1);
+    assert_eq!(
+        fx_woke,
+        vec![RunEffect::TransitionStatus {
+            from: RunStatus::WaitingForTasks,
+            to: RunStatus::Running,
+            error_key: None,
+        }]
+    );
 }

@@ -230,7 +230,9 @@ impl StorageHandle {
         lane: SteeringLane,
     ) -> BistreResult<SteeringMessage> {
         let clean = content.trim().to_owned();
-        if clean.is_empty() {
+        let trimmed_att = attachments_json.trim();
+        let has_payload = !trimmed_att.is_empty() && trimmed_att != "[]";
+        if clean.is_empty() && !has_payload {
             return Err(err_detail(
                 DiagnosticKey::InvalidInput,
                 "empty_steering_message",
