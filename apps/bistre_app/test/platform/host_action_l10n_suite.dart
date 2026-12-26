@@ -6,7 +6,8 @@ import 'package:bistre_app/bridge/api.dart' show BistreNativeBridge;
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:bistre_app/main.dart' show scheduleBootstrapAfterFirstFrame;
+import 'package:bistre_app/main.dart'
+    show resolveBistreDataDir, scheduleBootstrapAfterFirstFrame;
 import 'package:bistre_app/platform/android_host_contract.dart';
 import 'package:bistre_app/platform/desktop_host_helpers.dart';
 import 'package:bistre_app/platform/power_guard_host.dart';
@@ -789,7 +790,16 @@ void main() {
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       final encoded = const StandardMethodCodec().encodeMethodCall(
-        const MethodCall(AndroidHostContract.callbackFlutterUiDisplayed),
+        MethodCall(
+          AndroidHostContract.callbackFlutterUiDisplayed,
+          <String, Object?>{
+            AndroidHostContract.bootstrapKeyDataDir:
+                '/data/user/0/dev.bistre/files/bistre_data',
+            AndroidHostContract.bootstrapKeyVaultKey: Uint8List.fromList(
+              List<int>.filled(32, 7),
+            ),
+          },
+        ),
       );
       await messenger.handlePlatformMessage(
         AndroidHostContract.desktopHostChannel,
@@ -802,6 +812,22 @@ void main() {
         (_) {},
       );
       expect(androidBootCount, 1);
+
+      final prewarm = BistreAndroidHostCallbacks.takeBootstrapPrewarm();
+      expect(prewarm?.dataDir, '/data/user/0/dev.bistre/files/bistre_data');
+      expect(prewarm?.vaultKey, isA<AndroidVaultKeyReady>());
+      expect(BistreAndroidHostCallbacks.takeBootstrapPrewarm(), isNull);
+
+      final (resolvedDir, _) = await resolveBistreDataDir(
+        prewarmedAndroidDir: prewarm?.dataDir,
+      );
+      expect(resolvedDir.path, '/data/user/0/dev.bistre/files/bistre_data');
+
+      primePrewarmedAndroidVaultKey(prewarm?.vaultKey);
+      final takenKey = takePrewarmedAndroidVaultKey();
+      expect(takenKey, isA<AndroidVaultKeyReady>());
+      expect((takenKey! as AndroidVaultKeyReady).bytes.length, 32);
+      expect(takePrewarmedAndroidVaultKey(), isNull);
     },
   );
   test('BistreNativeBridge resolves FFI symbols lazily on first call', () {

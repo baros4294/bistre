@@ -157,6 +157,7 @@ class AndroidHostContractTest {
             add(AndroidHostContract.METHOD_CONSUME_PENDING_SHARED_TEXT)
             add(AndroidHostContract.METHOD_CONSUME_PENDING_HANDOFFS)
             add(AndroidHostContract.METHOD_WAIT_FOR_FIRST_FRAME_DISPLAYED)
+            addAll(AndroidHostContract.BOOTSTRAP_PAYLOAD_KEYS)
             add(AndroidHostContract.METHOD_START_AGENT_SERVICE)
             add(AndroidHostContract.CALLBACK_POWER_EVENT)
             addAll(AndroidHostContract.DESKTOP_HOST_CALLBACKS)

@@ -36,6 +36,21 @@ object AndroidHostContract {
     const val METHOD_CONSUME_PENDING_HANDOFFS = "consumePendingHandoffs"
     const val METHOD_WAIT_FOR_FIRST_FRAME_DISPLAYED = "waitForFirstFrameDisplayed"
 
+    // `onFlutterUiDisplayed` direct bootstrap prewarm payload keys.
+    const val BOOTSTRAP_KEY_DATA_DIR = "dataDir"
+    const val BOOTSTRAP_KEY_VAULT_KEY = "vaultKey"
+    const val BOOTSTRAP_KEY_VAULT_ERROR_CODE = "vaultErrorCode"
+    const val BOOTSTRAP_KEY_VAULT_ERROR_PERMANENT = "vaultErrorPermanent"
+    const val BOOTSTRAP_KEY_VAULT_ERROR_MESSAGE = "vaultErrorMessage"
+
+    val BOOTSTRAP_PAYLOAD_KEYS: Set<String> = setOf(
+        BOOTSTRAP_KEY_DATA_DIR,
+        BOOTSTRAP_KEY_VAULT_KEY,
+        BOOTSTRAP_KEY_VAULT_ERROR_CODE,
+        BOOTSTRAP_KEY_VAULT_ERROR_PERMANENT,
+        BOOTSTRAP_KEY_VAULT_ERROR_MESSAGE,
+    )
+
     // Typed `HostHandoff` envelope keys, kinds, and payload keys.
     const val HANDOFF_KEY_ID = "id"
     const val HANDOFF_KEY_KIND = "kind"

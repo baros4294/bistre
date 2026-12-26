@@ -21,7 +21,6 @@ import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
-import android.view.Choreographer
 import android.view.DragEvent
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -70,12 +69,13 @@ class MainActivity : FlutterActivity() {
     private var ttsEngine: TextToSpeech? = null
     private var ttsReady: Boolean = false
     internal val lifecycleCoordinator = AndroidLifecycleCoordinator()
+    private data class BootstrapPrewarmResult(
+        val dataDir: String,
+        val vaultKey: Result<ByteArray>,
+    )
+
     private var audioPlayer: AndroidAudioPlayer? = null
-    private var prewarmedVaultKey: Future<Result<ByteArray>>? = null
-    private var vaultKeyRequested: Boolean = false
-    private var postFramePrewarmStarted: Boolean = false
-    private var postDisplayFrameCallback: Choreographer.FrameCallback? = null
-    private var firstFrameReleaseScheduled: Boolean = false
+    private var prewarmedBootstrap: Future<BootstrapPrewarmResult>? = null
     private var firstFrameDrawCompleted: Boolean = false
     private var pendingFirstFrameResult: MethodChannel.Result? = null
     private var deferredMaintenanceIdleHandler: MessageQueue.IdleHandler? = null
@@ -252,55 +252,97 @@ class MainActivity : FlutterActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         restorePendingState(savedInstanceState)
         handleIncomingShareIntent(intent)
+        startCreatePrewarm()
+    }
+
+    private fun startCreatePrewarm() {
+        if (prewarmedBootstrap != null || lifecycleCoordinator.isDestroyed) return
+        val appContext = applicationContext
+        prewarmedBootstrap = lifecycleCoordinator.submitIo(Callable {
+            runCatching { loadNativeLibraryIfNeeded() }.onFailure { err ->
+                Log.w("Bistre", "native library prewarm skipped: ${err.javaClass.simpleName}")
+            }
+            val vaultKey = runCatching { VaultKeyStore.obtainDataKey(appContext) }
+            val dataDir = File(appContext.filesDir, "bistre_data").apply { mkdirs() }.absolutePath
+            BootstrapPrewarmResult(dataDir = dataDir, vaultKey = vaultKey)
+        })
     }
 
     override fun onFlutterUiDisplayed() {
         super.onFlutterUiDisplayed()
-        scheduleFirstFrameBootstrapRelease()
+        if (lifecycleCoordinator.isDestroyed || isDestroyed || isFinishing) return
+        if (firstFrameDrawCompleted) return
+        firstFrameDrawCompleted = true
+        deliverPendingFirstFrameResult()
+        listenForDrops()
+        dispatchBootstrapReady()
+        scheduleDeferredPostDisplayMaintenance(applicationContext)
     }
 
-    private fun scheduleFirstFrameBootstrapRelease() {
-        if (lifecycleCoordinator.isDestroyed) return
-        if (firstFrameDrawCompleted) {
-            deliverPendingFirstFrameResult()
-            startPostFramePrewarm()
+    private fun dispatchBootstrapReady() {
+        val pending = prewarmedBootstrap
+        prewarmedBootstrap = null
+        if (pending != null && pending.isDone) {
+            val bundle = runCatching { pending.get() }.getOrNull()
+            deliverBootstrapReadyOnMain(bundle)
             return
         }
-        if (firstFrameReleaseScheduled) return
-        firstFrameReleaseScheduled = true
-        // Wait for the Choreographer traversal that runs Flutter's OnPreDrawListener and
-        // ViewRootImpl.reportDrawFinished() so ActivityTaskManager logs Displayed before
-        // Dart starts FFI/l10n/engine bootstrap or native prewarm runs dlopen/Keystore/IO.
-        val callback = Choreographer.FrameCallback {
-            postDisplayFrameCallback = null
-            if (lifecycleCoordinator.isDestroyed) return@FrameCallback
+        val appContext = applicationContext
+        lifecycleCoordinator.executeIo {
+            val bundle = if (pending != null) {
+                runCatching { pending.get() }.getOrNull()
+            } else {
+                val vaultKey = runCatching { VaultKeyStore.obtainDataKey(appContext) }
+                val dataDir = File(appContext.filesDir, "bistre_data").apply { mkdirs() }.absolutePath
+                BootstrapPrewarmResult(dataDir = dataDir, vaultKey = vaultKey)
+            }
             lifecycleCoordinator.postMain {
-                firstFrameDrawCompleted = true
-                deliverPendingFirstFrameResult()
-                startPostFramePrewarm()
+                deliverBootstrapReadyOnMain(bundle)
             }
         }
-        postDisplayFrameCallback = callback
-        Choreographer.getInstance().postFrameCallback(callback)
     }
 
-    private fun startPostFramePrewarm() {
-        if (postFramePrewarmStarted || lifecycleCoordinator.isDestroyed || isDestroyed || isFinishing) return
-        postFramePrewarmStarted = true
-        listenForDrops()
-        lifecycleCoordinator.invokeChannelMethod(
-            HOST_CHANNEL,
-            AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED,
-        )
-        val appContext = applicationContext
-        if (!vaultKeyRequested && prewarmedVaultKey == null) {
-            prewarmedVaultKey = lifecycleCoordinator.submitIo(Callable {
-                runCatching {
-                    VaultKeyStore.obtainDataKey(appContext)
-                }
-            })
+    private fun deliverBootstrapReadyOnMain(bundle: BootstrapPrewarmResult?) {
+        if (lifecycleCoordinator.isDestroyed) {
+            bundle?.vaultKey?.getOrNull()?.fill(0)
+            return
         }
-        scheduleDeferredPostDisplayMaintenance(appContext)
+        val ch = lifecycleCoordinator.channel(HOST_CHANNEL) ?: run {
+            bundle?.vaultKey?.getOrNull()?.fill(0)
+            return
+        }
+        val payload = LinkedHashMap<String, Any?>()
+        var keyBytesToWipe: ByteArray? = null
+        if (bundle != null) {
+            payload[AndroidHostContract.BOOTSTRAP_KEY_DATA_DIR] = bundle.dataDir
+            bundle.vaultKey.fold(
+                onSuccess = { bytes ->
+                    keyBytesToWipe = bytes
+                    payload[AndroidHostContract.BOOTSTRAP_KEY_VAULT_KEY] = bytes
+                },
+                onFailure = { err ->
+                    when (err) {
+                        is VaultKeyException -> {
+                            payload[AndroidHostContract.BOOTSTRAP_KEY_VAULT_ERROR_CODE] = err.code
+                            payload[AndroidHostContract.BOOTSTRAP_KEY_VAULT_ERROR_PERMANENT] = err.permanent
+                            payload[AndroidHostContract.BOOTSTRAP_KEY_VAULT_ERROR_MESSAGE] = err.message
+                        }
+                        else -> {
+                            payload[AndroidHostContract.BOOTSTRAP_KEY_VAULT_ERROR_CODE] = "vault_key"
+                            payload[AndroidHostContract.BOOTSTRAP_KEY_VAULT_ERROR_PERMANENT] = false
+                            payload[AndroidHostContract.BOOTSTRAP_KEY_VAULT_ERROR_MESSAGE] = err.javaClass.simpleName
+                        }
+                    }
+                },
+            )
+        }
+        try {
+            runCatching {
+                ch.invokeMethod(AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED, payload)
+            }
+        } finally {
+            keyBytesToWipe?.fill(0)
+        }
     }
 
     private fun scheduleDeferredPostDisplayMaintenance(appContext: Context) {
@@ -695,13 +737,12 @@ class MainActivity : FlutterActivity() {
         ) { call, result ->
             when (call.method) {
                 "obtainDataKey" -> {
-                    vaultKeyRequested = true
-                    val pending = prewarmedVaultKey
-                    prewarmedVaultKey = null
+                    val pending = prewarmedBootstrap
+                    prewarmedBootstrap = null
                     val appContext = applicationContext
                     lifecycleCoordinator.executeIo {
                         val key = if (pending != null) {
-                            runCatching { pending.get() }.getOrElse { Result.failure(it) }
+                            runCatching { pending.get().vaultKey }.getOrElse { Result.failure(it) }
                         } else {
                             runCatching {
                                 VaultKeyStore.obtainDataKey(appContext)
@@ -1196,12 +1237,15 @@ class MainActivity : FlutterActivity() {
         if (activePowerChannel === ownPowerChannel) {
             activePowerChannel = null
         }
-        postDisplayFrameCallback?.let {
-            runCatching { Choreographer.getInstance().removeFrameCallback(it) }
+        val pendingBootstrap = prewarmedBootstrap
+        prewarmedBootstrap = null
+        if (pendingBootstrap != null) {
+            if (pendingBootstrap.isDone && !pendingBootstrap.isCancelled) {
+                runCatching { pendingBootstrap.get().vaultKey.getOrNull()?.fill(0) }
+            } else {
+                pendingBootstrap.cancel(false)
+            }
         }
-        postDisplayFrameCallback = null
-        prewarmedVaultKey?.cancel(false)
-        prewarmedVaultKey = null
         deferredMaintenanceIdleHandler?.let {
             runCatching { Looper.getMainLooper().queue.removeIdleHandler(it) }
         }
@@ -1384,7 +1428,13 @@ class MainActivity : FlutterActivity() {
         private var activePowerChannel: MethodChannel? = null
 
         @Volatile
+        private var nativeLibraryLoaded: Boolean = false
+
+        @Volatile
         private var tlsVerifierInitialized: Boolean = false
+
+        @Volatile
+        internal var nativeLibLoadHook: (() -> Unit)? = null
 
         @Volatile
         internal var tlsVerifierInitHook: ((Context) -> Boolean)? = null
@@ -1395,14 +1445,40 @@ class MainActivity : FlutterActivity() {
         @JvmStatic
         private external fun nativeInitTlsVerifier(context: Context): Boolean
 
+        internal val isNativeLibraryLoadedForTest: Boolean
+            get() = nativeLibraryLoaded
+
         internal val isTlsVerifierInitializedForTest: Boolean
             get() = tlsVerifierInitialized
 
         internal fun resetTlsVerifierStateForTest() {
             synchronized(this) {
+                nativeLibraryLoaded = false
+                nativeLibLoadHook = null
                 tlsVerifierInitialized = false
                 tlsVerifierInitHook = null
                 profileInstallHook = null
+            }
+        }
+
+        internal fun loadNativeLibraryIfNeeded() {
+            if (nativeLibraryLoaded) return
+            synchronized(this) {
+                if (nativeLibraryLoaded) return
+                val hook = nativeLibLoadHook
+                if (hook != null) {
+                    hook()
+                } else {
+                    val dlopenStartMs = SystemClock.elapsedRealtime()
+                    System.loadLibrary("bistre_ffi")
+                    val dlopenDurMs = SystemClock.elapsedRealtime() - dlopenStartMs
+                    Log.i(
+                        "BistrePerf",
+                        "[BISTRE_PERF] phase=ffi_dlopen epoch_ms=${System.currentTimeMillis()} dur_ms=$dlopenDurMs",
+                    )
+                }
+                SafWorkspaceMirror.markNativeLibraryLoaded()
+                nativeLibraryLoaded = true
             }
         }
 
@@ -1440,18 +1516,8 @@ class MainActivity : FlutterActivity() {
                     if (hook != null) {
                         hook(appContext)
                     } else {
-                        val dlopenStartMs = SystemClock.elapsedRealtime()
-                        System.loadLibrary("bistre_ffi")
-                        val dlopenDurMs = SystemClock.elapsedRealtime() - dlopenStartMs
-                        Log.i(
-                            "BistrePerf",
-                            "[BISTRE_PERF] phase=ffi_dlopen epoch_ms=${System.currentTimeMillis()} dur_ms=$dlopenDurMs",
-                        )
-                        val initialized = nativeInitTlsVerifier(appContext)
-                        if (initialized) {
-                            SafWorkspaceMirror.markNativeLibraryLoaded()
-                        }
-                        initialized
+                        loadNativeLibraryIfNeeded()
+                        nativeInitTlsVerifier(appContext)
                     }
                 } catch (err: Throwable) {
                     Log.e("Bistre", "Android TLS verifier init failed: ${err.javaClass.simpleName}: ${err.message}")
