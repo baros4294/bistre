@@ -14,6 +14,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'composer_popover_anchor.dart';
 import 'context_breakdown_popover.dart';
 import 'context_mcp_page.dart';
 
@@ -213,6 +214,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
 
   Widget _buildPopover(BuildContext context) => BistreAnchoredPopover(
     anchorContext: this.context,
+    verticalAnchorContext: ComposerPopoverAnchorScope.maybeOf(this.context),
     link: _link,
     onDismiss: _hidePopover,
     preferredWidth: 360,
