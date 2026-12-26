@@ -1889,6 +1889,13 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         rust_lint_job = ci_text.split("  rust-lint:\n", 1)[1].split("  rust-test:\n", 1)[0]
         self.assertIn("components: ${{ runner.os == 'Linux' && 'rustfmt,clippy' || 'clippy' }}", rust_lint_job)
         self.assertIn("if: runner.os == 'Linux'", rust_lint_job)
+        self.assertIn("cache-shared-key: rust-lint-v2-${{ matrix.os }}", rust_lint_job)
+        self.assertIn('cache-workspace-crates: "false"', rust_lint_job)
+        self.assertIn('run_par_gate "heavy_tests_check" "Heavy Tests Check"', rust_lint_job)
+        self.assertIn("cargo check --locked --tests", rust_lint_job)
+        self.assertIn('emit_par "heavy_tests_check"', rust_lint_job)
+        self.assertIn("not impacted", rust_lint_job)
+        self.assertIn("Linux only", rust_lint_job)
         self.assertIn("x86_64-pc-windows-gnu", rust_lint_job)
         self.assertIn("needs.plan.outputs.rust_windows != 'true'", rust_lint_job)
         self.assertIn("gcc-mingw-w64-x86-64-win32", rust_lint_job)
@@ -1896,12 +1903,18 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
             'cargo clippy --locked --target x86_64-pc-windows-gnu "${clippy_pkg_args[@]}" --all-targets -- -D warnings',
             rust_lint_job,
         )
-        self.assertIn("cache-shared-key: rust-lint-v2-${{ matrix.os }}", rust_lint_job)
         save_if_line = next(
             line for line in rust_lint_job.splitlines() if "cache-save-if:" in line
         )
         self.assertIn("github.ref == 'refs/heads/main'", save_if_line)
         self.assertNotIn("pull_request", save_if_line)
+
+        rust_test_job = ci_text.split("  rust-test:\n", 1)[1].split("  ffi-roundtrip:\n", 1)[0]
+        self.assertNotIn("Compile Heavy Tests", rust_test_job)
+        self.assertNotIn("heavy_guard_pkgs", rust_test_job)
+        self.assertNotIn("heavy_guard_feats", rust_test_job)
+        self.assertNotIn("cargo test --locked --no-run", rust_test_job)
+        self.assertIn('heavy_feature_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")', rust_test_job)
 
         desktop_job = ci_text.split("  flutter-desktop:\n", 1)[1].split("  android-apk-verify:\n", 1)[0]
         self.assertIn("cache-shared-key: rust-desktop-release-v1-${{ matrix.os }}", desktop_job)
