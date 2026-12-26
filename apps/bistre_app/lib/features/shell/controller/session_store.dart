@@ -9,6 +9,7 @@ import 'folio_controller_models.dart';
 import 'live_turn_notifier.dart';
 import 'shell_state_adapter.dart';
 import 'stores/session_run_helpers.dart';
+import 'ui_display_prefs.dart';
 
 export 'stores/session_run_helpers.dart' show approvalSummary;
 
@@ -168,14 +169,21 @@ class SessionStore extends ChangeNotifier {
       gateway.getKvMeta(kUiPrefsKvKey),
       gateway.getKvMeta('settings.default_models'),
     ).wait;
+    final uiMap = tryDecodeJsonMap(rawUiPrefs, onSnapshotFallback);
+    final modelsMap = tryDecodeJsonMap(rawModels, onSnapshotFallback);
     return EngineBootSnapshot(
       health: initialHealth,
       settings: settings,
       providers: providers,
       assistants: assistants,
       threads: threads,
-      uiPrefsJson: rawUiPrefs,
-      defaultModelsJson: rawModels,
+      uiPrefs: uiMap != null
+          ? UiDisplayPrefs.fromJson(uiMap)
+          : const UiDisplayPrefs(),
+      uiSidebarTab: uiMap?['sidebarTab'] as String?,
+      defaultModels: modelsMap != null
+          ? DefaultModelsConfig.fromJson(modelsMap)
+          : const DefaultModelsConfig(),
     );
   }
 

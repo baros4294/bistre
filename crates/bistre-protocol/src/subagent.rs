@@ -106,6 +106,8 @@ pub struct SubagentTranscriptIndexRow {
     pub status: String,
     pub char_len: u32,
     pub error_flag: bool,
+    #[serde(default)]
+    pub target_summary: Option<String>,
 }
 
 /// Bounded transcript payload item returned by `inspect(mode: "slice")` or `list_subagent_transcript`.

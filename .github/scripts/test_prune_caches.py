@@ -86,13 +86,13 @@ class TestPruneCaches(unittest.TestCase):
             ),
             make_cache(
                 12,
-                "v0-rust-rust-lint-v2-ubuntu-24.04-aaaa1111-bbbb2222",
+                "v0-rust-rust-lint-v3-ubuntu-24.04-aaaa1111-bbbb2222",
                 250 * MIB,
                 created_at="2026-12-24T00:00:00Z",
             ),
             make_cache(
                 13,
-                "v0-rust-rust-lint-v2-ubuntu-24.04-cccc3333-dddd4444",
+                "v0-rust-rust-lint-v3-ubuntu-24.04-cccc3333-dddd4444",
                 260 * MIB,
                 created_at="2026-12-25T01:00:00Z",
             ),
@@ -169,7 +169,7 @@ class TestPruneCaches(unittest.TestCase):
             ),
             make_cache(
                 4,
-                "v0-rust-rust-lint-v2-ubuntu-24.04-11111111-22222222",
+                "v0-rust-rust-lint-v3-ubuntu-24.04-11111111-22222222",
                 200 * MIB,
                 last_accessed_at="2026-12-25T00:00:00Z",
             ),
@@ -244,7 +244,7 @@ class TestPruneCaches(unittest.TestCase):
         prefixes = prune_caches.load_active_prefixes()
         for expected in (
             "v0-rust-rust-fortress-v4-",
-            "v0-rust-rust-lint-v2-",
+            "v0-rust-rust-lint-v3-",
             "v0-rust-rust-callgrind-v1-ubuntu-24.04",
             "v0-rust-rust-desktop-release-v1-",
             "v0-rust-release-linux-glibc231-v1",
@@ -252,6 +252,7 @@ class TestPruneCaches(unittest.TestCase):
             "bistre-tool-bin-v1-",
             "bistre-tool-win-bin-v1-",
             "bistre-ffi-debug-v2-",
+            "mingw-debs-v1-",
             "coloredbox-floor-apk-v1-",
             "mold-valgrind-debs-v1-",
             "bistre-desktop-rust-bin-v2-",
@@ -267,6 +268,11 @@ class TestPruneCaches(unittest.TestCase):
         )
         self.assertTrue(
             prune_caches.is_active_key(
+                "mingw-debs-v1-Linux-ubuntu-24.04", prefixes
+            )
+        )
+        self.assertTrue(
+            prune_caches.is_active_key(
                 "mold-valgrind-debs-v1-Linux-ubuntu-24.04", prefixes
             )
         )
@@ -278,6 +284,11 @@ class TestPruneCaches(unittest.TestCase):
         self.assertFalse(
             prune_caches.is_active_key(
                 "bistre-ffi-debug-v1-Linux-1.100.0-" + "a" * 64, prefixes
+            )
+        )
+        self.assertFalse(
+            prune_caches.is_active_key(
+                "v0-rust-rust-lint-v2-ubuntu-24.04-aaaaaaaa-bbbbbbbb", prefixes
             )
         )
         self.assertFalse(
@@ -366,7 +377,7 @@ class TestPruneCaches(unittest.TestCase):
             ),
             make_cache(
                 303,
-                "v0-rust-rust-lint-v2-ubuntu-24.04-11111111-22222222",
+                "v0-rust-rust-lint-v3-ubuntu-24.04-11111111-22222222",
                 1800 * MIB,
                 last_accessed_at="2026-12-21T00:00:00Z",
             ),
