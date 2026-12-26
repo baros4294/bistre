@@ -265,11 +265,11 @@ fn load_boot_snapshot_window_meta_spend() -> TestResult {
     }
     storage.set_kv_meta(
         "settings.ui_prefs".to_owned(),
-        r#"{"dense":true}"#.to_owned(),
+        r#"{"chatDensity":"compact","sidebarTab":"pinned"}"#.to_owned(),
     )?;
     storage.set_kv_meta(
         "settings.default_models".to_owned(),
-        r#"{"chat":"test-chat-model"}"#.to_owned(),
+        r#"{"globalProviderId":"openai","globalModelId":"test-chat-model","translationTargetLanguage":"Japanese"}"#.to_owned(),
     )?;
     storage.set_kv_meta(format!("thread_context_start:{}", t.id), "pin-1".to_owned())?;
     storage.save_draft(t.id.clone(), "unsent note".to_owned())?;
@@ -305,7 +305,17 @@ fn load_boot_snapshot_window_meta_spend() -> TestResult {
     assert_eq!(full.active_nodes.len(), 5);
     assert!(!full.active_has_earlier_nodes);
     assert_eq!(full.active_thread_spend_micros, None);
-    assert_eq!(full.ui_prefs_json.as_deref(), Some(r#"{"dense":true}"#));
+    assert_eq!(full.ui_prefs.chat_density, "compact");
+    assert_eq!(
+        full.ui_prefs
+            .extra
+            .get("sidebarTab")
+            .and_then(serde_json::Value::as_str),
+        Some("pinned")
+    );
+    assert_eq!(full.default_models.global_provider_id, "openai");
+    assert_eq!(full.default_models.global_model_id, "test-chat-model");
+    assert_eq!(full.default_models.translation_target_language, "Japanese");
     assert_eq!(full.active_draft.as_deref(), Some("unsent note"));
     assert_eq!(full.active_pending_steering.len(), 1);
     assert_eq!(full.active_checkpoints.len(), 1);

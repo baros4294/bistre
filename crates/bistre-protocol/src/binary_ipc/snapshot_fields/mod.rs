@@ -14,8 +14,9 @@ use super::{BinReader, BinWriter, decode_err};
 
 pub use workspace_records::ProjectedProviderProfile;
 pub(crate) use workspace_records::{
-    read_assistants, read_health, read_projected_providers, read_settings, write_assistants,
-    write_health, write_projected_providers, write_settings,
+    read_assistants, read_default_models, read_health, read_projected_providers, read_settings,
+    write_assistants, write_default_models, write_health, write_projected_providers,
+    write_settings,
 };
 
 pub(crate) use thread_records::{

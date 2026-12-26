@@ -113,8 +113,10 @@ pub struct BootSnapshot {
     pub providers: Vec<ProviderProfile>,
     pub assistants: Vec<AssistantRecord>,
     pub threads: Vec<ThreadSummary>,
-    pub ui_prefs_json: Option<String>,
-    pub default_models_json: Option<String>,
+    #[serde(default)]
+    pub ui_prefs: crate::UiPrefsRecord,
+    #[serde(default)]
+    pub default_models: crate::DefaultModelsPrefs,
     pub active_thread_id: Option<String>,
     pub active_nodes: Vec<NodeRecord>,
     pub active_has_earlier_nodes: bool,

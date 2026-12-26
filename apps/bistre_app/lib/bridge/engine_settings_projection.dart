@@ -189,7 +189,7 @@ class EngineSettingMutationResult {
     final r = BinReader(bytes);
     r.expectVersion(_kSettingsBinVersion);
     final settings = _readAppSettings(r);
-    final uiPrefs = _readUiPrefs(r);
+    final uiPrefs = readUiPrefsBin(r);
     final rawProjection = _readProjectionBody(r);
     r.finish();
     return EngineSettingMutationResult(
@@ -342,7 +342,8 @@ EngineSettings _readAppSettings(BinReader r) => EngineSettings(
   maskWindowTitleAndNotifications: r.readBool(),
 );
 
-UiDisplayPrefs _readUiPrefs(BinReader r) => UiDisplayPrefs(
+/// Decodes a binary [UiDisplayPrefs] payload shared by settings mutations and `boot_snapshot`.
+UiDisplayPrefs readUiPrefsBin(BinReader r) => UiDisplayPrefs(
   chatDensity: ChatDensity.tryParse(r.readString()) ?? ChatDensity.balanced,
   messageNavVisibility: r.readString(),
   showUserAvatar: r.readBool(),

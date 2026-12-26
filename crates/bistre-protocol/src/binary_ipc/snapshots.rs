@@ -4,11 +4,13 @@
 
 use serde::Serialize;
 
+use crate::settings_ui::binary::{read_ui_prefs, write_ui_prefs};
 use crate::{
     AppHealthSnapshot, AppSettings, AssistantRecord, BackgroundTaskRecord, BistreResult,
-    BootSnapshot, ChatFile, CheckpointMetadata, NodeGrounding, RenderProjection, SearchHit,
-    SteeringMessage, ThreadGoal, ThreadNodeSummary, ThreadSnapshot, ThreadSummary, TodoItemRecord,
-    TreeOutlineNode, decode_render_projection, encode_render_projection,
+    BootSnapshot, ChatFile, CheckpointMetadata, DefaultModelsPrefs, NodeGrounding,
+    RenderProjection, SearchHit, SteeringMessage, ThreadGoal, ThreadNodeSummary, ThreadSnapshot,
+    ThreadSummary, TodoItemRecord, TreeOutlineNode, UiPrefsRecord, decode_render_projection,
+    encode_render_projection,
 };
 
 use super::history::{
@@ -17,17 +19,18 @@ use super::history::{
 };
 use super::snapshot_fields::{
     ProjectedProviderProfile, read_assistants, read_background_tasks, read_chat_files,
-    read_checkpoints, read_grounding, read_health, read_opt_bool, read_opt_goal, read_opt_i64,
-    read_opt_search_hits, read_opt_thread_summary, read_projected_providers, read_settings,
-    read_steering_messages, read_strings, read_todos, write_assistants, write_background_tasks,
-    write_chat_files, write_checkpoints, write_grounding, write_health, write_opt_bool,
-    write_opt_goal, write_opt_i64, write_opt_search_hits, write_opt_thread_summary,
-    write_projected_providers, write_settings, write_steering_messages, write_strings, write_todos,
+    read_checkpoints, read_default_models, read_grounding, read_health, read_opt_bool,
+    read_opt_goal, read_opt_i64, read_opt_search_hits, read_opt_thread_summary,
+    read_projected_providers, read_settings, read_steering_messages, read_strings, read_todos,
+    write_assistants, write_background_tasks, write_chat_files, write_checkpoints,
+    write_default_models, write_grounding, write_health, write_opt_bool, write_opt_goal,
+    write_opt_i64, write_opt_search_hits, write_opt_thread_summary, write_projected_providers,
+    write_settings, write_steering_messages, write_strings, write_todos,
 };
 use super::{BinReader, BinWriter, decode_err};
 
 /// Binary wire format version for `encode_boot_snapshot_ui` and `encode_thread_snapshot_ui`.
-pub const SNAPSHOT_BIN_VERSION: u8 = 2;
+pub const SNAPSHOT_BIN_VERSION: u8 = 3;
 
 /// UI-projected `BootSnapshot` decoded from [`encode_boot_snapshot_ui`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -37,8 +40,8 @@ pub struct ProjectedBootSnapshot {
     pub providers: Vec<ProjectedProviderProfile>,
     pub assistants: Vec<AssistantRecord>,
     pub threads: Vec<ThreadSummary>,
-    pub ui_prefs_json: Option<String>,
-    pub default_models_json: Option<String>,
+    pub ui_prefs: UiPrefsRecord,
+    pub default_models: DefaultModelsPrefs,
     pub active_thread_id: Option<String>,
     pub active_nodes: Vec<ProjectedNodeRecord>,
     pub active_has_earlier_nodes: bool,
@@ -75,8 +78,8 @@ impl ProjectedBootSnapshot {
                 .collect(),
             assistants: self.assistants,
             threads: self.threads,
-            ui_prefs_json: self.ui_prefs_json,
-            default_models_json: self.default_models_json,
+            ui_prefs: self.ui_prefs,
+            default_models: self.default_models,
             active_thread_id: self.active_thread_id,
             active_nodes: self
                 .active_nodes
@@ -190,8 +193,14 @@ pub fn encode_boot_snapshot_ui(snap: &BootSnapshot) -> BistreResult<Vec<u8>> {
     write_projected_providers(&mut w, &snap.providers)?;
     write_assistants(&mut w, &snap.assistants)?;
     write_thread_summaries(&mut w, &snap.threads)?;
-    w.write_opt_str(snap.ui_prefs_json.as_deref())?;
-    w.write_opt_str(snap.default_models_json.as_deref())?;
+    write_ui_prefs(&mut w, &snap.ui_prefs)?;
+    let sidebar_tab = snap
+        .ui_prefs
+        .extra
+        .get("sidebarTab")
+        .and_then(serde_json::Value::as_str);
+    w.write_opt_str(sidebar_tab)?;
+    write_default_models(&mut w, &snap.default_models)?;
     w.write_opt_str(snap.active_thread_id.as_deref())?;
     write_projected_nodes(&mut w, &snap.active_nodes)?;
     w.write_bool(snap.active_has_earlier_nodes);
@@ -233,8 +242,13 @@ pub fn decode_boot_snapshot_ui(bytes: &[u8]) -> BistreResult<ProjectedBootSnapsh
     let providers = read_projected_providers(&mut r)?;
     let assistants = read_assistants(&mut r)?;
     let threads = read_thread_summaries(&mut r)?;
-    let ui_prefs_json = r.read_opt_string()?;
-    let default_models_json = r.read_opt_string()?;
+    let mut ui_prefs = read_ui_prefs(&mut r)?;
+    if let Some(tab) = r.read_opt_string()? {
+        ui_prefs
+            .extra
+            .insert("sidebarTab".to_owned(), serde_json::Value::String(tab));
+    }
+    let default_models = read_default_models(&mut r)?;
     let active_thread_id = r.read_opt_string()?;
     let active_nodes = read_projected_nodes(&mut r)?;
     let active_has_earlier_nodes = r.read_bool()?;
@@ -266,8 +280,8 @@ pub fn decode_boot_snapshot_ui(bytes: &[u8]) -> BistreResult<ProjectedBootSnapsh
         providers,
         assistants,
         threads,
-        ui_prefs_json,
-        default_models_json,
+        ui_prefs,
+        default_models,
         active_thread_id,
         active_nodes,
         active_has_earlier_nodes,

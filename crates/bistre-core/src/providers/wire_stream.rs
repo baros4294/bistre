@@ -228,6 +228,7 @@ pub struct StreamState {
     pub(crate) first_visible_at: Option<Instant>,
     pub(crate) last_visible_at: Option<Instant>,
     pub(crate) active_server_tools: ActiveServerTools,
+    pub(crate) server_tool_observed: bool,
     pub(crate) output_chunks: u32,
     pub(crate) visible_chunks: u32,
     pub(crate) terminal: crate::finish::StreamTerminal,
@@ -268,7 +269,12 @@ impl StreamState {
         !self.out.media.is_empty() || self.media.has_items()
     }
 
+    pub(crate) fn mark_server_tool_observed(&mut self) {
+        self.server_tool_observed = true;
+    }
+
     pub(crate) fn enter_server_tool(&mut self, key: impl Into<String>) {
+        self.server_tool_observed = true;
         self.active_server_tools
             .enter(key.into(), self.first_token_at.is_some());
     }
@@ -292,6 +298,21 @@ impl StreamState {
     #[must_use]
     pub(crate) fn has_active_server_tools(&self) -> bool {
         self.active_server_tools.is_active()
+    }
+
+    /// Returns `true` only when no user-visible output, thinking, client tool call, media,
+    /// or provider-hosted server tool activity has occurred on this stream.
+    #[must_use]
+    pub(crate) fn can_safely_retry(&self) -> bool {
+        self.out.full_text.is_empty()
+            && self.out.thinking_text.is_empty()
+            && self.out.tool_calls.is_empty()
+            && !self.has_media()
+            && !self.has_active_server_tools()
+            && self.out.server_tool_pause_ms == 0
+            && !self.server_tool_observed
+            && self.out.usage.web_searches == 0
+            && self.out.usage.code_sessions == 0
     }
 
     #[cfg(test)]
@@ -577,6 +598,9 @@ impl StreamState {
             return;
         };
         let decoded = self.decode_frame_once(dialect, &val);
+        if self.out.usage.web_searches > 0 || self.out.usage.code_sessions > 0 {
+            self.server_tool_observed = true;
+        }
         if decoded.duplicate {
             return;
         }

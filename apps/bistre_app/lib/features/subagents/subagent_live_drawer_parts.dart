@@ -201,6 +201,10 @@ class SubagentStepRow extends StatelessWidget {
     final sub = row.toolName != null && row.toolName!.isNotEmpty
         ? bidiIsolateLtr(row.toolName!)
         : l.t(subagentEventTypeKey(row.eventType));
+    final rawTarget = row.targetSummary?.trim();
+    final target = rawTarget != null && rawTarget.isNotEmpty
+        ? bidiIsolateLtr(rawTarget)
+        : null;
     final sLabel = l.t(subagentStepStatusKey(row.errorFlag, row.status));
     final sColor = subagentStepStatusColor(t, row.errorFlag, row.status);
     return BistreSpacing.only(b: 8).pad(
@@ -219,36 +223,52 @@ class SubagentStepRow extends StatelessWidget {
               pressScale: kRowPressScale,
               hoverScale: 1,
               child: PressableArea(
-                label: l.joinMeta([stepTitle, sub, sLabel]),
+                label: l.joinMeta([stepTitle, sub, ?target, sLabel]),
                 expanded: open,
                 onPressed: onToggle,
-                child: bistreRow(
-                  [
-                    BistreStatusMark(
-                      shape: BistreStatusShape.dot,
-                      color: sColor,
-                      size: 7,
-                    ),
-                    InkText.compact(
-                      l.joinMeta([stepTitle, sub]),
-                      singleLine: true,
-                      tabularFigures: true,
-                    ).exp,
-                    InkText.caption(
-                      sLabel,
-                      color: sColor,
-                      fontWeight: FontWeight.w500,
-                      singleLine: true,
-                    ),
-                    BistreIcon(
-                      open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-                      size: 12,
-                      color: t.inkMuted,
-                    ),
-                  ],
-                  spacing: 8,
-                  max: true,
-                ).constrain(minHeight: 40),
+                child: BistreSpacing.symV(target != null ? 6 : 2).pad(
+                  bistreRow(
+                    [
+                      BistreStatusMark(
+                        shape: BistreStatusShape.dot,
+                        color: sColor,
+                        size: 7,
+                      ),
+                      bistreColumn(
+                        [
+                          InkText.compact(
+                            l.joinMeta([stepTitle, sub]),
+                            singleLine: true,
+                            tabularFigures: true,
+                          ),
+                          if (target != null)
+                            InkText.caption(
+                              target,
+                              color: t.inkMuted,
+                              singleLine: true,
+                            ),
+                        ],
+                        spacing: 2,
+                        start: true,
+                      ).exp,
+                      InkText.caption(
+                        sLabel,
+                        color: sColor,
+                        fontWeight: FontWeight.w500,
+                        singleLine: true,
+                      ),
+                      BistreIcon(
+                        open
+                            ? BistreUiIcon.chevronUp
+                            : BistreUiIcon.chevronDown,
+                        size: 12,
+                        color: t.inkMuted,
+                      ),
+                    ],
+                    spacing: 8,
+                    max: true,
+                  ).constrain(minHeight: 36),
+                ),
               ),
             ),
             DisclosureReveal(

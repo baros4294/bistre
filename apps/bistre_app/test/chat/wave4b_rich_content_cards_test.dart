@@ -314,4 +314,95 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'InlineBranchCompareCard shows active Branch N title and singular turn count in inline and stacked modes',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final th = gw.seedThread(title: 'Active Header', updatedAtMs: 2000);
+      final u = gw.seedNode(threadId: th.id, role: 'user', content: 'Compare');
+      gw.seedNode(
+        threadId: th.id,
+        parentId: u.id,
+        role: 'assistant',
+        content: 'Alpha reply.',
+      );
+      gw.seedNode(
+        threadId: th.id,
+        parentId: u.id,
+        role: 'assistant',
+        content: 'Beta reply.',
+      );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.lifecycleController.bootstrap('memory');
+      await ctrl.selectThread(th.id);
+
+      for (final size in const <Size>[Size(920, 600), Size(360, 640)]) {
+        await pumpThemed(
+          tester,
+          SingleChildScrollView(
+            child: InlineBranchCompareCard(
+              controller: ctrl,
+              parentKey: u.id,
+              activeIndex: 1,
+              onSelectBranch: (_) {},
+              onClose: () {},
+            ),
+          ),
+          size: size,
+          settle: true,
+        );
+        expect(
+          find.textContaining('Branch 2', findRichText: true),
+          findsAtLeastNWidgets(2),
+        );
+        expect(
+          find.textContaining('Branch 1', findRichText: true),
+          findsAtLeastNWidgets(2),
+        );
+        expect(
+          find.textContaining('1 turn', findRichText: true),
+          findsNWidgets(2),
+        );
+        expect(
+          find.textContaining('1 turns', findRichText: true),
+          findsNothing,
+        );
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'chat.branch.compare_turns formats CLDR ICU plurals across en, ar, and vi',
+    (tester) async {
+      final en = await pumpThemed(tester, const SizedBox.shrink());
+      expect(en.t(L10nKey.chatBranchCompareTurns, {'count': 1}), '1 turn');
+      expect(en.t(L10nKey.chatBranchCompareTurns, {'count': 2}), '2 turns');
+
+      final ar = await pumpThemed(
+        tester,
+        const SizedBox.shrink(),
+        locale: 'ar',
+      );
+      expect(ar.t(L10nKey.chatBranchCompareTurns, {'count': 0}), '0 أدوار');
+      expect(ar.t(L10nKey.chatBranchCompareTurns, {'count': 1}), 'دور واحد');
+      expect(ar.t(L10nKey.chatBranchCompareTurns, {'count': 2}), 'دوران');
+      expect(ar.t(L10nKey.chatBranchCompareTurns, {'count': 3}), '3 أدوار');
+      expect(ar.t(L10nKey.chatBranchCompareTurns, {'count': 11}), '11 دورًا');
+      expect(ar.t(L10nKey.chatBranchCompareTurns, {'count': 100}), '100 دور');
+
+      final vi = await pumpThemed(
+        tester,
+        const SizedBox.shrink(),
+        locale: 'vi',
+      );
+      expect(vi.t(L10nKey.chatBranchCompareTurns, {'count': 1}), '1 lượt');
+      expect(vi.t(L10nKey.chatBranchCompareTurns, {'count': 3}), '3 lượt');
+    },
+  );
 }
