@@ -1,10 +1,10 @@
 //! Pure in-memory Node DAG graph traversal, cycle validation, branching, and head refs.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 
 use crate::{BistreError, BistreResult, DiagnosticKey};
 
-use super::{DagNode, DagRef, NodeId};
+use super::{DagNode, DagRef, NodeId, NodeIdBuildHasher, NodeIdMap, NodeIdRefSet, NodeIdSet};
 
 /// Upper bound on ancestor walks to prevent unbounded traversal.
 pub const MAX_DAG_TRAVERSAL_NODES: usize = 100_000;
@@ -12,7 +12,7 @@ pub const MAX_DAG_TRAVERSAL_NODES: usize = 100_000;
 /// Storage-independent content-addressed Node DAG with branch/head references.
 #[derive(Debug, Default, Clone)]
 pub struct InMemoryDag {
-    nodes: HashMap<NodeId, DagNode>,
+    nodes: NodeIdMap<DagNode>,
     refs: BTreeMap<(String, String), DagRef>,
 }
 
@@ -23,36 +23,92 @@ impl InMemoryDag {
         Self::default()
     }
 
+    fn validate_parent_ref(&self, node: &DagNode, parent_id: &NodeId) -> BistreResult<()> {
+        let parent = self.nodes.get(parent_id).ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::StorageNotFound, "dag_parent_missing")
+        })?;
+        if parent.thread_id != node.thread_id {
+            return Err(BistreError::new(DiagnosticKey::StorageParentThreadMismatch));
+        }
+        Ok(())
+    }
+
+    fn validate_parents(&self, node: &DagNode) -> BistreResult<()> {
+        match node.parents.as_slice() {
+            [] => Ok(()),
+            [p0] => {
+                if *p0 == node.id {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::InvalidInput,
+                        "dag_self_parent",
+                    ));
+                }
+                self.validate_parent_ref(node, p0)
+            }
+            [p0, p1] => {
+                if *p0 == node.id {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::InvalidInput,
+                        "dag_self_parent",
+                    ));
+                }
+                self.validate_parent_ref(node, p0)?;
+                if *p1 == node.id {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::InvalidInput,
+                        "dag_self_parent",
+                    ));
+                }
+                if p1 == p0 {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::InvalidInput,
+                        "dag_duplicate_parent",
+                    ));
+                }
+                self.validate_parent_ref(node, p1)
+            }
+            parents => {
+                let mut seen_parents = NodeIdSet::with_capacity_and_hasher(
+                    parents.len(),
+                    NodeIdBuildHasher::default(),
+                );
+                for parent_id in parents {
+                    if *parent_id == node.id {
+                        return Err(BistreError::with_detail(
+                            DiagnosticKey::InvalidInput,
+                            "dag_self_parent",
+                        ));
+                    }
+                    if !seen_parents.insert(*parent_id) {
+                        return Err(BistreError::with_detail(
+                            DiagnosticKey::InvalidInput,
+                            "dag_duplicate_parent",
+                        ));
+                    }
+                    self.validate_parent_ref(node, parent_id)?;
+                }
+                Ok(())
+            }
+        }
+    }
+
     /// Inserts `node` after verifying its content-addressed [`NodeId`], parent existence,
     /// thread ownership, and acyclicity. Re-inserting an identical [`NodeId`] is an idempotent
     /// deduplicated no-op returning `Ok(false)`.
     pub fn insert(&mut self, node: DagNode) -> BistreResult<bool> {
         node.verify_id()?;
+        self.insert_verified(node)
+    }
+
+    /// Inserts a [`DagNode`] whose content-addressed [`NodeId`] was already computed by trusted
+    /// construction, enforcing deduplication, self/duplicate parent rejection, parent existence,
+    /// and thread ownership without re-hashing the payload.
+    pub fn insert_verified(&mut self, node: DagNode) -> BistreResult<bool> {
         if self.nodes.contains_key(&node.id) {
             return Ok(false);
         }
-        let mut seen_parents = HashSet::with_capacity(node.parents.len());
-        for parent_id in &node.parents {
-            if parent_id == &node.id {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "dag_self_parent",
-                ));
-            }
-            if !seen_parents.insert(parent_id) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "dag_duplicate_parent",
-                ));
-            }
-            let parent = self.nodes.get(parent_id).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "dag_parent_missing")
-            })?;
-            if parent.thread_id != node.thread_id {
-                return Err(BistreError::new(DiagnosticKey::StorageParentThreadMismatch));
-            }
-        }
-        self.nodes.insert(node.id.clone(), node);
+        self.validate_parents(&node)?;
+        self.nodes.insert(node.id, node);
         Ok(true)
     }
 
@@ -134,7 +190,7 @@ impl InMemoryDag {
     /// nodes in chronological (root-to-head) order.
     pub fn linear_branch(&self, head: &NodeId) -> BistreResult<Vec<&DagNode>> {
         let mut out = Vec::new();
-        let mut visited = HashSet::new();
+        let mut visited = NodeIdRefSet::default();
         let mut cursor = Some(head);
         while let Some(id) = cursor {
             if out.len() >= MAX_DAG_TRAVERSAL_NODES {
@@ -167,7 +223,7 @@ impl InMemoryDag {
             .get(head)
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         let mut out = Vec::new();
-        let mut visited = HashSet::new();
+        let mut visited = NodeIdRefSet::default();
         let mut queue = VecDeque::new();
         visited.insert(&start.id);
         queue.push_back(start);
@@ -196,13 +252,13 @@ impl InMemoryDag {
         let Ok(a_anc) = self.ancestors(a) else {
             return None;
         };
-        let a_set: HashSet<&NodeId> = a_anc.into_iter().map(|n| &n.id).collect();
+        let a_set: NodeIdRefSet<'_> = a_anc.into_iter().map(|n| &n.id).collect();
         let Ok(b_anc) = self.ancestors(b) else {
             return None;
         };
         b_anc
             .into_iter()
             .find(|n| a_set.contains(&n.id))
-            .map(|n| n.id.clone())
+            .map(|n| n.id)
     }
 }

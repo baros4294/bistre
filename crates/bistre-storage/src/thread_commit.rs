@@ -59,7 +59,7 @@ pub(crate) fn append_thread_node(tx: &Transaction<'_>, node: &mut NodeRecord) ->
         payload,
         node.created_at_ms,
     )?;
-    dag_node.id.as_str().clone_into(&mut node.id);
+    dag_node.id.to_hex().as_str().clone_into(&mut node.id);
     crate::dag::insert_dag_node_in_tx(tx, &dag_node)?;
     crate::dag::upsert_dag_ref_in_tx(
         tx,

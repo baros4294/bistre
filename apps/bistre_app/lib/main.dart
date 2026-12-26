@@ -138,13 +138,9 @@ Future<void> main(List<String> args) async {
     isDevEnvironment: kDebugMode,
   );
 
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    debugPrint(
-      '[BISTRE_PERF] phase=first_frame epoch_ms=${DateTime.now().millisecondsSinceEpoch} first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
-    );
-    // Yield one event-loop turn so Android ViewRootImpl finishes Frame 1 window draw
-    // before l10n JSON decode and FFI loading run on the merged Platform/UI thread.
-    Timer.run(() {
+  scheduleBootstrapAfterFirstFrame(
+    bootClock: bootClock,
+    onBootstrap: () {
       unawaited(
         _bootstrapAfterFirstFrame(
           bootClock: bootClock,
@@ -152,12 +148,63 @@ Future<void> main(List<String> args) async {
           folioController: folioController,
         ),
       );
-    });
-  });
+    },
+  );
 
   runApp(
     BistreApp(l10nController: l10nController, folioController: folioController),
   );
+}
+
+/// Schedules post-first-frame bootstrap.
+///
+/// On Android, waits for the explicit `MainActivity.onFlutterUiDisplayed` host
+/// callback (posted after `finishDrawingWindow` completes) so Frame 1 presents
+/// before l10n/FFI bootstrap runs on the merged Platform/UI thread.
+/// On desktop hosts, runs after Frame 1 on the next event-loop turn.
+@visibleForTesting
+VoidCallback scheduleBootstrapAfterFirstFrame({
+  required VoidCallback onBootstrap,
+  Stopwatch? bootClock,
+  bool? isAndroidOverride,
+  VoidCallback? ensureChannelHandler,
+}) {
+  final isAndroid = isAndroidOverride ?? Platform.isAndroid;
+  var started = false;
+  VoidCallback? detach;
+
+  void runOnce() {
+    if (started) return;
+    started = true;
+    detach?.call();
+    detach = null;
+    onBootstrap();
+  }
+
+  if (isAndroid) {
+    detach = BistreAndroidHostCallbacks.attachAll(
+      onFlutterUiDisplayed: runOnce,
+      ensureHandler:
+          ensureChannelHandler ?? BistreDesktopHost.ensureChannelHandler,
+    );
+  }
+
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (bootClock != null) {
+      debugPrint(
+        '[BISTRE_PERF] phase=first_frame epoch_ms=${DateTime.now().millisecondsSinceEpoch} first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
+      );
+    }
+    if (!isAndroid) {
+      Timer.run(runOnce);
+    }
+  });
+
+  return () {
+    started = true;
+    detach?.call();
+    detach = null;
+  };
 }
 
 Future<void> _bootstrapAfterFirstFrame({

@@ -190,8 +190,9 @@ default_boot_settle=$(( settle_secs > 5 ? 5 : settle_secs ))
 boot_settle_secs="${ANDROID_PERF_BOOT_SETTLE_S:-$default_boot_settle}"
 cold_start_budget_ms="${ANDROID_COLD_START_BUDGET_MS:-650}"
 cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-900}"
+display_gap_hard_fail_ms="${ANDROID_DISPLAY_GAP_HARD_FAIL_MS:-150}"
 idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"
-idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-85}"
+idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-75}"
 perf_mode="${ANDROID_PERF_MODE:-strict}"
 ratchet_pct="${ANDROID_PERF_RATCHET_PCT:-5}"
 main_best_ms_env="${ANDROID_MAIN_BEST_MS:-}"
@@ -218,7 +219,36 @@ if [ "$boot_settle_secs" -gt 0 ]; then
   sleep "$boot_settle_secs"
 fi
 
+extract_display_gap_ms() {
+  awk '
+    function ts_to_ms(t,    parts, sec_ms) {
+      split(t, parts, ":")
+      split(parts[3], sec_ms, ".")
+      return ((parts[1] + 0) * 3600 + (parts[2] + 0) * 60 + (sec_ms[1] + 0)) * 1000 + (sec_ms[2] + 0)
+    }
+    /\[BISTRE_PERF\].*first_frame_ms=/ && first_ms == "" {
+      if ($2 ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\.[0-9][0-9][0-9]$/) {
+        first_ms = ts_to_ms($2)
+      }
+    }
+    /Displayed dev\.bistre\.app\// && disp_ms == "" {
+      if ($2 ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\.[0-9][0-9][0-9]$/) {
+        disp_ms = ts_to_ms($2)
+      }
+    }
+    END {
+      if (first_ms != "" && disp_ms != "") {
+        gap = disp_ms - first_ms
+        if (gap < -43200000) gap += 86400000
+        if (gap < 0) gap = 0
+        print gap
+      }
+    }
+  '
+}
+
 cold_start_samples=()
+display_gap_samples=()
 pss_kb_samples=()
 for ((run = 1; run <= perf_runs; run++)); do
   "$adb_bin" shell am force-stop dev.bistre.app || true
@@ -246,6 +276,10 @@ for ((run = 1; run <= perf_runs; run++)); do
   printf '%s\n' "$perf_trace" > "${phase_dir}/run_${run}.log"
   if [ -n "$perf_trace" ]; then
     printf '[run %s/%s] trace:\n%s\n' "$run" "$perf_runs" "$perf_trace"
+    run_gap_ms="$(printf '%s\n' "$perf_trace" | extract_display_gap_ms)"
+    if [ -n "$run_gap_ms" ] && [[ "$run_gap_ms" =~ ^[0-9]+$ ]]; then
+      display_gap_samples+=("$run_gap_ms")
+    fi
   fi
 
   mem_out="$("$adb_bin" shell dumpsys meminfo dev.bistre.app 2>&1 || true)"
@@ -263,12 +297,14 @@ for ((run = 1; run <= perf_runs; run++)); do
 done
 
 COLD_START_SAMPLES="${cold_start_samples[*]}" \
+DISPLAY_GAP_SAMPLES="${display_gap_samples[*]}" \
 PSS_KB_SAMPLES="${pss_kb_samples[*]}" \
 PERF_RUNS="$perf_runs" \
 PERF_MODE="$perf_mode" \
 RATCHET_PCT="$ratchet_pct" \
 COLD_START_BUDGET_MS="$cold_start_budget_ms" \
 COLD_START_HARD_FAIL_MS="$cold_start_hard_fail_ms" \
+DISPLAY_GAP_HARD_FAIL_MS="$display_gap_hard_fail_ms" \
 IDLE_PSS_BUDGET_MIB="$idle_pss_budget_mib" \
 IDLE_PSS_HARD_FAIL_MIB="$idle_pss_hard_fail_mib" \
 MAIN_BEST_MS_ENV="$main_best_ms_env" \
@@ -318,7 +354,7 @@ def read_baseline_ms(path_str: str) -> int | None:
     return None
 
 
-def parse_phase_log(text: str) -> dict[str, int | None]:
+def parse_phase_log(text: str) -> dict[str, object]:
     epochs: dict[str, int] = {}
     ffi_dlopen_dur_ms: int | None = None
     first_frame_clock_ms: int | None = None
@@ -343,7 +379,7 @@ def parse_phase_log(text: str) -> dict[str, int | None]:
                 first_frame_clock_ms = int(fm.group(1))
 
     t0 = epochs.get("process_start")
-    result: dict[str, int | None] = {
+    result: dict[str, object] = {
         "process_start_ms": 0 if t0 is not None else None,
         "ffi_dlopen_ms": None,
         "ffi_dlopen_dur_ms": ffi_dlopen_dur_ms,
@@ -357,26 +393,53 @@ def parse_phase_log(text: str) -> dict[str, int | None]:
                 result[f"{phase}_ms"] = max(0, epochs[phase] - t0)
     elif first_frame_clock_ms is not None:
         result["first_frame_ms"] = first_frame_clock_ms
+
+    def delta(a: str, b: str) -> int | None:
+        if a in epochs and b in epochs:
+            return epochs[b] - epochs[a]
+        return None
+
+    dart_to_first = delta("dart_isolate_ready", "first_frame")
+    if dart_to_first is None and first_frame_clock_ms is not None:
+        dart_to_first = first_frame_clock_ms
+
+    result["deltas_ms"] = {
+        "process_start_to_ffi_dlopen_ms": delta("process_start", "ffi_dlopen"),
+        "ffi_dlopen_to_dart_isolate_ready_ms": delta("ffi_dlopen", "dart_isolate_ready"),
+        "dart_isolate_ready_to_first_frame_ms": dart_to_first,
+        "process_start_to_dart_isolate_ready_ms": delta("process_start", "dart_isolate_ready"),
+        "process_start_to_first_frame_ms": delta("process_start", "first_frame"),
+        "ffi_dlopen_dur_ms": ffi_dlopen_dur_ms,
+    }
     return result
 
 
 cold_start_samples = [int(x) for x in os.environ["COLD_START_SAMPLES"].split()]
+display_gap_samples = [int(x) for x in os.environ.get("DISPLAY_GAP_SAMPLES", "").split()]
 pss_kb_samples = [int(x) for x in os.environ["PSS_KB_SAMPLES"].split()]
 perf_runs = int(os.environ["PERF_RUNS"])
 perf_mode = os.environ["PERF_MODE"]
 ratchet_pct = int(os.environ["RATCHET_PCT"])
 cold_start_budget_ms = int(os.environ["COLD_START_BUDGET_MS"])
 cold_start_hard_fail_ms = int(os.environ["COLD_START_HARD_FAIL_MS"])
+display_gap_hard_fail_ms = int(os.environ["DISPLAY_GAP_HARD_FAIL_MS"])
 idle_pss_budget_mib = int(os.environ["IDLE_PSS_BUDGET_MIB"])
 idle_pss_hard_fail_mib = int(os.environ["IDLE_PSS_HARD_FAIL_MIB"])
 idle_pss_hard_fail_kb = idle_pss_hard_fail_mib * 1024
 phase_dir = pathlib.Path(os.environ["PHASE_DIR"])
 
+if not display_gap_samples:
+    sys.stderr.write(
+        "ERROR: Android runs did not emit both [BISTRE_PERF] first_frame_ms and ActivityTaskManager: Displayed timestamps\n"
+    )
+    raise SystemExit(1)
+
 median_cold_start_ms = median_int(cold_start_samples)
+median_display_gap_ms = median_int(display_gap_samples)
 median_pss_kb = median_int(pss_kb_samples)
 median_pss_mib = (median_pss_kb + 512) // 1024
 
-phase_runs: list[dict[str, int | None]] = []
+phase_runs: list[dict[str, object]] = []
 for idx in range(1, perf_runs + 1):
     log_path = phase_dir / f"run_{idx}.log"
     text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
@@ -394,6 +457,46 @@ phases_median: dict[str, int | None] = {}
 for key in phase_keys:
     vals = [r[key] for r in phase_runs if isinstance(r.get(key), int)]
     phases_median[key] = median_int(vals) if vals else None
+
+delta_keys = (
+    "process_start_to_ffi_dlopen_ms",
+    "ffi_dlopen_to_dart_isolate_ready_ms",
+    "dart_isolate_ready_to_first_frame_ms",
+    "process_start_to_dart_isolate_ready_ms",
+    "process_start_to_first_frame_ms",
+    "ffi_dlopen_dur_ms",
+)
+phase_deltas_median: dict[str, int | None] = {}
+for key in delta_keys:
+    vals = [
+        r["deltas_ms"][key]
+        for r in phase_runs
+        if isinstance(r.get("deltas_ms"), dict) and isinstance(r["deltas_ms"].get(key), int)
+    ]
+    phase_deltas_median[key] = median_int(vals) if vals else None
+phase_deltas_median["first_frame_to_displayed_ms"] = median_display_gap_ms
+
+# Identify the largest positive pre-display stage delta as the bottleneck phase.
+ffi_to_dart = phase_deltas_median["ffi_dlopen_to_dart_isolate_ready_ms"]
+if isinstance(ffi_to_dart, int) and ffi_to_dart < 0:
+    # Lazy FFI ran after dart_isolate_ready; use process_start -> dart_isolate_ready as stage 1.
+    stage_candidates = [
+        ("process_start->dart_isolate_ready", phase_deltas_median["process_start_to_dart_isolate_ready_ms"]),
+        ("dart_isolate_ready->first_frame", phase_deltas_median["dart_isolate_ready_to_first_frame_ms"]),
+        ("first_frame->displayed", phase_deltas_median["first_frame_to_displayed_ms"]),
+    ]
+else:
+    stage_candidates = [
+        ("process_start->ffi_dlopen", phase_deltas_median["process_start_to_ffi_dlopen_ms"]),
+        ("ffi_dlopen->dart_isolate_ready", phase_deltas_median["ffi_dlopen_to_dart_isolate_ready_ms"]),
+        ("dart_isolate_ready->first_frame", phase_deltas_median["dart_isolate_ready_to_first_frame_ms"]),
+        ("first_frame->displayed", phase_deltas_median["first_frame_to_displayed_ms"]),
+    ]
+positive_stages = [(name, val) for name, val in stage_candidates if isinstance(val, int) and val >= 0]
+bottleneck_phase: dict[str, object] | None = None
+if positive_stages:
+    top_name, top_ms = max(positive_stages, key=lambda item: item[1])
+    bottleneck_phase = {"stage": top_name, "delta_ms": top_ms}
 
 main_best_ms: int | None = None
 baseline_source = "none"
@@ -440,8 +543,9 @@ if update_path_str:
     main_best_ms = new_best
 
 cold_start_passed = median_cold_start_ms <= effective_threshold_ms
+display_gap_passed = median_display_gap_ms <= display_gap_hard_fail_ms
 pss_passed = median_pss_kb <= idle_pss_hard_fail_kb
-overall_passed = cold_start_passed and pss_passed
+overall_passed = cold_start_passed and display_gap_passed and pss_passed
 
 fmt_phase = lambda v: f"{v}ms" if isinstance(v, int) else "n/a"
 phase_line = (
@@ -453,13 +557,24 @@ phase_line = (
 if isinstance(phases_median["ffi_dlopen_dur_ms"], int):
     phase_line += f" (ffi_dlopen_dur={phases_median['ffi_dlopen_dur_ms']}ms)"
 
+delta_line = (
+    f"process_start->ffi_dlopen={fmt_phase(phase_deltas_median['process_start_to_ffi_dlopen_ms'])} | "
+    f"ffi_dlopen->dart_isolate_ready={fmt_phase(phase_deltas_median['ffi_dlopen_to_dart_isolate_ready_ms'])} | "
+    f"dart_isolate_ready->first_frame={fmt_phase(phase_deltas_median['dart_isolate_ready_to_first_frame_ms'])} | "
+    f"first_frame->displayed={fmt_phase(phase_deltas_median['first_frame_to_displayed_ms'])}"
+)
+if bottleneck_phase is not None:
+    delta_line += f" (bottleneck={bottleneck_phase['stage']}:{bottleneck_phase['delta_ms']}ms)"
+
 print(
     f"Android emulator perf (median of {perf_runs} runs): "
     f"cold_start={median_cold_start_ms}ms (budget {cold_start_budget_ms}ms, hard-fail {cold_start_hard_fail_ms}ms) "
+    f"display_gap={median_display_gap_ms}ms (hard-fail {display_gap_hard_fail_ms}ms) "
     f"idle_total_pss={median_pss_kb}KB/{median_pss_mib}MiB (budget {idle_pss_budget_mib}MiB, hard-fail {idle_pss_hard_fail_mib}MiB)"
 )
 print(
     f"  cold_start_runs_ms=[{' '.join(str(x) for x in cold_start_samples)}] "
+    f"display_gap_runs_ms=[{' '.join(str(x) for x in display_gap_samples)}] "
     f"idle_total_pss_runs_kb=[{' '.join(str(x) for x in pss_kb_samples)}]"
 )
 print(
@@ -467,10 +582,12 @@ print(
     f"main_best_ms={main_best_ms if main_best_ms is not None else 'n/a'} baseline_source={baseline_source}"
 )
 print(f"  phases_median_ms: {phase_line}")
+print(f"  phase_deltas_median_ms: {delta_line}")
 
 payload = {
     "mode": perf_mode,
     "gate": gate_kind,
+    "release_promotion_blocker": "v3.0.0",
     "perf_runs": perf_runs,
     "cold_start_runs_ms": cold_start_samples,
     "median_cold_start_ms": median_cold_start_ms,
@@ -480,12 +597,17 @@ payload = {
     "main_best_ms": main_best_ms,
     "baseline_source": baseline_source,
     "ratchet_pct": ratchet_pct,
+    "display_gap_runs_ms": display_gap_samples,
+    "median_display_gap_ms": median_display_gap_ms,
+    "display_gap_hard_fail_ms": display_gap_hard_fail_ms,
     "idle_pss_runs_kb": pss_kb_samples,
     "median_pss_kb": median_pss_kb,
     "median_pss_mib": median_pss_mib,
     "idle_pss_budget_mib": idle_pss_budget_mib,
     "idle_pss_hard_fail_mib": idle_pss_hard_fail_mib,
     "phases_median_ms": phases_median,
+    "phase_deltas_median_ms": phase_deltas_median,
+    "bottleneck_phase": bottleneck_phase,
     "phase_runs": phase_runs,
     "passed": overall_passed,
 }
@@ -501,23 +623,47 @@ if summary_out_str:
     sp = pathlib.Path(summary_out_str)
     with sp.open("a", encoding="utf-8") as fh:
         fh.write("### Android x86_64 Emulator Perf\n\n")
-        fh.write(f"- **Mode:** `{perf_mode}` (`{gate_kind}`)\n")
+        fh.write(f"- **Mode:** `{perf_mode}` (`{gate_kind}`; strict `<= {cold_start_hard_fail_ms} ms` blocks `v3.0.0` release promotion)\n")
         fh.write(
             f"- **Cold start (median of {perf_runs}):** `{median_cold_start_ms} ms` "
-            f"(threshold `{effective_threshold_ms} ms`, strict main gate `{cold_start_hard_fail_ms} ms`, "
+            f"(threshold `{effective_threshold_ms} ms`, strict `v3.0.0` release gate `{cold_start_hard_fail_ms} ms`, "
             f"main_best `{main_best_ms} ms` from `{baseline_source}`)\n"
+        )
+        fh.write(
+            f"- **Display gap (median of {perf_runs}):** `{median_display_gap_ms} ms` "
+            f"(hard-fail `{display_gap_hard_fail_ms} ms`)\n"
         )
         fh.write(
             f"- **Idle TOTAL PSS (median of {perf_runs}):** `{median_pss_kb} KB` / `{median_pss_mib} MiB` "
             f"(hard-fail `{idle_pss_hard_fail_mib} MiB`)\n"
         )
-        fh.write(f"- **Phase timings (median):** `{phase_line}`\n\n")
+        fh.write(f"- **Phase timeline (median):** `{phase_line}`\n")
+        if bottleneck_phase is not None:
+            fh.write(
+                f"- **Primary bottleneck stage:** `{bottleneck_phase['stage']}` (`{bottleneck_phase['delta_ms']} ms`)\n"
+            )
+        fh.write("\n| Phase / Transition | Median (ms) |\n")
+        fh.write("| --- | ---: |\n")
+        fh.write(f"| `process_start -> ffi_dlopen` | `{fmt_phase(phase_deltas_median['process_start_to_ffi_dlopen_ms'])}` |\n")
+        fh.write(f"| `ffi_dlopen -> dart_isolate_ready` | `{fmt_phase(phase_deltas_median['ffi_dlopen_to_dart_isolate_ready_ms'])}` |\n")
+        fh.write(f"| `dart_isolate_ready -> first_frame` | `{fmt_phase(phase_deltas_median['dart_isolate_ready_to_first_frame_ms'])}` |\n")
+        fh.write(f"| `process_start -> dart_isolate_ready` | `{fmt_phase(phase_deltas_median['process_start_to_dart_isolate_ready_ms'])}` |\n")
+        fh.write(f"| `process_start -> first_frame` | `{fmt_phase(phase_deltas_median['process_start_to_first_frame_ms'])}` |\n")
+        fh.write(f"| `ffi_dlopen` self-time (`dur_ms`) | `{fmt_phase(phase_deltas_median['ffi_dlopen_dur_ms'])}` |\n")
+        fh.write(f"| `first_frame -> Displayed` (`display_gap`) | `{fmt_phase(phase_deltas_median['first_frame_to_displayed_ms'])}` |\n")
+        fh.write(f"| `TotalTime` (`am start -W`) | `{median_cold_start_ms}ms` |\n\n")
 
 failures = 0
 if not cold_start_passed:
     sys.stderr.write(
         f"FAIL: Android median cold_start {median_cold_start_ms}ms exceeds "
         f"{gate_kind} threshold {effective_threshold_ms}ms\n"
+    )
+    failures += 1
+if not display_gap_passed:
+    sys.stderr.write(
+        f"FAIL: Android median display_gap {median_display_gap_ms}ms exceeds "
+        f"hard-fail threshold {display_gap_hard_fail_ms}ms\n"
     )
     failures += 1
 if not pss_passed:

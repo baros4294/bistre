@@ -97,10 +97,11 @@ pub(crate) fn toposort_subset(
     for (id, node) in &nodes_by_id {
         let mut deg = 0usize;
         for parent in &node.parents {
-            if desc_set.contains(parent.as_str()) {
+            let p_hex = parent.to_hex();
+            if desc_set.contains(p_hex.as_str()) {
                 deg += 1;
                 children
-                    .entry(parent.as_str().to_owned())
+                    .entry(p_hex.as_str().to_owned())
                     .or_default()
                     .push(id.clone());
             }
@@ -156,21 +157,22 @@ fn rewrite_descendants(
         let mut new_parents = Vec::with_capacity(desc.parents.len());
         let mut seen = HashSet::new();
         for p in &desc.parents {
-            if p.as_str() == deleted_id {
-                for gp in deleted_parents {
-                    if seen.insert(gp.clone()) {
-                        new_parents.push(gp.clone());
+            let p_hex = p.to_hex();
+            if p_hex.as_str() == deleted_id {
+                for &gp in deleted_parents {
+                    if seen.insert(gp) {
+                        new_parents.push(gp);
                     }
                 }
-            } else if let Some(spliced) = spliced_parents.get(p.as_str()) {
-                for gp in spliced {
-                    if seen.insert(gp.clone()) {
-                        new_parents.push(gp.clone());
+            } else if let Some(spliced) = spliced_parents.get(p_hex.as_str()) {
+                for &gp in spliced {
+                    if seen.insert(gp) {
+                        new_parents.push(gp);
                     }
                 }
             } else {
-                let mapped = id_map.get(p.as_str()).cloned().unwrap_or_else(|| p.clone());
-                if seen.insert(mapped.clone()) {
+                let mapped = id_map.get(p_hex.as_str()).copied().unwrap_or(*p);
+                if seen.insert(mapped) {
                     new_parents.push(mapped);
                 }
             }
@@ -186,33 +188,30 @@ fn rewrite_descendants(
                 .first()
                 .filter(|p| *p != folded_branch_head)
                 .and_then(|anc| {
-                    if anc.as_str() == deleted_id {
-                        deleted_parents.first().cloned()
-                    } else if let Some(sp) = spliced_parents.get(anc.as_str()) {
-                        sp.first().cloned()
+                    let anc_hex = anc.to_hex();
+                    if anc_hex.as_str() == deleted_id {
+                        deleted_parents.first().copied()
+                    } else if let Some(sp) = spliced_parents.get(anc_hex.as_str()) {
+                        sp.first().copied()
                     } else {
-                        Some(
-                            id_map
-                                .get(anc.as_str())
-                                .cloned()
-                                .unwrap_or_else(|| anc.clone()),
-                        )
+                        Some(id_map.get(anc_hex.as_str()).copied().unwrap_or(*anc))
                     }
                 });
-            let new_head = if let Some(mapped) = id_map.get(folded_branch_head.as_str()) {
-                Some(mapped.clone())
-            } else if let Some(sp) = spliced_parents.get(folded_branch_head.as_str()) {
-                sp.first().cloned()
-            } else if folded_branch_head.as_str() == deleted_id {
-                deleted_parents.first().cloned()
+            let head_hex = folded_branch_head.to_hex();
+            let new_head = if let Some(&mapped) = id_map.get(head_hex.as_str()) {
+                Some(mapped)
+            } else if let Some(sp) = spliced_parents.get(head_hex.as_str()) {
+                sp.first().copied()
+            } else if head_hex.as_str() == deleted_id {
+                deleted_parents.first().copied()
             } else {
-                Some(folded_branch_head.clone())
+                Some(*folded_branch_head)
             };
             let span_emptied = new_head
                 .as_ref()
                 .is_none_or(|head| mapped_anc.as_ref() == Some(head));
             if span_emptied {
-                spliced_parents.insert(desc.id.as_str().to_owned(), new_parents);
+                spliced_parents.insert(desc.id.to_hex().as_str().to_owned(), new_parents);
                 continue;
             }
             if let Some(head) = new_head {
@@ -225,7 +224,7 @@ fn rewrite_descendants(
             payload,
             desc.created_at_ms,
         )?;
-        id_map.insert(desc.id.as_str().to_owned(), new_node.id.clone());
+        id_map.insert(desc.id.to_hex().as_str().to_owned(), new_node.id);
         rewritten.push(new_node);
     }
     Ok(RewriteOutcome {
@@ -268,7 +267,7 @@ fn remap_kv_id_list_in_tx(
             if keep_original && seen.insert(id.clone()) {
                 updated.push(id.clone());
             }
-            let new_str = new_id.as_str().to_owned();
+            let new_str = new_id.to_hex().as_str().to_owned();
             if seen.insert(new_str.clone()) {
                 updated.push(new_str);
             }
@@ -302,7 +301,7 @@ fn remap_kv_context_start_in_tx(
     if removed_ids.contains(trimmed) {
         exec_cached(tx, "DELETE FROM kv_meta WHERE key = ?1", [&key])?;
     } else if let Some(new_id) = id_map.get(trimmed) {
-        crate::boot_snapshot::set_kv_meta_on(tx, &key, new_id.as_str())?;
+        crate::boot_snapshot::set_kv_meta_on(tx, &key, new_id.to_hex().as_str())?;
     }
     Ok(())
 }
@@ -313,7 +312,8 @@ fn remap_node_side_table_rows(
     id_map: &HashMap<String, NodeId>,
 ) -> BistreResult<()> {
     for (old_id, new_id) in id_map {
-        let new_str = new_id.as_str();
+        let new_hex = new_id.to_hex();
+        let new_str = new_hex.as_str();
         exec_cached(
             tx,
             "UPDATE attachments SET node_id = ?1 WHERE thread_id = ?2 AND node_id = ?3",
@@ -348,7 +348,7 @@ pub(crate) fn remap_fold_tail_side_tables_in_tx(
     }
     let id_map: HashMap<String, NodeId> = tail_id_map
         .iter()
-        .map(|(old_id, new_id)| (old_id.as_str().to_owned(), new_id.clone()))
+        .map(|(old_id, new_id)| (old_id.to_hex().as_str().to_owned(), *new_id))
         .collect();
     remap_node_side_table_rows(tx, thread_id, &id_map)?;
     let empty_removed = HashSet::new();
@@ -447,30 +447,31 @@ fn update_refs_before_node_delete(
 ) -> BistreResult<bool> {
     let mut main_ref_removed = false;
     for dag_ref in list_dag_refs_on(tx, thread_id)? {
-        let head = dag_ref.head_node_id.as_str();
+        let head_hex = dag_ref.head_node_id.to_hex();
+        let head = head_hex.as_str();
         let fallback_parent = if head == deleted_id {
             Some(primary_parent)
         } else {
             outcome.spliced_parents.get(head).map(|ps| ps.first())
         };
-        if let Some(new_head) = outcome.id_map.get(head) {
+        if let Some(&new_head) = outcome.id_map.get(head) {
             upsert_dag_ref_in_tx(
                 tx,
                 &DagRef {
                     thread_id: thread_id.to_owned(),
                     ref_name: dag_ref.ref_name,
-                    head_node_id: new_head.clone(),
+                    head_node_id: new_head,
                     updated_at_ms: now,
                 },
             )?;
         } else if let Some(parent_opt) = fallback_parent {
-            if let Some(parent) = parent_opt {
+            if let Some(&parent) = parent_opt {
                 upsert_dag_ref_in_tx(
                     tx,
                     &DagRef {
                         thread_id: thread_id.to_owned(),
                         ref_name: dag_ref.ref_name,
-                        head_node_id: parent.clone(),
+                        head_node_id: parent,
                         updated_at_ms: now,
                     },
                 )?;
@@ -519,7 +520,10 @@ pub(crate) fn delete_node_in_tx(
         )
     } else {
         let ordered = load_toposorted_descendants(tx, thread_id, &desc_ids)?;
-        let old_ids: Vec<String> = ordered.iter().map(|n| n.id.as_str().to_owned()).collect();
+        let old_ids: Vec<String> = ordered
+            .iter()
+            .map(|n| n.id.to_hex().as_str().to_owned())
+            .collect();
         let outcome = rewrite_descendants(thread_id, node_id, &deleted_parents, ordered)?;
         for node in &outcome.rewritten {
             insert_dag_node_in_tx(tx, node)?;
@@ -549,9 +553,10 @@ pub(crate) fn delete_node_in_tx(
     )?;
 
     let next_head = match current_head.as_deref() {
-        Some(head) if outcome.id_map.contains_key(head) => {
-            outcome.id_map.get(head).map(|id| id.as_str().to_owned())
-        }
+        Some(head) if outcome.id_map.contains_key(head) => outcome
+            .id_map
+            .get(head)
+            .map(|id| id.to_hex().as_str().to_owned()),
         Some(head) if head == node_id || outcome.spliced_parents.contains_key(head) => {
             let fallback = if head == node_id {
                 primary_parent
@@ -559,7 +564,7 @@ pub(crate) fn delete_node_in_tx(
                 outcome.spliced_parents.get(head).and_then(|ps| ps.first())
             };
             match fallback {
-                Some(parent) => Some(parent.as_str().to_owned()),
+                Some(parent) => Some(parent.to_hex().as_str().to_owned()),
                 None => query_opt(
                     tx,
                     "SELECT id FROM nodes WHERE thread_id = ?1 ORDER BY rowid DESC LIMIT 1",

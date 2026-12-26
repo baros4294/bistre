@@ -526,10 +526,10 @@ async fn folded_thread_paginated_keeps_banner_only() -> Result<(), Box<dyn std::
     // Sibling branch with its own fold that must not leak onto the active branch.
     let sib_fold = DagNode::new(
         thread.id.clone(),
-        vec![root_id.clone()],
+        vec![root_id],
         NodePayload::BranchFold {
             summary: "[Folded 99 sibling]".to_owned(),
-            folded_branch_head: root_id.clone(),
+            folded_branch_head: root_id,
             folded_count: 99,
         },
         10,
@@ -539,7 +539,7 @@ async fn folded_thread_paginated_keeps_banner_only() -> Result<(), Box<dyn std::
     // Active branch fold followed by >80 nodes so default limit (80) has_earlier == true.
     let active_fold = DagNode::new(
         thread.id.clone(),
-        vec![root_id.clone()],
+        vec![root_id],
         NodePayload::BranchFold {
             summary: "[Folded 1 active]".to_owned(),
             folded_branch_head: root_id,
@@ -549,6 +549,7 @@ async fn folded_thread_paginated_keeps_banner_only() -> Result<(), Box<dyn std::
     )?;
     let mut parent = storage
         .persist_branch_fold(&active_fold, &[], &[], Some("folded"))?
+        .to_hex()
         .as_str()
         .to_owned();
     for i in 0..84 {

@@ -27,7 +27,7 @@ writes:
 ## Guardrails
 
 - Never claim a check passed without observing its verbatim exit code and output after the final edit.
-- Visible test or benchmark failure is acceptable while chasing a step-change gain, but never weaken assertions, relax lints, or bypass guard ratchets to force a green run; keep only changes that beat the baseline on ground-truth metrics or delete complexity.
+- Never weaken assertions, relax lints, or bypass guard ratchets to force a green run; follow `SOUL.md` and `AGENTS.md` invariant 6.
 - Mark unavailable runners (Android device, Linux host) explicitly as `NOT RUN` with the reason.
 
 ## Exit Check

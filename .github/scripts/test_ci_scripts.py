@@ -970,8 +970,9 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
         script_text = script.read_text(encoding="utf-8")
         self.assertIn('cold_start_budget_ms="${ANDROID_COLD_START_BUDGET_MS:-650}"', script_text)
         self.assertIn('cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-900}"', script_text)
+        self.assertIn('display_gap_hard_fail_ms="${ANDROID_DISPLAY_GAP_HARD_FAIL_MS:-150}"', script_text)
         self.assertIn('idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"', script_text)
-        self.assertIn('idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-85}"', script_text)
+        self.assertIn('idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-75}"', script_text)
 
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
@@ -1007,8 +1008,9 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             )
             adb.write_text(
                 "#!/usr/bin/env python3\n"
-                "import sys\n"
+                "import os, sys\n"
                 "args = sys.argv[1:]\n"
+                "disp_ts = os.environ.get('TEST_DISPLAYED_TS', '08:09:10.145')\n"
                 "if args[:3] == ['shell', 'getprop', 'sys.boot_completed']:\n"
                 "    print('1')\n"
                 "elif args[:3] == ['shell', 'getprop', 'dev.bootcomplete']:\n"
@@ -1018,8 +1020,8 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 "    print('LaunchState: COLD')\n"
                 "    print('TotalTime: 510')\n"
                 "elif args == ['logcat', '-d']:\n"
-                "    print('I/flutter : [BISTRE_PERF] first_frame_ms=42 rss_bytes=10485760')\n"
-                "    print('I/ActivityTaskManager: Displayed dev.bistre.app/dev.bistre.bistre_app.MainActivity: +510ms')\n"
+                "    print('12-25 08:09:10.100  1234  1256 I flutter : [BISTRE_PERF] first_frame_ms=42 rss_bytes=10485760')\n"
+                "    print(f'12-25 {disp_ts}   567   612 I ActivityTaskManager: Displayed dev.bistre.app/dev.bistre.bistre_app.MainActivity: +510ms')\n"
                 "elif args[:3] == ['shell', 'dumpsys', 'meminfo']:\n"
                 "    print('TOTAL PSS:   61440')\n",
                 encoding="utf-8",
@@ -1050,6 +1052,18 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertIn("first_frame_ms=42", proc.stdout)
             self.assertIn("Displayed dev.bistre.app/", proc.stdout)
             self.assertIn("cold_start=510ms", proc.stdout)
+            self.assertIn("display_gap=45ms", proc.stdout)
+
+            slow_gap = subprocess.run(
+                ["bash", str(script), str(apk_path)],
+                env={**env, "TEST_DISPLAYED_TS": "08:09:10.350"},
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertNotEqual(slow_gap.returncode, 0)
+            self.assertIn("display_gap 250ms exceeds hard-fail threshold 150ms", slow_gap.stderr)
 
     def test_emulator_perf_speed_profile_phase_telemetry_strict_and_pr_ratchet(self) -> None:
         import zipfile
@@ -1111,11 +1125,11 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 "    print('LaunchState: COLD')\n"
                 "    print(f'TotalTime: {t}')\n"
                 "elif args == ['logcat', '-d']:\n"
-                "    print('I/BistrePerf: [BISTRE_PERF] phase=process_start epoch_ms=100000')\n"
-                "    print('I/BistrePerf: [BISTRE_PERF] phase=ffi_dlopen epoch_ms=100180 dur_ms=45')\n"
-                "    print('I/flutter : [BISTRE_PERF] phase=dart_isolate_ready epoch_ms=100290')\n"
-                "    print('I/flutter : [BISTRE_PERF] phase=first_frame epoch_ms=100510 first_frame_ms=220 rss_bytes=10485760')\n"
-                "    print('I/ActivityTaskManager: Displayed dev.bistre.app/dev.bistre.bistre_app.MainActivity: +510ms')\n"
+                "    print('12-25 08:09:09.590  1234  1256 I BistrePerf: [BISTRE_PERF] phase=process_start epoch_ms=100000')\n"
+                "    print('12-25 08:09:09.770  1234  1256 I BistrePerf: [BISTRE_PERF] phase=ffi_dlopen epoch_ms=100180 dur_ms=45')\n"
+                "    print('12-25 08:09:09.880  1234  1256 I flutter : [BISTRE_PERF] phase=dart_isolate_ready epoch_ms=100290')\n"
+                "    print('12-25 08:09:10.100  1234  1256 I flutter : [BISTRE_PERF] phase=first_frame epoch_ms=100510 first_frame_ms=220 rss_bytes=10485760')\n"
+                "    print('12-25 08:09:10.145   567   612 I ActivityTaskManager: Displayed dev.bistre.app/dev.bistre.bistre_app.MainActivity: +510ms')\n"
                 "elif args[:3] == ['shell', 'dumpsys', 'meminfo']:\n"
                 "    print('TOTAL PSS:   61440')\n",
                 encoding="utf-8",
@@ -1167,6 +1181,10 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 "process_start=0ms -> ffi_dlopen=180ms -> dart_isolate_ready=290ms -> first_frame=510ms (ffi_dlopen_dur=45ms)",
                 proc_strict_fail.stdout,
             )
+            self.assertIn(
+                "process_start->ffi_dlopen=180ms | ffi_dlopen->dart_isolate_ready=110ms | dart_isolate_ready->first_frame=220ms | first_frame->displayed=45ms (bottleneck=dart_isolate_ready->first_frame:220ms)",
+                proc_strict_fail.stdout,
+            )
 
             compile_cmd = ["shell", "cmd", "package", "compile", "-m", "speed-profile", "-f", "dev.bistre.app"]
             self.assertIn(compile_cmd, adb_calls)
@@ -1180,19 +1198,43 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             )
 
             data = json.loads(json_path.read_text(encoding="utf-8"))
+            self.assertEqual(data["release_promotion_blocker"], "v3.0.0")
             self.assertEqual(data["median_cold_start_ms"], 901)
             self.assertEqual(data["effective_threshold_ms"], 900)
+            self.assertEqual(data["median_display_gap_ms"], 45)
             self.assertEqual(data["phases_median_ms"]["process_start_ms"], 0)
             self.assertEqual(data["phases_median_ms"]["ffi_dlopen_ms"], 180)
             self.assertEqual(data["phases_median_ms"]["ffi_dlopen_dur_ms"], 45)
             self.assertEqual(data["phases_median_ms"]["dart_isolate_ready_ms"], 290)
             self.assertEqual(data["phases_median_ms"]["first_frame_ms"], 510)
+            self.assertEqual(data["phase_deltas_median_ms"]["process_start_to_ffi_dlopen_ms"], 180)
+            self.assertEqual(data["phase_deltas_median_ms"]["ffi_dlopen_to_dart_isolate_ready_ms"], 110)
+            self.assertEqual(data["phase_deltas_median_ms"]["dart_isolate_ready_to_first_frame_ms"], 220)
+            self.assertEqual(data["phase_deltas_median_ms"]["process_start_to_dart_isolate_ready_ms"], 290)
+            self.assertEqual(data["phase_deltas_median_ms"]["process_start_to_first_frame_ms"], 510)
+            self.assertEqual(data["phase_deltas_median_ms"]["first_frame_to_displayed_ms"], 45)
+            self.assertEqual(
+                data["bottleneck_phase"],
+                {"stage": "dart_isolate_ready->first_frame", "delta_ms": 220},
+            )
             self.assertFalse(data["passed"])
             self.assertEqual(
                 json.loads(baseline_path.read_text(encoding="utf-8"))["main_best_ms"],
                 901,
             )
-            self.assertIn("process_start=0ms -> ffi_dlopen=180ms", summary_path.read_text(encoding="utf-8"))
+            summary_text = summary_path.read_text(encoding="utf-8")
+            self.assertIn("process_start=0ms -> ffi_dlopen=180ms", summary_text)
+            self.assertIn("blocks `v3.0.0` release promotion", summary_text)
+            self.assertIn("| `process_start -> ffi_dlopen` | `180ms` |", summary_text)
+            self.assertIn("| `ffi_dlopen -> dart_isolate_ready` | `110ms` |", summary_text)
+            self.assertIn("| `dart_isolate_ready -> first_frame` | `220ms` |", summary_text)
+            self.assertIn("| `first_frame -> Displayed` (`display_gap`) | `45ms` |", summary_text)
+            self.assertIn("`dart_isolate_ready->first_frame` (`220 ms`)", summary_text)
+
+            ci_doc = (REPO_ROOT / "docs/CI_AND_RELEASE.md").read_text(encoding="utf-8")
+            self.assertIn("v3.0.0", ci_doc)
+            self.assertIn("cold_start_hard_fail_ms = 900", ci_doc)
+            self.assertNotIn("\u2014", ci_doc)
 
             # 2) PR ratchet mode: ceil(1001 * 1.05) == 1052; passes at 1052, fails at 1053.
             baseline_path.write_text(json.dumps({"main_best_ms": 1001}), encoding="utf-8")
