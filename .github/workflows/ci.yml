@@ -1757,9 +1757,9 @@ jobs:
             run_gate "Dart VM Idle Heap (profile)" "just perf" \
               "Verify Linux Dart VM idle heap budget (profile)" yes \
               xvfb-run -a "$tool_bin" perf --mode profile
-            run_gate "Streaming Frame Perf (profile)" "cd apps/bistre_app && flutter drive --profile -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart" \
-              "Run Linux streaming frame probe (profile)" yes \
-              bash -c 'cd apps/bistre_app && xvfb-run -a flutter drive --profile --no-pub -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart'
+            run_gate "UI Frame Jank Trace (profile)" "cd apps/bistre_app && flutter drive --profile -d linux --dart-define=BISTRE_PERF_TIMING_MODE=build --driver=test_driver/integration_test.dart --target=integration_test/ui_frame_jank_trace_test.dart" \
+              "Run Linux 3-scenario UI frame-jank trace (profile)" yes \
+              bash -c 'cd apps/bistre_app && xvfb-run -a flutter drive --profile --no-pub -d linux --dart-define=BISTRE_PERF_TIMING_MODE=build --driver=test_driver/integration_test.dart --target=integration_test/ui_frame_jank_trace_test.dart'
           else
             run_gate "Desktop Binary Size Ratchet" "just perf" \
               "Enforce Windows binary and bundle size budgets" yes \

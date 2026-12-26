@@ -1418,6 +1418,9 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
         )
         self.assertIn('xvfb-run -a "$tool_bin" perf --mode release\n', ci_text)
         self.assertIn('"$tool_bin" perf --mode release\n', ci_text)
+        self.assertIn("integration_test/ui_frame_jank_trace_test.dart", ci_text)
+        self.assertIn("--dart-define=BISTRE_PERF_TIMING_MODE=build", ci_text)
+        self.assertNotIn("integration_test/streaming_perf_test.dart", ci_text)
 
 
 class DenyTomlGuardTests(unittest.TestCase):

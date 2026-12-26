@@ -22,6 +22,7 @@ Bistre enforces static guards, lints, dependency audits, and cross-platform test
 - **Flutter analysis and tests**:
   - `dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints`
   - `cd apps/bistre_app && BISTRE_EXCLUDE_FFI=1 BISTRE_SKIP_NATIVE_HOOK=1 flutter test --no-pub --exclude-tags ffi test/shards/`
+  - `just perf-ui` for the 3-scenario deterministic UI frame-jank trace (`streaming_autoscroll`, `scroll_fling_300_threads`, `viewport_resize_sweep`, reporting `ui_frame_jank_pct` and worst-scenario `p99`; profile CI runs `integration_test/ui_frame_jank_trace_test.dart` with `buildDuration <= 8.0 ms` on headless runners and `totalSpan` on GPU)
   - `just test-goldens` for visual and golden PNG checks (every UI/UX PR must attach actual screenshots and updated Linux gallery goldens via `just test-goldens` / `sync-goldens.yml`)
 - **Combined gates**: `just check` (fast formatting + `bistre-tool` check), `just check-all` (`check` + `lint` + `test`), `just check-full` (`check-all` + `test-goldens`).
 - **Doc and guard balance**: Docs (`SOUL.md`, `AGENTS.md`, `docs/*.md`, `.agents/skills/*`) explain the architecture, invariants, and why they exist so contributors do not play whack-a-mole against opaque failures. Guards (`tools/bistre-tool`, `tools/bistre_lints`, `.github/scripts/`) enforce high-signal, non-noisy invariants with actionable error messages pointing back to the owning doc or rule rather than brittle one-off regex checks.
