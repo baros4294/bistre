@@ -1,9 +1,11 @@
 //! `SseFramer` and `StreamingTextBuffer` (Spec 02 streaming invariants).
 //!
 //! - UTF-8 carry-over across network chunks; BOM stripped at stream start only.
-//! - A single-line `data:` frame holding complete JSON is dispatched immediately (proxies that
-//!   buffer the blank separator line no longer stall the stream); multi-line frames still wait
-//!   for the blank line per the SSE spec.
+//! - WHATWG SSE event-block framing: `event:` and `id:` fields may appear before or after `data:`
+//!   within the same event block without being dropped or leaked onto subsequent frames.
+//! - Proxy-coalesced single-line JSON `data:` frames without intervening blank lines flush the
+//!   completed JSON frame as soon as the next `data:` line arrives, while multi-line frames wait
+//!   for the blank separator line.
 //! - `\r\n`, `\n`, and lone `\r` line endings; a trailing `\r` is held back until the next chunk
 //!   so a split `\r` + `\n` never produces a phantom blank line.
 //! - Plain-JSON fallback: when the upstream ignores `stream: true` and returns one JSON body, the
@@ -16,6 +18,7 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 /// Maximum buffered, not-yet-dispatched bytes.
 pub(crate) const MAX_SSE_BUFFER_BYTES: usize = 64 * 1024 * 1024;
+const MAX_EVENT_ID_BYTES: usize = 4096;
 
 /// Typed Server-Sent Events frame preserving optional `event:` and `id:` headers alongside `data:`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,15 +28,59 @@ pub struct SseFrame {
     pub data: String,
 }
 
+/// Active event block being assembled between blank-line separators.
+#[derive(Debug, Default)]
+struct EventBlock {
+    event: Option<String>,
+    id: Option<String>,
+    data_lines: Vec<String>,
+    data_bytes: usize,
+}
+
+impl EventBlock {
+    fn buffered_bytes(&self) -> usize {
+        self.data_bytes
+            .saturating_add(self.event.as_ref().map_or(0, String::len))
+            .saturating_add(self.id.as_ref().map_or(0, String::len))
+    }
+
+    fn has_single_complete_json(&self) -> bool {
+        self.data_lines.len() == 1
+            && self
+                .data_lines
+                .first()
+                .is_some_and(|line| is_complete_single_line_payload(line))
+    }
+
+    fn push_data(&mut self, value: &str) {
+        self.data_bytes = self.data_bytes.saturating_add(value.len() + 1);
+        self.data_lines.push(value.to_owned());
+    }
+
+    fn dispatch(&mut self, out: &mut Vec<SseFrame>) {
+        let event = self.event.take();
+        let id = self.id.take();
+        if self.data_lines.is_empty() {
+            return;
+        }
+        let data = if self.data_lines.len() == 1 {
+            self.data_lines.pop().unwrap_or_default()
+        } else {
+            let joined = self.data_lines.join("\n");
+            self.data_lines.clear();
+            joined
+        };
+        self.data_bytes = 0;
+        out.push(SseFrame { event, id, data });
+    }
+}
+
 /// Incremental Server-Sent Events framer.
 #[derive(Debug, Default)]
 pub struct SseFramer {
     utf8_carry: Vec<u8>,
     pending: String,
-    pending_event: Option<String>,
-    pending_id: Option<String>,
-    data_lines: Vec<String>,
-    data_lines_bytes: usize,
+    active: EventBlock,
     started: bool,
     saw_sse_field: bool,
     plain_body: String,
@@ -50,10 +97,13 @@ fn is_complete_json(text: &str) -> bool {
         && serde_json::from_str::<serde::de::IgnoredAny>(t).is_ok()
 }
 
-/// Single-pass byte scanner checking whether a single-line SSE `data:` payload has balanced
-/// outer `{}` or `[]` delimiters (tracking string quotes and backslash escapes) without running
-/// a full `serde_json` parse.
-fn is_balanced_json_frame(text: &str) -> bool {
+/// Single-pass byte scanner checking whether a single-line SSE `data:` payload is `[DONE]` or
+/// has balanced outer `{}` or `[]` delimiters (tracking string quotes and backslash escapes)
+/// without running a full `serde_json` parse.
+fn is_complete_single_line_payload(text: &str) -> bool {
+    if text == "[DONE]" {
+        return true;
+    }
     let bytes = text.trim().as_bytes();
     let (Some(&first), Some(&last)) = (bytes.first(), bytes.last()) else {
         return false;
@@ -93,6 +143,17 @@ fn is_balanced_json_frame(text: &str) -> bool {
     !in_string && depth == 0
 }
 
+fn parse_sse_field(line: &str) -> Option<(&str, &str)> {
+    if line.starts_with(':') {
+        return Some((":", ""));
+    }
+    let (name, rest) = match line.split_once(':') {
+        Some((name, raw)) => (name, raw.strip_prefix(' ').unwrap_or(raw)),
+        None => (line, ""),
+    };
+    matches!(name, "data" | "event" | "id" | "retry").then_some((name, rest))
+}
+
 impl SseFramer {
     pub fn new() -> Self {
         Self::default()
@@ -109,9 +170,7 @@ impl SseFramer {
             .len()
             .saturating_add(self.plain_body.len())
             .saturating_add(self.utf8_carry.len())
-            .saturating_add(self.data_lines_bytes)
-            .saturating_add(self.pending_event.as_ref().map_or(0, String::len))
-            .saturating_add(self.pending_id.as_ref().map_or(0, String::len))
+            .saturating_add(self.active.buffered_bytes())
     }
 
     fn check_buffer_cap(&self) -> BistreResult<()> {
@@ -122,21 +181,6 @@ impl SseFramer {
             ));
         }
         Ok(())
-    }
-
-    fn flush_data_lines(&mut self, out: &mut Vec<SseFrame>) {
-        if self.data_lines.is_empty() {
-            self.pending_event = None;
-            self.pending_id = None;
-        } else {
-            out.push(SseFrame {
-                event: self.pending_event.take(),
-                id: self.pending_id.take(),
-                data: self.data_lines.join("\n"),
-            });
-            self.data_lines.clear();
-            self.data_lines_bytes = 0;
-        }
     }
 
     /// Feeds network bytes and returns every dispatchable typed SSE frame.
@@ -180,7 +224,7 @@ impl SseFramer {
         }
         let mut out = Vec::new();
         self.process_lines(true, &mut out);
-        self.flush_data_lines(&mut out);
+        self.active.dispatch(&mut out);
         if !self.saw_sse_field && is_complete_json(&self.plain_body) {
             out.push(SseFrame {
                 event: None,
@@ -276,72 +320,61 @@ impl SseFramer {
         // What is left has no line ending, except perhaps one held-back trailing `\r`.
         let left = bytes.len() - cursor.min(bytes.len());
         self.scanned = left - usize::from(bytes.last() == Some(&b'\r') && left > 0);
-        if cursor == 0 {
-            self.pending = pending;
-        } else if cursor >= bytes.len() {
-            let mut reused = pending;
-            reused.clear();
-            if reused.capacity() > 64 * 1024 {
-                reused.shrink_to(64 * 1024);
-            }
-            self.pending = reused;
-        } else {
-            let mut reused = pending;
-            reused.drain(..cursor);
-            if reused.len() <= 16 * 1024 && reused.capacity() > 64 * 1024 {
-                reused.shrink_to(64 * 1024);
-            }
-            self.pending = reused;
-        }
+        self.pending = recycle_pending(pending, cursor);
     }
 
     fn handle_line(&mut self, line: &str, out: &mut Vec<SseFrame>) {
         if line.is_empty() {
-            self.flush_data_lines(out);
+            self.active.dispatch(out);
             return;
         }
-        if let Some(value) = line.strip_prefix("data:") {
-            self.saw_sse_field = true;
-            let value = value.strip_prefix(' ').unwrap_or(value);
-            if self.data_lines.is_empty() && (value == "[DONE]" || is_balanced_json_frame(value)) {
-                out.push(SseFrame {
-                    event: self.pending_event.take(),
-                    id: self.pending_id.take(),
-                    data: value.to_owned(),
-                });
-            } else {
-                self.data_lines_bytes = self.data_lines_bytes.saturating_add(value.len() + 1);
-                self.data_lines.push(value.to_owned());
+        let Some((field, value)) = parse_sse_field(line) else {
+            if !self.saw_sse_field {
+                self.plain_body.push_str(line);
+                self.plain_body.push('\n');
             }
             return;
-        }
-        if let Some(value) = line.strip_prefix("event:") {
-            self.saw_sse_field = true;
-            let trimmed = value.strip_prefix(' ').unwrap_or(value).trim();
-            self.pending_event = (!trimmed.is_empty()).then(|| trimmed.to_owned());
-            return;
-        }
-        if let Some(value) = line.strip_prefix("id:") {
-            self.saw_sse_field = true;
-            let id_val = value.strip_prefix(' ').unwrap_or(value);
-            if !id_val.contains('\0') && id_val.len() <= 4096 {
-                self.last_event_id = Some(id_val.to_owned());
+        };
+        self.saw_sse_field = true;
+        match field {
+            "data" => {
+                // Proxy-coalesced single-line JSON frames without blank separators cannot be
+                // part of one JSON value, so flush the completed frame before starting the next.
+                if self.active.has_single_complete_json() {
+                    self.active.dispatch(out);
+                }
+                self.active.push_data(value);
             }
-            let trimmed = id_val.trim();
-            if !trimmed.is_empty() && !trimmed.contains('\0') {
-                self.pending_id = Some(trimmed.to_owned());
+            "event" => {
+                let trimmed = value.trim();
+                self.active.event = (!trimmed.is_empty()).then(|| trimmed.to_owned());
             }
-            return;
-        }
-        if line.starts_with(':') || line.starts_with("retry:") {
-            self.saw_sse_field = true;
-            return;
-        }
-        if !self.saw_sse_field {
-            self.plain_body.push_str(line);
-            self.plain_body.push('\n');
+            "id" if !value.contains('\0') && value.len() <= MAX_EVENT_ID_BYTES => {
+                self.last_event_id = Some(value.to_owned());
+                let trimmed = value.trim();
+                self.active.id = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+            }
+            _ => {}
         }
     }
+}
+
+fn recycle_pending(mut pending: String, cursor: usize) -> String {
+    if cursor == 0 {
+        return pending;
+    }
+    if cursor >= pending.len() {
+        pending.clear();
+        if pending.capacity() > 64 * 1024 {
+            pending.shrink_to(64 * 1024);
+        }
+        return pending;
+    }
+    pending.drain(..cursor);
+    if pending.len() <= 16 * 1024 && pending.capacity() > 64 * 1024 {
+        pending.shrink_to(64 * 1024);
+    }
+    pending
 }
 
 /// Normalizes streamed text deltas to `\n` line endings across chunk boundaries.

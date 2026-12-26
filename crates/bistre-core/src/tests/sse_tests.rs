@@ -35,12 +35,16 @@ fn a_long_line_in_many_chunks_is_scanned_in_linear_time() -> BistreResult<()> {
 #[test]
 fn single_line_json_dispatches_without_blank_separator() {
     let mut framer = SseFramer::new();
-    let got = framer.push_bytes(b"data: {\"a\":1}\n").unwrap_or_default();
-    assert_eq!(got, vec!["{\"a\":1}".to_owned()]);
-    let arr = framer
+    // Single `data:` line waits for event boundary so trailing `event:`/`id:` fields are not dropped.
+    let first = framer.push_bytes(b"data: {\"a\":1}\n").unwrap_or_default();
+    assert_eq!(first, Vec::<String>::new());
+    // When a proxy coalesces the next single-line JSON `data:` without a blank line, the first
+    // frame dispatches immediately without stalling.
+    let second = framer
         .push_bytes(b"data: [1,{\"b\":2}]\n")
         .unwrap_or_default();
-    assert_eq!(arr, vec!["[1,{\"b\":2}]".to_owned()]);
+    assert_eq!(second, vec!["{\"a\":1}".to_owned()]);
+    assert_eq!(framer.finish(), vec!["[1,{\"b\":2}]".to_owned()]);
 }
 
 #[test]
@@ -61,17 +65,17 @@ fn unbalanced_multiline_json_with_outer_braces_buffers_until_blank_line() {
 }
 
 #[test]
-fn escaped_quotes_and_braces_in_strings_dispatch_immediately() {
+fn escaped_quotes_and_braces_in_strings_dispatch_on_next_data_line() {
     let mut framer = SseFramer::new();
     let payload = r#"{"t":"quote \" and brace } and slash \\","ok":true}"#;
     let line = format!("data: {payload}\n");
-    let got = framer.push_bytes(line.as_bytes()).unwrap_or_default();
-    assert_eq!(got, vec![payload.to_owned()]);
-    // Unterminated string ending with `}` must not dispatch early.
+    let buffered = framer.push_bytes(line.as_bytes()).unwrap_or_default();
+    assert_eq!(buffered, Vec::<String>::new());
+    // Next `data:` line flushes the balanced JSON frame; unterminated string stays buffered.
     let partial = framer
         .push_bytes(b"data: {\"t\":\"unterminated}\n")
         .unwrap_or_default();
-    assert_eq!(partial, Vec::<String>::new());
+    assert_eq!(partial, vec![payload.to_owned()]);
     let rest = framer
         .push_bytes(b"data: still_str\"}\n\n")
         .unwrap_or_default();
@@ -202,6 +206,169 @@ fn sse_control_lines_set_sse_flag() -> BistreResult<()> {
         assert_eq!(framer.finish(), Vec::<String>::new());
     }
     Ok(())
+}
+
+fn collect_typed_frames(chunks: &[&[u8]]) -> BistreResult<(Vec<SseFrame>, Option<String>)> {
+    let mut framer = SseFramer::new();
+    let mut out = Vec::new();
+    for chunk in chunks {
+        out.extend(framer.push_frames(chunk)?);
+    }
+    out.extend(framer.finish_frames());
+    Ok((out, framer.last_event_id().map(str::to_owned)))
+}
+
+fn assert_all_chunk_splits(stream: &[u8], expected: &[SseFrame]) -> BistreResult<()> {
+    let (whole, _) = collect_typed_frames(&[stream])?;
+    assert_eq!(whole, expected);
+    for size in [1_usize, 2, 3, 5, 7, 13] {
+        let chunks: Vec<&[u8]> = stream.chunks(size).collect();
+        let (got, _) = collect_typed_frames(&chunks)?;
+        assert_eq!(got, expected, "chunk_size={size}");
+    }
+    for cut in 1..stream.len() {
+        let (left, right) = stream.split_at(cut);
+        let (got, _) = collect_typed_frames(&[left, right])?;
+        assert_eq!(got, expected, "split_at={cut}");
+    }
+    Ok(())
+}
+
+#[test]
+fn data_before_event_attaches_without_leaking_across_all_chunk_splits() -> BistreResult<()> {
+    let stream = concat!(
+        "data: {\"ok\":false}\n",
+        "event: error\n",
+        "\n",
+        "data: {\"ok\":true}\n",
+        "\n",
+    )
+    .as_bytes();
+    let expected = [
+        SseFrame {
+            event: Some("error".to_owned()),
+            id: None,
+            data: "{\"ok\":false}".to_owned(),
+        },
+        SseFrame {
+            event: None,
+            id: None,
+            data: "{\"ok\":true}".to_owned(),
+        },
+    ];
+    assert_all_chunk_splits(stream, &expected)
+}
+
+#[test]
+fn data_before_id_attaches_and_tracks_last_event_id_across_all_chunk_splits() -> BistreResult<()> {
+    let stream = concat!(
+        "data: {\"n\":1}\n",
+        "id: evt-42\n",
+        "event: delta\n",
+        "\n",
+        "data: {\"n\":2}\n",
+        "\n",
+    )
+    .as_bytes();
+    let expected = [
+        SseFrame {
+            event: Some("delta".to_owned()),
+            id: Some("evt-42".to_owned()),
+            data: "{\"n\":1}".to_owned(),
+        },
+        SseFrame {
+            event: None,
+            id: None,
+            data: "{\"n\":2}".to_owned(),
+        },
+    ];
+    assert_all_chunk_splits(stream, &expected)?;
+    let (_, last_id) = collect_typed_frames(&[stream])?;
+    assert_eq!(last_id.as_deref(), Some("evt-42"));
+    Ok(())
+}
+
+#[test]
+fn multiline_data_and_proxy_coalesced_json_across_all_chunk_splits() -> BistreResult<()> {
+    let multiline = concat!(
+        "data: {\"a\":\n",
+        "data: 1}\n",
+        "event: chunk\n",
+        "id: m-1\n",
+        "\n",
+        "data: plain-1\n",
+        "data: plain-2\n",
+        "\n",
+    )
+    .as_bytes();
+    let expected_multi = [
+        SseFrame {
+            event: Some("chunk".to_owned()),
+            id: Some("m-1".to_owned()),
+            data: "{\"a\":\n1}".to_owned(),
+        },
+        SseFrame {
+            event: None,
+            id: None,
+            data: "plain-1\nplain-2".to_owned(),
+        },
+    ];
+    assert_all_chunk_splits(multiline, &expected_multi)?;
+
+    let coalesced = concat!(
+        "event: first\n",
+        "data: {\"a\":1}\n",
+        "data: {\"b\":2}\n",
+        "id: second-id\n",
+        "data: [DONE]\n",
+    )
+    .as_bytes();
+    let expected_coalesced = [
+        SseFrame {
+            event: Some("first".to_owned()),
+            id: None,
+            data: "{\"a\":1}".to_owned(),
+        },
+        SseFrame {
+            event: None,
+            id: Some("second-id".to_owned()),
+            data: "{\"b\":2}".to_owned(),
+        },
+        SseFrame {
+            event: None,
+            id: None,
+            data: "[DONE]".to_owned(),
+        },
+    ];
+    assert_all_chunk_splits(coalesced, &expected_coalesced)
+}
+
+#[test]
+fn split_utf8_and_crlf_boundaries_preserve_frames_across_all_chunk_splits() -> BistreResult<()> {
+    let stream = concat!(
+        "\u{FEFF}: keepalive\r\n",
+        "data: {\"t\":\"\u{1EA1}\u{1F680}\"}\r\n",
+        "event: msg\r\n",
+        "id: crlf-1\r\n",
+        "\r\n",
+        "retry: 1500\r",
+        "data: {\"t\":\"lone-cr\"}\r",
+        "\r",
+    )
+    .as_bytes();
+    let expected = [
+        SseFrame {
+            event: Some("msg".to_owned()),
+            id: Some("crlf-1".to_owned()),
+            data: "{\"t\":\"\u{1EA1}\u{1F680}\"}".to_owned(),
+        },
+        SseFrame {
+            event: None,
+            id: None,
+            data: "{\"t\":\"lone-cr\"}".to_owned(),
+        },
+    ];
+    assert_all_chunk_splits(stream, &expected)
 }
 
 proptest::proptest! {
