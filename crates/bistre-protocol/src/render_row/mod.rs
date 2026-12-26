@@ -13,7 +13,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ContextAttachmentChip, DagNode, NodeRecord, StoredAttachment};
 
-pub use binary::{decode_render_projection, encode_render_projection};
+pub use binary::{
+    decode_render_projection, decode_unfold_branch_response, encode_render_projection,
+    encode_unfold_branch_response,
+};
 pub use project::project_thread_render_rows;
 
 /// Schema version for [`RenderProjection`] payloads returned over FFI and daemon IPC.

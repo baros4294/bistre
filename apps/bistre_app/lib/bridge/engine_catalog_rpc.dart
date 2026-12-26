@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'api.dart' as frb;
 import 'engine_harness_records.dart';
@@ -7,6 +8,38 @@ import 'engine_render_projection.dart';
 import 'engine_settings_projection.dart';
 
 export 'engine_settings_projection.dart';
+
+/// Shared binary RPC dispatch helper for `FrbBistreEngineGateway` and its domain mixins.
+Future<T> frbRpcBin<T>(
+  String method,
+  T Function(Uint8List) decode, [
+  List<Object?> params = const [],
+]) async => decode(
+  await frb.rpcCallBin(
+    method: method,
+    paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
+  ),
+);
+
+Future<String?> frbRpcOptStr(String m, [List<Object?> p = const []]) async =>
+    (await frbRpcJson(m, p)) as String?;
+
+Future<List<String>> frbRpcStrList(
+  String m, [
+  List<Object?> p = const [],
+]) async => ((await frbRpcJson(m, p))! as List<Object?>).cast<String>();
+
+String frbNormalizeMode(String raw) => raw == 'plan' ? 'plan' : 'act';
+
+Map<String, Object?> frbWithClearables(
+  Map<String, Object?> m,
+  List<(String, bool, Object?)> xs,
+) {
+  for (final (k, c, v) in xs) {
+    if (c || v != null) m[k] = c ? null : v;
+  }
+  return m;
+}
 
 /// Narrow model-catalog gateway implemented by [EngineCatalogGateway].
 abstract interface class EngineModelCatalogGateway {
@@ -66,17 +99,6 @@ mixin FrbModelCatalogRpcMixin {
       EngineProviderModel.fromJson(item! as Map<String, Object?>),
   ];
 
-  Future<Map<String, Object?>> _settingsRpc(
-    String method, [
-    List<Object?> params = const [],
-  ]) async {
-    final raw = await frb.rpcCall(
-      method: method,
-      paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
-    );
-    return (jsonDecode(raw)! as Map).cast<String, Object?>();
-  }
-
   Future<EngineSettingsProjection> getSettingsProjection() async =>
       EngineSettingsProjection.fromBin(
         await frb.rpcCallBin(
@@ -105,7 +127,10 @@ mixin FrbModelCatalogRpcMixin {
 
   Future<EngineUnfoldBranchResult> unfoldBranch(
     EngineUnfoldBranchRequest request,
-  ) async => EngineUnfoldBranchResult.fromJson(
-    await _settingsRpc('unfold_branch', [request.toJson()]),
+  ) async => EngineUnfoldBranchResult.fromBin(
+    await frb.rpcCallBin(
+      method: 'unfold_branch',
+      paramsJson: jsonEncode([request.toJson()]),
+    ),
   );
 }

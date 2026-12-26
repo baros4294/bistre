@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 
@@ -11,7 +10,8 @@ import 'engine_catalog_rpc.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
-import 'history_bin.dart';
+import 'frb_harness_rpc_mixin.dart';
+import 'frb_thread_rpc_mixin.dart';
 import 'snapshot_bin.dart';
 import 'vault_rpc_mixin.dart';
 
@@ -33,62 +33,19 @@ class FrbBistreEngineGateway
         FrbSearchRpcMixin,
         FrbRewindRpcMixin,
         FrbSubagentRpcMixin,
-        FrbVaultRpcMixin
+        FrbVaultRpcMixin,
+        FrbThreadRpcMixin,
+        FrbHarnessRpcMixin
     implements BistreEngineGateway {
   FrbBistreEngineGateway({String? libraryPath}) : _libraryPath = libraryPath;
 
   final String? _libraryPath;
   bool _libInitialized = false;
 
-  Future<void> _void(String m, [List<Object?> p = const []]) =>
-      frbRpcJson(m, p);
-  Future<bool> _bool(String m, [List<Object?> p = const []]) =>
-      frbRpcBool(m, p);
-  Future<int> _int(String m, [List<Object?> p = const []]) => frbRpcInt(m, p);
-  Future<String> _str(String m, [List<Object?> p = const []]) =>
-      frbRpcStr(m, p);
-  Future<String?> _optStr(String m, [List<Object?> p = const []]) async =>
-      (await frbRpcJson(m, p)) as String?;
-  Future<List<String>> _strList(String m, [List<Object?> p = const []]) async =>
-      ((await frbRpcJson(m, p))! as List<Object?>).cast<String>();
-  Future<T> _obj<T>(String m, T Function(_J) f, [List<Object?> p = const []]) =>
-      frbRpcObj(m, f, p);
-  Future<List<T>> _list<T>(
-    String m,
-    T Function(_J) f, [
-    List<Object?> p = const [],
-  ]) => frbRpcList(m, f, p);
-
-  Future<T> _bin<T>(
-    String m,
-    T Function(Uint8List) decode, [
-    List<Object?> p = const [],
-  ]) async => decode(
-    await ffi_api.rpcCallBin(
-      method: m,
-      paramsJson: p.isEmpty ? 'null' : jsonEncode(p),
-    ),
-  );
-
-  Future<EngineNode> _node(String m, [List<Object?> p = const []]) =>
-      _obj(m, EngineNode.fromJson, p);
-  Future<List<EngineNode>> _nodes(String m, [List<Object?> p = const []]) =>
-      _bin(m, decodeProjectedNodesBin, p);
-  Future<EngineThread> _thread(String m, [List<Object?> p = const []]) =>
-      _obj(m, EngineThread.fromJson, p);
   Future<EngineProvider> _provider(String m, [List<Object?> p = const []]) =>
-      _obj(m, EngineProvider.fromJson, p);
+      frbRpcObj(m, EngineProvider.fromJson, p);
   Future<EngineSettings> _settings(String m, [List<Object?> p = const []]) =>
-      _obj(m, EngineSettings.fromJson, p);
-
-  static String _mode(String raw) => raw == 'plan' ? 'plan' : 'act';
-
-  static _J _withClearables(_J m, List<(String, bool, Object?)> xs) {
-    for (final (k, c, v) in xs) {
-      if (c || v != null) m[k] = c ? null : v;
-    }
-    return m;
-  }
+      frbRpcObj(m, EngineSettings.fromJson, p);
 
   @override
   Future<EngineHealth> init(String dataDir) async {
@@ -118,20 +75,23 @@ class FrbBistreEngineGateway
 
   @override
   Future<EngineBootSnapshot?> loadBootSnapshot({int nodeWindowLimit = 80}) =>
-      _bin('boot_snapshot', decodeBootSnapshotBin, [nodeWindowLimit]);
+      frbRpcBin('boot_snapshot', decodeBootSnapshotBin, [nodeWindowLimit]);
   @override
   Future<EngineThreadSnapshot> loadThreadSnapshot(
     EngineThreadSnapshotRequest request,
-  ) =>
-      _bin('load_thread_snapshot', decodeThreadSnapshotBin, [request.toJson()]);
+  ) => frbRpcBin('load_thread_snapshot', decodeThreadSnapshotBin, [
+    request.toJson(),
+  ]);
   @override
-  Future<EngineHealth> getHealth() => _obj('health', EngineHealth.fromJson);
+  Future<EngineHealth> getHealth() =>
+      frbRpcObj('health', EngineHealth.fromJson);
   @override
   Future<EngineStorageStats> getStorageStats() =>
-      _obj('storage_stats', EngineStorageStats.fromJson);
+      frbRpcObj('storage_stats', EngineStorageStats.fromJson);
+
   @override
   Future<List<EngineProvider>> listProviders() =>
-      _list('list_providers', EngineProvider.fromJson);
+      frbRpcList('list_providers', EngineProvider.fromJson);
   @override
   Future<EngineProvider> createProvider({
     required String name,
@@ -183,12 +143,31 @@ class FrbBistreEngineGateway
       _provider('clear_provider_api_key', [id]);
   @override
   Future<List<String>> getProviderApiKeys(String id) =>
-      _strList('get_provider_api_keys', [id]);
+      frbRpcStrList('get_provider_api_keys', [id]);
   @override
-  Future<void> deleteProvider(String p) => _void('delete_provider', [p]);
+  Future<void> deleteProvider(String p) => frbRpcJson('delete_provider', [p]);
+  @override
+  Future<void> saveProviderOverrides({
+    required String providerId,
+    required String headersJson,
+    required String bodyJson,
+  }) => frbRpcJson('save_provider_overrides', [
+    providerId,
+    headersJson,
+    bodyJson,
+  ]);
+  @override
+  Future<String> exportProviderShareCode({
+    required String providerId,
+    bool includeApiKey = false,
+  }) => frbRpcStr('export_provider_share_code', [providerId, includeApiKey]);
+  @override
+  Future<EngineProvider> importProviderShareCode(String code) =>
+      _provider('import_provider_share_code', [code]);
+
   @override
   Future<List<EngineAssistant>> listAssistants() =>
-      _list('list_assistants', EngineAssistant.fromJson);
+      frbRpcList('list_assistants', EngineAssistant.fromJson);
   @override
   Future<EngineAssistant> createAssistant({
     required String name,
@@ -196,11 +175,11 @@ class FrbBistreEngineGateway
     required String systemPrompt,
     required String defaultMode,
     required String badgeCode,
-  }) => _obj('create_assistant', EngineAssistant.fromJson, [
+  }) => frbRpcObj('create_assistant', EngineAssistant.fromJson, [
     name,
     roleSubtitle,
     systemPrompt,
-    _mode(defaultMode),
+    frbNormalizeMode(defaultMode),
     badgeCode,
   ]);
   @override
@@ -220,14 +199,16 @@ class FrbBistreEngineGateway
     bool clearMaxOutputTokens = false,
     int? topPMilli,
     bool clearTopP = false,
-  }) => _obj('update_assistant', EngineAssistant.fromJson, [
+  }) => frbRpcObj('update_assistant', EngineAssistant.fromJson, [
     assistantId,
-    _withClearables(
+    frbWithClearables(
       {
         'name': name,
         'role_subtitle': roleSubtitle,
         'system_prompt': systemPrompt,
-        'default_mode': defaultMode == null ? null : _mode(defaultMode),
+        'default_mode': defaultMode == null
+            ? null
+            : frbNormalizeMode(defaultMode),
         'badge_code': badgeCode,
         'icon_slug': iconSlug,
         'default_provider_id': defaultProviderId,
@@ -241,142 +222,22 @@ class FrbBistreEngineGateway
     ),
   ]);
   @override
-  Future<void> deleteAssistant(String id) => _void('delete_assistant', [id]);
-  @override
-  Future<void> backupDatabase(String destPath) =>
-      _void('backup_database', [destPath]);
-  @override
-  Future<EngineRestoreDatabaseResult> restoreDatabase(String srcPath) =>
-      _obj('restore_database', EngineRestoreDatabaseResult.fromJson, [srcPath]);
-  @override
-  Future<int> getWalletDailySpendMicros() => _int('wallet_daily_spend_micros');
-  @override
-  Future<EngineThread> createThread(
-    String title,
-    String mode, {
-    String? topic,
-    String? assistantId,
-    String? projectId,
-  }) => _thread('create_thread', [
-    projectId,
-    title,
-    _mode(mode),
-    topic,
-    assistantId,
-  ]);
-  @override
-  Future<int> moveThreadsToProjectBatch(List<String> ts, String? p) =>
-      _int('move_threads_to_project_batch', [ts, p]);
-  @override
-  Future<EngineThread> updateThread({
-    required String threadId,
-    String? title,
-    bool? isPinned,
-    String? topic,
-    String? mode,
-    String? assistantId,
-    String? providerIdOverride,
-    bool clearProviderOverride = false,
-    String? modelIdOverride,
-    bool clearModelOverride = false,
-    String? systemPromptOverride,
-    bool clearSystemPromptOverride = false,
-    int? temperatureMilli,
-    bool clearTemperature = false,
-    int? maxOutputTokens,
-    bool clearMaxOutputTokens = false,
-    int? topPMilli,
-    bool clearTopP = false,
-  }) => _thread('update_thread', [
-    threadId,
-    _withClearables(
-      {
-        'title': title,
-        'is_pinned': isPinned,
-        'topic': topic,
-        'mode': mode == null ? null : _mode(mode),
-        'assistant_id': assistantId,
-      },
-      [
-        ('provider_id_override', clearProviderOverride, providerIdOverride),
-        ('model_id_override', clearModelOverride, modelIdOverride),
-        (
-          'system_prompt_override',
-          clearSystemPromptOverride,
-          systemPromptOverride,
-        ),
-        ('temperature_milli', clearTemperature, temperatureMilli),
-        ('max_output_tokens', clearMaxOutputTokens, maxOutputTokens),
-        ('top_p_milli', clearTopP, topPMilli),
-      ],
-    ),
-  ]);
+  Future<void> deleteAssistant(String id) =>
+      frbRpcJson('delete_assistant', [id]);
 
   @override
-  Future<void> deleteThread(String id) => _void('delete_thread', [id]);
+  Future<void> backupDatabase(String destPath) =>
+      frbRpcJson('backup_database', [destPath]);
   @override
-  Future<int> setThreadsPinnedBatch(List<String> ids, bool p) =>
-      _int('set_threads_pinned_batch', [ids, p]);
+  Future<EngineRestoreDatabaseResult> restoreDatabase(String srcPath) =>
+      frbRpcObj('restore_database', EngineRestoreDatabaseResult.fromJson, [
+        srcPath,
+      ]);
   @override
-  Future<int> deleteThreadsBatch(List<String> ids) =>
-      _int('delete_threads_batch', [ids]);
+  Future<int> getWalletDailySpendMicros() =>
+      frbRpcInt('wallet_daily_spend_micros');
   @override
-  Future<List<EngineThread>> listThreads() =>
-      _bin('list_threads', decodeThreadsBin, [null]);
-  @override
-  Future<List<EngineThread>> listThreadsPage({
-    required int limit,
-    required int offset,
-  }) => _bin('list_threads_page', decodeThreadsBin, [null, limit, offset]);
-  @override
-  Future<EngineNode> appendNode({
-    required String threadId,
-    String? parentId,
-    required String role,
-    required String content,
-  }) => _node('append_node', [threadId, parentId, role, content, null]);
-  @override
-  Future<EngineNode> sendAndStreamReply({
-    required String threadId,
-    String? parentId,
-    required String userContent,
-  }) => _node('send_and_stream_reply', [threadId, parentId, userContent]);
-  @override
-  Future<String> continueTurn({
-    required String threadId,
-    required String assistantNodeId,
-  }) => _str('continue_turn', [threadId, assistantNodeId]);
-  @override
-  Future<EngineNode> sendAndStreamReplyWithAttachments({
-    required String threadId,
-    String? parentId,
-    required String userContent,
-    required List<EngineAttachmentInput> attachments,
-  }) => _node('send_and_stream_reply_with_attachments', [
-    threadId,
-    parentId,
-    userContent,
-    [for (final a in attachments) a.toJson()],
-  ]);
-  @override
-  Future<EngineNode> sendAndStreamReplyWithContext({
-    required String threadId,
-    String? parentId,
-    required String userContent,
-    List<EngineAttachmentInput> attachments = const <EngineAttachmentInput>[],
-    required List<EngineResolvedContextItem> contextItems,
-  }) => _node('send_and_stream_reply_with_context', [
-    threadId,
-    parentId,
-    userContent,
-    [for (final a in attachments) a.toJson()],
-    [for (final c in contextItems) c.toJson()],
-  ]);
-  @override
-  Future<int> importThreadsJson(String rawJson) =>
-      _int('import_threads_json', [rawJson]);
-  @override
-  Future<String> exportSettingsJson() => _str('export_settings_json');
+  Future<String> exportSettingsJson() => frbRpcStr('export_settings_json');
   @override
   Future<EngineSettings> importSettingsJson(
     String rawJson, {
@@ -387,177 +248,23 @@ class FrbBistreEngineGateway
       _settings('reset_user_settings');
   @override
   Future<List<EngineStorageFileEntry>> listStorageFiles() =>
-      _list('list_storage_files', EngineStorageFileEntry.fromJson);
+      frbRpcList('list_storage_files', EngineStorageFileEntry.fromJson);
   @override
-  Future<bool> deleteStorageFile(String p) => _bool('delete_storage_file', [p]);
+  Future<bool> deleteStorageFile(String p) =>
+      frbRpcBool('delete_storage_file', [p]);
   @override
-  Future<int> cleanUnusedStorageFiles() => _int('clean_unused_storage_files');
+  Future<int> cleanUnusedStorageFiles() =>
+      frbRpcInt('clean_unused_storage_files');
   @override
-  Future<List<int>> synthesizeSpeech({
-    required String providerId,
-    required String modelId,
-    required String text,
-    String? voice,
-  }) async {
-    await ensureAndroidTlsVerifierInitialized();
-    return ffi_api.synthesizeSpeech(
-      providerId: providerId,
-      modelId: modelId,
-      text: text,
-      voice: voice,
-    );
-  }
-
+  Future<String> getDiagnosticLog() => frbRpcStr('diagnostic_log');
   @override
-  Future<String> startLiveVoiceSession({
-    required String providerId,
-    required String modelId,
-    required String voice,
-    required String systemPrompt,
-  }) => _str('start_live_voice_session', [
-    providerId,
-    modelId,
-    voice,
-    systemPrompt,
-  ]);
+  Future<void> clearDiagnosticLog() => frbRpcJson('clear_diagnostic_log');
   @override
-  Future<void> sendLiveVoicePcmChunk({
-    required String sessionId,
-    required String pcmBase64,
-  }) => _void('send_live_voice_pcm_chunk', [sessionId, pcmBase64]);
+  Future<void> requestDataWipe() => frbRpcJson('request_data_wipe');
   @override
-  Future<void> stopLiveVoiceSession(String id) =>
-      _void('stop_live_voice_session', [id]);
+  Future<bool> cancelDataWipe() => frbRpcBool('cancel_data_wipe');
   @override
-  Future<String> regenerateReply({
-    required String threadId,
-    required String userNodeId,
-  }) => _str('regenerate_reply', [threadId, userNodeId]);
-  @override
-  Future<EngineNode> editUserNodeAndStream({
-    required String threadId,
-    required String nodeId,
-    required String newContent,
-  }) => _node('edit_user_node_and_stream', [threadId, nodeId, newContent]);
-  @override
-  Future<void> deleteNode({required String threadId, required String nodeId}) =>
-      _void('delete_node', [threadId, nodeId]);
-  @override
-  Future<EngineThread> forkThread({
-    required String threadId,
-    required String nodeId,
-  }) => _thread('fork_thread', [threadId, nodeId]);
-  @override
-  Future<void> deleteFromNode({
-    required String threadId,
-    required String nodeId,
-  }) => _void('delete_from_node', [threadId, nodeId]);
-  @override
-  Future<void> clearThreadMessages(String id) =>
-      _void('clear_thread_messages', [id]);
-  @override
-  Future<List<String>> setNodeExcluded({
-    required String threadId,
-    required String nodeId,
-    required bool excluded,
-  }) => _strList('set_node_excluded', [threadId, nodeId, excluded]);
-  @override
-  Future<List<String>> listExcludedNodes(String id) =>
-      _strList('list_excluded_nodes', [id]);
-  @override
-  Future<EngineNode> editReply({
-    required String threadId,
-    required String nodeId,
-    required String content,
-  }) => _node('edit_reply', [threadId, nodeId, content]);
-  @override
-  Future<String> askSideQuestion({
-    required String threadId,
-    required String question,
-  }) => _str('ask_side_question', [threadId, question]);
-  @override
-  Future<EngineThreadGoal?> getThreadGoal(String id) =>
-      frbRpcOpt('get_thread_goal', EngineThreadGoal.fromJson, [id]);
-  @override
-  Future<EngineThreadGoal?> setThreadGoal({
-    required String threadId,
-    required String objective,
-  }) => frbRpcOpt('set_thread_goal', EngineThreadGoal.fromJson, [
-    threadId,
-    objective,
-  ]);
-  @override
-  Future<EngineRawExchange?> rawExchange(String requestId) =>
-      frbRpcOpt('raw_exchange', EngineRawExchange.fromJson, [requestId]);
-  @override
-  Future<String> getDiagnosticLog() => _str('diagnostic_log');
-  @override
-  Future<void> clearDiagnosticLog() => _void('clear_diagnostic_log');
-  @override
-  Future<List<EngineChatFile>> listChatFiles(String threadId) =>
-      _list('list_chat_files', EngineChatFile.fromJson, [threadId]);
-  @override
-  Future<List<EngineSkillIndex>> listAppSkills() =>
-      _list('list_app_skills', EngineSkillIndex.fromJson);
-  @override
-  Future<EngineSkillIndex> installSkill(String source) =>
-      _obj('install_skill', EngineSkillIndex.fromJson, [source]);
-  @override
-  Future<EngineSkillIndex> saveReplyAsSkill({
-    required String threadId,
-    required String nodeId,
-  }) => _obj('save_reply_as_skill', EngineSkillIndex.fromJson, [
-    threadId,
-    nodeId,
-  ]);
-  @override
-  Future<void> removeAppSkill(String p) => _void('remove_app_skill', [p]);
-  @override
-  Future<String> draftNextMessage({
-    required String threadId,
-    required String note,
-  }) => _str('draft_next_message', [threadId, note]);
-  @override
-  Future<String> regenerateReplyGuided({
-    required String threadId,
-    required String userNodeId,
-    required String guidance,
-    String? providerId,
-    String? modelId,
-  }) => _str('regenerate_reply_guided', [
-    threadId,
-    userNodeId,
-    guidance,
-    providerId,
-    modelId,
-  ]);
-  @override
-  Future<int> exportChatsZip(String p) => _int('export_chats_zip', [p]);
-  @override
-  Future<int> importChatsZip(String p) => _int('import_chats_zip', [p]);
-  @override
-  Future<void> setMcpToken({required String serverId, required String token}) =>
-      _void('set_mcp_token', [serverId, token]);
-  @override
-  Future<bool> hasMcpToken(String id) => _bool('has_mcp_token', [id]);
-  @override
-  Future<void> requestDataWipe() => _void('request_data_wipe');
-  @override
-  Future<bool> cancelDataWipe() => _bool('cancel_data_wipe');
-  @override
-  Future<bool> dataWipePending() => _bool('data_wipe_pending');
-  @override
-  Future<bool> cancelActiveRun(String id) => _bool('cancel_active_run', [id]);
-  @override
-  Future<bool> retryRunNow(String id) => _bool('retry_run_now', [id]);
-  @override
-  Future<List<EngineNode>> listNodes(String id) => _nodes('list_nodes', [id]);
-  @override
-  Future<void> saveDraft(String id, String text) =>
-      _void('save_draft', [id, text]);
-  @override
-  Future<String?> loadDraft(String id) async =>
-      ((await frbRpcJson('load_draft', [id])) as Map?)?['text'] as String?;
+  Future<bool> dataWipePending() => frbRpcBool('data_wipe_pending');
 
   @override
   Future<EngineSettings> loadSettings() => _settings('load_settings');
@@ -566,88 +273,29 @@ class FrbBistreEngineGateway
       _settings('save_settings', [s.toJson()]);
   @override
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride}) =>
-      _obj('check_for_updates', EngineUpdateCheck.fromJson, [feedUrlOverride]);
+      frbRpcObj('check_for_updates', EngineUpdateCheck.fromJson, [
+        feedUrlOverride,
+      ]);
   @override
-  Future<String> stageUpdate(String v) => _str('stage_update', [v]);
+  Future<String> stageUpdate(String v) => frbRpcStr('stage_update', [v]);
   @override
-  Future<String> reinstallUpdate(String v) => _str('reinstall_update', [v]);
+  Future<String> reinstallUpdate(String v) =>
+      frbRpcStr('reinstall_update', [v]);
   @override
-  Future<String?> pendingUpdateVersion() => _optStr('pending_update_version');
+  Future<String?> pendingUpdateVersion() =>
+      frbRpcOptStr('pending_update_version');
   @override
   Future<String> installStagedUpdate() async =>
       ((await frbRpcJson('install_staged_update'))! as Map)['android_apk_path']
           as String? ??
       '';
-
   @override
-  Future<List<EngineAgentRun>> listAgentRuns({
-    String? threadId,
-    bool onlyActive = false,
-    int limit = 50,
-  }) => _list('list_agent_runs', EngineAgentRun.fromJson, [
-    threadId,
-    onlyActive,
-    limit,
-  ]);
-  @override
-  Future<EnginePowerGuardStatus> powerGuardStatus() =>
-      _obj('power_guard_status', EnginePowerGuardStatus.fromJson);
-  @override
-  Future<int> notifyPowerEvent(String k, {bool? onAc}) =>
-      _int('notify_power_event', [
-        {'event': k, if (k == 'power_source_changed') 'on_ac': onAc ?? true},
-      ]);
-
-  @override
-  Future<EnginePowerGuardStatus> setAndroidPowerState({
-    required bool fgsActive,
-    required bool batteryUnrestricted,
-  }) => _obj('set_android_power_state', EnginePowerGuardStatus.fromJson, [
-    fgsActive,
-    batteryUnrestricted,
-  ]);
-  @override
-  Future<EngineAgentRun> resolveIndeterminateRun({
-    required String runId,
-    required bool confirmCompleted,
-  }) => _obj('resolve_indeterminate_run', EngineAgentRun.fromJson, [
-    runId,
-    confirmCompleted,
-  ]);
-  @override
-  Future<void> refreshPrices() => _void('refresh_prices');
+  Future<void> refreshPrices() => frbRpcJson('refresh_prices');
   @override
   Future<int?> modelContextTokens(String providerId, String model) async =>
       ((await frbRpcJson('model_context_tokens', [providerId, model])) as num?)
           ?.toInt();
-  @override
-  Future<EngineContextBreakdown> contextBreakdown(
-    String threadId,
-    String leafNodeId, {
-    String draft = '',
-  }) => _obj('context_breakdown', EngineContextBreakdown.fromJson, [
-    threadId,
-    leafNodeId,
-    draft,
-  ]);
-  @override
-  Future<EnginePruneThreadContextResult> pruneThreadContext({
-    required String threadId,
-    int keepRecentTurns = 4,
-    int? targetTokens,
-  }) => _obj('prune_thread_context', EnginePruneThreadContextResult.fromJson, [
-    threadId,
-    keepRecentTurns,
-    targetTokens,
-  ]);
-  @override
-  Future<void> allowUnpricedOnce(String threadId) =>
-      _void('allow_unpriced_once', [threadId]);
-  @override
-  Future<EngineWorkspaceHooksStatus?> workspaceHooksStatus(String root) =>
-      frbRpcOpt('workspace_hooks_status', EngineWorkspaceHooksStatus.fromJson, [
-        root,
-      ]);
+
   @override
   List<EngineDialectDescriptor> dialectDescriptors() =>
       EngineDialectDescriptor.listFromJson(
@@ -656,7 +304,6 @@ class FrbBistreEngineGateway
   @override
   List<EngineProviderPreset> providerPresets() =>
       EngineProviderPreset.listFromJson(ffi_api.providerPresetsJson());
-
   @override
   String defaultTitlePrompt() => ffi_api.defaultTitlePrompt();
   @override
@@ -665,220 +312,12 @@ class FrbBistreEngineGateway
         jsonDecode(ffi_api.resolveProviderEndpointJson(dialect: d, baseUrl: u))
             as _J,
       );
-  @override
-  Future<List<EngineGroundingSource>> listThreadGrounding(String tid) async => [
-    for (final r
-        in ((await frbRpcJson('list_thread_grounding', [tid]))! as List)
-            .whereType<_J>())
-      for (final s in (r['sources'] as List? ?? const []).whereType<_J>())
-        EngineGroundingSource(
-          nodeId: r['node_id'] as String? ?? '',
-          url: s['url'] as String? ?? '',
-          title: s['title'] as String? ?? '',
-          citedText: s['cited_text'] as String?,
-        ),
-  ];
 
   @override
-  Future<void> approveWorkspaceHooks(String workspaceRoot, String digest) =>
-      _void('approve_workspace_hooks', [workspaceRoot, digest]);
+  Future<String?> getKvMeta(String k) => frbRpcOptStr('get_kv_meta', [k]);
   @override
-  Future<void> saveProviderOverrides({
-    required String providerId,
-    required String headersJson,
-    required String bodyJson,
-  }) => _void('save_provider_overrides', [providerId, headersJson, bodyJson]);
-  @override
-  Future<List<BistreEvent>> pendingToolApprovals() =>
-      _list('pending_tool_approvals', BistreEvent.fromJson);
-  @override
-  Future<bool> respondToolApproval({
-    required String threadId,
-    required String runId,
-    required String callId,
-    required String decision,
-    String? feedback,
-    bool saveAllowlist = false,
-  }) => _bool('respond_tool_approval', [
-    threadId,
-    runId,
-    callId,
-    <String, Object?>{
-      'decision': normalizeApprovalDecision(decision),
-      'feedback': ?feedback,
-      'save_allowlist': saveAllowlist,
-    },
-  ]);
-  @override
-  Future<bool> respondHostAction({
-    required String requestId,
-    required bool ok,
-    required String outputText,
-    String? imageBase64,
-  }) => _bool('respond_host_action', [requestId, ok, outputText, imageBase64]);
-  @override
-  Future<List<EngineCheckpoint>> listCheckpoints(
-    String threadId, {
-    int limit = 50,
-  }) => _list('list_checkpoints', EngineCheckpoint.fromJson, [threadId, limit]);
-  @override
-  Future<Uint8List?> getCheckpointBlob(String checkpointId) =>
-      ffi_api.getCheckpointBlob(checkpointId: checkpointId);
-  @override
-  Future<String?> setContextStartPin({
-    required String threadId,
-    String? nodeId,
-  }) => _optStr('set_context_start_pin', [threadId, nodeId]);
-  @override
-  Future<String?> getContextStartPin(String id) =>
-      _optStr('get_context_start_pin', [id]);
-  @override
-  Future<EngineMcpDiscoveryReport> discoverMcpServer(EngineMcpServerConfig s) =>
-      _obj('discover_mcp_server', EngineMcpDiscoveryReport.fromJson, [
-        s.toJson(),
-      ]);
-  @override
-  Future<EngineMcpRegistryPage> searchMcpRegistry(String q, {String? cursor}) =>
-      _obj('search_mcp_registry', EngineMcpRegistryPage.fromJson, [q, cursor]);
-  @override
-  Future<String?> getKvMeta(String k) => _optStr('get_kv_meta', [k]);
-  @override
-  Future<void> setKvMeta(String k, String v) => _void('set_kv_meta', [k, v]);
-  @override
-  Future<List<EngineMemoryEntry>> listMemoryEntries({String? scope}) =>
-      _list('list_memory_entries', EngineMemoryEntry.fromJson, [scope]);
-  @override
-  Future<EngineMemoryEntry> upsertMemoryEntry({
-    String? id,
-    required String scope,
-    required String scopeId,
-    required String key,
-    required String content,
-    bool pinned = false,
-  }) => _obj('upsert_memory_entry', EngineMemoryEntry.fromJson, [
-    id,
-    scope,
-    scopeId,
-    key,
-    content,
-    pinned,
-  ]);
-  @override
-  Future<void> deleteMemoryEntry(String id) =>
-      _void('delete_memory_entry', [id]);
-  @override
-  Future<List<EngineSkillIndex>> discoverSkills({String? threadId}) =>
-      _list('discover_skills', EngineSkillIndex.fromJson, [threadId]);
-  @override
-  Future<String> loadSkillBody(String skillPath, {String? threadId}) =>
-      _str('load_skill_body', [threadId, skillPath]);
-  @override
-  Future<List<EngineCronJob>> listCronJobs() =>
-      _list('list_cron_jobs', EngineCronJob.fromJson);
-  @override
-  Future<EngineCronJob> upsertCronJob(EngineCronJob j) =>
-      _obj('upsert_cron_job', EngineCronJob.fromJson, [j.toJson()]);
-  @override
-  Future<void> deleteCronJob(String id) => _void('delete_cron_job', [id]);
-  @override
-  Future<EngineThread> generateThreadTitle(String id) =>
-      _thread('generate_thread_title', [id]);
-  @override
-  Future<EngineNode> translateNode({
-    required String threadId,
-    required String nodeId,
-    String? targetLanguage,
-  }) => _node('translate_node', [threadId, nodeId, targetLanguage]);
-  @override
-  Future<EngineInspectedRequest> inspectNextRequest({
-    required String threadId,
-    required String draft,
-  }) => _obj('inspect_next_request', EngineInspectedRequest.fromJson, [
-    threadId,
-    draft,
-  ]);
-  @override
-  Future<String> exportProviderShareCode({
-    required String providerId,
-    bool includeApiKey = false,
-  }) => _str('export_provider_share_code', [providerId, includeApiKey]);
-  @override
-  Future<EngineProvider> importProviderShareCode(String code) =>
-      _provider('import_provider_share_code', [code]);
-  @override
-  Future<List<EngineNode>> listNodesWindow({
-    required String threadId,
-    String? beforeNodeId,
-    required int limit,
-  }) => _nodes('list_nodes_window', [threadId, beforeNodeId, limit]);
-  @override
-  Future<List<EngineNode>> listNodesWindowAround({
-    required String threadId,
-    required String anchorNodeId,
-    int before = 30,
-    int after = 30,
-  }) => _nodes('list_nodes_window_around', [
-    threadId,
-    anchorNodeId,
-    before,
-    after,
-  ]);
-  @override
-  Future<EngineThreadSummary> listThreadSummary(String threadId) =>
-      _obj('list_thread_summary', EngineThreadSummary.fromJson, [threadId]);
-  @override
-  Future<List<EngineNode>> listPinnedNodes(String id) =>
-      _nodes('list_pinned_nodes', [id]);
-  @override
-  Future<List<EngineTreeOutlineNode>> listTreeOutline(String id) =>
-      _bin('list_tree_outline', decodeTreeOutlineBin, [id]);
-  @override
-  Future<List<EngineUnreadDoneEntry>> listUnreadDoneSummary() =>
-      _list('list_unread_done_summary', EngineUnreadDoneEntry.fromJson);
-  @override
-  Future<int> getThreadSpendMicros(String id) =>
-      _int('thread_spend_micros', [id]);
-  @override
-  Future<int> threadHistoryRev(String id) => _int('thread_history_rev', [id]);
-  @override
-  Future<EngineResolveContextResponse> resolveContextMentions(
-    String threadId,
-    List<EngineContextMentionRequest> mentions,
-  ) => _obj('resolve_context_mentions', EngineResolveContextResponse.fromJson, [
-    threadId,
-    [for (final m in mentions) m.toJson()],
-  ]);
-  @override
-  Future<List<EngineTodoItemRecord>> listTodosForBranch(
-    String threadId, {
-    String? headNodeId,
-  }) => _list('list_todos_for_branch', EngineTodoItemRecord.fromJson, [
-    threadId,
-    headNodeId,
-  ]);
-  @override
-  Future<String> transcribeDictationAudio(List<int> wavBytes) async {
-    await ensureAndroidTlsVerifierInitialized();
-    return ffi_api.transcribeDictationAudio(wavBytes: wavBytes);
-  }
-
-  @override
-  Future<List<EngineBackgroundTask>> listBackgroundTasks({
-    String? threadId,
-    int limit = 50,
-  }) => _list('list_background_tasks', EngineBackgroundTask.fromJson, [
-    threadId,
-    limit,
-  ]);
-  @override
-  Future<bool> killBackgroundTask(String id) =>
-      _bool('kill_background_task', [id]);
-  @override
-  Future<EngineBackgroundTask?> getBackgroundTaskOutput(String id) => frbRpcOpt(
-    'get_background_task_output',
-    EngineBackgroundTask.fromJson,
-    [id],
-  );
+  Future<void> setKvMeta(String k, String v) =>
+      frbRpcJson('set_kv_meta', [k, v]);
   @override
   Stream<BistreEvent> subscribeEvents() => openCancelableFrbEventStream();
   @override

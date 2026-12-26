@@ -25,6 +25,7 @@ pub use history::{
     decode_thread_summaries, decode_tree_outline, encode_node_records, encode_projected_nodes,
     encode_thread_summaries, encode_tree_outline,
 };
+pub(crate) use history::{read_projected_nodes, write_projected_nodes};
 pub use snapshot_fields::ProjectedProviderProfile;
 pub use snapshots::{
     ProjectedBootSnapshot, ProjectedThreadSnapshot, SNAPSHOT_BIN_VERSION, decode_boot_snapshot_ui,
@@ -95,6 +96,7 @@ const RESP_STATUS_OK_SETTINGS_PROJECTION: u8 = 6;
 const RESP_STATUS_OK_SETTING_MUTATION_RESULT: u8 = 7;
 const RESP_STATUS_OK_BOOT_SNAPSHOT: u8 = 8;
 const RESP_STATUS_OK_THREAD_SNAPSHOT: u8 = 9;
+const RESP_STATUS_OK_UNFOLD_BRANCH: u8 = 10;
 
 /// Typed compact binary payload carried directly inside [`DaemonRpcResponse`] for hot history,
 /// snapshot, and projection reads.
@@ -108,6 +110,7 @@ pub enum BinaryRpcPayload {
     SettingMutationResultBytes(Vec<u8>),
     BootSnapshotBytes(Vec<u8>),
     ThreadSnapshotBytes(Vec<u8>),
+    UnfoldBranchBytes(Vec<u8>),
 }
 
 impl BinaryRpcPayload {
@@ -136,6 +139,10 @@ impl BinaryRpcPayload {
             Self::ThreadSnapshotBytes(bytes) => {
                 let snap = decode_thread_snapshot_ui(bytes)?;
                 serde_json::to_string(&snap)
+            }
+            Self::UnfoldBranchBytes(bytes) => {
+                let res = crate::decode_unfold_branch_response(bytes)?;
+                serde_json::to_string(&res)
             }
         };
         encoded.map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))
@@ -441,6 +448,10 @@ impl BinaryIpcFrame for DaemonRpcResponse {
                 w.write_u8(RESP_STATUS_OK_THREAD_SNAPSHOT);
                 w.write_bytes(bytes)
             }
+            Some(BinaryRpcPayload::UnfoldBranchBytes(bytes)) => {
+                w.write_u8(RESP_STATUS_OK_UNFOLD_BRANCH);
+                w.write_bytes(bytes)
+            }
             None => {
                 w.write_u8(RESP_STATUS_OK_JSON);
                 w.write_str(self.payload.get())
@@ -509,6 +520,9 @@ impl BinaryIpcFrame for DaemonRpcResponse {
                 r.read_bytes()?.to_vec(),
             )),
             RESP_STATUS_OK_THREAD_SNAPSHOT => mk_bin(BinaryRpcPayload::ThreadSnapshotBytes(
+                r.read_bytes()?.to_vec(),
+            )),
+            RESP_STATUS_OK_UNFOLD_BRANCH => mk_bin(BinaryRpcPayload::UnfoldBranchBytes(
                 r.read_bytes()?.to_vec(),
             )),
             _ => return Err(decode_err()),
