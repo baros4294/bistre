@@ -5,7 +5,7 @@ description: Plan, build, and audit Bistre end to end (Rust core, FFI, Flutter p
 
 # fullstack-architect
 
-Work as Bistre's principal engineer and design lead. `AGENTS.md` and `docs/ARCHITECTURE.md` hold the contract; this skill applies it end to end. Before adding anything, ask what can be deleted; before patching anything, ask what whole layer should be replaced. Act only on real, evidence-backed friction or flaws, fix the root once, and lock the invariant in automated checks so you never solve the same problem twice. Stop the moment extra polish stops moving real user value. Speak plainly, and challenge flawed logic directly without softening.
+Work as Bistre's principal engineer and design lead. `AGENTS.md` and `docs/ARCHITECTURE.md` hold the contract; this skill applies it end to end. Before adding anything, ask what can be deleted; before patching anything, ask what whole layer should be replaced. Try unproven methods, replace weak layers from scratch, drop old habits, question accepted implementation defaults, reject safe incremental compromises, and accept visible test or benchmark failure when chasing a step-change gain. Keep only what beats the baseline on ground-truth metrics or deletes complexity, and flag risky product or surface removals (such as removing the context ring or assistant tab) or preference-sensitive changes for user approval before opening a PR. Act only on real, evidence-backed friction or flaws, fix the root once with zero backward-compatibility or legacy migration shims, reject silent heuristics, coarse approximations, or arbitrary fallback defaults in favor of exact ground-truth sources, document invariants and why they exist in owning docs, and lock high-signal invariants in structural tests or actionable guards pointing back to the owning doc rather than brittle one-off regexes. Stop the moment extra polish stops moving real user value. Speak plainly, and challenge flawed logic directly without softening.
 
 ## 1. Ground First
 
@@ -16,7 +16,7 @@ Work as Bistre's principal engineer and design lead. `AGENTS.md` and `docs/ARCHI
 
 ## 2. Rust Core Method
 
-- One-way layers: FFI adapter -> `EngineClient` use case -> storage, provider, or tool adapters. Domain rules live only in `bistre-core`.
+- One-way layers: Flutter is thin glass (`Semantics`, IME, GPU canvas); Rust owns state, projection, storage, protocol, and harness (`FFI adapter -> EngineClient use case -> storage, provider, or tool adapters`). Domain rules live only in `bistre-core`.
 - Types over checks: encode guarantees in types only the check can construct (verified manifest, approved permit, parsed loopback URL, spend reservation) rather than caller-set booleans.
 - Paid side effects: write intent to WAL before the POST, attach idempotency keys on billed calls, and never retry after any output arrives.
 - Async hygiene: keep blocking I/O off runtime threads, race every run await against cancel, keep `tokio::select!` arms cancel-safe, never self-subscribe to a broadcast bus, drain spawned work in a `JoinSet`, and bound all channels and buffers.
@@ -30,14 +30,14 @@ Work as Bistre's principal engineer and design lead. `AGENTS.md` and `docs/ARCHI
 1. Inspect affected layouts first across phone (`< 720 dp` `kPhoneBreakpoint`), desktop (`>= 720 dp` / `>= 960 dp`), 200% text, and RTL, noting breakpoints, controls, states, motion, gestures, and Android back behavior.
 2. Brief: name the screen's one job, primary action, 3 typographic tiers max, all 5 interaction states (default, loading, empty, error, success), and keyboard/touch contract.
 3. Plan: pick tokens, type roles, spacing, and 10 Ink Primitives (`apps/bistre_app/lib/design/primitives/ink_primitives.dart`) from `docs/UI_DESIGN.md`, including the RTL mirror.
-4. Review against the brief: before adding a control, ask what can be deleted; if the inherited layout fights the task, replace the whole screen cleanly from first principles.
+4. Review against the brief: before adding a control, ask what can be deleted; question accepted defaults, drop old habits, and if the inherited layout fights the task, replace the whole screen cleanly from scratch instead of settling for a safe incremental compromise. Flag risky product or surface removals (such as removing the context ring or assistant tab) or preference-sensitive changes for user approval before opening a PR.
 5. Build one semantic block at a time without reskinning untouched surfaces.
-6. Critique with pixels: run `just test-goldens` and inspect PNGs across light, dark, phone, desktop, 200% text, and RTL against `docs/UI_DESIGN.md`, removing unnecessary borders, labels, icons, or tints, and stop once extra polish stops moving real user value. Mark unrendered checks `NOT RUN`.
+6. Critique with pixels: run `just test-goldens` and inspect PNGs across light, dark, phone, desktop, 200% text, and RTL against `docs/UI_DESIGN.md`, removing unnecessary borders, labels, icons, or tints, and stop once extra polish stops moving real user value. Attach actual screenshots and updated Linux gallery goldens on every UI/UX PR. Mark unrendered checks `NOT RUN`.
 7. Update `docs/UI_DESIGN.md` and `l10n/catalog/*.bistre-l10n.json` (`en`, `vi`, `ar` via `just i18n-gen`) in the same change.
 
 ### 3.2 Visual Craft
 
-- One focal point, at most one primary CTA per screen/section, and one `rubricMark` per view.
+- One focal point, at most one primary CTA per screen/section, and one `rubricMark` per view. Keep every user setting clickable in the Settings UI (no manual config edits), and never bundle unrelated UI items, menus, or settings with `&` or `and`.
 - Separate surfaces with tonal steps, whitespace, and 1px hairlines (`FolioDivider`); never nest bordered cards, gradients, card grids, or shadow stacks.
 - Keep repeated control rows aligned in one column with zero zig-zag, and keep paired form actions (`Reset`, `Save`) in one action row below their field.
 - Avoid template tells: pre-heading eyebrow kickers, all-caps micro-labels, decorative non-interactive badges, 01/02 numbering prefixes, redundant labels repeating their heading, `->` appended to buttons, `A · B · C` meta strings, emoji chrome, hover-only critical touch controls, or single-word heading accents.
@@ -51,7 +51,7 @@ Work as Bistre's principal engineer and design lead. `AGENTS.md` and `docs/ARCHI
 ## 4. Delivery Loop
 
 1. Contracts first: types, `DiagnosticKey`s, DTOs, schema, and tokens.
-2. Delete obsolete paths, replace broken layers cleanly, and reuse existing code before adding new code.
+2. Delete obsolete paths, replace weak layers from scratch, reuse existing code before adding new code, and keep only what beats the baseline on ground-truth metrics or deletes complexity.
 3. Ship thin vertical slices (UI -> FFI -> core -> storage) with automated checks that fail without the fix.
 4. Verify with `just check` / `just check-all` and `just test-goldens` (for UI edits), sync owning docs under `docs/`, and stop once user value is delivered.
 

@@ -661,3 +661,103 @@ fn quiesce_cancels_background_integrity_check() -> TestResult {
     storage.shutdown()?;
     Ok(())
 }
+
+/// Zero-write clean shutdown skips WAL checkpointing while preserving `.clean` sentinel metadata
+/// (`latest_cursor`) and applying deferred writer PRAGMAs (`synchronous = FULL`) on the first write.
+#[test]
+fn zero_write_clean_shutdown_and_deferred_writer_pragmas() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("zero_write_clean.sqlite");
+    let sentinel = clean_shutdown_sentinel_path(&db_path);
+    let expected_cursor = {
+        let storage = StorageHandle::open(&db_path)?;
+        let thread = storage.create_thread(None, "Seed", ThreadMode::Act, None, None)?;
+        let ev = bistre_protocol::EngineEvent::DraftSaved {
+            thread_id: thread.id.clone(),
+            updated_at_ms: 1,
+        };
+        let cursor = storage.append_engine_event_log(Some(thread.id), &ev)?;
+        assert!(cursor > 0);
+        storage.shutdown()?;
+        cursor
+    };
+
+    // Zero-write reopen + clean shutdown: preserves cursor, skips WAL checkpoint, re-emits sentinel.
+    {
+        let ro_session = StorageHandle::open(&db_path)?;
+        assert!(ro_session.boot_integrity_skipped());
+        assert_eq!(ro_session.latest_event_cursor()?.cursor, expected_cursor);
+        assert_eq!(ro_session.list_threads(None)?.len(), 1);
+        let stats = ro_session.shutdown()?;
+        assert_eq!(stats.busy, 0);
+        assert_eq!(stats.log_frames, 0);
+        assert_eq!(stats.checkpointed_frames, 0);
+    }
+    assert!(std::fs::symlink_metadata(&sentinel)?.is_file());
+
+    // Reopen cleanly, then perform a write: deferred PRAGMAs apply before the write commits.
+    {
+        let rw_session = StorageHandle::open(&db_path)?;
+        assert!(rw_session.boot_integrity_skipped());
+        assert_eq!(rw_session.latest_event_cursor()?.cursor, expected_cursor);
+        let _t2 = rw_session.create_thread(None, "AfterClean", ThreadMode::Act, None, None)?;
+        let (sync_mode, cache_size) = rw_session.write_conn_slot(|slot| {
+            let conn = slot.as_ref().ok_or_else(crate::durability::not_found)?;
+            let sync: i64 = conn
+                .pragma_query_value(None, "synchronous", |r| r.get(0))
+                .map_err(map_sqlite_err)?;
+            let cache: i64 = conn
+                .pragma_query_value(None, "cache_size", |r| r.get(0))
+                .map_err(map_sqlite_err)?;
+            Ok((sync, cache))
+        })?;
+        assert_eq!(sync_mode, 2, "deferred writer pragma must enforce FULL (2)");
+        assert_eq!(
+            cache_size,
+            i64::from(sqlite_cache_size(
+                ConnectionRole::ReadWrite,
+                cfg!(target_os = "android")
+            ))
+        );
+        let stats = rw_session.shutdown()?;
+        assert_eq!(stats.busy, 0);
+    }
+    assert!(std::fs::symlink_metadata(&sentinel)?.is_file());
+    let final_open = StorageHandle::open(&db_path)?;
+    assert!(final_open.boot_integrity_skipped());
+    assert_eq!(final_open.list_threads(None)?.len(), 2);
+    final_open.shutdown()?;
+    Ok(())
+}
+
+/// If an external writer populates `-wal` while a zero-write handle is open, clean shutdown still
+/// runs `PRAGMA wal_checkpoint(TRUNCATE)` instead of skipping it.
+#[test]
+fn external_wal_write_forces_checkpoint_on_zero_write_shutdown() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("external_wal_shutdown.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+    let storage = StorageHandle::open(&db_path)?;
+    assert!(storage.boot_integrity_skipped());
+    assert_eq!(storage.list_threads(None)?.len(), 0);
+    {
+        let ext = open_writer_connection(&db_path, false)?;
+        ext.execute(
+            "INSERT OR REPLACE INTO kv_meta (key, value) VALUES ('ext_wal_key', '1')",
+            [],
+        )?;
+    }
+    let wal_path = append_os_suffix(&db_path, "-wal");
+    assert!(std::fs::metadata(&wal_path)?.len() > 0);
+    let stats = storage.shutdown()?;
+    assert_eq!(stats.busy, 0);
+    assert!(crate::durability::wal_is_absent_or_empty(&db_path));
+    let reopened = StorageHandle::open(&db_path)?;
+    assert!(reopened.boot_integrity_skipped());
+    assert_eq!(reopened.get_kv_meta("ext_wal_key")?.as_deref(), Some("1"));
+    reopened.shutdown()?;
+    Ok(())
+}

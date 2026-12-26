@@ -431,6 +431,16 @@ fn auto_retryable_ignores_transient_substring_in_reason() {
         Some("server is busy, please try again later"),
     );
     assert!(is_auto_retryable(&transient));
+
+    let exact_transient =
+        BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "http_400;transient");
+    assert!(is_auto_retryable(&exact_transient));
+
+    let reason_substring = BistreError::with_detail(
+        DiagnosticKey::ProviderRequestFailed,
+        "http_400;reason=transient_invalid_argument",
+    );
+    assert!(!is_auto_retryable(&reason_substring));
 }
 
 #[test]

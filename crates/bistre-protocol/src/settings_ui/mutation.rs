@@ -3,10 +3,12 @@
 //! Both clickable UI mutations and `/` composer settings verbs route through
 //! [`apply_setting_mutation_in_memory`] so validation and persistence semantics never diverge.
 
-use super::schema::{SettingId, SettingMutation, SettingValue, UiPrefsRecord};
+use super::schema::{
+    ACCENT_PRESET_CHOICES, SettingId, SettingMutation, SettingValue, UiPrefsRecord,
+};
 use crate::{
     AppSettings, BistreError, BistreResult, DiagnosticKey, MoneyMicros, TrustPreset,
-    UnattendedPolicy,
+    UnattendedPolicy, normalize_ota_feed_url,
 };
 
 fn invalid(detail: &'static str) -> BistreError {
@@ -165,10 +167,7 @@ fn apply_appearance_mutation(s: &mut AppSettings, m: &SettingMutation) -> Bistre
         }
         SettingId::AccentPreset => {
             let v = expect_text(&m.value)?.trim();
-            if !matches!(
-                v,
-                "brass" | "wax" | "forest" | "indigo" | "plum" | "custom" | "preset"
-            ) {
+            if v != "preset" && !ACCENT_PRESET_CHOICES.iter().any(|(id, _)| *id == v) {
                 return Err(invalid("setting_invalid_accent"));
             }
             v.clone_into(&mut s.accent_preset);
@@ -322,8 +321,14 @@ fn apply_agent_ota_mutation(s: &mut AppSettings, m: &SettingMutation) -> BistreR
         }
         SettingId::OtaFeedUrl => {
             let v = expect_text(&m.value)?.trim();
-            if !v.is_empty() && !v.starts_with("https://") {
-                return Err(invalid("setting_invalid_ota_feed_url"));
+            if !v.is_empty() {
+                let normalized = normalize_ota_feed_url(v);
+                if !normalized
+                    .strip_prefix("https://")
+                    .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
+                {
+                    return Err(invalid("setting_invalid_ota_feed_url"));
+                }
             }
             v.clone_into(&mut s.ota_feed_url);
         }

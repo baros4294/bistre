@@ -41,7 +41,7 @@ abstract interface class EngineSubagentGateway {
   Future<int> gcSubagentWorktrees();
 }
 
-/// FRB JSON-RPC implementations for Phase 4 subagent, worktree, and skill-state methods.
+/// FFI JSON-RPC implementations for subagent, worktree, and skill-state methods.
 mixin FrbSubagentRpcMixin {
   static const _steer = EngineSteeringMessage.fromJson;
   static const _worktree = EngineWorktreeConflictResult.fromJson;

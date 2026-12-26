@@ -126,9 +126,145 @@ pub(crate) fn insert_dag_node_in_tx(tx: &Transaction<'_>, node: &DagNode) -> Bis
     Ok(true)
 }
 
+const NODE_BATCH_CHUNK: usize = 64;
+const EDGE_BATCH_CHUNK: usize = 128;
+const CJK_BATCH_CHUNK: usize = 128;
+
+fn build_multi_values_sql(prefix: &str, cols: usize, rows: usize, suffix: &str) -> String {
+    let mut sql = String::with_capacity(prefix.len() + rows * (cols * 2 + 2) + suffix.len());
+    sql.push_str(prefix);
+    for r in 0..rows {
+        if r > 0 {
+            sql.push(',');
+        }
+        sql.push('(');
+        for c in 0..cols {
+            if c > 0 {
+                sql.push(',');
+            }
+            sql.push('?');
+        }
+        sql.push(')');
+    }
+    sql.push_str(suffix);
+    sql
+}
+
+fn insert_nodes_chunk(
+    tx: &Transaction<'_>,
+    chunk: &[(DagNode, String)],
+    collect_rowids: bool,
+    rowids_out: &mut Vec<i64>,
+) -> BistreResult<()> {
+    let suffix = if collect_rowids {
+        " RETURNING rowid"
+    } else {
+        ""
+    };
+    let sql = build_multi_values_sql(
+        "INSERT INTO nodes (id, thread_id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms) VALUES ",
+        9,
+        chunk.len(),
+        suffix,
+    );
+    let mut stmt = tx
+        .prepare_cached(&sql)
+        .map_err(crate::durability::map_sqlite_err)?;
+    let mut idx = 1_usize;
+    for (node, payload_json) in chunk {
+        let id_hex = node.id.to_hex();
+        let primary_parent = node.parents.first().map(NodeId::to_hex);
+        let (role, content, provider_meta_json) = extract_node_columns(&node.payload);
+        stmt.raw_bind_parameter(idx, id_hex.as_str())
+            .map_err(crate::durability::map_sqlite_err)?;
+        stmt.raw_bind_parameter(idx + 1, node.thread_id.as_str())
+            .map_err(crate::durability::map_sqlite_err)?;
+        stmt.raw_bind_parameter(idx + 2, primary_parent.as_deref())
+            .map_err(crate::durability::map_sqlite_err)?;
+        stmt.raw_bind_parameter(idx + 3, node.kind.as_str())
+            .map_err(crate::durability::map_sqlite_err)?;
+        stmt.raw_bind_parameter(idx + 4, role)
+            .map_err(crate::durability::map_sqlite_err)?;
+        stmt.raw_bind_parameter(idx + 5, content)
+            .map_err(crate::durability::map_sqlite_err)?;
+        stmt.raw_bind_parameter(idx + 6, provider_meta_json)
+            .map_err(crate::durability::map_sqlite_err)?;
+        stmt.raw_bind_parameter(idx + 7, payload_json.as_str())
+            .map_err(crate::durability::map_sqlite_err)?;
+        stmt.raw_bind_parameter(idx + 8, node.created_at_ms)
+            .map_err(crate::durability::map_sqlite_err)?;
+        idx += 9;
+    }
+    if collect_rowids {
+        let mut rows = stmt.raw_query();
+        while let Some(row) = rows.next().map_err(crate::durability::map_sqlite_err)? {
+            rowids_out.push(row.get(0).map_err(crate::durability::map_sqlite_err)?);
+        }
+    } else {
+        stmt.raw_execute()
+            .map_err(crate::durability::map_sqlite_err)?;
+    }
+    Ok(())
+}
+
+fn insert_edges_chunk(
+    tx: &Transaction<'_>,
+    chunk: &[(&str, NodeId, NodeId, i64)],
+) -> BistreResult<()> {
+    let sql = build_multi_values_sql(
+        "INSERT INTO dag_edges (thread_id, child_id, parent_id, ord) VALUES ",
+        4,
+        chunk.len(),
+        "",
+    );
+    let mut stmt = tx
+        .prepare_cached(&sql)
+        .map_err(crate::durability::map_sqlite_err)?;
+    let mut idx = 1_usize;
+    for &(thread_id, child_id, parent_id, ord) in chunk {
+        let child_hex = child_id.to_hex();
+        let parent_hex = parent_id.to_hex();
+        stmt.raw_bind_parameter(idx, thread_id)
+            .map_err(crate::durability::map_sqlite_err)?;
+        stmt.raw_bind_parameter(idx + 1, child_hex.as_str())
+            .map_err(crate::durability::map_sqlite_err)?;
+        stmt.raw_bind_parameter(idx + 2, parent_hex.as_str())
+            .map_err(crate::durability::map_sqlite_err)?;
+        stmt.raw_bind_parameter(idx + 3, ord)
+            .map_err(crate::durability::map_sqlite_err)?;
+        idx += 4;
+    }
+    stmt.raw_execute()
+        .map_err(crate::durability::map_sqlite_err)?;
+    Ok(())
+}
+
+fn insert_cjk_chunk(tx: &Transaction<'_>, chunk: &[(i64, String)]) -> BistreResult<()> {
+    let sql = build_multi_values_sql(
+        "INSERT INTO nodes_fts_cjk (rowid, content) VALUES ",
+        2,
+        chunk.len(),
+        "",
+    );
+    let mut stmt = tx
+        .prepare_cached(&sql)
+        .map_err(crate::durability::map_sqlite_err)?;
+    let mut idx = 1_usize;
+    for (rowid, tokens) in chunk {
+        stmt.raw_bind_parameter(idx, *rowid)
+            .map_err(crate::durability::map_sqlite_err)?;
+        stmt.raw_bind_parameter(idx + 1, tokens.as_str())
+            .map_err(crate::durability::map_sqlite_err)?;
+        idx += 2;
+    }
+    stmt.raw_execute()
+        .map_err(crate::durability::map_sqlite_err)?;
+    Ok(())
+}
+
 /// Inserts a topologically ordered batch of freshly constructed `(DagNode, payload_json)` pairs
-/// into a brand-new thread inside `tx`, reusing hoisted prepared statements and checking the CJK
-/// FTS trigger once per batch instead of per node.
+/// into a brand-new thread inside `tx`, using phase-separated multi-row inserts so FTS5 flushes
+/// once per batch instead of once per node.
 pub(crate) fn insert_verified_dag_nodes_batch_in_tx(
     tx: &Transaction<'_>,
     nodes: &[(DagNode, String)],
@@ -137,57 +273,39 @@ pub(crate) fn insert_verified_dag_nodes_batch_in_tx(
         return Ok(());
     }
     let cjk_active = crate::search::cjk_index_active(tx)?;
-    let mut node_stmt = tx
-        .prepare_cached(INSERT_NODE_SQL)
-        .map_err(crate::durability::map_sqlite_err)?;
-    let mut edge_stmt = tx
-        .prepare_cached(INSERT_DAG_EDGE_SQL)
-        .map_err(crate::durability::map_sqlite_err)?;
-    let mut cjk_stmt = if cjk_active {
-        Some(
-            tx.prepare_cached("INSERT INTO nodes_fts_cjk(rowid, content) VALUES (?1, ?2)")
-                .map_err(crate::durability::map_sqlite_err)?,
-        )
+    let mut rowids = if cjk_active {
+        Vec::with_capacity(nodes.len())
     } else {
-        None
+        Vec::new()
     };
+    for chunk in nodes.chunks(NODE_BATCH_CHUNK) {
+        insert_nodes_chunk(tx, chunk, cjk_active, &mut rowids)?;
+    }
 
-    for (node, payload_json) in nodes {
-        let id_hex = node.id.to_hex();
-        let primary_parent = node.parents.first().map(NodeId::to_hex);
-        let (role, content, provider_meta_json) = extract_node_columns(&node.payload);
-        node_stmt
-            .execute(params![
-                id_hex.as_str(),
-                &node.thread_id,
-                primary_parent.as_deref(),
-                node.kind.as_str(),
-                role,
-                content,
-                provider_meta_json,
-                payload_json.as_str(),
-                node.created_at_ms
-            ])
-            .map_err(crate::durability::map_sqlite_err)?;
-        if let Some(ref mut stmt) = cjk_stmt
-            && !content.is_empty()
-        {
-            let tokens = crate::search::extract_cjk_tokens(content);
-            if !tokens.is_empty() {
-                stmt.execute(params![tx.last_insert_rowid(), tokens])
-                    .map_err(crate::durability::map_sqlite_err)?;
+    let mut edges: Vec<(&str, NodeId, NodeId, i64)> = Vec::with_capacity(nodes.len());
+    for (node, _) in nodes {
+        for (idx, &parent) in node.parents.iter().enumerate() {
+            let ord = i64::try_from(idx).unwrap_or(i64::MAX);
+            edges.push((node.thread_id.as_str(), node.id, parent, ord));
+        }
+    }
+    for chunk in edges.chunks(EDGE_BATCH_CHUNK) {
+        insert_edges_chunk(tx, chunk)?;
+    }
+
+    if cjk_active {
+        let mut cjk_rows: Vec<(i64, String)> = Vec::new();
+        for ((node, _), rowid) in nodes.iter().zip(rowids) {
+            let (_, content, _) = extract_node_columns(&node.payload);
+            if !content.is_empty() {
+                let tokens = crate::search::extract_cjk_tokens(content);
+                if !tokens.is_empty() {
+                    cjk_rows.push((rowid, tokens));
+                }
             }
         }
-        for (idx, parent) in node.parents.iter().enumerate() {
-            let ord = i64::try_from(idx).unwrap_or(i64::MAX);
-            edge_stmt
-                .execute(params![
-                    &node.thread_id,
-                    id_hex.as_str(),
-                    parent.to_hex().as_str(),
-                    ord
-                ])
-                .map_err(crate::durability::map_sqlite_err)?;
+        for chunk in cjk_rows.chunks(CJK_BATCH_CHUNK) {
+            insert_cjk_chunk(tx, chunk)?;
         }
     }
     Ok(())

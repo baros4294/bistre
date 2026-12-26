@@ -16,8 +16,6 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 /// Maximum buffered, not-yet-dispatched bytes.
 pub(crate) const MAX_SSE_BUFFER_BYTES: usize = 64 * 1024 * 1024;
-/// Default first-delta stream timeout alias used by provider HTTP client read budgets.
-pub(crate) use crate::providers::idle_timeout::IDLE_AWAITING_DEFAULT as INITIAL_LINE_TIMEOUT;
 
 /// Typed Server-Sent Events frame preserving optional `event:` and `id:` headers alongside `data:`.
 #[derive(Debug, Clone, PartialEq, Eq)]

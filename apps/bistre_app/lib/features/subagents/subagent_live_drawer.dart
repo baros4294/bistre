@@ -33,7 +33,7 @@ class SubagentLiveDrawer extends StatefulWidget {
   final FolioController controller;
   final EngineAgentRun run;
   final VoidCallback onClose;
-  final VoidCallback? onOpenConflict;
+  final ValueChanged<EngineAgentRun>? onOpenConflict;
 
   @override
   State<SubagentLiveDrawer> createState() => _SubagentLiveDrawerState();
@@ -282,7 +282,10 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
               sendingControl: _sendingControl,
               onControl: _sendControl,
               onClose: widget.onClose,
-              onOpenConflict: widget.onOpenConflict,
+              onOpenConflict:
+                  run.hasPendingWorktreeReview && widget.onOpenConflict != null
+                  ? () => widget.onOpenConflict!(run)
+                  : null,
             ),
             const FolioDivider(),
             _buildTranscriptBody(theme, l10n, run).exp,
@@ -319,6 +322,14 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     EngineAgentRun run,
   ) {
     final emptyText = l.t(L10nKey.subagentDrawerEmptySteps);
+    final th = run.partialThinkingBuffer, tx = run.partialTextBuffer;
+    final streamWidgets = <Widget>[
+      if (th.isNotEmpty)
+        BistreSpacing.only(b: tx.isNotEmpty ? 8 : 12)
+            .pad(InkText.caption(th, color: t.inkMuted)),
+      if (tx.isNotEmpty)
+        BistreSpacing.only(b: 12).pad(InkText.compact(tx, color: t.inkPrimary)),
+    ];
     final panel = FolioAsyncPanel<List<EngineSubagentTranscriptIndexRow>>(
       state: switch (_indexState) {
         AsyncPanelError(:final error, :final message) => AsyncPanelState.error(
@@ -337,9 +348,11 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         child: ListView.builder(
           controller: _scroll,
           padding: const EdgeInsetsDirectional.all(14),
-          itemCount: rows.length,
+          itemCount: streamWidgets.length + rows.length,
           itemBuilder: (_, i) {
-            final row = rows[i], err = _stepErrors[row.step];
+            if (i < streamWidgets.length) return streamWidgets[i];
+            final row = rows[i - streamWidgets.length],
+                err = _stepErrors[row.step];
             return SubagentStepRow(
               row: row,
               open: _expandedSteps.contains(row.step),
@@ -353,19 +366,20 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         ),
       ).exp,
     );
-    final th = run.partialThinkingBuffer, tx = run.partialTextBuffer;
-    if (th.isEmpty && tx.isEmpty) return panel;
-    return bistreColumn([
-      for (final (text, top, col, cap) in [
-        if (th.isNotEmpty) (th, 14.0, t.inkMuted, true),
-        if (tx.isNotEmpty) (tx, 8.0, t.inkPrimary, false),
-      ])
-        BistreSpacing.only(s: 14, t: top, e: 14).pad(
-          cap
-              ? InkText.caption(text, color: col)
-              : InkText.compact(text, color: col),
-        ),
-      panel.exp,
-    ], max: true);
+    if (streamWidgets.isEmpty || _indexState.dataOrNull != null) return panel;
+    return ScrollEdgeFade(
+      fadeColor: t.bgElevated,
+      child: SingleChildScrollView(
+        controller: _scroll,
+        child: bistreColumn([
+          BistreSpacing.only(
+            s: 14,
+            t: 14,
+            e: 14,
+          ).pad(bistreColumn(streamWidgets)),
+          panel,
+        ]),
+      ),
+    );
   }
 }

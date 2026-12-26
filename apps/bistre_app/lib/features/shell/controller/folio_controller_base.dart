@@ -230,8 +230,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
       guardOr<T?>(null, run, threadId: tid);
 
   void replaceSettings(EngineSettings next) {
-    prefs.settingsSaveTimer?.cancel();
-    prefs.pendingQuietSettings = null;
     ++prefs.settingsSeq;
     prefs.settings = next;
     prefs.sidebarOpen = prefs.sidebarOpenNotifier.value = next.sidebarOpen;
@@ -393,7 +391,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     bool quiet = false,
     bool notifyUi = true,
     bool? showSavedToast,
-    Duration? debounce,
   });
   Future<bool> updateSettings(EngineSettings next, {bool quiet = false});
   Future<void> persistCurrentWindowBounds();
@@ -485,9 +482,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     session.chatState.dictationSeq++;
     BistrePowerGuardHost.detachPowerEventListener();
     unawaited(flushPendingDraft());
-    prefs.settingsSaveTimer?.cancel();
-    if (prefs.pendingQuietSettings case final unsaved?)
-      unawaited(gateway.saveSettings(unsaved));
     BistreDesktopHost.detachMicPcmListener();
     unawaited(BistreDesktopHost.stopMicCapture());
     if (media.liveVoiceSessionId case final activeVoiceId?) {

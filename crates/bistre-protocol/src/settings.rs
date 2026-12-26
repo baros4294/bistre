@@ -65,6 +65,53 @@ pub(crate) fn default_ota_channel() -> String {
 pub const DEFAULT_OTA_MANIFEST_URL: &str =
     "https://github.com/baros4294/bistre/releases/latest/download/manifest.json";
 
+/// Normalizes user-supplied update feed strings into a canonical HTTPS `manifest.json` URL.
+#[must_use]
+pub fn normalize_ota_feed_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return DEFAULT_OTA_MANIFEST_URL.to_owned();
+    }
+    if !trimmed.contains("://") {
+        let valid_seg = |s: &str| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        };
+        if let Some((owner, repo)) = trimmed.trim_matches('/').split_once('/')
+            && valid_seg(owner)
+            && valid_seg(repo)
+        {
+            return format!(
+                "https://github.com/{owner}/{repo}/releases/latest/download/manifest.json"
+            );
+        }
+        return trimmed.to_owned();
+    }
+    if let Some(rest) = trimmed.strip_prefix("https://") {
+        let (authority, path_and_more) = rest.split_once('/').unwrap_or((rest, ""));
+        let host = authority.split(':').next().unwrap_or("");
+        if host.eq_ignore_ascii_case("github.com") {
+            let path = path_and_more.split(['?', '#']).next().unwrap_or("");
+            let segs: Vec<&str> = path
+                .trim_matches('/')
+                .split('/')
+                .filter(|s| !s.is_empty())
+                .collect();
+            if let [owner, repo, tail @ ..] = segs.as_slice()
+                && (tail.is_empty()
+                    || matches!(tail, [r] if r.eq_ignore_ascii_case("releases"))
+                    || matches!(tail, [r, l] if r.eq_ignore_ascii_case("releases") && l.eq_ignore_ascii_case("latest")))
+            {
+                return format!(
+                    "https://github.com/{owner}/{repo}/releases/latest/download/manifest.json"
+                );
+            }
+        }
+    }
+    trimmed.to_owned()
+}
+
 pub(crate) fn default_ota_feed_url() -> String {
     DEFAULT_OTA_MANIFEST_URL.to_owned()
 }

@@ -11,7 +11,7 @@ Bistre enforces static guards, lints, dependency audits, and cross-platform test
   - `cargo deny --locked check`
 - **Repository guards and FFI isolation**:
   - `cargo build --locked --release -p bistre-tool`
-  - `./target/release/bistre-tool check --with-fmt` (validates Rust AST/text hygiene including em dashes, banned vague phrasing, and credentials, version sync, `analysis_options.yaml` excludes, i18n, Flutter test shard registration, dead `AppSettings` fields, and doc links/`just` recipes/repo paths across `AGENTS.md`, `SOUL.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `docs/*.md`, and `.agents/skills/*/SKILL.md`)
+  - `./target/release/bistre-tool check --with-fmt` (validates Rust AST/text hygiene including em dashes, banned vague phrasing, and credentials, version sync, `analysis_options.yaml` excludes, i18n, Flutter test shard registration, dead `AppSettings` fields, `AGENTS.md` size/line budget, and doc links/`just` recipes/repo paths/retired-identifier bans across `AGENTS.md`, `SOUL.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `docs/*.md`, and `.agents/skills/*/SKILL.md`)
   - `./target/release/bistre-tool ffi-isolation`
   - `just check`, `just i18n-check`, `just lint-rust`
 - **Rust tests**:
@@ -22,8 +22,9 @@ Bistre enforces static guards, lints, dependency audits, and cross-platform test
 - **Flutter analysis and tests**:
   - `dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints`
   - `cd apps/bistre_app && BISTRE_EXCLUDE_FFI=1 BISTRE_SKIP_NATIVE_HOOK=1 flutter test --no-pub --exclude-tags ffi test/shards/`
-  - `just test-goldens` for visual and golden PNG checks
+  - `just test-goldens` for visual and golden PNG checks (every UI/UX PR must attach actual screenshots and updated Linux gallery goldens via `just test-goldens` / `sync-goldens.yml`)
 - **Combined gates**: `just check` (fast formatting + `bistre-tool` check), `just check-all` (`check` + `lint` + `test`), `just check-full` (`check-all` + `test-goldens`).
+- **Doc and guard balance**: Docs (`SOUL.md`, `AGENTS.md`, `docs/*.md`, `.agents/skills/*`) explain the architecture, invariants, and why they exist so contributors do not play whack-a-mole against opaque failures. Guards (`tools/bistre-tool`, `tools/bistre_lints`, `.github/scripts/`) enforce high-signal, non-noisy invariants with actionable error messages pointing back to the owning doc or rule rather than brittle one-off regex checks.
 
 ## CI Tiers
 

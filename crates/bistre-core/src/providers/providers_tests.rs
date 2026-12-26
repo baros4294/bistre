@@ -1000,3 +1000,163 @@ async fn partial_output_before_disconnect_marks_interrupted_instead_of_retrying(
     assert_eq!(tool_out.provider_response_id.as_deref(), Some("resp_tool"));
     Ok(())
 }
+
+async fn spawn_delayed_http_server(
+    header_delay: Duration,
+    first_chunk: &'static str,
+    chunk_delay: Duration,
+    second_chunk: &'static str,
+) -> Result<(String, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let handle = tokio::spawn(async move {
+        let Ok((mut sock, _)) = listener.accept().await else {
+            return;
+        };
+        let mut req_buf = [0_u8; 4096];
+        let _read = sock.read(&mut req_buf).await;
+        if !header_delay.is_zero() {
+            tokio::time::sleep(header_delay).await;
+        }
+        if first_chunk.is_empty() && second_chunk.is_empty() {
+            return;
+        }
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+        if sock.write_all(header.as_bytes()).await.is_err() {
+            return;
+        }
+        if !first_chunk.is_empty() {
+            let chunk = format!("{:x}\r\n{first_chunk}\r\n", first_chunk.len());
+            if sock.write_all(chunk.as_bytes()).await.is_err() {
+                return;
+            }
+            let _flush = sock.flush().await;
+        }
+        if !chunk_delay.is_zero() {
+            tokio::time::sleep(chunk_delay).await;
+        }
+        if !second_chunk.is_empty() {
+            let chunk = format!("{:x}\r\n{second_chunk}\r\n", second_chunk.len());
+            if sock.write_all(chunk.as_bytes()).await.is_err() {
+                return;
+            }
+        }
+        let _end = sock.write_all(b"0\r\n\r\n").await;
+        let _flush = sock.flush().await;
+    });
+    Ok((format!("http://{addr}"), handle))
+}
+
+#[tokio::test(start_paused = true)]
+async fn high_effort_stream_survives_300s() -> TestResult {
+    use crate::test_support::{keys, provider, user_turn};
+    let body = concat!(
+        "data: {\"type\":\"response.output_text.delta\",\"delta\":\"deep\"}\n\n",
+        "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n",
+    );
+    let (base, srv) =
+        spawn_delayed_http_server(Duration::from_secs(350), body, Duration::ZERO, "").await?;
+    let profile = provider(ProviderDialect::OpenAi, &format!("{base}/v1"));
+    let http = crate::http_clients::provider_client()?;
+    let params = GenerationParams {
+        reasoning_effort: bistre_protocol::ReasoningEffort::High,
+        ..GenerationParams::default()
+    };
+    let history = user_turn("think");
+    let cancel = AtomicBool::new(false);
+    let out = stream_completion(
+        &http,
+        &profile,
+        &keys(&["k"]),
+        "test-reasoning-model",
+        "",
+        &history,
+        params.clone(),
+        true,
+        &cancel,
+        |_| {},
+    )
+    .await?;
+    srv.abort();
+    assert_eq!(out.full_text, "deep");
+    assert!(!out.interrupted);
+
+    let (stall_base, stall_srv) =
+        spawn_delayed_http_server(Duration::from_secs(650), "", Duration::ZERO, "").await?;
+    let stall_profile = provider(ProviderDialect::OpenAi, &format!("{stall_base}/v1"));
+    let start = tokio::time::Instant::now();
+    let err = stream_completion(
+        &http,
+        &stall_profile,
+        &keys(&["k"]),
+        "test-reasoning-model",
+        "",
+        &history,
+        params,
+        true,
+        &cancel,
+        |_| {},
+    )
+    .await
+    .err()
+    .ok_or("expected idle_timeout at 600s")?;
+    stall_srv.abort();
+    assert_eq!(err.key, DiagnosticKey::ProviderStreamInterrupted);
+    assert_eq!(err.detail_code.as_deref(), Some("idle_timeout"));
+    assert!(start.elapsed() >= Duration::from_secs(600));
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn server_tool_pause_survives_300s() -> TestResult {
+    use crate::test_support::{keys, provider, user_turn};
+    let first = "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"server_tool_use\",\"id\":\"srv_1\",\"name\":\"web_search\"}}\n\n";
+    let second = concat!(
+        "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"found\"}}\n\n",
+        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\n",
+        "data: {\"type\":\"message_stop\"}\n\n",
+    );
+    let (base, srv) =
+        spawn_delayed_http_server(Duration::ZERO, first, Duration::from_secs(350), second).await?;
+    let profile = provider(ProviderDialect::Anthropic, &format!("{base}/v1"));
+    let http = crate::http_clients::provider_client()?;
+    let history = user_turn("search");
+    let cancel = AtomicBool::new(false);
+    let out = stream_completion(
+        &http,
+        &profile,
+        &keys(&["k"]),
+        "test-chat-model",
+        "",
+        &history,
+        GenerationParams::default(),
+        true,
+        &cancel,
+        |_| {},
+    )
+    .await?;
+    srv.abort();
+    assert_eq!(out.full_text, "found");
+    assert!(!out.interrupted);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn fetch_models_bounds_stalled_control_plane() -> TestResult {
+    use crate::test_support::{keys, provider};
+    let (base, srv) =
+        spawn_delayed_http_server(Duration::from_secs(120), "", Duration::ZERO, "").await?;
+    let profile = provider(ProviderDialect::OpenAi, &format!("{base}/v1"));
+    let http = crate::http_clients::provider_client()?;
+    let start = tokio::time::Instant::now();
+    let err = fetch_models_with_auth(&http, &profile, &keys(&["k"]), AuthMode::Native, false)
+        .await
+        .err()
+        .ok_or("expected control-plane timeout")?;
+    srv.abort();
+    assert_eq!(err.key, DiagnosticKey::ProviderRequestFailed);
+    assert!(start.elapsed() < Duration::from_secs(60));
+    Ok(())
+}

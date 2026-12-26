@@ -14,7 +14,7 @@ import 'folio_controller_base.dart';
 /// Maximum concurrent client-initiated IPC requests per controller batch.
 ///
 /// Kept at 6 so client fan-out stays well below the 16-connection desktop
-/// `bistre-daemon` IPC cap (`docs/specs/11-performance-and-budgets.md`).
+/// `bistre-daemon` IPC cap.
 const int kMaxClientIpcConcurrency = 6;
 
 /// Executes [task] across [items] with at most [maxConcurrency] in-flight calls.
