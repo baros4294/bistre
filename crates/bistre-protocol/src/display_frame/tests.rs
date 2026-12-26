@@ -379,3 +379,86 @@ fn untitled_details_emits_empty_summary_for_ui_localization() {
         Some(DisplayBlockKind::Details { summary, blocks }) if summary.is_empty() && blocks.len() == 1
     ));
 }
+
+#[cfg(feature = "markdown")]
+#[test]
+fn normalize_tex_delimiters_uses_zero_copy_fast_paths() {
+    use std::borrow::Cow;
+
+    assert!(matches!(
+        markdown::normalize_tex_delimiters("Plain **markdown** without math."),
+        Cow::Borrowed("Plain **markdown** without math.")
+    ));
+    assert!(matches!(
+        markdown::normalize_tex_delimiters(r"Unmatched \(x and \[y"),
+        Cow::Borrowed(_)
+    ));
+    assert!(matches!(
+        markdown::normalize_tex_delimiters(r"Empty \(\) and \[\]"),
+        Cow::Borrowed(_)
+    ));
+    assert!(matches!(
+        markdown::normalize_tex_delimiters("Multiline \\(a\nb\\)"),
+        Cow::Borrowed(_)
+    ));
+    let code_only = "Inline `\\(x\\)` and\n```sh\necho '\\[y\\]'\n```\n~~~sh\necho '\\(z\\)'\n~~~";
+    assert!(matches!(
+        markdown::normalize_tex_delimiters(code_only),
+        Cow::Borrowed(s) if s == code_only
+    ));
+
+    let mixed = "Keep `\\(code\\)` and convert \\(x + 1\\) plus \\[y\\].";
+    let rewritten = markdown::normalize_tex_delimiters(mixed);
+    assert!(matches!(rewritten, Cow::Owned(_)));
+    assert_eq!(
+        rewritten.as_ref(),
+        "Keep `\\(code\\)` and convert $x + 1$ plus \n\n$$y$$\n\n."
+    );
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn stabilize_streaming_tail_borrows_when_balanced_and_closes_unbalanced() {
+    use std::borrow::Cow;
+
+    assert!(matches!(
+        markdown::stabilize_streaming_tail("First **unclosed\n\nSecond **balanced** `ok`"),
+        Cow::Borrowed(_)
+    ));
+    assert_eq!(
+        markdown::stabilize_streaming_tail("Open `code **bold"),
+        Cow::Owned::<str>("Open `code **bold`".to_owned())
+    );
+    assert_eq!(
+        markdown::stabilize_streaming_tail("Open **bold"),
+        Cow::Owned::<str>("Open **bold**".to_owned())
+    );
+    assert_eq!(
+        markdown::stabilize_streaming_tail("Open ~~strike"),
+        Cow::Owned::<str>("Open ~~strike~~".to_owned())
+    );
+    assert_eq!(
+        markdown::stabilize_streaming_tail("Open **bold and ~~strike"),
+        Cow::Owned::<str>("Open **bold and ~~strike**~~".to_owned())
+    );
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn table_export_escaping_and_plain_text_flattening_preserve_semantics() {
+    let md = "| Col,1 | Col \"2\" |\n|---|---|\n| a,b | c \"d\" |\n| e \\| f | g |";
+    let frame = project_markdown_display_frame(md, false);
+    assert!(matches!(
+        frame.blocks.first().map(|b| &b.kind),
+        Some(DisplayBlockKind::Table { csv, markdown, .. })
+            if csv == "\"Col,1\",\"Col \"\"2\"\"\"\n\"a,b\",\"c \"\"d\"\"\"\ne | f,g"
+                && markdown == "| Col,1 | Col \"2\" |\n| --- | --- |\n| a,b | c \"d\" |\n| e \\| f | g |"
+    ));
+
+    let rich = "# Heading\n\n> Quoted\n\n1. First\n2. Second\n\n- Bullet\n\n```rs\nlet a = 1;\n```\n\n| X | Y |\n|---|---|\n| 1 | 2 |";
+    assert_eq!(
+        project_markdown_plain_text(rich),
+        "Heading\nQuoted\n1. First\n2. Second\n- Bullet\nlet a = 1;\nX Y\n1 2"
+    );
+    assert_eq!(project_markdown_plain_text("   \n\t  "), "");
+}
