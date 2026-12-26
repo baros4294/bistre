@@ -7,6 +7,7 @@ pub(crate) mod live_voice_wire;
 pub(crate) mod live_voice_ws;
 pub(crate) mod media_fallback;
 pub(crate) mod media_gen;
+pub(crate) mod media_gen_dispatch;
 pub(crate) mod media_gen_http;
 pub(crate) mod media_jobs;
 pub(crate) mod media_pick;

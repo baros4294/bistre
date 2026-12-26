@@ -610,3 +610,176 @@ async fn transcribe_ephemeral_wav_bills_duration_rotates_keys_and_releases_on_er
     assert!(String::from_utf8_lossy(&ok_req.body).contains("test-stt-model"));
     Ok(())
 }
+
+/// On a single-threaded Tokio runtime, image attachment reads in `build_request` and generated
+/// attachment writes in `produce` run on the blocking pool without panicking on `block_in_place`.
+#[tokio::test(flavor = "current_thread")]
+async fn current_thread_media_gen_reads_and_stores_attachments_off_worker() -> TestResult {
+    let input_png = b"\x89PNG\r\n\x1a\ninput-sketch";
+    let reply =
+        json!({"data": [{"b64_json": base64::engine::general_purpose::STANDARD.encode(PNG)}]});
+    let server = MockServer::start(vec![Scripted::json(200, &reply)]).await?;
+    let chat = paid_chat(&server, "image-editor").await?;
+    chat.engine.pricing.publish(catalog(
+        "image-editor",
+        ModelRates {
+            input_modalities: Some(writes(&[Modality::Text, Modality::Image])),
+            output_modalities: Some(writes(&[Modality::Image])),
+            per_image_micros: Some(40_000),
+            ..ModelRates::default()
+        },
+    ));
+    let input_att = crate::attachments::store_attachment_bytes(
+        chat.dir.path(),
+        "sketch.png".to_owned(),
+        "image/png".to_owned(),
+        input_png,
+    )?;
+    let user = chat
+        .engine
+        .append_node(
+            chat.thread_id.clone(),
+            None,
+            NodeRole::User,
+            "make it bluer".to_owned(),
+            Some(json!({ "attachments": [input_att] }).to_string()),
+        )
+        .await?;
+    let mut rx = chat.engine.subscribe_events();
+    chat.engine
+        .regenerate_reply(chat.thread_id.clone(), user.id)
+        .await?;
+    let diags = run_diagnostics(&mut rx, &chat.thread_id).await?;
+    assert!(diags.is_empty(), "{diags:?}");
+
+    let reqs = server.finish().await;
+    let body = reqs.first().ok_or("no request")?.body_json()?;
+    let expected_ref = format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(input_png)
+    );
+    assert_eq!(body.get("image"), Some(&json!(expected_ref)));
+    let atts = reply_attachments(&chat).await?;
+    assert_eq!(atts.len(), 1);
+    let stored = crate::attachments::read_attachment_bytes(
+        chat.dir.path(),
+        atts.first().ok_or("missing reply attachment")?,
+        1024,
+    );
+    assert_eq!(stored.as_deref(), Some(PNG));
+    Ok(())
+}
+
+/// If `commit_reply` fails after generated blobs are written, only newly created blobs are
+/// removed; pre-existing deduplicated blobs remain intact on disk.
+#[tokio::test(flavor = "current_thread")]
+async fn failed_commit_removes_newly_created_blobs_and_preserves_deduplicated_blobs() -> TestResult
+{
+    let dir = tempfile::tempdir()?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let existing_bytes = b"\x89PNG\r\n\x1a\npreexisting-dedup";
+    let fresh_bytes = b"\x89PNG\r\n\x1a\nfresh-orphan";
+    let existing_att = crate::attachments::store_attachment_bytes(
+        dir.path(),
+        "existing.png".to_owned(),
+        "image/png".to_owned(),
+        existing_bytes,
+    )?;
+    let existing_path = dir.path().join(&existing_att.blob_rel_path);
+    let fresh_hash = blake3::hash(fresh_bytes).to_hex();
+    let fresh_path = dir
+        .path()
+        .join("attachments")
+        .join(format!("{fresh_hash}.png"));
+
+    let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
+    let (events_tx, _) = broadcast::channel(8);
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
+    let provider =
+        crate::test_support::provider(ProviderDialect::CustomOpenAi, "https://paid.test/v1");
+    let keys = crate::test_support::keys(&["sk-test"]);
+    let turn = MediaTurn {
+        storage: &engine.storage,
+        services: &services,
+        events_tx: &events_tx,
+        cancel_flag: &cancel_flag,
+        thread_id: "nonexistent-thread",
+        run_id: "run-orphan-check",
+        parent_id: "nonexistent-parent",
+        provider: &provider,
+        keys: &keys,
+        model: "painter",
+        rates: ModelRates::default(),
+    };
+    let media = vec![
+        GeneratedMedia {
+            mime_type: "image/png".to_owned(),
+            bytes: existing_bytes.to_vec(),
+        },
+        GeneratedMedia {
+            mime_type: "image/png".to_owned(),
+            bytes: fresh_bytes.to_vec(),
+        },
+        GeneratedMedia {
+            mime_type: "image/png".to_owned(),
+            bytes: fresh_bytes.to_vec(),
+        },
+    ];
+
+    let res = persist_and_commit_reply(&turn, media, MoneyMicros::from_micros(40_000), true).await;
+    assert!(res.is_err(), "commit_reply must fail for missing thread");
+    assert_eq!(std::fs::read(&existing_path)?, existing_bytes);
+    assert!(matches!(
+        std::fs::metadata(&fresh_path),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound
+    ));
+    Ok(())
+}
+
+#[test]
+fn store_attachment_bytes_hashed_tracks_creation_and_matches_store_generated() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let hash = blake3::hash(PNG).to_hex().to_string();
+    let first = crate::attachments::store_attachment_bytes_hashed(
+        dir.path(),
+        "first.png".to_owned(),
+        "image/png".to_owned(),
+        PNG,
+        hash.clone(),
+    )?;
+    let second = crate::attachments::store_attachment_bytes_hashed(
+        dir.path(),
+        "second.png".to_owned(),
+        "image/png".to_owned(),
+        PNG,
+        hash.clone(),
+    )?;
+    assert!(first.created_path.is_some());
+    assert!(second.created_path.is_none());
+    assert_eq!(first.attachment.blake3_hex, hash);
+    assert_eq!(
+        first.attachment.blob_rel_path,
+        second.attachment.blob_rel_path
+    );
+
+    let generated = store_generated(
+        dir.path(),
+        vec![GeneratedMedia {
+            mime_type: "video/mp4".to_owned(),
+            bytes: MP4.to_vec(),
+        }],
+    )?;
+    let vid = generated.first().ok_or("missing generated video")?;
+    let expected_hash = blake3::hash(MP4).to_hex().to_string();
+    assert_eq!(vid.blake3_hex, expected_hash);
+    assert_eq!(
+        vid.name,
+        format!("{}.mp4", expected_hash.get(..12).unwrap_or_default())
+    );
+    assert_eq!(
+        crate::attachments::read_attachment_bytes(dir.path(), vid, 1024).as_deref(),
+        Some(MP4)
+    );
+    Ok(())
+}
