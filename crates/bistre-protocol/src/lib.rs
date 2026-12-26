@@ -139,6 +139,17 @@ mod search_filter;
 pub mod semver;
 mod settings;
 pub mod settings_ui;
+pub mod shell_state;
+pub use shell_state::{
+    SHELL_STATE_SCHEMA_VERSION, SLICE_ALL, SLICE_APPEARANCE, SLICE_COMPOSER, SLICE_CONTEXT_USAGE,
+    SLICE_FEED, SLICE_HEADER, SLICE_MODAL, SLICE_MODEL_PICKER, SLICE_PANES, SLICE_SETTINGS,
+    SLICE_SIDEBAR, SLICE_SIDEBAR_LIST, SLICE_WINDOW_TITLE, SLICE_WORKSPACE, ShellAssistantInput,
+    ShellBackoff, ShellBannerState, ShellBootState, ShellChromeState, ShellCommand,
+    ShellComposerReadiness, ShellDefaultModelsInput, ShellDiagnostic, ShellDiagnosticScope,
+    ShellModelCapabilityInput, ShellPinnedNodeInput, ShellProviderInput, ShellReducer,
+    ShellRunInput, ShellSettingsInput, ShellSidebarTab, ShellSidebarView, ShellStateDelta,
+    ShellStateSnapshot, ShellThreadInput, extract_diagnostic_fields,
+};
 pub mod speculative_edit;
 pub use speculative_edit::{
     CapturedSnapshot, DEFAULT_VERIFY_TIMEOUT_SECS, MAX_SPECULATIVE_OPERATIONS,
@@ -162,7 +173,7 @@ mod subagent;
 mod sync;
 pub mod thin_serde;
 pub mod thin_sort;
-pub use thin_serde::from_json_value;
+pub use thin_serde::{from_json_value, to_json_value};
 pub use thin_sort::{sort_by_thin, sort_stable_by_thin};
 mod text_utils;
 pub mod token_count_wire;

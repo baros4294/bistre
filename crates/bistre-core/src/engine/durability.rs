@@ -109,7 +109,7 @@ pub(crate) fn build_tool_result_meta(
     let attachments_val = if media_attachments.is_empty() {
         None
     } else {
-        crate::events::ok_or_log(serde_json::to_value(&media_attachments), |err| {
+        crate::events::ok_or_log(bistre_protocol::to_json_value(&media_attachments), |err| {
             tracing::warn!(%err, "tool result attachments not serialized");
         })
     };

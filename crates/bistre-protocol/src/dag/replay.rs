@@ -58,9 +58,23 @@ pub fn project_folded_context<'a>(
 /// Every `NodePayload::BranchFold` node is expanded via its `folded_branch_head` back to its
 /// `fold_ancestor`, iteratively handling nested folds without recursion stack growth.
 pub fn unfold_branch<'a>(dag: &'a InMemoryDag, head: &NodeId) -> BistreResult<Vec<&'a DagNode>> {
+    unfold_branch_until(dag, head, None)
+}
+
+/// Losslessly replays the unfolded history ending at `head` in chronological order, stopping
+/// before `stop_at` (exclusive) when provided.
+///
+/// Every `NodePayload::BranchFold` node encountered along the span is expanded via its
+/// `folded_branch_head` back to its `fold_ancestor`, iteratively handling nested folds without
+/// recursion stack growth.
+pub fn unfold_branch_until<'a>(
+    dag: &'a InMemoryDag,
+    head: &NodeId,
+    stop_at: Option<&NodeId>,
+) -> BistreResult<Vec<&'a DagNode>> {
     let mut out = Vec::new();
     let mut visited = NodeIdRefSet::default();
-    let mut stack: Vec<(&NodeId, Option<&NodeId>)> = vec![(head, None)];
+    let mut stack: Vec<(&NodeId, Option<&NodeId>)> = vec![(head, stop_at)];
     while let Some((mut cursor, stop_at)) = stack.pop() {
         while Some(cursor) != stop_at {
             if out.len() >= MAX_DAG_TRAVERSAL_NODES {
@@ -88,7 +102,7 @@ pub fn unfold_branch<'a>(dag: &'a InMemoryDag, head: &NodeId) -> BistreResult<Ve
                 {
                     stack.push((anc, stop_at));
                 }
-                stack.push((folded_branch_head, fold_stop));
+                stack.push((folded_branch_head, fold_stop.or(stop_at)));
                 break;
             }
             out.push(node);

@@ -2559,6 +2559,54 @@ fn doc_checks_flag_retired_legacy_refs_and_agents_md_budget() -> Result<(), Stri
 }
 
 #[test]
+fn doc_checks_flag_retired_deleted_dependency_refs() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_doc_deleted_dep_ref_test")?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
+    crate::io_util::write_string(
+        &root.join("docs/PROVIDERS_AND_AGENT.md"),
+        concat!(
+            "# Providers\n",
+            "Built-in pure-Rust unified diff formatter and direct tracing log init.\n",
+            "Retired deps: imara-diff, imara_diff, tracing-subscriber, tracing_subscriber.\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    let stale: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "doc-stale-ref")
+        .collect();
+    assert_eq!(
+        stale.len(),
+        4,
+        "expected 4 retired deleted-dependency findings, got: {stale:?}"
+    );
+    assert!(
+        !stale
+            .iter()
+            .any(|f| f.file == "docs/PROVIDERS_AND_AGENT.md" && f.line == 2),
+        "clean prose must not trigger doc-stale-ref: {stale:?}"
+    );
+    assert!(stale.iter().any(|f| {
+        f.message.contains("imara-diff") && f.fix_hint.contains("docs/PROVIDERS_AND_AGENT.md")
+    }));
+    assert!(stale.iter().any(|f| {
+        f.message.contains("imara_diff") && f.fix_hint.contains("docs/PROVIDERS_AND_AGENT.md")
+    }));
+    assert!(stale.iter().any(|f| {
+        f.message.contains("tracing-subscriber") && f.fix_hint.contains("docs/ARCHITECTURE.md")
+    }));
+    assert!(stale.iter().any(|f| {
+        f.message.contains("tracing_subscriber") && f.fix_hint.contains("docs/ARCHITECTURE.md")
+    }));
+    Ok(())
+}
+
+#[test]
 fn workflow_doc_sync_flags_non_pr_jobs_in_pull_request_sections() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_workflow_doc_sync_test")?;
     std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;

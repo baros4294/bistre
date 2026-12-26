@@ -117,7 +117,7 @@ impl DbusConn {
         let uid_dec = current_euid().to_string();
         let mut uid_hex = String::with_capacity(uid_dec.len() * 2);
         for b in uid_dec.as_bytes() {
-            let _ = write!(uid_hex, "{b:02x}");
+            write!(uid_hex, "{b:02x}").map_err(|err| format!("format uid hex failed: {err}"))?;
         }
         let mut hello = Vec::with_capacity(1 + 16 + uid_hex.len());
         hello.push(0);
@@ -288,7 +288,7 @@ impl DbusConn {
     pub(crate) async fn add_match(&mut self, rule: &str) -> Result<(), String> {
         let mut w = MsgWriter::new();
         w.write_str(rule);
-        let _ = self
+        let _reply = self
             .call_method(
                 "org.freedesktop.DBus",
                 "/org/freedesktop/DBus",

@@ -154,7 +154,7 @@ pub(crate) async fn spawn_sni_tray_on_conn<H: TrayHandler>(
         let mut w = MsgWriter::new();
         w.write_str(&name);
         w.write_u32(0);
-        let _ = conn
+        let _reply = conn
             .call_method(
                 "org.freedesktop.DBus",
                 "/org/freedesktop/DBus",
@@ -480,7 +480,7 @@ impl<H: TrayHandler> SniService<H> {
         w.write_array(8, |w| {
             for &key in KEYS {
                 w.write_dict_entry(key, |w| {
-                    let _ = self.write_sni_property(w, key);
+                    self.write_sni_property(w, key);
                 });
             }
         });
@@ -516,7 +516,7 @@ impl<H: TrayHandler> SniService<H> {
                 w.write_array(8, |w| {
                     for key in ["Version", "TextDirection", "Status", "IconThemePath"] {
                         w.write_dict_entry(key, |w| {
-                            let _ = write_menu_property(w, key);
+                            write_menu_property(w, key);
                         });
                     }
                 });
@@ -587,7 +587,8 @@ impl<H: TrayHandler> SniService<H> {
                         .map_err(|e| ("org.freedesktop.DBus.Error.InvalidArgs", e))?,
                 )
                 .unwrap_or(0);
-                let _ = r.align(8);
+                r.align(8)
+                    .map_err(|e| ("org.freedesktop.DBus.Error.InvalidArgs", e))?;
                 let mut remaining = byte_len;
                 while remaining > 0 {
                     let Ok(id) = r.read_i32() else { break };
@@ -702,9 +703,17 @@ fn write_menu_property(w: &mut MsgWriter, name: &str) -> bool {
 }
 
 /// Thread-safe slot holding the most recent Wayland XDG activation token delivered by the host.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct ActivationTokenSlot {
     token: Mutex<Option<String>>,
+}
+
+impl std::fmt::Debug for ActivationTokenSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ActivationTokenSlot")
+            .field("token", &"[REDACTED]")
+            .finish()
+    }
 }
 
 impl ActivationTokenSlot {

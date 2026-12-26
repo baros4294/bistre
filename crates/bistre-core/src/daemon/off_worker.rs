@@ -47,7 +47,7 @@ where
 /// multi-thread runtime, so a reply streaming on the same worker never waits behind it. A
 /// single-thread runtime (unit tests) runs it inline.
 pub(crate) fn in_place<T>(f: impl FnOnce() -> T) -> T {
-    #[cfg(feature = "desktop-host")]
+    #[cfg(all(feature = "desktop-host", not(target_os = "android")))]
     if let Ok(handle) = tokio::runtime::Handle::try_current()
         && handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
     {

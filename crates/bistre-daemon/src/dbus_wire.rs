@@ -215,7 +215,7 @@ impl<'a> MsgReader<'a> {
     pub(crate) fn align(&mut self, boundary: usize) -> Result<(), String> {
         let rem = self.pos % boundary;
         if rem != 0 {
-            let _ = self.take(boundary - rem)?;
+            self.take(boundary - rem)?;
         }
         Ok(())
     }
@@ -311,24 +311,24 @@ impl<'a> MsgReader<'a> {
     fn skip_value(&mut self, sig: &str) -> Result<(), String> {
         match sig {
             "y" => {
-                let _ = self.read_u8()?;
+                self.read_u8()?;
             }
             "b" | "i" | "u" | "h" => {
-                let _ = self.read_u32()?;
+                self.read_u32()?;
             }
             "n" | "q" => {
                 self.align(2)?;
-                let _ = self.take(2)?;
+                self.take(2)?;
             }
             "x" | "t" | "d" => {
                 self.align(8)?;
-                let _ = self.take(8)?;
+                self.take(8)?;
             }
             "s" | "o" => {
-                let _ = self.read_str()?;
+                self.read_str()?;
             }
             "g" => {
-                let _ = self.read_signature()?;
+                self.read_signature()?;
             }
             "v" => self.skip_variant()?,
             other if other.starts_with('a') => {
@@ -336,7 +336,7 @@ impl<'a> MsgReader<'a> {
                     .map_err(|_| "dbus array len overflow".to_owned())?;
                 let elem_align = sig_alignment(other.as_bytes().get(1).copied().unwrap_or(b'y'));
                 self.align(elem_align)?;
-                let _ = self.take(byte_len)?;
+                self.take(byte_len)?;
             }
             _ => return Err(format!("unsupported dbus variant signature `{sig}`")),
         }

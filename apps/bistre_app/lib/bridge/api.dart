@@ -47,6 +47,8 @@ typedef _SyncU64VoidNative = Uint64 Function();
 typedef _SyncU64VoidDart = int Function();
 typedef _SyncVoidU64Native = Void Function(Uint64 handle);
 typedef _SyncVoidU64Dart = void Function(int handle);
+typedef _SyncBufU64Native = BistreBuf Function(Uint64 handle);
+typedef _SyncBufU64Dart = BistreBuf Function(int handle);
 typedef _SyncBufU64SliceNative = BistreBuf Function(
   Uint64 handle,
   Pointer<Uint8> p,
@@ -258,6 +260,22 @@ class BistreNativeBridge {
   late final _SyncVoidU64Dart _streamProjectorDestroy = _lib
       .lookupFunction<_SyncVoidU64Native, _SyncVoidU64Dart>(
         'bistre_stream_projector_destroy',
+      );
+  late final _SyncU64VoidDart _shellReducerCreate = _lib
+      .lookupFunction<_SyncU64VoidNative, _SyncU64VoidDart>(
+        'bistre_shell_reducer_create',
+      );
+  late final _SyncBufU64SliceDart _shellReducerDispatchJson = _lib
+      .lookupFunction<_SyncBufU64SliceNative, _SyncBufU64SliceDart>(
+        'bistre_shell_reducer_dispatch_json',
+      );
+  late final _SyncBufU64Dart _shellReducerSnapshotJson = _lib
+      .lookupFunction<_SyncBufU64Native, _SyncBufU64Dart>(
+        'bistre_shell_reducer_snapshot_json',
+      );
+  late final _SyncVoidU64Dart _shellReducerDestroy = _lib
+      .lookupFunction<_SyncVoidU64Native, _SyncVoidU64Dart>(
+        'bistre_shell_reducer_destroy',
       );
   late final _SyncBuf1Dart _parseActionTriggerJson = _lib
       .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
@@ -520,6 +538,22 @@ class BistreNativeBridge {
   void streamProjectorReset(int handle) => _streamProjectorReset(handle);
 
   void streamProjectorDestroy(int handle) => _streamProjectorDestroy(handle);
+
+  int shellReducerCreate() => _shellReducerCreate();
+
+  String shellReducerDispatchJson(int handle, String commandJson) {
+    final c = _copyUtf8(commandJson);
+    try {
+      return _takeString(_shellReducerDispatchJson(handle, c.$1, c.$2));
+    } finally {
+      _release(c);
+    }
+  }
+
+  String shellReducerSnapshotJson(int handle) =>
+      _takeString(_shellReducerSnapshotJson(handle));
+
+  void shellReducerDestroy(int handle) => _shellReducerDestroy(handle);
 
   String _callSyncJson(_SyncBuf1Dart fn, String input) {
     final buf = _copyUtf8(input);
@@ -853,6 +887,21 @@ void streamProjectorResetIfAvailable(int handle) =>
 
 void streamProjectorDestroyIfAvailable(int handle) =>
     BistreNativeBridge.tryInstance()?.streamProjectorDestroy(handle);
+
+int? shellReducerCreateOrNull() =>
+    BistreNativeBridge.tryInstance()?.shellReducerCreate();
+
+String? shellReducerDispatchJsonOrNull(int handle, String commandJson) =>
+    BistreNativeBridge.tryInstance()?.shellReducerDispatchJson(
+      handle,
+      commandJson,
+    );
+
+String? shellReducerSnapshotJsonOrNull(int handle) =>
+    BistreNativeBridge.tryInstance()?.shellReducerSnapshotJson(handle);
+
+void shellReducerDestroyIfAvailable(int handle) =>
+    BistreNativeBridge.tryInstance()?.shellReducerDestroy(handle);
 
 String? parseActionTriggerJsonOrNull(String rawInput) =>
     BistreNativeBridge.tryInstance()?.parseActionTriggerJson(rawInput);

@@ -190,7 +190,7 @@ impl InProcessEngine {
     fn quiesce_workers_for_suspend_sync(&self) {
         let threads = self.suspendable_live_threads();
         let waiters = self.signal_suspend_workers(&threads);
-        #[cfg(feature = "desktop-host")]
+        #[cfg(all(feature = "desktop-host", not(target_os = "android")))]
         if !waiters.is_empty()
             && let Ok(handle) = tokio::runtime::Handle::try_current()
             && handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
@@ -212,7 +212,7 @@ impl InProcessEngine {
                 });
             });
         }
-        #[cfg(not(feature = "desktop-host"))]
+        #[cfg(not(all(feature = "desktop-host", not(target_os = "android"))))]
         drop(waiters);
     }
 

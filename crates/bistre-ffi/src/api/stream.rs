@@ -246,7 +246,7 @@ pub(crate) fn encode_event_frame(sequenced: SequencedEngineEvent) -> Option<Even
             node_id,
             delta,
         } => Some(EventFrame::thinking(thread_id, node_id, delta)),
-        other => match serde_json::to_value(&other) {
+        other => match bistre_protocol::to_json_value(&other) {
             Ok(mut val) => {
                 if let Some(node) = val.get_mut("node") {
                     project_node_json(node);
