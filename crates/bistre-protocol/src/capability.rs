@@ -949,15 +949,21 @@ fn relative_via_canonical_ancestor(norm_lex: &Path, canon_bound: &Path) -> Optio
     matched
 }
 
+struct ResolvedChildRoot {
+    bound_lex: PathBuf,
+    canon_bound: Option<PathBuf>,
+    rel: PathBuf,
+}
+
 fn resolve_relative_to_bound(
     bound: &Path,
     norm_lex: &Path,
-) -> Result<Option<(Option<PathBuf>, PathBuf)>, CapabilityError> {
+) -> Result<Option<ResolvedChildRoot>, CapabilityError> {
     let widening = || CapabilityError::WideningAttempt {
         field: "workspace_roots",
     };
     let bound_lex = normalize_root_lexical(bound);
-    if bound_lex.is_absolute() && !norm_lex.is_absolute() {
+    if bound_lex.has_root() && !norm_lex.has_root() {
         return Ok(None);
     }
     let canon_bound = match std::fs::canonicalize(&bound_lex) {
@@ -968,30 +974,61 @@ fn resolve_relative_to_bound(
     if let Some(ref cb) = canon_bound
         && let Some(rel) = strip_path_prefix(norm_lex, cb)
     {
-        return Ok(Some((Some(cb.clone()), rel)));
+        return Ok(Some(ResolvedChildRoot {
+            bound_lex,
+            canon_bound: Some(cb.clone()),
+            rel,
+        }));
     }
     if let Some(rel) = strip_path_prefix(norm_lex, &bound_lex) {
-        return Ok(Some((canon_bound, rel)));
+        return Ok(Some(ResolvedChildRoot {
+            bound_lex,
+            canon_bound,
+            rel,
+        }));
     }
-    let Some(cb) = canon_bound else {
+    if let Some(cb) = canon_bound {
+        if let Some(rel) = relative_via_canonical_ancestor(norm_lex, &cb) {
+            return Ok(Some(ResolvedChildRoot {
+                bound_lex,
+                canon_bound: Some(cb),
+                rel,
+            }));
+        }
         return Ok(None);
-    };
-    if let Some(rel) = relative_via_canonical_ancestor(norm_lex, &cb) {
-        return Ok(Some((Some(cb), rel)));
+    }
+    let norm_anc = normalize_root(norm_lex);
+    if let Some(rel) = strip_path_prefix(&norm_anc, &bound_lex) {
+        return Ok(Some(ResolvedChildRoot {
+            bound_lex,
+            canon_bound: None,
+            rel,
+        }));
     }
     Ok(None)
 }
 
-fn verify_canonical_child_root(
-    canon_bound: Option<PathBuf>,
-    norm_lex: &Path,
-    rel: &Path,
-) -> Result<PathBuf, CapabilityError> {
+fn verify_canonical_child_root(resolved: ResolvedChildRoot) -> Result<PathBuf, CapabilityError> {
     let widening = || CapabilityError::WideningAttempt {
         field: "workspace_roots",
     };
+    let ResolvedChildRoot {
+        bound_lex,
+        canon_bound,
+        rel,
+    } = resolved;
     let Some(canon_bound) = canon_bound else {
-        return Ok(norm_lex.to_path_buf());
+        let mut cur = bound_lex;
+        for comp in rel.components() {
+            match comp {
+                Component::CurDir => {}
+                Component::Normal(seg) => cur.push(seg),
+                Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                    return Err(widening());
+                }
+            }
+        }
+        return Ok(cur);
     };
     let mut cur = canon_bound.clone();
     let mut missing = false;
@@ -1049,12 +1086,12 @@ fn narrow_roots(
                 break;
             }
         }
-        let Some((canon_bound, rel)) = matched else {
+        let Some(resolved) = matched else {
             return Err(CapabilityError::WideningAttempt {
                 field: "workspace_roots",
             });
         };
-        let verified = verify_canonical_child_root(canon_bound, &norm_lex, &rel)?;
+        let verified = verify_canonical_child_root(resolved)?;
         if !out.iter().any(|existing| paths_equal(existing, &verified)) {
             out.push(verified);
         }
