@@ -190,9 +190,7 @@ impl InProcessEngine {
     fn quiesce_workers_for_suspend_sync(&self) {
         let threads = self.suspendable_live_threads();
         let waiters = self.signal_suspend_workers(&threads);
-        #[cfg(target_os = "android")]
-        drop(waiters);
-        #[cfg(not(target_os = "android"))]
+        #[cfg(all(feature = "desktop-host", not(target_os = "android")))]
         if !waiters.is_empty()
             && let Ok(handle) = tokio::runtime::Handle::try_current()
             && handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
@@ -214,6 +212,8 @@ impl InProcessEngine {
                 });
             });
         }
+        #[cfg(not(all(feature = "desktop-host", not(target_os = "android"))))]
+        drop(waiters);
     }
 
     fn finish_power_reconcile(&self, actions: &[agent::RecoveryAction]) -> u32 {

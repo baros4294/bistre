@@ -42,7 +42,7 @@ const RUNTIME_LIMITS: (usize, usize) = runtime_thread_limits(
     cfg!(target_os = "android"),
     cfg!(feature = "in-process-engine"),
 );
-#[cfg(all(feature = "in-process-engine", not(target_os = "android")))]
+#[cfg(all(feature = "desktop-in-process", not(target_os = "android")))]
 const TOKIO_WORKERS: usize = RUNTIME_LIMITS.0;
 const MAX_BLOCKING_THREADS: usize = RUNTIME_LIMITS.1;
 const BLOCKING_KEEP_ALIVE: Duration = runtime_blocking_keep_alive(
@@ -55,9 +55,9 @@ const THREAD_STACK_SIZE: Option<usize> = runtime_thread_stack_size(
 );
 
 pub(crate) struct FfiRuntime {
-    #[cfg(all(feature = "in-process-engine", not(target_os = "android")))]
+    #[cfg(all(feature = "desktop-in-process", not(target_os = "android")))]
     runtime: tokio::runtime::Runtime,
-    #[cfg(any(target_os = "android", not(feature = "in-process-engine")))]
+    #[cfg(any(target_os = "android", not(feature = "desktop-in-process")))]
     handle: tokio::runtime::Handle,
 }
 
@@ -67,18 +67,18 @@ impl FfiRuntime {
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        #[cfg(all(feature = "in-process-engine", not(target_os = "android")))]
+        #[cfg(all(feature = "desktop-in-process", not(target_os = "android")))]
         {
             self.runtime.spawn(fut)
         }
-        #[cfg(any(target_os = "android", not(feature = "in-process-engine")))]
+        #[cfg(any(target_os = "android", not(feature = "desktop-in-process")))]
         {
             self.handle.spawn(fut)
         }
     }
 }
 
-#[cfg(all(feature = "in-process-engine", not(target_os = "android")))]
+#[cfg(all(feature = "desktop-in-process", not(target_os = "android")))]
 fn build_tokio_runtime() -> Result<FfiRuntime, std::io::Error> {
     let mut builder = tokio::runtime::Builder::new_multi_thread();
     builder
@@ -93,13 +93,13 @@ fn build_tokio_runtime() -> Result<FfiRuntime, std::io::Error> {
     builder.build().map(|runtime| FfiRuntime { runtime })
 }
 
-#[cfg(any(target_os = "android", not(feature = "in-process-engine")))]
+#[cfg(any(target_os = "android", not(feature = "desktop-in-process")))]
 fn build_tokio_runtime() -> Result<FfiRuntime, std::io::Error> {
     build_single_thread_runtime(MAX_BLOCKING_THREADS, BLOCKING_KEEP_ALIVE, THREAD_STACK_SIZE)
         .map(|handle| FfiRuntime { handle })
 }
 
-#[cfg(any(target_os = "android", not(feature = "in-process-engine"), test))]
+#[cfg(any(target_os = "android", not(feature = "desktop-in-process"), test))]
 fn build_single_thread_runtime(
     max_blocking_threads: usize,
     keep_alive: Duration,

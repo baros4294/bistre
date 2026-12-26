@@ -135,11 +135,14 @@ android_sqlite_cflags=(
 target_dir="${CARGO_TARGET_DIR:-${repo_root}/target}"
 export ANDROID_NDK_HOME="$ndk_home"
 export CARGO_TARGET_DIR="$target_dir"
-# Size-focused release profile overrides so libbistre_ffi.so stays under the 5.75 MiB hard budget.
+# Size-focused release profile overrides so libbistre_ffi.so stays under the 5.0 MiB target.
+# `panic=immediate-abort` with `-Z build-std=std,panic_abort` eliminates `std::backtrace_rs::symbolize::gimli`
+# (~132 KiB) and panic formatting machinery from the Android cdylib.
+export RUSTC_BOOTSTRAP="1"
 export CARGO_PROFILE_RELEASE_OPT_LEVEL="z"
 export CARGO_PROFILE_RELEASE_LTO="fat"
 export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="1"
-export CARGO_PROFILE_RELEASE_PANIC="abort"
+export CARGO_PROFILE_RELEASE_PANIC="immediate-abort"
 export CARGO_PROFILE_RELEASE_STRIP="symbols"
 
 export "CARGO_TARGET_${target_upper}_LINKER=${clang_bin}"
@@ -150,7 +153,9 @@ export "CFLAGS_${target_lower}=${android_sqlite_cflags[*]}"
 
 (
   cd "$repo_root"
-  cargo build --locked --release --target "$rust_target" -p bistre-ffi --features in-process-engine
+  cargo build --locked --release --target "$rust_target" \
+    -Z panic-immediate-abort -Z build-std=std,panic_abort \
+    -p bistre-ffi --features in-process-engine
 )
 
 built_so="${target_dir}/${rust_target}/release/libbistre_ffi.so"
