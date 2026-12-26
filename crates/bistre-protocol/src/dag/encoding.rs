@@ -23,36 +23,90 @@ fn encode_err<E>(_: E) -> BistreError {
     BistreError::with_detail(DiagnosticKey::InternalError, "dag_payload_encode")
 }
 
-fn push_json_str(buf: &mut Vec<u8>, s: &str) {
+#[inline]
+const fn json_escape_mask_u64(w: u64) -> u64 {
+    let has_ctrl = w.wrapping_sub(0x2020_2020_2020_2020) & !w & 0x8080_8080_8080_8080;
+    let q = w ^ 0x2222_2222_2222_2222;
+    let has_quote = q.wrapping_sub(0x0101_0101_0101_0101) & !q & 0x8080_8080_8080_8080;
+    let s = w ^ 0x5c5c_5c5c_5c5c_5c5c;
+    let has_backslash = s.wrapping_sub(0x0101_0101_0101_0101) & !s & 0x8080_8080_8080_8080;
+    has_ctrl | has_quote | has_backslash
+}
+
+fn push_json_escape_byte(buf: &mut Vec<u8>, b: u8) {
     const HEX: &[u8; 16] = b"0123456789abcdef";
+    match b {
+        b'"' => buf.extend_from_slice(br#"\""#),
+        b'\\' => buf.extend_from_slice(br"\\"),
+        b'\x08' => buf.extend_from_slice(br"\b"),
+        b'\x0c' => buf.extend_from_slice(br"\f"),
+        b'\n' => buf.extend_from_slice(br"\n"),
+        b'\r' => buf.extend_from_slice(br"\r"),
+        b'\t' => buf.extend_from_slice(br"\t"),
+        other => {
+            let hi = HEX.get(usize::from(other >> 4)).copied().unwrap_or(b'0');
+            let lo = HEX.get(usize::from(other & 0x0f)).copied().unwrap_or(b'0');
+            buf.extend_from_slice(&[b'\\', b'u', b'0', b'0', hi, lo]);
+        }
+    }
+}
+
+fn push_json_str(buf: &mut Vec<u8>, s: &str) {
     let bytes = s.as_bytes();
-    buf.reserve(bytes.len().saturating_add(2));
+    buf.reserve(
+        bytes
+            .len()
+            .saturating_add(bytes.len() / 16)
+            .saturating_add(16),
+    );
     buf.push(b'"');
     let mut start = 0_usize;
-    for (idx, &b) in bytes.iter().enumerate() {
-        if b >= 0x20 && b != b'"' && b != b'\\' {
-            continue;
-        }
-        if idx > start
-            && let Some(chunk) = bytes.get(start..idx)
-        {
-            buf.extend_from_slice(chunk);
-        }
-        match b {
-            b'"' => buf.extend_from_slice(br#"\""#),
-            b'\\' => buf.extend_from_slice(br"\\"),
-            b'\x08' => buf.extend_from_slice(br"\b"),
-            b'\x0c' => buf.extend_from_slice(br"\f"),
-            b'\n' => buf.extend_from_slice(br"\n"),
-            b'\r' => buf.extend_from_slice(br"\r"),
-            b'\t' => buf.extend_from_slice(br"\t"),
-            other => {
-                let hi = HEX.get(usize::from(other >> 4)).copied().unwrap_or(b'0');
-                let lo = HEX.get(usize::from(other & 0x0f)).copied().unwrap_or(b'0');
-                buf.extend_from_slice(&[b'\\', b'u', b'0', b'0', hi, lo]);
+    let mut idx = 0_usize;
+    while let Some(rem) = bytes.get(idx..) {
+        let mut advanced = false;
+        for chunk in rem.as_chunks::<8>().0 {
+            let mask = json_escape_mask_u64(u64::from_le_bytes(*chunk));
+            if mask == 0 {
+                idx = idx.saturating_add(8);
+                continue;
             }
+            let hit = idx.saturating_add((mask.trailing_zeros() / 8) as usize);
+            if hit > start
+                && let Some(clean) = bytes.get(start..hit)
+            {
+                buf.extend_from_slice(clean);
+            }
+            if let Some(&b) = bytes.get(hit) {
+                if b == b'\n' {
+                    buf.extend_from_slice(br"\n");
+                } else {
+                    push_json_escape_byte(buf, b);
+                }
+            }
+            idx = hit.saturating_add(1);
+            start = idx;
+            advanced = true;
+            break;
         }
-        start = idx.saturating_add(1);
+        if !advanced {
+            break;
+        }
+    }
+    while let Some(&b) = bytes.get(idx) {
+        if b < 0x20 || b == b'"' || b == b'\\' {
+            if idx > start
+                && let Some(clean) = bytes.get(start..idx)
+            {
+                buf.extend_from_slice(clean);
+            }
+            if b == b'\n' {
+                buf.extend_from_slice(br"\n");
+            } else {
+                push_json_escape_byte(buf, b);
+            }
+            start = idx.saturating_add(1);
+        }
+        idx = idx.saturating_add(1);
     }
     if let Some(tail) = bytes.get(start..) {
         buf.extend_from_slice(tail);
@@ -385,6 +439,52 @@ fn compute_node_id_into_buf(
     Ok(NodeId::from_hash(blake3::hash(buf)))
 }
 
+pub(super) fn with_encode_scratch<R>(f: impl FnOnce(&mut Vec<u8>) -> R) -> R {
+    ENCODE_SCRATCH.with(|cell| {
+        if let Ok(mut buf) = cell.try_borrow_mut() {
+            let res = f(&mut buf);
+            if buf.capacity() > MAX_RETAINED_SCRATCH_CAP {
+                buf.clear();
+                buf.shrink_to(512);
+            }
+            res
+        } else {
+            let mut buf = Vec::with_capacity(512);
+            f(&mut buf)
+        }
+    })
+}
+
+pub(super) fn write_thread_prefix(buf: &mut Vec<u8>, thread_id: &str) -> usize {
+    buf.clear();
+    buf.extend_from_slice(DOMAIN_TAG);
+    push_len_prefixed(buf, thread_id.as_bytes());
+    buf.len()
+}
+
+pub(super) fn compute_single_parent_node_id_with_prefix(
+    buf: &mut Vec<u8>,
+    prefix_len: usize,
+    kind: NodeKind,
+    parent: &NodeId,
+    payload: &NodePayload,
+) -> BistreResult<NodeId> {
+    buf.truncate(prefix_len);
+    push_len_prefixed(buf, kind.as_str().as_bytes());
+    buf.extend_from_slice(&1_u64.to_le_bytes());
+    buf.extend_from_slice(&64_u64.to_le_bytes());
+    push_node_id_hex(buf, parent);
+    let len_pos = buf.len();
+    buf.extend_from_slice(&[0_u8; 8]);
+    let payload_start = buf.len();
+    serialize_canonical_payload_into(payload, buf)?;
+    let payload_len = u64::try_from(buf.len().saturating_sub(payload_start)).unwrap_or(u64::MAX);
+    if let Some(len_slot) = buf.get_mut(len_pos..payload_start) {
+        len_slot.copy_from_slice(&payload_len.to_le_bytes());
+    }
+    Ok(NodeId::from_hash(blake3::hash(buf)))
+}
+
 /// Computes the deterministic thread-scoped content-addressed [`NodeId`] over
 /// `(thread_id, kind, parents, payload)`.
 ///
@@ -397,19 +497,7 @@ pub fn compute_node_id(
     parents: &[NodeId],
     payload: &NodePayload,
 ) -> BistreResult<NodeId> {
-    ENCODE_SCRATCH.with(|cell| {
-        if let Ok(mut buf) = cell.try_borrow_mut() {
-            let res = compute_node_id_into_buf(&mut buf, thread_id, kind, parents, payload);
-            if buf.capacity() > MAX_RETAINED_SCRATCH_CAP {
-                buf.clear();
-                buf.shrink_to(512);
-            }
-            res
-        } else {
-            let mut buf = Vec::with_capacity(512);
-            compute_node_id_into_buf(&mut buf, thread_id, kind, parents, payload)
-        }
-    })
+    with_encode_scratch(|buf| compute_node_id_into_buf(buf, thread_id, kind, parents, payload))
 }
 
 /// Encodes raw bytes as lowercase hex without extra crate dependencies.

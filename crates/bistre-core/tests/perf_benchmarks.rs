@@ -588,8 +588,8 @@ fn bench_dag_fold_projection_scaling() -> TestResult {
     );
     if !cfg!(debug_assertions) {
         assert!(
-            us1600 <= 15,
-            "release dag fold+projection median exceeded 15us budget: 1600={us1600}us (200={us200}us)"
+            us1600 <= 10,
+            "release dag fold+projection median exceeded 10us budget: 1600={us1600}us (200={us200}us)"
         );
     }
     Ok(())

@@ -9,6 +9,143 @@ use super::graph::{MAX_DAG_TRAVERSAL_NODES, NO_PARENT_IDX};
 use super::{DagNode, InMemoryDag, NodeId, NodeIdRefSet, NodePayload};
 
 const MAX_PREALLOC_PROJECTION: usize = 32;
+pub(super) const INLINE_ACTIVE_CAP: usize = 128;
+
+pub(super) struct ActiveWindow<'a> {
+    inline_nodes: [&'a DagNode; INLINE_ACTIVE_CAP],
+    inline_slots: [u32; INLINE_ACTIVE_CAP],
+    inline_start: usize,
+    overflow_nodes: Vec<&'a DagNode>,
+    overflow_slots: Vec<u32>,
+}
+
+impl<'a> ActiveWindow<'a> {
+    #[inline]
+    pub(super) fn as_nodes(&self) -> &[&'a DagNode] {
+        if self.overflow_nodes.is_empty() {
+            self.inline_nodes
+                .get(self.inline_start..)
+                .unwrap_or_default()
+        } else {
+            self.overflow_nodes.as_slice()
+        }
+    }
+
+    #[inline]
+    pub(super) fn as_slots(&self) -> &[u32] {
+        if self.overflow_slots.is_empty() {
+            self.inline_slots
+                .get(self.inline_start..)
+                .unwrap_or_default()
+        } else {
+            self.overflow_slots.as_slice()
+        }
+    }
+}
+
+#[inline]
+pub(super) fn project_folded_active_window<'a>(
+    dag: &'a InMemoryDag,
+    head: &NodeId,
+) -> BistreResult<ActiveWindow<'a>> {
+    let nodes_slice = dag.nodes_slice();
+    let meta_slice = dag.meta_slice();
+    let max_nodes = nodes_slice.len().min(MAX_DAG_TRAVERSAL_NODES);
+    let head_slot = dag
+        .get_slot_index(head)
+        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+    let head_node = nodes_slice
+        .get(head_slot as usize)
+        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+    let mut nodes_buf = [head_node; INLINE_ACTIVE_CAP];
+    let mut slots_buf = [0_u32; INLINE_ACTIVE_CAP];
+    let mut pos = INLINE_ACTIVE_CAP;
+    let mut cursor = head_slot;
+
+    while cursor != NO_PARENT_IDX {
+        if pos == 0 {
+            let (overflow_nodes, overflow_slots) = project_folded_active_spill(
+                nodes_slice,
+                meta_slice,
+                &nodes_buf,
+                &slots_buf,
+                cursor,
+                max_nodes,
+            )?;
+            return Ok(ActiveWindow {
+                inline_nodes: nodes_buf,
+                inline_slots: slots_buf,
+                inline_start: INLINE_ACTIVE_CAP,
+                overflow_nodes,
+                overflow_slots,
+            });
+        }
+        let idx = cursor as usize;
+        let meta = meta_slice
+            .get(idx)
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        let node = nodes_slice
+            .get(idx)
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        pos -= 1;
+        if let Some(slot_ref) = nodes_buf.get_mut(pos) {
+            *slot_ref = node;
+        }
+        if let Some(idx_ref) = slots_buf.get_mut(pos) {
+            *idx_ref = cursor;
+        }
+        cursor = meta.projected_parent_idx;
+    }
+
+    Ok(ActiveWindow {
+        inline_nodes: nodes_buf,
+        inline_slots: slots_buf,
+        inline_start: pos,
+        overflow_nodes: Vec::new(),
+        overflow_slots: Vec::new(),
+    })
+}
+
+fn project_folded_active_spill<'a>(
+    nodes_slice: &'a [DagNode],
+    meta_slice: &[super::graph::SlotMeta],
+    inline_nodes: &[&'a DagNode; INLINE_ACTIVE_CAP],
+    inline_slots: &[u32; INLINE_ACTIVE_CAP],
+    mut cursor: u32,
+    max_nodes: usize,
+) -> BistreResult<(Vec<&'a DagNode>, Vec<u32>)> {
+    let mut nodes = Vec::with_capacity(INLINE_ACTIVE_CAP.saturating_mul(2));
+    let mut slots = Vec::with_capacity(INLINE_ACTIVE_CAP.saturating_mul(2));
+    nodes.extend(inline_nodes.iter().rev().copied());
+    slots.extend(inline_slots.iter().rev().copied());
+
+    while cursor != NO_PARENT_IDX {
+        if nodes.len() >= max_nodes {
+            let detail = if nodes.len() >= MAX_DAG_TRAVERSAL_NODES {
+                "dag_traversal_limit"
+            } else {
+                "dag_cycle_detected"
+            };
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                detail,
+            ));
+        }
+        let idx = cursor as usize;
+        let meta = meta_slice
+            .get(idx)
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        let node = nodes_slice
+            .get(idx)
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        nodes.push(node);
+        slots.push(cursor);
+        cursor = meta.projected_parent_idx;
+    }
+    nodes.reverse();
+    slots.reverse();
+    Ok((nodes, slots))
+}
 
 /// Projects the active context window ending at `head` in chronological (root-to-head) order
 /// into caller-provided scratch buffer `out`.
@@ -18,7 +155,9 @@ pub fn project_folded_context_into<'a>(
     out: &mut Vec<&'a DagNode>,
 ) -> BistreResult<()> {
     out.clear();
-    let max_nodes = dag.len().min(MAX_DAG_TRAVERSAL_NODES);
+    let nodes_slice = dag.nodes_slice();
+    let meta_slice = dag.meta_slice();
+    let max_nodes = nodes_slice.len().min(MAX_DAG_TRAVERSAL_NODES);
     let mut cursor = dag
         .get_slot_index(head)
         .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
@@ -34,22 +173,15 @@ pub fn project_folded_context_into<'a>(
                 detail,
             ));
         }
-        let (node, primary_parent_idx) = dag
-            .get_by_index(cursor)
+        let idx = cursor as usize;
+        let meta = meta_slice
+            .get(idx)
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        let node = nodes_slice
+            .get(idx)
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         out.push(node);
-        cursor = match &node.payload {
-            NodePayload::BranchFold {
-                folded_branch_head, ..
-            } => {
-                if node.parents.first() == Some(folded_branch_head) {
-                    NO_PARENT_IDX
-                } else {
-                    primary_parent_idx
-                }
-            }
-            _ => primary_parent_idx,
-        };
+        cursor = meta.projected_parent_idx;
     }
     out.reverse();
     Ok(())

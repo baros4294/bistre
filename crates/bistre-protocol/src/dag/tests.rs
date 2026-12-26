@@ -267,3 +267,32 @@ fn canonical_encoding_matches_serde_json_and_single_shot_node_id() -> TestResult
     }
     Ok(())
 }
+
+#[test]
+fn swar_json_escape_and_hex_match_reference_across_alignments() -> TestResult {
+    let parent = NodeId::parse(&"0123456789abcdef".repeat(4))?;
+    assert_eq!(
+        parent.to_hex().as_str(),
+        encode_hex_bytes(parent.as_bytes())
+    );
+    let specials = ['\x00', '\x08', '\t', '\n', '\x0c', '\r', '\x1f', '"', '\\'];
+    for offset in 0..9_usize {
+        let mut s = "x".repeat(offset);
+        for &ch in &specials {
+            s.push(ch);
+            s.push_str("abc日本語");
+        }
+        let payload = msg_payload(NodeRole::User, &s);
+        let canonical = super::encode_canonical_payload(&payload)?;
+        let expected = serde_json::to_value(&payload)?;
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&canonical)?,
+            expected
+        );
+        let id_fast = compute_node_id("t-align", payload.kind(), &[parent], &payload)?;
+        let (id_ref, _) =
+            super::compute_node_id_and_json("t-align", payload.kind(), &[parent], &payload)?;
+        assert_eq!(id_fast, id_ref);
+    }
+    Ok(())
+}

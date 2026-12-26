@@ -1,5 +1,7 @@
 //! Deterministic bounded summary formatting for Content-Addressed Node DAG branch folds.
 
+use crate::NodeRole;
+
 use super::super::{DagNode, NodePayload};
 use super::FoldBudget;
 use super::plan::cumulative_folded_count;
@@ -26,8 +28,56 @@ pub fn truncate_summary_chars(text: &str, max_chars: usize) -> String {
     out
 }
 
+#[inline]
+const fn is_ascii_ws(b: u8) -> bool {
+    matches!(b, b' ' | 0x09..=0x0d)
+}
+
+#[inline]
+const fn role_line_prefix(role: NodeRole) -> &'static str {
+    match role {
+        NodeRole::System => "\nsystem: ",
+        NodeRole::User => "\nuser: ",
+        NodeRole::Assistant => "\nassistant: ",
+        NodeRole::Tool => "\ntool: ",
+        NodeRole::Unknown => "\nunknown: ",
+    }
+}
+
+#[inline]
+fn trim_start_ascii_fast(text: &str) -> &str {
+    let bytes = text.as_bytes();
+    let mut start = 0_usize;
+    while let Some(&b) = bytes.get(start) {
+        if is_ascii_ws(b) {
+            start += 1;
+        } else if b >= 0x80 {
+            return text.get(start..).unwrap_or("").trim_start();
+        } else {
+            break;
+        }
+    }
+    text.get(start..).unwrap_or("")
+}
+
+#[inline]
+fn trim_ascii_fast(text: &str) -> &str {
+    let slice = trim_start_ascii_fast(text);
+    let bytes = slice.as_bytes();
+    let mut end = bytes.len();
+    while end > 0 && bytes.get(end - 1).is_some_and(|&b| is_ascii_ws(b)) {
+        end -= 1;
+    }
+    let out = slice.get(..end).unwrap_or("");
+    if out.as_bytes().last().is_some_and(|&b| b >= 0x80) {
+        out.trim_end()
+    } else {
+        out
+    }
+}
+
 pub(super) fn truncate_summary_owned(text: String, max_chars: usize) -> String {
-    let trimmed = text.trim();
+    let trimmed = trim_ascii_fast(&text);
     if trimmed.len() == text.len()
         && (trimmed.len() <= max_chars || trimmed.chars().count() <= max_chars)
     {
@@ -127,7 +177,7 @@ impl BoundedSummaryWriter {
     }
 
     fn push_truncated_trimmed(&mut self, text: &str, max_item_chars: usize) {
-        let trimmed = text.trim();
+        let trimmed = trim_ascii_fast(text);
         if trimmed.len() <= max_item_chars {
             self.push_str(trimmed);
             return;
@@ -161,6 +211,43 @@ impl BoundedSummaryWriter {
         }
     }
 
+    #[inline]
+    fn push_message_line(&mut self, role: NodeRole, content: &str, max_item_chars: usize) {
+        let prefix = role_line_prefix(role);
+        let rem = self.max_chars.saturating_sub(self.chars_written);
+        let start_trimmed = trim_start_ascii_fast(content);
+        if max_item_chars > 3 && start_trimmed.len() > max_item_chars {
+            let line_len = prefix.len().saturating_add(max_item_chars);
+            let sb = start_trimmed.as_bytes();
+            if line_len <= rem
+                && sb
+                    .get(max_item_chars)
+                    .is_some_and(|&b| b > 0x20 && b < 0x80)
+                && let Some(prefix_bytes) = sb.get(..max_item_chars)
+                && prefix_bytes.is_ascii()
+                && let Some(body) = start_trimmed.get(..max_item_chars - 3)
+            {
+                self.buf.push_str(prefix);
+                self.buf.push_str(body);
+                self.buf.push_str("...");
+                self.chars_written = self.chars_written.saturating_add(line_len);
+                return;
+            }
+        }
+        let trimmed = trim_ascii_fast(start_trimmed);
+        if trimmed.len() <= max_item_chars {
+            let line_len = prefix.len().saturating_add(trimmed.len());
+            if line_len <= rem && trimmed.is_ascii() {
+                self.buf.push_str(prefix);
+                self.buf.push_str(trimmed);
+                self.chars_written = self.chars_written.saturating_add(line_len);
+                return;
+            }
+        }
+        self.push_ascii(prefix);
+        self.push_truncated_trimmed(trimmed, max_item_chars);
+    }
+
     fn finish(mut self) -> String {
         if self.truncated {
             if self.max_chars > 3 {
@@ -190,19 +277,16 @@ pub fn deterministic_fold_summary(nodes: &[&DagNode], max_chars: usize) -> Strin
         if w.is_full() {
             break;
         }
-        w.push_ascii("\n");
         match &node.payload {
             NodePayload::Message { role, content, .. } => {
-                w.push_ascii(role.as_str());
-                w.push_ascii(": ");
-                w.push_truncated_trimmed(content, per_item);
+                w.push_message_line(*role, content, per_item);
             }
             NodePayload::BranchFold {
                 summary,
                 folded_count,
                 ..
             } => {
-                w.push_ascii("prior_fold(");
+                w.push_ascii("\nprior_fold(");
                 w.push_u32(*folded_count);
                 w.push_ascii("): ");
                 w.push_truncated_trimmed(summary, per_item);
@@ -210,27 +294,27 @@ pub fn deterministic_fold_summary(nodes: &[&DagNode], max_chars: usize) -> Strin
             NodePayload::ToolCall {
                 tool_name, status, ..
             } => {
-                w.push_ascii("tool(");
+                w.push_ascii("\ntool(");
                 w.push_str(tool_name);
                 w.push_ascii("): ");
                 w.push_str(status);
             }
             NodePayload::Plan { title, status, .. } => {
-                w.push_ascii("plan(");
+                w.push_ascii("\nplan(");
                 w.push_str(status);
                 w.push_ascii("): ");
                 w.push_str(title);
             }
             NodePayload::Diff { file_path, .. } => {
-                w.push_ascii("diff: ");
+                w.push_ascii("\ndiff: ");
                 w.push_str(file_path);
             }
             NodePayload::Artifact { filename, .. } => {
-                w.push_ascii("artifact: ");
+                w.push_ascii("\nartifact: ");
                 w.push_str(filename);
             }
             NodePayload::SessionMeta { key, .. } => {
-                w.push_ascii("meta: ");
+                w.push_ascii("\nmeta: ");
                 w.push_str(key);
             }
         }

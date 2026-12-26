@@ -9,18 +9,20 @@ pub mod summary;
 
 use crate::{BistreError, BistreResult, DiagnosticKey};
 
-use super::replay::project_folded_context_into;
+use super::encoding::{
+    compute_single_parent_node_id_with_prefix, with_encode_scratch, write_thread_prefix,
+};
+use super::replay::project_folded_active_window;
 use super::{DagNode, InMemoryDag, NodeId, NodePayload};
 
+use plan::{FoldPlanDecision, plan_branch_fold_split, sum_tokens};
 pub use plan::{default_dag_node_tokens, partition_dag_turn_groups, plan_branch_fold};
-use plan::{plan_branch_fold_split, sum_tokens};
 pub use summary::{
     DEFAULT_FOLD_SUMMARY_CHARS, MIN_FOLD_SUMMARY_CHARS, deterministic_fold_summary,
     truncate_summary_chars,
 };
 use summary::{summary_char_cap, truncate_summary_owned};
 
-const FOLD_PROJECT_PREALLOC: usize = 128;
 const INLINE_KEPT_CAP: usize = 16;
 
 /// Deterministic context-budget parameters controlling branch folding.
@@ -149,34 +151,34 @@ pub fn build_branch_fold_node(
     )
 }
 
-struct KeptIds {
-    inline: [NodeId; INLINE_KEPT_CAP],
+struct KeptSlots {
+    inline: [u32; INLINE_KEPT_CAP],
     inline_len: usize,
-    overflow: Vec<NodeId>,
+    overflow: Vec<u32>,
 }
 
-impl KeptIds {
-    fn from_nodes(nodes: &[&DagNode]) -> Self {
-        let mut inline = [NodeId::from_hash(blake3::Hash::from_bytes([0_u8; 32])); INLINE_KEPT_CAP];
-        if nodes.len() <= INLINE_KEPT_CAP {
-            for (dst, node) in inline.iter_mut().zip(nodes.iter()) {
-                *dst = node.id;
+impl KeptSlots {
+    fn from_slots(slots: &[u32]) -> Self {
+        let mut inline = [0_u32; INLINE_KEPT_CAP];
+        if slots.len() <= INLINE_KEPT_CAP {
+            for (dst, &slot) in inline.iter_mut().zip(slots.iter()) {
+                *dst = slot;
             }
             Self {
                 inline,
-                inline_len: nodes.len(),
+                inline_len: slots.len(),
                 overflow: Vec::new(),
             }
         } else {
             Self {
                 inline,
                 inline_len: 0,
-                overflow: nodes.iter().map(|n| n.id).collect(),
+                overflow: slots.to_vec(),
             }
         }
     }
 
-    fn as_slice(&self) -> &[NodeId] {
+    fn as_slice(&self) -> &[u32] {
         if self.overflow.is_empty() {
             self.inline.get(..self.inline_len).unwrap_or_default()
         } else {
@@ -188,25 +190,56 @@ impl KeptIds {
 fn reanchor_tail_in_dag(
     dag: &mut InMemoryDag,
     thread_id: &str,
+    fold_slot_idx: u32,
     fold_node_id: NodeId,
-    kept_ids: &[NodeId],
+    kept_slots: &[u32],
     ref_info: Option<(&str, i64)>,
 ) -> BistreResult<(Vec<DagNode>, NodeId)> {
+    let mut cursor_slot = fold_slot_idx;
     let mut cursor = fold_node_id;
-    let mut reanchored = Vec::with_capacity(kept_ids.len());
-    for kept_id in kept_ids {
-        let old = dag
-            .get(kept_id)
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let payload = old.payload.clone();
-        let ts = old.created_at_ms;
-        let node = DagNode::new(thread_id.to_owned(), vec![cursor], payload, ts)?;
-        cursor = node.id;
-        dag.insert_verified(node.clone())?;
-        reanchored.push(node);
-    }
+    let mut reanchored = Vec::with_capacity(kept_slots.len());
+    with_encode_scratch(|buf| -> BistreResult<()> {
+        let prefix_len = write_thread_prefix(buf, thread_id);
+        for &kept_slot in kept_slots {
+            let old = dag
+                .get_node_by_index(kept_slot)
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let kind = old.kind;
+            let ts = old.created_at_ms;
+            let new_id = compute_single_parent_node_id_with_prefix(
+                buf,
+                prefix_len,
+                kind,
+                &cursor,
+                &old.payload,
+            )?;
+            let payload_for_dag = old.payload.clone();
+            let payload_for_out = old.payload.clone();
+            let parent_id = cursor;
+            let node_for_dag = DagNode {
+                id: new_id,
+                thread_id: thread_id.to_owned(),
+                parents: vec![parent_id],
+                kind,
+                payload: payload_for_dag,
+                created_at_ms: ts,
+            };
+            let node_for_out = DagNode {
+                id: new_id,
+                thread_id: thread_id.to_owned(),
+                parents: vec![parent_id],
+                kind,
+                payload: payload_for_out,
+                created_at_ms: ts,
+            };
+            cursor_slot = dag.insert_single_parent_at_slot(node_for_dag, cursor_slot, parent_id)?;
+            cursor = new_id;
+            reanchored.push(node_for_out);
+        }
+        Ok(())
+    })?;
     if let Some((ref_name, ts)) = ref_info {
-        dag.set_ref_in_place(thread_id, ref_name, cursor, ts)?;
+        dag.set_ref_at_known_slot(thread_id, ref_name, cursor_slot, cursor, ts)?;
     }
     Ok((reanchored, cursor))
 }
@@ -219,29 +252,52 @@ pub fn fold_branch_in_dag(
     summarize: impl FnOnce(&[&DagNode], usize) -> String,
     token_fn: impl Fn(&DagNode) -> u64,
 ) -> BistreResult<FoldOutcome> {
-    let mut active = Vec::with_capacity(dag.len().min(FOLD_PROJECT_PREALLOC));
-    project_folded_context_into(dag, req.head_id, &mut active)?;
-    let Some(split) = plan_branch_fold_split(&active, &req.budget, req.pinned_start, &token_fn)
-    else {
-        let pin_start = req
-            .pinned_start
-            .and_then(|pin| active.iter().position(|n| &n.id == pin))
-            .unwrap_or(0);
-        let visible_active = active.get(pin_start..).unwrap_or_default();
-        return Ok(FoldOutcome::Unchanged {
-            head_id: *req.head_id,
-            projected_tokens: sum_tokens(visible_active, &token_fn),
-        });
+    let window = project_folded_active_window(dag, req.head_id)?;
+    let active = window.as_nodes();
+    let slots = window.as_slots();
+    let split = match plan_branch_fold_split(
+        active,
+        &req.budget,
+        req.pinned_start,
+        Some((dag, slots)),
+        &token_fn,
+    ) {
+        FoldPlanDecision::Fits(projected_tokens) => {
+            return Ok(FoldOutcome::Unchanged {
+                head_id: *req.head_id,
+                projected_tokens,
+            });
+        }
+        FoldPlanDecision::Unfoldable => {
+            let pin_start = req
+                .pinned_start
+                .and_then(|pin| active.iter().position(|n| &n.id == pin))
+                .unwrap_or(0);
+            let visible_active = active.get(pin_start..).unwrap_or_default();
+            return Ok(FoldOutcome::Unchanged {
+                head_id: *req.head_id,
+                projected_tokens: sum_tokens(visible_active, &token_fn),
+            });
+        }
+        FoldPlanDecision::Split(split) => split,
     };
     let to_fold = active
         .get(split.prefix_end..split.kept_start)
         .unwrap_or_default();
-    let kept = active.get(split.kept_start..).unwrap_or_default();
     let retained_tokens = split.retained_tokens;
     let char_cap = summary_char_cap(&req.budget, retained_tokens);
     let bounded_summary = truncate_summary_owned(summarize(to_fold, char_cap), char_cap);
-    let kept_ids = KeptIds::from_nodes(kept);
-    drop(active);
+    let fold_ancestor_slot = split
+        .prefix_end
+        .checked_sub(1)
+        .and_then(|idx| slots.get(idx).copied());
+    let folded_branch_head_slot = split
+        .kept_start
+        .checked_sub(1)
+        .and_then(|idx| slots.get(idx).copied())
+        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+    let kept_slots = KeptSlots::from_slots(slots.get(split.kept_start..).unwrap_or_default());
+    drop(window);
 
     let fold_node = build_fold_node_from_parts(
         req.thread_id.to_owned(),
@@ -253,12 +309,17 @@ pub fn fold_branch_in_dag(
     )?;
     let projected_tokens = retained_tokens.saturating_add(token_fn(&fold_node));
     let fold_node_id = fold_node.id;
-    dag.insert_verified(fold_node.clone())?;
+    let fold_slot_idx = dag.insert_fold_node_with_known_parents(
+        fold_node.clone(),
+        fold_ancestor_slot,
+        folded_branch_head_slot,
+    )?;
     let (reanchored_tail, cursor) = reanchor_tail_in_dag(
         dag,
         req.thread_id,
+        fold_slot_idx,
         fold_node_id,
-        kept_ids.as_slice(),
+        kept_slots.as_slice(),
         req.ref_name.map(|r| (r, req.created_at_ms)),
     )?;
     Ok(FoldOutcome::Folded {
