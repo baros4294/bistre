@@ -104,7 +104,6 @@ pub(crate) use tools::{
 };
 
 pub use bistre_crypto::VaultKey;
-use bistre_protocol::lock_or_recover;
 pub use bistre_protocol::{BootSnapshot, ThreadSnapshotRequest};
 #[doc(hidden)]
 pub use context::context_prune::apply_masked_tools as bench_apply_masked_tools;
@@ -480,7 +479,7 @@ impl InProcessEngine {
         expected_version: String,
         allow_reinstall: bool,
     ) -> BistreResult<String> {
-        let verified = lock_or_recover(&self.verified_update, "verified_update")
+        let verified = bistre_protocol::lock_or_recover(&self.verified_update, "verified_update")
             .clone()
             .filter(|m| m.latest_version() == expected_version)
             .ok_or_else(|| err_ota_integrity("ota_manifest_unverified"))?;
