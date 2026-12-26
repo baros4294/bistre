@@ -446,6 +446,53 @@ class MainActivityTest {
         )
     }
 
+    @Test
+    fun coldStartGuardsEnableLazyImpellerEarlyFlutterLoaderAndSkipPluginReflection() {
+        assertTrue(
+            "Application must be BistreApplication to pre-initialize FlutterLoader before MainActivity",
+            app is BistreApplication,
+        )
+        val appInfo = app.packageManager.getApplicationInfo(
+            app.packageName,
+            PackageManager.GET_META_DATA,
+        )
+        assertEquals(
+            "ImpellerLazyShaderInitialization must be enabled to defer non-Frame-1 shader compilation",
+            true,
+            appInfo.metaData?.getBoolean(
+                "io.flutter.embedding.android.ImpellerLazyShaderInitialization",
+                false,
+            ),
+        )
+
+        val initCalls = AtomicInteger(0)
+        val fakeJni = NoOpFlutterJNI()
+        val recordingLoader = object : NoOpFlutterLoader(fakeJni) {
+            override fun startInitialization(applicationContext: Context) {
+                initCalls.incrementAndGet()
+            }
+        }
+        FlutterInjector.reset()
+        FlutterInjector.setInstance(
+            FlutterInjector.Builder()
+                .setFlutterJNIFactory(
+                    object : FlutterJNI.Factory() {
+                        override fun provideFlutterJNI(): FlutterJNI = fakeJni
+                    },
+                )
+                .setFlutterLoader(recordingLoader)
+                .build(),
+        )
+        BistreApplication().onCreate()
+        assertEquals(1, initCalls.get())
+
+        val (activity, _) = createActivityWithChannels()
+        assertFalse(
+            "MainActivity must skip GeneratedPluginRegistrant reflection (zero Android Flutter plugins)",
+            activity.shouldAutomaticallyRegisterPlugins(),
+        )
+    }
+
     private sealed interface ChannelOutcome {
         data class Success(val value: Any?) : ChannelOutcome
         data class Error(val code: String, val message: String?, val details: Any?) : ChannelOutcome
@@ -603,7 +650,7 @@ class MainActivityTest {
         ) {}
     }
 
-    private class NoOpFlutterLoader(jni: FlutterJNI) :
+    private open class NoOpFlutterLoader(jni: FlutterJNI) :
         FlutterLoader(jni, Executors.newSingleThreadExecutor()) {
         override fun startInitialization(applicationContext: Context) {}
 
