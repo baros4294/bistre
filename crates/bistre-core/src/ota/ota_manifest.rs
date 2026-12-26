@@ -192,19 +192,48 @@ pub(crate) struct OtaManifestV2 {
 fn deserialize_optional_expiry_ms<'de, D: serde::Deserializer<'de>>(
     de: D,
 ) -> Result<Option<i64>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum RawExpiry {
-        UnixMs(i64),
-        Rfc3339(String),
+    struct ExpiryVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for ExpiryVisitor {
+        type Value = Option<i64>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("null, unix timestamp ms integer, or RFC 3339 string")
+        }
+
+        fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_some<D2: serde::Deserializer<'de>>(
+            self,
+            deserializer: D2,
+        ) -> Result<Self::Value, D2::Error> {
+            deserializer.deserialize_any(self)
+        }
+
+        fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+            Ok(Some(v))
+        }
+
+        fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+            i64::try_from(v)
+                .map(Some)
+                .map_err(|_| E::custom("expiry timestamp out of range"))
+        }
+
+        fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Self::Value, E> {
+            super::semver_util::parse_rfc3339_utc_ms(text)
+                .map(Some)
+                .ok_or_else(|| E::custom("invalid RFC 3339 expires_at"))
+        }
     }
-    match Option::<RawExpiry>::deserialize(de)? {
-        None => Ok(None),
-        Some(RawExpiry::UnixMs(ms)) => Ok(Some(ms)),
-        Some(RawExpiry::Rfc3339(text)) => super::semver_util::parse_rfc3339_utc_ms(&text)
-            .map(Some)
-            .ok_or_else(|| serde::de::Error::custom("invalid RFC 3339 expires_at")),
-    }
+
+    de.deserialize_option(ExpiryVisitor)
 }
 
 fn known_targets<'de, D: serde::Deserializer<'de>>(

@@ -99,7 +99,7 @@ pub(crate) fn canonicalize_tools_bounded(
             })
         })
         .collect();
-    out.sort_by(cmp_mcp_tool_by_name);
+    out.sort_unstable_by(cmp_mcp_tool_by_name);
     out.dedup_by(|a, b| a.name == b.name);
     out.truncate(MAX_MCP_TOOLS_PER_SERVER);
     out

@@ -59,7 +59,7 @@ pub struct PromptTemplateRecord {
 }
 
 /// Typed command envelope for prompt library mutations and bundle transfer over RPC.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum PromptLibraryCommand {
     Save { prompt: PromptTemplateRecord },
@@ -70,12 +70,102 @@ pub enum PromptLibraryCommand {
     ImportJson { raw_json: String },
 }
 
+#[derive(Deserialize)]
+struct RawPromptLibraryCommand {
+    op: String,
+    #[serde(default)]
+    prompt: Option<PromptTemplateRecord>,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    is_hidden: Option<bool>,
+    #[serde(default)]
+    raw_json: Option<String>,
+}
+
+const PROMPT_COMMAND_VARIANTS: &[&str] = &[
+    "save",
+    "delete",
+    "set_hidden",
+    "increment_usage",
+    "export_json",
+    "import_json",
+];
+
+impl<'de> Deserialize<'de> for PromptLibraryCommand {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error as _;
+        let raw = RawPromptLibraryCommand::deserialize(deserializer)?;
+        match raw.op.as_str() {
+            "save" => Ok(Self::Save {
+                prompt: raw
+                    .prompt
+                    .ok_or_else(|| D::Error::missing_field("prompt"))?,
+            }),
+            "delete" => Ok(Self::Delete {
+                id: raw.id.ok_or_else(|| D::Error::missing_field("id"))?,
+            }),
+            "set_hidden" => Ok(Self::SetHidden {
+                id: raw.id.ok_or_else(|| D::Error::missing_field("id"))?,
+                is_hidden: raw
+                    .is_hidden
+                    .ok_or_else(|| D::Error::missing_field("is_hidden"))?,
+            }),
+            "increment_usage" => Ok(Self::IncrementUsage {
+                id: raw.id.ok_or_else(|| D::Error::missing_field("id"))?,
+            }),
+            "export_json" => Ok(Self::ExportJson),
+            "import_json" => Ok(Self::ImportJson {
+                raw_json: raw
+                    .raw_json
+                    .ok_or_else(|| D::Error::missing_field("raw_json"))?,
+            }),
+            other => Err(D::Error::unknown_variant(other, PROMPT_COMMAND_VARIANTS)),
+        }
+    }
+}
+
 /// Typed result envelope returned by `prompt_library_command`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PromptLibraryResult {
     Saved { prompt: PromptTemplateRecord },
     Ok,
     Exported { json: String },
     Imported { count: u32 },
+}
+
+#[derive(Deserialize)]
+struct RawPromptLibraryResult {
+    kind: String,
+    #[serde(default)]
+    prompt: Option<PromptTemplateRecord>,
+    #[serde(default)]
+    json: Option<String>,
+    #[serde(default)]
+    count: Option<u32>,
+}
+
+const PROMPT_RESULT_VARIANTS: &[&str] = &["saved", "ok", "exported", "imported"];
+
+impl<'de> Deserialize<'de> for PromptLibraryResult {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error as _;
+        let raw = RawPromptLibraryResult::deserialize(deserializer)?;
+        match raw.kind.as_str() {
+            "saved" => Ok(Self::Saved {
+                prompt: raw
+                    .prompt
+                    .ok_or_else(|| D::Error::missing_field("prompt"))?,
+            }),
+            "ok" => Ok(Self::Ok),
+            "exported" => Ok(Self::Exported {
+                json: raw.json.ok_or_else(|| D::Error::missing_field("json"))?,
+            }),
+            "imported" => Ok(Self::Imported {
+                count: raw.count.ok_or_else(|| D::Error::missing_field("count"))?,
+            }),
+            other => Err(D::Error::unknown_variant(other, PROMPT_RESULT_VARIANTS)),
+        }
+    }
 }

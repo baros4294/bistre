@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 
 use bistre_protocol::ReasoningEffort;
 use serde::Deserialize;
-use serde::de::IgnoredAny;
+use serde::de::{self, DeserializeOwned, Deserializer, Visitor};
+use serde_json::value::RawValue;
 
 use crate::effort_levels::EffortSet;
 use crate::registry::{
@@ -16,19 +17,21 @@ use crate::registry::{
     parse_decimal_scaled,
 };
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Lenient<T> {
-    Parsed(T),
-    Skipped(IgnoredAny),
-}
+struct Lenient<T>(Option<T>);
 
 impl<T> Lenient<T> {
     fn get(self) -> Option<T> {
-        match self {
-            Self::Parsed(v) => Some(v),
-            Self::Skipped(_) => None,
-        }
+        self.0
+    }
+}
+
+impl<'de, T: DeserializeOwned> Deserialize<'de> for Lenient<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = Box::<RawValue>::deserialize(deserializer)?;
+        Ok(Self(match serde_json::from_str::<T>(raw.get()) {
+            Ok(v) => Some(v),
+            Err(_) => None,
+        }))
     }
 }
 
@@ -39,19 +42,51 @@ fn field<T>(f: Field<T>) -> Option<T> {
 }
 
 /// A price as JSON text or number; numbers are re-read from their shortest decimal text.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Decimal {
-    Text(String),
-    Number(serde_json::Number),
-}
+struct Decimal(String);
 
 impl Decimal {
     fn scaled(&self, scale: u32) -> Option<i64> {
-        match self {
-            Self::Text(s) => parse_decimal_scaled(s, scale),
-            Self::Number(n) => parse_decimal_scaled(&n.to_string(), scale),
+        parse_decimal_scaled(&self.0, scale)
+    }
+}
+
+impl<'de> Deserialize<'de> for Decimal {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct DecimalVisitor;
+
+        impl Visitor<'_> for DecimalVisitor {
+            type Value = Decimal;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a decimal string or number")
+            }
+
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(Decimal(v.to_owned()))
+            }
+
+            fn visit_string<E: de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(Decimal(v))
+            }
+
+            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                Ok(Decimal(v.to_string()))
+            }
+
+            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(Decimal(v.to_string()))
+            }
+
+            fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> {
+                if v.is_finite() {
+                    Ok(Decimal(v.to_string()))
+                } else {
+                    Err(E::custom("non-finite decimal"))
+                }
+            }
         }
+
+        deserializer.deserialize_any(DecimalVisitor)
     }
 }
 

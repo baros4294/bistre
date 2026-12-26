@@ -136,7 +136,7 @@ pub(crate) fn list_storage_files(data_dir: &Path) -> Vec<StorageFileEntry> {
             modified_ms,
         });
     });
-    entries.sort_by(|a, b| {
+    entries.sort_unstable_by(|a, b| {
         b.size_bytes
             .cmp(&a.size_bytes)
             .then_with(|| a.rel_path.cmp(&b.rel_path))
@@ -222,11 +222,40 @@ struct ExportedThreadMeta {
     active_head_node_id: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize)]
 struct ExportedThreadBundle {
     #[serde(flatten)]
     meta: ExportedThreadMeta,
     nodes: Vec<ExportedNodeBundle>,
+}
+
+#[derive(Deserialize)]
+struct RawExportedThreadBundle {
+    title: String,
+    mode: ThreadMode,
+    #[serde(default)]
+    topic: String,
+    #[serde(default)]
+    is_pinned: bool,
+    #[serde(default)]
+    active_head_node_id: Option<String>,
+    nodes: Vec<ExportedNodeBundle>,
+}
+
+impl<'de> Deserialize<'de> for ExportedThreadBundle {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = RawExportedThreadBundle::deserialize(deserializer)?;
+        Ok(Self {
+            meta: ExportedThreadMeta {
+                title: raw.title,
+                mode: raw.mode,
+                topic: raw.topic,
+                is_pinned: raw.is_pinned,
+                active_head_node_id: raw.active_head_node_id,
+            },
+            nodes: raw.nodes,
+        })
+    }
 }
 
 #[derive(Debug, Deserialize)]

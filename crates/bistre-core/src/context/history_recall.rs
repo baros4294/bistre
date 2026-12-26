@@ -323,7 +323,7 @@ fn collect_ranked_matches(
         let framed = format_recalled_snippet(source.as_deref(), &plain_snip);
         ranked.push((rank_score, pos, match_row(node, &framed, None)));
     }
-    ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    ranked.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
     ranked
 }
 

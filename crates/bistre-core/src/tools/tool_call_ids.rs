@@ -264,7 +264,7 @@ fn collect_xml_tool_matches(
             }
         }
     }
-    matches.sort_by_key(|(start, _, _)| *start);
+    matches.sort_unstable_by_key(|a| a.0);
     matches
 }
 

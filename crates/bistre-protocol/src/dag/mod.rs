@@ -8,6 +8,7 @@ pub mod fold;
 #[cfg(test)]
 mod fold_tests;
 pub mod graph;
+mod payload_de;
 pub mod replay;
 #[cfg(test)]
 mod tests;
@@ -277,7 +278,7 @@ pub enum PlanScope {
 }
 
 /// Typed payload carried by a canonical [`DagNode`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NodePayload {
     Message {

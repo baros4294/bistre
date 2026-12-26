@@ -306,7 +306,7 @@ pub async fn prune_completed_cron_worktrees(
         }
     }
 
-    eligible.sort_by(|a, b| {
+    eligible.sort_unstable_by(|a, b| {
         a.created_at_ms
             .cmp(&b.created_at_ms)
             .then_with(|| a.path.cmp(&b.path))

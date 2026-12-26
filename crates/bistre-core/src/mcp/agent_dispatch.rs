@@ -350,7 +350,7 @@ pub(crate) fn collect_mcp_catalog_entries(
     let (mut enabled, mut disabled) = (Vec::new(), Vec::new());
     for srv in crate::agent_tools::load_enabled_mcp_servers(storage) {
         let mut tools = crate::agent_tools::load_cached_mcp_tools(storage, &srv.id);
-        tools.sort_by(crate::mcp::mcp_era::cmp_mcp_tool_by_name);
+        tools.sort_unstable_by(crate::mcp::mcp_era::cmp_mcp_tool_by_name);
         for def in tools {
             let exposed = crate::mcp::sanitize::exposed_mcp_tool_name(&srv.id, &def.name);
             let perm = resolve_mcp_tool_permission(permissions, &srv.id, &def.name, &exposed);

@@ -2,7 +2,10 @@
 
 use bistre_protocol::{
     BistreError, BistreResult, DaemonEventFrame, DiagnosticKey, EngineEvent, EventStreamCursor,
+    IPC_PROTOCOL_VERSION,
 };
+use serde::Serialize;
+use serde_json::value::RawValue;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::sync::{broadcast, watch};
 
@@ -19,7 +22,7 @@ pub(crate) const MAX_REPLAY_EVENTS: u64 = 2_000;
 pub(crate) async fn handle_subscribe_rpc<S: AsyncRead + AsyncWrite + Unpin + Send>(
     engine: &dyn EngineClient,
     stream: S,
-    params: &serde_json::value::RawValue,
+    params: &RawValue,
     apps: &AttachedApps,
     shutdown_rx: Option<watch::Receiver<bool>>,
 ) {
@@ -52,14 +55,21 @@ async fn deliver_live_logged_event<W: AsyncWrite + Unpin + Send>(
     let logged = engine
         .replay_events_after(state.cursor, REPLAY_PAGE)
         .await?;
-    let stripped = event.without_content();
+    let full_json = serde_json::to_string(&event)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "event_serialize"))?;
+    let stripped_json = serde_json::to_string(&event.without_content())
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "event_serialize"))?;
     let mut live_event = Some(event);
     for record in logged {
         state.cursor = record.cursor;
-        if live_event.is_some() && record.event.without_content() == stripped {
+        let raw_str = record.event.get();
+        if live_event.is_some() && (raw_str == full_json || raw_str == stripped_json) {
             send(writer, *state, live_event.take()).await?;
-        } else if !matches!(record.event, EngineEvent::Unknown) {
-            send(writer, *state, Some(record.event)).await?;
+        } else if record
+            .event_kind()
+            .is_some_and(|kind| EngineEvent::is_known_kind(&kind))
+        {
+            send_raw(writer, *state, Some(record.event.as_ref())).await?;
         }
     }
     if let Some(unmatched) = live_event {
@@ -142,8 +152,11 @@ async fn replay<W: AsyncWrite + Unpin + Send>(
         let full = page.len() >= REPLAY_PAGE as usize;
         for record in page {
             state.cursor = record.cursor;
-            if !matches!(record.event, EngineEvent::Unknown) {
-                send(writer, state, Some(record.event)).await?;
+            if record
+                .event_kind()
+                .is_some_and(|kind| EngineEvent::is_known_kind(&kind))
+            {
+                send_raw(writer, state, Some(record.event.as_ref())).await?;
             }
             sent = sent.saturating_add(1);
         }
@@ -157,6 +170,14 @@ async fn replay<W: AsyncWrite + Unpin + Send>(
     }
 }
 
+#[derive(Serialize)]
+struct RawDaemonEventFrame<'a> {
+    protocol_version: u32,
+    daemon_epoch: u64,
+    cursor: u64,
+    event: Option<&'a RawValue>,
+}
+
 /// Writes one frame, giving up after [`IPC_FRAME_TIMEOUT`] so an app that stopped reading
 /// cannot hold the stream.
 async fn send<W: AsyncWrite + Unpin + Send>(
@@ -165,6 +186,22 @@ async fn send<W: AsyncWrite + Unpin + Send>(
     event: Option<EngineEvent>,
 ) -> BistreResult<()> {
     let frame = DaemonEventFrame::from_cursor(state, event);
+    tokio::time::timeout(IPC_FRAME_TIMEOUT, write_ipc_frame(writer, &frame))
+        .await
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout"))?
+}
+
+async fn send_raw<W: AsyncWrite + Unpin + Send>(
+    writer: &mut W,
+    state: EventStreamCursor,
+    event: Option<&RawValue>,
+) -> BistreResult<()> {
+    let frame = RawDaemonEventFrame {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        daemon_epoch: state.epoch,
+        cursor: state.cursor,
+        event,
+    };
     tokio::time::timeout(IPC_FRAME_TIMEOUT, write_ipc_frame(writer, &frame))
         .await
         .map_err(|_| BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout"))?

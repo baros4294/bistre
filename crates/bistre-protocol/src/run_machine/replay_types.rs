@@ -11,7 +11,7 @@ use crate::{ProviderDialect, StoredAttachment};
 pub const GEMINI_THOUGHT_SIGNATURE_BYPASS: &str = "skip_thought_signature_validator";
 
 /// Versioned typed reasoning/thinking block stored inside `NodeRecord.provider_meta_json`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ReasoningBlock {
     /// `OpenAI` Responses API encrypted reasoning item (`include: ["reasoning.encrypted_content"]`).
@@ -44,6 +44,98 @@ pub enum ReasoningBlock {
     GeminiPictureSignatures { signatures: Vec<String> },
     /// `OpenRouter` `reasoning_details` entries of one reply, raw and in order.
     OpenRouterDetails { details: Vec<Value> },
+}
+
+#[derive(Deserialize)]
+struct RawReasoningBlock {
+    kind: String,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    summary: Vec<Value>,
+    #[serde(default)]
+    encrypted_content: Option<String>,
+    #[serde(default)]
+    thinking: Option<String>,
+    #[serde(default)]
+    signature: Option<String>,
+    #[serde(default)]
+    data: Option<String>,
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    signatures: Option<Vec<String>>,
+    #[serde(default)]
+    details: Option<Vec<Value>>,
+}
+
+const REASONING_BLOCK_VARIANTS: &[&str] = &[
+    "open_ai_reasoning",
+    "anthropic_thinking",
+    "anthropic_redacted_thinking",
+    "anthropic_compaction",
+    "gemini_thought",
+    "plain_reasoning",
+    "gemini_text_signature",
+    "gemini_picture_signatures",
+    "open_router_details",
+];
+
+impl<'de> Deserialize<'de> for ReasoningBlock {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error as _;
+        let raw = RawReasoningBlock::deserialize(deserializer)?;
+        match raw.kind.as_str() {
+            "open_ai_reasoning" => Ok(Self::OpenAiReasoning {
+                id: raw.id.ok_or_else(|| D::Error::missing_field("id"))?,
+                summary: raw.summary,
+                encrypted_content: raw
+                    .encrypted_content
+                    .ok_or_else(|| D::Error::missing_field("encrypted_content"))?,
+            }),
+            "anthropic_thinking" => Ok(Self::AnthropicThinking {
+                thinking: raw
+                    .thinking
+                    .ok_or_else(|| D::Error::missing_field("thinking"))?,
+                signature: raw
+                    .signature
+                    .ok_or_else(|| D::Error::missing_field("signature"))?,
+            }),
+            "anthropic_redacted_thinking" => Ok(Self::AnthropicRedactedThinking {
+                data: raw.data.ok_or_else(|| D::Error::missing_field("data"))?,
+            }),
+            "anthropic_compaction" => Ok(Self::AnthropicCompaction {
+                content: raw
+                    .content
+                    .ok_or_else(|| D::Error::missing_field("content"))?,
+            }),
+            "gemini_thought" => Ok(Self::GeminiThought {
+                text: raw.text.ok_or_else(|| D::Error::missing_field("text"))?,
+                signature: raw.signature,
+            }),
+            "plain_reasoning" => Ok(Self::PlainReasoning {
+                text: raw.text.ok_or_else(|| D::Error::missing_field("text"))?,
+            }),
+            "gemini_text_signature" => Ok(Self::GeminiTextSignature {
+                signature: raw
+                    .signature
+                    .ok_or_else(|| D::Error::missing_field("signature"))?,
+            }),
+            "gemini_picture_signatures" => Ok(Self::GeminiPictureSignatures {
+                signatures: raw
+                    .signatures
+                    .ok_or_else(|| D::Error::missing_field("signatures"))?,
+            }),
+            "open_router_details" => Ok(Self::OpenRouterDetails {
+                details: raw
+                    .details
+                    .ok_or_else(|| D::Error::missing_field("details"))?,
+            }),
+            other => Err(D::Error::unknown_variant(other, REASONING_BLOCK_VARIANTS)),
+        }
+    }
 }
 
 /// Canonical persisted tool call attached to an `Assistant` turn.

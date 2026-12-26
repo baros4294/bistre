@@ -128,7 +128,7 @@ android_sqlite_cflags=(
 target_dir="${CARGO_TARGET_DIR:-${repo_root}/target}"
 export ANDROID_NDK_HOME="$ndk_home"
 export CARGO_TARGET_DIR="$target_dir"
-# Size-focused release profile overrides so libbistre_ffi.so stays under the 9.5 MiB hard budget.
+# Size-focused release profile overrides so libbistre_ffi.so stays under the 5.0 MiB hard budget.
 export CARGO_PROFILE_RELEASE_OPT_LEVEL="z"
 export CARGO_PROFILE_RELEASE_LTO="fat"
 export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="1"

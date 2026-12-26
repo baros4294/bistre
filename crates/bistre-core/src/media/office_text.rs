@@ -137,12 +137,14 @@ fn extract_zip_parts(
             _ => None,
         })
         .collect();
-    parts.sort_by_key(|n| {
-        let num = n
-            .trim_start_matches(prefix)
-            .trim_end_matches(".xml")
-            .parse::<u32>();
-        (num.unwrap_or(u32::MAX), n.clone())
+    parts.sort_unstable_by(|a, b| {
+        let num = |n: &str| {
+            n.trim_start_matches(prefix)
+                .trim_end_matches(".xml")
+                .parse::<u32>()
+                .unwrap_or(u32::MAX)
+        };
+        num(a).cmp(&num(b)).then_with(|| a.cmp(b))
     });
     for (idx, part) in parts.iter().enumerate() {
         if out.len() >= OUTPUT_STOP_BUDGET {

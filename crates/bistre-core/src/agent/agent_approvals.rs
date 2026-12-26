@@ -112,7 +112,7 @@ pub(crate) fn pending_approval_requests(pending: &PendingApprovalMap) -> Vec<Eng
     let map = lock_or_recover(pending, "pending_approvals");
     let mut waiting: Vec<(&ApprovalKey, &EngineEvent)> =
         map.iter().map(|(key, p)| (key, &p.request)).collect();
-    waiting.sort_by(|a, b| (&a.0.run_id, &a.0.call_id).cmp(&(&b.0.run_id, &b.0.call_id)));
+    waiting.sort_unstable_by(|a, b| (&a.0.run_id, &a.0.call_id).cmp(&(&b.0.run_id, &b.0.call_id)));
     waiting.into_iter().map(|(_, ev)| ev.clone()).collect()
 }
 /// Chat grants and per-run denials remembered across tool calls.
