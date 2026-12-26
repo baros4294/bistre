@@ -1,9 +1,9 @@
 //! Live tool-approval state shared by every run and the
 //! workspace-hook gate around tool calls.
 
+use crate::providers::AtomicStopSignal;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bistre_protocol::{
@@ -288,11 +288,11 @@ impl ApprovalMemory {
 /// A dropped responder means nobody can answer: deny. Returns `(decision, cancelled)`.
 pub(crate) async fn wait_for_decision(
     mut rx: oneshot::Receiver<ToolApprovalResponse>,
-    cancel_flag: &AtomicBool,
+    cancel_flag: &AtomicStopSignal,
     wake: &tokio::sync::Notify,
 ) -> (ToolApprovalResponse, bool) {
     loop {
-        if cancel_flag.load(Ordering::SeqCst) {
+        if cancel_flag.is_stopped() {
             return (ToolApprovalResponse::from(ToolApprovalDecision::Deny), true);
         }
         tokio::select! {
@@ -375,7 +375,7 @@ pub(crate) async fn run_post_tool_hooks(
     storage: &StorageHandle,
     ws: &Path,
     tool: &str,
-    cancel_flag: &AtomicBool,
+    cancel_flag: &AtomicStopSignal,
 ) {
     let approved = match approved_hooks_digest(storage, ws) {
         Ok(d) => d,

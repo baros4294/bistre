@@ -1,10 +1,15 @@
+use std::sync::atomic::AtomicBool;
+
 use bistre_protocol::{BackgroundTaskStatus, DiagnosticKey};
 
 use super::lifecycle::{
     CancelReason, TaskLifecycleEvent, TaskLifecycleMachine, TaskLifecycleState, TransitionEffect,
 };
 use super::*;
-use crate::agent::bg_task_io::{MAX_TAIL_BYTES, OutputAccumulator};
+use crate::{
+    agent::bg_task_io::{MAX_TAIL_BYTES, OutputAccumulator},
+    providers::trigger_cancel,
+};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -150,7 +155,7 @@ async fn short_shell_command_completes_synchronously_without_backgrounding() -> 
     let thread = storage.create_thread(None, "bg", bistre_protocol::ThreadMode::Act, None, None)?;
     let (tx, _rx) = broadcast::channel(32);
     let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(AtomicStopSignal::new());
     let out = mgr
         .run_or_background_shell(
             dir.path(),
@@ -179,7 +184,7 @@ async fn background_shell_task_persists_and_delivers_reactive_wakeup() -> TestRe
         storage.create_thread(None, "bg2", bistre_protocol::ThreadMode::Act, None, None)?;
     let (tx, _rx) = broadcast::channel(32);
     let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(AtomicStopSignal::new());
     let notifier = mgr.wakeup_notifier(&thread.id);
 
     let out = mgr
@@ -230,11 +235,11 @@ async fn sync_wait_cancellation_kills_child_and_leaves_zero_active_tasks() -> Te
     )?;
     let (tx, _rx) = broadcast::channel(16);
     let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(AtomicStopSignal::new());
     let cancel_clone = Arc::clone(&cancel);
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(80)).await;
-        cancel_clone.store(true, std::sync::atomic::Ordering::SeqCst);
+        trigger_cancel(&cancel_clone);
     });
 
     let err = mgr
@@ -273,7 +278,7 @@ async fn sync_wait_timeout_auto_promotes_and_delivers_wakeup() -> TestResult {
     )?;
     let (tx, _rx) = broadcast::channel(16);
     let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(AtomicStopSignal::new());
     let notifier = mgr.wakeup_notifier(&thread.id);
     let cmd = if cfg!(windows) {
         "ping -n 2 127.0.0.1 > NUL && echo promoted_ok"
@@ -326,7 +331,7 @@ async fn kill_all_and_drain_flushes_final_killed_record_before_returning() -> Te
     )?;
     let (tx, _rx) = broadcast::channel(32);
     let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(AtomicStopSignal::new());
     let out = mgr
         .run_or_background_shell(
             dir.path(),

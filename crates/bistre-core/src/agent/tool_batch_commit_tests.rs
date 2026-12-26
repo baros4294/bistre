@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 
 use bistre_protocol::{EngineEvent, NodeRole, ProviderProfile, ThreadMode, UnattendedPolicy};
 use bistre_storage::{CreateAgentRunParams, ToolIntentState};
@@ -102,7 +101,7 @@ impl BatchFixture {
                 services.now_unix_ms(),
             )?);
         }
-        let cancel_flag = Arc::new(AtomicBool::new(false));
+        let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
         let keys = KeyRing::default();
         let mut step_seq = 0_u32;
         Ok(execute_tool_batch(
@@ -610,7 +609,7 @@ async fn cancelled_read_only_prefetch_settles_steps_and_intents()
         "turn:prefetch-cancel".to_owned(),
         services.now_unix_ms(),
     )?);
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let policy = RunApprovalPolicy::INTERACTIVE;
 
     // Trigger cancellation as soon as prefetch journals its running steps in SQLite.
@@ -681,7 +680,7 @@ async fn tool_batch_rejects_missing_forged_expired_revoked_and_out_of_scope_capa
     let fx = BatchFixture::open()?;
     let wake = Arc::new(Notify::new());
     let services = fx.engine.stream_services(&wake)?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let keys = KeyRing::default();
     let policy = RunApprovalPolicy::INTERACTIVE;
     let helper = HelperContext {

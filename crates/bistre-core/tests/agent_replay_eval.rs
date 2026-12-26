@@ -735,8 +735,9 @@ async fn eval_power_suspend_resume_tool() -> EvalResult {
     srv_a.abort();
     env_a.shutdown().await?;
 
-    // Case B: WillSuspend quiesces the active worker before checkpointing; DidResume follows with
-    // zero illegal transition diagnostics.
+    // Case B: WillSuspend checkpoints active run to SleepPaused before quiescing with
+    // SuspendPause; DidResume reconciles the in-flight non-replay-safe Tier-2 tool to
+    // IndeterminateHalt with zero illegal transition diagnostics.
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
     let (release_tx, release_rx) = tokio::sync::oneshot::channel();
     let (env_b, srv_b) =
@@ -751,6 +752,7 @@ async fn eval_power_suspend_resume_tool() -> EvalResult {
         .engine
         .notify_power_event(SystemPowerEvent::WillSuspend)
         .await?;
+    assert_eq!(env_b.primary_run()?.status, RunStatus::SleepPaused);
     if release_tx.send(()).is_err() {
         tracing::debug!("case B blocking mcp server closed before release");
     }
@@ -758,16 +760,164 @@ async fn eval_power_suspend_resume_tool() -> EvalResult {
         .engine
         .notify_power_event(SystemPowerEvent::DidResume)
         .await?;
-    let (_c_b, f_b, events_b) = wait_for_run_finished(&mut rx_b, &env_b.thread_id).await?;
-    assert!(!f_b);
-    assert_eq!(env_b.primary_run()?.status, RunStatus::Cancelled);
+    let (c_b, f_b, events_b) = wait_for_run_finished(&mut rx_b, &env_b.thread_id).await?;
+    assert!(!c_b && !f_b);
+    assert_eq!(env_b.primary_run()?.status, RunStatus::IndeterminateHalt);
     assert!(!events_b.iter().any(|ev| matches!(
         ev,
         EngineEvent::DiagnosticRaised { detail_code: Some(code), .. }
-            if code.contains("indeterminate_halt->completed")
+            if code.contains("invalid_run_transition")
     )));
     srv_b.abort();
     env_b.shutdown().await
+}
+
+struct BlockingSafeToolTransport {
+    started: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+}
+
+impl bistre_core::run_machine::ToolExecutionTransport for BlockingSafeToolTransport {
+    fn execute_tool<'a>(
+        &'a self,
+        call: &'a StoredToolCall,
+        _args: &'a serde_json::Value,
+        risk: bistre_protocol::ToolRiskTier,
+        _cancel_flag: &'a bistre_core::AtomicStopSignal,
+    ) -> std::pin::Pin<
+        Box<
+            dyn Future<Output = bistre_protocol::BistreResult<bistre_core::ToolExecutionOutput>>
+                + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(async move {
+            let tx = bistre_protocol::lock_or_recover(&self.started, "blocking_safe_tool").take();
+            if let Some(tx) = tx {
+                if tx.send(()).is_err() {
+                    tracing::debug!("blocking safe tool start receiver dropped");
+                }
+                std::future::pending::<()>().await;
+            }
+            Ok(bistre_core::ToolExecutionOutput {
+                tool_name: call.name.clone(),
+                risk_tier: risk,
+                ok: true,
+                summary: "read ok".to_owned(),
+                output_text: "file contents".to_owned(),
+                diff_text: None,
+                checkpoint_id: None,
+                duration_ms: 0,
+                media_attachments: Vec::new(),
+                trust_policy: bistre_core::OutputTrustPolicy::default(),
+            })
+        })
+    }
+}
+
+#[tokio::test]
+async fn eval_power_suspend_resume_safe_run_auto_resumes() -> EvalResult {
+    let mut t1 = StreamOutcome::default();
+    t1.full_text = "Reading file.".to_owned();
+    t1.finish = Some(FinishKind::ToolUse);
+    t1.dispatched = true;
+    t1.tool_calls = vec![StoredToolCall {
+        call_id: "call_read_1".to_owned(),
+        name: "read".to_owned(),
+        arguments_json: r#"{"path":"notes.txt"}"#.to_owned(),
+        thought_signature: None,
+    }];
+    let mut t2 = StreamOutcome::default();
+    t2.full_text = "Completed cleanly after wake.".to_owned();
+    t2.finish = Some(FinishKind::Stop);
+    t2.dispatched = true;
+
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let tool_transport = Arc::new(BlockingSafeToolTransport {
+        started: std::sync::Mutex::new(Some(started_tx)),
+    });
+    let env = ReplayEnv::open_with_tools(
+        ScriptedTransport::primary_only(vec![Ok(t1), Ok(t2)]),
+        tool_transport,
+        &ReplayEngineSpec::new(1_700_009_350_000, "test-chat-model"),
+    )
+    .await?;
+    let mut rx = env.engine.subscribe_events();
+    env.engine
+        .send_and_stream_reply(env.thread_id.clone(), None, "Read notes".to_owned())
+        .await?;
+    tokio::time::timeout(Duration::from_secs(5), started_rx).await??;
+
+    env.engine
+        .notify_power_event(SystemPowerEvent::WillSuspend)
+        .await?;
+    let (c1, f1, events1) = wait_for_run_finished(&mut rx, &env.thread_id).await?;
+    assert!(!c1 && !f1);
+    assert_eq!(env.primary_run()?.status, RunStatus::SleepPaused);
+
+    env.engine
+        .notify_power_event(SystemPowerEvent::DidResume)
+        .await?;
+    let (c2, f2, events2) = wait_for_run_finished(&mut rx, &env.thread_id).await?;
+    assert!(!c2 && !f2);
+    assert_eq!(env.primary_run()?.status, RunStatus::Completed);
+    assert!(!events1.iter().chain(events2.iter()).any(|ev| matches!(
+        ev,
+        EngineEvent::DiagnosticRaised { detail_code: Some(code), .. }
+            if code.contains("invalid_run_transition")
+    )));
+    env.shutdown().await
+}
+
+#[tokio::test]
+async fn eval_power_user_cancel_on_sleep_paused_prevents_resume() -> EvalResult {
+    let mut t1 = StreamOutcome::default();
+    t1.full_text = "Reading file.".to_owned();
+    t1.finish = Some(FinishKind::ToolUse);
+    t1.dispatched = true;
+    t1.tool_calls = vec![StoredToolCall {
+        call_id: "call_read_cancel".to_owned(),
+        name: "read".to_owned(),
+        arguments_json: r#"{"path":"notes.txt"}"#.to_owned(),
+        thought_signature: None,
+    }];
+    let mut t2 = StreamOutcome::default();
+    t2.full_text = "Should never run.".to_owned();
+    t2.finish = Some(FinishKind::Stop);
+    t2.dispatched = true;
+
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let tool_transport = Arc::new(BlockingSafeToolTransport {
+        started: std::sync::Mutex::new(Some(started_tx)),
+    });
+    let env = ReplayEnv::open_with_tools(
+        ScriptedTransport::primary_only(vec![Ok(t1), Ok(t2)]),
+        tool_transport,
+        &ReplayEngineSpec::new(1_700_009_360_000, "test-chat-model"),
+    )
+    .await?;
+    let mut rx = env.engine.subscribe_events();
+    env.engine
+        .send_and_stream_reply(env.thread_id.clone(), None, "Read notes".to_owned())
+        .await?;
+    tokio::time::timeout(Duration::from_secs(5), started_rx).await??;
+
+    env.engine
+        .notify_power_event(SystemPowerEvent::OsTimeoutImminent)
+        .await?;
+    let (c1, f1, _) = wait_for_run_finished(&mut rx, &env.thread_id).await?;
+    assert!(!c1 && !f1);
+    assert_eq!(env.primary_run()?.status, RunStatus::SleepPaused);
+
+    assert!(env.engine.cancel_active_run(env.thread_id.clone()).await?);
+    assert_eq!(env.primary_run()?.status, RunStatus::Cancelled);
+    assert_eq!(
+        env.engine
+            .notify_power_event(SystemPowerEvent::DidResume)
+            .await?,
+        0
+    );
+    assert_eq!(env.primary_run()?.status, RunStatus::Cancelled);
+    env.shutdown().await
 }
 
 #[tokio::test]

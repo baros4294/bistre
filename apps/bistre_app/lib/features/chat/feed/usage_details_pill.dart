@@ -13,15 +13,14 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
-final RegExp _kUsageLtrTokenRe = RegExp(
-  r'(?<!\u2066)(?:[↑↓]\s*~?\d[\d.,]*[kKmM]?|~?\d[\d.,]*[kKmM]?[↑↓]|~?-?\$\d[\d.,]*)(?!\u2069)',
-);
-
-/// Wraps inherently LTR numeric, arrow-count, and currency spans in LRI (`\u2066...\u2069`).
-String isolateUsageLtrTokens(String text) => text.replaceAllMapped(
-  _kUsageLtrTokenRe,
-  (m) => bidiIsolateLtr(m.group(0)!),
-);
+/// Wraps a non-empty usage metric sequence in a single LRI run (`\u2066...\u2069`)
+/// so RTL preserves token order, without double-wrapping already-isolated strings.
+String isolateUsageLtrTokens(String text) {
+  if (text.isEmpty || (text.startsWith('\u2066') && text.endsWith('\u2069'))) {
+    return text;
+  }
+  return bidiIsolateLtr(text);
+}
 
 /// Interactive per-turn token, timing, and cost summary pill.
 /// Shows the compact meta summary at rest, a hover hint on pointer rest, and opens a

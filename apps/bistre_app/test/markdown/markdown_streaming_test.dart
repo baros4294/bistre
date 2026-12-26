@@ -1,5 +1,6 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/bridge/display_frame.dart';
+import 'package:bistre_app/design/layout/formatters.dart' show bidiIsolateRtl;
 import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -461,7 +462,7 @@ void main() {
         expect(btn(L10nKey.chatCodeWrap), findsOneWidget);
         expect(
           tester.widget<InkText>(find.byType(InkText)).data,
-          codeHeader(l10n.isolateLtr('rust'), 4),
+          '${l10n.isolateLtr('rust')} (${bidiIsolateRtl('4 أسطر')})',
         );
         l10n.setLocale('en');
 

@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::engine_runs::{utc_day_start_unix_ms, utc_now_unix_ms};
+use crate::engine_runs::utc_day_start_unix_ms;
 use crate::events::emit;
 use crate::{BistreResult, EngineEvent, InProcessEngine, SystemPowerEvent, agent, broadcast};
 
@@ -15,12 +15,6 @@ impl InProcessEngine {
         &self,
         event: SystemPowerEvent,
     ) -> BistreResult<u32> {
-        if matches!(
-            event,
-            SystemPowerEvent::WillSuspend | SystemPowerEvent::OsTimeoutImminent
-        ) {
-            self.quiesce_workers_for_suspend_async().await;
-        }
         let (power, storage, events_tx) = (
             Arc::clone(&self.power),
             Arc::clone(&self.storage),
@@ -31,18 +25,18 @@ impl InProcessEngine {
             reconcile_power_event_parts(&power, &storage, &events_tx, event, &live_threads)
         })
         .await?;
+        if matches!(
+            event,
+            SystemPowerEvent::WillSuspend | SystemPowerEvent::OsTimeoutImminent
+        ) {
+            self.quiesce_workers_for_suspend_async().await;
+        }
         Ok(self.finish_power_reconcile(&actions))
     }
 
     /// Reconciles durable runs and publishes `PowerStatusChanged` without re-broadcasting to
     /// `PowerCoordinator::subscribe()` so OS watcher tasks never feed back into themselves.
     pub fn reconcile_power_event(&self, event: SystemPowerEvent) -> BistreResult<u32> {
-        if matches!(
-            event,
-            SystemPowerEvent::WillSuspend | SystemPowerEvent::OsTimeoutImminent
-        ) {
-            self.quiesce_workers_for_suspend_sync();
-        }
         let live_threads = self.live_worker_threads();
         let actions = reconcile_power_event_parts(
             &self.power,
@@ -51,6 +45,12 @@ impl InProcessEngine {
             event,
             &live_threads,
         )?;
+        if matches!(
+            event,
+            SystemPowerEvent::WillSuspend | SystemPowerEvent::OsTimeoutImminent
+        ) {
+            self.quiesce_workers_for_suspend_sync();
+        }
         Ok(self.finish_power_reconcile(&actions))
     }
 
@@ -63,15 +63,12 @@ impl InProcessEngine {
         if live.is_empty() {
             return Vec::new();
         }
-        let now_ms = utc_now_unix_ms();
         match self.storage.list_agent_runs(None, true, 100) {
             Ok(runs) => runs
                 .into_iter()
                 .filter(|run| {
                     live.contains(&run.thread_id)
-                        && (run.status == bistre_protocol::RunStatus::Running
-                            || (run.status == bistre_protocol::RunStatus::BackoffWait
-                                && run.retry_after_ms.is_none_or(|t| t <= now_ms)))
+                        && run.status == bistre_protocol::RunStatus::SleepPaused
                 })
                 .map(|run| run.thread_id)
                 .collect(),

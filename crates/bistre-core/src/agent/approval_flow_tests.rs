@@ -364,11 +364,9 @@ async fn stop_ends_the_run_without_another_request() -> TestResult {
 /// auto-denies, and costs no polling; cancel still ends it at once.
 #[tokio::test(start_paused = true)]
 async fn an_approval_waits_without_a_time_limit_and_ends_on_cancel() {
-    use std::sync::atomic::AtomicBool;
-
     use crate::agent_tools::wait_for_decision;
 
-    let cancel = AtomicBool::new(false);
+    let cancel = crate::providers::AtomicStopSignal::new();
     let wake = tokio::sync::Notify::new();
     let (tx, rx) = tokio::sync::oneshot::channel();
     let wait = wait_for_decision(rx, &cancel, &wake);

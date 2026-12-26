@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/action_stream.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/layout/formatters.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -182,10 +183,11 @@ class InlineBranchCompareCard extends StatelessWidget {
     BistreLocalizationController l10n,
     BranchCompareFrame frame,
   ) {
-    final diffText = l10n.t(L10nKey.chatBranchCompareDiffSummary, {
-      'added': frame.addedLines,
-      'removed': frame.removedLines,
-    });
+    final diffText = formatBranchCompareDiffSummary(
+      l10n,
+      added: frame.addedLines,
+      removed: frame.removedLines,
+    );
     return bistreRow(
       [
         bistreWrap(

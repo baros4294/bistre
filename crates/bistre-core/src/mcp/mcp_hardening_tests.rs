@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use bistre_crypto::{LocalSecretVault, VaultKey};
@@ -274,7 +274,7 @@ async fn cancel_aborts_sse_task_poll_promptly() -> TestResult {
     .await?;
     let cfg = http_server("cancel-sse", sse_mock.base());
     let (_dir, vault) = open_vault()?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
     let cancel_bg = cancel.clone();
     tokio::spawn(async move {

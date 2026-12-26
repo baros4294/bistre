@@ -17,6 +17,7 @@ use crate::engine::run_machine::{
 use crate::events::{emit_logged, note_write};
 use crate::provider_backoff::ProviderBackoff;
 use crate::provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides};
+use crate::providers::AtomicStopSignal;
 use crate::replay_policy::{ReplayContext, StoredToolCall};
 pub(crate) use crate::turn_context::{
     StreamServices, UNLIMITED_RUN_STEPS, UnpricedAllowances, load_turn_context,
@@ -24,8 +25,8 @@ pub(crate) use crate::turn_context::{
 };
 use crate::wallet::SpendReservation;
 use crate::{
-    Arc, AtomicBool, DiagnosticKey, EngineEvent, GenerationParams, KeyRing, Ordering,
-    ProviderProfile, StorageHandle, Uuid, agent, broadcast, providers, registry,
+    Arc, DiagnosticKey, EngineEvent, GenerationParams, KeyRing, ProviderProfile, StorageHandle,
+    Uuid, agent, broadcast, providers, registry,
 };
 use bistre_protocol::run_machine::RunDisposition;
 
@@ -84,7 +85,7 @@ pub(super) struct DurableRun<'a> {
     pub(super) storage: &'a Arc<StorageHandle>,
     pub(super) services: &'a StreamServices,
     pub(super) events_tx: &'a broadcast::Sender<EngineEvent>,
-    pub(super) cancel_flag: &'a Arc<AtomicBool>,
+    pub(super) stop_signal: &'a Arc<AtomicStopSignal>,
     pub(super) thread_id: &'a str,
     pub(super) run_id: &'a str,
     pub(super) provider: &'a ProviderProfile,
@@ -161,7 +162,7 @@ impl DurableRun<'_> {
             .provider_backoff
             .remaining(&scope, Instant::now())
         {
-            Some(wait) => !sleep_or_wake(self.services, self.cancel_flag, &scope, wait).await,
+            Some(wait) => !sleep_or_wake(self.services, self.stop_signal, &scope, wait).await,
             None => true,
         }
     }
@@ -248,8 +249,8 @@ impl DurableRun<'_> {
                 provider: self.provider,
                 keys: self.keys,
                 model: self.model,
-                cancel_flag: self.cancel_flag,
-                approval_stop_flag: self.cancel_flag,
+                cancel_flag: self.stop_signal,
+                approval_stop_flag: self.stop_signal,
                 run_policy: &self.run_policy,
                 run_stepper: Some(&stepper),
             };
@@ -257,7 +258,7 @@ impl DurableRun<'_> {
                 self.storage,
                 self.services,
                 self.events_tx,
-                self.cancel_flag,
+                self.stop_signal,
                 &tool_catalog,
                 self.thread_id,
                 self.run_id,
@@ -333,7 +334,7 @@ impl DurableRun<'_> {
                         self.storage,
                         self.services,
                         self.events_tx,
-                        self.cancel_flag,
+                        self.stop_signal,
                         self.thread_id,
                         self.run_id,
                         leaf,
@@ -391,7 +392,7 @@ impl DurableRun<'_> {
                 storage: self.storage,
                 services: self.services,
                 events_tx: self.events_tx,
-                cancel_flag: self.cancel_flag,
+                cancel_flag: self.stop_signal,
                 thread_id: self.thread_id,
                 run_id: self.run_id,
                 parent_id: &self.current_parent_id,
@@ -403,16 +404,22 @@ impl DurableRun<'_> {
             let (cancelled, failed_key, cost) = crate::media_gen::run(&turn, route).await;
             let disp = RunDisposition::classify(cancelled, failed_key, None);
             let (st, tx, tid, rid) = (self.storage, self.events_tx, self.thread_id, self.run_id);
-            crate::turn_context::finish_run(
-                st,
-                tx,
-                tid,
-                rid,
-                disp.run_status(),
-                disp.error_key(),
-                0,
-                cost,
-            );
+            let suspend_paused = self.stop_signal.is_suspend_paused();
+            if !(suspend_paused && disp.run_status() != bistre_protocol::RunStatus::Completed) {
+                crate::turn_context::finish_run(
+                    st,
+                    tx,
+                    tid,
+                    rid,
+                    disp.run_status(),
+                    disp.error_key(),
+                    0,
+                    cost,
+                );
+            }
+            if suspend_paused {
+                return (self.current_stream_node_id, false, false);
+            }
             return (self.current_stream_node_id, cancelled, disp.is_failed());
         }
         let s = match Box::pin(run_effect_loop(initial_state, &mut self)).await {
@@ -426,13 +433,16 @@ impl DurableRun<'_> {
         };
         let (c, f, r) = (s.cancelled, s.failed_key, s.incomplete_reason);
         let disp = RunDisposition::classify(c, f, r);
+        if self.stop_signal.is_suspend_paused() {
+            return (self.current_stream_node_id, false, false);
+        }
         (self.current_stream_node_id, c, disp.is_failed())
     }
 }
 
 impl RunEffectAdapter for DurableRun<'_> {
     fn is_cancelled(&self) -> bool {
-        self.cancel_flag.load(Ordering::SeqCst)
+        self.stop_signal.is_stopped()
     }
 
     async fn handle_effect(
@@ -475,7 +485,7 @@ impl RunEffectAdapter for DurableRun<'_> {
                     self.storage,
                     self.services,
                     self.events_tx,
-                    self.cancel_flag,
+                    self.stop_signal,
                     target,
                     retry,
                 )
@@ -508,7 +518,7 @@ pub(crate) async fn execute_durable_stream_loop(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     events_tx: &broadcast::Sender<EngineEvent>,
-    cancel_flag: &Arc<AtomicBool>,
+    stop_signal: &Arc<AtomicStopSignal>,
     thread_id: &str,
     run_id: &str,
     current_parent_id: String,
@@ -547,7 +557,7 @@ pub(crate) async fn execute_durable_stream_loop(
         storage,
         services,
         events_tx,
-        cancel_flag,
+        stop_signal,
         thread_id,
         run_id,
         provider: &wired,

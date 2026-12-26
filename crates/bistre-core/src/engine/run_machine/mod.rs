@@ -22,6 +22,7 @@ pub use crate::durability::{
     PostDispatchCommit, ToolPreDispatchInput, begin_tool_pre_dispatch, finish_tool_post_dispatch,
 };
 pub use crate::durability::{RecoveryReport, recover_interrupted_runs};
+pub use crate::providers::AtomicStopSignal;
 pub use crate::replay_policy::{StoredToolCall, TurnOriginMeta};
 pub use crate::wire_stream::StreamOutcome;
 pub use bistre_protocol::finish::FinishKind;
