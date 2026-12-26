@@ -31,7 +31,7 @@ The agent loop (`crates/bistre-core/src/agent/` and `engine/engine_runs*.rs`) ru
 
 ### Tool Runtime and Trust Presets
 
-- **Built-in tools**: Workspace-scoped file read/write/patch (`imara-diff`), glob/ripgrep search (`ignore`, `globset`, `regex`), shell execution (with process job-object / process-group cleanup), web search/fetch (with SSRF and redirect validation), memory read/write, and checkpoint/rewind.
+- **Built-in tools**: Workspace-scoped file read/write/patch (`imara-diff`), glob/grep search (internal `.gitignore`-aware walker, DP glob matcher, `regex-lite`), shell execution (with process job-object / process-group cleanup), web search/fetch (with SSRF and redirect validation), memory read/write, and checkpoint/rewind.
 - **Trust presets and approvals**: Tool invocations pass through policy evaluation (`deny`, `ask`, or `allow`) governed by the active trust preset and per-run approval permits. Approvals can be revoked at runtime via `revoke_approvals` / `revoke_approvals_for_key`.
 - **Workspace hooks**: Project hooks are hashed and must be explicitly approved (`approve_workspace_hooks`) before execution; any digest change invalidates approval.
 

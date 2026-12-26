@@ -10,7 +10,7 @@
 use std::sync::LazyLock;
 
 use bistre_protocol::BistreResult;
-use regex::Regex;
+use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

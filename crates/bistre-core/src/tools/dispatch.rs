@@ -10,11 +10,11 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::tool_spill::{err_invalid, err_not_found, err_tier};
-use bistre_crypto::fs_confinement::{is_path_reparse_or_symlink, normalize_windows_verbatim};
+use crate::tools::glob::GlobMatcher;
+use crate::tools::walker::{WalkLimits, walk_workspace_files_with_limits};
+use bistre_crypto::fs_confinement::normalize_windows_verbatim;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use bistre_storage::StorageHandle;
-use globset::Glob;
-use ignore::WalkBuilder;
 use imara_diff::{Algorithm, BasicLineDiffPrinter, Diff, InternedInput, UnifiedDiffConfig};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -652,7 +652,7 @@ fn canonical_workspace_subpath(
 fn grep_file_lines(
     canon_root: &Path,
     rel: &str,
-    matcher: &regex::Regex,
+    matcher: &regex_lite::Regex,
     hits: &mut Vec<String>,
     total_bytes: &mut usize,
     capped: &mut bool,
@@ -705,41 +705,19 @@ fn walk_workspace_files(
     canon_root: &Path,
     workspace_root: &Path,
     started: Instant,
-    mut on_file: impl FnMut(String) -> std::ops::ControlFlow<()>,
+    on_file: impl FnMut(String) -> std::ops::ControlFlow<()>,
 ) -> bool {
-    let mut visited_entries: usize = 0;
-    for entry in WalkBuilder::new(search_root)
-        .follow_links(false)
-        .hidden(true)
-        .build()
-        .flatten()
-    {
-        visited_entries = visited_entries.saturating_add(1);
-        if visited_entries > MAX_WALK_ENTRIES || started.elapsed() >= MAX_WALK_DURATION {
-            return true;
-        }
-        let path = entry.path();
-        if !entry
-            .file_type()
-            .is_some_and(|ft| !ft.is_dir() && !ft.is_symlink())
-            || !matches!(is_path_reparse_or_symlink(path), Ok(false))
-        {
-            continue;
-        }
-        let rel = path
-            .strip_prefix(canon_root)
-            .or_else(|_| path.strip_prefix(workspace_root))
-            .unwrap_or(path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if is_forbidden_secret_path(&rel) {
-            continue;
-        }
-        if on_file(rel).is_break() {
-            return false;
-        }
-    }
-    false
+    walk_workspace_files_with_limits(
+        search_root,
+        canon_root,
+        workspace_root,
+        started,
+        WalkLimits {
+            max_entries: MAX_WALK_ENTRIES,
+            max_duration: MAX_WALK_DURATION,
+        },
+        on_file,
+    )
 }
 
 /// Zero-fork in-process workspace search honoring `.gitignore`.
@@ -754,9 +732,7 @@ pub fn tool_grep(
     if pattern.len() > 1024 {
         return Err(err_invalid("invalid_grep_regex"));
     }
-    let matcher: regex::Regex = pattern
-        .parse()
-        .map_err(|_| err_invalid("invalid_grep_regex"))?;
+    let matcher = regex_lite::Regex::new(pattern).map_err(|_| err_invalid("invalid_grep_regex"))?;
 
     let mut hits = Vec::new();
     let mut total_bytes: usize = 0;
@@ -806,9 +782,7 @@ pub fn tool_grep(
 /// Zero-fork in-process workspace glob matcher honoring `.gitignore`.
 pub fn tool_glob(workspace_root: &Path, pattern: &str) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
-    let matcher = Glob::new(pattern)
-        .map_err(|_| err_invalid("invalid_glob"))?
-        .compile_matcher();
+    let matcher = GlobMatcher::new(pattern, false).map_err(|_| err_invalid("invalid_glob"))?;
 
     let canon_root = canonical_workspace_subpath(workspace_root, None)?;
     let mut files = Vec::new();
