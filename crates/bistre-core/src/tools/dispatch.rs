@@ -268,7 +268,7 @@ pub(crate) fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
     }
 
     tools.extend(crate::fs_tools::schemas(include_write_tools));
-    tools.sort_by(|a, b| {
+    bistre_protocol::sort_by_thin(&mut tools, &mut |a, b| {
         let an = a.get("name").and_then(Value::as_str).unwrap_or("");
         let bn = b.get("name").and_then(Value::as_str).unwrap_or("");
         an.cmp(bn)

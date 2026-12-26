@@ -55,7 +55,7 @@ pub(crate) fn parse_models_payload(
         ProviderDialect::Unknown => {}
     }
 
-    out.sort_by(|a, b| a.id.cmp(&b.id));
+    bistre_protocol::sort_by_thin(&mut out, &mut |a, b| a.id.cmp(&b.id));
     out.dedup_by(|a, b| a.id == b.id);
     out
 }
