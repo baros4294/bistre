@@ -1,6 +1,6 @@
 //! Integration tests for deterministic engine shutdown teardown:
 //! draining promoted background task supervisors, draining stdio MCP servers,
-//! and setting `storage.clean_shutdown` truthfully when runs time out.
+//! and writing the `.clean` sidecar sentinel truthfully when runs time out.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -75,12 +75,14 @@ async fn shutdown_inner_persists_promoted_bg_task_and_marks_storage_clean() -> T
     engine.shutdown().await?;
     drop(engine);
 
+    let sentinel = bistre_storage::durability::clean_shutdown_sentinel_path(&db_path);
+    assert!(std::fs::symlink_metadata(&sentinel)?.is_file());
     let reopened = StorageHandle::open(&db_path)?;
     assert!(reopened.boot_integrity_skipped());
-    assert_eq!(
-        reopened.get_kv_meta(bistre_storage::KV_CLEAN_SHUTDOWN_KEY)?,
-        None
-    );
+    assert!(matches!(
+        std::fs::symlink_metadata(&sentinel),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound
+    ));
     let tasks = reopened.list_background_tasks(Some(&thread.id), 10)?;
     let [task] = tasks.as_slice() else {
         return Err(format!("expected 1 persisted bg task, got {}", tasks.len()).into());

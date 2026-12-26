@@ -118,9 +118,6 @@ pub const DEFAULT_WORKSPACE_ID: &str = "00000000-0000-7000-8000-000000000001";
 const KV_APP_SETTINGS_KEY: &str = "app_settings_v1";
 const KV_PROVIDERS_SEEDED_KEY: &str = "providers_seeded_v1";
 const KV_OPENROUTER_SEEDED_KEY: &str = "providers_seeded_openrouter";
-/// `kv_meta` key recording that the previous shutdown drained cleanly and truncated the WAL.
-pub const KV_CLEAN_SHUTDOWN_KEY: &str = "storage.clean_shutdown";
-pub(crate) const CLEAN_SHUTDOWN_MARKER_VALUE: &str = "1";
 
 pub use bistre_protocol::{CheckpointStats, StorageHealth};
 
@@ -141,46 +138,22 @@ const WRITER_QUEUE_CAPACITY: usize = 256;
 
 fn shutdown_writer_conn(
     conn: &Connection,
+    db_path: &Path,
     read_pool: &ReadPool,
     mark_clean: bool,
 ) -> BistreResult<CheckpointStats> {
-    if !mark_clean {
-        return durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(read_pool));
-    }
-    // Stage the clean-shutdown marker under `synchronous = NORMAL` so it joins the single
-    // `wal_checkpoint(TRUNCATE)` below (one durable fsync of the main DB instead of three).
-    // If the checkpoint fails, clear the marker before propagating the error.
-    let prior_sync: i64 = conn
-        .pragma_query_value(None, "synchronous", |r| r.get(0))
-        .unwrap_or(2);
-    if prior_sync > 1 {
-        durability::exec_batch(conn, "PRAGMA synchronous = NORMAL;")?;
-    }
-    let write_res =
-        boot_snapshot::set_kv_meta_on(conn, KV_CLEAN_SHUTDOWN_KEY, CLEAN_SHUTDOWN_MARKER_VALUE);
-    if prior_sync > 1 {
-        let restore_res = durability::exec_batch(conn, "PRAGMA synchronous = FULL;");
-        write_res?;
-        restore_res?;
+    let stats = durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(read_pool))?;
+    if mark_clean {
+        durability::write_clean_shutdown_sentinel(db_path)?;
     } else {
-        write_res?;
+        durability::remove_clean_shutdown_sentinel(db_path);
     }
-    match durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(read_pool)) {
-        Ok(stats) => Ok(stats),
-        Err(err) => {
-            if let Err(clear_err) = boot_snapshot::delete_kv_meta_on(conn, KV_CLEAN_SHUTDOWN_KEY) {
-                tracing::debug!(
-                    error = %clear_err,
-                    "failed to clear clean_shutdown marker after checkpoint error"
-                );
-            }
-            Err(err)
-        }
-    }
+    Ok(stats)
 }
 
 fn spawn_writer_thread(
     conn: Connection,
+    db_path: PathBuf,
     read_pool: ReadPool,
 ) -> BistreResult<(mpsc::SyncSender<WriterMessage>, JoinHandle<()>)> {
     let (tx, rx) = mpsc::sync_channel::<WriterMessage>(WRITER_QUEUE_CAPACITY);
@@ -193,7 +166,7 @@ fn spawn_writer_thread(
                     WriterMessage::Execute(task) => task(&mut slot),
                     WriterMessage::Shutdown { mark_clean, reply } => {
                         let stats = match slot.as_ref() {
-                            Some(c) => shutdown_writer_conn(c, &read_pool, mark_clean),
+                            Some(c) => shutdown_writer_conn(c, &db_path, &read_pool, mark_clean),
                             None => Err(writer_poisoned_error()),
                         };
                         drop(slot.take());
@@ -231,7 +204,7 @@ pub struct StorageHandle {
     /// Set to `true` when live restore fails both swap and rollback, leaving the writer slot `None`.
     writer_poisoned: Arc<AtomicBool>,
     /// Set to `true` when cold-boot synchronous `verify_db_integrity` was skipped via a valid
-    /// `storage.clean_shutdown` marker.
+    /// `<db_path>.clean` sidecar sentinel.
     boot_integrity_skipped: bool,
     /// Set to `true` once shutdown or drop begins so deferred background readers exit early.
     shutting_down: Arc<AtomicBool>,
@@ -254,7 +227,8 @@ impl StorageHandle {
         let db_path = db_path.to_path_buf();
         let opened = boot_snapshot::open_and_init_writer(&db_path, fast_test_sync)?;
         let read_pool = ReadPool::new(db_path.clone());
-        let (writer_tx, handle) = spawn_writer_thread(opened.conn, read_pool.clone())?;
+        let (writer_tx, handle) =
+            spawn_writer_thread(opened.conn, db_path.clone(), read_pool.clone())?;
         Ok(Arc::new(Self {
             db_path,
             writer_tx,
@@ -273,7 +247,7 @@ impl StorageHandle {
     }
 
     /// Returns `true` when cold-boot skipped synchronous `verify_db_integrity` because a valid
-    /// `storage.clean_shutdown` marker was present and consumed on open.
+    /// `<db_path>.clean` sidecar sentinel was present and consumed on open.
     #[must_use]
     pub fn boot_integrity_skipped(&self) -> bool {
         self.boot_integrity_skipped
@@ -504,14 +478,14 @@ impl StorageHandle {
         self.write(move |conn| boot_snapshot::delete_kv_meta_on(conn, &key))
     }
 
-    /// Drains pooled readers and the single-writer actor, truncates the WAL file, and records
-    /// `storage.clean_shutdown` on success.
+    /// Drains pooled readers and the single-writer actor, truncates the WAL file, and writes
+    /// the private `<db_path>.clean` sidecar sentinel on success.
     pub fn shutdown(&self) -> BistreResult<CheckpointStats> {
         self.shutdown_with_clean_marker(true)
     }
 
-    /// Drains pooled readers and the single-writer actor, truncates the WAL file, and records
-    /// `storage.clean_shutdown` only when `mark_clean` is `true` and the WAL checkpoint succeeds.
+    /// Drains pooled readers and the single-writer actor, truncates the WAL file, and writes
+    /// `<db_path>.clean` only when `mark_clean` is `true` and the WAL checkpoint succeeds.
     pub fn shutdown_with_clean_marker(&self, mark_clean: bool) -> BistreResult<CheckpointStats> {
         self.shutting_down.store(true, Ordering::Release);
         let _quiesce = self.read_pool.quiesce();
