@@ -1439,13 +1439,6 @@
       "max_chars": 40,
       "placeholders": {}
     },
-    "chat.details.default_summary": {
-      "message": "Details",
-      "context": "Default label for a collapsible Markdown details block without a summary",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "chat.diag.provider_reason": {
       "message": "The provider said: {reason}",
       "context": "Second line of a provider error: what the provider itself said; {reason} is its message, shown as is",
@@ -1803,13 +1796,6 @@
       "max_chars": 64,
       "placeholders": {}
     },
-    "chat.fix.sync_settings": {
-      "message": "Sync settings",
-      "context": "Button on a sync diagnostic notice that opens Settings > Updates & Storage at Sync",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "chat.fix.tool_permissions": {
       "message": "Tool permissions",
       "context": "Button on a tool policy diagnostic notice that opens Settings > Agent at Tool permissions",
@@ -1838,27 +1824,6 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "chat.inspector.clear_confirm": {
-      "message": "Press again to clear",
-      "context": "The Clear messages button after one press: a second press deletes every message",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "chat.inspector.clear_messages": {
-      "message": "Clear messages",
-      "context": "Chat details button: delete every message of this chat and keep the chat",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "chat.inspector.conversation_actions": {
-      "message": "Conversation actions",
-      "context": "Collapsible section header in Chat parameters for maintenance and export actions",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
     "chat.inspector.export_html": {
       "message": "Export HTML (Print / PDF)",
       "context": "Export thread as print-ready HTML button",
@@ -1885,81 +1850,6 @@
       "context": "Section header for Markdown and JSON chat export",
       "tone": "calm_editorial",
       "max_chars": 40,
-      "placeholders": {}
-    },
-    "chat.inspector.generation_custom_count": {
-      "message": "{count} custom",
-      "context": "Compact badge on the Generation parameters disclosure showing how many numeric overrides are active",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "chat.inspector.generation_params": {
-      "message": "Generation parameters",
-      "context": "Collapsible section header in Chat parameters for temperature, max output tokens, and top P",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "chat.inspector.no_project": {
-      "message": "No project",
-      "context": "Chat settings drawer: choice keeping the chat outside every project",
-      "tone": "concise_action",
-      "max_chars": 14,
-      "placeholders": {}
-    },
-    "chat.inspector.override_prompt": {
-      "message": "System prompt override",
-      "context": "Per-chat system prompt override editor label",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "chat.inspector.override_prompt_hint": {
-      "message": "Leave empty to inherit the active assistant prompt...",
-      "context": "Placeholder for per-chat system prompt override",
-      "tone": "calm_editorial",
-      "max_chars": 90,
-      "placeholders": {}
-    },
-    "chat.inspector.project": {
-      "message": "Project",
-      "context": "Chat settings drawer: label of the project the chat belongs to",
-      "tone": "concise_action",
-      "max_chars": 11,
-      "placeholders": {}
-    },
-    "chat.inspector.reset_params": {
-      "message": "Reset overrides",
-      "context": "Button clearing all per-chat parameter overrides",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "chat.inspector.summarize_new_chat": {
-      "message": "Summarize into a new chat",
-      "context": "Chat details button: summarize this chat and continue in a new chat that starts from the summary",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "chat.inspector.title": {
-      "message": "Chat parameters",
-      "context": "Title of right-side collapsible chat inspector drawer",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "chat.inspector.usage_title": {
-      "message": "Chat usage",
-      "context": "Section header in Studio Chat tab for active chat token and cost readout",
-      "tone": "concise_action",
-      "max_chars": 32,
       "placeholders": {}
     },
     "chat.jump_to_latest": {
@@ -3022,13 +2912,6 @@
       "max_chars": 96,
       "placeholders": {}
     },
-    "chat.open_here": {
-      "message": "Open here",
-      "context": "Open split-view thread in primary pane",
-      "tone": "calm_editorial",
-      "max_chars": 21,
-      "placeholders": {}
-    },
     "chat.peek.hidden_steps": {
       "message": "{count, plural, one{1 earlier step hidden} other{{count} earlier steps hidden}}",
       "context": "Tail window truncation note inside unified drawer",
@@ -3065,20 +2948,6 @@
       "context": "Subtle badge when provider returned a verified thought signature",
       "tone": "concise_action",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "chat.persistent_mode": {
-      "message": "Persistent",
-      "context": "Per-chat persistent completion mode toggle label",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "chat.persistent_mode_hint": {
-      "message": "Auto-continues cut-off replies and verifies multi-step goals until complete.",
-      "context": "Description under Persistent mode switch in composer tools popover",
-      "tone": "calm_editorial",
-      "max_chars": 120,
       "placeholders": {}
     },
     "chat.pin_context_start": {
@@ -3550,20 +3419,6 @@
       "max_chars": 64,
       "placeholders": {}
     },
-    "chat.tools.prefill_label": {
-      "message": "Start the reply with",
-      "context": "Label for optional assistant reply prefix input in composer tools popover",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "chat.tools.prefill_placeholder": {
-      "message": "Optional opening text for the reply...",
-      "context": "Placeholder for optional reply prefill input",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
     "chat.tools.reset_to_global": {
       "message": "Use global",
       "context": "Action to clear per-assistant tool overrides",
@@ -3667,13 +3522,6 @@
         }
       }
     },
-    "chat.undo_compaction": {
-      "message": "Undo shortening",
-      "context": "Button reverting a compaction summary node back to full history",
-      "tone": "concise_action",
-      "max_chars": 26,
-      "placeholders": {}
-    },
     "chat.unpin_reply": {
       "message": "Unpin reply",
       "context": "Action to remove a pin from a message inside the current chat",
@@ -3771,37 +3619,6 @@
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
-    },
-    "composer.goal.clear": {
-      "message": "Clear goal",
-      "context": "Button that removes the chat goal",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "composer.goal.done": {
-      "message": "Goal done: {goal}",
-      "context": "Strip above the composer after the model marked the goal complete",
-      "tone": "calm_editorial",
-      "max_chars": 200,
-      "placeholders": {
-        "goal": {
-          "type": "string",
-          "example": "Port the parser tests"
-        }
-      }
-    },
-    "composer.goal.open": {
-      "message": "Goal: {goal}",
-      "context": "Strip above the composer naming the chat goal the model works toward",
-      "tone": "calm_editorial",
-      "max_chars": 200,
-      "placeholders": {
-        "goal": {
-          "type": "string",
-          "example": "Port the parser tests"
-        }
-      }
     },
     "composer.live_voice_connecting": {
       "message": "Connecting live voice...",
@@ -4011,32 +3828,6 @@
       "max_chars": 20,
       "placeholders": {}
     },
-    "composer.prompts.fill_hint_multi": {
-      "message": "Enter next field · Enter on last or Ctrl+Enter inserts",
-      "context": "Keyboard hint in variable-fill dialog when multiple fields exist",
-      "tone": "calm_editorial",
-      "max_chars": 72,
-      "placeholders": {}
-    },
-    "composer.prompts.fill_hint_single": {
-      "message": "Enter or Ctrl+Enter to insert",
-      "context": "Keyboard hint in variable-fill dialog when one field exists",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.prompts.fill_title": {
-      "message": "Fill prompt: {title}",
-      "context": "Dialog title when filling template variables before inserting into composer",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {
-        "title": {
-          "type": "String",
-          "example": "Code review"
-        }
-      }
-    },
     "composer.prompts.hide": {
       "message": "Hide",
       "context": "Action button to hide a built-in prompt template",
@@ -4047,13 +3838,6 @@
     "composer.prompts.import": {
       "message": "Import",
       "context": "Button in prompt picker to import custom prompts from JSON",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "composer.prompts.insert": {
-      "message": "Insert",
-      "context": "Primary button in variable-fill dialog to insert resolved prompt into composer",
       "tone": "concise_action",
       "max_chars": 20,
       "placeholders": {}
@@ -4076,13 +3860,6 @@
       "message": "New prompt",
       "context": "Button in prompt picker to create a new reusable prompt",
       "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "composer.prompts.preview": {
-      "message": "Preview",
-      "context": "Label above live rendered prompt preview in variable-fill dialog",
-      "tone": "calm_editorial",
       "max_chars": 24,
       "placeholders": {}
     },
@@ -4142,18 +3919,6 @@
       "max_chars": 16,
       "placeholders": {}
     },
-    "composer.prompts.vars_badge": {
-      "message": "{count, plural, one{1 field} other{{count} fields}}",
-      "context": "Badge showing how many template variables a prompt contains",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
     "composer.queue_action": {
       "message": "Queue",
       "context": "Button label to enqueue a mid-stream steering message",
@@ -4189,13 +3954,6 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "composer.slash.compact_desc": {
-      "message": "Shorten the chat; add words to say what to keep",
-      "context": "Description for /compact slash command; words typed after the command tell the summary what to keep",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
     "composer.slash.continue_desc": {
       "message": "Continue the last reply",
       "context": "Slash command menu: /continue asks the model to go on from its last reply",
@@ -4217,13 +3975,6 @@
       "max_chars": 80,
       "placeholders": {}
     },
-    "composer.slash.goal_desc": {
-      "message": "Set the chat’s goal; /goal alone clears it",
-      "context": "Slash command menu: /goal sets the chat goal; typed alone it clears the goal",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
     "composer.slash.guide_desc": {
       "message": "Regenerate the last reply the way you describe",
       "context": "Slash command menu: /guide regenerates the last reply in the direction typed after it",
@@ -4236,13 +3987,6 @@
       "context": "Description for /rewind slash command: removes the last message you sent and everything after it",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.slash.summarize_desc": {
-      "message": "Summarize this chat into a new one",
-      "context": "Slash command menu: /summarize continues in a new chat that starts from a summary",
-      "tone": "calm_editorial",
-      "max_chars": 80,
       "placeholders": {}
     },
     "composer.slash.tree_desc": {
@@ -5131,20 +4875,6 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "palette.section.projects": {
-      "message": "Projects",
-      "context": "Command menu project list heading",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "palette.split_view": {
-      "message": "Toggle split view",
-      "context": "Command palette action to toggle side-by-side split view",
-      "tone": "calm_editorial",
-      "max_chars": 34,
-      "placeholders": {}
-    },
     "placeholder.amount_usd": {
       "message": "Amount",
       "context": "Generic placeholder for spending limit dollar amount textbox",
@@ -5235,84 +4965,6 @@
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
-    },
-    "project.workspace.chats": {
-      "message": "Project chats",
-      "context": "Section heading for chats belonging to the open project workspace",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "project.workspace.chats_empty": {
-      "message": "No chats in this project yet. Start a new chat to use this folder and its instructions.",
-      "context": "Empty state for the chats section in a project workspace",
-      "tone": "calm_editorial",
-      "max_chars": 140,
-      "placeholders": {}
-    },
-    "project.workspace.instructions_set": {
-      "message": "Instructions set",
-      "context": "Status badge showing that the project has custom instructions configured",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "project.workspace.memories": {
-      "message": "Project memories",
-      "context": "Section heading for project-scoped memories in a project workspace",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "project.workspace.memories_empty": {
-      "message": "No project memories yet. Add a note above so every chat in this project recalls it.",
-      "context": "Empty state for the memories section in a project workspace",
-      "tone": "calm_editorial",
-      "max_chars": 140,
-      "placeholders": {}
-    },
-    "project.workspace.memory_count": {
-      "message": "{count, plural, =0{0 items} one{1 item} other{{count} items}}",
-      "context": "Count of saved memories in the project workspace header",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "project.workspace.memory_placeholder": {
-      "message": "Add a memory for {name}...",
-      "context": "Placeholder in the project memory input field",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "bistre"
-        }
-      }
-    },
-    "project.workspace.settings": {
-      "message": "Project settings",
-      "context": "Collapsible section heading for project folder, instructions, and hooks",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "project.workspace.thread_count": {
-      "message": "{count, plural, =0{0 chats} one{1 chat} other{{count} chats}}",
-      "context": "Count of chats in the project workspace header",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
     },
     "provider.action.clear_key": {
       "message": "Remove key",
@@ -5571,62 +5223,6 @@
       "max_chars": 40,
       "placeholders": {}
     },
-    "provider.import_action": {
-      "message": "Add",
-      "context": "Button that adds the provider from the pasted share code",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
-    "provider.import_confirm_key": {
-      "message": "Import with API key",
-      "context": "Confirm button label when importing a provider share code that contains an API key",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "provider.import_invalid": {
-      "message": "This code can't be read. Copy it again and paste the whole code.",
-      "context": "Inline error under the share code field when core rejects the code; says what to do next",
-      "tone": "calm_editorial",
-      "max_chars": 90,
-      "placeholders": {}
-    },
-    "provider.import_key_warning": {
-      "message": "This code includes an API key. Import only from someone you trust.",
-      "context": "Security warning shown when pasting a provider share code that embeds an API key",
-      "tone": "calm_editorial",
-      "max_chars": 120,
-      "placeholders": {}
-    },
-    "provider.import_placeholder": {
-      "message": "Paste share code",
-      "context": "Example placeholder of a provider share code (keep the ai-provider:v1: prefix as is)",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "provider.import_security_note": {
-      "message": "Custom headers are never included. Import codes only from trusted sources.",
-      "context": "Security note on the provider share code import card",
-      "tone": "calm_editorial",
-      "max_chars": 120,
-      "placeholders": {}
-    },
-    "provider.import_share_code": {
-      "message": "Import share code",
-      "context": "Button in Providers & Keys that opens the share code import card",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "provider.import_title": {
-      "message": "Add from a share code",
-      "context": "Section title in Add provider: paste a code copied from another device to add that provider",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
     "provider.key.add_action": {
       "message": "Add key",
       "context": "Button adding another API key to a provider key ring",
@@ -5875,41 +5471,6 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "provider.share_config": {
-      "message": "Copy share code",
-      "context": "Copies a code another device can paste to add this provider; the API key is left out unless the switch beside it is on",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "provider.share_key_warning": {
-      "message": "This share code contains your raw API key unencrypted. Anyone with it can spend on your account.",
-      "context": "Security warning shown when Include the API key is turned on before copying a share code",
-      "tone": "calm_editorial",
-      "max_chars": 140,
-      "placeholders": {}
-    },
-    "provider.share_strip_note": {
-      "message": "API keys and custom headers are omitted unless you turn on Include the API key.",
-      "context": "Security note explaining what provider share codes exclude by default",
-      "tone": "calm_editorial",
-      "max_chars": 120,
-      "placeholders": {}
-    },
-    "provider.share_with_key": {
-      "message": "Include the API key",
-      "context": "Switch beside Copy share code: also puts the provider's API key in the copied code",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "provider.share_with_key_hint": {
-      "message": "Anyone with the code can use the key and spend on it.",
-      "context": "Warning under the Include the API key switch: the cost and privacy risk of sharing a key",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
     "provider.status.active": {
       "message": "Active",
       "context": "Badge indicating active selected provider",
@@ -6102,13 +5663,6 @@
       "context": "Empty-state prompt inside the global search modal before typing",
       "tone": "diagnostic",
       "max_chars": 64,
-      "placeholders": {}
-    },
-    "search.filter_all_projects": {
-      "message": "All projects",
-      "context": "Filter chip showing hits from all projects in global search",
-      "tone": "concise_action",
-      "max_chars": 28,
       "placeholders": {}
     },
     "search.filter_all_roles": {
@@ -7628,74 +7182,6 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "settings.assistant.custom_emoji": {
-      "message": "Custom emoji",
-      "context": "Label for the optional single-emoji icon field on an assistant",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.assistant.custom_emoji_placeholder": {
-      "message": "Type or paste an emoji",
-      "context": "Placeholder inside the assistant custom emoji field",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.assistant.tools_custom_hint": {
-      "message": "Override global tool access, web search, and permissions for this assistant.",
-      "context": "Description under Custom tool settings toggle",
-      "tone": "calm_editorial",
-      "max_chars": 128,
-      "placeholders": {}
-    },
-    "settings.assistant.tools_custom_toggle": {
-      "message": "Custom tool settings",
-      "context": "Toggle enabling per-assistant tool overrides",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.assistant.tools_heading": {
-      "message": "Agent tools",
-      "context": "Section heading in assistant editor for per-assistant tool settings",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.assistant.tools_inherit": {
-      "message": "Global",
-      "context": "Option indicating a tool setting inherits the global default",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.assistants.copy_name": {
-      "message": "{name} (copy)",
-      "context": "Name given to a duplicated assistant",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Writer"
-        }
-      }
-    },
-    "settings.assistants.create_action": {
-      "message": "Add assistant",
-      "context": "Submit button creating custom assistant",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.create_title": {
-      "message": "Create custom assistant",
-      "context": "Form heading inside Assistants settings tab",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
     "settings.assistants.default_model": {
       "message": "Default model",
       "context": "Optional default model bound to an assistant",
@@ -7707,177 +7193,6 @@
       "message": "Default provider",
       "context": "Optional default provider bound to an assistant",
       "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.assistants.delete_action": {
-      "message": "Delete assistant",
-      "context": "Action deleting an assistant",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.delete_confirm": {
-      "message": "Press again to delete",
-      "context": "Settings > Assistants: delete button label after first press while awaiting confirmation",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.assistants.delete_named": {
-      "message": "Delete {name}",
-      "context": "Accessible label for deleting a specific assistant row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Researcher"
-        }
-      }
-    },
-    "settings.assistants.duplicate": {
-      "message": "Duplicate",
-      "context": "Assistant editor button: make a copy of this assistant",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.edit_named": {
-      "message": "Edit {name}",
-      "context": "Accessible label for editing a specific assistant row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Researcher"
-        }
-      }
-    },
-    "settings.assistants.edit_title": {
-      "message": "Edit assistant",
-      "context": "Heading when editing an existing assistant",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.assistants.greeting": {
-      "message": "Opening message",
-      "context": "Assistant editor field: the reply each new chat with the assistant starts with",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.assistants.greeting_hint": {
-      "message": "New chats with this assistant start with this reply.",
-      "context": "Description under the opening message field",
-      "tone": "calm_editorial",
-      "max_chars": 100,
-      "placeholders": {}
-    },
-    "settings.assistants.greeting_placeholder": {
-      "message": "Opening greeting message",
-      "context": "Placeholder of the opening message field",
-      "tone": "calm_editorial",
-      "max_chars": 60,
-      "placeholders": {}
-    },
-    "settings.assistants.icon_label": {
-      "message": "Assistant icon",
-      "context": "Optional icon label in assistant editor",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.assistants.instructions_label": {
-      "message": "Instructions",
-      "context": "Settings > Assistants > editor: label of the instructions field",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.max_tokens": {
-      "message": "Max output tokens",
-      "context": "Generation max output tokens label",
-      "tone": "calm_editorial",
-      "max_chars": 44,
-      "placeholders": {}
-    },
-    "settings.assistants.model_default_not_sent": {
-      "message": "Model default (not sent)",
-      "context": "Description shown when temperature or top-p override switch is turned off",
-      "tone": "calm_editorial",
-      "max_chars": 44,
-      "placeholders": {}
-    },
-    "settings.assistants.name_label": {
-      "message": "Name",
-      "context": "Settings > Assistants > editor: label of the name field",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.name_placeholder": {
-      "message": "Assistant name",
-      "context": "Input placeholder for new assistant name",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.assistants.params_default": {
-      "message": "Default",
-      "context": "Value label when numeric generation parameter is unset",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.prompt_placeholder": {
-      "message": "System instructions for this assistant",
-      "context": "Input placeholder for assistant system prompt",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.assistants.save_action": {
-      "message": "Save changes",
-      "context": "Primary button saving assistant edits",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.subtitle_label": {
-      "message": "Description",
-      "context": "Settings > Assistants > editor: label of the short description field",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.subtitle_placeholder": {
-      "message": "Short role description",
-      "context": "Input placeholder for new assistant description",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.assistants.temperature": {
-      "message": "Temperature",
-      "context": "Generation temperature parameter label",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.assistants.top_p": {
-      "message": "Top P",
-      "context": "Nucleus sampling top-p parameter label",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.use_global_default": {
-      "message": "Use app default",
-      "context": "Option inheriting global active provider/model",
-      "tone": "concise_action",
       "max_chars": 40,
       "placeholders": {}
     },
@@ -7902,183 +7217,11 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.budget.breakdown_daily_bar_semantics": {
-      "message": "{day}, {cost}, {requests, plural, one{1 request} other{{requests} requests}}",
-      "context": "Screen-reader label for one day bar in the Wallet Shield daily spend strip",
-      "tone": "diagnostic",
-      "max_chars": 80,
-      "placeholders": {
-        "day": {
-          "type": "string",
-          "example": "2026-01-01"
-        },
-        "cost": {
-          "type": "string",
-          "example": "$0.12"
-        },
-        "requests": {
-          "type": "int",
-          "example": "4"
-        }
-      }
-    },
-    "settings.budget.breakdown_daily_heading": {
-      "message": "Daily spend",
-      "context": "Heading above the daily settled spend bar chart strip in Safety & Budget settings",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_empty": {
-      "message": "No settled spend in this range yet.",
-      "context": "Empty state inside Safety & Budget spend breakdown when no settled ledger rows match the selected range",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_group_hint": {
-      "message": "Group spend rows by {group}",
-      "context": "Hover hint for a spend breakdown grouping chip",
-      "tone": "concise_action",
-      "max_chars": 72,
-      "placeholders": {
-        "group": {
-          "type": "string",
-          "example": "Model"
-        }
-      }
-    },
-    "settings.budget.breakdown_group_model": {
-      "message": "Model",
-      "context": "Spend breakdown grouping chip: group settled spend by model",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_group_provider": {
-      "message": "Provider",
-      "context": "Spend breakdown grouping chip: group settled spend by provider",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_group_purpose": {
-      "message": "Purpose",
-      "context": "Spend breakdown grouping chip: group settled spend by request purpose",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_heading": {
-      "message": "Spend breakdown",
-      "context": "Section heading for on-demand spend breakdown in Safety & Budget settings",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_range_30d": {
-      "message": "30 days",
-      "context": "Spend breakdown time range chip: last 30 days",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_range_7d": {
-      "message": "7 days",
-      "context": "Spend breakdown time range chip: last 7 days",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_range_all": {
-      "message": "All time",
-      "context": "Spend breakdown time range chip: all recorded history",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_range_hint": {
-      "message": "Filter settled spend totals to {range}",
-      "context": "Hover hint for a spend breakdown time range chip",
-      "tone": "concise_action",
-      "max_chars": 80,
-      "placeholders": {
-        "range": {
-          "type": "string",
-          "example": "30 days"
-        }
-      }
-    },
-    "settings.budget.breakdown_range_today": {
-      "message": "Today",
-      "context": "Spend breakdown time range chip: today (since UTC midnight)",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_row_meta": {
-      "message": "{requests, plural, one{1 request} other{{requests} requests}} · {tokens} tokens",
-      "context": "Subtitle under each spend breakdown row showing request count and total token count",
-      "tone": "diagnostic",
-      "max_chars": 56,
-      "placeholders": {
-        "requests": {
-          "type": "int",
-          "example": "12"
-        },
-        "tokens": {
-          "type": "string",
-          "example": "12.4k"
-        }
-      }
-    },
-    "settings.budget.chat_limit": {
-      "message": "Current chat spending limit (USD)",
-      "context": "Optional per-chat spending cap label in Chat parameters",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
     "settings.budget.custom_amount": {
       "message": "Custom daily limit (USD)",
       "context": "Custom USD numeric input label",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.budget.export_csv": {
-      "message": "Export CSV",
-      "context": "Button to export settled wallet ledger rows as CSV",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.budget.export_dialog_title": {
-      "message": "Export spend ledger",
-      "context": "OS save dialog title when exporting settled wallet ledger rows",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.budget.export_filter_csv": {
-      "message": "CSV files",
-      "context": "File type filter label for CSV wallet ledger export",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.budget.export_filter_json": {
-      "message": "JSON files",
-      "context": "File type filter label for JSON wallet ledger export",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.budget.export_json": {
-      "message": "Export JSON",
-      "context": "Button to export settled wallet ledger rows as JSON",
-      "tone": "concise_action",
-      "max_chars": 24,
       "placeholders": {}
     },
     "settings.budget.invalid_amount": {
@@ -8327,71 +7470,6 @@
       "context": "Translation model section heading",
       "tone": "calm_editorial",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_chat": {
-      "message": "Chats",
-      "context": "Settings > Default models > Use in the last 30 days: row label for the user's own chat replies",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_heading": {
-      "message": "Use in the last 30 days",
-      "context": "Heading of the section listing what paid requests were for over the last 30 days (chats, helpers, chat names, shortening, translations, voice)",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_helper": {
-      "message": "Helpers",
-      "context": "Settings > Default models > Use in the last 30 days: row label for read-only helper agents a chat started",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_summary": {
-      "message": "Shortening",
-      "context": "Settings > Default models > Use in the last 30 days: row label for shortening long chats",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_title": {
-      "message": "Chat names",
-      "context": "Settings > Default models > Use in the last 30 days: row label for naming chats automatically",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_translation": {
-      "message": "Translations",
-      "context": "Settings > Default models > Use in the last 30 days: row label for translating messages",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_value": {
-      "message": "{requests, plural, one{1 request} other{{requests} requests}} · {cost}",
-      "context": "Settings > Default models > Use in the last 30 days: how many requests a row made and what they cost in US dollars",
-      "tone": "diagnostic",
-      "max_chars": 40,
-      "placeholders": {
-        "requests": {
-          "type": "int",
-          "example": "12"
-        },
-        "cost": {
-          "type": "string",
-          "example": "$0.04"
-        }
-      }
-    },
-    "settings.default_models.usage_voice": {
-      "message": "Voice",
-      "context": "Settings > Default models > Use in the last 30 days: row label for read aloud and live voice",
-      "tone": "calm_editorial",
-      "max_chars": 28,
       "placeholders": {}
     },
     "settings.desktop.heading": {
@@ -9105,51 +8183,6 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "settings.presets.label": {
-      "message": "Saved prompts",
-      "context": "Assistant editor row: saved system prompts",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.presets.remove": {
-      "message": "Remove {name}",
-      "context": "Button that deletes a saved prompt",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Trip plan"
-        }
-      }
-    },
-    "settings.presets.remove_confirm": {
-      "message": "Confirm remove",
-      "context": "Short second-press confirmation label for deleting a saved system prompt preset chip",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.presets.save": {
-      "message": "Save as preset",
-      "context": "Button that saves the instructions as a preset",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.presets.use": {
-      "message": "Use {name}",
-      "context": "Button that puts a saved prompt into the instructions field",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Trip plan"
-        }
-      }
-    },
     "settings.prices.auto_refresh": {
       "message": "Update prices automatically",
       "context": "Toggle for the daily public price-list check",
@@ -9218,97 +8251,6 @@
       "context": "Settings section heading for the user name",
       "tone": "calm_editorial",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.projects.choose_folder": {
-      "message": "Choose folder",
-      "context": "Settings > Projects: button opening the folder picker",
-      "tone": "concise_action",
-      "max_chars": 17,
-      "placeholders": {}
-    },
-    "settings.projects.clear_folder": {
-      "message": "Remove folder",
-      "context": "Settings > Projects: button removing the project's folder",
-      "tone": "concise_action",
-      "max_chars": 17,
-      "placeholders": {}
-    },
-    "settings.projects.create": {
-      "message": "Create project",
-      "context": "Settings > Projects: primary button saving a new project",
-      "tone": "concise_action",
-      "max_chars": 18,
-      "placeholders": {}
-    },
-    "settings.projects.delete": {
-      "message": "Delete project",
-      "context": "Settings > Projects: button deleting the project; a second press confirms",
-      "tone": "concise_action",
-      "max_chars": 18,
-      "placeholders": {}
-    },
-    "settings.projects.delete_confirm": {
-      "message": "Delete? Its chats stay",
-      "context": "Settings > Projects: the delete button after one press; the chats are kept outside any project",
-      "tone": "concise_action",
-      "max_chars": 27,
-      "placeholders": {}
-    },
-    "settings.projects.edit_title": {
-      "message": "Edit project",
-      "context": "Settings > Projects: editor title for an existing project",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
-    "settings.projects.folder": {
-      "message": "Folder",
-      "context": "Settings > Projects: label of the folder the project's chats work in; also the folder picker title",
-      "tone": "concise_action",
-      "max_chars": 10,
-      "placeholders": {}
-    },
-    "settings.projects.folder_hint": {
-      "message": "Chats in this project read and edit files here. With no folder, they use the folder open in the app.",
-      "context": "Settings > Projects: what the folder does",
-      "tone": "calm_editorial",
-      "max_chars": 125,
-      "placeholders": {}
-    },
-    "settings.projects.instructions": {
-      "message": "Instructions",
-      "context": "Settings > Projects: label of the project's instructions",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
-    "settings.projects.instructions_hint": {
-      "message": "Every reply in this project reads them.",
-      "context": "Settings > Projects: what the instructions do",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.projects.instructions_placeholder": {
-      "message": "Instructions for chats in this project",
-      "context": "Settings > Projects: placeholder of the instructions field",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.projects.name_placeholder": {
-      "message": "Project name",
-      "context": "Settings > Projects: placeholder of the name field",
-      "tone": "calm_editorial",
-      "max_chars": 16,
-      "placeholders": {}
-    },
-    "settings.projects.new": {
-      "message": "New project",
-      "context": "Button and editor title for creating a project",
-      "tone": "concise_action",
-      "max_chars": 15,
       "placeholders": {}
     },
     "settings.provider.advanced_page_title": {
@@ -10174,18 +9116,6 @@
       "max_chars": 64,
       "placeholders": {}
     },
-    "settings.sub.assistants": {
-      "message": "{count, plural, =0{No assistants yet} one{1 assistant and its instructions} other{{count} assistants and their instructions}}",
-      "context": "Phone settings: one-line summary under a page in the page list",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
     "settings.sub.default_models": {
       "message": "Default chat, title, summary, voice models",
       "context": "Phone settings: one-line summary under the Default models page in the page list",
@@ -10199,18 +9129,6 @@
       "tone": "calm_editorial",
       "max_chars": 64,
       "placeholders": {}
-    },
-    "settings.sub.projects": {
-      "message": "{count, plural, =0{Group chats with a folder and instructions} one{1 project} other{{count} projects}}",
-      "context": "Phone settings: one-line summary under the Projects page in the page list",
-      "tone": "calm_editorial",
-      "max_chars": 127,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
     },
     "settings.sub.providers": {
       "message": "{count, plural, =0{No providers yet} one{1 provider} other{{count} providers}}",
@@ -10266,245 +9184,11 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "settings.subtab.updates.sync": {
-      "message": "Sync",
-      "context": "Sub-tab label in Updates & Storage settings for encrypted snapshot sync",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "settings.subtab.updates.updates": {
       "message": "Updates",
       "context": "Sub-tab label in Updates & Storage settings for OTA application updates",
       "tone": "concise_action",
       "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.sync.access_key": {
-      "message": "Access key ID",
-      "context": "Input label for S3 access key ID",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.sync.backend": {
-      "message": "Sync backend",
-      "context": "Label for selecting the remote snapshot sync backend (Off, WebDAV, S3)",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.sync.backend_off": {
-      "message": "Off",
-      "context": "Option label when remote snapshot sync is disabled",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.sync.backend_s3": {
-      "message": "S3-compatible",
-      "context": "Option label for S3-compatible object storage sync backend",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.sync.backend_webdav": {
-      "message": "WebDAV",
-      "context": "Option label for WebDAV snapshot sync backend",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.sync.bucket": {
-      "message": "Bucket name",
-      "context": "Input label for S3 bucket name",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.sync.conflict_banner": {
-      "message": "Remote snapshot (rev #{rev}) is newer than this device. Pull first or force overwrite.",
-      "context": "Warning banner when pushing from a stale device detects a newer remote revision",
-      "tone": "calm_editorial",
-      "max_chars": 160,
-      "placeholders": {
-        "rev": {
-          "type": "int",
-          "example": "4"
-        }
-      }
-    },
-    "settings.sync.endpoint": {
-      "message": "Server URL",
-      "context": "Input label for WebDAV server URL or S3 endpoint URL",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.sync.endpoint_placeholder": {
-      "message": "https://dav.example.com/bistre",
-      "context": "Placeholder URL for WebDAV or S3 endpoint input",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.sync.force_overwrite": {
-      "message": "Force overwrite remote",
-      "context": "Explicit confirmation button to overwrite a newer remote snapshot",
-      "tone": "concise_action",
-      "max_chars": 44,
-      "placeholders": {}
-    },
-    "settings.sync.include_providers": {
-      "message": "Include encrypted provider API keys",
-      "context": "Opt-in toggle label to include provider API keys inside encrypted snapshots",
-      "tone": "concise_action",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.sync.include_providers_hint": {
-      "message": "Off by default. Enable only if you want API keys synced inside the encrypted archive.",
-      "context": "Description explaining provider API keys are excluded unless explicitly enabled",
-      "tone": "calm_editorial",
-      "max_chars": 160,
-      "placeholders": {}
-    },
-    "settings.sync.passphrase": {
-      "message": "Encryption passphrase",
-      "context": "Input label for client-side snapshot encryption passphrase",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.sync.passphrase_placeholder": {
-      "message": "Enter passphrase to encrypt or decrypt snapshots",
-      "context": "Placeholder for snapshot encryption passphrase input",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "placeholders": {}
-    },
-    "settings.sync.password": {
-      "message": "Password (stored in OS vault)",
-      "context": "Input label for WebDAV password stored in the OS vault",
-      "tone": "concise_action",
-      "max_chars": 56,
-      "placeholders": {}
-    },
-    "settings.sync.prefix": {
-      "message": "Remote folder prefix",
-      "context": "Input label for remote folder or key prefix",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.sync.prefix_placeholder": {
-      "message": "bistre-sync",
-      "context": "Placeholder for remote folder prefix",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.sync.pull": {
-      "message": "Restore snapshot",
-      "context": "Button label to download, decrypt, and restore the remote snapshot",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.sync.pull_confirm": {
-      "message": "Confirm snapshot restore",
-      "context": "Second-step confirmation label before pulling and replacing local data",
-      "tone": "concise_action",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.sync.push": {
-      "message": "Push snapshot",
-      "context": "Button label to encrypt and upload a workspace snapshot",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.sync.region": {
-      "message": "Region",
-      "context": "Input label for S3 region",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.sync.remember_passphrase": {
-      "message": "Remember passphrase in OS vault",
-      "context": "Toggle label to optionally cache the sync passphrase in the OS vault",
-      "tone": "concise_action",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.sync.save": {
-      "message": "Save sync settings",
-      "context": "Button label to save snapshot sync configuration",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.sync.secret_key": {
-      "message": "Secret access key (stored in OS vault)",
-      "context": "Input label for S3 secret access key stored in the OS vault",
-      "tone": "concise_action",
-      "max_chars": 56,
-      "placeholders": {}
-    },
-    "settings.sync.secret_saved_hint": {
-      "message": "Saved in vault. Leave blank to keep current",
-      "context": "Placeholder hint when a secret is already stored in the OS vault",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
-    "settings.sync.status_never": {
-      "message": "Not synced yet",
-      "context": "Status line when no snapshot has been synced yet",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.sync.status_synced": {
-      "message": "Last synced revision #{rev}",
-      "context": "Status line showing the last synced snapshot revision number",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "rev": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "settings.sync.subtitle": {
-      "message": "Sync chats, attachments, and settings across devices with client-side encryption.",
-      "context": "Section subtitle explaining client-side encrypted WebDAV and S3 snapshot sync",
-      "tone": "calm_editorial",
-      "max_chars": 160,
-      "placeholders": {}
-    },
-    "settings.sync.test": {
-      "message": "Test connection",
-      "context": "Button label to test connectivity to the configured WebDAV or S3 server",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.sync.title": {
-      "message": "Encrypted snapshot sync",
-      "context": "Section title for encrypted WebDAV and S3 snapshot sync in Storage settings",
-      "tone": "calm_editorial",
-      "max_chars": 60,
-      "placeholders": {}
-    },
-    "settings.sync.username": {
-      "message": "Username",
-      "context": "Input label for WebDAV username",
-      "tone": "concise_action",
-      "max_chars": 32,
       "placeholders": {}
     },
     "settings.tab.agent": {
@@ -10519,13 +9203,6 @@
       "context": "Settings tab label",
       "tone": "concise_action",
       "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.tab.assistants": {
-      "message": "Assistants",
-      "context": "Settings tab label",
-      "tone": "concise_action",
-      "max_chars": 24,
       "placeholders": {}
     },
     "settings.tab.data": {
@@ -10547,13 +9224,6 @@
       "context": "Settings navigation tab for profile, language, shortcuts, chat behavior, and notifications",
       "tone": "concise_action",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.tab.projects": {
-      "message": "Projects",
-      "context": "Settings tab label; also the sidebar caption above the project groups",
-      "tone": "concise_action",
-      "max_chars": 12,
       "placeholders": {}
     },
     "settings.tab.providers": {
@@ -10728,25 +9398,6 @@
       "tone": "calm_editorial",
       "max_chars": 18,
       "placeholders": {}
-    },
-    "shell.close_tab": {
-      "message": "Close tab",
-      "context": "Closes one open chat tab",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "shell.close_tab_named": {
-      "message": "Close {title}",
-      "context": "Accessible label for closing a specific open chat tab",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
     },
     "shell.composer.message_bistre": {
       "message": "Message Bistre...",
@@ -10923,96 +9574,6 @@
       "max_chars": 20,
       "placeholders": {}
     },
-    "shell.tabs.active_count": {
-      "message": "{count} active",
-      "context": "Number of chats currently replying shown in tab overview heading",
-      "tone": "diagnostic",
-      "max_chars": 24,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "1"
-        }
-      }
-    },
-    "shell.tabs.close_empty": {
-      "message": "Close {count} empty",
-      "context": "Bulk action button in the tab switcher to close all empty untitled tabs",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "shell.tabs.close_others": {
-      "message": "Close other tabs",
-      "context": "Context menu item on a chat tab to close all other open tabs",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "shell.tabs.close_overview": {
-      "message": "Close tab overview",
-      "context": "Close button label for the tab overview modal",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "shell.tabs.count": {
-      "message": "{count, plural, =1{1 tab} other{{count} tabs}}",
-      "context": "Button opening the tab overview modal",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "shell.tabs.filter_placeholder": {
-      "message": "Filter open tabs...",
-      "context": "Search input placeholder in the tab overview modal",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "shell.tabs.new_tab": {
-      "message": "New tab",
-      "context": "Button in tab bar or tab overview to open a new chat tab",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "shell.tabs.no_matches": {
-      "message": "No open tabs match",
-      "context": "Empty state when tab overview filter has no matches",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "shell.tabs.open_heading": {
-      "message": "Open tabs ({count})",
-      "context": "Heading of the open tabs overview modal",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "shell.tabs.replying_background": {
-      "message": "Replying in background",
-      "context": "Status label on a tab card while a reply is streaming",
-      "tone": "diagnostic",
-      "max_chars": 40,
-      "placeholders": {}
-    },
     "shell.theme.day": {
       "message": "Light",
       "context": "Light sepia theme option",
@@ -11076,13 +9637,6 @@
       "context": "Keyboard shortcut description for Ctrl+Alt+G",
       "tone": "calm_editorial",
       "max_chars": 36,
-      "placeholders": {}
-    },
-    "shortcut.layout": {
-      "message": "Switch Document / Bubbles layout",
-      "context": "Shortcut description for Ctrl+Shift+M",
-      "tone": "calm_editorial",
-      "max_chars": 44,
       "placeholders": {}
     },
     "shortcut.new_folio": {
@@ -11202,74 +9756,6 @@
         }
       }
     },
-    "sidebar.add_assistant": {
-      "message": "New assistant",
-      "context": "Action to create a custom assistant",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "sidebar.assistant.new": {
-      "message": "New assistant",
-      "context": "Action button inside Assistant sidebar tab",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "sidebar.bulk.delete": {
-      "message": "Delete",
-      "context": "Bulk action bar button to delete selected chats",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "sidebar.bulk.deselect_all": {
-      "message": "Deselect all",
-      "context": "Bulk action bar button to clear all selected visible chats",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "sidebar.bulk.move": {
-      "message": "Move",
-      "context": "Bulk action bar button to move selected chats to a project",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "sidebar.bulk.pin": {
-      "message": "Pin",
-      "context": "Bulk action bar button to pin selected chats",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "sidebar.bulk.select_all": {
-      "message": "Select all",
-      "context": "Bulk action bar button to select all visible chats",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "sidebar.bulk.selected_count": {
-      "message": "{count} selected",
-      "context": "Label in sidebar bulk action bar showing how many chats are selected",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "sidebar.bulk.unpin": {
-      "message": "Unpin",
-      "context": "Bulk action bar button to unpin selected chats",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "sidebar.clear_all": {
       "message": "Clear all",
       "context": "Quiet sidebar button to clear all conversations",
@@ -11345,49 +9831,6 @@
       "max_chars": 40,
       "placeholders": {}
     },
-    "sidebar.project.new_chat": {
-      "message": "New chat in this project",
-      "context": "Settings > Projects: button starting a chat in the project shown",
-      "tone": "concise_action",
-      "max_chars": 30,
-      "placeholders": {}
-    },
-    "sidebar.project.new_chat_in": {
-      "message": "New chat in {name}",
-      "context": "Sidebar: label of the plus button on a project's row",
-      "tone": "concise_action",
-      "max_chars": 22,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Novel"
-        }
-      }
-    },
-    "sidebar.project.settings": {
-      "message": "Settings for {name}",
-      "context": "Sidebar: label of the settings button on a project's row",
-      "tone": "concise_action",
-      "max_chars": 23,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Novel"
-        }
-      }
-    },
-    "sidebar.project.toggle_collapse": {
-      "message": "Toggle {name} chats",
-      "context": "Sidebar: accessible label for the chevron button that expands or collapses a project's chats",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Novel"
-        }
-      }
-    },
     "sidebar.run.awaiting": {
       "message": "Waiting for you",
       "context": "Spoken label of the small dot on a chat in the sidebar: the reply is waiting for the user to allow a tool",
@@ -11416,25 +9859,11 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "sidebar.select_chats": {
-      "message": "Select chats",
-      "context": "Tooltip and button label to toggle sidebar multi-select mode",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
     "sidebar.settings": {
       "message": "Settings",
       "context": "Sidebar footer button to open Settings",
       "tone": "concise_action",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "sidebar.tab.assistant": {
-      "message": "Assistant",
-      "context": "Left sidebar top segmented tab for assistants",
-      "tone": "concise_action",
-      "max_chars": 16,
       "placeholders": {}
     },
     "sidebar.tab.chat": {
@@ -11714,41 +10143,6 @@
     "studio.files.show_in_chat": {
       "message": "Show in chat",
       "context": "Button that scrolls the chat to the message a file came with",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "studio.goal.status_active": {
-      "message": "Active",
-      "context": "Goal status badge while the agent works toward the goal",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.goal.status_completed": {
-      "message": "Completed",
-      "context": "Goal status badge after goal_complete succeeded",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.goal.status_stopped": {
-      "message": "Stopped",
-      "context": "Goal status badge after checks exhausted or cleared",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.goal.status_verifying": {
-      "message": "Verifying",
-      "context": "Goal status badge while checking completion",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.goal.status_waiting_for_tasks": {
-      "message": "Waiting for tasks",
-      "context": "Goal status badge while paused for background tasks",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
@@ -12424,20 +10818,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "thread.move_to_project": {
-      "message": "Move to project",
-      "context": "Menu and row action to move a chat into or out of a project",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "thread.open_in_split_view": {
-      "message": "Open in split view",
-      "context": "Open chat in the side-by-side split view pane",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
     "thread.pin": {
       "message": "Pin chat",
       "context": "Pin chat to top of sidebar",
@@ -12473,39 +10853,11 @@
       "max_chars": 16,
       "placeholders": {}
     },
-    "thread.select_split_view": {
-      "message": "Switch split view chat",
-      "context": "Accessible label for the split view pane chat selector",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
     "thread.unpin": {
       "message": "Unpin chat",
       "context": "Unpin chat from top of sidebar",
       "tone": "concise_action",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "toast.assistant_created": {
-      "message": "Assistant added",
-      "context": "Toast after creating assistant",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "toast.assistant_deleted": {
-      "message": "Assistant deleted",
-      "context": "Toast after deleting an assistant",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "toast.assistant_updated": {
-      "message": "Assistant updated",
-      "context": "Toast after updating an assistant",
-      "tone": "concise_action",
-      "max_chars": 36,
       "placeholders": {}
     },
     "toast.back_again_to_exit": {
@@ -12556,54 +10908,6 @@
       "tone": "calm_editorial",
       "max_chars": 40,
       "placeholders": {}
-    },
-    "toast.chats_deleted": {
-      "message": "{count, plural, one{1 chat deleted} other{{count} chats deleted}}",
-      "context": "Toast after bulk deleting selected chats with an Undo action",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "toast.chats_moved": {
-      "message": "{count, plural, one{1 chat moved} other{{count} chats moved}}",
-      "context": "Toast after bulk moving selected chats to a project",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "toast.chats_pinned": {
-      "message": "{count, plural, one{1 chat pinned} other{{count} chats pinned}}",
-      "context": "Toast after bulk pinning selected chats",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "toast.chats_unpinned": {
-      "message": "{count, plural, one{1 chat unpinned} other{{count} chats unpinned}}",
-      "context": "Toast after bulk unpinning selected chats",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
     },
     "toast.copied": {
       "message": "Copied to clipboard",
@@ -12729,13 +11033,6 @@
       "max_chars": 40,
       "placeholders": {}
     },
-    "toast.ledger_exported": {
-      "message": "Ledger exported",
-      "context": "Toast after exporting the wallet spend ledger",
-      "tone": "calm_editorial",
-      "max_chars": 44,
-      "placeholders": {}
-    },
     "toast.left_out": {
       "message": "Left out of the context",
       "context": "Toast after a message was left out of the context",
@@ -12854,13 +11151,6 @@
       "max_chars": 16,
       "placeholders": {}
     },
-    "toast.restored": {
-      "message": "Chat restored",
-      "context": "Toast after a deleted chat is restored with Undo",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
     "toast.resumed_from_summary": {
       "message": "New chat started from the summary",
       "context": "Toast when the new chat that starts from the summary opens",
@@ -12906,51 +11196,6 @@
     "toast.storage_cleaned": {
       "message": "Unused storage files cleaned",
       "context": "Toast shown after cleaning unused storage files",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "toast.summarizing": {
-      "message": "Summarizing the chat",
-      "context": "Toast while the chat is summarized into a new chat",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "toast.sync_pulled": {
-      "message": "Encrypted snapshot restored (rev #{rev})",
-      "context": "Toast confirmation after pulling and restoring an encrypted snapshot",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "rev": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "toast.sync_pushed": {
-      "message": "Encrypted snapshot uploaded (rev #{rev})",
-      "context": "Toast confirmation after pushing an encrypted snapshot",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "rev": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "toast.sync_saved": {
-      "message": "Sync settings saved",
-      "context": "Toast confirmation after saving WebDAV/S3 sync configuration",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "toast.sync_test_ok": {
-      "message": "Sync connection succeeded",
-      "context": "Toast confirmation when WebDAV/S3 connection test succeeds",
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}

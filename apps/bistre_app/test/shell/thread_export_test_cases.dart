@@ -152,9 +152,7 @@ void registerThreadExportTests() {
           ),
         );
         expect(find.text(s.t(L10nKey.shellHeaderSearchMessages)), findsNothing);
-        expect(find.text(s.t(L10nKey.chatInspectorTitle)), findsNothing);
         expect(find.text(s.t(L10nKey.studioTitle)), findsNothing);
-        expect(find.text(s.t(L10nKey.paletteSplitView)), findsNothing);
         expect(find.text(s.t(L10nKey.shortcutPalette)), findsOneWidget);
         expect(
           find.text(s.t(L10nKey.chatInspectorExportSection)),
@@ -176,9 +174,7 @@ void registerThreadExportTests() {
           find.text(s.t(L10nKey.shellHeaderSearchMessages)),
           findsOneWidget,
         );
-        expect(find.text(s.t(L10nKey.chatInspectorTitle)), findsNothing);
         expect(find.text(s.t(L10nKey.studioTitle)), findsOneWidget);
-        expect(find.text(s.t(L10nKey.paletteSplitView)), findsNothing);
         await tapSettled(t, find.text(s.t(L10nKey.studioTitle)));
         expect(s.controller.studioPaneOpen, isTrue);
       });
@@ -291,20 +287,6 @@ void registerThreadExportTests() {
           find.descendant(
             of: pal,
             matching: find.text(s.t(L10nKey.shortcutTheme)),
-          ),
-          findsNothing,
-        );
-        expect(
-          find.descendant(
-            of: pal,
-            matching: find.text(s.t(L10nKey.shortcutLayout)),
-          ),
-          findsNothing,
-        );
-        expect(
-          find.descendant(
-            of: pal,
-            matching: find.text(s.t(L10nKey.chatInspectorTitle)),
           ),
           findsNothing,
         );
