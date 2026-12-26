@@ -101,6 +101,15 @@ pub(crate) fn format_cross_provider_reasoning_handoff(raw: &str) -> String {
     }
 }
 
+fn node_attachment_array(role: NodeRole, meta: &Value) -> Option<&[Value]> {
+    let atts = if role == NodeRole::Tool {
+        meta.get("tool_result")?.get("media_attachments")?
+    } else {
+        meta.get("attachments")?
+    };
+    atts.as_array().map(Vec::as_slice)
+}
+
 #[must_use]
 pub(crate) fn plan_image_retention(
     nodes: &[NodeRecord],
@@ -117,7 +126,7 @@ pub(crate) fn plan_image_retention(
         let Some(meta) = parse_meta_json(node.provider_meta_json.as_deref()) else {
             continue;
         };
-        let Some(atts) = meta.get("attachments").and_then(Value::as_array) else {
+        let Some(atts) = node_attachment_array(node.role, &meta) else {
             continue;
         };
         let has_image = atts.iter().any(|att| {

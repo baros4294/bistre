@@ -176,3 +176,32 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
     ),
   );
 }
+
+/// Shared LIFO registry of currently open anchored popovers so Android Back and Escape
+/// dismiss the topmost popover before closing panels or exiting the app.
+abstract final class AnchoredPopoverRegistry {
+  static final List<VoidCallback> _stack = [];
+
+  /// Registers [onDismiss] as the topmost active popover.
+  static void register(VoidCallback onDismiss) {
+    _stack.remove(onDismiss);
+    _stack.add(onDismiss);
+  }
+
+  /// Removes [onDismiss] when a popover closes or disposes.
+  static void unregister(VoidCallback onDismiss) {
+    _stack.remove(onDismiss);
+  }
+
+  /// Whether at least one anchored popover is currently open.
+  static bool get hasOpen => _stack.isNotEmpty;
+
+  /// Dismisses any active hover hint or the topmost open popover and returns `true`.
+  static bool dismissTop() {
+    if (HoverHint.dismissActive()) return true;
+    if (_stack.isEmpty) return false;
+    final top = _stack.removeLast();
+    top();
+    return true;
+  }
+}
