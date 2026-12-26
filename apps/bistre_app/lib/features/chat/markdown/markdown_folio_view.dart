@@ -20,6 +20,7 @@ import '../feed/content_direction.dart';
 import '../feed/search_highlight_spans.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import 'markdown_code_card.dart';
+import 'markdown_preprocess.dart';
 import 'math_folio_view.dart';
 import 'mermaid_canvas_view.dart';
 import 'streaming_markdown_tracker.dart';
@@ -70,19 +71,8 @@ class MarkdownFolioView extends StatefulWidget {
   @visibleForTesting
   static void debugClearParseCache() => _astCache.clear();
 
-  static final RegExp _kTexDisplayRe = RegExp(r'\\\[([\s\S]+?)\\\]');
-  static final RegExp _kTexInlineRe = RegExp(r'\\\((.+?)\\\)');
-
-  static String _normalizeTexDelimiters(String source) {
-    if (!source.contains(r'\(') && !source.contains(r'\[')) return source;
-    final parts = source.split('```');
-    for (var i = 0; i < parts.length; i += 2) {
-      parts[i] = parts[i]
-          .replaceAllMapped(_kTexDisplayRe, (m) => '\n\$\$${m.group(1)!}\$\$\n')
-          .replaceAllMapped(_kTexInlineRe, (m) => '\$${m.group(1)!}\$');
-    }
-    return parts.join('```');
-  }
+  static String _normalizeTexDelimiters(String source) =>
+      normalizeTexDelimiters(source);
 
   @visibleForTesting
   static List<Map<String, Object?>> parseBlocks(
@@ -394,7 +384,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
           if (children.isNotEmpty) children.add(SizedBox(height: gap));
           children.add(
             _MdDetailsBlock(
-              summary: summary.isEmpty ? 'Details' : summary,
+              summary: summary,
               baseStyle: baseStyle,
               bodyBuilder: (ctx) => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -835,9 +825,10 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
                     children: [
                       for (var col = 0; col < colCount; col++)
                         Semantics(
-                          label:
-                              '${headerPlainLabels[col]}: ${cellPlain(col < bodyRows[r].length ? bodyRows[r][col] : const [])}',
-                          excludeSemantics: true,
+                          container: true,
+                          label: headerPlainLabels[col].isEmpty
+                              ? null
+                              : headerPlainLabels[col],
                           child: cellWidget(
                             col < bodyRows[r].length
                                 ? bodyRows[r][col]
@@ -920,10 +911,19 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     SearchHighlightCursor? highlightCursor,
   ) {
     final spans = <InlineSpan>[];
-    for (final node in inlines) {
+    for (var i = 0; i < inlines.length; i++) {
+      final node = inlines[i];
       switch (node['kind'] as String? ?? '') {
         case 'text':
-          final rawText = node['text'] as String? ?? '';
+          String rawText = node['text'] as String? ?? '';
+          if (i + 1 < inlines.length && inlines[i + 1]['kind'] == 'text') {
+            final buf = StringBuffer(rawText);
+            while (i + 1 < inlines.length && inlines[i + 1]['kind'] == 'text') {
+              i++;
+              buf.write(inlines[i]['text'] as String? ?? '');
+            }
+            rawText = buf.toString();
+          }
           if (_kBareUrlRe.hasMatch(rawText)) {
             final linkStyle = style.copyWith(
               color: theme.accentBrass,
@@ -932,6 +932,8 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
             );
             var pos = 0;
             for (final m in _kBareUrlRe.allMatches(rawText)) {
+              final url = trimBareUrl(m.group(0)!);
+              if (url.isEmpty) continue;
               if (m.start > pos) {
                 _appendTextOrHighlight(
                   spans,
@@ -941,7 +943,6 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
                   highlightCursor,
                 );
               }
-              final url = m.group(0)!;
               spans.add(
                 _buildLinkSpan(
                   theme,
@@ -954,7 +955,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
                   ],
                 ),
               );
-              pos = m.end;
+              pos = m.start + url.length;
             }
             if (pos < rawText.length) {
               _appendTextOrHighlight(
@@ -1200,13 +1201,18 @@ class _MdDetailsBlockState extends State<_MdDetailsBlock> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.maybeOf(context);
+    final summary = widget.summary.isEmpty
+        ? (l10n?.t(L10nKey.chatDetailsDefaultSummary) ??
+              L10nKey.chatDetailsDefaultSummary.key)
+        : widget.summary;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       spacing: 6,
       children: [
         PressableArea(
-          label: widget.summary,
+          label: summary,
           expanded: _open,
           onPressed: () => setState(() => _open = !_open),
           child: bistreRow(
@@ -1214,7 +1220,7 @@ class _MdDetailsBlockState extends State<_MdDetailsBlock> {
               (_open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
                   .glyph(12, theme.inkMuted),
               Text(
-                widget.summary,
+                summary,
                 style: widget.baseStyle.copyWith(fontWeight: FontWeight.w600),
               ).exp,
             ],
