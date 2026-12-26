@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::{BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole};
 
-use super::graph::MAX_DAG_TRAVERSAL_NODES;
+use super::graph::{MAX_DAG_TRAVERSAL_NODES, NO_PARENT_IDX};
 use super::{DagNode, InMemoryDag, NodeId, NodeIdRefSet, NodePayload};
 
 const MAX_PREALLOC_PROJECTION: usize = 32;
@@ -19,29 +19,36 @@ pub fn project_folded_context_into<'a>(
 ) -> BistreResult<()> {
     out.clear();
     let max_nodes = dag.len().min(MAX_DAG_TRAVERSAL_NODES);
-    let mut cursor = Some(head);
-    while let Some(id) = cursor {
-        if out.len() >= MAX_DAG_TRAVERSAL_NODES {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "dag_traversal_limit",
-            ));
-        }
+    let mut cursor = dag
+        .get_slot_index(head)
+        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+    while cursor != NO_PARENT_IDX {
         if out.len() >= max_nodes {
+            let detail = if out.len() >= MAX_DAG_TRAVERSAL_NODES {
+                "dag_traversal_limit"
+            } else {
+                "dag_cycle_detected"
+            };
             return Err(BistreError::with_detail(
                 DiagnosticKey::InvalidInput,
-                "dag_cycle_detected",
+                detail,
             ));
         }
-        let node = dag
-            .get(id)
+        let (node, primary_parent_idx) = dag
+            .get_by_index(cursor)
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         out.push(node);
         cursor = match &node.payload {
             NodePayload::BranchFold {
                 folded_branch_head, ..
-            } => node.parents.first().filter(|p| *p != folded_branch_head),
-            _ => node.parents.first(),
+            } => {
+                if node.parents.first() == Some(folded_branch_head) {
+                    NO_PARENT_IDX
+                } else {
+                    primary_parent_idx
+                }
+            }
+            _ => primary_parent_idx,
         };
     }
     out.reverse();
