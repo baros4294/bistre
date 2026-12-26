@@ -240,6 +240,116 @@ class TestPruneCaches(unittest.TestCase):
         )
         self.assertEqual(json.loads(proc_stdin.stdout)["delete_ids"], [21])
 
+    def test_load_active_prefixes_derives_workflow_allowlist(self) -> None:
+        prefixes = prune_caches.load_active_prefixes()
+        for expected in (
+            "v0-rust-rust-fortress-v4-",
+            "v0-rust-rust-lint-v2-",
+            "bistre-tool-bin-v1-",
+            "bistre-ffi-debug-v1-",
+            "bistre-desktop-rust-bin-v2-",
+            "flutter-",
+            "setup-java-",
+            "android-sdk-v3-",
+        ):
+            self.assertIn(expected, prefixes)
+        self.assertFalse(
+            prune_caches.is_active_key(
+                "v0-rust-rust-ffi-v1-ubuntu-24.04-aaaaaaaa-bbbbbbbb", prefixes
+            )
+        )
+        self.assertFalse(
+            prune_caches.is_active_key(
+                "v0-rust-flutter-desktop-v5-windows-2025-cccccccc-dddddddd", prefixes
+            )
+        )
+
+    def test_retired_prefixes_evicted_even_below_target(self) -> None:
+        caches = [
+            make_cache(
+                101,
+                "v0-rust-rust-fortress-v4-windows-2025-11111111-22222222",
+                800 * MIB,
+                created_at="2026-12-20T00:00:00Z",
+            ),
+            make_cache(
+                102,
+                "v0-rust-rust-ffi-v1-ubuntu-24.04-aaaaaaaa-bbbbbbbb",
+                697 * MIB,
+                created_at="2026-12-25T12:00:00Z",
+            ),
+            make_cache(
+                103,
+                "v0-rust-flutter-desktop-v5-windows-2025-cccccccc-dddddddd",
+                500 * MIB,
+                created_at="2026-12-25T13:00:00Z",
+            ),
+        ]
+        plan = prune_caches.plan_prune(caches)
+        self.assertEqual(plan["delete_ids"], [102, 103])
+        self.assertEqual(plan["deleted_count"], 2)
+        self.assertEqual(plan["total_after"], 800 * MIB)
+
+    def test_non_main_pr_refs_evicted_first(self) -> None:
+        caches = [
+            make_cache(
+                201,
+                "v0-rust-rust-fortress-v4-ubuntu-24.04-11111111-22222222",
+                700 * MIB,
+                ref="refs/heads/main",
+            ),
+            make_cache(
+                202,
+                "v0-rust-rust-fortress-v4-ubuntu-24.04-33333333-44444444",
+                30 * MIB,
+                ref="refs/pull/442/merge",
+            ),
+            make_cache(
+                203,
+                "flutter-Linux-x64-stable-3.50.1-" + "a" * 40,
+                1500 * MIB,
+                ref="refs/heads/feature/tmp",
+            ),
+        ]
+        plan = prune_caches.plan_prune(caches)
+        self.assertEqual(plan["delete_ids"], [202, 203])
+        self.assertEqual(plan["total_after"], 700 * MIB)
+
+    def test_seven_point_five_gib_headroom_enforced(self) -> None:
+        self.assertEqual(prune_caches.TARGET_BYTES, int(7.5 * GIB))
+        self.assertEqual(prune_caches.HARD_CAP_BYTES, int(9.5 * GIB))
+        caches = [
+            make_cache(
+                301,
+                "flutter-Windows-x64-stable-3.50.1-" + "1" * 40,
+                2500 * MIB,
+                last_accessed_at="2026-12-20T00:00:00Z",
+            ),
+            make_cache(
+                302,
+                "flutter-Linux-x64-stable-3.50.1-" + "2" * 40,
+                2600 * MIB,
+                last_accessed_at="2026-12-20T01:00:00Z",
+            ),
+            make_cache(
+                303,
+                "v0-rust-rust-lint-v2-ubuntu-24.04-11111111-22222222",
+                1800 * MIB,
+                last_accessed_at="2026-12-21T00:00:00Z",
+            ),
+            make_cache(
+                304,
+                "v0-rust-rust-fortress-v4-windows-2025-33333333-44444444",
+                1800 * MIB,
+                last_accessed_at="2026-12-25T00:00:00Z",
+            ),
+        ]
+        # Total is 8700 MiB (~8.50 GiB): below old 9.0 GiB target, above new 7.5 GiB target.
+        # Oldest active non-SDK entry (303) must be evicted; SDK caches (301, 302) stay protected.
+        plan = prune_caches.plan_prune(caches)
+        self.assertEqual(plan["delete_ids"], [303])
+        self.assertLessEqual(plan["total_after"], prune_caches.TARGET_BYTES)
+
 
 if __name__ == "__main__":
     unittest.main()
