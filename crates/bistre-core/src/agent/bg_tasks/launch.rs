@@ -39,6 +39,7 @@ use crate::{
 struct RegistrationHandles {
     snapshot: Arc<Mutex<BackgroundTaskRecord>>,
     promoted: Arc<AtomicBool>,
+    thread_epoch: u64,
     kill_rx: oneshot::Receiver<()>,
     done_tx: watch::Sender<bool>,
     done_rx: watch::Receiver<bool>,
@@ -117,6 +118,7 @@ pub(super) async fn run_or_background_shell_impl(
         state: Arc::clone(&manager.state),
         task_id: task_id.clone(),
         thread_id: thread_id.to_owned(),
+        thread_epoch: handles.thread_epoch,
         is_daemon,
         started,
         snapshot: Arc::clone(&handles.snapshot),
@@ -222,9 +224,11 @@ fn register_live_task(
         tracing::error!(task_id, reason, "fresh lifecycle failed Queued -> Running");
     }
 
-    {
+    let thread_epoch = {
         let mut guard = lock_or_recover(&manager.state, "bg_tasks_insert");
+        // Register wakeup notifier and capture epoch before persisting task state or spawning supervisor.
         guard.ensure_notifier(thread_id);
+        let epoch = guard.ensure_thread_epoch(thread_id);
         guard.tasks.insert(
             task_id.to_owned(),
             LiveTaskEntry {
@@ -236,7 +240,8 @@ fn register_live_task(
                 snapshot: Arc::clone(&snapshot),
             },
         );
-    }
+        epoch
+    };
 
     if force_background {
         persist_and_emit(
@@ -260,9 +265,49 @@ fn register_live_task(
     RegistrationHandles {
         snapshot,
         promoted,
+        thread_epoch,
         kill_rx,
         done_tx,
         done_rx,
+    }
+}
+
+#[cfg(test)]
+pub(super) fn register_test_supervisor(
+    manager: &BackgroundTaskManager,
+    task_id: &str,
+    thread_id: &str,
+    run_id: &str,
+    is_daemon: bool,
+) -> super::supervisor::DelayedSupervisorHandle {
+    let handles = register_live_task(
+        manager,
+        task_id,
+        thread_id,
+        run_id,
+        "Test task",
+        "echo test",
+        is_daemon,
+        true,
+        utc_now_unix_ms(),
+        None,
+    );
+    super::supervisor::DelayedSupervisorHandle {
+        ctx: SupervisorContext {
+            storage: Arc::clone(&manager.storage),
+            events_tx: manager.events_tx.clone(),
+            state: Arc::clone(&manager.state),
+            task_id: task_id.to_owned(),
+            thread_id: thread_id.to_owned(),
+            thread_epoch: handles.thread_epoch,
+            is_daemon,
+            started: Instant::now(),
+            snapshot: handles.snapshot,
+            promoted: handles.promoted,
+            log_dir: manager.data_dir.join("task_logs"),
+            done_tx: handles.done_tx,
+        },
+        kill_rx: handles.kill_rx,
     }
 }
 

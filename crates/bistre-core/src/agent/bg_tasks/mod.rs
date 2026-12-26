@@ -66,6 +66,7 @@ pub(super) struct ManagerState {
     pub(super) tasks: HashMap<String, LiveTaskEntry>,
     pub(super) wakeups: HashMap<String, VecDeque<CompletedWakeup>>,
     pub(super) notifiers: HashMap<String, Arc<Notify>>,
+    pub(super) thread_epochs: HashMap<String, u64>,
 }
 
 impl ManagerState {
@@ -75,6 +76,32 @@ impl ManagerState {
                 .entry(thread_id.to_owned())
                 .or_insert_with(|| Arc::new(Notify::new())),
         )
+    }
+
+    #[cfg(feature = "desktop-host")]
+    pub(super) fn ensure_thread_epoch(&mut self, thread_id: &str) -> u64 {
+        *self.thread_epochs.entry(thread_id.to_owned()).or_insert(0)
+    }
+
+    #[cfg(feature = "desktop-host")]
+    pub(super) fn current_thread_epoch(&self, thread_id: &str) -> u64 {
+        self.thread_epochs.get(thread_id).copied().unwrap_or(0)
+    }
+
+    fn advance_thread_epoch(&mut self, thread_id: &str) {
+        let entry = self.thread_epochs.entry(thread_id.to_owned()).or_insert(0);
+        *entry = entry.saturating_add(1);
+    }
+
+    fn advance_all_thread_epochs(&mut self) {
+        for epoch in self.thread_epochs.values_mut() {
+            *epoch = epoch.saturating_add(1);
+        }
+        for task in self.tasks.values() {
+            self.thread_epochs
+                .entry(task.thread_id.clone())
+                .or_insert(1);
+        }
     }
 
     #[cfg(feature = "desktop-host")]
@@ -303,10 +330,13 @@ impl BackgroundTaskManager {
         let killers: Vec<oneshot::Sender<()>> = {
             let mut guard = lock_or_recover(&self.state, "bg_task_kill_batch");
             if let Some(tid) = thread_id {
+                guard.advance_thread_epoch(tid);
                 guard.wakeups.remove(tid);
                 guard.notifiers.remove(tid);
             } else {
+                guard.advance_all_thread_epochs();
                 guard.wakeups.clear();
+                guard.notifiers.clear();
             }
             guard
                 .tasks
@@ -427,6 +457,17 @@ impl BackgroundTaskManager {
             "bg_task_supervisors_wait",
         ));
         drain_join_set(&mut supervisors, timeout, "background task supervisors").await
+    }
+
+    #[cfg(all(test, feature = "desktop-host"))]
+    pub(crate) fn register_test_supervisor(
+        &self,
+        task_id: &str,
+        thread_id: &str,
+        run_id: &str,
+        is_daemon: bool,
+    ) -> supervisor::DelayedSupervisorHandle {
+        launch::register_test_supervisor(self, task_id, thread_id, run_id, is_daemon)
     }
 }
 

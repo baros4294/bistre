@@ -47,12 +47,40 @@ pub(super) struct SupervisorContext {
     pub(super) state: Arc<Mutex<ManagerState>>,
     pub(super) task_id: String,
     pub(super) thread_id: String,
+    pub(super) thread_epoch: u64,
     pub(super) is_daemon: bool,
     pub(super) started: Instant,
     pub(super) snapshot: Arc<Mutex<BackgroundTaskRecord>>,
     pub(super) promoted: Arc<AtomicBool>,
     pub(super) log_dir: PathBuf,
     pub(super) done_tx: watch::Sender<bool>,
+}
+
+#[cfg(test)]
+pub(crate) struct DelayedSupervisorHandle {
+    pub(super) ctx: SupervisorContext,
+    pub(crate) kill_rx: oneshot::Receiver<()>,
+}
+
+#[cfg(test)]
+impl DelayedSupervisorHandle {
+    pub(crate) fn finalize_with(
+        self,
+        status: BackgroundTaskStatus,
+        exit_code: Option<i32>,
+        tail: &str,
+    ) {
+        finalize_supervised_task(
+            &self.ctx,
+            SupervisedResult {
+                status,
+                exit_code,
+                tail: tail.to_owned(),
+                overflow_path: None,
+            },
+            None,
+        );
+    }
 }
 
 /// Guarantees process-tree termination and registry cleanup if a supervisor future is aborted.
@@ -134,7 +162,7 @@ pub(super) fn spawn_task_supervisor(
             kill_rx,
         )
         .await;
-        finalize_supervised_task(&sup_ctx, result, &mut drop_guard);
+        finalize_supervised_task(&sup_ctx, result, Some(&mut drop_guard));
     });
 }
 
@@ -234,7 +262,7 @@ fn record_child_exit(state: &Arc<Mutex<ManagerState>>, task_id: &str, exit_code:
 fn finalize_supervised_task(
     ctx: &SupervisorContext,
     result: SupervisedResult,
-    drop_guard: &mut SupervisorDropGuard,
+    drop_guard: Option<&mut SupervisorDropGuard>,
 ) {
     let finished_at_ms = utc_now_unix_ms();
     let duration_ms = i64::try_from(ctx.started.elapsed().as_millis()).unwrap_or(i64::MAX);
@@ -260,7 +288,9 @@ fn finalize_supervised_task(
                 ctx.promoted.load(Ordering::SeqCst),
             ),
         };
-        drop_guard.disarm();
+        if let Some(drop_guard) = drop_guard {
+            drop_guard.disarm();
+        }
 
         let final_record = {
             let mut rec = lock_or_recover(&ctx.snapshot, "bg_task_finalize");
@@ -271,7 +301,8 @@ fn finalize_supervised_task(
             rec.finished_at_ms = Some(finished_at_ms);
             rec.clone()
         };
-        let notify = (was_promoted && !ctx.is_daemon)
+        let epoch_matches = guard.current_thread_epoch(&ctx.thread_id) == ctx.thread_epoch;
+        let notify = (was_promoted && !ctx.is_daemon && epoch_matches)
             .then(|| {
                 guard.push_wakeup(
                     &ctx.thread_id,
