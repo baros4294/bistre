@@ -927,6 +927,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
         self.assertIn('cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-900}"', script_text)
         self.assertIn('idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"', script_text)
         self.assertIn('idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-85}"', script_text)
+        self.assertNotIn('unzip -l "$apk" | grep', script_text)
 
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
