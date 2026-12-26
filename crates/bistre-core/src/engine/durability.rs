@@ -106,13 +106,6 @@ pub(crate) fn build_tool_result_meta(
     duration_ms: i64,
     recorded_at_ms: i64,
 ) -> String {
-    let attachments_val = if media_attachments.is_empty() {
-        None
-    } else {
-        crate::events::ok_or_log(bistre_protocol::to_json_value(&media_attachments), |err| {
-            tracing::warn!(%err, "tool result attachments not serialized");
-        })
-    };
     let result_meta = StoredToolResult {
         call_id: call.call_id.clone(),
         name: call.name.clone(),
@@ -127,9 +120,6 @@ pub(crate) fn build_tool_result_meta(
         "recorded_at_ms": recorded_at_ms,
     });
     if let Some(map) = meta.as_object_mut() {
-        if let Some(v) = attachments_val {
-            map.insert("attachments".to_owned(), v);
-        }
         if let Some(diff) = diff_text {
             map.insert("diff_text".to_owned(), Value::String(diff));
         }

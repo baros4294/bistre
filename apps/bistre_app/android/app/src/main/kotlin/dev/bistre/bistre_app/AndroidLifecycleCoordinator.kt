@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Callable
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Future
@@ -12,6 +13,7 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Activity-scoped lifecycle coordinator owning platform [MethodChannel] registration/teardown,
@@ -21,17 +23,18 @@ internal class AndroidLifecycleCoordinator(
     private val mainHandler: Handler = Handler(Looper.getMainLooper()),
     private val injectedExecutor: ExecutorService? = null,
 ) {
+    private val threadCounter = AtomicInteger(0)
     private val lazyExecutor = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ThreadPoolExecutor(
-            1,
-            1,
+            STARTUP_POOL_SIZE,
+            STARTUP_POOL_SIZE,
             IDLE_IO_THREAD_KEEP_ALIVE_SECONDS,
             TimeUnit.SECONDS,
             LinkedBlockingQueue(),
         ) { r ->
-            Thread(r, "bistre-android-io").apply {
+            Thread(r, "bistre-android-io-${threadCounter.incrementAndGet()}").apply {
                 isDaemon = true
-                priority = Thread.MIN_PRIORITY
+                priority = STARTUP_THREAD_PRIORITY
             }
         }.apply {
             allowCoreThreadTimeOut(true)
@@ -130,6 +133,34 @@ internal class AndroidLifecycleCoordinator(
         }
     }
 
+    /**
+     * Submits [supplier] to the coordinator's executor and completes a [CompletableFuture]
+     * without blocking a caller thread, returning `null` if already destroyed or shut down.
+     */
+    fun <T> supplyIoAsync(supplier: () -> T): CompletableFuture<T>? {
+        if (destroyed.get() || ioExecutor.isShutdown || ioExecutor.isTerminated) {
+            return null
+        }
+        val future = CompletableFuture<T>()
+        return try {
+            ioExecutor.execute {
+                if (destroyed.get()) {
+                    future.cancel(false)
+                    return@execute
+                }
+                try {
+                    future.complete(supplier())
+                } catch (t: Throwable) {
+                    future.completeExceptionally(t)
+                }
+            }
+            future
+        } catch (_: RejectedExecutionException) {
+            future.cancel(false)
+            null
+        }
+    }
+
     /** Returns a lifecycle-guarded [Executor] view backed by [executeIo]. */
     fun asGuardedExecutor(): Executor = Executor { command ->
         executeIo { command.run() }
@@ -213,6 +244,8 @@ internal class AndroidLifecycleCoordinator(
     }
 
     companion object {
+        internal const val STARTUP_POOL_SIZE = 2
+        internal const val STARTUP_THREAD_PRIORITY = Thread.NORM_PRIORITY + 1
         internal const val IDLE_IO_THREAD_KEEP_ALIVE_SECONDS = 3L
     }
 }

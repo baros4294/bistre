@@ -78,9 +78,12 @@ class AppearancePreviewCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
+    final compact = textScaleOf(context) >= 1.5;
     return FolioSurface(
       tone: FolioTone.elevated,
-      padding: const EdgeInsetsDirectional.all(20),
+      padding: compact
+          ? BistreSpacing.xy(12, 10)
+          : const EdgeInsetsDirectional.all(20),
       borderRadius: BistreRadius.r14,
       boxShadow: theme.cardShadow,
       child: bistreColumn([
@@ -92,14 +95,14 @@ class AppearancePreviewCard extends StatelessWidget {
             fontWeight: FontWeight.w600,
           ),
         ], spacing: 7),
-        const SizedBox(height: 10),
+        SizedBox(height: compact ? 4 : 10),
         InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
-        const SizedBox(height: 12),
+        SizedBox(height: compact ? 6 : 12),
         bistrePanel(
           theme.codeCardSurface,
           radius: BistreRadius.control,
           border: theme.borderHairline,
-          padding: BistreSpacing.sym(12, 9),
+          padding: BistreSpacing.sym(12, compact ? 7 : 9),
           child: InkText(
             _kPreviewCode,
             role: InkTextRole.codeBlock,

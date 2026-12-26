@@ -1,21 +1,40 @@
 //! Single-pass, allocation-lean pure-Rust Markdown-to-prose stripper for search snippets.
 
-/// Strips raw Markdown syntax markers so search snippets read as clean prose.
+use crate::snippet_latex::{
+    is_display_math_fence, match_backslash_math, match_dollar_math, normalize_latex_into,
+};
+
+/// Strips raw Markdown and LaTeX syntax markers so search snippets read as clean prose.
 ///
 /// Pure-Rust single-pass implementation (no regex crate) that strips fenced code markers, ATX
-/// headings, blockquotes, list markers, links/images (keeping labels), inline code backticks, and
-/// bold/italic/strikethrough while preserving `snake_case_id` underscores and Unicode/CJK, joining
-/// paragraphs with ` · ` when the preceding block lacks terminal punctuation.
+/// headings, blockquotes, list markers, links/images (keeping labels), inline code backticks,
+/// inline/display LaTeX math, and bold/italic/strikethrough while preserving currency amounts like
+/// `$10`, `snake_case_id` underscores, and Unicode/CJK, joining paragraphs with ` · ` when the
+/// preceding block lacks terminal punctuation.
 #[must_use]
 pub fn strip_markdown_snippet(raw: &str) -> String {
     if raw.is_empty() {
         return String::new();
     }
     let mut writer = SnippetWriter::with_capacity(raw.len());
+    let mut in_display_math = false;
     for raw_line in raw.split('\n') {
         let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
         let indent_trimmed = trim_up_to_3_indent(line);
-        if is_fence_line(indent_trimmed) || indent_trimmed.trim().is_empty() {
+        let trimmed = indent_trimmed.trim();
+        if is_display_math_fence(trimmed) {
+            in_display_math = !in_display_math;
+            writer.mark_para_break();
+            continue;
+        }
+        if in_display_math {
+            if !trimmed.is_empty() {
+                writer.begin_line();
+                normalize_latex_into(trimmed, 0, &mut writer);
+            }
+            continue;
+        }
+        if is_fence_line(indent_trimmed) || trimmed.is_empty() {
             writer.mark_para_break();
             continue;
         }
@@ -29,7 +48,7 @@ pub fn strip_markdown_snippet(raw: &str) -> String {
     writer.finish()
 }
 
-struct SnippetWriter {
+pub(crate) struct SnippetWriter {
     out: String,
     para_break: bool,
     space_pending: bool,
@@ -57,13 +76,13 @@ impl SnippetWriter {
         }
     }
 
-    fn push_space(&mut self) {
+    pub(crate) fn push_space(&mut self) {
         if !self.out.is_empty() && !self.para_break {
             self.space_pending = true;
         }
     }
 
-    fn push_char(&mut self, ch: char) {
+    pub(crate) fn push_char(&mut self, ch: char) {
         if ch.is_whitespace() {
             self.push_space();
             return;
@@ -84,7 +103,7 @@ impl SnippetWriter {
         self.out.push(ch);
     }
 
-    fn push_str(&mut self, s: &str) {
+    pub(crate) fn push_str(&mut self, s: &str) {
         for ch in s.chars() {
             self.push_char(ch);
         }
@@ -161,18 +180,31 @@ fn strip_heading_suffix(s: &str) -> &str {
     }
 }
 
+enum InlineMatch<'a> {
+    Markdown(&'a str, usize, bool),
+    Latex(&'a str, usize),
+}
+
 fn strip_inline_markdown(s: &str, depth: u8, w: &mut SnippetWriter) {
     let bytes = s.as_bytes();
     let mut i = 0;
     while let Some(&b) = bytes.get(i) {
-        if let Some((inner, next_i, recurse)) = try_match_inline(s, bytes, i, depth) {
-            if recurse && depth < 3 {
-                strip_inline_markdown(inner, depth + 1, w);
-            } else {
-                w.push_str(inner);
+        match try_match_inline(s, bytes, i, depth) {
+            Some(InlineMatch::Markdown(inner, next_i, recurse)) => {
+                if recurse && depth < 3 {
+                    strip_inline_markdown(inner, depth + 1, w);
+                } else {
+                    w.push_str(inner);
+                }
+                i = next_i;
+                continue;
             }
-            i = next_i;
-            continue;
+            Some(InlineMatch::Latex(inner, next_i)) => {
+                normalize_latex_into(inner, 0, w);
+                i = next_i;
+                continue;
+            }
+            None => {}
         }
         if b < 0x80 {
             w.push_char(char::from(b));
@@ -186,22 +218,25 @@ fn strip_inline_markdown(s: &str, depth: u8, w: &mut SnippetWriter) {
     }
 }
 
-fn try_match_inline<'a>(
-    s: &'a str,
-    bytes: &[u8],
-    i: usize,
-    depth: u8,
-) -> Option<(&'a str, usize, bool)> {
+fn try_match_inline<'a>(s: &'a str, bytes: &[u8], i: usize, depth: u8) -> Option<InlineMatch<'a>> {
     match bytes.get(i).copied()? {
-        b'!' if bytes.get(i + 1) == Some(&b'[') => match_link(s, bytes, i + 1),
-        b'[' => match_link(s, bytes, i),
-        b'`' => match_inline_code(s, bytes, i),
-        b'*' if depth < 3 => {
-            match_double_delim(s, bytes, i, b'*', false).or_else(|| match_single_star(s, bytes, i))
+        b'$' => match_dollar_math(s, bytes, i).map(|(inner, next)| InlineMatch::Latex(inner, next)),
+        b'\\' => {
+            match_backslash_math(s, bytes, i).map(|(inner, next)| InlineMatch::Latex(inner, next))
         }
-        b'~' if depth < 3 => match_double_delim(s, bytes, i, b'~', false),
+        b'!' if bytes.get(i + 1) == Some(&b'[') => {
+            match_link(s, bytes, i + 1).map(|(a, b, c)| InlineMatch::Markdown(a, b, c))
+        }
+        b'[' => match_link(s, bytes, i).map(|(a, b, c)| InlineMatch::Markdown(a, b, c)),
+        b'`' => match_inline_code(s, bytes, i).map(|(a, b, c)| InlineMatch::Markdown(a, b, c)),
+        b'*' if depth < 3 => match_double_delim(s, bytes, i, b'*', false)
+            .or_else(|| match_single_star(s, bytes, i))
+            .map(|(a, b, c)| InlineMatch::Markdown(a, b, c)),
+        b'~' if depth < 3 => match_double_delim(s, bytes, i, b'~', false)
+            .map(|(a, b, c)| InlineMatch::Markdown(a, b, c)),
         b'_' if depth < 3 => match_double_delim(s, bytes, i, b'_', true)
-            .or_else(|| match_single_underscore(s, bytes, i)),
+            .or_else(|| match_single_underscore(s, bytes, i))
+            .map(|(a, b, c)| InlineMatch::Markdown(a, b, c)),
         _ => None,
     }
 }

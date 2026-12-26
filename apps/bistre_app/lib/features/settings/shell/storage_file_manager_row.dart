@@ -25,33 +25,29 @@ class StorageFileManagerRow extends StatelessWidget {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineStorageFileEntry f,
-  ) => BistreSpacing.only(b: 4).pad(
-    FolioSurface(
-      borderRadius: BistreRadius.r8,
-      padding: BistreSpacing.steb(10, 5, 6, 5),
-      child: bistreRow([
-        InkText(f.relPath, role: InkTextRole.codeBlock, singleLine: true).exp,
-        const SizedBox(width: 8),
-        InkText.caption(l10n.fileSize(f.sizeBytes), color: theme.inkMuted),
-        if (f.deletable) ...[
-          const SizedBox(width: 6),
-          BistreTwoPressConfirmButton.icon(
-            key: ValueKey('storage_delete_${f.relPath}'),
-            iconSize: 12,
-            semanticsLabel: l10n.t(L10nKey.settingsStorageDeleteFile, {
-              'name': f.relPath,
-            }),
-            confirmLabel: l10n.t(L10nKey.threadConfirmDelete),
-            confirmSemanticsLabel: l10n.t(
-              L10nKey.settingsStorageDeleteFileConfirm,
-            ),
-            onConfirmed: () => unawaited(
-              controller.otaStorageController.deleteStorageFile(f.relPath),
-            ),
+  ) => BistreSpacing.xy(0, 6).pad(
+    bistreRow([
+      InkText(f.relPath, role: InkTextRole.codeBlock, singleLine: true).exp,
+      const SizedBox(width: 8),
+      InkText.caption(l10n.fileSize(f.sizeBytes), color: theme.inkMuted),
+      if (f.deletable) ...[
+        const SizedBox(width: 6),
+        BistreTwoPressConfirmButton.icon(
+          key: ValueKey('storage_delete_${f.relPath}'),
+          iconSize: 12,
+          semanticsLabel: l10n.t(L10nKey.settingsStorageDeleteFile, {
+            'name': f.relPath,
+          }),
+          confirmLabel: l10n.t(L10nKey.threadConfirmDelete),
+          confirmSemanticsLabel: l10n.t(
+            L10nKey.settingsStorageDeleteFileConfirm,
           ),
-        ],
-      ], max: true),
-    ),
+          onConfirmed: () => unawaited(
+            controller.otaStorageController.deleteStorageFile(f.relPath),
+          ),
+        ),
+      ],
+    ], max: true),
   );
 
   @override
@@ -80,8 +76,9 @@ class StorageFileManagerRow extends StatelessWidget {
               ),
               child: ScrollEdgeFade(
                 fadeColor: theme.bgElevated,
-                child: ListView.builder(
+                child: ListView.separated(
                   itemCount: files.length,
+                  separatorBuilder: (_, _) => const FolioDivider(),
                   itemBuilder: (_, idx) =>
                       _buildFileItem(theme, l10n, files[idx]),
                 ),
@@ -274,7 +271,7 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
       listenable: ctrl.session,
       builder: (context, _) {
         final blocked = _busy || ctrl.hasAnyActiveRun;
-        return BistreActionBar(
+        final bar = BistreActionBar(
           secondary: [
             btn(L10nKey.settingsStorageBackupDb, widget.onBackup),
             if (_pendingRestorePath case final restorePath?) ...[
@@ -314,6 +311,18 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
               const Key('storage.cleanUnused'),
             ),
           ],
+        );
+        if (!ctrl.hasAnyActiveRun) return bar;
+        return bistreColumn(
+          [
+            bar,
+            InkText.caption(
+              tr(L10nKey.settingsStorageActiveRunsNotice),
+              color: theme.statusWarn,
+            ),
+          ],
+          spacing: 6,
+          start: true,
         );
       },
     );
