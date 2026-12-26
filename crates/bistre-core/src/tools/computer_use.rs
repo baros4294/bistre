@@ -22,7 +22,7 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, ToolRiskTier, lock_or_recover,
 };
 use bistre_storage::StorageHandle;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
@@ -45,7 +45,7 @@ const HOST_ACTION_TIMEOUT: Duration = Duration::from_mins(1);
 pub(crate) const MAX_TRANSIENT_SCREENSHOT_B64_BYTES: usize = 2 * 1024 * 1024;
 
 /// Strictly validated `computer_use` action parsed from tool arguments.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub(crate) enum ComputerUseAction {
     Screenshot,
@@ -78,6 +78,21 @@ pub(crate) enum ComputerUseAction {
         delta_y: i64,
     },
 }
+
+bistre_protocol::impl_tagged_deserialize!(
+    ComputerUseAction,
+    tag = "action",
+    variants = {
+        Screenshot => "screenshot",
+        Click => "click" { x: i64, y: i64 },
+        DoubleClick => "double_click" { x: i64, y: i64 },
+        RightClick => "right_click" { x: i64, y: i64 },
+        Move => "move" { x: i64, y: i64 },
+        Type => "type" { text: String },
+        Key => "key" { key: String },
+        Scroll => "scroll" { x: i64, y: i64, delta_x: i64, delta_y: i64 },
+    }
+);
 
 fn bounded_coord(args: &Value, field: &str) -> BistreResult<i64> {
     let v = args

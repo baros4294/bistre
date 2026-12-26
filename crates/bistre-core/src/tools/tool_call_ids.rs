@@ -264,7 +264,7 @@ fn collect_xml_tool_matches(
             }
         }
     }
-    matches.sort_by_key(|(start, _, _)| *start);
+    bistre_protocol::sort_stable_by_thin(&mut matches, &mut |a, b| a.0.cmp(&b.0));
     matches
 }
 
