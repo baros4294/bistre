@@ -46,7 +46,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
   @override
   void initState() {
     super.initState();
-    unawaited(widget.controller.refreshMemorySkillsAndCron());
+    unawaited(
+      widget.controller.memoryCronController.refreshMemorySkillsAndCron(),
+    );
   }
 
   Future<void> _toggleSkill(EngineSkillIndex skill) async {
@@ -57,7 +59,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
       });
       return;
     }
-    final body = await widget.controller.loadSkillBody(skill.path);
+    final body = await widget.controller.memoryCronController.loadSkillBody(
+      skill.path,
+    );
     if (!mounted) return;
     setState(() {
       _expandedSkillPath = skill.path;
@@ -72,9 +76,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context),
         ctrl = widget.controller;
-    final memories = ctrl.memoryEntries,
-        skills = ctrl.discoveredSkills,
-        jobs = ctrl.cronJobs;
+    final memories = ctrl.memoryCronController.memoryEntries,
+        skills = ctrl.memoryCronController.discoveredSkills,
+        jobs = ctrl.memoryCronController.cronJobs;
 
     final sec = widget.section;
     final content = bistreColumn([

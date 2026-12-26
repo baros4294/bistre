@@ -171,10 +171,10 @@ class SettingsController {
       );
     }
     await loadExtendedKvPrefs();
-    await _folio.catalogController.loadModelPickerPrefs(force: true);
+    await _folio.modelCatalogController.loadModelPickerPrefs(force: true);
     await _folio.threadWorkspaceController.loadAgentWorkspaceConfig();
-    await _folio.catalogController.loadAllAssistantTools();
-    await _folio.catalogController.refreshLibrary();
+    await _folio.assistantCatalogController.loadAllAssistantTools();
+    await _folio.libraryController.refreshLibrary();
     await refreshSettingsProjection(notify: false);
     if (_ses.disposed) return;
     _folio.appearance.value = _folio.currentAppearance();
@@ -202,7 +202,7 @@ class SettingsController {
       ..assistants = snap.assistants;
     await _reloadAfterSettingsMutation();
     if (_ses.disposed) return;
-    await _folio.catalogController.refreshStorageFiles();
+    await _folio.otaStorageController.refreshStorageFiles();
     if (_ses.disposed) return;
     final oldIds = <String>{for (final t in _ts.threads) t.id};
     final newIds = <String>{for (final t in snap.threads) t.id};

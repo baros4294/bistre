@@ -636,7 +636,7 @@ void main() {
 
         // Trigger async /skill load on A, then switch to B before it resolves.
         await c.setWorkspaceRootPath('/ws');
-        await c.refreshMemorySkillsAndCron();
+        await c.memoryCronController.refreshMemorySkillsAndCron();
         final tc = TextEditingController();
         final fn = FocusNode();
         addTearDown(() {

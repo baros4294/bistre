@@ -204,7 +204,7 @@ void registerComposerResponsiveCases() {
         });
         await ctrl.lifecycleController.bootstrap('memory');
         final asst = ctrl.activeAssistant!;
-        await ctrl.saveAssistantTools(
+        await ctrl.assistantCatalogController.saveAssistantTools(
           asst.id,
           const AssistantToolConfig(trustPreset: 'strict'),
         );

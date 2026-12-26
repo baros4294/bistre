@@ -658,7 +658,12 @@ void main() {
         expect(ctrl.activeThread?.assistantId, 'custom_active');
         expect(ctrl.activeAssistantId, 'custom_active');
 
-        expect(await ctrl.deleteAssistant('custom_active'), isTrue);
+        expect(
+          await ctrl.assistantCatalogController.deleteAssistant(
+            'custom_active',
+          ),
+          isTrue,
+        );
         await t.pumpAndSettle();
 
         expect(ctrl.activeThread?.assistantId, 'default_assistant');

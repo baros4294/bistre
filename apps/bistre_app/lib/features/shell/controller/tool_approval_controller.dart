@@ -51,7 +51,7 @@ class ToolApprovalController {
         recordToolActivity(SessionStore.entryFromExecution(event));
         if (event.threadId == _ts.activeThread?.id &&
             (event.checkpointId?.isNotEmpty ?? false)) {
-          unawaited(_folio.catalogController.refreshCheckpoints());
+          unawaited(_folio.libraryController.refreshCheckpoints());
         }
         if (event.threadId == _ts.activeThread?.id &&
             _isMutatingTodoToolEvent(event)) {

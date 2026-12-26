@@ -75,7 +75,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
   }
 
   void _syncFromController({bool force = false}) {
-    final dm = widget.controller.defaultModels;
+    final dm = widget.controller.modelCatalogController.defaultModels;
     final desired = <String>[
       dm.globalModelId.isNotEmpty
           ? dm.globalModelId
@@ -114,13 +114,14 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
     super.dispose();
   }
 
-  void _patch(DefaultModelsConfig next) =>
-      unawaited(widget.controller.saveDefaultModels(next));
+  void _patch(DefaultModelsConfig next) => unawaited(
+    widget.controller.modelCatalogController.saveDefaultModels(next),
+  );
 
   Future<void> _warmProviderModels(String providerId) async {
     if (providerId.isEmpty) return;
     final ctrl = widget.controller;
-    await ctrl.ensureCachedModelsLoaded(providerId);
+    await ctrl.modelCatalogController.ensureCachedModelsLoaded(providerId);
     if (!mounted) return;
     if (ctrl.modelsForProvider(providerId).isEmpty &&
         ctrl.loadingModelsProviderId != providerId) {
@@ -133,7 +134,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
     final l10n = BistreLocalizations.of(context);
     final t = l10n.t;
     final ctrl = widget.controller;
-    final dm = ctrl.defaultModels;
+    final dm = ctrl.modelCatalogController.defaultModels;
     final providers = ctrl.providers;
     // A slot that follows the global choice names the model it follows.
     final globalPid = dm.globalProviderId.isNotEmpty

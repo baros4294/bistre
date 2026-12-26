@@ -573,7 +573,10 @@ void main() {
       await withShell(tester, (shell) async {
         final ctrl = shell.controller;
         final p = ctrl.providers.first;
-        await ctrl.setActiveProviderAndModel(p.id, kTestTtsModel);
+        await ctrl.providerCatalogController.setActiveProviderAndModel(
+          p.id,
+          kTestTtsModel,
+        );
         expect(
           (ctrl.activeModelId, ctrl.readAloudModel),
           (kTestTtsModel, null),
@@ -602,8 +605,8 @@ void main() {
           find.descendant(of: drop, matching: find.text(sys)),
           findsOneWidget,
         );
-        await ctrl.saveDefaultModels(
-          ctrl.defaultModels.copyWith(
+        await ctrl.modelCatalogController.saveDefaultModels(
+          ctrl.modelCatalogController.defaultModels.copyWith(
             speechProviderId: p.id,
             speechModelId: 'speech-model',
           ),
@@ -619,7 +622,10 @@ void main() {
         await tester.tap(find.descendant(of: menu, matching: find.text(sys)));
         await tester.pumpAndSettle(const Duration(milliseconds: 250));
         expect(
-          (ctrl.readAloudModel, ctrl.defaultModels.speechModelId),
+          (
+            ctrl.readAloudModel,
+            ctrl.modelCatalogController.defaultModels.speechModelId,
+          ),
           (null, ''),
         );
       });

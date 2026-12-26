@@ -555,22 +555,39 @@ void main() {
         isTrue,
       );
 
-      await ctrl.setEffectiveTrustPreset('off');
-      expect(ctrl.effectiveTrustPreset, 'off');
-      await ctrl.setEffectiveWebSearchEndpoint('duckduckgo');
-      expect(ctrl.effectiveTrustPreset, 'guided_craft');
-      expect(ctrl.effectiveWebSearchEndpoint, 'duckduckgo');
+      await ctrl.assistantCatalogController.setEffectiveTrustPreset('off');
+      expect(ctrl.assistantCatalogController.effectiveTrustPreset, 'off');
+      await ctrl.assistantCatalogController.setEffectiveWebSearchEndpoint(
+        'duckduckgo',
+      );
+      expect(
+        ctrl.assistantCatalogController.effectiveTrustPreset,
+        'guided_craft',
+      );
+      expect(
+        ctrl.assistantCatalogController.effectiveWebSearchEndpoint,
+        'duckduckgo',
+      );
 
-      await ctrl.saveAssistantTools(
+      await ctrl.assistantCatalogController.saveAssistantTools(
         ctrl.activeAssistant!.id,
         const AssistantToolConfig(
           trustPreset: 'unchained_sandbox',
           webSearchEndpoint: '',
         ),
       );
-      expect(ctrl.activeAssistantHasToolOverrides, isTrue);
-      expect(ctrl.effectiveTrustPreset, 'unchained_sandbox');
-      expect(ctrl.effectiveWebSearchEndpoint, isEmpty);
+      expect(
+        ctrl.assistantCatalogController.activeAssistantHasToolOverrides,
+        isTrue,
+      );
+      expect(
+        ctrl.assistantCatalogController.effectiveTrustPreset,
+        'unchained_sandbox',
+      );
+      expect(
+        ctrl.assistantCatalogController.effectiveWebSearchEndpoint,
+        isEmpty,
+      );
 
       expect(await ctrl.resetUserSettings(), isTrue);
       expect(s.gateway.callsTo('resetUserSettings'), hasLength(1));
@@ -613,7 +630,9 @@ void main() {
         expect(find.text(s.t(L10nKey.modeAct)), findsOneWidget);
         expect(find.byType(ComposerFolderButton), findsOneWidget);
 
-        await c.setEffectiveWebSearchEndpoint('auto');
+        await c.assistantCatalogController.setEffectiveWebSearchEndpoint(
+          'auto',
+        );
         await t.pumpAndSettle();
         expect(toolsChip().active, isTrue);
       });

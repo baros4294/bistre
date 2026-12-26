@@ -51,7 +51,7 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
       _loading = true;
       _failed = false;
     });
-    final page = await widget.controller.searchMcpRegistry(
+    final page = await widget.controller.mcpController.searchMcpRegistry(
       _query.text,
       cursor: more ? _cursor : null,
     );

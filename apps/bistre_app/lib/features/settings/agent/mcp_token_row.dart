@@ -59,7 +59,7 @@ class _McpTokenRowState extends State<McpTokenRow> {
 
   Future<void> _load() async {
     final serverId = widget.serverId;
-    final saved = await widget.controller.hasMcpToken(serverId);
+    final saved = await widget.controller.mcpController.hasMcpToken(serverId);
     if (mounted && widget.serverId == serverId) {
       setState(() => _saved = saved);
     }

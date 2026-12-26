@@ -53,9 +53,9 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
     prepare: (s) async {
       await (
         s.ctrl.setWorkspaceRootPath('/workspace/bistre'),
-        s.ctrl.ensureLibraryLoaded(),
+        s.ctrl.libraryController.ensureLibraryLoaded(),
       ).wait;
-      await s.ctrl.refreshMemorySkillsAndCron();
+      await s.ctrl.memoryCronController.refreshMemorySkillsAndCron();
       await _openTab(s, SettingsTab.agent);
     },
   );
@@ -63,7 +63,7 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
     'settings-agent-mcp',
     fixtures: seedMcpGalleryServers,
     prepare: (s) async {
-      await s.ctrl.ensureLibraryLoaded();
+      await s.ctrl.libraryController.ensureLibraryLoaded();
       await _openSubTab(s, SettingsTab.agent, 'mcp');
     },
   );
@@ -79,8 +79,8 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
     'settings-agent-memory',
     fixtures: seedContextAndSkills,
     prepare: (s) async {
-      await s.ctrl.ensureLibraryLoaded();
-      await s.ctrl.refreshMemorySkillsAndCron();
+      await s.ctrl.libraryController.ensureLibraryLoaded();
+      await s.ctrl.memoryCronController.refreshMemorySkillsAndCron();
       await _openSubTab(s, SettingsTab.agent, 'memory');
     },
   );
@@ -88,8 +88,8 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
     'settings-agent-schedules',
     fixtures: seedContextAndSkills,
     prepare: (s) async {
-      await s.ctrl.ensureLibraryLoaded();
-      await s.ctrl.refreshMemorySkillsAndCron();
+      await s.ctrl.libraryController.ensureLibraryLoaded();
+      await s.ctrl.memoryCronController.refreshMemorySkillsAndCron();
       await _openSubTab(s, SettingsTab.agent, 'schedules');
     },
   );

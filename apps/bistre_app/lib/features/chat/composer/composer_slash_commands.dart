@@ -108,7 +108,10 @@ Future<bool> runComposerArgumentCommand({
     if (skill != null) {
       final tid = ctrl.activeThread?.id, epoch = ctrl.draftEpoch;
       final initialText = textController.text;
-      final body = await ctrl.loadSkillBody(skill.path, threadId: tid);
+      final body = await ctrl.memoryCronController.loadSkillBody(
+        skill.path,
+        threadId: tid,
+      );
       if (body.trim().isEmpty) {
         if (ctrl.activeThread?.id == tid && ctrl.lastDiagnosticKey == null) {
           ctrl.fail('diag.storage.not_found', threadId: tid);

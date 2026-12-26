@@ -256,7 +256,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
 
   Future<void> _discoverServer(EngineMcpServerConfig server) async {
     setState(() => _discoveringIdBusy = true);
-    final outcome = await widget.controller.discoverMcpServer(server);
+    final outcome = await widget.controller.mcpController.discoverMcpServer(
+      server,
+    );
     if (!mounted) return;
     setState(() {
       _discoveringIdBusy = false;

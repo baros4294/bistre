@@ -127,7 +127,11 @@ void main() {
       await c.checkForUpdates();
       await t.pump();
       expect(
-        (c.lastDiagnosticKey, c.lastOtaDiagnostic, c.lastOtaDetail),
+        (
+          c.lastDiagnosticKey,
+          c.otaStorageController.lastOtaDiagnostic,
+          c.otaStorageController.lastOtaDetail,
+        ),
         (null, 'diag.ota.integrity_failed', 'asset_mismatch'),
       );
       await openSettingsTab(t, c, SettingsTab.data, sectionKey: 'updates');
@@ -154,7 +158,7 @@ void main() {
           find.text(s.t(k, a));
       expect(c.pendingUpdateVersion, '9.0.0');
       await c.checkForUpdates();
-      await c.stageAvailableUpdate();
+      await c.otaStorageController.stageAvailableUpdate();
       await t.pump();
       final tv = c.toast.value;
       expect(

@@ -48,12 +48,17 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context),
         ctrl = widget.controller,
-        toolsOff = ctrl.effectiveTrustPreset == 'off',
+        toolsOff =
+            ctrl.assistantCatalogController.effectiveTrustPreset == 'off',
         label = l10n.t(L10nKey.chatToolsButton);
     final active =
         ctrl.activeThreadMode == 'plan' ||
-        (!toolsOff && ctrl.effectiveWebSearchEndpoint.isNotEmpty) ||
-        ctrl.activeAssistantHasToolOverrides;
+        (!toolsOff &&
+            ctrl
+                .assistantCatalogController
+                .effectiveWebSearchEndpoint
+                .isNotEmpty) ||
+        ctrl.assistantCatalogController.activeAssistantHasToolOverrides;
 
     return anchoredPopoverTrigger(
       controller: _popover,
@@ -81,9 +86,9 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         l10n = BistreLocalizations.of(context),
         tr = l10n.t,
         ctrl = widget.controller,
-        effectivePreset = ctrl.effectiveTrustPreset,
+        effectivePreset = ctrl.assistantCatalogController.effectiveTrustPreset,
         toolsOff = effectivePreset == 'off',
-        webSearch = ctrl.effectiveWebSearchEndpoint,
+        webSearch = ctrl.assistantCatalogController.effectiveWebSearchEndpoint,
         webAccent = !toolsOff && webSearch.isNotEmpty
             ? theme.statusOk
             : theme.inkMuted,
@@ -158,11 +163,14 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             key: const ValueKey('composer_tool_access_dropdown'),
             semanticsLabel: tr(L10nKey.settingsTrustPresetHeading),
             selected: normalizeTrustPreset(effectivePreset),
-            onSelected: (v) => unawaited(ctrl.setEffectiveTrustPreset(v)),
+            onSelected: (v) => unawaited(
+              ctrl.assistantCatalogController.setEffectiveTrustPreset(v),
+            ),
             options: trustPresetOptions(l10n),
           ),
         ),
-        if (ctrl.activeAssistantHasToolOverrides && asst != null) ...[
+        if (ctrl.assistantCatalogController.activeAssistantHasToolOverrides &&
+            asst != null) ...[
           const SizedBox(height: 6),
           row(
             InkText.caption(
@@ -175,7 +183,10 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               label: tr(L10nKey.chatToolsResetToGlobal),
               compact: true,
               onPressed: () => unawaited(
-                ctrl.saveAssistantTools(asst.id, AssistantToolConfig.empty),
+                ctrl.assistantCatalogController.saveAssistantTools(
+                  asst.id,
+                  AssistantToolConfig.empty,
+                ),
               ),
             ),
           ),
@@ -216,8 +227,11 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             value: webSearch.isNotEmpty,
             semanticsLabel: tr(L10nKey.chatToolsWebSearch),
             reduceMotionOverride: ctrl.reduceMotionOverride,
-            onChanged: (on) =>
-                unawaited(ctrl.setEffectiveWebSearchEndpoint(on ? 'auto' : '')),
+            onChanged: (on) => unawaited(
+              ctrl.assistantCatalogController.setEffectiveWebSearchEndpoint(
+                on ? 'auto' : '',
+              ),
+            ),
           ),
           gap: 6,
         ),

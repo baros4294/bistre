@@ -579,7 +579,7 @@ void registerSlashDispatchAndForkTests() {
         );
       await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
         await s.controller.setWorkspaceRootPath('/ws');
-        await s.controller.refreshMemorySkillsAndCron();
+        await s.controller.memoryCronController.refreshMemorySkillsAndCron();
 
         await t.tap(_composerEditable());
         await t.enterText(_composerEditable(), '/');

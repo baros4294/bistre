@@ -236,9 +236,9 @@ Future<void> _shootPopovers(GalleryShooter g) async {
     theme: 'deep_sepia',
     textScale: 2.0,
     fixtures: seedContextAndSkills,
-    prepare: (s) async => s.ctrl.refreshMemorySkillsAndCron().then(
-      (_) => s.tap(find.byType(ContextGaugeRing)),
-    ),
+    prepare: (s) async => s.ctrl.memoryCronController
+        .refreshMemorySkillsAndCron()
+        .then((_) => s.tap(find.byType(ContextGaugeRing))),
   );
   await g.shoot(
     'overlay-command-palette-desktop',

@@ -927,7 +927,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             ),
             onSaveAsSkill: when(
               isAst && hasBody,
-              () => ctrl.saveReplyAsSkill(node),
+              () => ctrl.libraryController.saveReplyAsSkill(node),
             ),
             onCopyCode: ctrl.copyCode,
             onSaveCode: (c, l) => ctrl.threadTransferController.saveCodeBlock(

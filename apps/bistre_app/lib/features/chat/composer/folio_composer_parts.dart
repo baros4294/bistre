@@ -493,7 +493,7 @@ Widget buildComposerContextGauge(
     onShorten: () =>
         unawaited(ctrl.threadBranchController.compactActiveThread()),
     onOpenPrices: () => ctrl.openSettings(SettingsTab.trust),
-    skillsState: ctrl.skillsState,
+    skillsState: ctrl.memoryCronController.skillsState,
     onToggleMcpTool: (s, t, e) => setMcpToolEnabledFromContext(ctrl, s, t, e),
   ),
 );

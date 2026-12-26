@@ -309,7 +309,7 @@ void main() {
       await gw.shutdown();
     });
 
-    final initialModels = ctrl.defaultModels;
+    final initialModels = ctrl.modelCatalogController.defaultModels;
     final initialUi = ctrl.uiPrefs;
     final initialLimit = ctrl.historyMessageLimit;
     final initialMedia = ctrl.mediaOptions;
@@ -319,10 +319,10 @@ void main() {
       (_) => throw StateError('diag.storage.disk_full'),
     );
 
-    await ctrl.saveDefaultModels(
+    await ctrl.modelCatalogController.saveDefaultModels(
       initialModels.copyWith(titleModelId: 'test-chat-model'),
     );
-    expect(ctrl.defaultModels, initialModels);
+    expect(ctrl.modelCatalogController.defaultModels, initialModels);
     expect(ctrl.toast.value?.key, L10nKey.diagStorageDiskFull);
     expect(ctrl.toast.value?.tone, ToastTone.error);
 
@@ -373,7 +373,7 @@ void main() {
     final assistantId = ctrl.assistants.first.id;
     await ctrl.threadWorkspaceController.setToolPermission('shell', 'allow');
     await ctrl.threadBranchController.setActiveChatSpendLimitMicros(1500000);
-    await ctrl.saveAssistantTools(
+    await ctrl.assistantCatalogController.saveAssistantTools(
       assistantId,
       const AssistantToolConfig(trustPreset: 'strict'),
     );
@@ -382,7 +382,7 @@ void main() {
 
     gw.on<void>('setKvMeta', (_) => throw StateError('diag.storage.io_error'));
 
-    final advOk = await ctrl.saveProviderAdvanced(
+    final advOk = await ctrl.providerCatalogController.saveProviderAdvanced(
       providerId,
       const ProviderAdvancedConfig(endpointPathOverride: '/v1/custom'),
     );
@@ -392,11 +392,16 @@ void main() {
     expect(ctrl.toast.value?.tone, ToastTone.error);
 
     ctrl.dismissToast();
-    await ctrl.saveAssistantTools(
+    await ctrl.assistantCatalogController.saveAssistantTools(
       assistantId,
       const AssistantToolConfig(trustPreset: 'guided_craft'),
     );
-    expect(ctrl.assistantToolsFor(assistantId).trustPreset, 'strict');
+    expect(
+      ctrl.assistantCatalogController
+          .assistantToolsFor(assistantId)
+          .trustPreset,
+      'strict',
+    );
     expect(ctrl.toast.value?.key, L10nKey.diagStorageIoError);
 
     ctrl.dismissToast();
