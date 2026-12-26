@@ -186,7 +186,6 @@ impl AgentRunMachine {
             }
         }
         if hop.check_steering && state.failed_key.is_none() {
-            state.phase = RunPhase::WaitingForTasks;
             return (state, vec![RunEffect::ResolveSteering]);
         }
         Self::enter_finalizing(state)
@@ -296,7 +295,6 @@ impl AgentRunMachine {
             if state.config.max_steps > 0 && next_step >= state.config.max_steps {
                 return Self::fail_step_limit(state);
             }
-            state.phase = RunPhase::WaitingForTasks;
             return (state, vec![RunEffect::ResolveSteering]);
         }
         Self::advance_step_or_finalize(state)

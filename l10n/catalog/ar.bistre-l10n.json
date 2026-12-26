@@ -9824,7 +9824,7 @@
     },
     "shortcut.toggle_plan_mode": {
       "message": "تبديل وضع الخطة",
-      "context": "Keyboard shortcut description for Shift+Tab: switches active chat between Act and Plan mode",
+      "context": "Keyboard shortcut description for Ctrl+Shift+P: switches active chat between Act and Plan mode",
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}

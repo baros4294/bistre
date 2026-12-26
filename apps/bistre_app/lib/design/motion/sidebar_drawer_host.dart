@@ -34,6 +34,12 @@ class SidebarDock extends StatefulWidget {
 }
 
 class _SidebarDockState extends State<SidebarDock> {
+  static const ValueKey<String> _contentSlotKey = ValueKey<String>(
+    'sidebar_dock_content',
+  );
+  final GlobalKey _childBoundaryKey = GlobalKey(
+    debugLabel: 'sidebar_dock_child',
+  );
   final _DrawerFocusTrap _overlayTrap = _DrawerFocusTrap(
     'sidebar_dock_overlay',
   );
@@ -61,12 +67,15 @@ class _SidebarDockState extends State<SidebarDock> {
 
   @override
   Widget build(BuildContext context) {
-    final boundedChild = RepaintBoundary(child: widget.child);
+    final boundedChild = RepaintBoundary(
+      key: _childBoundaryKey,
+      child: widget.child,
+    );
     if (!widget.open) {
       _syncOverlayTrap(false);
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [Expanded(child: boundedChild)],
+        children: [Expanded(key: _contentSlotKey, child: boundedChild)],
       );
     }
     final theme = BistreTheme.of(context);
@@ -100,11 +109,12 @@ class _SidebarDockState extends State<SidebarDock> {
         ],
       );
     }
+    final contentSlot = Expanded(key: _contentSlotKey, child: boundedChild);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: widget.trailing
-          ? [Expanded(child: boundedChild), boundedPanel]
-          : [boundedPanel, Expanded(child: boundedChild)],
+          ? [contentSlot, boundedPanel]
+          : [boundedPanel, contentSlot],
     );
   }
 }

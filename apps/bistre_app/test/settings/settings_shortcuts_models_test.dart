@@ -12,8 +12,10 @@ import 'package:bistre_app/features/settings/providers/default_models_settings_v
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
+import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/chrome/shortcut_combo.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/calm_chime.dart';
 import 'package:flutter/services.dart';
@@ -81,6 +83,20 @@ void main() {
     expect(
       ShortcutCombo.record(LogicalKeyboardKey.keyA, shift: true)?.refusal,
       ShortcutRefusal.needsModifier,
+    );
+    expect(
+      (
+        ShortcutCombo.record(LogicalKeyboardKey.tab)?.refusal,
+        ShortcutCombo.record(LogicalKeyboardKey.tab, shift: true)?.refusal,
+        ShortcutActionSpec.defaults
+            .firstWhere((s) => s.id == 'toggle_plan_mode')
+            .defaultCombo,
+      ),
+      (
+        ShortcutRefusal.needsModifier,
+        ShortcutRefusal.needsModifier,
+        'Ctrl+Shift+P',
+      ),
     );
     for (final k in const [
       LogicalKeyboardKey.keyC,
@@ -621,6 +637,124 @@ void main() {
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
       await t.pumpAndSettle(const Duration(milliseconds: 250));
       expect(find.text(hint), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'chat-scoped shortcuts stay inactive while SettingsWorkspace is open and resume on close',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        final initialThreads = c.threads.length;
+        final initialSidebar = c.sidebarOpen;
+        expect(c.activeThreadMode, 'act');
+
+        c.openSettings();
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
+        expect(c.settingsOpen, isTrue);
+
+        const chatChords = [
+          ([LogicalKeyboardKey.controlLeft], LogicalKeyboardKey.keyN),
+          ([LogicalKeyboardKey.controlLeft], LogicalKeyboardKey.keyB),
+          ([LogicalKeyboardKey.controlLeft], LogicalKeyboardKey.keyF),
+          (
+            [LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.shiftLeft],
+            LogicalKeyboardKey.keyF,
+          ),
+          (
+            [LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.altLeft],
+            LogicalKeyboardKey.keyG,
+          ),
+          (
+            [LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.shiftLeft],
+            LogicalKeyboardKey.keyP,
+          ),
+        ];
+        for (final (mods, key) in chatChords) {
+          await sendKeyChord(t, mods, key);
+        }
+        expect(
+          (
+            c.threads.length,
+            c.sidebarOpen,
+            c.searchPanelOpen,
+            c.globalSearchOpen,
+            c.sessionTreeOpen,
+            c.activeThreadMode,
+          ),
+          (initialThreads, initialSidebar, false, false, false, 'act'),
+        );
+
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
+        expect(c.settingsOpen, isFalse);
+
+        await sendKeyChord(t, const [
+          LogicalKeyboardKey.controlLeft,
+          LogicalKeyboardKey.shiftLeft,
+        ], LogicalKeyboardKey.keyP);
+        expect(c.activeThreadMode, 'plan');
+      });
+    },
+  );
+
+  testWidgets(
+    'Shift+Tab moves focus backward in SettingsWorkspace, FolioSidebar, and chat header',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+
+        Future<void> verifyReverseTraversal(FocusNode first) async {
+          first.requestFocus();
+          await t.pumpAndSettle();
+          expect(first.hasFocus, isTrue);
+
+          await t.sendKeyEvent(LogicalKeyboardKey.tab);
+          await t.pumpAndSettle();
+          final afterTab = FocusManager.instance.primaryFocus;
+          expect(afterTab, isNotNull);
+          expect(afterTab, isNot(first));
+
+          await sendKeyChord(t, const [
+            LogicalKeyboardKey.shiftLeft,
+          ], LogicalKeyboardKey.tab);
+          expect(FocusManager.instance.primaryFocus, first);
+          expect(c.activeThreadMode, 'act');
+        }
+
+        FocusNode firstFocusableIn(Finder scope) {
+          final focusable = find.descendant(
+            of: scope,
+            matching: find.byType(FocusableActionDetector),
+          );
+          return Focus.of(
+            t.element(
+              find
+                  .descendant(
+                    of: focusable.first,
+                    matching: find.byType(GestureDetector),
+                  )
+                  .first,
+            ),
+          );
+        }
+
+        // Chat header toggle button.
+        final sidebarBtn = iconButtonByLabel(s.t(L10nKey.sidebarToggle));
+        await verifyReverseTraversal(firstFocusableIn(sidebarBtn));
+
+        // FolioSidebar controls.
+        await verifyReverseTraversal(
+          firstFocusableIn(find.byType(FolioSidebar)),
+        );
+
+        // SettingsWorkspace controls.
+        c.openSettings();
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
+        await verifyReverseTraversal(
+          firstFocusableIn(find.byType(SettingsWorkspace)),
+        );
+      });
     },
   );
 }
