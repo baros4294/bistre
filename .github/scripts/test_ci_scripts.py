@@ -886,5 +886,119 @@ class SqliteFlagsConfigTests(unittest.TestCase):
         )
 
 
+def _parse_dart_test_yaml(text: str) -> tuple[set[str], set[str]]:
+    """Parse top-level `tags` and `presets` names from `dart_test.yaml`."""
+    sections: dict[str, set[str]] = {"tags": set(), "presets": set()}
+    current: str | None = None
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith(" "):
+            key = line.split(":", 1)[0].strip()
+            current = key if key in sections else None
+            continue
+        if current is None:
+            continue
+        match = re.match(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$", line)
+        if match:
+            sections[current].add(match.group(1))
+    return sections["tags"], sections["presets"]
+
+
+def _parse_justfile_recipes(text: str) -> set[str]:
+    """Parse recipe names and aliases defined in root `justfile`."""
+    recipes: set[str] = set()
+    ident_re = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
+    for line in text.splitlines():
+        if not line or line[0] in (" ", "\t", "#", "["):
+            continue
+        if line.startswith("alias "):
+            parts = line[len("alias ") :].split()
+            if parts and ident_re.fullmatch(parts[0]):
+                recipes.add(parts[0])
+            continue
+        if line.startswith(("set ", "export ", "import ", "mod ")):
+            continue
+        header = line[1:] if line.startswith("@") else line
+        if ":" not in header:
+            continue
+        lhs, rhs = header.split(":", 1)
+        if rhs.startswith("="):
+            continue
+        parts = lhs.split()
+        if parts and ident_re.fullmatch(parts[0]):
+            recipes.add(parts[0])
+    return recipes
+
+
+class JustfileAndDartTestConfigTests(unittest.TestCase):
+    def test_flutter_test_tags_and_presets_exist_in_dart_test_yaml(self) -> None:
+        dart_test_yaml = REPO_ROOT / "apps/bistre_app/dart_test.yaml"
+        declared_tags, declared_presets = _parse_dart_test_yaml(
+            dart_test_yaml.read_text(encoding="utf-8")
+        )
+        self.assertTrue(declared_tags, "Expected declared tags in dart_test.yaml")
+        self.assertTrue(declared_presets, "Expected declared presets in dart_test.yaml")
+
+        files_to_scan = [REPO_ROOT / "justfile"] + sorted(
+            p for p in (REPO_ROOT / ".github/workflows").iterdir() if p.suffix in {".yml", ".yaml"}
+        )
+        flag_re = re.compile(
+            r"(?:^|\s)(--tags|--exclude-tags|-P|--preset)(?:=|\s+)([^\s\"'`]+|\"[^\"]+\"|'[^']+')"
+        )
+        violations: list[str] = []
+        for path in files_to_scan:
+            rel = path.relative_to(REPO_ROOT).as_posix()
+            for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#") or "flutter test" not in stripped:
+                    continue
+                for match in flag_re.finditer(stripped):
+                    flag, raw_val = match.group(1), match.group(2).strip("\"'")
+                    if flag in ("-P", "--preset"):
+                        if raw_val not in declared_presets:
+                            violations.append(f"{rel}:{lineno}: unknown preset {raw_val!r} ({flag})")
+                    else:
+                        for token in re.findall(r"[A-Za-z0-9_-]+", raw_val):
+                            if token in ("and", "or", "not"):
+                                continue
+                            if token not in declared_tags:
+                                violations.append(f"{rel}:{lineno}: unknown tag {token!r} ({flag})")
+        self.assertEqual(
+            violations,
+            [],
+            "Found flutter test tag/preset flags not declared in apps/bistre_app/dart_test.yaml:\n"
+            + "\n".join(violations),
+        )
+
+    def test_workflow_just_references_exist_in_justfile(self) -> None:
+        justfile_text = (REPO_ROOT / "justfile").read_text(encoding="utf-8")
+        recipes = _parse_justfile_recipes(justfile_text)
+        self.assertTrue(recipes, "Expected recipes in root justfile")
+        self.assertNotIn("\u2014", justfile_text)
+
+        workflows_dir = REPO_ROOT / ".github/workflows"
+        workflow_files = sorted(
+            p for p in workflows_dir.iterdir() if p.suffix in {".yml", ".yaml"}
+        )
+        self.assertTrue(workflow_files, "Expected workflow files under .github/workflows/")
+        just_ref_re = re.compile(r"(?:(?<![A-Za-z0-9_-])|\\t)just\s+([A-Za-z_][A-Za-z0-9_-]*)")
+        violations: list[str] = []
+        for wf in workflow_files:
+            for lineno, line in enumerate(wf.read_text(encoding="utf-8").splitlines(), start=1):
+                for match in just_ref_re.finditer(line):
+                    recipe = match.group(1)
+                    if recipe not in recipes:
+                        violations.append(
+                            f"{wf.name}:{lineno}: unknown `just {recipe}` -> {line.strip()}"
+                        )
+        self.assertEqual(
+            violations,
+            [],
+            "Found `just <recipe>` references in .github/workflows/ not defined in justfile:\n"
+            + "\n".join(violations),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -60,7 +60,7 @@ test-tools:
 
 # Run Flutter UI gallery golden tests.
 test-goldens:
-    cd apps/bistre_app && flutter test --no-pub --tags golden test/
+    cd apps/bistre_app && BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart
 
 # Run desktop binary size and performance ratchets through bistre-tool.
 perf *flags: tool-build

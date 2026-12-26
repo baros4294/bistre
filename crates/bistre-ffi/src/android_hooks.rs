@@ -1,7 +1,7 @@
 //! In-process Android lifecycle and safety hooks shared between JNI entrypoints and host tests.
 //!
 //! Gated behind `#[cfg(feature = "in-process-engine")]` so desktop IPC-only `bistre-ffi` builds
-//! never link `bistre-core` or SQLite (`just _guard ffi-isolation`).
+//! never link `bistre-core` or SQLite (`bistre-tool ffi-isolation`).
 
 use std::collections::HashSet;
 use std::sync::mpsc::{self, RecvTimeoutError};

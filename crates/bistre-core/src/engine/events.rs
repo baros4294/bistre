@@ -1,6 +1,6 @@
 //! Explicit handling for engine event broadcasts and best-effort bookkeeping writes.
 //!
-//! `let _ =` is banned (`AGENTS.md` §2, `just guard`); these helpers name *why* an outcome may be
+//! `let _ =` is banned (`AGENTS.md` §2, `just check`); these helpers name *why* an outcome may be
 //! ignored and make every non-fatal failure visible in the trace log.
 
 use bistre_protocol::{

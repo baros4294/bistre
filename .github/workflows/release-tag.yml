@@ -98,7 +98,7 @@ jobs:
             fi
           fi
           # The first `version = "X.Y.Z[-prerelease]"` line is `[workspace.package]`'s;
-          # `just guard` keeps pubspec.yaml equal to it (A-065).
+          # `just check` keeps pubspec.yaml equal to it (A-065).
           version="$(gh api "repos/${REPO}/contents/Cargo.toml?ref=${TESTED_SHA}" --jq '.content' \
             | base64 -d | sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?)"$/\1/p' | head -n 1)"
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then

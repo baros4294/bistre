@@ -1,4 +1,4 @@
-/// One scene per capture for the `just ui-gallery` suite: a fresh engine fixture, the real
+/// One scene per capture for the `just test-goldens` suite: a fresh engine fixture, the real
 /// `BistreApp`, a fixed clock, bundled fonts, and an explicit size, text scale, locale, and
 /// theme, so every PNG is reproducible and no capture leaks state into the next.
 library;
