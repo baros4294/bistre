@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.MessageQueue
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.DocumentsContract
@@ -76,6 +77,7 @@ class MainActivity : FlutterActivity() {
     private var firstFrameReleaseScheduled: Boolean = false
     private var firstFrameDrawCompleted: Boolean = false
     private var pendingFirstFrameResult: MethodChannel.Result? = null
+    private var deferredMaintenanceIdleHandler: MessageQueue.IdleHandler? = null
     internal val mirrorSyncScheduleCountForTest = AtomicInteger(0)
     internal val isAudioPlayerInitializedForTest: Boolean
         get() = audioPlayer != null
@@ -289,17 +291,31 @@ class MainActivity : FlutterActivity() {
                 }
             })
         }
-        lifecycleCoordinator.executeIo {
-            runCatching {
-                installBaselineProfileIfNeeded(appContext)
+        scheduleDeferredPostDisplayMaintenance(appContext)
+    }
+
+    private fun scheduleDeferredPostDisplayMaintenance(appContext: Context) {
+        lifecycleCoordinator.postMain {
+            val idleHandler = MessageQueue.IdleHandler {
+                deferredMaintenanceIdleHandler = null
+                if (!lifecycleCoordinator.isDestroyed) {
+                    lifecycleCoordinator.executeIo {
+                        runCatching {
+                            installBaselineProfileIfNeeded(appContext)
+                        }
+                        runCatching {
+                            SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_PICKED_DIR))
+                            SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_EXPORTS_DIR))
+                            SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SHARED_PASTE_DIR))
+                            pruneStaleAudioTempFiles(appContext.cacheDir)
+                            SafWorkspaceMirror.pruneStaleTermuxStaging(appContext)
+                        }
+                    }
+                }
+                false
             }
-            runCatching {
-                SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_PICKED_DIR))
-                SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_EXPORTS_DIR))
-                SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SHARED_PASTE_DIR))
-                pruneStaleAudioTempFiles(appContext.cacheDir)
-                SafWorkspaceMirror.pruneStaleTermuxStaging(appContext)
-            }
+            deferredMaintenanceIdleHandler = idleHandler
+            Looper.myQueue().addIdleHandler(idleHandler)
         }
     }
 
@@ -1152,6 +1168,10 @@ class MainActivity : FlutterActivity() {
         }
         prewarmedVaultKey?.cancel(false)
         prewarmedVaultKey = null
+        deferredMaintenanceIdleHandler?.let {
+            runCatching { Looper.getMainLooper().queue.removeIdleHandler(it) }
+        }
+        deferredMaintenanceIdleHandler = null
         // Atomically mark destroyed, detach all five platform channels, and shut down ioExecutor.
         lifecycleCoordinator.destroy()
         super.onDestroy()

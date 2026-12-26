@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:ffi' show DynamicLibrary;
 import 'dart:io';
 
+import 'package:bistre_app/bridge/api.dart' show BistreNativeBridge;
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -757,5 +759,19 @@ void main() {
     await sub2.cancel();
     await Future<void>.delayed(Duration.zero);
     expect(unsubCalls, 1);
+  });
+
+  test('BistreNativeBridge resolves FFI symbols lazily on first call', () {
+    final bridge = BistreNativeBridge.fromLibrary(DynamicLibrary.process());
+    expect(
+      bridge.defaultTitlePrompt,
+      throwsA(
+        isA<ArgumentError>().having(
+          (e) => e.message.toString(),
+          'message',
+          contains('bistre_default_title_prompt'),
+        ),
+      ),
+    );
   });
 }
