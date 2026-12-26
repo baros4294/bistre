@@ -1310,13 +1310,47 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/debug/libbistre_ffi.so
-          key: bistre-ffi-debug-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock') }}
+          key: bistre-ffi-debug-v2-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
+      - name: Restore cached mold linker packages (cache miss fallback)
+        id: mold-cache
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mold-debs
+          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
+      - name: Install mold fast linker (cache miss fallback)
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          MOLD_CACHE_HIT: ${{ steps.mold-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          mold_dir="${HOME}/.cache/bistre-mold-debs"
+          if [ "${MOLD_CACHE_HIT:-}" = "true" ] && compgen -G "${mold_dir}/*.deb" >/dev/null; then
+            echo "::group::Install mold from cached .deb packages"
+            if sudo dpkg -i "${mold_dir}/"*.deb; then
+              echo "::endgroup::"
+              exit 0
+            fi
+            echo "::warning::Cached mold .deb install failed; falling back to apt-get." >&2
+            echo "::endgroup::"
+          fi
+          echo "::group::Install mold via apt-get"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mold
+          echo "::endgroup::"
       - name: Setup Rust toolchain (cache miss fallback)
         if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          cache-shared-key: rust-fortress-v4-ubuntu-24.04 # reuse rust-test cache read-only (shared Linux mold linker flags)
+          cache-workspace-crates: "true"
+          cache-save-if: "false"
       - name: Build libbistre_ffi library (cache miss fallback)
         if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
         shell: bash
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
         run: |
           set -euo pipefail
           cargo build --locked -p bistre-ffi
@@ -1325,7 +1359,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/debug/libbistre_ffi.so
-          key: bistre-ffi-debug-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock') }}
+          key: bistre-ffi-debug-v2-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
       - name: Run Flutter test shard
         working-directory: apps/bistre_app
         shell: bash
@@ -1416,13 +1450,47 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/debug/libbistre_ffi.so
-          key: bistre-ffi-debug-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock') }}
+          key: bistre-ffi-debug-v2-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
+      - name: Restore cached mold linker packages (cache miss fallback)
+        id: mold-cache
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mold-debs
+          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
+      - name: Install mold fast linker (cache miss fallback)
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          MOLD_CACHE_HIT: ${{ steps.mold-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          mold_dir="${HOME}/.cache/bistre-mold-debs"
+          if [ "${MOLD_CACHE_HIT:-}" = "true" ] && compgen -G "${mold_dir}/*.deb" >/dev/null; then
+            echo "::group::Install mold from cached .deb packages"
+            if sudo dpkg -i "${mold_dir}/"*.deb; then
+              echo "::endgroup::"
+              exit 0
+            fi
+            echo "::warning::Cached mold .deb install failed; falling back to apt-get." >&2
+            echo "::endgroup::"
+          fi
+          echo "::group::Install mold via apt-get"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mold
+          echo "::endgroup::"
       - name: Setup Rust toolchain (cache miss fallback)
         if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          cache-shared-key: rust-fortress-v4-ubuntu-24.04 # reuse rust-test cache read-only (shared Linux mold linker flags)
+          cache-workspace-crates: "true"
+          cache-save-if: "false"
       - name: Build libbistre_ffi library (cache miss fallback)
         if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
         shell: bash
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
         run: |
           set -euo pipefail
           cargo build --locked -p bistre-ffi
