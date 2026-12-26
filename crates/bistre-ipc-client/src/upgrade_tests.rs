@@ -693,3 +693,55 @@ async fn spawn_retry_skips_blocked_unix_socket() -> TestResult {
     assert_eq!(std::fs::read(&blocking_path)?, b"not-a-socket");
     Ok(())
 }
+
+/// `probe_handshake` uses `daemon_version_probe` exclusively and fails closed when a peer rejects
+/// `daemon_version_probe` with `unknown_rpc_method` instead of falling back to legacy `"health"`.
+#[cfg(unix)]
+#[tokio::test]
+async fn probe_handshake_does_not_fallback_to_legacy_health() -> TestResult {
+    let dir = tempdir()?;
+    let endpoint = format!("{}/no-legacy-health.sock", dir.path().display());
+    prepare_unix_socket_dir(&endpoint)?;
+    let listener = tokio::net::UnixListener::bind(&endpoint)?;
+    let health_calls = Arc::new(AtomicUsize::new(0));
+    let health_calls_c = Arc::clone(&health_calls);
+    let server = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+                continue;
+            };
+            let resp = if req.method == "health" {
+                health_calls_c.fetch_add(1, Ordering::SeqCst);
+                DaemonRpcResponse {
+                    protocol_version: IPC_PROTOCOL_VERSION,
+                    request_id: req.request_id,
+                    payload: serde_json::value::to_raw_value(&sample_health(CORE_VERSION))
+                        .unwrap_or_else(|_| Box::default()),
+                    error: None,
+                    binary_payload: None,
+                }
+            } else {
+                DaemonRpcResponse {
+                    protocol_version: IPC_PROTOCOL_VERSION,
+                    request_id: req.request_id,
+                    payload: Box::default(),
+                    error: Some(BistreError::with_detail(
+                        DiagnosticKey::InvalidInput,
+                        "unknown_rpc_method",
+                    )),
+                    binary_payload: None,
+                }
+            };
+            write_mock_reply(&mut stream, &resp).await;
+        }
+    });
+
+    let err = probe_handshake(&endpoint)
+        .await
+        .err()
+        .ok_or("expected unknown_rpc_method error without legacy health fallback")?;
+    assert_eq!(err.detail_code.as_deref(), Some("unknown_rpc_method"));
+    assert_eq!(health_calls.load(Ordering::SeqCst), 0);
+    server.abort();
+    Ok(())
+}

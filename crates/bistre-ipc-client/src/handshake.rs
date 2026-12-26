@@ -11,7 +11,7 @@ use bistre_protocol::{
 use crate::CORE_VERSION;
 use crate::client::{
     DAEMON_VERSION_PROBE, IPC_FRAME_TIMEOUT, is_protocol_mismatch_error, open_daemon_stream_probe,
-    read_ipc_frame_within, send_daemon_rpc_probe, write_ipc_frame,
+    read_ipc_frame_within, write_ipc_frame,
 };
 
 /// Result of a versioned IPC handshake against a running daemon.
@@ -58,7 +58,7 @@ pub(crate) fn compare_daemon_version(
 }
 
 /// Probes the daemon's wire protocol version and core semver using the protocol-agnostic
-/// `daemon_version_probe` RPC, falling back to legacy `health` for older daemons.
+/// `daemon_version_probe` RPC.
 pub async fn probe_handshake(endpoint: &str) -> BistreResult<DaemonHandshake> {
     let mut stream = open_daemon_stream_probe(endpoint).await?;
     let request = DaemonRpcRequest {
@@ -68,11 +68,7 @@ pub async fn probe_handshake(endpoint: &str) -> BistreResult<DaemonHandshake> {
         params: Box::default(),
     };
     write_ipc_frame(&mut stream, &request).await?;
-    let response: DaemonRpcResponse =
-        match read_ipc_frame_within(&mut stream, IPC_FRAME_TIMEOUT).await {
-            Ok(resp) => resp,
-            Err(_) => return probe_health_legacy(endpoint).await,
-        };
+    let response: DaemonRpcResponse = read_ipc_frame_within(&mut stream, IPC_FRAME_TIMEOUT).await?;
     if let Some(err) = response.error {
         if is_protocol_mismatch_error(&err) {
             return Ok(DaemonHandshake {
@@ -80,9 +76,6 @@ pub async fn probe_handshake(endpoint: &str) -> BistreResult<DaemonHandshake> {
                 core_version: String::new(),
                 health: None,
             });
-        }
-        if err.detail_code.as_deref() == Some("unknown_rpc_method") {
-            return probe_health_legacy(endpoint).await;
         }
         return Err(err);
     }
@@ -115,41 +108,6 @@ fn parse_version_probe_payload(response: &DaemonRpcResponse) -> BistreResult<Dae
         protocol_version: wire.protocol_version.unwrap_or(response.protocol_version),
         core_version: wire.core_version,
         health,
-    })
-}
-
-pub(crate) async fn probe_health_legacy(endpoint: &str) -> BistreResult<DaemonHandshake> {
-    let request = DaemonRpcRequest {
-        protocol_version: IPC_PROTOCOL_VERSION,
-        request_id: 0,
-        method: "health".to_owned(),
-        params: Box::default(),
-    };
-    let response = send_daemon_rpc_probe(endpoint, request, IPC_FRAME_TIMEOUT).await?;
-    if let Some(err) = response.error {
-        if is_protocol_mismatch_error(&err) {
-            return Ok(DaemonHandshake {
-                protocol_version: response.protocol_version,
-                core_version: String::new(),
-                health: None,
-            });
-        }
-        return Err(err);
-    }
-    if response.protocol_version != IPC_PROTOCOL_VERSION {
-        return Ok(DaemonHandshake {
-            protocol_version: response.protocol_version,
-            core_version: String::new(),
-            health: None,
-        });
-    }
-    let health: AppHealthSnapshot = serde_json::from_str(response.payload.get())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))?;
-    let core_version = health.core_version.clone();
-    Ok(DaemonHandshake {
-        protocol_version: response.protocol_version,
-        core_version,
-        health: Some(health),
     })
 }
 

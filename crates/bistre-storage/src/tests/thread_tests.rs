@@ -120,8 +120,8 @@ fn deleting_25k_chat_removes_every_node() -> TestResult {
         let tx = conn.transaction()?;
         {
             let mut stmt = tx.prepare(
-                "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6)",
+                "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, payload_json, created_at_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, NULL, '{\"kind\":\"message\",\"role\":\"user\",\"content\":\"\"}', ?6)",
             )?;
             let mut parent: Option<String> = None;
             for i in 0_i64..25_000 {

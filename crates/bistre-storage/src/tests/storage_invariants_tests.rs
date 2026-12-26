@@ -393,3 +393,30 @@ fn non_draft_revision_skips_draft_writes() -> TestResult {
     assert_eq!(storage.non_draft_revision(), before_restore + 1);
     Ok(())
 }
+
+#[test]
+fn nodes_payload_json_not_null_enforced() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("payload_not_null.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let thread = storage.create_thread(None, "SchemaGuard", ThreadMode::Act, None, None)?;
+
+    let conn = Connection::open(&db_path)?;
+    let err = conn
+        .execute(
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, payload_json, created_at_ms)
+             VALUES ('null-payload-node', ?1, NULL, 'user', 'hi', NULL, 1)",
+            [&thread.id],
+        )
+        .err()
+        .ok_or("expected NOT NULL constraint error for NULL payload_json")?;
+    let rusqlite::Error::SqliteFailure(sqlite_err, Some(ref msg)) = err else {
+        return Err(format!("expected SqliteFailure with message, got {err:?}").into());
+    };
+    assert_eq!(
+        sqlite_err.extended_code,
+        rusqlite::ffi::SQLITE_CONSTRAINT_NOTNULL
+    );
+    assert!(msg.contains("nodes.payload_json"), "unexpected msg: {msg}");
+    Ok(())
+}

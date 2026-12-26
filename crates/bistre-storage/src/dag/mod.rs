@@ -308,29 +308,11 @@ pub(crate) fn upsert_dag_ref_in_tx(tx: &Transaction<'_>, dag_ref: &DagRef) -> Bi
     Ok(())
 }
 
-type RawNodeRow = (
-    String,
-    String,
-    String,
-    String,
-    String,
-    Option<String>,
-    Option<String>,
-    i64,
-);
+type RawNodeRow = (String, String, String, String, i64);
 type RawRefRow = (String, String, String, i64);
 
 pub(super) fn map_raw_node_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawNodeRow> {
-    Ok((
-        r.get(0)?,
-        r.get(1)?,
-        r.get(2)?,
-        r.get(3)?,
-        r.get(4)?,
-        r.get(5)?,
-        r.get(6)?,
-        r.get(7)?,
-    ))
+    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
 }
 
 fn map_dag_ref_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawRefRow> {
@@ -347,7 +329,8 @@ fn decode_dag_ref((thread_id, ref_name, head, updated_at_ms): RawRefRow) -> Bist
     })
 }
 
-pub(super) const SELECT_DAG_NODE: &str = "SELECT thread_id, id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes";
+pub(super) const SELECT_DAG_NODE: &str =
+    "SELECT thread_id, id, kind, payload_json, created_at_ms FROM nodes";
 const SELECT_DAG_REF: &str =
     "SELECT thread_id, ref_name, head_node_id, updated_at_ms FROM dag_refs";
 
@@ -489,28 +472,10 @@ pub(super) fn decode_dag_node_with_parents(
     row: RawNodeRow,
     parents: Vec<NodeId>,
 ) -> BistreResult<DagNode> {
-    let (
-        thread_id,
-        id_raw,
-        kind_raw,
-        role_raw,
-        content,
-        provider_meta_json,
-        payload_json,
-        created_at_ms,
-    ) = row;
+    let (thread_id, id_raw, kind_raw, payload_json, created_at_ms) = row;
     let id = NodeId::parse(&id_raw)?;
-    let payload = match payload_json {
-        Some(json) => serde_json::from_str::<NodePayload>(&json)
-            .map_err(|_| err_detail(DiagnosticKey::InternalError, crate::STORAGE_DETAIL_CORRUPT))?,
-        None => NodePayload::Message {
-            role: NodeRole::parse(&role_raw),
-            content,
-            provider_meta_json,
-            sub_run_id: None,
-            legacy_node_id: Some(id_raw),
-        },
-    };
+    let payload = serde_json::from_str::<NodePayload>(&payload_json)
+        .map_err(|_| err_detail(DiagnosticKey::InternalError, crate::STORAGE_DETAIL_CORRUPT))?;
     let kind = NodeKind::parse(&kind_raw);
     Ok(DagNode {
         id,
@@ -530,12 +495,12 @@ pub(super) fn list_dag_refs_on(conn: &Connection, thread_id: &str) -> BistreResu
         .collect()
 }
 
-pub(crate) const WALK_DAG_BRANCH_SQL: &str = "WITH RECURSIVE branch(id, depth) AS ( SELECT id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 AND payload_json IS NOT NULL UNION ALL SELECT e.parent_id, b.depth + 1 FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id AND e.ord = 0 CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = e.parent_id AND n.payload_json IS NOT NULL WHERE b.depth < ?3 ) SELECT n.thread_id, n.id, n.kind, n.role, n.content, n.provider_meta_json, n.payload_json, n.created_at_ms FROM branch b CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = b.id ORDER BY b.depth DESC";
+pub(crate) const WALK_DAG_BRANCH_SQL: &str = "WITH RECURSIVE branch(id, depth) AS ( SELECT id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 UNION ALL SELECT e.parent_id, b.depth + 1 FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id AND e.ord = 0 CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = e.parent_id WHERE b.depth < ?3 ) SELECT n.thread_id, n.id, n.kind, n.payload_json, n.created_at_ms FROM branch b CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = b.id ORDER BY b.depth DESC";
 
-const WALK_DAG_BRANCH_EDGES_SQL: &str = "WITH RECURSIVE branch(id, depth) AS ( SELECT id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 AND payload_json IS NOT NULL UNION ALL SELECT e.parent_id, b.depth + 1 FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id AND e.ord = 0 WHERE b.depth < ?3 ) SELECT e.child_id, e.parent_id FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id ORDER BY e.child_id, e.ord ASC";
+const WALK_DAG_BRANCH_EDGES_SQL: &str = "WITH RECURSIVE branch(id, depth) AS ( SELECT id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 UNION ALL SELECT e.parent_id, b.depth + 1 FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id AND e.ord = 0 WHERE b.depth < ?3 ) SELECT e.child_id, e.parent_id FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id ORDER BY e.child_id, e.ord ASC";
 
-pub(crate) const LIST_DAG_NODES_SQL: &str = "SELECT id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND payload_json IS NOT NULL ORDER BY created_at_ms ASC, rowid ASC";
-pub(crate) const LIST_DAG_NODES_BY_KIND_SQL: &str = "SELECT id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND kind = ?2 AND payload_json IS NOT NULL ORDER BY created_at_ms ASC, rowid ASC";
+pub(crate) const LIST_DAG_NODES_SQL: &str = "SELECT id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 ORDER BY created_at_ms ASC, rowid ASC";
+pub(crate) const LIST_DAG_NODES_BY_KIND_SQL: &str = "SELECT id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND kind = ?2 ORDER BY created_at_ms ASC, rowid ASC";
 
 pub(crate) fn list_dag_nodes_on(
     snap: SnapshotConn<'_>,
@@ -797,7 +762,7 @@ impl StorageHandle {
     /// using a single batched edge query instead of per-node edge lookups.
     pub fn load_thread_dag(&self, thread_id: &str) -> BistreResult<InMemoryDag> {
         with_deferred_snapshot(self, "load_thread_dag", |snap| {
-            const SQL: &str = "SELECT id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND payload_json IS NOT NULL ORDER BY rowid ASC";
+            const SQL: &str = "SELECT id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 ORDER BY rowid ASC";
             let mut stmt = snap
                 .prepare_cached(SQL)
                 .map_err(crate::durability::map_sqlite_err)?;

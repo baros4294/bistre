@@ -225,7 +225,7 @@ CREATE TABLE IF NOT EXISTS nodes (
     role TEXT NOT NULL DEFAULT '',
     content TEXT NOT NULL DEFAULT '',
     provider_meta_json TEXT,
-    payload_json TEXT,
+    payload_json TEXT NOT NULL,
     created_at_ms INTEGER NOT NULL,
     UNIQUE (thread_id, id),
     FOREIGN KEY (thread_id, parent_id) REFERENCES nodes(thread_id, id)

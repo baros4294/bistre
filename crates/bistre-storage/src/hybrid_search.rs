@@ -68,7 +68,7 @@ struct RawNodeCandidate {
     role: NodeRole,
     content: String,
     provider_meta_json: Option<String>,
-    payload_json: Option<String>,
+    payload_json: String,
     created_at_ms: i64,
     thread_title: String,
     workspace_id: String,
@@ -424,7 +424,7 @@ fn build_node_candidate(
     let tool_outcome = classify_tool_outcome(
         row.role,
         row.provider_meta_json.as_deref(),
-        row.payload_json.as_deref(),
+        Some(row.payload_json.as_str()),
         &row.content,
         ctx.masked_tool_ids.contains(&row.id),
     );
