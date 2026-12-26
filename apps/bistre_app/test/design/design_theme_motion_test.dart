@@ -267,40 +267,28 @@ void main() {
       expect((bgCount, kwCount), (4, 4));
     });
 
-    test(
-      'ICU plurals, bidi meta joins, and AssistantPresetIcon catalog work',
-      () {
-        final l10n = loadShellCatalogs();
-        expect(
-          (
-            l10n.t(L10nKey.shellSearchResults, const {'count': 0}),
-            l10n.t(L10nKey.shellSearchResults, const {'count': 1}),
-            l10n.joinMeta(const ['Inter', '', '15px']),
-          ),
-          (
-            'No matching messages',
-            '1 matching message',
-            '\u2068Inter\u2069 · \u206815px\u2069',
-          ),
-        );
-        l10n.setLocale('ar');
-        expect(
-          l10n.t(L10nKey.shellSearchResults, const {'count': 2}),
-          'رسالتان مطابقتان',
-        );
+    test('ICU plurals, bidi meta joins, and user icon asset work', () {
+      final l10n = loadShellCatalogs();
+      expect(
+        (
+          l10n.t(L10nKey.shellSearchResults, const {'count': 0}),
+          l10n.t(L10nKey.shellSearchResults, const {'count': 1}),
+          l10n.joinMeta(const ['Inter', '', '15px']),
+        ),
+        (
+          'No matching messages',
+          '1 matching message',
+          '\u2068Inter\u2069 · \u206815px\u2069',
+        ),
+      );
+      l10n.setLocale('ar');
+      expect(
+        l10n.t(L10nKey.shellSearchResults, const {'count': 2}),
+        'رسالتان مطابقتان',
+      );
 
-        expect(AssistantPresetIcon.values.length, 12);
-        for (final preset in AssistantPresetIcon.values) {
-          expect(
-            File(preset.assetPath).existsSync(),
-            isTrue,
-            reason: preset.assetPath,
-          );
-          expect(AssistantPresetIcon.fromStored(preset.storedSlug), preset);
-        }
-        expect(File(BistreUiIcon.user.assetPath).existsSync(), isTrue);
-      },
-    );
+      expect(File(BistreUiIcon.user.assetPath).existsSync(), isTrue);
+    });
 
     testWidgets(
       'syntax palettes, highContrast override, custom statuses, and destructive border contrast',
@@ -408,41 +396,33 @@ void main() {
   });
 
   group('Icons, color picker, and icon scaling', () {
-    testWidgets(
-      'AssistantIcon renders emoji slug, EngravedIcon clears cache, and icons cap at 1.5x',
-      (tester) async {
-        const owl = '\u{1F989}';
-        await pumpThemed(
-          tester,
-          const AssistantIcon(iconSlug: 'emoji:$owl', size: 20),
-        );
-        expect(find.text(owl), findsOneWidget);
+    testWidgets('EngravedIcon clears cache and icons cap at 1.5x', (
+      tester,
+    ) async {
+      EngravedIcon.clearRasterCache();
+      await pumpOverlayEngravedIcon(
+        tester,
+        BistreUiIcon.send,
+        BistreThemeData.warmSepia.inkPrimary,
+      );
+      await pumpOverlayEngravedIcon(
+        tester,
+        BistreUiIcon.stop,
+        BistreThemeData.warmSepia.statusErr,
+      );
+      expect(
+        tester.widget<EngravedIcon>(find.byType(EngravedIcon)).assetPath,
+        BistreUiIcon.stop.assetPath,
+      );
+      expect(tester.takeException(), isNull);
 
-        EngravedIcon.clearRasterCache();
-        await pumpOverlayEngravedIcon(
-          tester,
-          BistreUiIcon.send,
-          BistreThemeData.warmSepia.inkPrimary,
-        );
-        await pumpOverlayEngravedIcon(
-          tester,
-          BistreUiIcon.stop,
-          BistreThemeData.warmSepia.statusErr,
-        );
-        expect(
-          tester.widget<EngravedIcon>(find.byType(EngravedIcon)).assetPath,
-          BistreUiIcon.stop.assetPath,
-        );
-        expect(tester.takeException(), isNull);
-
-        final scale = await readWithMediaQuery(
-          tester,
-          const MediaQueryData(textScaler: TextScaler.linear(3)),
-          iconScaleOf,
-        );
-        expect(scale, kMaxIconScale);
-      },
-    );
+      final scale = await readWithMediaQuery(
+        tester,
+        const MediaQueryData(textScaler: TextScaler.linear(3)),
+        iconScaleOf,
+      );
+      expect(scale, kMaxIconScale);
+    });
 
     testWidgets(
       'BistreColorPicker updates hex via pointer drag and keyboard arrows',

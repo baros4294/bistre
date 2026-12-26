@@ -1087,3 +1087,115 @@ fn doc_checks_guard_soul_and_skill_markdown_files() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn flutter_assets_guard_accepts_clean_layout_and_rejects_orphans_unknown_dirs_and_missing_pubspec()
+-> Result<(), String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/bistre-flutter-assets-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let app = root.join("apps/bistre_app");
+
+    crate::io_util::write_string(
+        &app.join("pubspec.yaml"),
+        concat!(
+            "name: bistre_app\n",
+            "flutter:\n",
+            "  assets:\n",
+            "    - assets/icons/bistre_icon.vec\n",
+            "    - assets/icons/ui/\n",
+            "    - assets/icons/labs/\n",
+            "  fonts:\n",
+            "    - family: Inter\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &app.join("lib/design/primitives/bistre_icons.dart"),
+        concat!(
+            "enum BistreUiIcon {\n",
+            "  send('send'),\n",
+            "  close('close');\n",
+            "}\n",
+            "class LabIconCatalog {\n",
+            "  static final List<LabIconEntry> all = List<LabIconEntry>.unmodifiable(\n",
+            "    '*openai:OpenAI,claude:Claude'\n",
+            "        .split(','),\n",
+            "  );\n",
+            "}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &app.join("lib/features/sidebar/folio_sidebar.dart"),
+        "const p = 'assets/icons/bistre_icon.vec';\n",
+    )?;
+    crate::io_util::write_string(&app.join("assets/icons/bistre_icon.vec"), "vec")?;
+    crate::io_util::write_string(&app.join("assets/icons/bistre-icon.svg"), "<svg/>")?;
+    crate::io_util::write_string(&app.join("assets/icons/ui/send.vec"), "vec")?;
+    crate::io_util::write_string(&app.join("assets/icons/ui/close.vec"), "vec")?;
+    crate::io_util::write_string(&app.join("assets/icons/labs/openai.vec"), "vec")?;
+    crate::io_util::write_string(&app.join("assets/icons/labs/claude.vec"), "vec")?;
+
+    let mut clean_findings = Vec::new();
+    crate::asset_checks::check_flutter_assets(&root, &mut clean_findings);
+    assert!(
+        clean_findings.is_empty(),
+        "expected zero findings for clean layout, got: {clean_findings:?}"
+    );
+
+    // Introduce orphaned .vec files, an unknown subdirectory, and missing pubspec entries.
+    crate::io_util::write_string(&app.join("assets/icons/stray.vec"), "vec")?;
+    crate::io_util::write_string(&app.join("assets/icons/ui/unused_ui.vec"), "vec")?;
+    crate::io_util::write_string(&app.join("assets/icons/labs/unused_lab.vec"), "vec")?;
+    crate::io_util::write_string(&app.join("assets/icons/assistants/owl.vec"), "vec")?;
+    crate::io_util::write_string(
+        &app.join("pubspec.yaml"),
+        concat!(
+            "name: bistre_app\n",
+            "flutter:\n",
+            "  assets:\n",
+            "    - assets/icons/bistre_icon.vec\n",
+            "    - assets/icons/ui/\n",
+            "    - assets/icons/labs/\n",
+            "    - assets/icons/missing_dir/\n",
+            "    - assets/fonts/missing_font.ttf\n",
+        ),
+    )?;
+
+    let mut dirty_findings = Vec::new();
+    crate::asset_checks::check_flutter_assets(&root, &mut dirty_findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        dirty_findings.len(),
+        6,
+        "expected 6 findings, got: {dirty_findings:?}"
+    );
+    assert!(dirty_findings.iter().any(|f| {
+        f.rule == "flutter-asset-missing"
+            && f.line == 7
+            && f.message.contains("assets/icons/missing_dir/")
+    }));
+    assert!(dirty_findings.iter().any(|f| {
+        f.rule == "flutter-asset-missing"
+            && f.line == 8
+            && f.message.contains("assets/fonts/missing_font.ttf")
+    }));
+    assert!(dirty_findings.iter().any(|f| {
+        f.rule == "flutter-icon-asset" && f.file == "apps/bistre_app/assets/icons/stray.vec"
+    }));
+    assert!(dirty_findings.iter().any(|f| {
+        f.rule == "flutter-icon-asset" && f.file == "apps/bistre_app/assets/icons/ui/unused_ui.vec"
+    }));
+    assert!(dirty_findings.iter().any(|f| {
+        f.rule == "flutter-icon-asset"
+            && f.file == "apps/bistre_app/assets/icons/labs/unused_lab.vec"
+    }));
+    assert!(dirty_findings.iter().any(|f| {
+        f.rule == "flutter-icon-asset" && f.file == "apps/bistre_app/assets/icons/assistants"
+    }));
+    Ok(())
+}

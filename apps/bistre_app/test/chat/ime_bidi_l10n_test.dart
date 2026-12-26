@@ -377,77 +377,62 @@ void main() {
     },
   );
 
-  testWidgets(
-    'AssistantPresetIcon uses localized keys and ComposerNotice localizes and isolates reasons',
-    (tester) async {
-      final l10n = loadShellCatalogs();
-      expect(
-        AssistantPresetIcon.values.map((p) => p.labelKey).toSet(),
-        hasLength(12),
+  testWidgets('ComposerNotice localizes and isolates reasons', (tester) async {
+    await withShell(tester, locale: 'ar', (s) async {
+      s.gateway.emit(
+        const DiagnosticRaisedEvent(
+          key: 'diag.unknown.sample',
+          detailCode: 'reason=http_502',
+        ),
       );
-      for (final loc in const ['en', 'ar', 'vi']) {
-        l10n.setLocale(loc);
-        for (final preset in AssistantPresetIcon.values) {
-          expect(l10n.t(preset.labelKey), isNot(preset.labelKey.key));
-        }
-      }
+      await pumpFrames(tester, 2);
+      expect(find.byType(ComposerNotice), findsOneWidget);
+      expect(
+        find.text(
+          s.t(L10nKey.chatDiagUnknownCode, {
+            'detail': s.l10n.isolateLtr('diag.unknown.sample'),
+          }),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          s.t(L10nKey.chatDiagUnknownCode, {
+            'detail': s.l10n.isolateLtr('http_502'),
+          }),
+        ),
+        findsOneWidget,
+      );
 
-      await withShell(tester, locale: 'ar', (s) async {
-        s.gateway.emit(
-          const DiagnosticRaisedEvent(
-            key: 'diag.unknown.sample',
-            detailCode: 'reason=http_502',
-          ),
-        );
-        await pumpFrames(tester, 2);
-        expect(find.byType(ComposerNotice), findsOneWidget);
-        expect(
-          find.text(
-            s.t(L10nKey.chatDiagUnknownCode, {
-              'detail': s.l10n.isolateLtr('diag.unknown.sample'),
-            }),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.text(
-            s.t(L10nKey.chatDiagUnknownCode, {
-              'detail': s.l10n.isolateLtr('http_502'),
-            }),
-          ),
-          findsOneWidget,
-        );
+      s.gateway.emit(
+        const DiagnosticRaisedEvent(
+          key: 'diag.provider.request_failed',
+          detailCode: 'reason=diag.provider.rate_limited',
+        ),
+      );
+      await pumpFrames(tester, 2);
+      expect(
+        find.text(s.l10n.tRawKey('diag.provider.rate_limited')),
+        findsOneWidget,
+      );
 
-        s.gateway.emit(
-          const DiagnosticRaisedEvent(
-            key: 'diag.provider.request_failed',
-            detailCode: 'reason=diag.provider.rate_limited',
-          ),
-        );
-        await pumpFrames(tester, 2);
-        expect(
-          find.text(s.l10n.tRawKey('diag.provider.rate_limited')),
-          findsOneWidget,
-        );
-
-        s.gateway.emit(
-          const DiagnosticRaisedEvent(
-            key: 'diag.provider.request_failed',
-            detailCode: 'reason=Upstream timeout',
-          ),
-        );
-        await pumpFrames(tester, 2);
-        expect(
-          find.text(
-            s.t(L10nKey.chatDiagProviderReason, {
-              'reason': s.l10n.isolate('Upstream timeout'),
-            }),
-          ),
-          findsOneWidget,
-        );
-      });
-    },
-  );
+      s.gateway.emit(
+        const DiagnosticRaisedEvent(
+          key: 'diag.provider.request_failed',
+          detailCode: 'reason=Upstream timeout',
+        ),
+      );
+      await pumpFrames(tester, 2);
+      expect(
+        find.text(
+          s.t(L10nKey.chatDiagProviderReason, {
+            'reason': s.l10n.isolate('Upstream timeout'),
+          }),
+        ),
+        findsOneWidget,
+      );
+    });
+  });
 
   testWidgets(
     'money sign, compactCount, NaN plurals, underscore locales, and cold-start RTL',
