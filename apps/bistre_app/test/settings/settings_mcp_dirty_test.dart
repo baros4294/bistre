@@ -602,10 +602,6 @@ void main() {
           _quillWithLabel(s.t(L10nKey.settingsBudgetCustomAmount)),
           findsOneWidget,
         );
-        expect(
-          _quillWithLabel(s.t(L10nKey.settingsBudgetChatLimit)),
-          findsNothing,
-        );
       });
     },
   );

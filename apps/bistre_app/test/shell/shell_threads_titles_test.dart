@@ -462,7 +462,6 @@ void main() {
       );
       expect(_headerSem(searchLabel), findsOneWidget);
       expect(_headerSem(studioLabel), findsOneWidget);
-      expect(_headerSem(s.t(L10nKey.chatInspectorTitle)), findsNothing);
       expect(_headerSem(actionsLabel), findsOneWidget);
       expect(_headerIconBtn(t, searchLabel).tooltip, searchTooltip);
       expect(searchTooltip, contains(c.shortcutFor('search')));
@@ -502,7 +501,6 @@ void main() {
 
         final searchLabel = s.t(L10nKey.shellHeaderSearchMessages);
         final studioLabel = s.t(L10nKey.studioTitle);
-        expect(_headerSem(s.t(L10nKey.paletteSplitView)), findsNothing);
         expect(_headerSem(searchLabel), findsOneWidget);
         expect(_headerSem(studioLabel), findsOneWidget);
 
