@@ -46,13 +46,12 @@ fn delete_node_intermediate_root_and_head_preserves_dag() -> TestResult {
     let head_after_mid = dag
         .get_ref(&t.id, "main")
         .ok_or("missing main ref after intermediate delete")?
-        .head_node_id
-        .clone();
+        .head_node_id;
     assert_eq!(
         storage
             .get_thread(&t.id)?
             .and_then(|th| th.active_head_node_id),
-        Some(head_after_mid.as_str().to_owned())
+        Some(head_after_mid.to_hex().as_str().to_owned())
     );
     let branch = storage.walk_dag_branch(&t.id, &head_after_mid)?;
     let texts: Vec<&str> = branch
@@ -65,13 +64,12 @@ fn delete_node_intermediate_root_and_head_preserves_dag() -> TestResult {
     assert_eq!(texts, vec!["q1", "q2", "a2"]);
 
     // Delete active head: main ref moves to its parent (rewritten q2).
-    storage.delete_node(t.id.clone(), head_after_mid.as_str().to_owned())?;
+    storage.delete_node(t.id.clone(), head_after_mid.to_hex().as_str().to_owned())?;
     let dag = storage.load_thread_dag(&t.id)?;
     let head_after_leaf = dag
         .get_ref(&t.id, "main")
         .ok_or("missing main ref after head delete")?
-        .head_node_id
-        .clone();
+        .head_node_id;
     assert_eq!(storage.walk_dag_branch(&t.id, &head_after_leaf)?.len(), 2);
 
     // Delete root node: remaining child becomes new root with 0 parents.
@@ -80,14 +78,13 @@ fn delete_node_intermediate_root_and_head_preserves_dag() -> TestResult {
     let head_after_root = dag
         .get_ref(&t.id, "main")
         .ok_or("missing main ref after root delete")?
-        .head_node_id
-        .clone();
+        .head_node_id;
     let sole = dag.get(&head_after_root).ok_or("missing sole node")?;
     assert_eq!(sole.parents.len(), 0);
     assert_eq!(dag.len(), 1);
 
     // Delete last remaining node: thread DAG and refs are cleanly empty.
-    storage.delete_node(t.id.clone(), head_after_root.as_str().to_owned())?;
+    storage.delete_node(t.id.clone(), head_after_root.to_hex().as_str().to_owned())?;
     let empty_dag = storage.load_thread_dag(&t.id)?;
     assert_eq!(empty_dag.len(), 0);
     assert_eq!(empty_dag.list_refs(&t.id).len(), 0);
@@ -141,7 +138,7 @@ fn delete_from_node_advances_main_ref_and_passes_reload() -> TestResult {
     let main_ref = dag
         .get_ref(&t.id, "main")
         .ok_or("missing main ref after delete_from_node")?;
-    assert_eq!(main_ref.head_node_id.as_str(), a1.id.as_str());
+    assert_eq!(main_ref.head_node_id.to_hex().as_str(), a1.id.as_str());
     assert_eq!(
         storage
             .get_thread(&t.id)?
@@ -203,9 +200,8 @@ fn manual_continue_appends_dag_node_with_matching_payload() -> TestResult {
     let head_id = dag
         .get_ref(&t.id, "main")
         .ok_or("missing main ref after manual continue")?
-        .head_node_id
-        .clone();
-    assert_eq!(head_id.as_str(), committed.node.id.as_str());
+        .head_node_id;
+    assert_eq!(head_id.to_hex().as_str(), committed.node.id.as_str());
     let dag_node = storage
         .get_dag_node(&t.id, &head_id)?
         .ok_or("missing continued dag node")?;
@@ -232,7 +228,7 @@ fn write_identical_non_message_nodes(storage: &StorageHandle, thread_id: &str) -
     )?;
     let plan = DagNode::new(
         thread_id.to_owned(),
-        vec![root.id.clone()],
+        vec![root.id],
         NodePayload::Plan {
             scope: PlanScope::Goal,
             title: "Ship DAG".to_owned(),
@@ -243,7 +239,7 @@ fn write_identical_non_message_nodes(storage: &StorageHandle, thread_id: &str) -
     )?;
     let meta = DagNode::new(
         thread_id.to_owned(),
-        vec![plan.id.clone()],
+        vec![plan.id],
         NodePayload::SessionMeta {
             key: "mode".to_owned(),
             value: "act".to_owned(),
@@ -252,7 +248,7 @@ fn write_identical_non_message_nodes(storage: &StorageHandle, thread_id: &str) -
     )?;
     let diff = DagNode::new(
         thread_id.to_owned(),
-        vec![meta.id.clone()],
+        vec![meta.id],
         NodePayload::Diff {
             file_path: "src/lib.rs".to_owned(),
             before_blake3: "aa".to_owned(),
@@ -265,7 +261,7 @@ fn write_identical_non_message_nodes(storage: &StorageHandle, thread_id: &str) -
     )?;
     let artifact = DagNode::new(
         thread_id.to_owned(),
-        vec![diff.id.clone()],
+        vec![diff.id],
         NodePayload::Artifact {
             artifact_kind: "file".to_owned(),
             filename: "spec.md".to_owned(),
@@ -280,10 +276,10 @@ fn write_identical_non_message_nodes(storage: &StorageHandle, thread_id: &str) -
     )?;
     let fold = DagNode::new(
         thread_id.to_owned(),
-        vec![artifact.id.clone()],
+        vec![artifact.id],
         NodePayload::BranchFold {
             summary: "folded summary".to_owned(),
-            folded_branch_head: artifact.id.clone(),
+            folded_branch_head: artifact.id,
             folded_count: 4,
         },
         60,
@@ -293,7 +289,7 @@ fn write_identical_non_message_nodes(storage: &StorageHandle, thread_id: &str) -
         storage.put_dag_node(node.clone())?;
     }
     if let Some(last) = nodes.last() {
-        storage.set_dag_ref(thread_id.to_owned(), "main".to_owned(), last.id.clone())?;
+        storage.set_dag_ref(thread_id.to_owned(), "main".to_owned(), last.id)?;
     }
     Ok(nodes)
 }
@@ -354,8 +350,8 @@ fn fork_and_import_enter_dag_and_extend_on_append() -> TestResult {
     assert_eq!(
         fork_dag
             .get_ref(&fork.id, "main")
-            .map(|r| r.head_node_id.as_str()),
-        Some(fork_head.as_str())
+            .map(|r| r.head_node_id.to_hex()),
+        Some(NodeId::parse(&fork_head)?.to_hex())
     );
     let fork_next = storage.append_node(
         fork.id.clone(),
@@ -369,8 +365,8 @@ fn fork_and_import_enter_dag_and_extend_on_append() -> TestResult {
     assert_eq!(
         fork_dag_after
             .get_ref(&fork.id, "main")
-            .map(|r| r.head_node_id.as_str()),
-        Some(fork_next.id.as_str())
+            .map(|r| r.head_node_id.to_hex()),
+        Some(NodeId::parse(&fork_next.id)?.to_hex())
     );
 
     let imported_count = storage.import_threads_atomic(vec![ImportedThreadInput {
@@ -412,8 +408,8 @@ fn fork_and_import_enter_dag_and_extend_on_append() -> TestResult {
     assert_eq!(
         imp_dag
             .get_ref(&imported.id, "main")
-            .map(|r| r.head_node_id.as_str()),
-        Some(imp_head.as_str())
+            .map(|r| r.head_node_id.to_hex()),
+        Some(NodeId::parse(&imp_head)?.to_hex())
     );
     let imp_next = storage.append_node(
         imported.id.clone(),
@@ -427,8 +423,8 @@ fn fork_and_import_enter_dag_and_extend_on_append() -> TestResult {
     assert_eq!(
         imp_dag_after
             .get_ref(&imported.id, "main")
-            .map(|r| r.head_node_id.as_str()),
-        Some(imp_next.id.as_str())
+            .map(|r| r.head_node_id.to_hex()),
+        Some(NodeId::parse(&imp_next.id)?.to_hex())
     );
     Ok(())
 }
@@ -480,12 +476,13 @@ fn delete_node_remaps_kv_meta_node_refs() -> TestResult {
     let head = dag
         .get_ref(&t.id, "main")
         .ok_or("missing main ref")?
-        .head_node_id
-        .clone();
+        .head_node_id;
     let branch = storage.walk_dag_branch(&t.id, &head)?;
     assert_eq!(branch.len(), 3);
-    let new_n3 = branch.get(1).ok_or("missing n3")?.id.as_str();
-    let new_n4 = branch.get(2).ok_or("missing n4")?.id.as_str();
+    let new_n3_hex = branch.get(1).ok_or("missing n3")?.id.to_hex();
+    let new_n4_hex = branch.get(2).ok_or("missing n4")?.id.to_hex();
+    let new_n3 = new_n3_hex.as_str();
+    let new_n4 = new_n4_hex.as_str();
 
     let excl: Vec<String> = serde_json::from_str(
         &storage
@@ -529,7 +526,7 @@ fn delete_folded_branch_root_keeps_unfold_valid() -> TestResult {
     let root_id = NodeId::parse(&root.id)?;
     let fold = DagNode::new(
         t.id.clone(),
-        vec![root_id.clone()],
+        vec![root_id],
         NodePayload::BranchFold {
             summary: "[Folded 1 nodes]".to_owned(),
             folded_branch_head: root_id,
@@ -539,7 +536,7 @@ fn delete_folded_branch_root_keeps_unfold_valid() -> TestResult {
     )?;
     let tail = DagNode::new(
         t.id.clone(),
-        vec![fold.id.clone()],
+        vec![fold.id],
         NodePayload::Message {
             role: NodeRole::User,
             content: "after-fold".to_owned(),
@@ -552,7 +549,7 @@ fn delete_folded_branch_root_keeps_unfold_valid() -> TestResult {
     let head = storage.persist_branch_fold(&fold, &[tail], &[], Some("main"))?;
     let tail_next = storage.append_node(
         t.id.clone(),
-        Some(head.as_str().to_owned()),
+        Some(head.to_hex().as_str().to_owned()),
         NodeRole::Assistant,
         "reply".to_owned(),
         None,
@@ -564,8 +561,7 @@ fn delete_folded_branch_root_keeps_unfold_valid() -> TestResult {
     let surviving_head = dag
         .get_ref(&t.id, "main")
         .ok_or("missing surviving main ref")?
-        .head_node_id
-        .clone();
+        .head_node_id;
     let unfolded = unfold_branch(&dag, &surviving_head)?;
     let texts: Vec<&str> = unfolded
         .iter()
@@ -604,7 +600,7 @@ fn fork_thread_preserves_branch_fold_unfold_summary() -> TestResult {
     let folded_head = NodeId::parse(&n2.id)?;
     let fold = DagNode::new(
         t.id.clone(),
-        vec![folded_head.clone()],
+        vec![folded_head],
         NodePayload::BranchFold {
             summary: "[Folded 2 nodes]\nuser: secret-1".to_owned(),
             folded_branch_head: folded_head,
@@ -614,7 +610,7 @@ fn fork_thread_preserves_branch_fold_unfold_summary() -> TestResult {
     )?;
     let tail = DagNode::new(
         t.id.clone(),
-        vec![fold.id.clone()],
+        vec![fold.id],
         NodePayload::Message {
             role: NodeRole::User,
             content: "tail-msg".to_owned(),
@@ -626,7 +622,7 @@ fn fork_thread_preserves_branch_fold_unfold_summary() -> TestResult {
     )?;
     let head = storage.persist_branch_fold(&fold, &[tail], &[], Some("main"))?;
 
-    let forked = storage.fork_thread(&t.id, head.as_str(), &[])?;
+    let forked = storage.fork_thread(&t.id, head.to_hex().as_str(), &[])?;
     let forked_head = NodeId::parse(
         &forked
             .active_head_node_id

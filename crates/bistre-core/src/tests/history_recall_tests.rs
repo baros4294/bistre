@@ -59,7 +59,7 @@ fn history_recall_offers_unfolds_folded_masked() -> TestResult {
     let hidden_id = NodeId::parse(&hidden.id)?;
     let fold = DagNode::new(
         thread.id.clone(),
-        vec![pin_id, hidden_id.clone()],
+        vec![pin_id, hidden_id],
         NodePayload::BranchFold {
             summary: "[Folded 1 nodes]".to_owned(),
             folded_branch_head: hidden_id,
@@ -70,7 +70,7 @@ fn history_recall_offers_unfolds_folded_masked() -> TestResult {
     let fold_head = storage.persist_branch_fold(&fold, &[], &[], Some("folded"))?;
     let tool = storage.append_node(
         thread.id.clone(),
-        Some(fold_head.as_str().to_owned()),
+        Some(fold_head.to_hex().as_str().to_owned()),
         NodeRole::Tool,
         "verbose tool output".to_owned(),
         Some(

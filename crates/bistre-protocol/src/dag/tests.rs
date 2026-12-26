@@ -33,7 +33,7 @@ fn content_addressing_deterministic_sensitive() -> TestResult {
     assert_eq!(id1, id2);
     assert_ne!(id1, id_other_thread);
     assert_ne!(id1, id_mut);
-    assert_eq!(id1.as_str().len(), 64);
+    assert_eq!(id1.to_hex().len(), 64);
 
     let child_a = compute_node_id(
         "t1",
@@ -64,9 +64,15 @@ fn node_id_parser_hex_validation() -> TestResult {
             body_json: "{}".to_owned(),
         },
     )?;
-    assert_eq!(NodeId::parse(id.as_str())?, id);
+    let hex = id.to_hex();
+    assert_eq!(NodeId::parse(hex.as_str())?, id);
     assert!(NodeId::parse("too_short").is_err());
-    assert!(NodeId::parse(&id.as_str().to_ascii_uppercase()).is_err());
+    assert!(NodeId::parse(&hex.as_str().to_ascii_uppercase()).is_err());
+    assert_eq!(size_of::<NodeId>(), 32);
+    let json = serde_json::to_string(&id)?;
+    assert_eq!(json, format!("\"{hex}\""));
+    assert_eq!(serde_json::from_str::<NodeId>(&json)?, id);
+    assert_eq!(id.to_string(), hex.as_str());
 
     let encoded = encode_hex_bytes(&[0x00, 0xab, 0xff]);
     assert_eq!(encoded, "00abff");
@@ -85,22 +91,22 @@ fn dag_dedup_branching_lca_refs() -> TestResult {
 
     let a1 = DagNode::new(
         "t1".to_owned(),
-        vec![root.id.clone()],
+        vec![root.id],
         msg_payload(NodeRole::Assistant, "branch a"),
         2,
     )?;
     let b1 = DagNode::new(
         "t1".to_owned(),
-        vec![root.id.clone()],
+        vec![root.id],
         msg_payload(NodeRole::Assistant, "branch b"),
         3,
     )?;
     let fold = DagNode::new(
         "t1".to_owned(),
-        vec![a1.id.clone(), b1.id.clone()],
+        vec![a1.id, b1.id],
         NodePayload::BranchFold {
             summary: "merged".to_owned(),
-            folded_branch_head: b1.id.clone(),
+            folded_branch_head: b1.id,
             folded_count: 1,
         },
         4,
@@ -109,13 +115,13 @@ fn dag_dedup_branching_lca_refs() -> TestResult {
     assert!(dag.insert(b1.clone())?);
     assert!(dag.insert(fold.clone())?);
 
-    let head = dag.set_ref("t1".to_owned(), "main", fold.id.clone(), 5)?;
+    let head = dag.set_ref("t1".to_owned(), "main", fold.id, 5)?;
     assert_eq!(head.head_node_id, fold.id);
     assert_eq!(
         dag.get_ref("t1", "main").map(|r| &r.head_node_id),
         Some(&fold.id)
     );
-    assert_eq!(dag.common_ancestor(&a1.id, &b1.id), Some(root.id.clone()));
+    assert_eq!(dag.common_ancestor(&a1.id, &b1.id), Some(root.id));
     assert_eq!(dag.linear_branch(&fold.id)?.len(), 3);
     assert_eq!(dag.ancestors(&fold.id)?.len(), 4);
     Ok(())
@@ -136,7 +142,7 @@ fn dag_rejects_invalid_graph_writes() -> TestResult {
 
     let cross_thread = DagNode::new(
         "t2".to_owned(),
-        vec![root.id.clone()],
+        vec![root.id],
         NodePayload::ToolCall {
             run_id: "r1".to_owned(),
             step_index: 0,
@@ -172,6 +178,57 @@ fn dag_rejects_invalid_graph_writes() -> TestResult {
     assert_eq!(
         dag.insert(orphan).err().map(|e| e.key),
         Some(DiagnosticKey::StorageNotFound)
+    );
+    Ok(())
+}
+
+#[test]
+fn insert_verified_enforces_parent_invariants() -> TestResult {
+    let mut dag = InMemoryDag::new();
+    let p0 = DagNode::new(
+        "t1".to_owned(),
+        vec![],
+        msg_payload(NodeRole::User, "p0"),
+        1,
+    )?;
+    let p1 = DagNode::new(
+        "t1".to_owned(),
+        vec![],
+        msg_payload(NodeRole::User, "p1"),
+        2,
+    )?;
+    assert!(dag.insert_verified(p0.clone())?);
+    assert!(!dag.insert_verified(p0.clone())?);
+    assert!(dag.insert_verified(p1.clone())?);
+
+    let dup2 = DagNode::new(
+        "t1".to_owned(),
+        vec![p0.id, p0.id],
+        msg_payload(NodeRole::Assistant, "dup2"),
+        3,
+    )?;
+    assert_eq!(
+        dag.insert_verified(dup2).err().map(|e| e.key),
+        Some(DiagnosticKey::InvalidInput)
+    );
+
+    let dup3 = DagNode::new(
+        "t1".to_owned(),
+        vec![p0.id, p1.id, p0.id],
+        msg_payload(NodeRole::Assistant, "dup3"),
+        4,
+    )?;
+    assert_eq!(
+        dag.insert_verified(dup3).err().map(|e| e.key),
+        Some(DiagnosticKey::InvalidInput)
+    );
+
+    let mut self_ref = p0.clone();
+    self_ref.id = NodeId::parse(&"1".repeat(64))?;
+    self_ref.parents = vec![self_ref.id];
+    assert_eq!(
+        dag.insert_verified(self_ref).err().map(|e| e.key),
+        Some(DiagnosticKey::InvalidInput)
     );
     Ok(())
 }

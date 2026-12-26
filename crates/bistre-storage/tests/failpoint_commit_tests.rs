@@ -232,16 +232,18 @@ fn manual_continue_commit_unifies_run_wallet() -> TestResult {
     assert_ne!(committed.node.id, initial.id);
     assert_eq!(committed.node.content, "part 1 + part 2");
     assert_eq!(
-        storage
-            .get_dag_ref(&thread_id, "main")?
-            .map(|r| r.head_node_id.as_str().to_owned()),
+        storage.get_dag_ref(&thread_id, "main")?.map(|r| r
+            .head_node_id
+            .to_hex()
+            .as_str()
+            .to_owned()),
         Some(committed.node.id.clone())
     );
     let dag = storage.load_thread_dag(&thread_id)?;
     assert_eq!(
         dag.get_ref(&thread_id, "main")
-            .map(|r| r.head_node_id.as_str()),
-        Some(committed.node.id.as_str())
+            .map(|r| r.head_node_id.to_hex().as_str().to_owned()),
+        Some(committed.node.id)
     );
     assert_eq!(
         committed.run.as_ref().map(|r| r.status),
