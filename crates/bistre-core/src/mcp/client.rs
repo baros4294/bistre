@@ -44,7 +44,7 @@ fn validate_mcp_url(url: &str) -> BistreResult<&str> {
 }
 
 /// Persisted MCP server profile (`stdio` or Streamable `http`).
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct McpServerConfig {
     pub id: String,
     pub name: String,
@@ -54,14 +54,117 @@ pub struct McpServerConfig {
     pub url: String,
     pub enabled: bool,
     /// Legacy inline environment overlay; new writes seal values into `LocalSecretVault`.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub env: std::collections::BTreeMap<String, String>,
     /// Environment variable key names resolved from `LocalSecretVault` (`mcp_env:{id}:{key}`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_secret_keys: Vec<String>,
     /// HTTP authorization mode (`"bearer"` or `"oauth"`); empty defaults to `"bearer"`.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub auth_mode: String,
+}
+
+impl Serialize for McpServerConfig {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut obj = Map::new();
+        obj.insert("id".to_owned(), Value::String(self.id.clone()));
+        obj.insert("name".to_owned(), Value::String(self.name.clone()));
+        obj.insert(
+            "transport".to_owned(),
+            Value::String(self.transport.clone()),
+        );
+        obj.insert("command".to_owned(), Value::String(self.command.clone()));
+        obj.insert("args".to_owned(), json!(self.args));
+        obj.insert("url".to_owned(), Value::String(self.url.clone()));
+        obj.insert("enabled".to_owned(), Value::Bool(self.enabled));
+        if !self.env.is_empty() {
+            let env_map: Map<String, Value> = self
+                .env
+                .iter()
+                .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+                .collect();
+            obj.insert("env".to_owned(), Value::Object(env_map));
+        }
+        if !self.env_secret_keys.is_empty() {
+            obj.insert("env_secret_keys".to_owned(), json!(self.env_secret_keys));
+        }
+        if !self.auth_mode.is_empty() {
+            obj.insert(
+                "auth_mode".to_owned(),
+                Value::String(self.auth_mode.clone()),
+            );
+        }
+        Value::Object(obj).serialize(serializer)
+    }
+}
+
+fn json_req_str<E: serde::de::Error>(m: &Map<String, Value>, k: &str) -> Result<String, E> {
+    m.get(k)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| E::missing_field("field"))
+}
+
+fn json_str_vec<E: serde::de::Error>(v: &Value) -> Result<Vec<String>, E> {
+    let arr = v
+        .as_array()
+        .ok_or_else(|| E::custom("expected string array"))?;
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        out.push(
+            item.as_str()
+                .ok_or_else(|| E::custom("expected string"))?
+                .to_owned(),
+        );
+    }
+    Ok(out)
+}
+
+impl<'de> Deserialize<'de> for McpServerConfig {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let val = Value::deserialize(deserializer)?;
+        let m = val
+            .as_object()
+            .ok_or_else(|| serde::de::Error::custom("expected McpServerConfig object"))?;
+        let mut env = std::collections::BTreeMap::new();
+        if let Some(ev) = m.get("env") {
+            let em = ev
+                .as_object()
+                .ok_or_else(|| serde::de::Error::custom("expected env map"))?;
+            for (k, v) in em {
+                let s = v
+                    .as_str()
+                    .ok_or_else(|| serde::de::Error::custom("expected env string"))?;
+                env.insert(k.clone(), s.to_owned());
+            }
+        }
+        let env_secret_keys = match m.get("env_secret_keys") {
+            None => Vec::new(),
+            Some(v) => json_str_vec(v)?,
+        };
+        let auth_mode = match m.get("auth_mode") {
+            None => String::new(),
+            Some(v) => v
+                .as_str()
+                .ok_or_else(|| serde::de::Error::custom("expected auth_mode string"))?
+                .to_owned(),
+        };
+        Ok(Self {
+            id: json_req_str(m, "id")?,
+            name: json_req_str(m, "name")?,
+            transport: json_req_str(m, "transport")?,
+            command: json_req_str(m, "command")?,
+            args: json_str_vec(
+                m.get("args")
+                    .ok_or_else(|| serde::de::Error::missing_field("args"))?,
+            )?,
+            url: json_req_str(m, "url")?,
+            enabled: m
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| serde::de::Error::missing_field("enabled"))?,
+            env,
+            env_secret_keys,
+            auth_mode,
+        })
+    }
 }
 
 impl std::fmt::Debug for McpServerConfig {
@@ -83,7 +186,7 @@ impl std::fmt::Debug for McpServerConfig {
 }
 
 /// Discovered MCP tool descriptor (the MCP `Tool` fields Bistre uses).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpDiscoveredTool {
     pub server_id: String,
     pub name: String,
@@ -92,16 +195,118 @@ pub struct McpDiscoveredTool {
     /// The list's `ttlMs`: how long after listing it stays fresh (none: until listed again).
     pub cache_ttl_ms: Option<u64>,
     /// The list's `cacheScope` was `private`: it holds only for the token it was listed with.
-    #[serde(default)]
     pub cache_private: bool,
 }
 
+impl Serialize for McpDiscoveredTool {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        json!({
+            "server_id": self.server_id,
+            "name": self.name,
+            "description": self.description,
+            "input_schema": self.input_schema,
+            "cache_ttl_ms": self.cache_ttl_ms,
+            "cache_private": self.cache_private,
+        })
+        .serialize(serializer)
+    }
+}
+
+impl McpDiscoveredTool {
+    fn from_value<E: serde::de::Error>(val: &Value) -> Result<Self, E> {
+        let m = val
+            .as_object()
+            .ok_or_else(|| E::custom("expected McpDiscoveredTool object"))?;
+        let cache_ttl_ms = match m.get("cache_ttl_ms") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_u64()
+                    .ok_or_else(|| E::custom("expected u64 cache_ttl_ms"))?,
+            ),
+        };
+        let cache_private = match m.get("cache_private") {
+            None => false,
+            Some(v) => v
+                .as_bool()
+                .ok_or_else(|| E::custom("expected bool cache_private"))?,
+        };
+        Ok(Self {
+            server_id: json_req_str(m, "server_id")?,
+            name: json_req_str(m, "name")?,
+            description: json_req_str(m, "description")?,
+            input_schema: m
+                .get("input_schema")
+                .cloned()
+                .ok_or_else(|| E::missing_field("input_schema"))?,
+            cache_ttl_ms,
+            cache_private,
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for McpDiscoveredTool {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let val = Value::deserialize(deserializer)?;
+        Self::from_value(&val)
+    }
+}
+
 /// Discovery report including negotiated MCP revision and any quarantined noisy stdout lines.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpDiscoveryReport {
     pub negotiated_protocol: String,
     pub tools: Vec<McpDiscoveredTool>,
     pub quarantined_stdout_lines: Vec<String>,
+}
+
+impl Serialize for McpDiscoveryReport {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let tools: Vec<Value> = self
+            .tools
+            .iter()
+            .map(|t| {
+                json!({
+                    "server_id": t.server_id,
+                    "name": t.name,
+                    "description": t.description,
+                    "input_schema": t.input_schema,
+                    "cache_ttl_ms": t.cache_ttl_ms,
+                    "cache_private": t.cache_private,
+                })
+            })
+            .collect();
+        json!({
+            "negotiated_protocol": self.negotiated_protocol,
+            "tools": tools,
+            "quarantined_stdout_lines": self.quarantined_stdout_lines,
+        })
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for McpDiscoveryReport {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let val = Value::deserialize(deserializer)?;
+        let m = val
+            .as_object()
+            .ok_or_else(|| serde::de::Error::custom("expected McpDiscoveryReport object"))?;
+        let raw_tools = m
+            .get("tools")
+            .and_then(Value::as_array)
+            .ok_or_else(|| serde::de::Error::missing_field("tools"))?;
+        let mut tools = Vec::with_capacity(raw_tools.len());
+        for item in raw_tools {
+            tools.push(McpDiscoveredTool::from_value(item)?);
+        }
+        Ok(Self {
+            negotiated_protocol: json_req_str(m, "negotiated_protocol")?,
+            tools,
+            quarantined_stdout_lines: json_str_vec(
+                m.get("quarantined_stdout_lines")
+                    .ok_or_else(|| serde::de::Error::missing_field("quarantined_stdout_lines"))?,
+            )?,
+        })
+    }
 }
 
 /// Normalizes and deterministically sorts MCP tools so LLM prompt-cache prefixes never churn.

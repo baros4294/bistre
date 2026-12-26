@@ -8,7 +8,7 @@
 //! - Streaming tool/function calls across all 4 dialects (`OpenAI` `function_call`, Anthropic
 //!   `tool_use`, Gemini `functionCall`, `CustomOpenAi` `delta.tool_calls`)
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::time::Instant;
 
 use bistre_protocol::{DiagnosticKey, ProviderDialect, UsageMetrics};
@@ -118,6 +118,96 @@ pub(crate) struct OpenAiToolAcc {
     pub(crate) thought_signature: Option<String>,
 }
 
+#[derive(Debug)]
+pub(crate) struct SortedVecMap<K, V>(Vec<(K, V)>);
+
+impl<K, V> Default for SortedVecMap<K, V> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<K: Ord, V> SortedVecMap<K, V> {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    pub(crate) fn contains_key(&self, key: &K) -> bool {
+        self.0.binary_search_by(|(k, _)| k.cmp(key)).is_ok()
+    }
+
+    pub(crate) fn get(&self, key: &K) -> Option<&V> {
+        let Ok(idx) = self.0.binary_search_by(|(k, _)| k.cmp(key)) else {
+            return None;
+        };
+        self.0.get(idx).map(|(_, v)| v)
+    }
+
+    pub(crate) fn insert(&mut self, key: K, value: V) -> Option<V> {
+        match self.0.binary_search_by(|(k, _)| k.cmp(&key)) {
+            Ok(idx) => self
+                .0
+                .get_mut(idx)
+                .map(|(_, v)| core::mem::replace(v, value)),
+            Err(idx) => {
+                self.0.insert(idx, (key, value));
+                None
+            }
+        }
+    }
+
+    pub(crate) fn remove(&mut self, key: &K) -> Option<V> {
+        let Ok(idx) = self.0.binary_search_by(|(k, _)| k.cmp(key)) else {
+            return None;
+        };
+        Some(self.0.remove(idx).1)
+    }
+
+    pub(crate) fn entry_or_default(&mut self, key: K) -> &mut V
+    where
+        V: Default,
+    {
+        let idx = match self.0.binary_search_by(|(k, _)| k.cmp(&key)) {
+            Ok(idx) => idx,
+            Err(idx) => {
+                self.0.insert(idx, (key, V::default()));
+                idx
+            }
+        };
+        // `idx` was just found or inserted above; `split_at_mut` avoids `indexing_slicing` and `unwrap`.
+        let (_, tail) = self.0.split_at_mut(idx);
+        let Some((_, val)) = tail.first_mut() else {
+            unreachable!("idx was just verified in bounds")
+        };
+        val
+    }
+
+    pub(crate) fn iter(&self) -> std::slice::Iter<'_, (K, V)> {
+        self.0.iter()
+    }
+
+    pub(crate) fn keys(&self) -> impl DoubleEndedIterator<Item = &K> {
+        self.0.iter().map(|(k, _)| k)
+    }
+
+    pub(crate) fn retain(&mut self, mut f: impl FnMut(&K, &mut V) -> bool) {
+        self.0.retain_mut(|(k, v)| f(k, v));
+    }
+}
+
+impl<K, V> IntoIterator for SortedVecMap<K, V> {
+    type Item = (K, V);
+    type IntoIter = std::vec::IntoIter<(K, V)>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
+
 /// `OpenAI` Responses output item types executed server-side by the provider.
 pub(crate) const OPENAI_HOSTED_TOOL_TYPES: &[&str] = &[
     "web_search_call",
@@ -200,11 +290,11 @@ pub struct StreamState {
     pub(crate) output_chunks: u32,
     pub(crate) visible_chunks: u32,
     pub(crate) terminal: crate::finish::StreamTerminal,
-    pub(super) anthropic_blocks: BTreeMap<usize, AnthropicBlockAcc>,
-    openai_calls_by_slot: BTreeMap<CallSlotKey, OpenAiToolAcc>,
-    chat_calls_by_index: BTreeMap<usize, OpenAiToolAcc>,
-    chat_wire_to_slot: BTreeMap<usize, usize>,
-    pub(crate) gemini_calls_by_slot: BTreeMap<CallSlotKey, OpenAiToolAcc>,
+    pub(super) anthropic_blocks: SortedVecMap<usize, AnthropicBlockAcc>,
+    openai_calls_by_slot: SortedVecMap<CallSlotKey, OpenAiToolAcc>,
+    chat_calls_by_index: SortedVecMap<usize, OpenAiToolAcc>,
+    chat_wire_to_slot: SortedVecMap<usize, usize>,
+    pub(crate) gemini_calls_by_slot: SortedVecMap<CallSlotKey, OpenAiToolAcc>,
     pub(crate) gemini_classic_partial_call: Option<OpenAiToolAcc>,
     pub(crate) gemini_thought_buf: String,
     pub(crate) gemini_thought_sig: Option<String>,
@@ -528,8 +618,7 @@ impl StreamState {
                     }
                     if let Some(idx) = fast.anthropic_block_index {
                         self.anthropic_blocks
-                            .entry(idx)
-                            .or_default()
+                            .entry_or_default(idx)
                             .text
                             .push_str(&fast.text);
                     }
@@ -757,7 +846,7 @@ impl StreamState {
                     match item.get("type").and_then(Value::as_str) {
                         Some("function_call") => {
                             let key = openai_call_key(val, Some(item));
-                            let entry = self.openai_calls_by_slot.entry(key).or_default();
+                            let entry = self.openai_calls_by_slot.entry_or_default(key);
                             if let Some(cid) = item.get("call_id").and_then(Value::as_str) {
                                 cid.clone_into(&mut entry.call_id);
                             }
@@ -784,8 +873,7 @@ impl StreamState {
                         self.mark_tool_args_token(delta);
                     }
                     self.openai_calls_by_slot
-                        .entry(key)
-                        .or_default()
+                        .entry_or_default(key)
                         .arguments
                         .push_str(delta);
                 }
@@ -795,9 +883,7 @@ impl StreamState {
                 if let Some(args) = val.get("arguments").and_then(Value::as_str)
                     && !args.is_empty()
                 {
-                    args.clone_into(
-                        &mut self.openai_calls_by_slot.entry(key).or_default().arguments,
-                    );
+                    args.clone_into(&mut self.openai_calls_by_slot.entry_or_default(key).arguments);
                 }
             }
             "response.output_item.done" => {
@@ -963,7 +1049,7 @@ impl StreamState {
                     .filter(|s| !s.is_empty());
                 let incoming_name = raw_name.filter(|s| !s.is_empty());
                 let slot = self.resolve_chat_tool_slot(wire_idx, incoming_id, incoming_name);
-                let entry = self.chat_calls_by_index.entry(slot).or_default();
+                let entry = self.chat_calls_by_index.entry_or_default(slot);
                 if let Some(id) = incoming_id {
                     id.clone_into(&mut entry.call_id);
                 }

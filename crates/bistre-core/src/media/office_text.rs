@@ -3,7 +3,7 @@
 //! Stream-caps ZIP reads, XLSX `sharedStrings.xml` totals, PDF `/FlateDecode` inflation,
 //! `ToUnicode` maps, and output bytes so expansion bombs never exhaust RAM (`D2-01`).
 
-use std::{collections::HashMap, io::Read as _};
+use std::collections::HashMap;
 
 use bistre_protocol::{BistreError, BistreResult};
 
@@ -11,6 +11,7 @@ use crate::attachments::{
     MAX_EXTRACTED_TEXT_BYTES, MAX_OFFICE_ZIP_BYTES, MAX_OFFICE_ZIP_ENTRIES, decode_utf16be,
     finalize_extracted_text, inflate_zlib_bounded, parse_hex_bytes, push_bounded,
 };
+use crate::platform::mini_zip::MiniZipArchive;
 use crate::web_tools::decode_html_entities;
 
 const MAX_OFFICE_PART_BYTES: usize = 2 * 1024 * 1024;
@@ -24,7 +25,7 @@ const MAX_PDF_CMAP_ENTRIES: usize = 4_096;
 /// `.xlsx`, `.pptx`, `.odt`, `.ods`, `.odp`). Zip-bomb and `sharedStrings` expansion bounded
 /// (`<= 4 MiB` XML read, `<= 256` entries, output `<= MAX_EXTRACTED_TEXT_BYTES + 64`).
 pub fn extract_office_text(bytes: &[u8], ext: &str) -> Option<String> {
-    let Ok(mut archive) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) else {
+    let Ok(mut archive) = MiniZipArchive::new(std::io::Cursor::new(bytes)) else {
         tracing::warn!(ext, "office document is not a readable zip");
         return None;
     };
@@ -104,27 +105,25 @@ fn pdf_err(detail: &'static str) -> BistreError {
 }
 
 fn read_xml_part(
-    archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>,
+    archive: &mut MiniZipArchive<std::io::Cursor<&[u8]>>,
     name: &str,
     total_read: &mut usize,
 ) -> Option<String> {
-    let Ok(mut file) = archive.by_name(name) else {
-        return None;
-    };
     let rem = MAX_OFFICE_ZIP_BYTES
         .saturating_sub(*total_read)
         .min(MAX_OFFICE_PART_BYTES);
-    let mut buf = Vec::new();
-    let cap = u64::try_from(rem).unwrap_or(0);
-    if cap == 0 || (&mut file).take(cap).read_to_end(&mut buf).is_err() {
+    if rem == 0 {
         return None;
     }
+    let Ok(buf) = archive.read_by_name_bounded(name, rem) else {
+        return None;
+    };
     *total_read = total_read.saturating_add(buf.len());
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
 fn extract_zip_parts(
-    archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>,
+    archive: &mut MiniZipArchive<std::io::Cursor<&[u8]>>,
     (prefix, label): (&str, &str),
     (total_read, out): (&mut usize, &mut String),
     mut render: impl FnMut(&str, &mut String),
@@ -132,10 +131,13 @@ fn extract_zip_parts(
     let mut parts: Vec<String> = archive
         .file_names()
         .take(MAX_OFFICE_ZIP_ENTRIES)
-        .filter_map(|r| match r {
-            Ok(n) if n.starts_with(prefix) && n.ends_with(".xml") => Some(n.into_owned()),
-            _ => None,
+        .filter(|n| {
+            n.starts_with(prefix)
+                && std::path::Path::new(n)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("xml"))
         })
+        .map(str::to_owned)
         .collect();
     bistre_protocol::sort_by_thin(&mut parts, &mut |a, b| {
         let parse_num = |s: &str| {

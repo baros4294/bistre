@@ -8,9 +8,9 @@ use std::io::Write as _;
 fn extracts_docx_and_xlsx_text_without_mcp() -> Result<(), Box<dyn std::error::Error>> {
     let mut docx_buf = Vec::new();
     {
-        let mut zw = zip::ZipWriter::new(std::io::Cursor::new(&mut docx_buf));
-        let opts = zip::write::SimpleFileOptions::default();
-        zw.start_file("word/document.xml", opts)?;
+        let mut zw =
+            crate::platform::mini_zip::MiniZipWriter::new(std::io::Cursor::new(&mut docx_buf));
+        zw.start_file("word/document.xml", true)?;
         zw.write_all(
             br"<w:document><w:body><w:p><w:r><w:t>Hello &amp; welcome</w:t></w:r></w:p><w:p><w:r><w:t>Second line</w:t></w:r></w:p></w:body></w:document>",
         )?;
@@ -22,11 +22,11 @@ fn extracts_docx_and_xlsx_text_without_mcp() -> Result<(), Box<dyn std::error::E
 
     let mut xlsx_buf = Vec::new();
     {
-        let mut zw = zip::ZipWriter::new(std::io::Cursor::new(&mut xlsx_buf));
-        let opts = zip::write::SimpleFileOptions::default();
-        zw.start_file("xl/sharedStrings.xml", opts)?;
+        let mut zw =
+            crate::platform::mini_zip::MiniZipWriter::new(std::io::Cursor::new(&mut xlsx_buf));
+        zw.start_file("xl/sharedStrings.xml", true)?;
         zw.write_all(br"<sst><si><t>Quarter</t></si><si><t>Revenue</t></si></sst>")?;
-        zw.start_file("xl/worksheets/sheet1.xml", opts)?;
+        zw.start_file("xl/worksheets/sheet1.xml", true)?;
         zw.write_all(
             br#"<worksheet><sheetData><row><c t="s"><v>0</v></c><c t="s"><v>1</v></c></row><row><c><v>1</v></c><c><v>4200</v></c></row></sheetData></worksheet>"#,
         )?;
@@ -240,28 +240,9 @@ fn build_minimal_pdf(streams: &[(&str, &[u8])], trailer_extra: &str) -> Vec<u8> 
 }
 
 fn zlib_compress_via_zip(payload: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let mut zip_buf = Vec::new();
-    {
-        let mut zw = zip::ZipWriter::new(std::io::Cursor::new(&mut zip_buf));
-        let opts = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
-        zw.start_file("stream", opts)?;
-        zw.write_all(payload)?;
-        zw.finish()?;
-    }
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&zip_buf))?;
-    let mut raw_deflate = Vec::new();
-    archive.by_index_raw(0)?.read_to_end(&mut raw_deflate)?;
-    let mut zlib = Vec::with_capacity(raw_deflate.len() + 6);
-    zlib.extend_from_slice(&[0x78, 0x9c]);
-    zlib.extend_from_slice(&raw_deflate);
-    let (mut s1, mut s2) = (1_u32, 0_u32);
-    for &b in payload {
-        s1 = (s1 + u32::from(b)) % 65_521;
-        s2 = (s2 + s1) % 65_521;
-    }
-    zlib.extend_from_slice(&((s2 << 16) | s1).to_be_bytes());
-    Ok(zlib)
+    let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(payload)?;
+    Ok(enc.finish()?)
 }
 
 async fn read_http_request_head(

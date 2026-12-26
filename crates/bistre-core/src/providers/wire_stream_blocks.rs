@@ -371,7 +371,7 @@ impl StreamState {
         };
         let d_type = opt_str(delta, "type").unwrap_or("");
         let mut saw_tool_delta = false;
-        let entry = self.anthropic_blocks.entry(idx).or_default();
+        let entry = self.anthropic_blocks.entry_or_default(idx);
         match d_type {
             "thinking_delta" => push_opt(&mut entry.text, delta, "thinking"),
             "signature_delta" => push_opt(&mut entry.signature, delta, "signature"),
