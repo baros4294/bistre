@@ -21,6 +21,10 @@ pub(crate) const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
 
 pub(crate) const AGENT_RUN_SELECT: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs";
 pub(crate) const ACTIVE_RUN_STATUS_SQL: &str = "status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')";
+pub(crate) const LIST_AGENT_RUNS_ALL_SQL: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs ORDER BY updated_at_ms DESC LIMIT ?1";
+pub(crate) const LIST_AGENT_RUNS_ACTIVE_SQL: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs WHERE status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt') ORDER BY updated_at_ms DESC LIMIT ?1";
+pub(crate) const LIST_AGENT_RUNS_BY_THREAD_SQL: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs WHERE thread_id = ?1 ORDER BY updated_at_ms DESC LIMIT ?2";
+pub(crate) const LIST_AGENT_RUNS_ACTIVE_BY_THREAD_SQL: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs WHERE thread_id = ?1 AND status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt') ORDER BY updated_at_ms DESC LIMIT ?2";
 
 pub use bistre_protocol::storage_dto::{
     AgentRunUpdate, CreateAgentRunParams, MAX_INLINE_STEP_OUTPUT_BYTES, spill_step_output,
@@ -141,13 +145,29 @@ impl StorageHandle {
     ) -> BistreResult<Vec<AgentRunRecord>> {
         let conn = self.open_reader()?;
         let capped = i64::from(limit.clamp(1, 200));
-        let extra = only_active.then(|| format!(" AND {ACTIVE_RUN_STATUS_SQL}"));
-        let sql = format!(
-            "{AGENT_RUN_SELECT} WHERE (?1 IS NULL OR thread_id = ?1){} ORDER BY updated_at_ms DESC LIMIT ?2",
-            extra.as_deref().unwrap_or("")
-        );
-        let mut runs =
-            crate::query_all(&conn, &sql, params![thread_id, capped], map_agent_run_row)?;
+        let mut runs = match (thread_id, only_active) {
+            (Some(tid), true) => crate::query_all(
+                &conn,
+                LIST_AGENT_RUNS_ACTIVE_BY_THREAD_SQL,
+                params![tid, capped],
+                map_agent_run_row,
+            )?,
+            (Some(tid), false) => crate::query_all(
+                &conn,
+                LIST_AGENT_RUNS_BY_THREAD_SQL,
+                params![tid, capped],
+                map_agent_run_row,
+            )?,
+            (None, true) => crate::query_all(
+                &conn,
+                LIST_AGENT_RUNS_ACTIVE_SQL,
+                [capped],
+                map_agent_run_row,
+            )?,
+            (None, false) => {
+                crate::query_all(&conn, LIST_AGENT_RUNS_ALL_SQL, [capped], map_agent_run_row)?
+            }
+        };
         crate::harness_recovery::hydrate_runs_chunks_batch(&conn, &mut runs)?;
         Ok(runs)
     }

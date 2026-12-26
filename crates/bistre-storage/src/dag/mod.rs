@@ -444,20 +444,23 @@ pub(crate) const WALK_DAG_BRANCH_SQL: &str = "WITH RECURSIVE branch(id, depth) A
 
 const WALK_DAG_BRANCH_EDGES_SQL: &str = "WITH RECURSIVE branch(id, depth) AS ( SELECT id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 AND payload_json IS NOT NULL UNION ALL SELECT e.parent_id, b.depth + 1 FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id AND e.ord = 0 WHERE b.depth < ?3 ) SELECT e.child_id, e.parent_id FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id ORDER BY e.child_id, e.ord ASC";
 
+pub(crate) const LIST_DAG_NODES_SQL: &str = "SELECT thread_id, id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND payload_json IS NOT NULL ORDER BY created_at_ms ASC, rowid ASC";
+pub(crate) const LIST_DAG_NODES_BY_KIND_SQL: &str = "SELECT thread_id, id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND kind = ?2 AND payload_json IS NOT NULL ORDER BY created_at_ms ASC, rowid ASC";
+
 pub(crate) fn list_dag_nodes_on(
     snap: SnapshotConn<'_>,
     thread_id: &str,
     kind: Option<NodeKind>,
 ) -> BistreResult<Vec<DagNode>> {
-    let sql = format!(
-        "{SELECT_DAG_NODE} WHERE thread_id = ?1 AND payload_json IS NOT NULL AND (?2 IS NULL OR kind = ?2) ORDER BY created_at_ms ASC, rowid ASC"
-    );
-    let rows = query_all(
-        &snap,
-        &sql,
-        params![thread_id, kind.map(NodeKind::as_str)],
-        map_raw_node_row,
-    )?;
+    let rows = match kind {
+        Some(k) => query_all(
+            &snap,
+            LIST_DAG_NODES_BY_KIND_SQL,
+            params![thread_id, k.as_str()],
+            map_raw_node_row,
+        )?,
+        None => query_all(&snap, LIST_DAG_NODES_SQL, [thread_id], map_raw_node_row)?,
+    };
     if rows.is_empty() {
         return Ok(Vec::new());
     }
