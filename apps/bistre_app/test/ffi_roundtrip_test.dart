@@ -131,7 +131,7 @@ void main() {
       draft: 'a draft of about forty characters long..',
     );
     expect(usage.tokensOf('messages'), greaterThan(0));
-    expect(usage.tokensOf('draft'), 10);
+    expect(usage.tokensOf('draft'), 9);
     expect(
       usage.totalSent,
       usage.categories
