@@ -86,7 +86,7 @@ fn tool_rows_match_run_tokens() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn publish_test_model(engine: &crate::InProcessEngine, input_per_mtok: i64, context_tokens: u32) {
-    engine.pricing.publish(vec![CatalogEntry {
+    engine.pricing().publish(vec![CatalogEntry {
         namespace: None,
         id: "test-chat-model".to_owned(),
         rates: ModelRates {
@@ -140,7 +140,7 @@ async fn cached_breakdowns_match_uncached_drafts() -> Result<(), Box<dyn std::er
         None,
     )?;
 
-    let prices = engine.pricing.snapshot();
+    let prices = engine.pricing().snapshot();
     let rates_for = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m);
     for draft in ["", "   \n\t ", "explain how caching avoids recomputation"] {
         let cached = engine
@@ -275,11 +275,11 @@ async fn cache_invalidates_mutations_not_drafts() -> Result<(), Box<dyn std::err
     );
 
     // Pricing mutation invalidates cache.
-    let prices_before = engine.pricing.snapshot();
+    let prices_before = engine.pricing().snapshot();
     publish_test_model(&engine, 3_000_000, 64_000);
     assert!(!std::sync::Arc::ptr_eq(
         &prices_before,
-        &engine.pricing.snapshot()
+        &engine.pricing().snapshot()
     ));
     let after_pricing = engine
         .context_breakdown(tid, follow_up.id, String::new())
@@ -334,7 +334,7 @@ async fn repeated_draft_breakdowns_beat_full_rebuilds() -> Result<(), Box<dyn st
     assert!(warmed.total_sent() > 0);
 
     let iterations = 20_usize;
-    let prices = engine.pricing.snapshot();
+    let prices = engine.pricing().snapshot();
     let rates_for = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m);
 
     let uncached_start = Instant::now();

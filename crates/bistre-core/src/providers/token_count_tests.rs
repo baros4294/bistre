@@ -339,16 +339,18 @@ async fn engine_context_breakdown_uses_exact_provider_count_caches_and_invalidat
             Some("sk-ant-key".to_owned()),
         )
         .await?;
-    engine.pricing.publish(vec![crate::registry::CatalogEntry {
-        namespace: None,
-        id: "test-chat-model".to_owned(),
-        rates: crate::registry::ModelRates {
-            input_per_mtok: 2_000_000,
-            context_tokens: Some(128_000),
-            ..crate::registry::ModelRates::default()
-        },
-        extras: crate::registry::ModelExtras::default(),
-    }]);
+    engine
+        .pricing()
+        .publish(vec![crate::registry::CatalogEntry {
+            namespace: None,
+            id: "test-chat-model".to_owned(),
+            rates: crate::registry::ModelRates {
+                input_per_mtok: 2_000_000,
+                context_tokens: Some(128_000),
+                ..crate::registry::ModelRates::default()
+            },
+            extras: crate::registry::ModelExtras::default(),
+        }]);
     let thread = engine
         .create_thread(None, "Exact".to_owned(), ThreadMode::Act, None, None)
         .await?;

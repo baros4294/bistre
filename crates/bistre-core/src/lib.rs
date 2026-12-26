@@ -182,12 +182,12 @@ pub struct InProcessEngine {
     /// Update feeds and artifacts (`http_clients::ota_client`); never carries credentials.
     #[cfg(feature = "desktop-host")]
     ota_http: http_clients::SwappableHttpPool,
-    /// Hardened transport for every model-directed fetch (never the provider client).
-    web: ssrf::PublicWebTransport,
-    /// Loopback-or-public MCP HTTP transport (redirects refused, per-call timeout).
-    mcp_http: mcp::McpHttpTransport,
-    /// Live single-flight pricing registry (no hardcoded model rates).
-    pricing: Arc<registry::PricingRegistry>,
+    /// Hardened transport for every model-directed fetch (never the provider client), lazily initialized.
+    web: std::sync::OnceLock<ssrf::PublicWebTransport>,
+    /// Loopback-or-public MCP HTTP transport (redirects refused, per-call timeout), lazily initialized.
+    mcp_http: std::sync::OnceLock<mcp::McpHttpTransport>,
+    /// Live single-flight pricing registry (no hardcoded model rates), lazily initialized.
+    pricing: std::sync::OnceLock<Arc<registry::PricingRegistry>>,
     /// Per-`(provider_id, model_id)` runtime set of models that rejected reasoning fields with 400.
     reasoning_unsupported: Arc<Mutex<std::collections::HashSet<(String, String)>>>,
     /// Single-writer per-thread registry for active run cancellation, waking, and completion.
@@ -225,10 +225,10 @@ pub struct InProcessEngine {
     /// unset uses `OtaTarget::current`.
     #[cfg(feature = "desktop-host")]
     ota_target: std::sync::OnceLock<Option<ota_manifest::OtaTarget>>,
-    /// Active bidirectional Live Voice WebSocket sessions.
-    live_voice: Arc<voice::LiveVoiceManager>,
-    /// Native host-bridge coordinator and ephemeral screenshot buffer (`computer_use`).
-    host_actions: Arc<computer_use::HostActionBroker>,
+    /// Active bidirectional Live Voice WebSocket sessions, lazily initialized.
+    live_voice: std::sync::OnceLock<Arc<voice::LiveVoiceManager>>,
+    /// Native host-bridge coordinator and ephemeral screenshot buffer (`computer_use`), lazily initialized.
+    host_actions: std::sync::OnceLock<Arc<computer_use::HostActionBroker>>,
     /// Event-driven background shell task coordinator.
     bg_tasks: Arc<BackgroundTaskManager>,
     /// Signaled whenever `settings.ui_prefs` or `settings.tray_labels` changes in `kv_meta`.
@@ -324,13 +324,12 @@ impl InProcessEngine {
         };
         let vault = Arc::new(LocalSecretVault::open(&dir, vault_key)?);
         let power = PowerCoordinator::new(power_backend);
-        let web = ssrf::PublicWebTransport::new();
-        let pricing = engine::engine_queries::run_boot_housekeeping(
+        engine::engine_queries::run_boot_housekeeping(
+            #[cfg(feature = "desktop-host")]
             &dir,
             &storage,
             &vault,
             &power,
-            &web,
             preseeded_http.as_ref(),
         )?;
         let (events_tx, _) = broadcast::channel(EVENT_BUS_CAPACITY);
@@ -353,9 +352,9 @@ impl InProcessEngine {
             http,
             #[cfg(feature = "desktop-host")]
             ota_http,
-            mcp_http: mcp::McpHttpTransport::with_public(web.clone()),
-            web,
-            pricing,
+            mcp_http: std::sync::OnceLock::new(),
+            web: std::sync::OnceLock::new(),
+            pricing: std::sync::OnceLock::new(),
             reasoning_unsupported: Arc::new(Mutex::new(std::collections::HashSet::new())),
             run_registry: Arc::new(engine::thread_run_registry::ThreadRunRegistry::new()),
             provider_backoff: Arc::new(provider_backoff::ProviderBackoff::default()),
@@ -377,8 +376,8 @@ impl InProcessEngine {
             ota_release_key: std::sync::OnceLock::new(),
             #[cfg(feature = "desktop-host")]
             ota_target: std::sync::OnceLock::new(),
-            live_voice: Arc::new(voice::LiveVoiceManager::new()),
-            host_actions: Arc::new(computer_use::HostActionBroker::new()),
+            live_voice: std::sync::OnceLock::new(),
+            host_actions: std::sync::OnceLock::new(),
             bg_tasks,
             tray_config_changed: Arc::new(Notify::new()),
             breakdown_cache: context_breakdown::InvariantBreakdownCache::default(),
@@ -592,7 +591,7 @@ impl InProcessEngine {
         global_effort: &str,
         provider_default: &ReasoningEffort,
     ) -> ReasoningEffort {
-        let rates = self.pricing.snapshot().lookup(scope, model);
+        let rates = self.pricing().snapshot().lookup(scope, model);
         let catalog_says_no = rates.and_then(|r| r.reasoning) == Some(false);
         let runtime_says_no = lock_or_recover(&self.reasoning_unsupported, "reasoning_unsupported")
             .contains(&(provider_id.to_owned(), model.to_owned()));
@@ -616,7 +615,7 @@ impl InProcessEngine {
     ) -> Option<u32> {
         (dialect == ProviderDialect::Anthropic)
             .then(|| {
-                self.pricing
+                self.pricing()
                     .snapshot()
                     .lookup(scope, model)
                     .and_then(|r| r.max_output_tokens)

@@ -110,6 +110,7 @@ const IDEMPOTENT_RPCS: &[&str] = &[
     "fetch_provider_models",
     "list_assistants",
     "list_threads",
+    "list_threads_page",
     "export_settings_json",
     "list_storage_files",
     "list_excluded_nodes",

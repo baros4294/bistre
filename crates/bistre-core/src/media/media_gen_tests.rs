@@ -100,7 +100,7 @@ async fn an_image_model_reply_is_a_stored_picture_billed_at_the_catalog_price() 
         json!({"data": [{"b64_json": base64::engine::general_purpose::STANDARD.encode(PNG)}]});
     let server = MockServer::start(vec![Scripted::json(200, &reply)]).await?;
     let chat = paid_chat(&server, "painter").await?;
-    chat.engine.pricing.publish(catalog(
+    chat.engine.pricing().publish(catalog(
         "painter",
         ModelRates {
             output_modalities: Some(writes(&[Modality::Image])),
@@ -156,7 +156,7 @@ async fn a_video_job_is_polled_downloaded_and_billed() -> TestResult {
     })
     .await?;
     let chat = paid_chat(&server, "filmer").await?;
-    chat.engine.pricing.publish(catalog(
+    chat.engine.pricing().publish(catalog(
         "filmer",
         ModelRates {
             output_modalities: Some(writes(&[Modality::Video])),
@@ -234,7 +234,7 @@ async fn try_again_fetches_a_broken_video_job_instead_of_paying_again() -> TestR
     })
     .await?;
     let chat = paid_chat(&server, "filmer").await?;
-    chat.engine.pricing.publish(catalog(
+    chat.engine.pricing().publish(catalog(
         "filmer",
         ModelRates {
             output_modalities: Some(writes(&[Modality::Video])),
@@ -299,7 +299,7 @@ async fn try_again_fetches_a_broken_video_job_instead_of_paying_again() -> TestR
 async fn an_unpriced_media_model_is_not_sent_under_a_cap() -> TestResult {
     let server = MockServer::start(vec![Scripted::status(500)]).await?;
     let chat = paid_chat(&server, "painter").await?;
-    chat.engine.pricing.publish(catalog(
+    chat.engine.pricing().publish(catalog(
         "painter",
         ModelRates {
             output_modalities: Some(writes(&[Modality::Image])),
@@ -337,7 +337,7 @@ async fn a_chat_reply_keeps_the_pictures_it_streamed() -> TestResult {
     ))])
     .await?;
     let chat = paid_chat(&server, "chat-painter").await?;
-    chat.engine.pricing.publish(catalog(
+    chat.engine.pricing().publish(catalog(
         "chat-painter",
         ModelRates {
             input_per_mtok: 1,
@@ -376,7 +376,7 @@ async fn compat_image_model_applies_image_pick_and_scales_wallet_reservation_by_
         json!({"data": [{"b64_json": b64_png}, {"b64_json": b64_png}, {"b64_json": b64_png}]});
     let server = MockServer::start(vec![Scripted::json(200, &reply)]).await?;
     let chat = paid_chat(&server, "painter").await?;
-    chat.engine.pricing.publish(catalog(
+    chat.engine.pricing().publish(catalog(
         "painter",
         ModelRates {
             output_modalities: Some(writes(&[Modality::Image])),
@@ -480,7 +480,7 @@ async fn stt_model_resolution_uses_prefs_then_catalog_metadata_never_hardcoded()
                 .to_string(),
         )
         .await?;
-    engine.pricing.publish(catalog(
+    engine.pricing().publish(catalog(
         "test-audio-catalog",
         ModelRates {
             input_modalities: Some(writes(&[Modality::Audio])),
@@ -488,7 +488,7 @@ async fn stt_model_resolution_uses_prefs_then_catalog_metadata_never_hardcoded()
             ..ModelRates::default()
         },
     ));
-    let snap = engine.pricing.snapshot();
+    let snap = engine.pricing().snapshot();
     let from_catalog =
         crate::media::stt_billing::resolve_stt_model(&engine.storage, &prof, Some(&snap));
     assert_eq!(from_catalog.as_deref(), Some("test-audio-catalog"));

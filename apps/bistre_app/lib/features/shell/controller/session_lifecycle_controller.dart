@@ -169,6 +169,9 @@ class SessionLifecycleController {
     _cat.providers = snap.providers;
     _cat.assistants = snap.assistants;
     _ts.threads = snap.threads;
+    _ts.totalThreadCount = snap.health.threadCount > snap.threads.length
+        ? snap.health.threadCount
+        : snap.threads.length;
     final freshAtLaunch =
         _prefs.uiPrefs.newChatOnLaunch &&
         _ts.threads.firstOrNull?.activeHeadNodeId != null;
@@ -180,6 +183,7 @@ class SessionLifecycleController {
         assistantId: _cat.assistants.firstOrNull?.id ?? 'default_assistant',
       );
       _ts.threads = <EngineThread>[created, ..._ts.threads];
+      _ts.totalThreadCount += 1;
     }
     _ses.postBootDeferred = deferPostBoot;
     _ses.contextUsageDeferred = deferPostBoot;

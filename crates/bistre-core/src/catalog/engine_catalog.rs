@@ -45,8 +45,8 @@ impl InProcessEngine {
         }
         let scope = self.catalog_scope(provider_id)?;
         let adv = load_provider_advanced(&self.storage, provider_id);
-        let raw_rates = self.pricing.rates_for(&scope, clean).await;
-        let snap = self.pricing.snapshot();
+        let raw_rates = self.pricing().rates_for(&scope, clean).await;
+        let snap = self.pricing().snapshot();
         Ok(build_model_catalog_info(&snap, &adv, clean, raw_rates))
     }
 
@@ -59,7 +59,7 @@ impl InProcessEngine {
         mut models: Vec<ProviderModelInfo>,
     ) -> Vec<ProviderModelInfo> {
         let scope = CatalogScope::of(provider);
-        let snap = self.pricing.snapshot();
+        let snap = self.pricing().snapshot();
         for model in &mut models {
             let clean = model.id.trim();
             if !clean.is_empty() {
@@ -79,7 +79,7 @@ impl InProcessEngine {
     ) -> BistreResult<BTreeMap<String, ModelCatalogInfo>> {
         let scope = self.catalog_scope(provider_id)?;
         let adv = load_provider_advanced(&self.storage, provider_id);
-        let snap = self.pricing.snapshot();
+        let snap = self.pricing().snapshot();
         let mut out = BTreeMap::new();
         for raw_id in model_ids.iter().take(MAX_CATALOG_BATCH_MODELS) {
             let clean = raw_id.trim();

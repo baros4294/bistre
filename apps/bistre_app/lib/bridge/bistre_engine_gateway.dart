@@ -110,6 +110,16 @@ abstract interface class EngineThreadGateway {
   Future<int> setThreadsPinnedBatch(List<String> threadIds, bool isPinned);
   Future<int> deleteThreadsBatch(List<String> threadIds);
   Future<List<EngineThread>> listThreads();
+  Future<List<EngineThread>> listThreadsPage({
+    required int limit,
+    required int offset,
+  }) async {
+    final all = await listThreads();
+    if (offset >= all.length || limit <= 0) return const <EngineThread>[];
+    final end = offset + limit;
+    return all.sublist(offset, end > all.length ? all.length : end);
+  }
+
   Future<EngineNode> appendNode({
     required String threadId,
     String? parentId,

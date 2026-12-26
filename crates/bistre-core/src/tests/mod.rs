@@ -7,6 +7,7 @@ pub(crate) mod egress_tests;
 mod engine;
 mod gemini_signature_tests;
 mod ipc_hardening_tests;
+mod lazy_boot_tests;
 mod markdown_links_tests;
 pub(crate) mod media_pipeline_tests;
 pub(crate) mod off_worker_rpc_tests;

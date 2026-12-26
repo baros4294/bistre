@@ -22,7 +22,7 @@ use crate::schema::{ensure_default_assistant_if_empty, seed_builtin_providers_on
 use crate::steering_repo::pending_steering_on;
 use crate::thread_queries::{
     list_checkpoints_metadata_on, list_nodes_window_on, list_pinned_nodes_by_ids_on,
-    list_threads_on,
+    list_threads_page_on,
 };
 use crate::thread_repo::thread_history_rev_on;
 use crate::thread_snapshot::load_thread_kv_extras_on;
@@ -150,12 +150,15 @@ impl StorageHandle {
     }
 }
 
+/// Initial sidebar thread page hydrated in `boot_snapshot`; older threads load lazily on scroll/search.
+pub const BOOT_THREADS_PAGE_SIZE: usize = 20;
+
 fn load_boot_snapshot_in_tx(
     conn: SnapshotConn<'_>,
     node_window_limit: usize,
 ) -> BistreResult<BootSnapshot> {
     let sh = health_on(&conn)?;
-    let threads = list_threads_on(&conn, None)?;
+    let threads = list_threads_page_on(&conn, None, BOOT_THREADS_PAGE_SIZE, 0)?;
     let ui_prefs_raw = match get_kv_meta_on(&conn, "settings.ui_prefs")? {
         Some(v) => Some(v),
         None => get_kv_meta_on(&conn, "ui.display_prefs")?,

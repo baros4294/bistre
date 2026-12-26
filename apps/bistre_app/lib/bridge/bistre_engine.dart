@@ -324,6 +324,11 @@ class FrbBistreEngineGateway
   Future<List<EngineThread>> listThreads() =>
       _bin('list_threads', decodeThreadsBin, [null]);
   @override
+  Future<List<EngineThread>> listThreadsPage({
+    required int limit,
+    required int offset,
+  }) => _bin('list_threads_page', decodeThreadsBin, [null, limit, offset]);
+  @override
   Future<EngineNode> appendNode({
     required String threadId,
     String? parentId,

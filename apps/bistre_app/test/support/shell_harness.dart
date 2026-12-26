@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -196,32 +194,9 @@ Future<void> pumpFrames(WidgetTester tester, [int count = 3]) async {
   }
 }
 
-Map<String, BistreLocaleCatalog>? _cachedShellCatalogs;
-
-/// The en, vi and ar catalogs cached once per test isolate (reads minified
-/// `assets/l10n/$code.bistre-l10n.json`, falling back to `l10n/catalog/`).
-BistreLocalizationController loadShellCatalogs() {
-  final cached = _cachedShellCatalogs;
-  if (cached != null) return BistreLocalizationController(catalogs: cached);
-  const roots = [
-    'assets/l10n',
-    'apps/bistre_app/assets/l10n',
-    '../../l10n/catalog',
-    'l10n/catalog',
-  ];
-  final catalogs = <String, BistreLocaleCatalog>{
-    for (final code in const ['en', 'vi', 'ar'])
-      code: BistreLocaleCatalog.fromJsonString(
-        roots
-            .map((r) => File('$r/$code.bistre-l10n.json'))
-            .firstWhere((f) => f.existsSync())
-            .readAsStringSync(),
-      ),
-  };
-  return BistreLocalizationController(
-    catalogs: _cachedShellCatalogs = Map.unmodifiable(catalogs),
-  );
-}
+/// Returns a localization controller backed by the compile-time `const` catalogs.
+BistreLocalizationController loadShellCatalogs() =>
+    BistreLocalizationController();
 
 /// Scrolls the active vertical page scrollable (excluding text-field internals) until [finder]
 /// is built and visible inside a lazy `ListView` / `CustomScrollView`, then settles.

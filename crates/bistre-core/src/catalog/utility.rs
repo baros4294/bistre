@@ -317,7 +317,7 @@ impl InProcessEngine {
             compaction::estimate_branch_tokens_for_model(system_prompt, &history, Some(&model));
         let rates = adv.resolve_rates(
             &model,
-            self.pricing
+            self.pricing()
                 .rates_for(&crate::registry::CatalogScope::of(&provider), &model)
                 .await,
         );
