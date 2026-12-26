@@ -50,31 +50,28 @@ EngineProvider _stubProvider({
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test(
-    'BistreEngineGateway composes 5 domain interfaces & mirrors core v2.5.0',
-    () async {
-      final gw = RecordingStubGateway();
-      expect(gw, isA<EngineSessionGateway>());
-      expect(gw, isA<EngineThreadGateway>());
-      expect(gw, isA<EngineCatalogGateway>());
-      expect(gw, isA<EngineMediaGateway>());
-      expect(gw, isA<EnginePrefsGateway>());
+  test('BistreEngineGateway composes 5 domain interfaces and mirrors test core version', () async {
+    final gw = RecordingStubGateway();
+    expect(gw, isA<EngineSessionGateway>());
+    expect(gw, isA<EngineThreadGateway>());
+    expect(gw, isA<EngineCatalogGateway>());
+    expect(gw, isA<EngineMediaGateway>());
+    expect(gw, isA<EnginePrefsGateway>());
 
-      final ctrl = FolioController(
-        gateway: gw,
-        defaultThreadTitle: 'New chat',
-        isDevEnvironment: true,
-      );
-      expect(identical(ctrl.gateway, gw), isTrue);
-      ctrl.dispose();
+    final ctrl = FolioController(
+      gateway: gw,
+      defaultThreadTitle: 'New chat',
+      isDevEnvironment: true,
+    );
+    expect(identical(ctrl.gateway, gw), isTrue);
+    ctrl.dispose();
 
-      final health = await gw.getHealth();
-      final stats = await gw.getStorageStats();
-      expect((health.coreVersion, health.schemaVersion), ('2.5.0', 15));
-      expect((stats.coreVersion, stats.schemaVersion), ('2.5.0', 15));
-      await gw.shutdown();
-    },
-  );
+    final health = await gw.getHealth();
+    final stats = await gw.getStorageStats();
+    expect((health.coreVersion, health.schemaVersion), (kTestCoreVersion, 15));
+    expect((stats.coreVersion, stats.schemaVersion), (kTestCoreVersion, 15));
+    await gw.shutdown();
+  });
 
   test('RecordingStubGateway seeds starter providers and supports call gating and overrides', () async {
     final gw = RecordingStubGateway();

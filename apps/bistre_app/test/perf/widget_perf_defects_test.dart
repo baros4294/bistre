@@ -57,7 +57,7 @@ void main() {
       'loadBootSnapshot',
       (_) => EngineBootSnapshot(
         health: const EngineHealth(
-          coreVersion: '2.5.0',
+          coreVersion: kTestCoreVersion,
           schemaVersion: 15,
           walModeActive: true,
           threadCount: 1,

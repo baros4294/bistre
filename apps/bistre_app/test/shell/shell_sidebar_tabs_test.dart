@@ -180,7 +180,7 @@ void main() {
         onJump: (i) => jumped = i,
       );
       final l10n = await pumpFresh(t, ui, settle: true);
-      expect(_txt('Update v0.2.0 is available'), findsOne);
+      expect(_txt('Update v$kTestNextVersion is available'), findsOne);
       expect(_txt('Connection OK'), findsOne);
       await tapSettled(t, _sem(l10n.t(L10nKey.chatNavMap)));
       await tapSettled(t, find.textContaining('First user prompt'));
