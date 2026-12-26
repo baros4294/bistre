@@ -3993,6 +3993,13 @@
       "max_chars": 96,
       "placeholders": {}
     },
+    "diag.context.mention_failed": {
+      "message": "Some @ mentions could not be attached.",
+      "context": "Inline composer warning when one or more @file/@diff/@thread/@mcp mentions failed to resolve or returned empty content",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "diag.crypto.signature_invalid": {
       "message": "Signature check failed.",
       "context": "Rust DiagnosticKey::CryptoSignatureInvalid message",
@@ -4369,13 +4376,6 @@
       "context": "Rust DiagnosticKey::ToolEditHashMismatch message",
       "tone": "diagnostic",
       "max_chars": 80,
-      "placeholders": {}
-    },
-    "diag.context.mention_failed": {
-      "message": "Some @ mentions could not be attached.",
-      "context": "Inline composer warning when one or more @file/@diff/@thread/@mcp mentions failed to resolve or returned empty content",
-      "tone": "diagnostic",
-      "max_chars": 96,
       "placeholders": {}
     },
     "diag.tool.path_denied": {
@@ -7098,6 +7098,32 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "settings.assistants.copy_name": {
+      "message": "{name} (copy)",
+      "context": "Name given to a duplicated assistant",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Writer"
+        }
+      }
+    },
+    "settings.assistants.create_action": {
+      "message": "Add assistant",
+      "context": "Submit button creating custom assistant",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.create_title": {
+      "message": "Create custom assistant",
+      "context": "Form heading inside Assistants settings tab",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.assistants.default_model": {
       "message": "Default model",
       "context": "Optional default model bound to an assistant",
@@ -7109,6 +7135,142 @@
       "message": "Default provider",
       "context": "Optional default provider bound to an assistant",
       "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.assistants.delete_action": {
+      "message": "Delete assistant",
+      "context": "Action deleting an assistant",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.delete_confirm": {
+      "message": "Press again to delete",
+      "context": "Settings > Assistants: delete button label after first press while awaiting confirmation",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.assistants.delete_named": {
+      "message": "Delete {name}",
+      "context": "Accessible label for deleting a specific assistant row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Researcher"
+        }
+      }
+    },
+    "settings.assistants.duplicate": {
+      "message": "Duplicate",
+      "context": "Assistant editor button: make a copy of this assistant",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.edit_named": {
+      "message": "Edit {name}",
+      "context": "Accessible label for editing a specific assistant row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Researcher"
+        }
+      }
+    },
+    "settings.assistants.edit_title": {
+      "message": "Edit assistant",
+      "context": "Heading when editing an existing assistant",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.assistants.instructions_label": {
+      "message": "Instructions",
+      "context": "Settings > Assistants > editor: label of the instructions field",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.max_tokens": {
+      "message": "Max output tokens",
+      "context": "Generation max output tokens label",
+      "tone": "calm_editorial",
+      "max_chars": 44,
+      "placeholders": {}
+    },
+    "settings.assistants.name_label": {
+      "message": "Name",
+      "context": "Settings > Assistants > editor: label of the name field",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.name_placeholder": {
+      "message": "Assistant name",
+      "context": "Input placeholder for new assistant name",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.assistants.params_default": {
+      "message": "Default",
+      "context": "Value label when numeric generation parameter is unset",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.prompt_placeholder": {
+      "message": "System instructions for this assistant",
+      "context": "Input placeholder for assistant system prompt",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.assistants.save_action": {
+      "message": "Save changes",
+      "context": "Primary button saving assistant edits",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.subtitle_label": {
+      "message": "Description",
+      "context": "Settings > Assistants > editor: label of the short description field",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.subtitle_placeholder": {
+      "message": "Short role description",
+      "context": "Input placeholder for new assistant description",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.assistants.temperature": {
+      "message": "Temperature",
+      "context": "Generation temperature parameter label",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.assistants.top_p": {
+      "message": "Top P",
+      "context": "Nucleus sampling top-p parameter label",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.use_global_default": {
+      "message": "Use app default",
+      "context": "Option inheriting global active provider/model",
+      "tone": "concise_action",
       "max_chars": 40,
       "placeholders": {}
     },
@@ -9782,6 +9944,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "sidebar.tab.assistant": {
+      "message": "Assistant",
+      "context": "Left sidebar top segmented tab for assistants",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
     "sidebar.tab.chat": {
       "message": "Chat",
       "context": "Left sidebar top segmented tab for chats",
@@ -10774,6 +10943,27 @@
       "context": "Unpin chat from top of sidebar",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "toast.assistant_created": {
+      "message": "Assistant added",
+      "context": "Toast after creating assistant",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "toast.assistant_deleted": {
+      "message": "Assistant deleted",
+      "context": "Toast after deleting an assistant",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "toast.assistant_updated": {
+      "message": "Assistant updated",
+      "context": "Toast after updating an assistant",
+      "tone": "concise_action",
+      "max_chars": 36,
       "placeholders": {}
     },
     "toast.back_again_to_exit": {
