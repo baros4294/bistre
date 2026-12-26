@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
 #[cfg(any(windows, test))]
-fn strip_windows_verbatim_path(path: PathBuf) -> PathBuf {
+pub(crate) fn strip_windows_verbatim_path(path: PathBuf) -> PathBuf {
     let raw = path.to_string_lossy();
     if let Some(unc) = raw
         .strip_prefix(r"\\?\UNC\")
