@@ -11,6 +11,16 @@ Bistre speaks directly to AI providers and local tools from `crates/bistre-core`
 3. **Anthropic Messages (`anthropic`)**: `/v1/messages` with prompt caching breakpoints, extended thinking blocks, thinking signatures, and tool use/result pairing.
 4. **Google Gemini (`gemini`)**: `streamGenerateContent` with thought parts, multimodal inline/file data, and function call/response turns.
 
+### Server-Tool Idle Lifecycle Matrix
+
+`StreamState` tracks in-flight provider-hosted tools with a keyed `ActiveServerTools` ledger (`BTreeSet<String>` plus pause-start timing state) in `crates/bistre-core/src/providers/wire_stream.rs`, and `StreamIdleTracker::observe_frame` (`crates/bistre-core/src/providers/idle_timeout.rs`) holds `IdlePhase::InServerTool` (600s budget) while `state.has_active_server_tools()` is `true`. Once the last active hosted tool exits, the tracker restores the prior semantic phase (`InVisibleText` 120s or `InThinking` 240s) with a fresh deadline. Duplicate start or stop frames are idempotent, and hosted tool argument deltas never clear the ledger; only matching tool completions, terminal events, or subsequent model text/thought/client-tool output clear it.
+
+| Provider Dialect | Enter Ledger (`InServerTool`) | Hold Active Across | Exit / Clear Ledger |
+|---|---|---|---|
+| **OpenAI Responses** | `response.output_item.added` for `web_search_call`, `code_interpreter_call`, `file_search_call`, `image_generation_call`, `mcp_call` (keyed by item `id` or `output_index`) | Intermediate status/progress frames and parallel hosted tools | Matching `response.output_item.done` (by key), `response.completed`, or model text/thought output |
+| **Anthropic Messages** | `content_block_start` for `server_tool_use` (keyed by block `id` or `index`) | `input_json_delta`, `content_block_stop`, and parallel `server_tool_use` blocks | Matching `*_tool_result` block (`tool_use_id`), `message_stop`, or model text/thought output |
+| **Google Gemini Interactions** | `step.start` / `content.start` for `google_search_call`, `google_search`, `url_context_call`, `code_execution_call` (keyed by tool kind + `id`/`index`) | Hosted tool `arguments_delta` / `arguments` and `step.stop` / `content.stop` | Matching `google_search_result` / `url_context_result` / `code_execution_result` step, interaction completion, or subsequent model text, thought, or client `function_call` output |
+
 ### History Projection and Replay Policy
 
 - `ParsedHistory` (`crates/bistre-core/src/context/parsed_history/`) parses canonical DAG nodes along the active branch once per turn, stripping excluded nodes and preserving role alternation (`enforce_role_alternation_parsed`) while keeping goal reminders distinct from user turns.
