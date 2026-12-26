@@ -127,6 +127,8 @@ pub(crate) enum WriterMessage {
     Execute(WriteTask),
     Shutdown {
         mark_clean: bool,
+        latest_cursor: u64,
+        fts_stale: bool,
         reply: mpsc::SyncSender<BistreResult<CheckpointStats>>,
     },
 }
@@ -140,11 +142,22 @@ fn shutdown_writer_conn(
     conn: &Connection,
     db_path: &Path,
     read_pool: &ReadPool,
+    has_written: bool,
     mark_clean: bool,
+    latest_cursor: u64,
+    fts_stale: bool,
 ) -> BistreResult<CheckpointStats> {
-    let stats = durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(read_pool))?;
+    let stats = if !has_written && durability::wal_is_absent_or_empty(db_path) {
+        CheckpointStats {
+            busy: 0,
+            log_frames: 0,
+            checkpointed_frames: 0,
+        }
+    } else {
+        durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(read_pool))?
+    };
     if mark_clean {
-        durability::write_clean_shutdown_sentinel(db_path)?;
+        durability::write_clean_shutdown_sentinel(db_path, latest_cursor, fts_stale)?;
     } else {
         durability::remove_clean_shutdown_sentinel(db_path);
     }
@@ -155,18 +168,46 @@ fn spawn_writer_thread(
     conn: Connection,
     db_path: PathBuf,
     read_pool: ReadPool,
+    boot_state: boot_snapshot::WriterBootState,
 ) -> BistreResult<(mpsc::SyncSender<WriterMessage>, JoinHandle<()>)> {
     let (tx, rx) = mpsc::sync_channel::<WriterMessage>(WRITER_QUEUE_CAPACITY);
     let handle = std::thread::Builder::new()
         .name("bistre-sqlite-writer".to_owned())
         .spawn(move || {
             let mut slot = Some(conn);
+            let mut has_written = boot_state == boot_snapshot::WriterBootState::DirtyReady;
+            let mut deferred_pragmas = boot_state == boot_snapshot::WriterBootState::CleanDeferred;
             while let Ok(msg) = rx.recv() {
                 match msg {
-                    WriterMessage::Execute(task) => task(&mut slot),
-                    WriterMessage::Shutdown { mark_clean, reply } => {
+                    WriterMessage::Execute(task) => {
+                        if deferred_pragmas && let Some(c) = slot.as_ref() {
+                            match durability::apply_deferred_writer_pragmas(c) {
+                                Ok(()) => deferred_pragmas = false,
+                                Err(err) => tracing::warn!(
+                                    key = err.key.as_key(),
+                                    "deferred writer pragma setup failed"
+                                ),
+                            }
+                        }
+                        has_written = true;
+                        task(&mut slot);
+                    }
+                    WriterMessage::Shutdown {
+                        mark_clean,
+                        latest_cursor,
+                        fts_stale,
+                        reply,
+                    } => {
                         let stats = match slot.as_ref() {
-                            Some(c) => shutdown_writer_conn(c, &db_path, &read_pool, mark_clean),
+                            Some(c) => shutdown_writer_conn(
+                                c,
+                                &db_path,
+                                &read_pool,
+                                has_written,
+                                mark_clean,
+                                latest_cursor,
+                                fts_stale,
+                            ),
                             None => Err(writer_poisoned_error()),
                         };
                         drop(slot.take());
@@ -227,8 +268,12 @@ impl StorageHandle {
         let db_path = db_path.to_path_buf();
         let opened = boot_snapshot::open_and_init_writer(&db_path, fast_test_sync)?;
         let read_pool = ReadPool::new(db_path.clone());
-        let (writer_tx, handle) =
-            spawn_writer_thread(opened.conn, db_path.clone(), read_pool.clone())?;
+        let (writer_tx, handle) = spawn_writer_thread(
+            opened.conn,
+            db_path.clone(),
+            read_pool.clone(),
+            opened.boot_state,
+        )?;
         Ok(Arc::new(Self {
             db_path,
             writer_tx,
@@ -470,12 +515,22 @@ impl StorageHandle {
             return Err(BistreError::new(DiagnosticKey::InvalidInput));
         }
         let stored = rewrite_relocatable_kv(&key, value, self.data_dir(), true);
-        self.write(move |conn| upsert_kv_meta_on(conn, &key, &stored))
+        let fts_stale_val = (key == "search.fts_stale").then_some(stored == "1");
+        self.write(move |conn| upsert_kv_meta_on(conn, &key, &stored))?;
+        if let Some(stale) = fts_stale_val {
+            self.fts_stale.store(stale, Ordering::Release);
+        }
+        Ok(())
     }
 
     /// Deletes a key from `kv_meta`.
     pub fn delete_kv_meta(&self, key: String) -> BistreResult<()> {
-        self.write(move |conn| boot_snapshot::delete_kv_meta_on(conn, &key))
+        let clear_fts_stale = key == "search.fts_stale";
+        self.write(move |conn| boot_snapshot::delete_kv_meta_on(conn, &key))?;
+        if clear_fts_stale {
+            self.fts_stale.store(false, Ordering::Release);
+        }
+        Ok(())
     }
 
     /// Drains pooled readers and the single-writer actor, truncates the WAL file, and writes
@@ -502,9 +557,16 @@ impl StorageHandle {
 
     fn send_shutdown(&self, mark_clean: bool) -> mpsc::Receiver<BistreResult<CheckpointStats>> {
         let (reply, reply_rx) = mpsc::sync_channel(1);
+        let latest_cursor = self.latest_cursor.load(Ordering::Acquire);
+        let fts_stale = self.fts_stale.load(Ordering::Acquire);
         if self
             .writer_tx
-            .send(WriterMessage::Shutdown { mark_clean, reply })
+            .send(WriterMessage::Shutdown {
+                mark_clean,
+                latest_cursor,
+                fts_stale,
+                reply,
+            })
             .is_err()
         {
             tracing::debug!("storage writer already stopped");

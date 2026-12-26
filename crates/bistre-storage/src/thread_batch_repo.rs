@@ -24,7 +24,7 @@ fn dedup_thread_ids(thread_ids: Vec<String>) -> Vec<String> {
 pub(crate) fn delete_thread_rows_in_tx(
     tx: &rusqlite::Transaction<'_>,
     thread_id: &str,
-) -> BistreResult<Option<bool>> {
+) -> BistreResult<Option<()>> {
     if query_exists(
         tx,
         "SELECT EXISTS(SELECT 1 FROM agent_runs WHERE thread_id = ?1)",
@@ -46,16 +46,11 @@ pub(crate) fn delete_thread_rows_in_tx(
     ] {
         exec_cached(tx, sql, [thread_id])?;
     }
-    let had_nodes = query_exists(
-        tx,
-        "SELECT EXISTS(SELECT 1 FROM nodes WHERE thread_id = ?1)",
-        thread_id,
-    )?;
     if exec_cached(tx, "DELETE FROM threads WHERE id = ?1", [thread_id])? == 0 {
         return Ok(None);
     }
     delete_thread_kv_meta_batched(tx, thread_id)?;
-    Ok(Some(had_nodes))
+    Ok(Some(()))
 }
 
 fn exec_batch(

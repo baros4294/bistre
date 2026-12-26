@@ -141,25 +141,48 @@ pub(crate) fn is_cjk_indexable_char(ch: char) -> bool {
 
 /// Extracts deduplicated CJK unigrams and adjacent bigrams from `text`, separated by spaces.
 pub(crate) fn extract_cjk_tokens(text: &str) -> String {
-    if text.is_ascii() || !text.chars().any(is_cjk_indexable_char) {
+    if text.is_ascii() {
         return String::new();
     }
-    let (mut seen, mut out, mut prev) = (HashSet::new(), String::new(), None);
+    let mut small_seen: Vec<u64> = Vec::new();
+    let mut large_seen: Option<HashSet<u64>> = None;
+    let mut out = String::new();
+    let mut prev: Option<char> = None;
+    let mut mark_seen = |key: u64| -> bool {
+        if let Some(ref mut set) = large_seen {
+            return set.insert(key);
+        }
+        if small_seen.contains(&key) {
+            return false;
+        }
+        if small_seen.len() < 64 {
+            small_seen.push(key);
+            true
+        } else {
+            let mut set: HashSet<u64> = small_seen.iter().copied().collect();
+            small_seen.clear();
+            let inserted = set.insert(key);
+            large_seen = Some(set);
+            inserted
+        }
+    };
     for ch in text.chars() {
         if !is_cjk_indexable_char(ch) {
             prev = None;
             continue;
         }
-        if seen.insert((ch, None)) {
+        let uni_key = u64::from(u32::from(ch)) << 32;
+        if mark_seen(uni_key) {
             if !out.is_empty() {
                 out.push(' ');
             }
             out.push(ch);
         }
-        if let Some(p) = prev
-            && seen.insert((p, Some(ch)))
-        {
-            out.extend([' ', p, ch]);
+        if let Some(p) = prev {
+            let bi_key = (u64::from(u32::from(p)) << 32) | u64::from(u32::from(ch));
+            if mark_seen(bi_key) {
+                out.extend([' ', p, ch]);
+            }
         }
         prev = Some(ch);
     }
