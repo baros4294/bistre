@@ -132,6 +132,35 @@ pub(crate) fn plan_image_retention(
     retained
 }
 
+fn merge_user_provider_meta(prev_meta: Option<&str>, next_meta: Option<&str>) -> Option<String> {
+    let next_raw = next_meta.map(str::trim).filter(|s| !s.is_empty())?;
+    let Some(prev_raw) = prev_meta.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Some(next_raw.to_owned());
+    };
+    let (Some(Value::Object(mut prev_obj)), Some(Value::Object(next_obj))) = (
+        parse_meta_json(Some(prev_raw)),
+        parse_meta_json(Some(next_raw)),
+    ) else {
+        return Some(prev_raw.to_owned());
+    };
+    for (k, v) in next_obj {
+        match (prev_obj.get_mut(&k), v) {
+            (Some(Value::Array(prev_arr)), Value::Array(next_arr)) => {
+                for item in next_arr {
+                    if !prev_arr.contains(&item) {
+                        prev_arr.push(item);
+                    }
+                }
+            }
+            (None, val) => {
+                prev_obj.insert(k, val);
+            }
+            _ => {}
+        }
+    }
+    Some(Value::Object(prev_obj).to_string())
+}
+
 #[must_use]
 pub(crate) fn enforce_role_alternation_parsed(
     history: ParsedHistory<Vec<NodeRecord>>,
@@ -156,6 +185,12 @@ pub(crate) fn enforce_role_alternation_parsed(
                 prev.content.push_str("\n\n");
             }
             prev.content.push_str(&node.content);
+            if let Some(merged) = merge_user_provider_meta(
+                prev.provider_meta_json.as_deref(),
+                node.provider_meta_json.as_deref(),
+            ) {
+                prev.provider_meta_json = Some(merged);
+            }
         } else {
             out.push(node);
         }

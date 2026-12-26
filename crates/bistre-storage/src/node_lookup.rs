@@ -156,6 +156,63 @@ fn align_turn_boundary_on(
     Ok(())
 }
 
+fn load_active_branch_folds_on(
+    conn: &Connection,
+    thread_id: &str,
+    before_node_id: Option<&str>,
+    nodes: &[NodeRecord],
+) -> BistreResult<Vec<DagNode>> {
+    let all_folds = crate::dag::list_dag_nodes_on(conn, thread_id, Some(NodeKind::BranchFold))?;
+    if all_folds.is_empty() {
+        return Ok(Vec::new());
+    }
+    let fold_map: HashMap<&str, &DagNode> = all_folds.iter().map(|f| (f.id.as_str(), f)).collect();
+    let branch_head: Option<String> = if before_node_id.is_none() {
+        crate::query_opt(
+            conn,
+            "SELECT active_head_node_id FROM threads WHERE id = ?1",
+            [thread_id],
+            |row| row.get::<_, Option<String>>(0),
+        )?
+        .flatten()
+        .or_else(|| nodes.last().map(|n| n.id.clone()))
+    } else {
+        nodes.last().map(|n| n.id.clone())
+    };
+    let mut selected_ids: HashSet<&str> = HashSet::new();
+    let mut out = Vec::new();
+    if let Some(ref head) = branch_head {
+        let branch_ids =
+            crate::thread_queries::list_branch_node_ids_ordered_on(conn, thread_id, head)?;
+        for id in &branch_ids {
+            if let Some(&fold) = fold_map.get(id.as_str()) {
+                if selected_ids.insert(fold.id.as_str()) {
+                    out.push(fold.clone());
+                }
+                let is_root_fold = matches!(
+                    &fold.payload,
+                    bistre_protocol::NodePayload::BranchFold {
+                        folded_branch_head,
+                        ..
+                    } if fold.parents.first() == Some(folded_branch_head)
+                );
+                if is_root_fold {
+                    break;
+                }
+            }
+        }
+    }
+    for node in nodes {
+        if let Some(&fold) = fold_map.get(node.id.as_str())
+            && selected_ids.insert(fold.id.as_str())
+        {
+            out.push(fold.clone());
+        }
+    }
+    out.sort_by_key(|f| f.created_at_ms);
+    Ok(out)
+}
+
 fn load_render_projection_snapshot_on(
     conn: &Connection,
     thread_id: &str,
@@ -165,11 +222,7 @@ fn load_render_projection_snapshot_on(
     let (mut nodes, mut has_earlier) =
         crate::thread_queries::list_nodes_window_on(conn, thread_id, before_node_id, limit)?;
     align_turn_boundary_on(conn, thread_id, &mut nodes, &mut has_earlier)?;
-    let branch_folds = if has_earlier {
-        Vec::new()
-    } else {
-        crate::dag::list_dag_nodes_on(conn, thread_id, Some(NodeKind::BranchFold))?
-    };
+    let branch_folds = load_active_branch_folds_on(conn, thread_id, before_node_id, &nodes)?;
     let excluded_key = format!("thread_excluded:{thread_id}");
     let context_pin_key = format!("thread_context_start:{thread_id}");
     let pinned_nodes_key = format!("thread_pinned_nodes:{thread_id}");

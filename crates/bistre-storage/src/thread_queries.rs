@@ -256,6 +256,20 @@ pub(crate) fn list_branch_node_ids_on(
     Ok(ids.into_iter().collect())
 }
 
+pub(crate) fn list_branch_node_ids_ordered_on(
+    conn: &Connection,
+    thread_id: &str,
+    leaf_id: &str,
+) -> BistreResult<Vec<String>> {
+    let sql = format!("{LIST_BRANCH_NODE_IDS_SQL} ORDER BY depth ASC");
+    crate::query_all(
+        conn,
+        &sql,
+        params![thread_id, leaf_id, MAX_BRANCH_DEPTH],
+        |row| row.get::<_, String>(0),
+    )
+}
+
 pub(crate) fn list_branch_on(
     conn: &Connection,
     thread_id: &str,
