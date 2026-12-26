@@ -657,4 +657,64 @@ void registerSubagentLiveDrawerTests() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'SubagentLiveDrawer and SubagentConflictSheet forward reduceMotionOverride to modal motion hosts',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Motion', updatedAtMs: 2000);
+      final run = _drawerSubRun(
+        id: 'sub-motion',
+        threadId: thread.id,
+        status: 'conflict_preserved',
+        worktreePath: '/tmp/wt-motion',
+      );
+      gw.on<String>(
+        'getSubagentConflictDiff',
+        (_) => '+++ b/lib/m.dart\n@@ -1 +1 @@\n-a\n+b\n',
+      );
+      final ctrl = await _bootDrawerController(gw, [run]);
+      addTearDown(ctrl.dispose);
+      ctrl.prefs.settings = ctrl.prefs.settings.copyWith(
+        reduceMotionOverride: true,
+      );
+
+      final l10n = await pumpThemed(
+        t,
+        SingleChildScrollView(child: ChatInlineHelperStrip(controller: ctrl)),
+        size: const Size(760, 760),
+      );
+      await pumpFrames(t, 4);
+
+      await t.tap(find.text(l10n.t(L10nKey.subagentActionInspect)));
+      await pumpFrames(t, 4);
+      final drawerBackdrop = t.widget<FolioModalBackdrop>(
+        find.descendant(
+          of: find.byType(SubagentLiveDrawer),
+          matching: find.byType(FolioModalBackdrop),
+        ),
+      );
+      expect(drawerBackdrop.reduceMotionOverride, isTrue);
+
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await pumpFrames(t, 4);
+
+      await t.tap(find.text(l10n.t(L10nKey.subagentConflictOpen)));
+      await pumpFrames(t, 6);
+      final conflictDialog = t.widget<BistreModalDialog>(
+        find.descendant(
+          of: find.byType(SubagentConflictSheet),
+          matching: find.byType(BistreModalDialog),
+        ),
+      );
+      final conflictBackdrop = t.widget<FolioModalBackdrop>(
+        find.descendant(
+          of: find.byType(SubagentConflictSheet),
+          matching: find.byType(FolioModalBackdrop),
+        ),
+      );
+      expect(conflictDialog.reduceMotionOverride, isTrue);
+      expect(conflictBackdrop.reduceMotionOverride, isTrue);
+    },
+  );
 }
