@@ -74,6 +74,7 @@ class CatalogStore extends ChangeNotifier {
 
   List<EngineAssistant> assistants = const [];
   String activeAssistantId = 'default_assistant';
+  String? editingAssistantId;
   final Map<String, AssistantToolConfig> assistantTools = {};
 
   List<EngineProject> projects = const [];

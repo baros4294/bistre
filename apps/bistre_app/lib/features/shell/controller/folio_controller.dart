@@ -151,6 +151,8 @@ class FolioController extends FolioControllerBase {
   bool get settingsOpen => prefs.settingsOpen;
   bool get settingsOpenedExplicitly => prefs.settingsOpenedExplicitly;
   SettingsTab get settingsTab => prefs.settingsTab;
+  bool get assistantEditorOpen => prefs.assistantEditorOpen;
+  String? get editingAssistantId => catalog.editingAssistantId;
   bool get commandPaletteOpen => prefs.commandPaletteOpen;
   L10nKey? get toastKey => prefs.toast.value?.key;
   DateTime? get backoffRetryAt => session.backoffRetryAt;

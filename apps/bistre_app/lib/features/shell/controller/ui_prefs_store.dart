@@ -46,6 +46,19 @@ class UiPrefsStore extends ChangeNotifier {
   bool searchPanelOpen = false, globalSearchOpen = false, settingsOpen = false;
   bool settingsOpenedExplicitly = false;
   SettingsTab settingsTab = SettingsTab.providers;
+  bool assistantEditorOpen = false;
+  bool Function()? assistantEditorCloseGuard;
+
+  void openAssistantEditor() {
+    assistantEditorOpen = true;
+  }
+
+  bool dismissAssistantEditor({bool respectGuard = false}) {
+    if (!assistantEditorOpen) return false;
+    if (respectGuard && assistantEditorCloseGuard?.call() == true) return false;
+    assistantEditorOpen = false;
+    return true;
+  }
 
   bool commandPaletteOpen = false;
   bool pinnedPanelOpen = false, sessionTreeOpen = false;
@@ -81,7 +94,7 @@ class UiPrefsStore extends ChangeNotifier {
         !clearTarget && providerId != null && providerId.isNotEmpty
         ? providerId
         : null;
-    commandPaletteOpen = false;
+    commandPaletteOpen = assistantEditorOpen = false;
     settingsOpenedExplicitly = tab != null;
     settingsTab = tab ?? SettingsTab.providers;
     settingsOpen = true;

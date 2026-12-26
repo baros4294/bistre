@@ -272,7 +272,9 @@ Widget buildFolioToastOverlay(
   ]),
   selector: () => (
     controller.toast.value,
-    !controller.settingsOpen && !hasFolioModalOverlayOpen(controller),
+    !controller.settingsOpen &&
+        !controller.assistantEditorOpen &&
+        !hasFolioModalOverlayOpen(controller),
   ),
   builder: (context, s, _) {
     final toast = controller.toast.value;
