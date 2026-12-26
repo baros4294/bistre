@@ -310,31 +310,6 @@ pub(crate) fn delete_fts_for_doomed_nodes_in_tx(
     Ok(())
 }
 
-/// Removes FTS5 word and CJK index entries for a single node `(thread_id, node_id)`.
-pub(crate) fn delete_fts_for_single_node_in_tx(
-    tx: &Transaction<'_>,
-    thread_id: &str,
-    node_id: &str,
-    fts_active: bool,
-    cjk_active: bool,
-) -> BistreResult<()> {
-    if fts_active {
-        crate::thread_repo::exec_cached(
-            tx,
-            "INSERT INTO nodes_fts(nodes_fts, rowid, content) SELECT 'delete', rowid, content FROM nodes WHERE thread_id = ?1 AND id = ?2",
-            params![thread_id, node_id],
-        )?;
-    }
-    if cjk_active {
-        crate::thread_repo::exec_cached(
-            tx,
-            "DELETE FROM nodes_fts_cjk WHERE rowid IN (SELECT rowid FROM nodes WHERE thread_id = ?1 AND id = ?2)",
-            params![thread_id, node_id],
-        )?;
-    }
-    Ok(())
-}
-
 /// Indexes extracted CJK tokens for a newly inserted `nodes` row when search triggers are active.
 pub(crate) fn sync_node_cjk_insert(
     conn: &Connection,
