@@ -20,6 +20,7 @@ mod fork_plan;
 mod grounding_queries;
 pub mod harness;
 mod harness_recovery;
+mod hybrid_search;
 mod maintenance;
 mod node_lookup;
 mod prompt_repo;
@@ -85,6 +86,7 @@ pub use durability::{
 };
 pub use harness::{AgentRunUpdate, AttachmentRef, CreateAgentRunParams};
 pub use harness_recovery::InterruptedRecoveryBatch;
+pub use hybrid_search::HybridSearchQuery;
 pub use maintenance::restore::StagedDatabaseRestore;
 pub use node_lookup::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS, RenderProjectionSnapshot};
 pub use read_pool::ReadPoolQuiesceGuard;
