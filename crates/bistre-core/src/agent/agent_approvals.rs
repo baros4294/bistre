@@ -104,6 +104,21 @@ pub(crate) fn resolve_hook_roots_for_call(
             out.push(resolved_root.to_path_buf());
         }
     }
+    if tool_name == "speculative_edit"
+        && let Some(ops) = args.get("operations").and_then(Value::as_array)
+    {
+        for raw in ops
+            .iter()
+            .filter_map(|op| op.get("path").and_then(Value::as_str))
+        {
+            if let Some((resolved_root, _)) =
+                crate::agent_context::resolve_workspace_path(roots, raw)
+                && !out.iter().any(|existing| existing == resolved_root)
+            {
+                out.push(resolved_root.to_path_buf());
+            }
+        }
+    }
     out
 }
 

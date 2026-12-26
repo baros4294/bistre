@@ -162,6 +162,7 @@ pub(crate) fn permission_key(tool_name: &str) -> &str {
     match tool_name {
         "fs_list" => "glob",
         "write" | "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete" => "edit",
+        "speculative_edit" => "shell",
         "mcp_call" => "mcp",
         other => other,
     }
@@ -513,6 +514,25 @@ pub(crate) async fn dispatch_single_tool(
         crate::goal::GOAL_COMPLETE => crate::goal::dispatch(storage, thread_id, args),
         "task_control" => {
             crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args).await
+        }
+        "speculative_edit" => {
+            let roots = if catalog.workspace_roots.is_empty() {
+                catalog
+                    .workspace_root
+                    .as_ref()
+                    .map_or_default(|p| vec![p.clone()])
+            } else {
+                catalog.workspace_roots.clone()
+            };
+            crate::tools::speculative_edit::run_speculative_edit(
+                storage,
+                &services.read_ledger,
+                &roots,
+                (thread_id, Some(run_id), node_id),
+                args,
+                cancel,
+            )
+            .await
         }
         "read" | "edit" | "write" | "grep" | "glob" | "shell" | "fs_list" | "fs_write"
         | "fs_multi_edit" | "fs_move" | "fs_delete" => {

@@ -236,6 +236,7 @@ fn unit_enums_declare_serde_other() -> TestResult {
         "RenderTone",
         "RewindFileAction",
         "RewindMode",
+        "RollbackAction",
         "RunKind",
         "RunStatus",
         "RunStepKind",
@@ -325,6 +326,10 @@ fn unknown_variant_enums_decode_fallback() -> TestResult {
     assert_eq!(
         decode_unknown::<RewindFileAction>()?,
         RewindFileAction::Unknown
+    );
+    assert_eq!(
+        decode_unknown::<bistre_protocol::RollbackAction>()?,
+        bistre_protocol::RollbackAction::Unknown
     );
     assert_eq!(decode_unknown::<RunKind>()?, RunKind::Unknown);
     assert_eq!(
