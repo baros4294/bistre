@@ -19,23 +19,17 @@ int wholeUnits(String text, int n) {
   return unit >= 0xD800 && unit <= 0xDBFF ? n + 1 : n;
 }
 
-/// Flattens Markdown to plain text via Rust (`bistre_protocol::project_markdown_plain_text`),
-/// with a lightweight regex fallback only when running without the native library.
+/// Flattens Markdown to plain text via Rust (`bistre_protocol::project_markdown_plain_text`).
 String markdownToPlainText(String markdown) {
   if (markdown.trim().isEmpty) return '';
   final projected = projectMarkdownPlainTextOrNull(markdown);
-  if (projected != null) return projected;
-  return _fallbackStrip(markdown);
+  if (projected == null) {
+    throw StateError(
+      'Rust project_markdown_plain_text is unavailable (libbistre_ffi not loaded)',
+    );
+  }
+  return projected;
 }
-
-String _fallbackStrip(String markdown) => markdown
-    .replaceAll('\r\n', '\n')
-    .replaceAll(RegExp(r'^```[^\n]*\n?|```$', multiLine: true), '')
-    .replaceAll(RegExp(r'^\s*#{1,6}\s+', multiLine: true), '')
-    .replaceAll(RegExp(r'^\s*(>\s?)+', multiLine: true), '')
-    .replaceAll(RegExp(r'\[([^\]]+)\]\([^)]+\)'), r'$1')
-    .replaceAll(RegExp(r'[*_`~]'), '')
-    .trim();
 
 /// Maximum cached entries held by [plainPreview].
 const int kPlainPreviewCacheCapacity = 256;
