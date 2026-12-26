@@ -6,6 +6,7 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_controls.dart';
 import '../../design/layout/bistre_safe_area.dart';
 import '../../design/motion/scroll_edge_fade.dart';
+import '../../design/overlays/bistre_modal_dialog.dart';
 import '../../design/overlays/popover_placement.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -14,12 +15,13 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
+import 'assistant_editor_dialog.dart';
 import 'folio_sidebar_rows.dart';
 import 'folio_sidebar_sections.dart';
 
 /// Calm `268px` Warm Studio Atelier left rail:
 /// - Clean Brand header + `New chat` button + sidebar collapse
-/// - Clean 2-tab switch: `Chats | Pinned`
+/// - Clean 3-tab switch: `Assistant | Chat | Pinned`
 /// - Chats grouped by date (`Today`, `Yesterday`, `Previous 7 days`, `Older`)
 /// - Quiet single-row footer (`Settings` + Theme toggle): ZERO duplicate `Add API Key` CTAs!
 class FolioSidebar extends StatefulWidget {
@@ -118,7 +120,40 @@ class _FolioSidebarState extends State<FolioSidebar> {
       switch (ctrl.sidebarTab) {
         SidebarTab.chat => ctrl.filteredThreads,
         SidebarTab.pinned => ctrl.pinnedThreads,
+        SidebarTab.assistant => const <EngineThread>[],
       };
+
+  void _openAssistantEditor(FolioController ctrl, {EngineAssistant? initial}) {
+    unawaited(
+      pushBistreModal(
+        context,
+        (onClose) => AssistantEditorDialog(
+          controller: ctrl,
+          initial: initial,
+          onClose: onClose,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteAssistant(
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    EngineAssistant assistant,
+  ) async {
+    final confirmed = await showBistreConfirmDialog(
+      context,
+      title: l10n.t(L10nKey.settingsAssistantsDeleteAction),
+      message: l10n.t(L10nKey.settingsAssistantsDeleteNamed, {
+        'name': assistant.name,
+      }),
+      confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteAction),
+      cancelLabel: l10n.t(L10nKey.threadCancel),
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+    );
+    if (!mounted || !confirmed) return;
+    await ctrl.deleteAssistant(assistant.id);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -139,39 +174,40 @@ class _FolioSidebarState extends State<FolioSidebar> {
           child: bistreColumn([
             _buildBrandHeader(theme, l10n, ctrl),
             BistreSpacing.steb(12, 0, 12, 12).pad(_buildTabSwitch(ctrl, l10n)),
-            BistreSpacing.steb(12, 0, 12, 8).pad(
-              bistrePanel(
-                theme.bgCanvas.withValues(alpha: theme.isDark ? 0.55 : 0.65),
-                radius: BistreRadius.card,
-                border: _filterFocused
-                    ? theme.accentBrass
-                    : theme.borderControl,
-                borderWidth: _filterFocused ? 1.4 : 1,
-                padding: BistreSpacing.xy(10, 6),
-                child: bistreRow([
-                  BistreUiIcon.search.glyph(13, theme.inkMuted),
-                  const SizedBox(width: 8),
-                  QuillInput(
-                    controller: _filterController,
-                    focusNode: _filterFocus,
-                    placeholder: l10n.t(L10nKey.sidebarFilterPlaceholder),
-                    semanticsLabel: l10n.t(L10nKey.sidebarFilterPlaceholder),
-                    maxLines: 1,
-                    submitOnEnter: false,
-                    frameless: true,
-                    onSubmitted: () {},
-                    onChanged: ctrl.setSidebarFilter,
-                  ).exp,
-                  if (_hasFilter)
-                    bistreCloseButton(
-                      l10n.t(L10nKey.settingsClearSearch),
-                      _clearFilter,
-                      size: 12,
-                      dimension: 24,
-                    ),
-                ], max: true),
+            if (ctrl.sidebarTab != SidebarTab.assistant)
+              BistreSpacing.steb(12, 0, 12, 8).pad(
+                bistrePanel(
+                  theme.bgCanvas.withValues(alpha: theme.isDark ? 0.55 : 0.65),
+                  radius: BistreRadius.card,
+                  border: _filterFocused
+                      ? theme.accentBrass
+                      : theme.borderControl,
+                  borderWidth: _filterFocused ? 1.4 : 1,
+                  padding: BistreSpacing.xy(10, 6),
+                  child: bistreRow([
+                    BistreUiIcon.search.glyph(13, theme.inkMuted),
+                    const SizedBox(width: 8),
+                    QuillInput(
+                      controller: _filterController,
+                      focusNode: _filterFocus,
+                      placeholder: l10n.t(L10nKey.sidebarFilterPlaceholder),
+                      semanticsLabel: l10n.t(L10nKey.sidebarFilterPlaceholder),
+                      maxLines: 1,
+                      submitOnEnter: false,
+                      frameless: true,
+                      onSubmitted: () {},
+                      onChanged: ctrl.setSidebarFilter,
+                    ).exp,
+                    if (_hasFilter)
+                      bistreCloseButton(
+                        l10n.t(L10nKey.settingsClearSearch),
+                        _clearFilter,
+                        size: 12,
+                        dimension: 24,
+                      ),
+                  ], max: true),
+                ),
               ),
-            ),
             // Filter keystrokes rebuild only this list.
             ListenableBuilder(
               listenable: ctrl.sidebarList,
@@ -179,6 +215,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 key: ValueKey<SidebarTab>(ctrl.sidebarTab),
                 fadeColor: theme.bgSurface,
                 child: switch (ctrl.sidebarTab) {
+                  SidebarTab.assistant => SingleChildScrollView(
+                    padding: kSidebarListPadding,
+                    child: _buildAssistantsList(l10n, ctrl),
+                  ),
                   SidebarTab.chat => _buildGroupedChatsList(theme, l10n, ctrl),
                   SidebarTab.pinned => SidebarPinnedList(
                     ctrl: ctrl,
@@ -246,6 +286,41 @@ class _FolioSidebarState extends State<FolioSidebar> {
           ),
       ], max: true),
     );
+  }
+
+  Widget _buildAssistantsList(
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+  ) {
+    final canDelete = ctrl.assistants.length > 1;
+    return bistreColumn([
+      BistreSpacing.only(b: 8).pad(
+        SizedBox(
+          width: double.infinity,
+          child: EngravedButton(
+            key: const Key('sidebar_add_assistant_btn'),
+            icon: BistreUiIcon.plus,
+            label: l10n.t(L10nKey.settingsAssistantsCreateAction),
+            compact: true,
+            onPressed: () => _openAssistantEditor(ctrl),
+          ),
+        ),
+      ),
+      for (final assistant in ctrl.assistants)
+        AssistantListTile(
+          assistant: assistant,
+          isSelected: ctrl.activeAssistantId == assistant.id,
+          canDelete: canDelete,
+          onTap: () {
+            unawaited(ctrl.selectAssistant(assistant.id));
+            widget.onSelectThreadComplete();
+          },
+          onEdit: () => _openAssistantEditor(ctrl, initial: assistant),
+          onDelete: canDelete
+              ? () => unawaited(_confirmDeleteAssistant(l10n, ctrl, assistant))
+              : null,
+        ),
+    ]);
   }
 
   Widget _buildGroupedChatsList(
@@ -375,6 +450,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
     onSelected: ctrl.setSidebarTab,
     options: [
       for (final (tab, key) in const [
+        (SidebarTab.assistant, L10nKey.sidebarTabAssistant),
         (SidebarTab.chat, L10nKey.sidebarTabChat),
         (SidebarTab.pinned, L10nKey.sidebarTabPinned),
       ])
