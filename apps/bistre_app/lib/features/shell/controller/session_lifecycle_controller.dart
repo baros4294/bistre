@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/api.dart' show reclaimIdleMemoryIfAvailable;
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/primitives/ink_primitive_painters.dart'
+import '../../../design/primitives/engraved_icon.dart'
     show clearEngravedVectorRasterCache;
 import '../../../platform/crash_recorder.dart';
 import '../../../platform/desktop_host.dart';

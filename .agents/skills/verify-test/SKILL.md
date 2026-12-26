@@ -21,7 +21,7 @@ writes:
    - Static checks (format, `bistre-tool` (`check`, `i18n-check`, `ffi-isolation`), `cargo clippy -D warnings`, `dart analyze` + `bistre_lints`, `cargo-deny`).
    - Targeted unit and integration tests for modified modules.
    - Full regression suite (`just check-all`) plus `just test-goldens`, PNG review, and actual screenshots + updated Linux gallery goldens on every UI/UX PR.
-4. For `R2`/`R3` changes, audit the final `git diff` against `AGENTS.md`. Stop once verification passes without extra polish.
+4. For `R2`/`R3` changes, audit the final `git diff` against `AGENTS.md`.
 5. Report exact commands run, pass/fail outcomes, test-strength proof, and any `NOT RUN` gaps.
 
 ## Guardrails

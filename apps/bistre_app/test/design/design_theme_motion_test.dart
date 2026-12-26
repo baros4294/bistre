@@ -9,7 +9,6 @@ import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
-import 'package:bistre_app/design/primitives/ink_primitive_painters.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';

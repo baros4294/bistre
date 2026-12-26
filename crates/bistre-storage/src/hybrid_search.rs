@@ -15,8 +15,8 @@ use crate::scoped_search::{
     MemoryAccessScope, ScopedHistoryQuery, append_memory_access, append_scope_predicates,
 };
 use crate::search::{
-    SqlQuery, append_like_terms, build_cjk_fts_query, escape_like_pattern, is_cjk_char,
-    prepare_query, sanitize_fts_or_query, sanitize_fts_query,
+    SqlQuery, append_like_terms, append_memory_like_terms, build_cjk_fts_query, is_cjk_char,
+    prepare_query,
 };
 use crate::{StorageHandle, now_unix_ms};
 
@@ -174,18 +174,12 @@ impl StorageHandle {
             };
             return self.or_scan_on_fts_corrupt(res, scan);
         }
-        let sq = sanitize_fts_query(trimmed);
-        if sq.is_empty() {
-            return scan();
-        }
-        let mut res = query_hybrid_nodes_fts(conn, "nodes_fts", &sq, &[], scope, limit);
-        if res.as_ref().is_ok_and(Vec::is_empty) && terms.len() > 1 {
-            let or_sq = sanitize_fts_or_query(trimmed);
-            if !or_sq.is_empty() {
-                res = query_hybrid_nodes_fts(conn, "nodes_fts", &or_sq, &[], scope, limit);
-            }
-        }
-        self.or_scan_on_fts_corrupt(res, scan)
+        self.run_fts_and_or_fallback(
+            trimmed,
+            terms.len(),
+            |fq| query_hybrid_nodes_fts(conn, "nodes_fts", fq, &[], scope, limit),
+            scan,
+        )
     }
 
     fn fetch_hybrid_memories(
@@ -197,24 +191,15 @@ impl StorageHandle {
         limit: i64,
     ) -> BistreResult<Vec<RawMemoryCandidate>> {
         let scan = || scan_hybrid_memories(conn, terms, scope_opt, access, limit);
-        if self.fts_stale.load(Ordering::Acquire) {
+        if self.fts_stale.load(Ordering::Acquire) || is_cjk {
             return scan();
         }
-        if is_cjk {
-            return scan();
-        }
-        let sq = sanitize_fts_query(trimmed);
-        if sq.is_empty() {
-            return scan();
-        }
-        let mut res = query_hybrid_memories_fts(conn, &sq, scope_opt, access, limit);
-        if res.as_ref().is_ok_and(Vec::is_empty) && terms.len() > 1 {
-            let or_sq = sanitize_fts_or_query(trimmed);
-            if !or_sq.is_empty() {
-                res = query_hybrid_memories_fts(conn, &or_sq, scope_opt, access, limit);
-            }
-        }
-        self.or_scan_on_fts_corrupt(res, scan)
+        self.run_fts_and_or_fallback(
+            trimmed,
+            terms.len(),
+            |fq| query_hybrid_memories_fts(conn, fq, scope_opt, access, limit),
+            scan,
+        )
     }
 }
 
@@ -395,11 +380,7 @@ fn scan_hybrid_memories(
         "SELECT id, scope, key, content, source_thread_id, pinned, updated_at_ms FROM memory_entries WHERE 1=1",
     );
     append_memory_access(&mut q, "", scope_opt, access);
-    for term in terms {
-        let pat = escape_like_pattern(term);
-        q.bind(" AND (key LIKE ?", Value::Text(pat.clone()), " ESCAPE '\\'");
-        q.bind(" OR content LIKE ?", Value::Text(pat), " ESCAPE '\\')");
-    }
+    append_memory_like_terms(&mut q, terms);
     q.int(" ORDER BY pinned DESC, updated_at_ms DESC LIMIT ?", limit);
     q.query(conn, |r| map_raw_memory_candidate(r, false))
 }

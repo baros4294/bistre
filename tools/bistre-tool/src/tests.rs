@@ -143,8 +143,23 @@ pub extern "C" fn bistre_ping() -> i32 {
     std::panic::catch_unwind(|| 1).unwrap_or(0)
 }
 "#;
-    let findings = lint_one("crates/bistre-ffi/src/c_abi.rs", src);
-    assert!(findings.is_empty(), "unexpected findings: {findings:?}");
+    for path in [
+        "crates/bistre-ffi/src/c_abi/mod.rs",
+        "crates/bistre-ffi/src/c_abi/runtime.rs",
+        "crates/bistre-ffi/src/c_abi/projections.rs",
+        "crates/bistre-ffi/src/c_abi/linux_host.rs",
+    ] {
+        let findings = lint_one(path, src);
+        assert!(
+            findings.is_empty(),
+            "{path}: unexpected findings: {findings:?}"
+        );
+    }
+    let disallowed = lint_one("crates/bistre-ffi/src/api/mod.rs", src);
+    assert!(
+        disallowed.iter().any(|f| f.rule == "rust-lint-bypass"),
+        "expected rust-lint-bypass outside c_abi allowlist, got: {disallowed:?}"
+    );
 }
 
 #[test]
@@ -3480,6 +3495,42 @@ const b = "bistre_ok_two";
     let _ = std::fs::remove_dir_all(&dir);
 
     assert!(findings.is_empty(), "unexpected findings: {findings:?}");
+    Ok(())
+}
+
+#[test]
+fn dead_c_abi_export_scans_c_abi_submodule_directory() -> Result<(), String> {
+    let dir = crate::io_util::create_scratch_dir("bistre_dir_c_abi_test")?;
+    crate::io_util::write_string(
+        &dir.join("crates/bistre-ffi/src/c_abi/mod.rs"),
+        r#"
+pub extern "C" fn bistre_alloc_bytes() {}
+"#,
+    )?;
+    crate::io_util::write_string(
+        &dir.join("crates/bistre-ffi/src/c_abi/runtime.rs"),
+        r#"
+pub unsafe extern "C" fn bistre_live_rpc() {}
+pub extern "C" fn bistre_dead_in_submodule() {}
+"#,
+    )?;
+    crate::io_util::write_string(
+        &dir.join("apps/bistre_app/lib/bridge/api.dart"),
+        r#"
+const a = 'bistre_alloc_bytes';
+const b = "bistre_live_rpc";
+"#,
+    )?;
+
+    let mut findings = Vec::new();
+    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(findings.len(), 1, "unexpected findings: {findings:?}");
+    let first = findings.first().ok_or("missing expected finding")?;
+    assert_eq!(first.rule, "dead-c-abi-export");
+    assert_eq!(first.file, "crates/bistre-ffi/src/c_abi/runtime.rs");
+    assert!(first.message.contains("bistre_dead_in_submodule"));
     Ok(())
 }
 

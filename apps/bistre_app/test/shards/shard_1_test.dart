@@ -9,6 +9,7 @@ import '../chat/turn_rewind_test.dart' as s15;
 import '../design/design_inputs_access_test.dart' as s06;
 import '../design/design_theme_motion_test.dart' as s01;
 import '../design/design_tokens_docs_suite.dart' as s13;
+import '../design/ink_primitives_sloc_test.dart' as s23;
 import '../design/overlay_focus_trap_test.dart' as s11;
 import '../markdown/markdown_math_rich_test.dart' as s08;
 import '../markdown/markdown_streaming_test.dart' as s07;
@@ -44,6 +45,7 @@ const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('shell/binary_thin_shell_test.dart', s18.main),
   ShardSuite('shell/thread_controller_sloc_test.dart', s21.main),
   ShardSuite('shell/catalog_controller_sloc_test.dart', s22.main),
+  ShardSuite('design/ink_primitives_sloc_test.dart', s23.main),
 ];
 
 void main() => runShard(shard1Suites);

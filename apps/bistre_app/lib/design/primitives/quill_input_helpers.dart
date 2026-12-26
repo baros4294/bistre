@@ -1,11 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../overlays/hover_hint.dart';
 import '../theme/bistre_theme.dart';
-import 'ink_primitive_painters.dart';
-import 'ink_primitives.dart';
+import 'ink_text.dart';
 
 /// True while an OS IME (Vietnamese Telex/VNI, CJK, Korean Hangul) holds a non-empty
 /// active composing range. Ignores collapsed placeholder ranges.
@@ -37,6 +37,85 @@ bool isPrimaryFocusImeComposing() {
   if (ctx == null || !ctx.mounted) return false;
   final editable = ctx.findAncestorWidgetOfExactType<EditableText>();
   return editable != null && isImeComposing(editable.controller.value);
+}
+
+/// Guards against desktop IMEs (`ibus`/`fcitx5`/Windows TSF) collapsing `composing`
+/// right before dispatching `KeyDownEvent(Enter)` and against stale post-clear IME
+/// deltas re-inserting freshly sent text immediately after a Send-tap.
+class ImeSubmitGuard {
+  ImeSubmitGuard({
+    this.windowMs = 60,
+    this.staleClearWindowMs = 400,
+    int Function()? nowMs,
+  }) : _nowMs = nowMs;
+
+  final int windowMs, staleClearWindowMs;
+  final int Function()? _nowMs;
+  bool _wasComposing = false;
+  int? _endedMs;
+  ({String text, int ms})? _cleared;
+  Timer? _endedTimer, _clearedTimer;
+
+  int get _now => _nowMs?.call() ?? 0;
+
+  bool _fresh(int stampMs, int limitMs) {
+    final elapsed = _nowMs == null ? 0 : _nowMs() - stampMs;
+    return elapsed >= 0 && elapsed <= limitMs;
+  }
+
+  Timer? _armTimer(Timer? prev, int ms, VoidCallback onExpire) {
+    prev?.cancel();
+    return _nowMs == null ? Timer(Duration(milliseconds: ms), onExpire) : null;
+  }
+
+  void observeComposing(bool active) {
+    if (_wasComposing && !active) {
+      _endedMs = _now;
+      _endedTimer = _armTimer(_endedTimer, windowMs, () => _endedMs = null);
+    }
+    _wasComposing = active;
+  }
+
+  void reset() {
+    _wasComposing = false;
+    _endedMs = null;
+    _cleared = null;
+    _endedTimer?.cancel();
+    _clearedTimer?.cancel();
+    _endedTimer = _clearedTimer = null;
+  }
+
+  bool recentlyEndedComposing() {
+    final end = _endedMs;
+    if (end != null && _fresh(end, windowMs)) return true;
+    _endedMs = null;
+    return false;
+  }
+
+  void armStaleClear(String sentText) {
+    if (sentText.isEmpty) return;
+    _cleared = (text: sentText, ms: _now);
+    _clearedTimer = _armTimer(
+      _clearedTimer,
+      staleClearWindowMs,
+      () => _cleared = null,
+    );
+  }
+
+  /// True when [text] is a stale IME delta re-inserting freshly sent text right after clear.
+  bool consumeStaleClearedText(String text) {
+    final c = _cleared;
+    if (c == null) return false;
+    if (!_fresh(c.ms, staleClearWindowMs)) {
+      _cleared = null;
+      return false;
+    }
+    if (text.isEmpty) return false;
+    _cleared = null;
+    _clearedTimer?.cancel();
+    _clearedTimer = null;
+    return text == c.text;
+  }
 }
 
 /// Handles Enter / Ctrl+Enter submission for [QuillInput] without breaking IME composition.
@@ -134,29 +213,3 @@ Widget buildQuillFramelessFocusBorder(Widget child, Color color) =>
       ),
       child: child,
     );
-
-/// Builds the Escape-dismissing focus/fade wrapper for [FolioOverlay].
-Widget buildFolioOverlayChild(
-  BuildContext ctx,
-  OverlayPortalController controller,
-  WidgetBuilder overlayBuilder,
-) => Focus(
-  autofocus: true,
-  onKeyEvent: (_, event) {
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape &&
-        !isPrimaryFocusImeComposing()) {
-      if (HoverHint.dismissActive()) return KeyEventResult.handled;
-      controller.hide();
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
-  },
-  child: switch (controller) {
-    final FolioOverlayController c => FolioOverlayFade(
-      controller: c,
-      child: overlayBuilder(ctx),
-    ),
-    _ => overlayBuilder(ctx),
-  },
-);

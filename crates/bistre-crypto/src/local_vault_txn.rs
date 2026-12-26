@@ -35,19 +35,7 @@ impl LocalSecretVault {
     /// Verifies that the vault has an active write protection backend and can read its backing map.
     pub fn ensure_writable(&self) -> BistreResult<()> {
         let guard = self.lock_state();
-        match &*guard {
-            #[cfg(windows)]
-            VaultProtection::Dpapi => {}
-            VaultProtection::Unlocked(_) => {}
-            VaultProtection::Locked { reason }
-            | VaultProtection::KeyMismatch { reason }
-            | VaultProtection::Corrupt { reason } => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::CryptoVaultUnavailable,
-                    reason.as_deref().unwrap_or("no_vault_key"),
-                ));
-            }
-        }
+        guard.ensure_writable()?;
         self.read_map().map(|_| ())
     }
 
