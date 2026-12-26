@@ -134,6 +134,33 @@ impl InProcessEngine {
         }
     }
 
+    /// Cancels a live worker on `thread_id` (setting `UserCancel`), or if no worker is live,
+    /// transitions any `SleepPaused` durable run on that thread to `Cancelled`.
+    pub(crate) fn cancel_active_run_inner(&self, thread_id: &str) -> BistreResult<bool> {
+        self.bg_tasks.kill_thread_tasks(thread_id);
+        if self.run_registry.cancel_and_wake(thread_id) {
+            return Ok(true);
+        }
+        let mut cancelled_any = false;
+        for run in self.storage.list_agent_runs(Some(thread_id), true, 10)? {
+            if run.status == bistre_protocol::RunStatus::SleepPaused {
+                crate::run_machine::transitions::transition_agent_run_emitting(
+                    &self.storage,
+                    &self.events_tx,
+                    Some(thread_id.to_owned()),
+                    &run.id,
+                    crate::AgentRunUpdate {
+                        status: Some(bistre_protocol::RunStatus::Cancelled),
+                        ..crate::AgentRunUpdate::default()
+                    },
+                    true,
+                )?;
+                cancelled_any = true;
+            }
+        }
+        Ok(cancelled_any)
+    }
+
     /// Cancels a run still going in `thread_id` and waits, at most
     /// [`crate::PREVIOUS_RUN_STOP_TIMEOUT`], until it has finished and committed, so a new run
     /// (send, edit, regenerate) never overlaps it or commits after it.
@@ -282,7 +309,7 @@ async fn run_worker_task(guard: Box<ActiveRunGuard>, input: Box<RunWorkerInput>)
             &state.storage,
             &state.services,
             &state.events_tx,
-            &state.cancel_flag,
+            &state.stop_signal,
             &state.thread_id,
             &state.run_id,
             parent_user_node_id,

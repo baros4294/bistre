@@ -31,7 +31,7 @@ use crate::{
         ChildContainment, ContainedChild, ContainedStdin, ContainedStdioConfig,
         spawn_contained_with_stdio,
     },
-    providers::until_cancelled,
+    providers::{AtomicStopSignal, until_cancelled},
     tools::ToolExecutionOutput,
     turn_context::utc_now_unix_ms,
 };
@@ -81,7 +81,7 @@ pub(super) async fn run_or_background_shell_impl(
     wait_ms: u64,
     force_background: bool,
     is_daemon: bool,
-    cancel_flag: &Arc<AtomicBool>,
+    cancel_flag: &Arc<AtomicStopSignal>,
 ) -> BistreResult<ToolExecutionOutput> {
     ensure_thread_task_capacity(manager, thread_id)?;
 
@@ -321,7 +321,7 @@ async fn wait_for_sync_window(
     clean_label: &str,
     wait_ms: u64,
     started: Instant,
-    cancel_flag: &Arc<AtomicBool>,
+    cancel_flag: &Arc<AtomicStopSignal>,
     snapshot: &Arc<Mutex<BackgroundTaskRecord>>,
     promoted: &Arc<AtomicBool>,
     mut done_rx: watch::Receiver<bool>,
@@ -342,7 +342,7 @@ async fn wait_for_sync_window(
         let rec = lock_or_recover(snapshot, "bg_task_sync_read").clone();
         return Ok(Some(format_sync_shell_output(rec, clean_label, started)));
     }
-    if cancel_flag.load(Ordering::SeqCst) {
+    if cancel_flag.is_stopped() {
         return Err(BistreError::new(DiagnosticKey::RunInterrupted));
     }
 

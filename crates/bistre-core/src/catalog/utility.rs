@@ -6,7 +6,7 @@
 //! - validates custom headers/body and reserves spend through Wallet Shield (fail closed)
 //!   before sending, settling exact micro-USD usage into `wallet_ledger`.
 
-use std::{sync::atomic::AtomicBool, time::Duration};
+use std::time::Duration;
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, GenerationParams, MoneyMicros,
@@ -360,7 +360,7 @@ impl InProcessEngine {
             disable_prompt_cache: true,
             ..providers::StreamRequestOptions::default()
         };
-        let cancel = AtomicBool::new(false);
+        let cancel = providers::AtomicStopSignal::new();
         let partial_out = std::sync::Mutex::new(String::new());
         let http = self.http_client()?;
         let stream_fut = providers::stream_completion(

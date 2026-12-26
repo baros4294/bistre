@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -13,7 +12,7 @@ use bistre_protocol::{
 };
 
 use super::dispatch::{DispatchContext, DispatchFailure, dispatch_with_context};
-use super::lifecycle::until_cancelled;
+use super::lifecycle::{AtomicStopSignal, until_cancelled};
 use super::transport::{StreamCallbacks, read_sse_stream};
 use crate::attachment_upload::{DurablePreuploadCtx, UploadedAttachmentRefs};
 use crate::credentials::KeyRing;
@@ -36,7 +35,7 @@ pub(crate) struct StreamCompletionRequest<'a, 'o> {
     pub(crate) gen_params: GenerationParams,
     pub(crate) data_dir: Option<&'a Path>,
     pub(crate) options: &'a StreamRequestOptions<'o>,
-    pub(crate) cancel_flag: &'a AtomicBool,
+    pub(crate) cancel_flag: &'a AtomicStopSignal,
 }
 
 struct PreparedStream<'a> {

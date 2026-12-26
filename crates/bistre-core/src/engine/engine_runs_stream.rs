@@ -268,7 +268,7 @@ impl DurableRun<'_> {
                     gen_params: step_ref.step_gen_params.clone(),
                     data_dir: Some(&self.services.data_dir),
                     options: &stream_opts,
-                    cancel_flag: self.cancel_flag,
+                    cancel_flag: self.stop_signal,
                 },
                 on_text,
                 on_thinking,
@@ -294,7 +294,7 @@ impl DurableRun<'_> {
     ) -> RunEvent {
         drop(step.reservation.take());
         drop(step.surcharge_reservation.take());
-        if !self.cancel_flag.load(Ordering::SeqCst)
+        if !self.stop_signal.is_stopped()
             && err.key == bistre_protocol::DiagnosticKey::ProviderContextOverflow
             && self.overflow_compacted_step != Some(state.step_index)
         {
@@ -324,7 +324,7 @@ impl DurableRun<'_> {
         }
         // Transport retry arm precedes `accumulated_res.is_some()` so transient 429/5xx on
         // continuation hops retry without dropping progress or bumping `auto_continue_count`.
-        if !self.cancel_flag.load(Ordering::SeqCst)
+        if !self.stop_signal.is_stopped()
             && let Some(wait_ms) = compute_retry_backoff(
                 &err,
                 state.retry_attempt,

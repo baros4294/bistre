@@ -617,6 +617,179 @@ async fn abnormal_drop_runs_off_tokio_worker_and_signals_after_commit()
     Ok(())
 }
 
+#[test]
+fn stop_signal_precedence_user_cancel_is_monotonic() {
+    use crate::AtomicStopSignal;
+    use crate::providers::{RunStopReason, trigger_cancel, trigger_suspend_pause};
+
+    let signal = AtomicStopSignal::new();
+    assert_eq!(signal.load(), RunStopReason::None);
+    assert!(!signal.is_stopped());
+
+    trigger_suspend_pause(&signal);
+    assert_eq!(signal.load(), RunStopReason::SuspendPause);
+    assert!(signal.is_stopped());
+    assert!(signal.is_suspend_paused());
+
+    // UserCancel overrides SuspendPause.
+    trigger_cancel(&signal);
+    assert_eq!(signal.load(), RunStopReason::UserCancel);
+    assert!(signal.is_stopped());
+    assert!(!signal.is_suspend_paused());
+
+    // SuspendPause cannot downgrade UserCancel.
+    trigger_suspend_pause(&signal);
+    assert_eq!(signal.load(), RunStopReason::UserCancel);
+    assert!(!signal.is_suspend_paused());
+}
+
+#[tokio::test]
+async fn late_worker_drop_after_suspend_preserves_sleep_paused()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let mut events_rx = engine.subscribe_events();
+    let (thread_id, run_id, guard) =
+        setup_guard_test_run(&engine, "guard-late-suspend", "node-late-suspend")?;
+    let mut done_rx = engine
+        .run_registry
+        .done_receiver(&thread_id)
+        .ok_or("missing done_rx")?;
+
+    // Hold the guard across notify_power_event so quiesce times out (simulating a slow Android worker).
+    let actions = engine
+        .notify_power_event(SystemPowerEvent::OsTimeoutImminent)
+        .await?;
+    assert_eq!(actions, 0);
+
+    // Durable state is already checkpointed to SleepPaused before worker finishes.
+    let mid = engine
+        .storage
+        .get_agent_run(&run_id)?
+        .ok_or("missing agent_run row")?;
+    assert_eq!(mid.status, bistre_protocol::RunStatus::SleepPaused);
+
+    // Now the late worker finally unwinds and drops its guard.
+    drop(guard);
+    done_rx.wait_for(|d| *d).await?;
+
+    let stored = engine
+        .storage
+        .get_agent_run(&run_id)?
+        .ok_or("missing agent_run row")?;
+    assert_eq!(stored.status, bistre_protocol::RunStatus::SleepPaused);
+    assert!(has_run_finished_event(
+        &mut events_rx,
+        &thread_id,
+        "node-late-suspend",
+        false,
+        false
+    ));
+    assert!(engine.run_registry.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn user_cancel_during_suspend_overrides_sleep_paused()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let mut events_rx = engine.subscribe_events();
+    let (thread_id, run_id, guard) =
+        setup_guard_test_run(&engine, "guard-suspend-cancel", "node-suspend-cancel")?;
+    let mut done_rx = engine
+        .run_registry
+        .done_receiver(&thread_id)
+        .ok_or("missing done_rx")?;
+
+    // Suspend checkpoints the run to SleepPaused and signals SuspendPause to the live worker.
+    let actions = engine
+        .notify_power_event(SystemPowerEvent::OsTimeoutImminent)
+        .await?;
+    assert_eq!(actions, 0);
+    assert_eq!(
+        engine
+            .storage
+            .get_agent_run(&run_id)?
+            .ok_or("missing agent_run row")?
+            .status,
+        bistre_protocol::RunStatus::SleepPaused
+    );
+
+    // User clicks Stop while the worker is still unwinding from suspend.
+    assert!(engine.cancel_active_run(thread_id.clone()).await?);
+    drop(guard);
+    done_rx.wait_for(|d| *d).await?;
+
+    let stored = engine
+        .storage
+        .get_agent_run(&run_id)?
+        .ok_or("missing agent_run row")?;
+    assert_eq!(stored.status, bistre_protocol::RunStatus::Cancelled);
+    assert!(has_run_finished_event(
+        &mut events_rx,
+        &thread_id,
+        "node-suspend-cancel",
+        true,
+        false
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn suspend_preserves_active_backoff_wait_cooldown() -> Result<(), Box<dyn std::error::Error>>
+{
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let (thread_id, run_id, guard) =
+        setup_guard_test_run(&engine, "guard-backoff-suspend", "node-backoff-suspend")?;
+    let now_ms = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_millis(),
+    )?;
+    let future_retry_ms = now_ms + 60_000;
+    crate::run_machine::transitions::transition_agent_run(
+        &engine.storage,
+        &run_id,
+        crate::AgentRunUpdate {
+            status: Some(bistre_protocol::RunStatus::BackoffWait),
+            retry_after_ms: Some(Some(future_retry_ms)),
+            ..crate::AgentRunUpdate::default()
+        },
+    )?;
+
+    let paused = engine
+        .notify_power_event(SystemPowerEvent::WillSuspend)
+        .await?;
+    assert_eq!(paused, 0);
+
+    let stored = engine
+        .storage
+        .get_agent_run(&run_id)?
+        .ok_or("missing agent_run row")?;
+    assert_eq!(stored.status, bistre_protocol::RunStatus::BackoffWait);
+    assert_eq!(stored.retry_after_ms, Some(future_retry_ms));
+
+    // Active backoff worker was NOT signaled to stop.
+    let signal = engine
+        .run_registry
+        .stop_signal(&thread_id)
+        .ok_or("missing active slot")?;
+    assert!(!signal.is_stopped());
+
+    let mut done_rx = engine
+        .run_registry
+        .done_receiver(&thread_id)
+        .ok_or("missing done_rx")?;
+    drop(guard);
+    done_rx.wait_for(|d| *d).await?;
+    Ok(())
+}
+
 fn count_prod_sloc(source: &str) -> usize {
     let mut sloc = 0usize;
     let mut in_block_comment = false;

@@ -1,8 +1,8 @@
 //! Thin wire-level record-and-replay driver bridging `bistre-protocol::replay` into
 //! `bistre-core`'s real SSE framer, dialect wire parser, idle tracker, and tool dispatch boundary.
 
+use crate::providers::AtomicStopSignal;
 use std::collections::HashSet;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use bistre_protocol::replay::{
@@ -34,7 +34,7 @@ pub trait ToolExecutionTransport: Send + Sync {
         call: &'a StoredToolCall,
         args: &'a Value,
         risk: ToolRiskTier,
-        cancel_flag: &'a AtomicBool,
+        cancel_flag: &'a AtomicStopSignal,
     ) -> BoxFuture<'a, BistreResult<ToolExecutionOutput>>;
 }
 
@@ -341,7 +341,7 @@ impl ToolExecutionTransport for WireReplayDriver {
         call: &'a StoredToolCall,
         args: &'a Value,
         risk: ToolRiskTier,
-        cancel_flag: &'a AtomicBool,
+        cancel_flag: &'a AtomicStopSignal,
     ) -> BoxFuture<'a, BistreResult<ToolExecutionOutput>> {
         Box::pin(async move {
             let query = ToolExecutionQuery {

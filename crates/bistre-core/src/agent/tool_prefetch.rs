@@ -2,9 +2,9 @@
 //! unattended-run rules, workspace-hook presence, and secondary-root confinement BEFORE
 //! spawning any concurrent future.
 
+use crate::providers::AtomicStopSignal;
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use bistre_protocol::{BistreResult, ToolRiskTier, TrustPreset, lock_or_recover};
@@ -45,7 +45,7 @@ pub(crate) async fn prefetch_parallel_reads(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     catalog: &ActiveToolCatalog,
-    cancel_flag: &Arc<AtomicBool>,
+    cancel_flag: &Arc<AtomicStopSignal>,
     thread_id: &str,
     run_id: &str,
     base_step_seq: u32,
@@ -67,7 +67,7 @@ pub(crate) async fn prefetch_parallel_reads(
         || catalog.policy_unreadable
         || verified.claims().trust_preset == TrustPreset::Off
         || verified.claims().trust_preset == TrustPreset::Strict
-        || cancel_flag.load(Ordering::SeqCst)
+        || cancel_flag.is_stopped()
         || crate::turn_context::has_pending_steer_lane(storage, thread_id)
         || crate::agent_approvals::has_any_workspace_hooks(catalog.effective_hook_roots())
     {
@@ -177,7 +177,7 @@ async fn execute_ready_prefetch(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     catalog: &ActiveToolCatalog,
-    cancel_flag: &Arc<AtomicBool>,
+    cancel_flag: &Arc<AtomicStopSignal>,
     thread_id: &str,
     run_id: &str,
     ready: Vec<(usize, StoredToolCall, Value, u32, ToolPreDispatchOutcome)>,
@@ -207,7 +207,7 @@ async fn execute_ready_prefetch(
     };
     if let Some(rec) = &services.replay_recorder {
         let private_requests = crate::privacy_policy::load_private_requests_fail_closed(storage);
-        let is_cancelled = cancel_flag.load(Ordering::SeqCst);
+        let is_cancelled = cancel_flag.is_stopped();
         for (idx, call, args) in &record_meta {
             if let Some(prefetched) = out.get(idx) {
                 crate::run_machine::wire_replay::record_tool_outcome(
@@ -228,7 +228,7 @@ async fn execute_ready_prefetch(
 async fn execute_prefetch_via_transport(
     storage: &Arc<StorageHandle>,
     transport: &dyn crate::run_machine::ToolExecutionTransport,
-    cancel_flag: &Arc<AtomicBool>,
+    cancel_flag: &Arc<AtomicStopSignal>,
     run_id: &str,
     ready: Vec<(usize, StoredToolCall, Value, u32, ToolPreDispatchOutcome)>,
 ) -> HashMap<usize, PrefetchedToolCall> {
@@ -248,7 +248,7 @@ async fn execute_prefetch_via_transport(
     let mut out = HashMap::with_capacity(ordered.len());
     for (idx, call, args) in ordered {
         let started = Instant::now();
-        let outcome = if cancel_flag.load(Ordering::SeqCst) {
+        let outcome = if cancel_flag.is_stopped() {
             Err(crate::tool_spill::err_stream("cancelled"))
         } else {
             transport
@@ -275,7 +275,7 @@ async fn execute_prefetch_concurrent(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     catalog: &ActiveToolCatalog,
-    cancel_flag: &Arc<AtomicBool>,
+    cancel_flag: &Arc<AtomicStopSignal>,
     thread_id: &str,
     run_id: &str,
     ready: Vec<(usize, StoredToolCall, Value, u32, ToolPreDispatchOutcome)>,
@@ -324,7 +324,7 @@ async fn execute_prefetch_concurrent(
 async fn drive_prefetch_join_set(
     guard: &mut PrefetchSettlementGuard<'_>,
     join_set: &mut tokio::task::JoinSet<PrefetchTaskResult>,
-    cancel_flag: &Arc<AtomicBool>,
+    cancel_flag: &Arc<AtomicStopSignal>,
 ) -> HashMap<usize, PrefetchedToolCall> {
     let mut out = HashMap::with_capacity(guard.pending.len());
     let mut aborted_for_cancel = false;
@@ -358,7 +358,7 @@ async fn drive_prefetch_join_set(
         }
     }
     let fallback_dur = i64::try_from(guard.started.elapsed().as_millis()).unwrap_or(0);
-    let is_cancelled = aborted_for_cancel || cancel_flag.load(Ordering::SeqCst);
+    let is_cancelled = aborted_for_cancel || cancel_flag.is_stopped();
     for (idx, item) in guard.take_pending() {
         let outcome = if is_cancelled {
             Err(crate::tool_spill::err_stream("cancelled"))
@@ -565,7 +565,7 @@ mod tests {
         let engine = crate::InProcessEngine::open_for_test(dir.path(), client)?;
         let wake = Arc::new(tokio::sync::Notify::new());
         let services = engine.stream_services(&wake)?;
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(AtomicStopSignal::new());
         let policy = RunApprovalPolicy::load(&engine.storage, "r1");
         let calls = vec![
             test_call("c1", "read", r#"{"path":"a.txt"}"#),
@@ -716,7 +716,7 @@ mod tests {
         );
         assert_eq!(ready.len(), 2);
 
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(AtomicStopSignal::new());
         crate::providers::trigger_cancel(&cancel);
         let settled = execute_ready_prefetch(
             &engine.storage,
@@ -799,7 +799,7 @@ mod tests {
         );
         assert_eq!(ready.len(), 2);
 
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(AtomicStopSignal::new());
         let mut guard = PrefetchSettlementGuard::new(&engine.storage, &run.id, ready.len());
         let mut join_set = tokio::task::JoinSet::new();
         for (idx, call, _, step_seq, pre_dispatch) in ready {
@@ -934,7 +934,7 @@ mod tests {
                 )
             });
         }
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(AtomicStopSignal::new());
         let settled = drive_prefetch_join_set(&mut guard, &mut join_set, &cancel).await;
         assert_eq!(settled.len(), 2);
         let panicked = settled.get(&0).ok_or("missing panicked prefetch handle")?;

@@ -13,10 +13,11 @@
 
 use std::{
     collections::HashMap,
-    sync::atomic::{AtomicBool, Ordering},
     sync::{Arc, Mutex},
     time::Duration,
 };
+
+use crate::providers::AtomicStopSignal;
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, ToolRiskTier, lock_or_recover,
@@ -237,7 +238,7 @@ impl HostActionBroker {
     async fn send_host_action(
         &self,
         events_tx: &broadcast::Sender<EngineEvent>,
-        cancel_flag: &Arc<AtomicBool>,
+        cancel_flag: &Arc<AtomicStopSignal>,
         thread_id: &str,
         run_id: &str,
         action_json: String,
@@ -283,7 +284,7 @@ impl HostActionBroker {
             }
         };
 
-        if cancel_flag.load(Ordering::SeqCst) {
+        if cancel_flag.is_stopped() {
             return Err(crate::tool_spill::err_stream("cancelled"));
         }
 
@@ -299,7 +300,7 @@ impl HostActionBroker {
     pub(crate) async fn execute_termux_shell(
         &self,
         events_tx: &broadcast::Sender<EngineEvent>,
-        cancel_flag: &Arc<AtomicBool>,
+        cancel_flag: &Arc<AtomicStopSignal>,
         thread_id: &str,
         run_id: &str,
         command: &str,
@@ -338,7 +339,7 @@ impl HostActionBroker {
     pub(crate) async fn execute(
         &self,
         events_tx: &broadcast::Sender<EngineEvent>,
-        cancel_flag: &Arc<AtomicBool>,
+        cancel_flag: &Arc<AtomicStopSignal>,
         thread_id: &str,
         run_id: &str,
         args: &Value,
@@ -535,7 +536,7 @@ mod tests {
     async fn host_action_broker_delivers_response_and_keeps_screenshots_transient() -> TestResult {
         let broker = Arc::new(HostActionBroker::new());
         let (tx, mut rx) = broadcast::channel(16);
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(AtomicStopSignal::new());
 
         let b2 = Arc::clone(&broker);
         let responder = tokio::spawn(async move {

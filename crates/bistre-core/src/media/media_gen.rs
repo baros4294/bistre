@@ -96,7 +96,7 @@ pub(crate) struct MediaTurn<'a> {
     pub(crate) storage: &'a Arc<StorageHandle>,
     pub(crate) services: &'a StreamServices,
     pub(crate) events_tx: &'a broadcast::Sender<EngineEvent>,
-    pub(crate) cancel_flag: &'a Arc<AtomicBool>,
+    pub(crate) cancel_flag: &'a Arc<crate::providers::AtomicStopSignal>,
     pub(crate) thread_id: &'a str,
     pub(crate) run_id: &'a str,
     pub(crate) parent_id: &'a str,

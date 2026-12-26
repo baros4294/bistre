@@ -5,16 +5,17 @@
 //! windows where a new worker overlaps a finalizing run.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use bistre_protocol::lock_or_recover;
 use tokio::sync::{Notify, watch};
 
+use crate::providers::AtomicStopSignal;
+
 /// All coordination handles for the single active run worker on a thread.
 pub(crate) struct ActiveRunSlot {
     pub(crate) run_id: String,
-    pub(crate) cancel_flag: Arc<AtomicBool>,
+    pub(crate) stop_signal: Arc<AtomicStopSignal>,
     pub(crate) wake: Arc<Notify>,
     pub(crate) done_tx: Arc<watch::Sender<bool>>,
     pub(crate) done_rx: watch::Receiver<bool>,
@@ -38,23 +39,23 @@ impl ThreadRunRegistry {
         thread_id: &str,
         run_id: String,
         wake: Arc<Notify>,
-    ) -> (Arc<AtomicBool>, Arc<watch::Sender<bool>>) {
-        let cancel_flag = Arc::new(AtomicBool::new(false));
+    ) -> (Arc<AtomicStopSignal>, Arc<watch::Sender<bool>>) {
+        let stop_signal = Arc::new(AtomicStopSignal::new());
         let (done_tx, done_rx) = watch::channel(false);
         let done_tx = Arc::new(done_tx);
         let slot = ActiveRunSlot {
             run_id,
-            cancel_flag: Arc::clone(&cancel_flag),
+            stop_signal: Arc::clone(&stop_signal),
             wake,
             done_tx: Arc::clone(&done_tx),
             done_rx,
         };
         let prev = lock_or_recover(&self.slots, "run_registry").insert(thread_id.to_owned(), slot);
         if let Some(prev) = prev {
-            crate::providers::trigger_cancel(&prev.cancel_flag);
+            crate::providers::trigger_cancel(&prev.stop_signal);
             prev.wake.notify_one();
         }
-        (cancel_flag, done_tx)
+        (stop_signal, done_tx)
     }
 
     /// Atomically removes the active slot for `thread_id` if it still belongs to `run_id`
@@ -89,6 +90,14 @@ impl ThreadRunRegistry {
         lock_or_recover(&self.slots, "run_registry").is_empty()
     }
 
+    /// Returns the active stop signal for `thread_id`, if registered.
+    #[cfg(test)]
+    pub(crate) fn stop_signal(&self, thread_id: &str) -> Option<Arc<AtomicStopSignal>> {
+        lock_or_recover(&self.slots, "run_registry")
+            .get(thread_id)
+            .map(|slot| Arc::clone(&slot.stop_signal))
+    }
+
     /// Snapshots every `thread_id` that currently has a live worker slot.
     pub(crate) fn live_thread_ids(&self) -> HashSet<String> {
         lock_or_recover(&self.slots, "run_registry")
@@ -114,7 +123,7 @@ impl ThreadRunRegistry {
         let Some(slot) = slots.get(thread_id) else {
             return false;
         };
-        crate::providers::trigger_cancel(&slot.cancel_flag);
+        crate::providers::trigger_cancel(&slot.stop_signal);
         slot.wake.notify_one();
         true
     }
@@ -123,7 +132,7 @@ impl ThreadRunRegistry {
     pub(crate) fn cancel_and_wake_all(&self) {
         let slots = lock_or_recover(&self.slots, "run_registry");
         for slot in slots.values() {
-            crate::providers::trigger_cancel(&slot.cancel_flag);
+            crate::providers::trigger_cancel(&slot.stop_signal);
             slot.wake.notify_one();
         }
     }
@@ -136,12 +145,12 @@ impl ThreadRunRegistry {
         if *slot.done_rx.borrow() {
             return None;
         }
-        crate::providers::trigger_cancel(&slot.cancel_flag);
+        crate::providers::trigger_cancel(&slot.stop_signal);
         slot.wake.notify_one();
         Some(slot.done_rx.clone())
     }
 
-    /// Atomically cancels, wakes, and collects unfinished completion receivers for
+    /// Atomically signals `SuspendPause`, wakes, and collects unfinished completion receivers for
     /// all matching `threads` before OS suspend.
     pub(crate) fn signal_suspend_workers(&self, threads: &[String]) -> Vec<watch::Receiver<bool>> {
         if threads.is_empty() {
@@ -151,7 +160,7 @@ impl ThreadRunRegistry {
         let mut waiters = Vec::new();
         for tid in threads {
             if let Some(slot) = slots.get(tid) {
-                crate::providers::trigger_cancel(&slot.cancel_flag);
+                crate::providers::trigger_suspend_pause(&slot.stop_signal);
                 slot.wake.notify_one();
                 if !*slot.done_rx.borrow() {
                     waiters.push(slot.done_rx.clone());
