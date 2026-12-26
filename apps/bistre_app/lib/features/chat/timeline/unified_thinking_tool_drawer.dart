@@ -253,7 +253,16 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     ]);
     return BistreSpacing.only(b: BistreSpacing.s8).pad(
       _hasPendingApproval
-          ? tonalAccentSurface(_t, bodyCol, padding: BistreSpacing.xy(12, 8))
+          ? bistrePanel(
+              _t.bgElevated,
+              radius: BistreRadius.surface,
+              border: _t.reducedEffects
+                  ? _t.accentWax
+                  : _t.accentWax.withValues(alpha: _t.isDark ? 0.42 : 0.32),
+              boxShadow: _t.cardShadow,
+              padding: BistreSpacing.xy(14, 12),
+              child: bodyCol,
+            )
           : bodyCol,
     );
   }

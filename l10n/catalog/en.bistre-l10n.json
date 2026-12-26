@@ -1460,6 +1460,62 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "chat.empty.starter_draft_prompt": {
+      "message": "Draft a clear, concise note about ",
+      "context": "Starter prompt prefilled into the composer when tapping Draft a note",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "chat.empty.starter_draft_title": {
+      "message": "Draft a note",
+      "context": "Welcome canvas starter card title for drafting a short note",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.empty.starter_explain_prompt": {
+      "message": "Explain how this code works step by step:\n",
+      "context": "Starter prompt prefilled into the composer when tapping Explain code",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "chat.empty.starter_explain_title": {
+      "message": "Explain code",
+      "context": "Welcome canvas starter card title for explaining code",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.empty.starter_review_prompt": {
+      "message": "Review @diff for bugs or edge cases.",
+      "context": "Starter prompt prefilled into the composer when tapping Review changes",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "chat.empty.starter_review_title": {
+      "message": "Review changes",
+      "context": "Welcome canvas starter card title for reviewing git diff changes",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.empty.starter_summarize_prompt": {
+      "message": "Summarize the key points in @file:",
+      "context": "Starter prompt prefilled into the composer when tapping Summarize a file",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "chat.empty.starter_summarize_title": {
+      "message": "Summarize a file",
+      "context": "Welcome canvas starter card title for summarizing a file",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "chat.excluded_note": {
       "message": "Left out of the chat’s context",
       "context": "Note above a dimmed message the model no longer receives",

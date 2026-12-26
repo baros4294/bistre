@@ -541,7 +541,14 @@ void main() {
         final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
         addTearDown(mouse.removePointer);
         await mouse.addPointer();
-        await mouse.moveTo(t.getCenter(_txt('Copy Editor')));
+        await mouse.moveTo(
+          t.getCenter(
+            find.descendant(
+              of: find.byType(FolioSidebar),
+              matching: _txt('Copy Editor'),
+            ),
+          ),
+        );
         await t.pumpAndSettle();
         await tapSettled(
           t,
@@ -556,7 +563,14 @@ void main() {
         final copyName = s.t(L10nKey.settingsAssistantsCopyName, {
           'name': 'Copy Editor',
         });
-        await mouse.moveTo(t.getCenter(_txt(copyName)));
+        await mouse.moveTo(
+          t.getCenter(
+            find.descendant(
+              of: find.byType(FolioSidebar),
+              matching: _txt(copyName),
+            ),
+          ),
+        );
         await t.pumpAndSettle();
         await tapSettled(
           t,

@@ -176,7 +176,7 @@ class _FolioComposerState extends State<FolioComposer> {
     final insert = widget.controller.draftInsert;
     if (insert != null && insert.epoch != _syncedInsertEpoch) {
       _syncedInsertEpoch = insert.epoch;
-      _appendDraft(insert.text, '\n\n');
+      _appendDraft(insert.text, '\n\n', focus: true);
     }
     final epoch = widget.controller.draftEpoch;
     if (epoch == _syncedDraftEpoch) return;
@@ -607,7 +607,6 @@ class _FolioComposerState extends State<FolioComposer> {
           quote: quote,
           onClear: ctrl.clearQuote,
         ),
-      if (_triggerPrefix.isNotEmpty) _buildTriggerMenu(l10n),
       if (ctrl.attachments.isNotEmpty) buildComposerAttachments(context, ctrl),
       if (!compact && ctrl.hasConfiguredProvider && ctrl.activeProvider != null)
         BistreSpacing.steb(hPad - 4, 6, hPad, 0).pad(
@@ -686,6 +685,7 @@ class _FolioComposerState extends State<FolioComposer> {
                   todos: ctrl.activeTodos,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
                 ),
+              if (_triggerPrefix.isNotEmpty) _buildTriggerMenu(l10n),
               sheet,
             ], spacing: 8),
           )

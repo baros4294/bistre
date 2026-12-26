@@ -377,7 +377,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
       itemCount * rowExtent + 16.0,
     );
     return bistrePanel(
-      theme.bgCanvas,
+      theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.42),
       radius: BistreRadius.control,
       border: theme.borderHairline,
       child: ClipRRect(
@@ -460,17 +460,30 @@ Widget _splitDiffRowView(SplitDiffRow row, BistreThemeData theme) {
 Widget _diffLine(String line, BistreThemeData theme, {bool unwrapped = false}) {
   final isAdd = line.startsWith('+') && !line.startsWith('+++');
   final isDel = line.startsWith('-') && !line.startsWith('---');
-  final (bg, fg) = isAdd
-      ? (theme.statusOk.withValues(alpha: 0.12), theme.statusOk)
+  final isHunk = line.startsWith('@@');
+  final (bg, fg, stripe) = isAdd
+      ? (theme.statusOk.withValues(alpha: 0.12), theme.statusOk, theme.statusOk)
       : isDel
-      ? (theme.statusErr.withValues(alpha: 0.12), theme.statusErr)
-      : (
-          theme.bgCanvas.withValues(alpha: 0),
-          line.startsWith('@@') ? theme.accentBrass : theme.inkSecondary,
-        );
-  return ColoredBox(
-    color: bg,
-    child: BistreSpacing.xy(6, 1).pad(
+      ? (
+          theme.statusErr.withValues(alpha: 0.12),
+          theme.statusErr,
+          theme.statusErr,
+        )
+      : isHunk
+      ? (
+          theme.accentBrass.withValues(alpha: theme.isDark ? 0.10 : 0.06),
+          theme.accentBrass,
+          theme.accentBrass.withValues(alpha: 0.45),
+        )
+      : (theme.bgCanvas.withValues(alpha: 0), theme.inkSecondary, null);
+  return DecoratedBox(
+    decoration: BoxDecoration(
+      color: bg,
+      border: stripe != null
+          ? BorderDirectional(start: BorderSide(color: stripe, width: 2.5))
+          : null,
+    ),
+    child: BistreSpacing.steb(stripe != null ? 8 : 10, 1.5, 8, 1.5).pad(
       InkText(
         line,
         role: InkTextRole.codeBlock,

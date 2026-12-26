@@ -111,41 +111,56 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
     return FolioFadeSlide(
       beginOffset: const Offset(0, 0.05),
       reduceMotionOverride: widget.reduceMotionOverride,
-      child: bistrePanel(
-        theme.bgElevated,
-        radius: const BorderRadius.vertical(top: Radius.circular(15)),
-        child: bistreColumn([
-          BistreSpacing.steb(
-            14,
-            8,
-            14,
-            6,
-          ).pad(InkText.caption(widget.title, color: theme.accentBrass)),
-          const FolioDivider(),
-          BistreListboxLiveAnnouncement(
-            announcement: items[safeIdx].semanticLabel,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BistreRadius.surface,
+          boxShadow: theme.floatingShadow,
+        ),
+        child: ClipRRect(
+          borderRadius: BistreRadius.surface,
+          child: bistrePanel(
+            theme.bgElevated,
+            radius: BistreRadius.surface,
+            border: theme.borderHairline,
+            child: bistreColumn([
+              ColoredBox(
+                color: theme.bgSurface.withValues(
+                  alpha: theme.isDark ? 0.55 : 0.65,
+                ),
+                child: BistreSpacing.steb(
+                  14,
+                  8,
+                  14,
+                  7,
+                ).pad(InkText.caption(widget.title, color: theme.accentBrass)),
+              ),
+              const FolioDivider(),
+              BistreListboxLiveAnnouncement(
+                announcement: items[safeIdx].semanticLabel,
+              ),
+              // A row cut at the bottom fades out: the list scrolls.
+              ScrollEdgeFade(
+                fadeColor: theme.bgElevated,
+                child: ListView.builder(
+                  controller: _scrollCtrl,
+                  shrinkWrap: items.length <= 6,
+                  padding: BistreSpacing.xy(6, 6),
+                  itemCount: items.length,
+                  itemBuilder: (_, index) {
+                    final item = items[index];
+                    return _triggerRow(
+                      theme,
+                      item,
+                      selected: index == safeIdx,
+                      onHover: () => widget.onHoverIndex(index),
+                      onTap: () => widget.onSelect(item),
+                    );
+                  },
+                ),
+              ).flexible,
+            ]).constrain(maxHeight: maxH),
           ),
-          // A row cut at the bottom fades out: the list scrolls.
-          ScrollEdgeFade(
-            fadeColor: theme.bgElevated,
-            child: ListView.builder(
-              controller: _scrollCtrl,
-              shrinkWrap: items.length <= 6,
-              padding: BistreSpacing.xy(6, 4),
-              itemCount: items.length,
-              itemBuilder: (_, index) {
-                final item = items[index];
-                return _triggerRow(
-                  theme,
-                  item,
-                  selected: index == safeIdx,
-                  onHover: () => widget.onHoverIndex(index),
-                  onTap: () => widget.onSelect(item),
-                );
-              },
-            ),
-          ).flexible,
-        ]).constrain(maxHeight: maxH),
+        ),
       ),
     );
   }
@@ -165,12 +180,17 @@ Widget _triggerRow(
     if (inside) onHover();
   },
   builder: (_, _, _) => bistrePanel(
-    selected ? theme.hoverTint : null,
+    selected
+        ? BistreHsv.blendOver(
+            theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08),
+            theme.bgElevated,
+          )
+        : null,
     radius: BistreRadius.control,
     border: selected
         ? theme.accentBrass
         : theme.accentBrass.withValues(alpha: 0),
-    padding: BistreSpacing.xy(10, 7),
+    padding: BistreSpacing.xy(10, 8),
     child: bistreRow([
       item.icon.glyph(14, selected ? theme.accentBrass : theme.inkSecondary),
       const SizedBox(width: 10),
