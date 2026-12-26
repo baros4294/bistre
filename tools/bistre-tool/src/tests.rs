@@ -115,7 +115,9 @@ pub extern "C" fn raw_ffi() {}
         "{findings:?}"
     );
     assert!(
-        findings.iter().any(|f| f.message.contains("cfg_attr")),
+        findings
+            .iter()
+            .any(|f| f.message.contains("cfg_attr") && f.fix_hint.contains("AGENTS.md")),
         "{findings:?}"
     );
     assert!(
@@ -1574,6 +1576,10 @@ fn orphaned_rust_file_check_accepts_reachable_and_flags_unreferenced_files() -> 
 
     assert_eq!(dirty.len(), 3, "expected 3 orphan findings, got: {dirty:?}");
     assert!(dirty.iter().all(|f| f.rule == "orphaned-rust-file"));
+    assert!(
+        dirty.iter().all(|f| f.fix_hint.contains("AGENTS.md")),
+        "expected orphaned-rust-file hints to reference AGENTS.md: {dirty:?}"
+    );
     assert!(dirty.iter().any(|f| f.file == "crates/demo/src/orphan.rs"));
     assert!(
         dirty
@@ -1737,7 +1743,129 @@ fn dead_settings_field_guard_flags_unused_and_allows_prod_rust_or_dart_refs() ->
     assert_eq!(hit.rule, "dead-settings-field");
     assert!(hit.message.contains("`dead_legacy_field`"));
     assert!(hit.message.contains("`deadLegacyField`"));
+    assert!(
+        hit.fix_hint.contains("AGENTS.md"),
+        "expected dead-settings-field hint to reference AGENTS.md: {hit:?}"
+    );
     Ok(())
+}
+
+#[test]
+fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(), String> {
+    use crate::perf::{MetricStatus, ProcessMemory, evaluate_release_metrics, parse_perf_markers};
+    use crate::size_check::TargetPlatform;
+
+    let log = "[BISTRE_PERF] first_frame_ms=112 rss_bytes=62914560\n\
+               [BISTRE_PERF] chat_ready_ms=245 threads=300\n";
+    let markers = parse_perf_markers(log);
+    assert_eq!(markers.first_frame_ms, Some(112));
+    assert_eq!(markers.chat_ready_ms, Some(245));
+    assert_eq!(markers.threads, Some(300));
+
+    let app_mem = ProcessMemory {
+        working_set_bytes: 90 * 1024 * 1024,
+        private_bytes: Some(54 * 1024 * 1024),
+        thread_count: Some(16),
+    };
+    let daemon_mem = ProcessMemory {
+        working_set_bytes: 18 * 1024 * 1024,
+        private_bytes: Some(10 * 1024 * 1024),
+        thread_count: Some(6),
+    };
+    let metrics = evaluate_release_metrics(
+        TargetPlatform::Linux,
+        &[120, 110, 115],
+        &[260, 240, 250],
+        Some(app_mem),
+        Some(daemon_mem),
+    )?;
+    let by_name = |name: &str| {
+        metrics
+            .iter()
+            .find(|m| m.name == name)
+            .ok_or_else(|| format!("missing metric {name}"))
+    };
+    assert_eq!(by_name("desktop_first_frame_ms")?.value, 115);
+    assert_eq!(by_name("desktop_chat_ready_ms")?.value, 250);
+    assert_eq!(by_name("desktop_idle_rss_mib")?.value, 90);
+    assert_eq!(by_name("desktop_idle_private_mib")?.value, 54);
+    assert_eq!(by_name("daemon_idle_rss_mib")?.value, 18);
+    assert_eq!(by_name("daemon_idle_private_mib")?.value, 10);
+    assert!(metrics.iter().all(|m| m.hard_fail.is_some()));
+    assert!(metrics.iter().all(|m| m.status == MetricStatus::Ok));
+
+    let over_priv = ProcessMemory {
+        working_set_bytes: 40 * 1024 * 1024,
+        private_bytes: Some(130 * 1024 * 1024),
+        thread_count: Some(12),
+    };
+    let win_metrics = evaluate_release_metrics(
+        TargetPlatform::Windows,
+        &[90],
+        &[180],
+        Some(over_priv),
+        Some(daemon_mem),
+    )?;
+    let win_priv = win_metrics
+        .iter()
+        .find(|m| m.name == "desktop_idle_private_mib")
+        .ok_or_else(|| "missing desktop_idle_private_mib".to_owned())?;
+    assert_eq!(win_priv.status, MetricStatus::Fail);
+    Ok(())
+}
+
+#[test]
+fn perf_hard_fails_when_daemon_memory_or_chat_ready_is_missing() {
+    use crate::perf::{
+        IsolateMemory, ProcessMemory, evaluate_profile_metrics, evaluate_release_metrics,
+    };
+    use crate::size_check::TargetPlatform;
+
+    let app_mem = ProcessMemory {
+        working_set_bytes: 64 * 1024 * 1024,
+        private_bytes: Some(40 * 1024 * 1024),
+        thread_count: Some(12),
+    };
+    let daemon_mem = ProcessMemory {
+        working_set_bytes: 16 * 1024 * 1024,
+        private_bytes: Some(9 * 1024 * 1024),
+        thread_count: Some(4),
+    };
+
+    let missing_chat_ready = evaluate_release_metrics(
+        TargetPlatform::Linux,
+        &[100],
+        &[],
+        Some(app_mem),
+        Some(daemon_mem),
+    );
+    assert!(missing_chat_ready.is_err());
+
+    let missing_daemon =
+        evaluate_release_metrics(TargetPlatform::Linux, &[100], &[200], Some(app_mem), None);
+    assert!(missing_daemon.is_err());
+
+    let missing_priv = evaluate_release_metrics(
+        TargetPlatform::Windows,
+        &[100],
+        &[200],
+        Some(ProcessMemory {
+            working_set_bytes: 64 * 1024 * 1024,
+            private_bytes: None,
+            thread_count: Some(12),
+        }),
+        Some(daemon_mem),
+    );
+    assert!(missing_priv.is_err());
+
+    let iso = IsolateMemory {
+        heap_usage_bytes: 10 * 1024 * 1024,
+        heap_capacity_bytes: 20 * 1024 * 1024,
+        external_usage_bytes: 4 * 1024 * 1024,
+    };
+    assert!(evaluate_profile_metrics(None, Some(daemon_mem), iso).is_err());
+    assert!(evaluate_profile_metrics(Some(210), None, iso).is_err());
+    assert!(evaluate_profile_metrics(Some(210), Some(daemon_mem), iso).is_ok());
 }
 
 #[test]
@@ -1779,10 +1907,16 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
             "unexpected no-buzzword-phrasing lines in {path}: {findings:?}"
         );
         assert!(
+            findings.iter().any(|f| f.rule == "no-buzzword-phrasing"
+                && f.fix_hint.contains("SOUL.md")
+                && f.fix_hint.contains("AGENTS.md")),
+            "expected no-buzzword-phrasing fix hint to point to SOUL.md/AGENTS.md: {findings:?}"
+        );
+        assert!(
             findings
                 .iter()
-                .any(|f| f.rule == "no-em-dash" && f.line == 7),
-            "expected no-em-dash on line 7 in {path}: {findings:?}"
+                .any(|f| f.rule == "no-em-dash" && f.line == 7 && f.fix_hint.contains("SOUL.md")),
+            "expected no-em-dash on line 7 with SOUL.md pointer in {path}: {findings:?}"
         );
     }
 
@@ -1797,4 +1931,177 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
         self_findings.is_empty(),
         "self files must not self-trigger: {self_findings:?}"
     );
+}
+
+#[test]
+fn doc_checks_flag_retired_legacy_refs_and_agents_md_budget() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_doc_stale_legacy_ref_test")?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join(".agents/skills/plan")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
+    crate::io_util::write_string(
+        &root.join("docs/UI_DESIGN.md"),
+        concat!(
+            "# UI\n",
+            "Living Folio replaces message bubbles with a direct dart:ffi bridge.\n",
+            "Retired: FRB, flutter_rust_bridge, layout_mode.\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join(".agents/skills/plan/SKILL.md"),
+        "Run bistre-lint-ast and `just guard` before merge.\n",
+    )?;
+    let oversized_agents = format!("# AGENTS.md\n{}\n", "a".repeat(7100));
+    crate::io_util::write_string(&root.join("AGENTS.md"), &oversized_agents)?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    let stale: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "doc-stale-ref")
+        .collect();
+    assert_eq!(
+        stale.len(),
+        4,
+        "expected 4 high-signal doc-stale-ref findings, got: {stale:?}"
+    );
+    assert!(
+        !stale
+            .iter()
+            .any(|f| f.file == "docs/UI_DESIGN.md" && f.line == 2),
+        "explanatory prose must not trigger doc-stale-ref: {stale:?}"
+    );
+    assert!(
+        stale
+            .iter()
+            .any(|f| f.message.contains("FRB") && f.fix_hint.contains("docs/ARCHITECTURE.md"))
+    );
+    assert!(
+        stale
+            .iter()
+            .any(|f| f.message.contains("layout_mode") && f.fix_hint.contains("docs/UI_DESIGN.md"))
+    );
+    assert!(stale.iter().any(|f| {
+        f.file == ".agents/skills/plan/SKILL.md"
+            && f.message.contains("bistre-lint-ast")
+            && f.fix_hint.contains("docs/CI_AND_RELEASE.md")
+    }));
+    assert!(findings.iter().any(|f| {
+        f.file == ".agents/skills/plan/SKILL.md"
+            && f.rule == "doc-just-recipe"
+            && f.message.contains("just guard")
+            && f.fix_hint.contains("docs/CI_AND_RELEASE.md")
+    }));
+    assert!(findings.iter().any(|f| {
+        f.file == "AGENTS.md" && f.rule == "agents-md-budget" && f.fix_hint.contains("docs/*.md")
+    }));
+    Ok(())
+}
+
+#[test]
+fn workflow_doc_sync_flags_non_pr_jobs_in_pull_request_sections() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_workflow_doc_sync_test")?;
+    std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+
+    crate::io_util::write_string(
+        &root.join(".github/workflows/ci.yml"),
+        concat!(
+            "name: CI\n",
+            "on:\n",
+            "  push:\n",
+            "    branches: [\"main\"]\n",
+            "  pull_request:\n",
+            "    branches: [\"main\"]\n",
+            "  schedule:\n",
+            "    - cron: \"0 4 * * *\"\n",
+            "jobs:\n",
+            "  guard-and-lint:\n",
+            "    name: Guard & Static Analysis\n",
+            "  workflow-security:\n",
+            "    name: Workflow & CI Script Checks\n",
+            "    if: needs.plan.outputs.security == 'true' || github.ref == 'refs/heads/main'\n",
+            "  packaging-validate:\n",
+            "    name: Packaging Validation\n",
+            "    if: needs.plan.outputs.packaging == 'true' && github.event_name != 'pull_request'\n",
+            "  flutter-desktop:\n",
+            "    name: Desktop Release & Perf (${{ matrix.os }})\n",
+            "    if: needs.plan.outputs.desktop == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group')\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join(".github/workflows/codeql.yml"),
+        concat!(
+            "name: CodeQL\n",
+            "on:\n",
+            "  push:\n",
+            "    branches: [\"main\"]\n",
+            "  schedule:\n",
+            "    - cron: \"0 3 * * 1\"\n",
+            "jobs:\n",
+            "  analyze:\n",
+            "    name: CodeQL\n",
+        ),
+    )?;
+
+    // Negative case: main-only and nightly-only jobs listed under Pull requests.
+    crate::io_util::write_string(
+        &root.join("docs/CI_AND_RELEASE.md"),
+        concat!(
+            "# CI\n\n",
+            "## CI Tiers\n\n",
+            "1. **Pull requests (fast Linux gates)**: `guard-and-lint`, `workflow-security`, `packaging-validate`, `flutter-desktop`, CodeQL, and Mutation Testing.\n",
+            "2. **Push to `main`**: adds `packaging-validate` and CodeQL.\n",
+            "3. **Nightly schedule**: adds `flutter-desktop` and Mutation Testing.\n",
+        ),
+    )?;
+
+    let mut bad_findings = Vec::new();
+    crate::workflow_checks::check_workflow_doc_sync(&root, &mut bad_findings);
+
+    let rules: Vec<&str> = bad_findings.iter().map(|f| f.rule.as_str()).collect();
+    assert!(
+        rules.iter().all(|&r| r == "workflow-doc-sync"),
+        "unexpected rules: {bad_findings:?}"
+    );
+    assert!(
+        bad_findings.iter().all(|f| f.line == 5),
+        "only the Pull requests line should fail, got: {bad_findings:?}"
+    );
+    for expected in [
+        "packaging-validate",
+        "flutter-desktop",
+        "codeql",
+        "mutation testing",
+    ] {
+        assert!(
+            bad_findings
+                .iter()
+                .any(|f| f.message.to_ascii_lowercase().contains(expected)),
+            "expected workflow-doc-sync finding for `{expected}`, got: {bad_findings:?}"
+        );
+    }
+
+    // Positive case: PR tier lists only PR jobs; main/nightly tiers list non-PR jobs.
+    crate::io_util::write_string(
+        &root.join("docs/CI_AND_RELEASE.md"),
+        concat!(
+            "# CI\n\n",
+            "## CI Tiers\n\n",
+            "1. **Pull requests (fast Linux gates)**: `guard-and-lint` and `workflow-security`.\n",
+            "2. **Push to `main`**: adds `packaging-validate` and CodeQL.\n",
+            "3. **Nightly schedule**: adds `flutter-desktop` and Mutation Testing.\n",
+        ),
+    )?;
+
+    let mut ok_findings = Vec::new();
+    crate::workflow_checks::check_workflow_doc_sync(&root, &mut ok_findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+    assert!(
+        ok_findings.is_empty(),
+        "expected clean docs/CI_AND_RELEASE.md to pass workflow-doc-sync, got: {ok_findings:?}"
+    );
+    Ok(())
 }

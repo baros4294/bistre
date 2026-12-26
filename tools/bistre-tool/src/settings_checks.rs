@@ -44,7 +44,7 @@ pub fn check_dead_app_settings_fields(repo_root: &Path, findings: &mut Vec<Findi
                 format!(
                     "AppSettings field `{field}` (Dart `{dart_field}`) has zero references in production Rust (`crates/`) or Dart (`apps/bistre_app/lib/`) code."
                 ),
-                "Delete the dead field from `AppSettings` and `EngineSettings`, or wire a production reader/writer.",
+                "Delete the dead field from `AppSettings` and `EngineSettings` to remove unused complexity, or wire a production reader/writer (see `AGENTS.md` invariant 3).",
             ));
         }
     }

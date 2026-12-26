@@ -205,5 +205,4 @@ abstract interface class EngineSettingsProjectionGateway {
   Future<EngineSettingMutationResult> applySettingMutation(
     EngineSettingMutation mutation,
   );
-  Future<EngineSettingMutationResult> applySlashSetting(String input);
 }

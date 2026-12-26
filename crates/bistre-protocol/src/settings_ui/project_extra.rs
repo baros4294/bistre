@@ -208,7 +208,7 @@ pub(super) fn default_models_section(s: &AppSettings) -> SettingSection {
                     anchor: "providers.reasoning_effort",
                     tab: dm,
                     sec,
-                    label: "settings.default_models.thinking_levels_heading",
+                    label: "chat.reasoning_effort",
                     desc: None,
                     platform: SettingPlatform::All,
                     verb: Some("/thinking"),

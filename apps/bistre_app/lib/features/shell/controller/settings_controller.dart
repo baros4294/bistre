@@ -55,40 +55,58 @@ class SettingsController {
   Future<bool> _runSettingsMutation(
     Future<EngineSettingMutationResult> Function() call, {
     bool quiet = false,
-  }) async {
-    try {
-      final prevSettings = _prefs.settings, prevUi = _prefs.uiPrefs;
-      final result = await call();
+  }) {
+    final seq = ++_prefs.settingsSeq;
+    final prev = _prefs.settingsSaveChain;
+    Future<bool> run() async {
       if (_ses.disposed) return false;
-      _prefs.settings = result.settings;
-      _prefs.sidebarOpen = _folio.sidebarOpenNotifier.value =
-          result.settings.sidebarOpen;
-      _prefs.settingsProjection = result.projection;
-      final decoded = jsonDecode(result.uiPrefsJson);
-      if (decoded is Map<Object?, Object?>) {
-        _prefs.uiPrefs = UiDisplayPrefs.fromJson(
-          decoded.cast<String, Object?>(),
-        );
+      try {
+        final prevSettings = _prefs.settings, prevUi = _prefs.uiPrefs;
+        final result = await call();
+        if (_ses.disposed) return false;
+        if (seq == _prefs.settingsSeq) {
+          _prefs.settings = result.settings;
+          _prefs.sidebarOpen = _folio.sidebarOpenNotifier.value =
+              result.settings.sidebarOpen;
+          _prefs.settingsProjection = result.projection;
+          final decoded = jsonDecode(result.uiPrefsJson);
+          if (decoded is Map<Object?, Object?>) {
+            _prefs.uiPrefs = UiDisplayPrefs.fromJson(
+              decoded.cast<String, Object?>(),
+            );
+          }
+        }
+        if (result.settings.locale != prevSettings.locale) {
+          await _folio.onLocaleSynced?.call(result.settings.locale);
+        }
+        if (_prefs.uiPrefs.runOnStartup != prevUi.runOnStartup) {
+          unawaited(
+            BistreDesktopHost.setAutoStart(_prefs.uiPrefs.runOnStartup),
+          );
+        }
+        if (_prefs.uiPrefs.systemTrayEnabled != prevUi.systemTrayEnabled) {
+          unawaited(
+            BistreDesktopHost.setTrayEnabled(_prefs.uiPrefs.systemTrayEnabled),
+          );
+        }
+        if (_prefs.settingsOpen) _folio.clearSettingsDiagnostic();
+        if (!quiet) _folio.showToast(L10nKey.toastSettingsSaved);
+        _folio.notify(StoreMask.prefsAppearance);
+        return true;
+      } catch (e) {
+        failControllerWithToast(_folio, e);
+        return false;
       }
-      if (result.settings.locale != prevSettings.locale) {
-        await _folio.onLocaleSynced?.call(result.settings.locale);
-      }
-      if (_prefs.uiPrefs.runOnStartup != prevUi.runOnStartup) {
-        unawaited(BistreDesktopHost.setAutoStart(_prefs.uiPrefs.runOnStartup));
-      }
-      if (_prefs.uiPrefs.systemTrayEnabled != prevUi.systemTrayEnabled) {
-        unawaited(
-          BistreDesktopHost.setTrayEnabled(_prefs.uiPrefs.systemTrayEnabled),
-        );
-      }
-      if (_prefs.settingsOpen) _folio.clearSettingsDiagnostic();
-      if (!quiet) _folio.showToast(L10nKey.toastSettingsSaved);
-      _folio.notify(StoreMask.prefsAppearance);
-      return true;
-    } catch (e) {
-      failControllerWithToast(_folio, e);
-      return false;
     }
+
+    late final Future<bool> op;
+    op = (prev == null ? run() : prev.then((_) => run())).whenComplete(() {
+      if (identical(_prefs.settingsSaveChain, op)) {
+        _prefs.settingsSaveChain = null;
+      }
+    });
+    _prefs.settingsSaveChain = op;
+    return op;
   }
 
   // --- Settings Persistence ---
@@ -98,43 +116,18 @@ class SettingsController {
     bool quiet = false,
     bool notifyUi = true,
     bool? showSavedToast,
-    Duration? debounce,
   }) async {
     if (_ses.bootState != BootState.ready) return false;
     final prevSettings = _prefs.settings;
     final prevLocale = prevSettings.locale;
-    final base = _prefs.pendingQuietSettings ?? prevSettings;
-    final next = patch(base);
+    final next = patch(prevSettings);
     final seq = ++_prefs.settingsSeq;
     _applyLocalSettings(next);
     if (next.locale != prevLocale) {
       await _folio.onLocaleSynced?.call(next.locale);
     }
     if (notifyUi) _folio.notify(StoreMask.prefsAppearance);
-    _prefs.settingsSaveTimer?.cancel();
     final toast = showSavedToast ?? !quiet;
-    if (quiet) {
-      _prefs.pendingQuietSettings = next;
-      _prefs.settingsSaveTimer = Timer(
-        debounce ?? UiPrefsStore.settingsSaveDebounce,
-        () {
-          final latest = _prefs.pendingQuietSettings;
-          _prefs.pendingQuietSettings = null;
-          if (latest != null) {
-            unawaited(
-              _enqueueSettingsPersist(
-                _prefs.settingsSeq,
-                latest,
-                showSavedToast: toast,
-                notifyUi: notifyUi,
-              ),
-            );
-          }
-        },
-      );
-      return true;
-    }
-    _prefs.pendingQuietSettings = null;
     return _enqueueSettingsPersist(
       seq,
       next,
@@ -374,8 +367,8 @@ class SettingsController {
         notifyMask: StoreMask.prefsAppearance,
       );
 
-  Future<void> setReasoningEffort(String effort) => updateSettings(
-    _prefs.settings.copyWith(reasoningEffort: effort),
+  Future<void> setReasoningEffort(String effort) => applySettingMutation(
+    EngineSettingMutation.textValue('reasoning_effort', effort),
     quiet: true,
   );
 
@@ -494,8 +487,7 @@ class SettingsController {
   }) async {
     if (_ses.bootState != BootState.ready) return;
     final encoded = bounds.toJsonString();
-    if (encoded == _prefs.settings.windowBoundsJson &&
-        _prefs.pendingQuietSettings == null) {
+    if (encoded == _prefs.settings.windowBoundsJson) {
       return;
     }
     await applySettingsPatch(
@@ -585,7 +577,6 @@ class SettingsController {
         quiet: true,
         notifyUi: false,
         showSavedToast: false,
-        debounce: UiPrefsStore.sidebarSaveDebounce,
       ),
     );
   }
@@ -617,6 +608,7 @@ class SettingsController {
 
   void openSettings([SettingsTab? tab]) {
     _prefs.openSettingsState(tab: tab, clearTarget: true);
+    unawaited(_folio.sessionController.ensureSecondaryPostBootMetadataLoaded());
     setSettingsTab(_prefs.settingsTab);
   }
 
@@ -636,6 +628,7 @@ class SettingsController {
       settingKey: settingKey,
       providerId: providerId,
     );
+    unawaited(_folio.sessionController.ensureSecondaryPostBootMetadataLoaded());
     setSettingsTab(tab);
   }
 

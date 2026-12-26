@@ -164,7 +164,7 @@ fi
 "$adb_bin" shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
 
 if command -v unzip >/dev/null 2>&1; then
-  if ! unzip -l "$apk" | grep -q 'assets/dexopt/baseline.prof'; then
+  if ! apk_entries="$(unzip -l "$apk")" || [[ "$apk_entries" != *'assets/dexopt/baseline.prof'* ]]; then
     echo "ERROR: APK '${apk}' is missing assets/dexopt/baseline.prof" >&2
     exit 1
   fi
@@ -187,9 +187,10 @@ settle_secs="${ANDROID_PERF_SETTLE_S:-10}"
 default_boot_settle=$(( settle_secs > 5 ? 5 : settle_secs ))
 boot_settle_secs="${ANDROID_PERF_BOOT_SETTLE_S:-$default_boot_settle}"
 cold_start_budget_ms="${ANDROID_COLD_START_BUDGET_MS:-650}"
-cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-900}"
+cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-750}"
+display_gap_hard_fail_ms="${ANDROID_DISPLAY_GAP_HARD_FAIL_MS:-150}"
 idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"
-idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-85}"
+idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-75}"
 
 if ! [[ "$perf_runs" =~ ^[0-9]+$ ]] || [ "$perf_runs" -lt 1 ]; then
   echo "ERROR: ANDROID_PERF_RUNS must be a positive integer (got '${perf_runs}')" >&2
@@ -200,7 +201,36 @@ if [ "$boot_settle_secs" -gt 0 ]; then
   sleep "$boot_settle_secs"
 fi
 
+extract_display_gap_ms() {
+  awk '
+    function ts_to_ms(t,    parts, sec_ms) {
+      split(t, parts, ":")
+      split(parts[3], sec_ms, ".")
+      return ((parts[1] + 0) * 3600 + (parts[2] + 0) * 60 + (sec_ms[1] + 0)) * 1000 + (sec_ms[2] + 0)
+    }
+    /\[BISTRE_PERF\].*first_frame_ms=/ && first_ms == "" {
+      if ($2 ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\.[0-9][0-9][0-9]$/) {
+        first_ms = ts_to_ms($2)
+      }
+    }
+    /Displayed dev\.bistre\.app\// && disp_ms == "" {
+      if ($2 ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\.[0-9][0-9][0-9]$/) {
+        disp_ms = ts_to_ms($2)
+      }
+    }
+    END {
+      if (first_ms != "" && disp_ms != "") {
+        gap = disp_ms - first_ms
+        if (gap < -43200000) gap += 86400000
+        if (gap < 0) gap = 0
+        print gap
+      }
+    }
+  '
+}
+
 cold_start_samples=()
+display_gap_samples=()
 pss_kb_samples=()
 for ((run = 1; run <= perf_runs; run++)); do
   "$adb_bin" shell am force-stop dev.bistre.app || true
@@ -219,6 +249,10 @@ for ((run = 1; run <= perf_runs; run++)); do
   perf_trace="$("$adb_bin" logcat -d 2>/dev/null | grep -E '\[BISTRE_PERF\]|Displayed dev\.bistre\.app/' | tail -n 6 || true)"
   if [ -n "$perf_trace" ]; then
     printf '[run %s/%s] trace:\n%s\n' "$run" "$perf_runs" "$perf_trace"
+    run_gap_ms="$(printf '%s\n' "$perf_trace" | extract_display_gap_ms)"
+    if [ -n "$run_gap_ms" ] && [[ "$run_gap_ms" =~ ^[0-9]+$ ]]; then
+      display_gap_samples+=("$run_gap_ms")
+    fi
   fi
 
   sleep "$settle_secs"
@@ -255,12 +289,22 @@ median_pss_kb="$(compute_median "${pss_kb_samples[@]}")"
 median_pss_mib=$(( (median_pss_kb + 512) / 1024 ))
 idle_pss_hard_fail_kb=$((idle_pss_hard_fail_mib * 1024))
 
-echo "Android emulator perf (median of ${perf_runs} runs): cold_start=${median_cold_start_ms}ms (budget ${cold_start_budget_ms}ms, hard-fail ${cold_start_hard_fail_ms}ms) idle_total_pss=${median_pss_kb}KB/${median_pss_mib}MiB (budget ${idle_pss_budget_mib}MiB, hard-fail ${idle_pss_hard_fail_mib}MiB)"
-echo "  cold_start_runs_ms=[${cold_start_samples[*]}] idle_total_pss_runs_kb=[${pss_kb_samples[*]}]"
+if [ "${#display_gap_samples[@]}" -eq 0 ]; then
+  echo "ERROR: Android runs did not emit both [BISTRE_PERF] first_frame_ms and ActivityTaskManager: Displayed timestamps" >&2
+  exit 1
+fi
+median_display_gap_ms="$(compute_median "${display_gap_samples[@]}")"
+
+echo "Android emulator perf (median of ${perf_runs} runs): cold_start=${median_cold_start_ms}ms (budget ${cold_start_budget_ms}ms, hard-fail ${cold_start_hard_fail_ms}ms) display_gap=${median_display_gap_ms}ms (hard-fail ${display_gap_hard_fail_ms}ms) idle_total_pss=${median_pss_kb}KB/${median_pss_mib}MiB (budget ${idle_pss_budget_mib}MiB, hard-fail ${idle_pss_hard_fail_mib}MiB)"
+echo "  cold_start_runs_ms=[${cold_start_samples[*]}] display_gap_runs_ms=[${display_gap_samples[*]}] idle_total_pss_runs_kb=[${pss_kb_samples[*]}]"
 
 failures=0
 if [ "$median_cold_start_ms" -gt "$cold_start_hard_fail_ms" ]; then
   echo "FAIL: Android median cold_start ${median_cold_start_ms}ms exceeds hard-fail threshold ${cold_start_hard_fail_ms}ms" >&2
+  failures=$((failures + 1))
+fi
+if [ "$median_display_gap_ms" -gt "$display_gap_hard_fail_ms" ]; then
+  echo "FAIL: Android median display_gap ${median_display_gap_ms}ms exceeds hard-fail threshold ${display_gap_hard_fail_ms}ms" >&2
   failures=$((failures + 1))
 fi
 if [ "$median_pss_kb" -gt "$idle_pss_hard_fail_kb" ]; then

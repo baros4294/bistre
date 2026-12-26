@@ -559,7 +559,10 @@ async fn reinstall_allows_same_version_and_writes_signed_receipt() -> TestResult
 
 #[test]
 fn normalizes_owner_repo_and_github_release_urls() {
-    assert_eq!(normalize_ota_feed_url(""), DEFAULT_OTA_FEED_URL);
+    assert_eq!(
+        normalize_ota_feed_url(""),
+        bistre_protocol::DEFAULT_OTA_MANIFEST_URL
+    );
     assert_eq!(
         normalize_ota_feed_url("baros4294/bistre"),
         "https://github.com/baros4294/bistre/releases/latest/download/manifest.json"

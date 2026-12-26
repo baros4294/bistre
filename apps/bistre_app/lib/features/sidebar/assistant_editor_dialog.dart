@@ -5,13 +5,14 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_dropdown.dart';
 import '../../design/controls/bistre_status_mark.dart';
-import '../../design/controls/bistre_two_press_confirm.dart';
 import '../../design/overlays/bistre_modal_dialog.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
+import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../settings/providers/model_picker_field.dart';
 import '../shell/controller/folio_controller.dart';
 
 /// Pure-Widgets modal dialog for creating or editing a custom assistant.
@@ -42,7 +43,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
     text: widget.initial?.systemPrompt ?? '',
   );
   late final TextEditingController _model = TextEditingController(
-    text: widget.initial?.defaultModelId ?? '',
+    text: _initialModelId(),
   );
   late final TextEditingController _temp = TextEditingController(
     text: _formatMilli(widget.initial?.temperatureMilli),
@@ -60,6 +61,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
   late String _providerId = _initialProviderId();
   bool _saving = false;
   bool _saveFailed = false;
+  bool _showValidation = false;
 
   bool get _isEdit => widget.initial != null;
 
@@ -68,6 +70,12 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
     if (saved.isEmpty) return '';
     final exists = widget.controller.providers.any((p) => p.id == saved);
     return exists ? saved : '';
+  }
+
+  String _initialModelId() {
+    final savedProvider = widget.initial?.defaultProviderId ?? '';
+    if (savedProvider.isNotEmpty && _providerId.isEmpty) return '';
+    return widget.initial?.defaultModelId ?? '';
   }
 
   static String _formatMilli(int? milli) {
@@ -97,11 +105,25 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
     return (true, parsed);
   }
 
-  bool get _canSave =>
-      _name.text.trim().isNotEmpty &&
-      _parseDecimalMilli(_temp.text, 2.0).$1 &&
-      _parsePositiveInt(_maxTokens.text).$1 &&
-      _parseDecimalMilli(_topP.text, 1.0).$1;
+  String? _nameError(BistreLocalizationController l10n) =>
+      _showValidation && _name.text.trim().isEmpty
+      ? l10n.t(L10nKey.settingsAssistantsNameRequired)
+      : null;
+
+  String? _tempError(BistreLocalizationController l10n) =>
+      _parseDecimalMilli(_temp.text, 2.0).$1
+      ? null
+      : l10n.t(L10nKey.settingsAssistantsTemperatureInvalid);
+
+  String? _maxTokensError(BistreLocalizationController l10n) =>
+      _parsePositiveInt(_maxTokens.text).$1
+      ? null
+      : l10n.t(L10nKey.settingsAssistantsMaxTokensInvalid);
+
+  String? _topPError(BistreLocalizationController l10n) =>
+      _parseDecimalMilli(_topP.text, 1.0).$1
+      ? null
+      : l10n.t(L10nKey.settingsAssistantsTopPInvalid);
 
   @override
   void initState() {
@@ -129,10 +151,23 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
   }
 
   Future<void> _submit() async {
-    if (!_canSave || _saving) return;
-    final (_, tempMilli) = _parseDecimalMilli(_temp.text, 2.0);
-    final (_, maxTokens) = _parsePositiveInt(_maxTokens.text);
-    final (_, topPMilli) = _parseDecimalMilli(_topP.text, 1.0);
+    if (_saving) return;
+    final nameOk = _name.text.trim().isNotEmpty;
+    final (tempOk, tempMilli) = _parseDecimalMilli(_temp.text, 2.0);
+    final (tokensOk, maxTokens) = _parsePositiveInt(_maxTokens.text);
+    final (topPOk, topPMilli) = _parseDecimalMilli(_topP.text, 1.0);
+    if (!nameOk || !tempOk || !tokensOk || !topPOk) {
+      setState(() => _showValidation = true);
+      final invalidIdx = !nameOk
+          ? 0
+          : !tempOk
+          ? 4
+          : !tokensOk
+          ? 5
+          : 6;
+      _focus[invalidIdx].requestFocus();
+      return;
+    }
     setState(() => (_saving = true, _saveFailed = false));
     var ok = false;
     try {
@@ -190,6 +225,23 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
     }
   }
 
+  Future<void> _confirmDelete(BistreLocalizationController l10n) async {
+    final existing = widget.initial;
+    if (existing == null || _saving) return;
+    final confirmed = await showBistreConfirmDialog(
+      context,
+      title: l10n.t(L10nKey.settingsAssistantsDeleteAction),
+      message: l10n.t(L10nKey.settingsAssistantsDeleteNamed, {
+        'name': existing.name,
+      }),
+      confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteAction),
+      cancelLabel: l10n.t(L10nKey.threadCancel),
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+    );
+    if (!mounted || !confirmed) return;
+    await _delete();
+  }
+
   Future<void> _delete() async {
     final existing = widget.initial;
     if (existing == null || _saving) return;
@@ -212,6 +264,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
     required String placeholder,
     required TextEditingController controller,
     required FocusNode focusNode,
+    String? errorText,
     VoidCallback? onSubmitted,
     int minLines = 1,
     int maxLines = 1,
@@ -227,10 +280,66 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
       submitOnEnter: submitOnEnter,
       semanticsLabel: label,
       placeholder: placeholder,
+      errorText: errorText,
       onChanged: (_) => setState(() {}),
       onSubmitted: onSubmitted ?? () {},
     ),
   ], spacing: BistreSpacing.s4);
+
+  Widget _buildSamplingFields(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
+    final fields = <Widget>[
+      _field(
+        theme,
+        inputKey: const Key('assistant_editor_temp_input'),
+        label: l10n.t(L10nKey.settingsAssistantsTemperature),
+        placeholder: l10n.t(L10nKey.settingsAssistantsTemperatureHint),
+        controller: _temp,
+        focusNode: _focus[4],
+        errorText: _tempError(l10n),
+        onSubmitted: _focus[5].requestFocus,
+      ),
+      _field(
+        theme,
+        inputKey: const Key('assistant_editor_max_tokens_input'),
+        label: l10n.t(L10nKey.settingsAssistantsMaxTokens),
+        placeholder: l10n.t(L10nKey.settingsAssistantsMaxTokensHint),
+        controller: _maxTokens,
+        focusNode: _focus[5],
+        errorText: _maxTokensError(l10n),
+        onSubmitted: _focus[6].requestFocus,
+      ),
+      _field(
+        theme,
+        inputKey: const Key('assistant_editor_top_p_input'),
+        label: l10n.t(L10nKey.settingsAssistantsTopP),
+        placeholder: l10n.t(L10nKey.settingsAssistantsTopPHint),
+        controller: _topP,
+        focusNode: _focus[6],
+        errorText: _topPError(l10n),
+        onSubmitted: () => unawaited(_submit()),
+      ),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stack =
+            isPhoneWidth(context) ||
+            constraints.maxWidth < BistreBreakpoints.compactHeight ||
+            textScaleOf(context) >= kHeaderStackTextScale;
+        if (stack) {
+          return bistreColumn(fields, spacing: BistreSpacing.s12);
+        }
+        return bistreRow(
+          [for (final f in fields) f.exp],
+          spacing: BistreSpacing.s8,
+          max: true,
+          crossAxisAlignment: CrossAxisAlignment.start,
+        );
+      },
+    );
+  }
 
   Widget _buildModelSection(
     BistreThemeData theme,
@@ -258,51 +367,32 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
           options: providerOptions,
           selected: _providerId,
           reduceMotionOverride: widget.controller.reduceMotionOverride,
-          onSelected: (v) => setState(() => _providerId = v),
+          onSelected: (v) {
+            if (v == _providerId) return;
+            setState(() {
+              _providerId = v;
+              _model.clear();
+            });
+          },
         ),
       ], spacing: BistreSpacing.s4),
-      _field(
-        theme,
-        inputKey: const Key('assistant_editor_model_input'),
-        label: l10n.t(L10nKey.settingsAssistantsDefaultModel),
-        placeholder: l10n.t(L10nKey.settingsAssistantsUseGlobalDefault),
-        controller: _model,
-        focusNode: _focus[3],
-        onSubmitted: _focus[4].requestFocus,
-      ),
-      bistreRow(
-        [
-          _field(
-            theme,
-            inputKey: const Key('assistant_editor_temp_input'),
-            label: l10n.t(L10nKey.settingsAssistantsTemperature),
-            placeholder: l10n.t(L10nKey.settingsAssistantsParamsDefault),
-            controller: _temp,
-            focusNode: _focus[4],
-            onSubmitted: _focus[5].requestFocus,
-          ).exp,
-          _field(
-            theme,
-            inputKey: const Key('assistant_editor_max_tokens_input'),
-            label: l10n.t(L10nKey.settingsAssistantsMaxTokens),
-            placeholder: l10n.t(L10nKey.settingsAssistantsParamsDefault),
-            controller: _maxTokens,
-            focusNode: _focus[5],
-            onSubmitted: _focus[6].requestFocus,
-          ).exp,
-          _field(
-            theme,
-            inputKey: const Key('assistant_editor_top_p_input'),
-            label: l10n.t(L10nKey.settingsAssistantsTopP),
-            placeholder: l10n.t(L10nKey.settingsAssistantsParamsDefault),
-            controller: _topP,
-            focusNode: _focus[6],
-            onSubmitted: () => unawaited(_submit()),
-          ).exp,
-        ],
-        spacing: BistreSpacing.s8,
-        max: true,
-      ),
+      bistreColumn([
+        InkText.label(
+          l10n.t(L10nKey.settingsAssistantsDefaultModel),
+          color: theme.inkSecondary,
+        ),
+        ModelPickerField(
+          key: const Key('assistant_editor_model_input'),
+          controller: widget.controller,
+          providerId: _providerId,
+          textController: _model,
+          focusNode: _focus[3],
+          placeholder: l10n.t(L10nKey.settingsAssistantsUseGlobalDefault),
+          semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultModel),
+          onSelectedModel: (_) => setState(() {}),
+        ),
+      ], spacing: BistreSpacing.s4),
+      _buildSamplingFields(theme, l10n),
     ], spacing: BistreSpacing.s12);
   }
 
@@ -318,13 +408,13 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
           onPressed: _saving ? null : () => unawaited(_duplicate(l10n)),
         ),
       if (canDelete)
-        BistreTwoPressConfirmButton.labeled(
+        EngravedButton(
           key: const Key('assistant_editor_delete_btn'),
-          icon: BistreUiIcon.trash,
           label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
-          confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteConfirm),
-          enabled: !_saving,
-          onConfirmed: () => unawaited(_delete()),
+          compact: true,
+          destructive: true,
+          icon: BistreUiIcon.trash,
+          onPressed: _saving ? null : () => unawaited(_confirmDelete(l10n)),
         ),
     ];
     final primaryActions = bistreRow([
@@ -341,7 +431,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
               : L10nKey.settingsAssistantsCreateAction,
         ),
         primary: true,
-        onPressed: _canSave && !_saving ? () => unawaited(_submit()) : null,
+        onPressed: _saving ? null : () => unawaited(_submit()),
       ),
     ], spacing: BistreSpacing.s8);
 
@@ -379,7 +469,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
       onClose: _saving ? null : widget.onClose,
       showDivider: true,
       maxWidth: 520,
-      maxHeight: (MediaQuery.sizeOf(context).height - 64).clamp(320.0, 660.0),
+      maxHeight: (MediaQuery.sizeOf(context).height - 64).clamp(320.0, 720.0),
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       debugLabel: 'assistant_editor_dialog',
       footer: _buildFooter(l10n),
@@ -392,6 +482,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
             placeholder: l10n.t(L10nKey.settingsAssistantsNamePlaceholder),
             controller: _name,
             focusNode: _focus[0],
+            errorText: _nameError(l10n),
             onSubmitted: _focus[1].requestFocus,
           ),
           _field(
@@ -422,7 +513,10 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
                 theme,
                 l10n,
                 dotColor: theme.statusErr,
-                message: l10n.t(L10nKey.diagStorageIoError),
+                message: l10n.t(
+                  L10nKey.byKey[widget.controller.lastDiagnosticKey] ??
+                      L10nKey.diagInternalError,
+                ),
                 reduceMotionOverride: widget.controller.reduceMotionOverride,
                 onDismiss: () => setState(() => _saveFailed = false),
               ),

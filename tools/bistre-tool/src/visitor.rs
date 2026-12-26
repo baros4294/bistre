@@ -234,7 +234,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
                 local.span().start().line,
                 "error-silencing",
                 "Discards a value with `let _ = ...`; handle, propagate, or log it.",
-                "Propagate the Result with `?`, handle it explicitly, or bind a descriptive name if intentional.",
+                "Propagate the Result with `?`, handle it explicitly, or bind a descriptive name if intentional (see `AGENTS.md` invariant 5 and `CONTRIBUTING.md`).",
             );
         }
         visit::visit_stmt(self, node);
@@ -246,7 +246,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
                 node.span().start().line,
                 "error-silencing",
                 "Discards a value with `_ = ...`; handle, propagate, or log it.",
-                "Propagate the Result with `?` or log a typed DiagnosticKey.",
+                "Propagate the Result with `?` or log a typed DiagnosticKey (see `AGENTS.md` invariant 5 and `CONTRIBUTING.md`).",
             );
         }
         visit::visit_expr_assign(self, node);
@@ -325,7 +325,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
                 node.method.span().start().line,
                 "error-silencing",
                 format!("Drops a storage/vault/policy error via `.{method}()` in production code."),
-                "Propagate the error with `?` or log a typed DiagnosticKey.",
+                "Propagate the error with `?` or log a typed DiagnosticKey (see `AGENTS.md` invariant 5 and `CONTRIBUTING.md`).",
             );
         }
 
@@ -343,7 +343,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
                 expr_let.span().start().line,
                 "error-silencing",
                 "Silently drops a storage/vault/policy error via `if let Ok(...)` without an `else` branch.",
-                "Propagate with `?` or handle/log the `Err` branch explicitly.",
+                "Propagate with `?` or handle/log the `Err` branch explicitly (see `AGENTS.md` invariant 5 and `CONTRIBUTING.md`).",
             );
         }
         visit::visit_expr_if(self, node);
@@ -397,7 +397,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
                     line,
                     "hardcoded-model",
                     "Hardcodes a model ID in production Rust code; read models from the provider registry.",
-                    "Resolve model identifiers from the provider catalog/registry instead of string literals.",
+                    "Resolve model identifiers from the provider catalog/registry instead of string literals (see `AGENTS.md` invariant 4 and `docs/PROVIDERS_AND_AGENT.md`).",
                 );
             }
             if let Some(brand) = find_banned_brand(&val) {

@@ -96,9 +96,9 @@ pub(crate) fn key_attempt_slots<'a>(
     Ok(order.into_iter().map(Some).collect())
 }
 
-async fn parse_json_response(resp: HttpResponse) -> BistreResult<Value> {
+async fn parse_json_response(resp: HttpResponse, timeout: Duration) -> BistreResult<Value> {
     let status = resp.status().as_u16();
-    let bytes = read_bounded(resp).await?;
+    let bytes = read_bounded(resp, timeout).await?;
     if !(200..300).contains(&status) {
         let words = crate::finish::provider_reason(&String::from_utf8_lossy(&bytes))
             .map(|r| crate::finish::sanitize_reason(&crate::diag_log::redact_secrets(&r)))
@@ -187,7 +187,7 @@ async fn send_media_request(
 ) -> BistreResult<Value> {
     let cfg = MediaHttpConfig::load(turn.storage, turn.provider)?;
     let resp = send_media_response(turn, &cfg, url, body, timeout, "connect").await?;
-    parse_json_response(resp).await
+    parse_json_response(resp, timeout).await
 }
 
 /// One multipart/form-data POST to the provider with `KeyRing` failover and `ProviderAdvancedPrefs`.
@@ -214,14 +214,23 @@ pub(super) async fn send_json(
     send_media_request(turn, url, req, timeout).await
 }
 
-async fn read_bounded(resp: HttpResponse) -> BistreResult<Vec<u8>> {
-    crate::http_clients::read_body_capped(
-        resp,
-        MAX_MEDIA_BYTES,
-        fail(DiagnosticKey::ProviderStreamInterrupted, "media_read"),
-        fail(DiagnosticKey::InvalidInput, "media_too_large"),
+async fn read_bounded(resp: HttpResponse, timeout: Duration) -> BistreResult<Vec<u8>> {
+    tokio::time::timeout(
+        timeout,
+        crate::http_clients::read_body_capped(
+            resp,
+            MAX_MEDIA_BYTES,
+            fail(DiagnosticKey::ProviderStreamInterrupted, "media_read"),
+            fail(DiagnosticKey::InvalidInput, "media_too_large"),
+        ),
     )
     .await
+    .map_err(|_| {
+        fail(
+            DiagnosticKey::ProviderStreamInterrupted,
+            "media_read_timeout",
+        )
+    })?
 }
 
 fn same_origin(a: &str, b: &str) -> bool {
@@ -261,7 +270,7 @@ async fn fetch_same_origin_media(
         .headers()
         .get(CONTENT_TYPE)
         .and_then(|v| v.to_str().map_or(None, |s| Some(s.to_owned())));
-    Ok((read_bounded(resp).await?, served))
+    Ok((read_bounded(resp, MEDIA_REQUEST_TIMEOUT).await?, served))
 }
 
 /// Downloads generated media references (same-origin authenticated, third-party via SSRF guard).
