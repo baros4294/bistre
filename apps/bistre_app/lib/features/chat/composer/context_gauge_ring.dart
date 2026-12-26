@@ -163,17 +163,13 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
         ),
       ),
     );
-    final shortLabel = (limit == null || limit <= 0)
-        ? (used == 0 ? null : usedStr)
-        : isolateRtlPercent(
-            l10n,
-            l10n.t(L10nKey.chatContextGaugeShort, {
-              'used': usedStr,
-              'limit': limitStr,
-              'percent': contextPercent(used, limit),
-            }),
-            contextPercent(used, limit),
-          );
+    final shortLabel = formatContextGaugeShort(
+      l10n,
+      used: used,
+      limit: limit,
+      usedLabel: usedStr,
+      limitLabel: limitStr,
+    );
     final estCost = widget.usage.estimatedRequestCostMicros;
     final costLabel = estCost == null
         ? null

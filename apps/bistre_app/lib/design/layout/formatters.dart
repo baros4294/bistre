@@ -63,6 +63,9 @@ String contextPercent(int tokens, int limit, {bool isolateLtr = false}) {
   return isolateLtr ? bidiIsolateLtr(raw) : raw;
 }
 
+/// Wraps inherently right-to-left [text] in a Unicode RTL Isolate (RLI ... PDI, UAX #9).
+String bidiIsolateRtl(String text) => '\u2067$text\u2069';
+
 /// Isolates a numeric percentage group (`<1%`, `40%`) in RTL so `<` never mirrors to `>` and `%` stays trailing.
 String isolateRtlPercent(
   BistreLocalizationController l10n,
@@ -81,6 +84,44 @@ String formatContextPercent(
 ) {
   final pct = contextPercent(tokens, limit);
   return isolateRtlPercent(l10n, l10n.t(key, {'percent': pct}), pct);
+}
+
+/// Formats [L10nKey.chatContextGaugeShort] (`used/limit (pct%)`), isolating `used`, `limit`,
+/// and percentage runs in RTL so adjacent numbers and localized units never merge.
+String? formatContextGaugeShort(
+  BistreLocalizationController l10n, {
+  required int used,
+  required int? limit,
+  String? usedLabel,
+  String? limitLabel,
+}) {
+  final usedStr = usedLabel ?? l10n.compactCount(used);
+  if (limit == null || limit <= 0) return used == 0 ? null : usedStr;
+  final isRtl = l10n.textDirection == TextDirection.rtl;
+  final limitStr = limitLabel ?? l10n.compactCount(limit);
+  final pct = contextPercent(used, limit);
+  final raw = l10n.t(L10nKey.chatContextGaugeShort, {
+    'used': isRtl ? bidiIsolateAuto(usedStr) : usedStr,
+    'limit': isRtl ? bidiIsolateAuto(limitStr) : limitStr,
+    'percent': pct,
+  });
+  return isolateRtlPercent(l10n, raw, pct);
+}
+
+/// Formats [L10nKey.chatBranchCompareDiffSummary], isolating `+{added} / -{removed}` in LRI
+/// in RTL locales so signs and line counts never flip.
+String formatBranchCompareDiffSummary(
+  BistreLocalizationController l10n, {
+  required int added,
+  required int removed,
+}) {
+  final raw = l10n.t(L10nKey.chatBranchCompareDiffSummary, {
+    'added': added,
+    'removed': removed,
+  });
+  if (l10n.textDirection != TextDirection.rtl) return raw;
+  final signedDiff = '+$added / -$removed';
+  return raw.replaceFirst(signedDiff, bidiIsolateLtr(signedDiff));
 }
 
 /// Normalizes trust preset ids to canonical values, failing closed to `'strict'`.

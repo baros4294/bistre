@@ -1,6 +1,7 @@
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../design/layout/formatters.dart' show bidiIsolateRtl;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -125,7 +126,8 @@ int countCodeTailLines(String tail) {
 final class CodeLangLabelCache {
   int _lines = -1;
   String _lang = '';
-  bool _isolateLtr = false;
+  bool _isRtl = false;
+  bool _isRtlLocale = false;
   BistreLocaleCatalog? _catalog;
   String _label = '';
   Duration? _lastStamp;
@@ -138,10 +140,12 @@ final class CodeLangLabelCache {
     bool isRtl = false,
   }) {
     final now = SchedulerBinding.instance.currentFrameTimeStamp;
-    final isolateLang = isRtl || l10n.textDirection == TextDirection.rtl;
+    final isRtlLocale = l10n.textDirection == TextDirection.rtl;
+    final isolateLang = isRtl || isRtlLocale;
     final staleMeta =
         _lang != language ||
-        _isolateLtr != isolateLang ||
+        _isRtl != isRtl ||
+        _isRtlLocale != isRtlLocale ||
         _catalog != l10n.currentCatalog ||
         _label.isEmpty;
     final due =
@@ -153,16 +157,25 @@ final class CodeLangLabelCache {
     if (!staleMeta && (_lines == lineCount || !due)) return _label;
     _lines = lineCount;
     _lang = language;
-    _isolateLtr = isolateLang;
+    _isRtl = isRtl;
+    _isRtlLocale = isRtlLocale;
     _catalog = l10n.currentCatalog;
     _lastStamp = now;
     final langToken = language.isEmpty
         ? l10n.t(L10nKey.modeCode)
         : (isolateLang ? l10n.isolateLtr(language) : language);
-    return _label = l10n.t(L10nKey.chatCodeHeader, {
+    final header = l10n.t(L10nKey.chatCodeHeader, {
       'language': langToken,
       'count': lineCount,
     });
+    if (!isRtlLocale) return _label = header;
+    final open = header.indexOf('(', langToken.length);
+    final close = header.lastIndexOf(')');
+    if (open < 0 || close <= open + 1) return _label = header;
+    return _label =
+        '${header.substring(0, open + 1)}'
+        '${bidiIsolateRtl(header.substring(open + 1, close))}'
+        '${header.substring(close)}';
   }
 }
 
