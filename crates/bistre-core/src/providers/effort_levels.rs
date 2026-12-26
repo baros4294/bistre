@@ -15,13 +15,20 @@ pub(crate) const EFFORT_LEVELS: [ReasoningEffort; 7] = [
 ];
 
 /// A compact bitset of [`EFFORT_LEVELS`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[serde(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct EffortSet(u8);
 
 impl EffortSet {
     /// Every standard level.
     pub(crate) const ALL: Self = Self(0b111_1111);
+
+    pub(crate) const fn bits(self) -> u8 {
+        self.0
+    }
+
+    pub(crate) const fn from_bits(bits: u8) -> Self {
+        Self(bits)
+    }
 
     const fn bit(level: &ReasoningEffort) -> u8 {
         match level {

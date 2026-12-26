@@ -185,11 +185,10 @@ void main() {
     (tester) async {
       await _withSemantics(tester, () async {
         await withShell(tester, (shell) async {
-          await shell.controller.saveUiPrefs(
-            shell.controller.uiPrefs.copyWith(
-              customTheme: const BistreCustomThemeOverrides(
-                bgCanvas: '#FBF6EE',
-              ),
+          await shell.controller.applySettingMutation(
+            const EngineSettingMutation.textValue(
+              'custom_theme_json',
+              '{"bgCanvas":"#FBF6EE","autoContrast":true}',
             ),
             quiet: true,
           );

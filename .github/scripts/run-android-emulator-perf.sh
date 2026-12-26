@@ -249,6 +249,7 @@ if [ "$boot_settle_secs" -gt 0 ]; then
 fi
 
 coloredbox_floor_samples=()
+coloredbox_pss_kb_samples=()
 if [ -z "$coloredbox_floor_ms_env" ]; then
   floor_pkg="${coloredbox_floor_component%%/*}"
   "$adb_bin" install -r -g "$coloredbox_floor_apk"
@@ -269,6 +270,13 @@ if [ -z "$coloredbox_floor_ms_env" ]; then
       exit 1
     fi
     coloredbox_floor_samples+=("$floor_ms")
+    sleep "$settle_secs"
+    cb_mem_out="$("$adb_bin" shell dumpsys meminfo "$floor_pkg" 2>&1 || true)"
+    printf '%s\n' "$cb_mem_out" > "${phase_dir}/coloredbox_meminfo_${run}.txt"
+    cb_pss_kb="$(printf '%s\n' "$cb_mem_out" | awk '/TOTAL PSS:/ {print $3; exit} /TOTAL[[:space:]]+[0-9]+/ {print $2; exit}')"
+    if [ -n "$cb_pss_kb" ] && [[ "$cb_pss_kb" =~ ^[0-9]+$ ]] && [ "$cb_pss_kb" -gt 0 ]; then
+      coloredbox_pss_kb_samples+=("$cb_pss_kb")
+    fi
   done
   "$adb_bin" shell am force-stop "$floor_pkg" || true
   "$adb_bin" uninstall "$floor_pkg" >/dev/null 2>&1 || true
@@ -372,6 +380,7 @@ py_rc=0
 set +e
 COLD_START_SAMPLES="${cold_start_samples[*]}" \
 COLOREDBOX_FLOOR_SAMPLES="${coloredbox_floor_samples[*]}" \
+COLOREDBOX_PSS_KB_SAMPLES="${coloredbox_pss_kb_samples[*]}" \
 DISPLAY_GAP_SAMPLES="${display_gap_samples[*]}" \
 PSS_KB_SAMPLES="${pss_kb_samples[*]}" \
 PERF_RUNS="$perf_runs" \
@@ -510,6 +519,9 @@ cold_start_samples = [int(x) for x in os.environ["COLD_START_SAMPLES"].split()]
 coloredbox_floor_samples = [
     int(x) for x in os.environ.get("COLOREDBOX_FLOOR_SAMPLES", "").split() if x.strip()
 ]
+coloredbox_pss_kb_samples = [
+    int(x) for x in os.environ.get("COLOREDBOX_PSS_KB_SAMPLES", "").split() if x.strip()
+]
 display_gap_samples = [int(x) for x in os.environ.get("DISPLAY_GAP_SAMPLES", "").split()]
 pss_kb_samples = [int(x) for x in os.environ["PSS_KB_SAMPLES"].split()]
 perf_runs = int(os.environ["PERF_RUNS"])
@@ -541,6 +553,35 @@ median_cold_start_ms = median_int(cold_start_samples)
 median_display_gap_ms = median_int(display_gap_samples)
 median_pss_kb = median_int(pss_kb_samples)
 median_pss_mib = (median_pss_kb + 512) // 1024
+
+coloredbox_meminfo_runs: list[dict[str, int | None]] = []
+for idx in range(1, max(perf_runs, len(coloredbox_floor_samples)) + 1):
+    cb_mem_path = phase_dir / f"coloredbox_meminfo_{idx}.txt"
+    if cb_mem_path.is_file():
+        coloredbox_meminfo_runs.append(
+            parse_meminfo_pss(cb_mem_path.read_text(encoding="utf-8", errors="replace"))
+        )
+coloredbox_idle_pss_breakdown_median_kb = (
+    summarize_meminfo_runs(coloredbox_meminfo_runs) if coloredbox_meminfo_runs else None
+)
+coloredbox_idle_pss_floor_kb: int | None = (
+    median_int(coloredbox_pss_kb_samples) if coloredbox_pss_kb_samples else None
+)
+if (
+    coloredbox_idle_pss_breakdown_median_kb is not None
+    and coloredbox_idle_pss_breakdown_median_kb.get("total_pss_kb") is None
+    and coloredbox_idle_pss_floor_kb is not None
+):
+    coloredbox_idle_pss_breakdown_median_kb["total_pss_kb"] = coloredbox_idle_pss_floor_kb
+coloredbox_idle_pss_floor_mib: int | None = (
+    (coloredbox_idle_pss_floor_kb + 512) // 1024 if coloredbox_idle_pss_floor_kb is not None else None
+)
+coloredbox_idle_pss_delta_kb: int | None = (
+    median_pss_kb - coloredbox_idle_pss_floor_kb if coloredbox_idle_pss_floor_kb is not None else None
+)
+coloredbox_idle_pss_delta_mib: float | None = (
+    round(coloredbox_idle_pss_delta_kb / 1024.0, 2) if coloredbox_idle_pss_delta_kb is not None else None
+)
 
 phase_runs: list[dict[str, object]] = []
 meminfo_runs: list[dict[str, int | None]] = []
@@ -790,6 +831,16 @@ print(
 print(f"  idle_pss_breakdown: {idle_pss_breakdown_line}")
 print(f"  phases_median_ms: {phase_line}")
 print(f"  phase_deltas_median_ms: {delta_line}")
+if coloredbox_idle_pss_floor_kb is not None and coloredbox_idle_pss_delta_kb is not None:
+    print(
+        f"  coloredbox_idle_pss_floor={coloredbox_idle_pss_floor_kb}KB/{coloredbox_idle_pss_floor_mib}MiB "
+        f"bistre_over_floor_delta={coloredbox_idle_pss_delta_kb:+d}KB/{coloredbox_idle_pss_delta_mib:+.2f}MiB"
+    )
+    print(f"  coloredbox_idle_pss_runs_kb=[{' '.join(str(x) for x in coloredbox_pss_kb_samples)}]")
+    if coloredbox_idle_pss_breakdown_median_kb is not None:
+        print(
+            f"  coloredbox_idle_pss_breakdown: {format_meminfo_stdout(coloredbox_idle_pss_breakdown_median_kb)}"
+        )
 print(f"  impeller_run1_vs_run2: {impeller_line}")
 for sample_line in run1_impeller_lines[:5]:
     print(f"    impeller[run1]: {sample_line}")
@@ -821,6 +872,12 @@ payload = {
     "idle_pss_runs_kb": pss_kb_samples,
     "median_pss_kb": median_pss_kb,
     "median_pss_mib": median_pss_mib,
+    "coloredbox_idle_pss_runs_kb": coloredbox_pss_kb_samples,
+    "coloredbox_idle_pss_floor_kb": coloredbox_idle_pss_floor_kb,
+    "coloredbox_idle_pss_floor_mib": coloredbox_idle_pss_floor_mib,
+    "coloredbox_idle_pss_delta_kb": coloredbox_idle_pss_delta_kb,
+    "coloredbox_idle_pss_delta_mib": coloredbox_idle_pss_delta_mib,
+    "coloredbox_idle_pss_breakdown_median_kb": coloredbox_idle_pss_breakdown_median_kb,
     "idle_pss_budget_mib": idle_pss_budget_mib,
     "idle_pss_hard_fail_mib": idle_pss_hard_fail_mib,
     "idle_pss_breakdown_median_kb": idle_pss_breakdown_median_kb,
@@ -865,6 +922,11 @@ if summary_out_str:
             f"- **Idle TOTAL PSS (median of {perf_runs}):** `{median_pss_kb} KB` / `{median_pss_mib} MiB` "
             f"(hard-fail `{idle_pss_hard_fail_mib} MiB`)\n"
         )
+        if coloredbox_idle_pss_floor_kb is not None and coloredbox_idle_pss_delta_kb is not None:
+            fh.write(
+                f"- **ColoredBox idle PSS floor (median of {perf_runs}):** `{coloredbox_idle_pss_floor_kb} KB` / `{coloredbox_idle_pss_floor_mib} MiB` "
+                f"(Bistre delta `{coloredbox_idle_pss_delta_kb:+d} KB` / `{coloredbox_idle_pss_delta_mib:+.2f} MiB`)\n"
+            )
         fh.write(f"- **Impeller Run 1 (`pm clear`) vs Run 2 (retained `code_cache`):** `{impeller_line}`\n")
         fh.write(f"- **Phase timeline (median):** `{phase_line}`\n")
         if bottleneck_phase is not None:
@@ -884,7 +946,12 @@ if summary_out_str:
         fh.write(f"| `TotalTime` (`am start -W`) | `{median_cold_start_ms}ms` |\n")
         fh.write(f"| `ColoredBox` delta (`TotalTime - floor`) | `{coloredbox_delta_ms}ms` |\n\n")
         fh.write("#### Idle PSS Breakdown (Median)\n\n")
-        fh.write(format_meminfo_markdown(idle_pss_breakdown_median_kb))
+        fh.write(
+            format_meminfo_markdown(
+                idle_pss_breakdown_median_kb,
+                baseline_median_kb=coloredbox_idle_pss_breakdown_median_kb,
+            )
+        )
         fh.write("\n")
 
 failures = 0

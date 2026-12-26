@@ -8,7 +8,6 @@
 use std::collections::HashMap;
 
 use bistre_storage::StorageHandle;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Persisted `kv_meta` key; bump version suffix on schema change to rebuild cleanly.
@@ -90,12 +89,6 @@ impl CachedCapability {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct PersistedCache {
-    v: u32,
-    entries: HashMap<String, i64>,
-}
-
 /// Deterministic 16-hex hash of `(dialect, normalized_base_url)`.
 #[must_use]
 pub fn endpoint_hash(dialect: bistre_protocol::ProviderDialect, base_url: &str) -> String {
@@ -116,16 +109,21 @@ fn load_map(storage: &StorageHandle, now_ms: i64) -> HashMap<String, i64> {
     let Ok(Some(raw)) = storage.get_kv_meta(CAP_CACHE_KV_KEY) else {
         return HashMap::new();
     };
-    let Ok(parsed) = serde_json::from_str::<PersistedCache>(&raw) else {
+    let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(&raw) else {
         return HashMap::new();
     };
-    if parsed.v != 1 {
+    if obj.get("v").and_then(Value::as_u64) != Some(1) {
         return HashMap::new();
     }
-    parsed
-        .entries
-        .into_iter()
-        .filter(|(k, exp)| *exp > now_ms && !k.ends_with(":no_openrouter_zdr"))
+    let Some(entries) = obj.get("entries").and_then(Value::as_object) else {
+        return HashMap::new();
+    };
+    entries
+        .iter()
+        .filter_map(|(k, v)| {
+            let exp = v.as_i64()?;
+            (exp > now_ms && !k.ends_with(":no_openrouter_zdr")).then(|| (k.clone(), exp))
+        })
         .collect()
 }
 
@@ -174,7 +172,11 @@ pub(crate) fn record_capability(
         };
         map.remove(&k);
     }
-    let payload = PersistedCache { v: 1, entries: map };
+    let entries_map: serde_json::Map<String, Value> = map
+        .into_iter()
+        .map(|(k, exp)| (k, Value::from(exp)))
+        .collect();
+    let payload = serde_json::json!({ "v": 1, "entries": entries_map });
     if let Ok(json) = serde_json::to_string(&payload)
         && let Err(err) = storage.set_kv_meta(CAP_CACHE_KV_KEY.to_owned(), json)
     {

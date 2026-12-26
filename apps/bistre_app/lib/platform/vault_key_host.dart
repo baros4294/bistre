@@ -84,3 +84,58 @@ void wipeVaultKeyBytes(Uint8List? bytes) {
     return;
   }
 }
+
+bool _androidTlsVerifierReady = false;
+Future<void>? _androidTlsVerifierInFlight;
+
+/// Resets cached Android TLS verifier initialization state for unit tests.
+@visibleForTesting
+void resetAndroidTlsVerifierStateForTest() {
+  _androidTlsVerifierReady = false;
+  _androidTlsVerifierInFlight = null;
+}
+
+/// Android only: lazily initializes `rustls-platform-verifier` via JNI before the first
+/// HTTPS request and fails closed if initialization returns false or throws.
+Future<void> ensureAndroidTlsVerifierInitialized({
+  @visibleForTesting bool? isAndroidOverride,
+  @visibleForTesting MethodChannel? channelOverride,
+}) {
+  if (!(isAndroidOverride ?? Platform.isAndroid)) {
+    return Future<void>.value();
+  }
+  if (_androidTlsVerifierReady) {
+    return Future<void>.value();
+  }
+  final inFlight = _androidTlsVerifierInFlight;
+  if (inFlight != null) {
+    return inFlight;
+  }
+  final channel =
+      channelOverride ?? const MethodChannel('dev.bistre.app/vault_key');
+  final future = () async {
+    try {
+      final ok = await channel.invokeMethod<bool>(
+        'ensureTlsVerifierInitialized',
+      );
+      if (ok != true) {
+        throw StateError(
+          'Android TLS verifier initialization failed: returned false',
+        );
+      }
+      _androidTlsVerifierReady = true;
+    } on PlatformException catch (e) {
+      throw StateError(
+        'Android TLS verifier initialization failed (${e.code}): ${e.message ?? ''}',
+      );
+    } on MissingPluginException catch (e) {
+      throw StateError(
+        'Android TLS verifier channel missing: ${e.message ?? ''}',
+      );
+    } finally {
+      _androidTlsVerifierInFlight = null;
+    }
+  }();
+  _androidTlsVerifierInFlight = future;
+  return future;
+}

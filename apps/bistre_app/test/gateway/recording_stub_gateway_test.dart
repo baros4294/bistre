@@ -519,11 +519,11 @@ void main() {
           maximized: false,
         ),
       );
-      await preCtrl.updateSettings(
-        preCtrl.settings.copyWith(sidebarOpen: false),
+      await preCtrl.applySettingMutation(
+        const EngineSettingMutation.boolValue('sidebar_open', false),
       );
       await tester.pump(const Duration(milliseconds: 500));
-      expect(preGw.callsTo('saveSettings'), isEmpty);
+      expect(preGw.callsTo('applySettingMutation'), isEmpty);
       await preCtrl.bootstrap('memory');
       expect(
         (preCtrl.bootState, preCtrl.lastDiagnosticKey),
@@ -554,7 +554,7 @@ void main() {
       }
 
       final ctrl = shell.controller;
-      final before = gw.callsTo('saveSettings').length;
+      final before = gw.callsTo('applySettingMutation').length;
       for (var w = 900; w < 1000; w += 10) {
         unawaited(
           ctrl.persistWindowBounds(
@@ -569,9 +569,14 @@ void main() {
         );
       }
       final nextTheme = ctrl.isDark ? 'day' : 'night';
-      await ctrl.updateSettings(ctrl.settings.copyWith(theme: nextTheme));
+      await ctrl.applySettingMutation(
+        EngineSettingMutation.textValue('theme', nextTheme),
+      );
       await tester.pump(const Duration(seconds: 1));
-      expect(gw.callsTo('saveSettings').length - before, lessThanOrEqualTo(2));
+      expect(
+        gw.callsTo('applySettingMutation').length - before,
+        lessThanOrEqualTo(2),
+      );
       final stored = await gw.loadSettings();
       expect(stored.theme, nextTheme);
       expect(stored.windowBoundsJson, contains('990'));

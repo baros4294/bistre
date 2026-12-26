@@ -2,15 +2,49 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show listEquals;
 
+import '../platform/vault_key_host.dart';
 import 'api.dart' as frb;
 
-Future<Object?> frbRpcJson(String m, [List<Object?> p = const []]) async =>
-    jsonDecode(
-      await frb.rpcCall(
-        method: m,
-        paramsJson: p.isEmpty ? 'null' : jsonEncode(p),
-      ),
-    );
+/// RPC methods that may initiate outbound HTTPS requests and therefore require
+/// Android's `rustls-platform-verifier` JNI context to be initialized first.
+const Set<String> kNetworkRpcMethods = <String>{
+  'ask_side_question',
+  'check_for_updates',
+  'continue_turn',
+  'discover_mcp_server',
+  'draft_next_message',
+  'edit_user_node_and_stream',
+  'fetch_provider_models',
+  'generate_thread_title',
+  'notify_power_event',
+  'refresh_prices',
+  'regenerate_reply',
+  'regenerate_reply_guided',
+  'reinstall_update',
+  'respond_tool_approval',
+  'respond_tool_approval_scoped',
+  'retry_run_now',
+  'search_mcp_registry',
+  'send_and_stream_reply',
+  'send_and_stream_reply_with_attachments',
+  'send_and_stream_reply_with_context',
+  'stage_update',
+  'start_live_voice_session',
+  'start_scheduled_run',
+  'translate_node',
+};
+
+Future<Object?> frbRpcJson(String m, [List<Object?> p = const []]) async {
+  if (kNetworkRpcMethods.contains(m)) {
+    await ensureAndroidTlsVerifierInitialized();
+  }
+  return jsonDecode(
+    await frb.rpcCall(
+      method: m,
+      paramsJson: p.isEmpty ? 'null' : jsonEncode(p),
+    ),
+  );
+}
 
 Future<bool> frbRpcBool(String m, [List<Object?> p = const []]) async =>
     (await frbRpcJson(m, p))! as bool;

@@ -51,22 +51,16 @@ pub(crate) const GEMINI_POLL_MAX_WAIT: Duration = Duration::from_mins(1);
 const REMOTE_CACHE_VERSION: u32 = 1;
 const MAX_REMOTE_CACHE_ENTRIES: usize = 1024;
 const MAX_REMOTE_CACHE_DIRS: usize = 16;
-/// 30-byte ZIP local file header (`method=8` Deflated, bit 3 data-descriptor flag) to stream
-/// RFC 1951 deflate bytes through `zip`'s bounded reader without adding dependencies.
-const RAW_DEFLATE_ZIP_LFH: [u8; 30] = [
-    0x50, 0x4b, 0x03, 0x04, 20, 0, 8, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0,
-];
 const OFFICE_EXTS: &str = "docx dotx doc xlsx xls pptx ppt odt ods odp";
 const TEXT_LIKE_EXTS: &str = "txt md markdown csv tsv json xml yaml yml toml html htm css js ts tsx jsx py rs dart go java kt c cpp h hpp sh ps1 sql log ini cfg";
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 struct CachedRemoteRef {
     reference: String,
     expires_at_ms: u64,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 struct PersistedRemoteCache {
     version: u32,
     entries: HashMap<String, CachedRemoteRef>,
@@ -91,18 +85,40 @@ fn read_disk_remote_cache(data_dir: &Path, now: u64) -> HashMap<String, CachedRe
     else {
         return HashMap::new();
     };
-    match serde_json::from_str::<PersistedRemoteCache>(&raw) {
-        Ok(d) if d.version == REMOTE_CACHE_VERSION => d
-            .entries
-            .into_iter()
-            .filter(|(_, v)| v.expires_at_ms > now)
-            .collect(),
-        Ok(_) => HashMap::new(),
+    let parsed = match serde_json::from_str::<Value>(&raw) {
+        Ok(v) => v,
         Err(err) => {
             tracing::debug!(error = %err, "remote file cache parse failed; rebuilding");
-            HashMap::new()
+            return HashMap::new();
+        }
+    };
+    let Some(obj) = parsed.as_object() else {
+        return HashMap::new();
+    };
+    let ver = obj.get("version").and_then(Value::as_u64);
+    if ver != Some(u64::from(REMOTE_CACHE_VERSION)) {
+        return HashMap::new();
+    }
+    let Some(entries) = obj.get("entries").and_then(Value::as_object) else {
+        return HashMap::new();
+    };
+    let mut out = HashMap::new();
+    for (k, v) in entries {
+        if let Some(m) = v.as_object()
+            && let Some(reference) = m.get("reference").and_then(Value::as_str)
+            && let Some(expires_at_ms) = m.get("expires_at_ms").and_then(Value::as_u64)
+            && expires_at_ms > now
+        {
+            out.insert(
+                k.clone(),
+                CachedRemoteRef {
+                    reference: reference.to_owned(),
+                    expires_at_ms,
+                },
+            );
         }
     }
+    out
 }
 
 fn prune_remote_entries(entries: &mut HashMap<String, CachedRemoteRef>, now: u64) {
@@ -149,7 +165,24 @@ fn write_disk_remote_cache(data_dir: &Path, snapshot: &PersistedRemoteCache) {
         });
         return;
     }
-    match serde_json::to_vec(snapshot) {
+    let entries_map: serde_json::Map<String, Value> = snapshot
+        .entries
+        .iter()
+        .map(|(k, v)| {
+            (
+                k.clone(),
+                serde_json::json!({
+                    "reference": v.reference,
+                    "expires_at_ms": v.expires_at_ms,
+                }),
+            )
+        })
+        .collect();
+    let doc = serde_json::json!({
+        "version": snapshot.version,
+        "entries": entries_map,
+    });
+    match serde_json::to_vec(&doc) {
         Ok(bytes) => crate::off_worker::in_place(|| {
             if let Err(err) = bistre_protocol::atomic_write_bytes_private(&path, &bytes) {
                 tracing::debug!(error = %err, "write remote cache failed");
@@ -719,17 +752,9 @@ pub(crate) fn inflate_zlib_bounded(data: &[u8], max_bytes: usize) -> Option<Vec<
         return None;
     }
     let raw = data.get(2..)?;
-    let mut chained = RAW_DEFLATE_ZIP_LFH.as_slice().chain(raw);
-    let opts = zip::ZipReadOptions::new()
-        .ignore_crc32(true)
-        .override_compressed_size(u64::try_from(raw.len()).unwrap_or(u64::MAX));
-    let Ok(Some(mut file)) = zip::read::read_zipfile_from_stream_with_options(&mut chained, opts)
-    else {
-        return None;
-    };
     let mut out = Vec::new();
     let cap = u64::try_from(max_bytes).unwrap_or(0);
-    (&mut file)
+    flate2::read::DeflateDecoder::new(raw)
         .take(cap)
         .read_to_end(&mut out)
         .is_ok()

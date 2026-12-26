@@ -370,8 +370,9 @@ void registerApprovalControlsTests() {
       for (final (mod, shift, wantDecision, locale, scale, theme) in cases) {
         await withShell(t, locale: locale, scale: scale, (s) async {
           if (theme == 'dark') {
-            await s.controller.updateSettings(
-              s.controller.settings.copyWith(theme: 'dark'),
+            await s.controller.applySettingMutation(
+              const EngineSettingMutation.textValue('theme', 'dark'),
+              quiet: true,
             );
             await pumpFrames(t, 4);
           }

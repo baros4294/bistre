@@ -47,7 +47,10 @@ void main() {
     (t) async {
       final s = await pumpRichPrefsChat(t, const UiDisplayPrefs());
       Future<void> apply(UiDisplayPrefs d) async {
-        await s.controller.saveUiPrefs(d, quiet: true);
+        await s.controller.applySettingMutation(
+          EngineSettingMutation.textValue('chat_density', d.chatDensity.name),
+          quiet: true,
+        );
         await t.pumpAndSettle(const Duration(milliseconds: 250));
       }
 
@@ -94,7 +97,31 @@ void main() {
       final s = await pumpRichPrefsChat(t, const UiDisplayPrefs());
       Future<void> apply(UiDisplayPrefs d, {String? lc}) async {
         if (lc != null) s.l10n.setLocale(lc);
-        await s.controller.saveUiPrefs(d, quiet: true);
+        for (final m in <EngineSettingMutation>[
+          EngineSettingMutation.textValue('chat_density', d.chatDensity.name),
+          EngineSettingMutation.boolValue(
+            'render_user_markdown',
+            d.renderUserMarkdown,
+          ),
+          EngineSettingMutation.boolValue(
+            'render_math_formulas',
+            d.renderMathFormulas,
+          ),
+          EngineSettingMutation.boolValue(
+            'auto_collapse_code_blocks',
+            d.autoCollapseCodeBlocks,
+          ),
+          EngineSettingMutation.boolValue(
+            'auto_collapse_thinking',
+            d.autoCollapseThinking,
+          ),
+          EngineSettingMutation.boolValue(
+            'confirm_before_deleting_chat',
+            d.confirmBeforeDeletingChat,
+          ),
+        ]) {
+          await s.controller.applySettingMutation(m, quiet: true);
+        }
         await t.pumpAndSettle(const Duration(milliseconds: 250));
       }
 
@@ -167,13 +194,16 @@ void main() {
       ]) {
         t.view.physicalSize = lo.size;
         f.l10n.setLocale(lc);
-        await f.controller.saveUiPrefs(const UiDisplayPrefs(), quiet: true);
+        await f.controller.applySettingMutation(
+          const EngineSettingMutation.textValue('chat_density', 'balanced'),
+          quiet: true,
+        );
         await t.pumpAndSettle(const Duration(milliseconds: 250));
         final you = f.t(L10nKey.shellRoleUser);
         expect(_inFeed(_rich(you)), findsWidgets);
         expect(_inFeed(find.textContaining('notes.pdf')), findsOneWidget);
-        await f.controller.saveUiPrefs(
-          const UiDisplayPrefs(chatDensity: ChatDensity.compact),
+        await f.controller.applySettingMutation(
+          const EngineSettingMutation.textValue('chat_density', 'compact'),
           quiet: true,
         );
         await t.pumpAndSettle(const Duration(milliseconds: 250));
@@ -284,6 +314,10 @@ void main() {
     final initialLimit = ctrl.historyMessageLimit;
     final initialMedia = ctrl.mediaOptions;
     gw.on<void>('setKvMeta', (_) => throw StateError('diag.storage.disk_full'));
+    gw.on<EngineSettingMutationResult>(
+      'applySettingMutation',
+      (_) => throw StateError('diag.storage.disk_full'),
+    );
 
     await ctrl.saveDefaultModels(
       initialModels.copyWith(titleModelId: 'test-chat-model'),
@@ -293,15 +327,15 @@ void main() {
     expect(ctrl.toast.value?.tone, ToastTone.error);
 
     ctrl.dismissToast();
-    await ctrl.saveUiPrefs(
-      initialUi.copyWith(chatDensity: ChatDensity.detailed),
+    await ctrl.applySettingMutation(
+      const EngineSettingMutation.textValue('chat_density', 'detailed'),
     );
     expect(ctrl.uiPrefs, initialUi);
     expect(ctrl.toast.value?.key, L10nKey.diagStorageDiskFull);
 
     ctrl.dismissToast();
-    await ctrl.saveUiPrefs(
-      initialUi.copyWith(chatDensity: ChatDensity.compact),
+    await ctrl.applySettingMutation(
+      const EngineSettingMutation.textValue('chat_density', 'compact'),
       quiet: true,
     );
     expect(ctrl.uiPrefs, initialUi);
@@ -394,8 +428,8 @@ void main() {
     expect(ctrl.toast.value?.key, L10nKey.toastSettingsSaved);
 
     ctrl.dismissToast();
-    gw.on<EngineSettings>(
-      'saveSettings',
+    gw.on<EngineSettingMutationResult>(
+      'applySettingMutation',
       (_) => throw StateError('diag.storage.io_error'),
     );
     await ctrl.setProfileAvatarPath('/tmp/failed_avatar.png');

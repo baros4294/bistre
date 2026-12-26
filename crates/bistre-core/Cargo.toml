@@ -71,7 +71,6 @@ tower-service.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
-zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 tokio = { workspace = true, features = ["fs"] }

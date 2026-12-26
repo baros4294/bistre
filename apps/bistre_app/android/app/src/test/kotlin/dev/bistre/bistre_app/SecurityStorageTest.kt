@@ -136,6 +136,7 @@ class SecurityStorageTest {
 
     @Test
     fun tlsVerifierInitFailsClosedOnFalseOrException() {
+        assertFalse("TLS verifier must start uninitialized", MainActivity.isTlsVerifierInitializedForTest)
         MainActivity.tlsVerifierInitHook = { false }
         try {
             MainActivity.ensureTlsVerifierInitialized(app)
@@ -143,6 +144,7 @@ class SecurityStorageTest {
         } catch (ex: TlsVerifierInitException) {
             assertTrue(ex.message.orEmpty().contains("false"))
         }
+        assertFalse("Failed init must leave verifier uninitialized", MainActivity.isTlsVerifierInitializedForTest)
 
         MainActivity.resetTlsVerifierStateForTest()
         MainActivity.tlsVerifierInitHook = { throw UnsatisfiedLinkError("missing libbistre_ffi.so") }
@@ -152,10 +154,18 @@ class SecurityStorageTest {
         } catch (ex: TlsVerifierInitException) {
             assertTrue(ex.cause is UnsatisfiedLinkError)
         }
+        assertFalse("Throwing init must leave verifier uninitialized", MainActivity.isTlsVerifierInitializedForTest)
 
         MainActivity.resetTlsVerifierStateForTest()
-        MainActivity.tlsVerifierInitHook = { true }
+        var initCalls = 0
+        MainActivity.tlsVerifierInitHook = {
+            initCalls += 1
+            true
+        }
         MainActivity.ensureTlsVerifierInitialized(app)
+        MainActivity.ensureTlsVerifierInitialized(app)
+        assertTrue(MainActivity.isTlsVerifierInitializedForTest)
+        assertEquals("Lazy TLS verifier init must run once after succeeding", 1, initCalls)
     }
 
     private class FakeAesKeyBackend : VaultKeyStore.KeyBackend {

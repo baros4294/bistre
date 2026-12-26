@@ -38,6 +38,7 @@ fn default_request(is_streaming: bool) -> RenderProjectionRequest {
         streaming_text: None,
         streaming_thinking: None,
         before_node_id: None,
+        from_node_id: None,
         limit: None,
     }
 }
@@ -446,4 +447,86 @@ fn branch_fold_in_nodes_renders_banner_once() -> crate::BistreResult<()> {
             .all(|r| !r.body.contains("[Folded "))
     );
     Ok(())
+}
+
+#[test]
+fn message_rows_carry_complete_display_fields() {
+    let u = make_node(
+        "u1",
+        None,
+        NodeRole::User,
+        "<context kind=\"file\" label=\"@file:src/lib.rs\">\nfn f() {}\n</context>\n\nExplain this",
+        Some(json!({
+            "attachments": [{
+                "id": "att-1",
+                "name": "notes.txt",
+                "mime_type": "text/plain",
+                "size_bytes": 42,
+                "blake3_hex": "abc",
+                "blob_rel_path": "att/notes.txt"
+            }]
+        })),
+    );
+    let a1 = make_node(
+        "a1",
+        Some("u1"),
+        NodeRole::Assistant,
+        "First draft",
+        Some(json!({
+            "model_id": "test-chat-model",
+            "provider_name": "TestLab",
+            "input_tokens": 10,
+            "output_tokens": 5
+        })),
+    );
+    let a2 = make_node(
+        "a2",
+        Some("u1"),
+        NodeRole::Assistant,
+        "Second draft",
+        Some(json!({
+            "model_id": "test-chat-model",
+            "provider_name": "TestLab",
+            "input_tokens": 11,
+            "output_tokens": 6
+        })),
+    );
+    let req = default_request(false);
+    let pinned = vec!["a2".to_owned()];
+    let input = RenderProjectionInput {
+        request: &req,
+        nodes: &[u, a1, a2],
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: Some("u1"),
+        pinned_reply_ids: &pinned,
+        has_earlier: false,
+    };
+    let proj = project_thread_render_rows(&input);
+    assert_eq!(proj.rows.len(), 2);
+    if let Some(u_row) = proj.rows.first() {
+        assert_eq!(u_row.body, "Explain this");
+        assert_eq!(u_row.context_chips.len(), 1);
+        assert_eq!(u_row.attachments.len(), 1);
+        assert!(u_row.style.is_pinned_context_start);
+        assert!(u_row.parent_id.is_none());
+    }
+    if let Some(a_row) = proj.rows.get(1) {
+        assert_eq!(a_row.body, "Second draft");
+        assert_eq!(a_row.parent_id.as_deref(), Some("u1"));
+        assert!(a_row.style.is_pinned_reply);
+        assert!(
+            a_row
+                .provider_meta_json
+                .as_deref()
+                .is_some_and(|m| m.contains("TestLab"))
+        );
+        assert_eq!(
+            a_row
+                .branch_pager
+                .as_ref()
+                .map(|p| (p.parent_key.as_str(), p.index, p.total)),
+            Some(("u1", 1, 2))
+        );
+    }
 }

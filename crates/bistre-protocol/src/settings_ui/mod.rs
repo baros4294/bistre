@@ -1,6 +1,7 @@
 //! Pure, storage-independent schema-driven settings projection, mutation, and slash-verb parser.
 
 pub mod mutation;
+mod mutation_extra;
 pub mod project;
 mod project_extra;
 mod project_safety;

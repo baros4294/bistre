@@ -900,6 +900,90 @@ EngineSettingMutationResult applyStubSettingMutation(
         );
       }
       s = s.copyWith(otaFeedUrl: feed);
+    case 'prose_font_family':
+      s = s.copyWith(proseFontFamily: (raw! as String).trim());
+    case 'prose_font_path':
+      s = s.copyWith(proseFontPath: (raw! as String).trim());
+    case 'mono_font_family':
+      s = s.copyWith(monoFontFamily: (raw! as String).trim());
+    case 'mono_font_path':
+      s = s.copyWith(monoFontPath: (raw! as String).trim());
+    case 'sidebar_open':
+      s = s.copyWith(sidebarOpen: raw! as bool);
+    case 'active_provider_id':
+      s = s.copyWith(activeProviderId: (raw! as String).trim());
+    case 'active_model_id':
+      s = s.copyWith(activeModelId: (raw! as String).trim());
+    case 'window_bounds_json':
+      final bounds = (raw! as String).trim();
+      if (bounds.isNotEmpty && jsonDecode(bounds) is! Map) {
+        throw StateError(
+          'diag.validation.invalid_input:setting_invalid_window_bounds',
+        );
+      }
+      s = s.copyWith(windowBoundsJson: bounds);
+    case 'custom_shortcuts_json':
+      final sc = (raw! as String).trim();
+      if (sc.isNotEmpty && jsonDecode(sc) is! Map) {
+        throw StateError(
+          'diag.validation.invalid_input:setting_invalid_custom_shortcuts',
+        );
+      }
+      s = s.copyWith(customShortcutsJson: sc);
+    case 'user_avatar_path':
+      s = s.copyWith(userAvatarPath: (raw! as String).trim());
+    case 'disabled_thinking_levels':
+      final dt = (raw! as String).trim();
+      if (dt.isEmpty) {
+        s = s.copyWith(disabledThinkingLevels: const <String>[]);
+      } else {
+        final decoded = jsonDecode(dt);
+        if (decoded is! List) {
+          throw StateError(
+            'diag.validation.invalid_input:setting_invalid_disabled_thinking_levels',
+          );
+        }
+        final list =
+            decoded
+                .map((e) => (e as String).trim().toLowerCase())
+                .toSet()
+                .toList()
+              ..sort();
+        s = s.copyWith(disabledThinkingLevels: list);
+      }
+    case 'prompt_presets_json':
+      final pp = (raw! as String).trim();
+      if (pp.isNotEmpty && jsonDecode(pp) is! List) {
+        throw StateError(
+          'diag.validation.invalid_input:setting_invalid_prompt_presets',
+        );
+      }
+      s = s.copyWith(promptPresetsJson: pp);
+    case 'custom_theme_json':
+      final ct = (raw! as String).trim();
+      if (ct.isEmpty) {
+        uiMap.remove('customTheme');
+      } else {
+        final decoded = jsonDecode(ct);
+        if (decoded is! Map) {
+          throw StateError(
+            'diag.validation.invalid_input:setting_invalid_custom_theme',
+          );
+        }
+        final obj = decoded.cast<String, Object?>();
+        final autoContrast = obj['autoContrast'] as bool? ?? true;
+        final hasTokens = obj.entries.any(
+          (e) =>
+              e.key != 'autoContrast' &&
+              e.value is String &&
+              (e.value! as String).trim().isNotEmpty,
+        );
+        if (!hasTokens && autoContrast) {
+          uiMap.remove('customTheme');
+        } else {
+          uiMap['customTheme'] = obj;
+        }
+      }
     case 'reset_user_settings':
       s = const EngineSettings();
     default:
@@ -919,6 +1003,9 @@ EngineSettingMutationResult applyStubSettingMutation(
 
 const Map<String, String> _kStubUiPrefKeys = <String, String>{
   'chat_density': 'chatDensity',
+  'show_user_avatar': 'showUserAvatar',
+  'code_syntax_theme_light': 'codeSyntaxThemeLight',
+  'code_syntax_theme_dark': 'codeSyntaxThemeDark',
   'auto_collapse_thinking': 'autoCollapseThinking',
   'confirm_before_regenerating': 'confirmBeforeRegenerating',
   'collapse_long_messages': 'collapseLongMessages',

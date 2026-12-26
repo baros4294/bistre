@@ -168,6 +168,7 @@ Future<ShellHarness> pumpRichPrefsChat(
       'thinking_text': kPrefsThinking,
     },
   );
+  gw.kvMeta[kUiPrefsKvKey] = jsonEncode(prefs.toJson());
   final shell = await ShellHarness.pump(
     tester,
     gateway: gw,
@@ -175,7 +176,6 @@ Future<ShellHarness> pumpRichPrefsChat(
     locale: locale,
     settle: false,
   );
-  await shell.controller.saveUiPrefs(prefs, quiet: true);
   await tester.pumpAndSettle(const Duration(milliseconds: 250));
   return shell;
 }

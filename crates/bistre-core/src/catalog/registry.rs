@@ -84,11 +84,17 @@ impl Modality {
 }
 
 /// A set of [`Modality`] values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[serde(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ModalitySet(u8);
 
 impl ModalitySet {
+    pub(crate) const fn bits(self) -> u8 {
+        self.0
+    }
+
+    pub(crate) const fn from_bits(bits: u8) -> Self {
+        Self(bits)
+    }
     #[must_use]
     pub fn of(items: &[Modality]) -> Self {
         let mut set = Self::default();
@@ -120,8 +126,7 @@ impl<'a> FromIterator<&'a str> for ModalitySet {
 
 /// Optional service-tier and long-context pricing rates stored out-of-line on [`ModelRates`]
 /// so the common single-tier path stays compact on the stack and in the catalog table.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct TierRates {
     /// Catalog priority-tier rates (micro-USD per 1M tokens) when reported.
     pub priority_input_per_mtok: Option<i64>,
@@ -172,8 +177,7 @@ impl TierRates {
 
 /// Integer rates in micro-USD (per one million tokens unless the field says otherwise),
 /// limits, and modalities of one model.
-#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct ModelRates {
     pub input_per_mtok: i64,
     pub output_per_mtok: i64,
@@ -215,7 +219,6 @@ pub(crate) struct ModelRates {
     /// Micro-USD per provider code session (`OpenAI` code interpreter container).
     pub per_code_session_micros: Option<i64>,
     /// Optional out-of-line service-tier and long-context pricing rates.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tiers: Option<Box<TierRates>>,
 }
 
@@ -561,8 +564,7 @@ pub(crate) const MAX_MEDIA_CHOICES: usize = 32;
 
 /// What a media model lets the user pick, as the catalog lists it. Empty means the model
 /// offers no choice the catalog names (the provider's default applies).
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ModelExtras {
     /// The first voice the source names for a speech model.
     pub voice: Option<String>,
@@ -788,14 +790,14 @@ pub(crate) struct PricingRegistry {
     sync_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-struct PriceCache {
-    format: u32,
-    fetched_at_ms: i64,
+#[derive(Debug)]
+pub(super) struct PriceCache {
+    pub(super) format: u32,
+    pub(super) fetched_at_ms: i64,
     /// Keyed as in [`RateTable::merge_gaps`].
-    rates: HashMap<String, ModelRates>,
-    extras: HashMap<String, ModelExtras>,
-    namespaces: BTreeSet<String>,
+    pub(super) rates: HashMap<String, ModelRates>,
+    pub(super) extras: HashMap<String, ModelExtras>,
+    pub(super) namespaces: BTreeSet<String>,
 }
 
 impl Default for PricingRegistry {
@@ -826,8 +828,9 @@ impl PricingRegistry {
                 let text = std::str::from_utf8(&bytes).map_err(
                     |err| tracing::debug!(%err, "price cache unreadable; rebuilt on sync"),
                 )?;
-                serde_json::from_str::<PriceCache>(text)
-                    .map_err(|err| tracing::debug!(%err, "price cache unreadable; rebuilt on sync"))
+                super::registry_cache_codec::decode_price_cache(text).ok_or_else(|| {
+                    tracing::debug!("price cache unreadable; rebuilt on sync");
+                })
             });
         if let Ok(cache) = cache
             && cache.format == PRICE_CACHE_FORMAT
@@ -859,7 +862,7 @@ impl PricingRegistry {
             extras: table.extras.clone(),
             namespaces: table.namespaces.clone(),
         };
-        let written = serde_json::to_vec(&cache)
+        let written = super::registry_cache_codec::encode_price_cache(&cache)
             .map_err(std::io::Error::other)
             .and_then(|bytes| bistre_protocol::atomic_write_bytes(path, &bytes));
         if let Err(err) = written {

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -82,8 +83,11 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
     if (widget.isChatCap) {
       await ctrl.setActiveChatSpendLimitMicros(newCapMicros);
     } else {
-      await ctrl.updateSettings(
-        ctrl.settings.copyWith(walletDailyCeilingMicros: newCapMicros),
+      await ctrl.applySettingMutation(
+        EngineSettingMutation.intValue(
+          'wallet_daily_ceiling_micros',
+          newCapMicros,
+        ),
       );
     }
     if (!ctrl.disposed && ctrl.lastDiagnosticKey == null) {

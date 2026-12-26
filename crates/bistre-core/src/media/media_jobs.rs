@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use bistre_protocol::{BistreResult, MoneyMicros};
 use bistre_storage::StorageHandle;
-use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::media_wire::VideoApi;
 
@@ -20,7 +20,7 @@ const MAX_VIDEO_JOBS: usize = 16;
 const MAX_RESUME_AGE_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// One submitted video job, keyed by the user message it answers.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct VideoJob {
     pub(crate) run_id: String,
     pub(crate) thread_id: String,
@@ -33,23 +33,73 @@ pub(crate) struct VideoJob {
     pub(crate) booked_micros: i64,
     pub(crate) started_ms: i64,
     /// Whether a launch already booked the cost; only a booked job is resumed.
-    #[serde(default)]
     pub(crate) booked: bool,
+}
+
+fn job_from_value(v: &Value) -> Option<VideoJob> {
+    let m = v.as_object()?;
+    let s = |k: &str| m.get(k)?.as_str().map(str::to_owned);
+    let api = match m.get("api")?.as_str()? {
+        "videos" => VideoApi::Videos,
+        "tasks" => VideoApi::Tasks,
+        _ => return None,
+    };
+    Some(VideoJob {
+        run_id: s("run_id")?,
+        thread_id: s("thread_id")?,
+        parent_id: s("parent_id")?,
+        provider_id: s("provider_id")?,
+        model: s("model")?,
+        api,
+        job: s("job")?,
+        booked_micros: m.get("booked_micros")?.as_i64()?,
+        started_ms: m.get("started_ms")?.as_i64()?,
+        booked: m.get("booked").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
+fn job_to_value(j: &VideoJob) -> Value {
+    let api = match j.api {
+        VideoApi::Videos => "videos",
+        VideoApi::Tasks => "tasks",
+    };
+    json!({
+        "run_id": j.run_id,
+        "thread_id": j.thread_id,
+        "parent_id": j.parent_id,
+        "provider_id": j.provider_id,
+        "model": j.model,
+        "api": api,
+        "job": j.job,
+        "booked_micros": j.booked_micros,
+        "started_ms": j.started_ms,
+        "booked": j.booked,
+    })
 }
 
 fn load(storage: &StorageHandle) -> BistreResult<Vec<VideoJob>> {
     let Some(raw) = storage.get_kv_meta(JOBS_KEY)? else {
         return Ok(Vec::new());
     };
-    serde_json::from_str(&raw).map_err(|_| crate::tool_spill::err_io("video_jobs_parse"))
+    let val: Value =
+        serde_json::from_str(&raw).map_err(|_| crate::tool_spill::err_io("video_jobs_parse"))?;
+    let arr = val
+        .as_array()
+        .ok_or_else(|| crate::tool_spill::err_io("video_jobs_parse"))?;
+    arr.iter()
+        .map(|item| {
+            job_from_value(item).ok_or_else(|| crate::tool_spill::err_io("video_jobs_parse"))
+        })
+        .collect()
 }
 
 fn save(storage: &StorageHandle, jobs: &[VideoJob]) -> BistreResult<()> {
     if jobs.is_empty() {
         return storage.delete_kv_meta(JOBS_KEY.to_owned());
     }
+    let arr: Vec<Value> = jobs.iter().map(job_to_value).collect();
     let raw =
-        serde_json::to_string(jobs).map_err(|_| crate::tool_spill::err_io("video_jobs_write"))?;
+        serde_json::to_string(&arr).map_err(|_| crate::tool_spill::err_io("video_jobs_write"))?;
     storage.set_kv_meta(JOBS_KEY.to_owned(), raw)
 }
 

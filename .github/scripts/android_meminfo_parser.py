@@ -162,8 +162,30 @@ def format_meminfo_stdout(median_kb: dict[str, int | None]) -> str:
     return " | ".join(parts)
 
 
-def format_meminfo_markdown(median_kb: dict[str, int | None]) -> str:
+def format_meminfo_markdown(
+    median_kb: dict[str, int | None],
+    baseline_median_kb: dict[str, int | None] | None = None,
+) -> str:
     """Format a Markdown table of per-category median PSS for GitHub Actions summaries."""
+    if baseline_median_kb is not None:
+        lines = [
+            "| PSS Category | Bistre (KB) | Bistre (MiB) | ColoredBox (KB) | Delta (KB) |",
+            "| --- | ---: | ---: | ---: | ---: |",
+        ]
+        for key, label in CATEGORY_ORDER:
+            val = median_kb.get(key)
+            base_val = baseline_median_kb.get(key)
+            val_kb_str = f"`{val}`" if isinstance(val, int) else "`n/a`"
+            val_mib_str = f"`{val / 1024.0:.1f}`" if isinstance(val, int) else "`n/a`"
+            base_str = f"`{base_val}`" if isinstance(base_val, int) else "`n/a`"
+            if isinstance(val, int) and isinstance(base_val, int):
+                delta_str = f"`{val - base_val:+d}`"
+            else:
+                delta_str = "`n/a`"
+            lines.append(
+                f"| `{label}` | {val_kb_str} | {val_mib_str} | {base_str} | {delta_str} |"
+            )
+        return "\n".join(lines) + "\n"
     lines = [
         "| PSS Category | Median (KB) | Median (MiB) |",
         "| --- | ---: | ---: |",

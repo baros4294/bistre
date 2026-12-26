@@ -406,8 +406,8 @@ void registerSlashDispatchAndForkTests() {
       await withShell(t, gw: gw, (s) async {
         Future<void> ms(int d) => t.pump(Duration(milliseconds: d));
         Future<void> setVis(String v) async {
-          await s.controller.saveUiPrefs(
-            s.controller.uiPrefs.copyWith(messageNavVisibility: v),
+          await s.controller.applySettingMutation(
+            EngineSettingMutation.textValue('message_nav_visibility', v),
             quiet: true,
           );
           await t.pumpAndSettle();

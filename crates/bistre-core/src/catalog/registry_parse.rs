@@ -4,10 +4,9 @@
 //! multi-megabyte list never becomes a full `serde_json::Value` tree. An entry or field of
 //! unexpected shape is skipped instead of failing the whole list.
 
-use std::collections::BTreeMap;
-
 use bistre_protocol::ReasoningEffort;
 use serde::Deserialize;
+use serde_json::{Value, value::RawValue};
 
 use crate::effort_levels::EffortSet;
 use crate::registry::{
@@ -15,145 +14,34 @@ use crate::registry::{
     parse_decimal_scaled,
 };
 
-struct Lenient<T>(Option<T>);
-
-impl<'de, T: serde::de::DeserializeOwned> Deserialize<'de> for Lenient<T> {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let raw = Box::<serde_json::value::RawValue>::deserialize(deserializer)?;
-        match serde_json::from_str::<T>(raw.get()) {
-            Ok(v) => Ok(Self(Some(v))),
-            Err(_) => Ok(Self(None)),
-        }
-    }
-}
-
-impl<T> Lenient<T> {
-    fn get(self) -> Option<T> {
-        self.0
-    }
-}
-
-type Field<T> = Option<Lenient<T>>;
-
-fn field<T>(f: Field<T>) -> Option<T> {
-    f.and_then(Lenient::get)
-}
-
-/// A price as JSON text or number; numbers are kept as their shortest decimal text.
-struct Decimal(String);
-
-impl<'de> Deserialize<'de> for Decimal {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let raw = Box::<serde_json::value::RawValue>::deserialize(deserializer)?;
-        let text = raw.get().trim();
-        if text.starts_with('"') {
-            let s: String = serde_json::from_str(text).map_err(serde::de::Error::custom)?;
-            return Ok(Self(s));
-        }
-        let n: serde_json::Number = serde_json::from_str(text).map_err(serde::de::Error::custom)?;
-        Ok(Self(n.to_string()))
-    }
-}
-
-impl Decimal {
-    fn scaled(&self, scale: u32) -> Option<i64> {
-        parse_decimal_scaled(&self.0, scale)
-    }
-}
-
-/// Per-token USD price → micro-USD per 1M tokens (`× 10^12`); the same scale turns a
-/// per-character price into micro-USD per 1M characters.
-fn per_million(f: Field<Decimal>) -> Option<i64> {
-    field(f).and_then(|d| d.scaled(12))
-}
-
-/// A non-negative JSON integer that fits `u32` (context limits).
-fn count(f: Field<u64>) -> Option<u32> {
-    let Ok(v) = u32::try_from(field(f)?) else {
-        return None;
-    };
-    Some(v)
-}
-
 fn modalities(names: Option<Vec<String>>) -> Option<ModalitySet> {
     names.map(|n| n.iter().map(String::as_str).collect())
 }
 
 #[derive(Deserialize)]
-struct ListDoc {
+struct RawDataDoc {
     #[serde(default)]
-    data: Vec<Lenient<ListItem>>,
+    data: Vec<Box<RawValue>>,
 }
 
-#[derive(Deserialize)]
-struct ListItem {
-    id: String,
-    pricing: Field<ListPricing>,
-    context_length: Field<u64>,
-    architecture: Field<Architecture>,
-    top_provider: Field<TopProvider>,
-    /// Request parameters the model accepts (`"reasoning"` when it can think).
-    supported_parameters: Field<Vec<String>>,
-    supported_voices: Field<Vec<String>>,
+fn raw_to_map(raw: &RawValue) -> Option<JsonMap> {
+    match serde_json::from_str::<Value>(raw.get()) {
+        Ok(Value::Object(map)) => Some(map),
+        _ => None,
+    }
 }
 
-#[derive(Deserialize)]
-struct Architecture {
-    input_modalities: Field<Vec<String>>,
-    output_modalities: Field<Vec<String>>,
+fn map_obj<'a>(map: &'a JsonMap, key: &str) -> Option<&'a JsonMap> {
+    map.get(key)?.as_object()
 }
 
-#[derive(Deserialize)]
-struct TopProvider {
-    max_completion_tokens: Field<u64>,
-}
-
-#[derive(Deserialize)]
-struct ListPricing {
-    prompt: Field<Decimal>,
-    completion: Field<Decimal>,
-    input_cache_read: Field<Decimal>,
-    input_cache_write: Field<Decimal>,
-    input_cache_write_1h: Field<Decimal>,
-}
-
-#[derive(Deserialize)]
-struct VideoDoc {
-    #[serde(default)]
-    data: Vec<Lenient<VideoItem>>,
-}
-
-#[derive(Deserialize)]
-struct VideoItem {
-    id: String,
-    pricing_skus: Field<BTreeMap<String, Lenient<Decimal>>>,
-    supported_durations: Field<Vec<i64>>,
-    supported_aspect_ratios: Field<Vec<String>>,
-    supported_resolutions: Field<Vec<String>>,
-}
-
-#[derive(Deserialize)]
-struct ImageDoc {
-    #[serde(default)]
-    data: Vec<Lenient<ImageItem>>,
-}
-
-#[derive(Deserialize)]
-struct ImageItem {
-    id: String,
-    architecture: Field<Architecture>,
-    supported_parameters: Field<ImageParams>,
-}
-
-#[derive(Deserialize)]
-struct ImageParams {
-    aspect_ratio: Field<EnumParam>,
-    resolution: Field<EnumParam>,
-}
-
-#[derive(Deserialize)]
-struct EnumParam {
-    values: Field<Vec<String>>,
+fn map_i64_vec(map: &JsonMap, key: &str) -> Option<Vec<i64>> {
+    let arr = map.get(key)?.as_array()?;
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        out.push(item.as_i64()?);
+    }
+    Some(out)
 }
 
 /// A catalog's picture shape: `<w>:<h>` with plain decimals (`9:19.5`).
@@ -185,7 +73,7 @@ fn choices(values: Option<Vec<String>>, valid: fn(&str) -> bool) -> Vec<String> 
     out
 }
 
-type JsonMap = serde_json::Map<String, serde_json::Value>;
+type JsonMap = serde_json::Map<String, Value>;
 
 fn map_str<'a>(map: &'a JsonMap, key: &str) -> Option<&'a str> {
     map.get(key)?.as_str()
@@ -212,10 +100,10 @@ fn map_strings(map: &JsonMap, key: &str) -> Option<Vec<String>> {
     Some(out)
 }
 
-fn value_decimal_scaled(val: &serde_json::Value, scale: u32) -> Option<i64> {
+fn value_decimal_scaled(val: &Value, scale: u32) -> Option<i64> {
     match val {
-        serde_json::Value::String(s) => parse_decimal_scaled(s, scale),
-        serde_json::Value::Number(n) => parse_decimal_scaled(&n.to_string(), scale),
+        Value::String(s) => parse_decimal_scaled(s, scale),
+        Value::Number(n) => parse_decimal_scaled(&n.to_string(), scale),
         _ => None,
     }
 }
@@ -276,37 +164,38 @@ fn utf8_body(body: &[u8]) -> serde_json::Result<&str> {
 }
 
 fn parse_openrouter(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>> {
-    let doc: ListDoc = serde_json::from_str(utf8_body(body)?)?;
+    let doc: RawDataDoc = serde_json::from_str(utf8_body(body)?)?;
     Ok(doc
         .data
-        .into_iter()
-        .filter_map(Lenient::get)
+        .iter()
+        .filter_map(|raw| raw_to_map(raw))
         .filter_map(|item| {
-            let p = field(item.pricing)?;
-            let arch = field(item.architecture);
+            let id = map_str(&item, "id")?.to_owned();
+            let p = map_obj(&item, "pricing")?;
+            let arch = map_obj(&item, "architecture");
             let (input_mods, output_mods) = arch.map_or((None, None), |a| {
                 (
-                    modalities(field(a.input_modalities)),
-                    modalities(field(a.output_modalities)),
+                    modalities(map_strings(a, "input_modalities")),
+                    modalities(map_strings(a, "output_modalities")),
                 )
             });
             let (input, output) = token_rates(
                 output_mods,
-                per_million(p.prompt),
-                per_million(p.completion),
+                map_per_million(p, "prompt"),
+                map_per_million(p, "completion"),
             )?;
-            let reasoning =
-                field(item.supported_parameters).map(|f| f.iter().any(|t| t == "reasoning"));
+            let reasoning = map_strings(&item, "supported_parameters")
+                .map(|f| f.iter().any(|t| t == "reasoning"));
             let rates = ModelRates {
                 input_per_mtok: input,
                 output_per_mtok: output,
-                cached_input_per_mtok: per_million(p.input_cache_read),
-                cache_write_per_mtok: per_million(p.input_cache_write),
-                cache_write_1h_per_mtok: per_million(p.input_cache_write_1h),
-                context_tokens: count(item.context_length).filter(|&c| c > 0),
+                cached_input_per_mtok: map_per_million(p, "input_cache_read"),
+                cache_write_per_mtok: map_per_million(p, "input_cache_write"),
+                cache_write_1h_per_mtok: map_per_million(p, "input_cache_write_1h"),
+                context_tokens: map_count(&item, "context_length").filter(|&c| c > 0),
                 reasoning,
-                max_output_tokens: field(item.top_provider)
-                    .and_then(|t| count(t.max_completion_tokens))
+                max_output_tokens: map_obj(&item, "top_provider")
+                    .and_then(|t| map_count(t, "max_completion_tokens"))
                     .filter(|&c| c > 0),
                 input_modalities: input_mods,
                 output_modalities: output_mods,
@@ -314,10 +203,11 @@ fn parse_openrouter(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>> {
             };
             Some(CatalogEntry {
                 namespace: Some("openrouter".to_owned()),
-                id: item.id,
+                id,
                 rates,
                 extras: ModelExtras {
-                    voice: field(item.supported_voices).and_then(|v| v.into_iter().next()),
+                    voice: map_strings(&item, "supported_voices")
+                        .and_then(|v| v.into_iter().next()),
                     ..ModelExtras::default()
                 },
             })
@@ -327,29 +217,26 @@ fn parse_openrouter(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>> {
 
 /// Per-second SKUs are the keys naming a second; `cents_` keys are in US cents. The reserve
 /// uses the dearest one (an upper bound over resolutions and audio on or off).
-fn dearest_per_second_micros(skus: BTreeMap<String, Lenient<Decimal>>) -> Option<i64> {
-    skus.into_iter()
+fn dearest_per_second_micros(skus: &JsonMap) -> Option<i64> {
+    skus.iter()
         .filter(|(key, _)| key.contains("second"))
         .filter_map(|(key, value)| {
-            let price = value.get()?;
-            if key.starts_with("cents_") {
-                price.scaled(4)
-            } else {
-                price.scaled(6)
-            }
+            let scale = if key.starts_with("cents_") { 4 } else { 6 };
+            value_decimal_scaled(value, scale)
         })
         .max()
 }
 
 fn parse_openrouter_videos(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>> {
-    let doc: VideoDoc = serde_json::from_str(utf8_body(body)?)?;
+    let doc: RawDataDoc = serde_json::from_str(utf8_body(body)?)?;
     Ok(doc
         .data
-        .into_iter()
-        .filter_map(Lenient::get)
-        .map(|item| {
+        .iter()
+        .filter_map(|raw| raw_to_map(raw))
+        .filter_map(|item| {
+            let id = map_str(&item, "id")?.to_owned();
             // A negative length (`-1`) means the model picks; it is no choice.
-            let mut lengths: Vec<u32> = field(item.supported_durations)
+            let mut lengths: Vec<u32> = map_i64_vec(&item, "supported_durations")
                 .into_iter()
                 .flatten()
                 .filter_map(|s| match u32::try_from(s) {
@@ -361,46 +248,55 @@ fn parse_openrouter_videos(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>>
             lengths.dedup();
             lengths.truncate(MAX_MEDIA_CHOICES);
             let longest = lengths.last().copied();
-            CatalogEntry {
+            Some(CatalogEntry {
                 namespace: Some("openrouter".to_owned()),
-                id: item.id,
+                id,
                 rates: ModelRates {
-                    per_video_second_micros: field(item.pricing_skus)
+                    per_video_second_micros: map_obj(&item, "pricing_skus")
                         .and_then(dearest_per_second_micros),
                     max_video_seconds: longest,
                     output_modalities: Some(ModalitySet::of(&[Modality::Video])),
                     ..ModelRates::default()
                 },
                 extras: ModelExtras {
-                    aspect_ratios: choices(field(item.supported_aspect_ratios), is_aspect_ratio),
-                    resolutions: choices(field(item.supported_resolutions), is_resolution),
+                    aspect_ratios: choices(
+                        map_strings(&item, "supported_aspect_ratios"),
+                        is_aspect_ratio,
+                    ),
+                    resolutions: choices(
+                        map_strings(&item, "supported_resolutions"),
+                        is_resolution,
+                    ),
                     durations_s: lengths,
                     voice: None,
                 },
-            }
+            })
         })
         .collect())
 }
 
 fn parse_openrouter_images(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>> {
-    let doc: ImageDoc = serde_json::from_str(utf8_body(body)?)?;
+    let doc: RawDataDoc = serde_json::from_str(utf8_body(body)?)?;
     Ok(doc
         .data
-        .into_iter()
-        .filter_map(Lenient::get)
-        .map(|item| {
-            let arch = field(item.architecture);
+        .iter()
+        .filter_map(|raw| raw_to_map(raw))
+        .filter_map(|item| {
+            let id = map_str(&item, "id")?.to_owned();
+            let arch = map_obj(&item, "architecture");
             let (input_mods, output_mods) = arch.map_or((None, None), |a| {
                 (
-                    modalities(field(a.input_modalities)),
-                    modalities(field(a.output_modalities)),
+                    modalities(map_strings(a, "input_modalities")),
+                    modalities(map_strings(a, "output_modalities")),
                 )
             });
-            let params = field(item.supported_parameters);
-            let values = |p: Option<EnumParam>| p.and_then(|e| field(e.values));
-            let (ratios, sizes) = params.map_or((None, None), |p| {
-                (values(field(p.aspect_ratio)), values(field(p.resolution)))
-            });
+            let params = map_obj(&item, "supported_parameters");
+            let enum_values = |k: &str| {
+                params
+                    .and_then(|p| map_obj(p, k))
+                    .and_then(|e| map_strings(e, "values"))
+            };
+            let (ratios, sizes) = (enum_values("aspect_ratio"), enum_values("resolution"));
             // This list has no prices: a model that also writes text gets only its choices
             // here, never a zero token price.
             let media_only = output_mods.is_some_and(|m| !m.contains(Modality::Text));
@@ -413,16 +309,16 @@ fn parse_openrouter_images(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>>
             } else {
                 ModelRates::default()
             };
-            CatalogEntry {
+            Some(CatalogEntry {
                 namespace: Some("openrouter".to_owned()),
-                id: item.id,
+                id,
                 rates,
                 extras: ModelExtras {
                     aspect_ratios: choices(ratios, is_aspect_ratio),
                     resolutions: choices(sizes, is_resolution),
                     ..ModelExtras::default()
                 },
-            }
+            })
         })
         .collect())
 }
@@ -571,9 +467,27 @@ fn litellm_entry(key: String, spec: &JsonMap) -> Option<CatalogEntry> {
 }
 
 fn parse_litellm(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>> {
-    let doc: BTreeMap<String, Lenient<JsonMap>> = serde_json::from_str(utf8_body(body)?)?;
-    Ok(doc
-        .into_iter()
-        .filter_map(|(id, spec)| litellm_entry(id, &spec.get()?))
-        .collect())
+    struct LiteLlmVisitor;
+    impl<'de> serde::de::Visitor<'de> for LiteLlmVisitor {
+        type Value = Vec<CatalogEntry>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a JSON object mapping model ids to specs")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut out = Vec::new();
+            while let Some((id, raw)) = map.next_entry::<String, Box<RawValue>>()? {
+                if let Some(spec) = raw_to_map(&raw)
+                    && let Some(entry) = litellm_entry(id, &spec)
+                {
+                    out.push(entry);
+                }
+            }
+            Ok(out)
+        }
+    }
+    let mut de = serde_json::Deserializer::from_str(utf8_body(body)?);
+    serde::Deserializer::deserialize_map(&mut de, LiteLlmVisitor)
 }

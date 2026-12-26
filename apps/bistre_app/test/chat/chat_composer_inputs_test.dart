@@ -421,8 +421,8 @@ void main() {
 
     await withShell(t, (s) async {
       final ctrl = s.controller;
-      await ctrl.updateSettings(
-        ctrl.settings.copyWith(sendOnEnter: false),
+      await ctrl.applySettingMutation(
+        const EngineSettingMutation.boolValue('send_on_enter', false),
         quiet: true,
       );
       await t.pumpAndSettle();

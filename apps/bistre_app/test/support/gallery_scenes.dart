@@ -131,8 +131,8 @@ class GalleryShooter {
       fixtures: fixtures,
     );
     if (theme != null) {
-      await ctrl.updateSettings(
-        ctrl.settings.copyWith(theme: theme),
+      await ctrl.applySettingMutation(
+        EngineSettingMutation.textValue('theme', theme),
         quiet: true,
       );
     }
