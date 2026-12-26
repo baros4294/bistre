@@ -1,6 +1,7 @@
 package dev.bistre.bistre_app
 
 import android.app.Application
+import android.util.Log
 import io.flutter.FlutterInjector
 
 /**
@@ -11,6 +12,7 @@ import io.flutter.FlutterInjector
  */
 class BistreApplication : Application() {
     override fun onCreate() {
+        Log.i("BistrePerf", "[BISTRE_PERF] phase=process_start epoch_ms=${System.currentTimeMillis()}")
         super.onCreate()
         FlutterInjector.instance().flutterLoader().startInitialization(this)
     }

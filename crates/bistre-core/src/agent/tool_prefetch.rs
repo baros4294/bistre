@@ -64,6 +64,8 @@ pub(crate) async fn prefetch_parallel_reads(
         return out;
     };
     if calls.len() < 2
+        || services.tool_transport.is_some()
+        || services.replay_recorder.is_some()
         || catalog.policy_unreadable
         || verified.claims().trust_preset == TrustPreset::Off
         || verified.claims().trust_preset == TrustPreset::Strict

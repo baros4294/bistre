@@ -954,6 +954,7 @@ pub(crate) async fn execute_tool_batch(
                 );
             }
             Err(err) => {
+                cancelled |= cancel_flag.load(Ordering::SeqCst);
                 let end_state = if cancelled && !replay_safe {
                     ToolIntentState::Indeterminate
                 } else {
