@@ -18,7 +18,7 @@ impl InProcessEngine {
         self.list_run_steps(run_id: String) -> Vec<RunStepRecord> => off_worker(&self.storage, move |s| s.list_run_steps(&run_id)).await;
         self.list_pending_steering(thread_id: String) -> Vec<SteeringMessage> => self.storage.list_pending_steering(&thread_id);
         self.delete_steering(steering_id: String) -> () => self.storage.delete_steering_message(steering_id);
-        self.enqueue_steering(thread_id: String, content: String, lane: SteeringLane) -> SteeringMessage => { let run_id = self.storage.list_agent_runs(Some(&thread_id), true, 1)?.into_iter().next().map(|r| r.id); let msg = self.storage.enqueue_steering_message(thread_id.clone(), run_id, &content, "[]".to_owned(), lane)?; self.emit_steering_queue_changed(&thread_id, lane == SteeringLane::Steer)?; Ok(msg) };
+        self.enqueue_steering(thread_id: String, content: String, lane: SteeringLane, attachments: Vec<crate::AttachmentInput>, context_items: Vec<bistre_protocol::ResolvedContextItem>) -> SteeringMessage => self.enqueue_steering_inner(&thread_id, &content, lane, &attachments, &context_items);
         self.promote_steering(steering_id: String) -> Option<SteeringMessage> => { let p = self.storage.promote_steering_lane(steering_id, SteeringLane::Steer)?; if let Some(ref m) = p { self.emit_steering_queue_changed(&m.thread_id, true)?; } Ok(p) };
         self.take_steering_message(thread_id: String, steering_id: Option<String>) -> Option<SteeringMessage> => { let p = self.storage.take_pending_steering_message(thread_id.clone(), steering_id)?; if p.is_some() { self.emit_steering_queue_changed(&thread_id, false)?; } Ok(p) };
         self.power_guard_status() -> PowerGuardStatus => Ok(self.power.status());
@@ -63,12 +63,16 @@ impl InProcessEngine {
         self.discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport => { let r = mcp::discover_mcp_server_with_vault(&self.mcp_http, &server, &self.vault).await?; let sb = self.load_mcp_bearer(&server.id); let eff = crate::mcp_refresh::effective_bearer_token(&self.vault, &server.id, sb.as_deref()); crate::mcp_refresh::store_tools(&self.storage, &server.id, &r.tools, utc_now_unix_ms(), &crate::mcp_refresh::auth_context(eff.as_deref())); Ok(r) };
         self.set_kv_meta(key: String, value: String) -> () => { self.revoke_approvals_for_key(&key); let v = if key == "agent.mcp_servers" { mcp::mcp_engine::prepare_mcp_servers_kv_write(&self.storage, &self.vault, &self.mcp_http, value)? } else { value }; let tray = matches!(key.as_str(), "settings.ui_prefs" | "settings.tray_labels"); self.storage.set_kv_meta(key, v)?; if tray { self.tray_config_changed.notify_waiters(); } Ok(()) };
         self.shutdown() -> () => self.shutdown_inner().await;
-        self.notify_power_event(event: SystemPowerEvent) -> u32 => { let (power, storage, events_tx) = (std::sync::Arc::clone(&self.power), std::sync::Arc::clone(&self.storage), self.events_tx.clone()); let actions = crate::off_worker::blocking(move || reconcile_power_event_parts(&power, &storage, &events_tx, event)).await?; Ok(self.finish_power_reconcile(&actions)) };
+        self.notify_power_event(event: SystemPowerEvent) -> u32 => self.notify_power_event_inner(event).await;
         self.context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> crate::ContextBreakdown => self.context_breakdown_inner(thread_id, leaf_node_id, draft).await;
         self.prune_thread_context(thread_id: String, keep_recent_turns: u32, target_tokens: Option<u64>) -> crate::PruneThreadContextResult => { let prices = self.pricing.snapshot(); let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| { let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m); crate::context_prune::prune_thread_context(s, Some(&dir), &thread_id, keep_recent_turns, target_tokens, &rates) }).await };
     }
 
-    fn emit_steering_queue_changed(&self, thread_id: &str, wake: bool) -> BistreResult<()> {
+    pub(crate) fn emit_steering_queue_changed(
+        &self,
+        thread_id: &str,
+        wake: bool,
+    ) -> BistreResult<()> {
         let pending_count =
             u32::try_from(self.storage.list_pending_steering(thread_id)?.len()).unwrap_or(u32::MAX);
         emit_logged(
@@ -86,12 +90,147 @@ impl InProcessEngine {
         Ok(())
     }
 
+    async fn notify_power_event_inner(&self, event: SystemPowerEvent) -> BistreResult<u32> {
+        if matches!(
+            event,
+            SystemPowerEvent::WillSuspend | SystemPowerEvent::OsTimeoutImminent
+        ) {
+            self.quiesce_workers_for_suspend_async().await;
+        }
+        let (power, storage, events_tx) = (
+            std::sync::Arc::clone(&self.power),
+            std::sync::Arc::clone(&self.storage),
+            self.events_tx.clone(),
+        );
+        let live_threads = self.live_worker_threads();
+        let actions = crate::off_worker::blocking(move || {
+            reconcile_power_event_parts(&power, &storage, &events_tx, event, &live_threads)
+        })
+        .await?;
+        Ok(self.finish_power_reconcile(&actions))
+    }
+
     /// Reconciles durable runs and publishes `PowerStatusChanged` without re-broadcasting to
     /// `PowerCoordinator::subscribe()` so OS watcher tasks never feed back into themselves.
     pub fn reconcile_power_event(&self, event: SystemPowerEvent) -> BistreResult<u32> {
-        let actions =
-            reconcile_power_event_parts(&self.power, &self.storage, &self.events_tx, event)?;
+        if matches!(
+            event,
+            SystemPowerEvent::WillSuspend | SystemPowerEvent::OsTimeoutImminent
+        ) {
+            self.quiesce_workers_for_suspend_sync();
+        }
+        let live_threads = self.live_worker_threads();
+        let actions = reconcile_power_event_parts(
+            &self.power,
+            &self.storage,
+            &self.events_tx,
+            event,
+            &live_threads,
+        )?;
         Ok(self.finish_power_reconcile(&actions))
+    }
+
+    fn live_worker_threads(&self) -> std::collections::HashSet<String> {
+        lock_or_recover(&self.cancellations, "cancellations")
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    fn suspendable_live_threads(&self) -> Vec<String> {
+        let live = self.live_worker_threads();
+        if live.is_empty() {
+            return Vec::new();
+        }
+        let now_ms = utc_now_unix_ms();
+        match self.storage.list_agent_runs(None, true, 100) {
+            Ok(runs) => runs
+                .into_iter()
+                .filter(|run| {
+                    live.contains(&run.thread_id)
+                        && (run.status == bistre_protocol::RunStatus::Running
+                            || (run.status == bistre_protocol::RunStatus::BackoffWait
+                                && run.retry_after_ms.is_none_or(|t| t <= now_ms)))
+                })
+                .map(|run| run.thread_id)
+                .collect(),
+            Err(_) => live.into_iter().collect(),
+        }
+    }
+
+    fn signal_suspend_workers(
+        &self,
+        threads: &[String],
+    ) -> Vec<tokio::sync::watch::Receiver<bool>> {
+        if threads.is_empty() {
+            return Vec::new();
+        }
+        let cancels = lock_or_recover(&self.cancellations, "cancellations");
+        for tid in threads {
+            if let Some(flag) = cancels.get(tid) {
+                crate::providers::trigger_cancel(flag);
+            }
+        }
+        drop(cancels);
+        let wakers = lock_or_recover(&self.wakers, "wakers");
+        for tid in threads {
+            if let Some(wake) = wakers.get(tid) {
+                wake.notify_one();
+            }
+        }
+        drop(wakers);
+        let done_map = lock_or_recover(&self.run_done, "run_done");
+        threads
+            .iter()
+            .filter_map(|tid| done_map.get(tid).cloned())
+            .filter(|done| !*done.borrow())
+            .collect()
+    }
+
+    async fn quiesce_workers_for_suspend_async(&self) {
+        let threads = self.suspendable_live_threads();
+        let waiters = self.signal_suspend_workers(&threads);
+        if waiters.is_empty() {
+            return;
+        }
+        let deadline = tokio::time::Instant::now() + SUSPEND_QUIESCE_TIMEOUT;
+        for mut done in waiters {
+            if tokio::time::timeout_at(deadline, done.wait_for(|d| *d))
+                .await
+                .is_err()
+            {
+                tracing::warn!("live run worker did not quiesce before suspend grace elapsed");
+                break;
+            }
+        }
+    }
+
+    fn quiesce_workers_for_suspend_sync(&self) {
+        let threads = self.suspendable_live_threads();
+        let waiters = self.signal_suspend_workers(&threads);
+        if waiters.is_empty() {
+            return;
+        }
+        if let Ok(handle) = tokio::runtime::Handle::try_current()
+            && handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
+        {
+            tokio::task::block_in_place(|| {
+                handle.block_on(async {
+                    let deadline = tokio::time::Instant::now() + SUSPEND_QUIESCE_TIMEOUT;
+                    for mut done in waiters {
+                        if tokio::time::timeout_at(deadline, done.wait_for(|d| *d))
+                            .await
+                            .is_err()
+                        {
+                            tracing::warn!(
+                                "live run worker did not quiesce before suspend grace elapsed"
+                            );
+                            break;
+                        }
+                    }
+                });
+            });
+        }
     }
 
     fn finish_power_reconcile(&self, actions: &[agent::RecoveryAction]) -> u32 {
@@ -264,7 +403,10 @@ impl InProcessEngine {
     }
 }
 
-fn resolve_latest_branch_node(nodes: &[NodeRecord], root_id: Option<&str>) -> Option<String> {
+pub(crate) fn resolve_latest_branch_node(
+    nodes: &[NodeRecord],
+    root_id: Option<&str>,
+) -> Option<String> {
     let Some(root) = root_id else {
         return nodes.last().map(|n| n.id.clone());
     };
@@ -310,16 +452,26 @@ fn fail_auto_resume_with(
     }
 }
 
+const SUSPEND_QUIESCE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
 fn reconcile_power_event_parts(
     power: &crate::PowerCoordinator,
     storage: &bistre_storage::StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     event: SystemPowerEvent,
+    live_worker_threads: &std::collections::HashSet<String>,
 ) -> BistreResult<Vec<agent::RecoveryAction>> {
     power.record_system_event(event);
     let settings = storage.load_settings()?;
     let spent = storage.sum_wallet_spend_since_micros(utc_day_start_unix_ms())?;
-    agent::handle_power_event(storage, &settings, events_tx, event, spent)
+    agent::handle_power_event(
+        storage,
+        &settings,
+        events_tx,
+        event,
+        spent,
+        live_worker_threads,
+    )
 }
 
 impl InProcessEngine {
