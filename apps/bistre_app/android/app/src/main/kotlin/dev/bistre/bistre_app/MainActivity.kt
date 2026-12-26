@@ -254,7 +254,30 @@ class MainActivity : FlutterActivity() {
     override fun onFlutterUiDisplayed() {
         super.onFlutterUiDisplayed()
         scheduleFirstFrameBootstrapRelease()
-        if (postFramePrewarmStarted) return
+    }
+
+    private fun scheduleFirstFrameBootstrapRelease() {
+        if (firstFrameDrawCompleted) {
+            deliverPendingFirstFrameResult()
+            startPostFramePrewarm()
+            return
+        }
+        if (firstFrameReleaseScheduled) return
+        firstFrameReleaseScheduled = true
+        // Wait for the Choreographer traversal that runs Flutter's OnPreDrawListener and
+        // ViewRootImpl.reportDrawFinished() so ActivityTaskManager logs Displayed before
+        // Dart starts FFI/l10n/engine bootstrap or native prewarm runs dlopen/Keystore/IO.
+        Choreographer.getInstance().postFrameCallback {
+            lifecycleCoordinator.postMain {
+                firstFrameDrawCompleted = true
+                deliverPendingFirstFrameResult()
+                startPostFramePrewarm()
+            }
+        }
+    }
+
+    private fun startPostFramePrewarm() {
+        if (postFramePrewarmStarted || isDestroyed || isFinishing) return
         postFramePrewarmStarted = true
         listenForDrops()
         val appContext = applicationContext
@@ -276,24 +299,6 @@ class MainActivity : FlutterActivity() {
                 SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SHARED_PASTE_DIR))
                 pruneStaleAudioTempFiles(appContext.cacheDir)
                 SafWorkspaceMirror.pruneStaleTermuxStaging(appContext)
-            }
-        }
-    }
-
-    private fun scheduleFirstFrameBootstrapRelease() {
-        if (firstFrameDrawCompleted) {
-            deliverPendingFirstFrameResult()
-            return
-        }
-        if (firstFrameReleaseScheduled) return
-        firstFrameReleaseScheduled = true
-        // Wait for the Choreographer traversal that runs Flutter's OnPreDrawListener and
-        // ViewRootImpl.reportDrawFinished() so ActivityTaskManager logs Displayed before
-        // Dart starts FFI/l10n/engine bootstrap on the merged Platform/UI thread.
-        Choreographer.getInstance().postFrameCallback {
-            lifecycleCoordinator.postMain {
-                firstFrameDrawCompleted = true
-                deliverPendingFirstFrameResult()
             }
         }
     }

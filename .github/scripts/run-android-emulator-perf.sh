@@ -222,7 +222,7 @@ for ((run = 1; run <= perf_runs; run++)); do
   if [ -n "$perf_trace" ]; then
     printf '[run %s/%s] trace:\n%s\n' "$run" "$perf_runs" "$perf_trace"
   fi
-  diag_trace="$(printf '%s\n' "$raw_logcat" | grep -E 'flutter|Impeller|Vulkan|EGL|SurfaceControl|Displayed|BISTRE_PERF' | tail -n 60 || true)"
+  diag_trace="$(printf '%s\n' "$raw_logcat" | grep -E 'flutter|Impeller|Vulkan|EGL|SurfaceControl|Bistre|Displayed|BISTRE_PERF' | tail -n 60 || true)"
   diag_log_traces+=("$diag_trace")
 
   sleep "$settle_secs"
@@ -272,7 +272,7 @@ if [ "$median_pss_kb" -gt "$idle_pss_hard_fail_kb" ]; then
   failures=$((failures + 1))
 fi
 if [ "$failures" -gt 0 ]; then
-  echo "Diagnostic Android logcat (flutter|Impeller|Vulkan|EGL|SurfaceControl|Displayed|BISTRE_PERF):" >&2
+  echo "Diagnostic Android logcat (flutter|Impeller|Vulkan|EGL|SurfaceControl|Bistre|Displayed|BISTRE_PERF):" >&2
   for ((idx = 0; idx < ${#diag_log_traces[@]}; idx++)); do
     if [ -n "${diag_log_traces[$idx]}" ]; then
       printf '[run %s/%s] diagnostic logcat:\n%s\n' "$((idx + 1))" "$perf_runs" "${diag_log_traces[$idx]}" >&2

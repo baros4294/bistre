@@ -213,10 +213,32 @@ class MainActivityTest {
         activity.onFlutterUiDisplayed()
         activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
 
-        assertEquals("TLS verifier must init once after onFlutterUiDisplayed", 1, tlsInitCalls.get())
-        assertEquals("Baseline profile write must run once after onFlutterUiDisplayed", 1, profileInstallCalls.get())
-        assertTrue("Vault key must be prewarmed after onFlutterUiDisplayed", wrappedFile.exists())
-        assertFalse("Stale cache must be pruned after onFlutterUiDisplayed", staleFile.exists())
+        assertEquals(
+            "TLS verifier must stay deferred until firstFrameDrawCompleted",
+            0,
+            tlsInitCalls.get(),
+        )
+        assertEquals(
+            "Baseline profile write must stay deferred until firstFrameDrawCompleted",
+            0,
+            profileInstallCalls.get(),
+        )
+        assertFalse(
+            "Vault key must stay deferred until firstFrameDrawCompleted",
+            wrappedFile.exists(),
+        )
+        assertTrue(
+            "Stale cache pruning must stay deferred until firstFrameDrawCompleted",
+            staleFile.exists(),
+        )
+
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
+
+        assertEquals("TLS verifier must init once after firstFrameDrawCompleted", 1, tlsInitCalls.get())
+        assertEquals("Baseline profile write must run once after firstFrameDrawCompleted", 1, profileInstallCalls.get())
+        assertTrue("Vault key must be prewarmed after firstFrameDrawCompleted", wrappedFile.exists())
+        assertFalse("Stale cache must be pruned after firstFrameDrawCompleted", staleFile.exists())
 
         val keyOutcome = messenger.invokeAsync("dev.bistre.app/vault_key", "obtainDataKey")
         assertTrue("Expected prewarmed vault key success, got $keyOutcome", keyOutcome is ChannelOutcome.Success)
@@ -258,6 +280,7 @@ class MainActivityTest {
         assertEquals(1, tlsInitCalls.get())
 
         activity.onFlutterUiDisplayed()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
         activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
         assertEquals("onFlutterUiDisplayed must not re-init TLS verifier", 1, tlsInitCalls.get())
     }
