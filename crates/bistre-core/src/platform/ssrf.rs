@@ -203,8 +203,13 @@ impl PublicWebTransport {
             }
             None => client.get(parsed).headers(headers),
         };
-        let resp = req.timeout(max_open).send().await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_connect")
+        let resp = req.timeout(max_open).send().await.map_err(|err| {
+            let detail = if err.is_timeout() {
+                "mcp_timeout"
+            } else {
+                "mcp_connect"
+            };
+            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, detail)
         })?;
         if resp.status().is_redirection() {
             return Err(blocked("redirect_refused"));

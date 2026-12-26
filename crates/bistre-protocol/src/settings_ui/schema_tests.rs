@@ -81,12 +81,23 @@ fn projection_splits_subpage_sections_cleanly() -> Result<(), Box<dyn std::error
         vec![SettingId::PersistentMode]
     );
     let sleep = sec("agent.sleep")?;
-    assert!(!sleep.rows.iter().any(|r| r.id == SettingId::PersistentMode));
-    assert!(
-        sleep
-            .rows
-            .iter()
-            .any(|r| r.id == SettingId::DaemonKeepAliveWhenActive)
+    assert_eq!(
+        sleep.rows.iter().map(|r| r.id).collect::<Vec<_>>(),
+        vec![
+            SettingId::KeepAwakeWhileRunning,
+            SettingId::WindowsKeepAwakeOnBattery,
+            SettingId::DaemonKeepAliveWhenActive,
+            SettingId::UnattendedPolicy,
+            SettingId::AndroidKeepReady,
+        ]
+    );
+    let device = sec("agent.device")?;
+    assert_eq!(
+        device.rows.iter().map(|r| r.id).collect::<Vec<_>>(),
+        vec![
+            SettingId::ComputerUseEnabled,
+            SettingId::TermuxBridgeEnabled,
+        ]
     );
     let budget = sec("trust.budget")?;
     assert_eq!(

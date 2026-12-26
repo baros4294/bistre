@@ -69,4 +69,19 @@ impl StorageHandle {
         )?;
         Ok((rows.len(), rows.into_iter().sum()))
     }
+
+    /// Pauses the single-writer SQLite actor thread until `wait_release` returns, invoking
+    /// `on_enter` once the writer thread is parked so tests can deterministically hold a
+    /// SQLite write barrier during run teardown.
+    pub fn hold_write_barrier_for_test(
+        &self,
+        on_enter: impl FnOnce() + Send + 'static,
+        wait_release: impl FnOnce() + Send + 'static,
+    ) -> BistreResult<()> {
+        self.write(move |_conn| {
+            on_enter();
+            wait_release();
+            Ok(())
+        })
+    }
 }
