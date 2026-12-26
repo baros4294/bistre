@@ -100,7 +100,9 @@ async fn parse_json_response(resp: HttpResponse) -> BistreResult<Value> {
     let status = resp.status().as_u16();
     let bytes = read_bounded(resp).await?;
     if !(200..300).contains(&status) {
-        let words = crate::finish::provider_reason(&String::from_utf8_lossy(&bytes));
+        let words = crate::finish::provider_reason(&String::from_utf8_lossy(&bytes))
+            .map(|r| crate::finish::sanitize_reason(&crate::diag_log::redact_secrets(&r)))
+            .filter(|r| !r.is_empty());
         let detail = if matches!(status, 404 | 405) {
             format!("media_http_{status}")
         } else {

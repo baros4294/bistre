@@ -589,3 +589,149 @@ fn anthropic_delta_requires_both_frame_and_delta_type() {
         None
     );
 }
+
+#[test]
+fn plain_json_fallbacks_mark_terminal_preserve_finish_usage()
+-> Result<(), Box<dyn std::error::Error>> {
+    let run_plain =
+        |dialect: ProviderDialect, body: &str| -> Result<StreamState, Box<dyn std::error::Error>> {
+            let mut sse = crate::sse::SseFramer::new();
+            let mut frames = sse.push_frames(body.as_bytes())?;
+            frames.extend(sse.finish_frames());
+            let mut st = StreamState::default();
+            for frame in &frames {
+                st.handle_frame(dialect, frame, &mut |_| {}, &mut |_| {});
+            }
+            crate::long_decode::finish_stream(dialect, &mut st)?;
+            Ok(st)
+        };
+
+    let anth = run_plain(
+        ProviderDialect::Anthropic,
+        r#"{"id":"msg_1","type":"message","stop_reason":"max_tokens","content":[{"type":"text","text":"cut"}],"usage":{"input_tokens":10,"output_tokens":5}}"#,
+    )?;
+    assert!(anth.terminal.is_seen());
+    assert!(!anth.out.interrupted);
+    assert_eq!(anth.out.finish, Some(FinishKind::Length));
+
+    let oai = run_plain(
+        ProviderDialect::OpenAi,
+        r#"{"id":"resp_1","object":"response","status":"completed","output":[{"type":"web_search_call","id":"ws_1","status":"completed"},{"type":"message","content":[{"type":"output_text","text":"found"}]}],"usage":{"input_tokens":12,"output_tokens":6}}"#,
+    )?;
+    assert!(oai.terminal.is_seen());
+    assert!(!oai.out.interrupted);
+    assert_eq!(oai.out.finish, Some(FinishKind::Stop));
+    assert_eq!(oai.out.usage.web_searches, 1);
+
+    let gem = run_plain(
+        ProviderDialect::GoogleGemini,
+        r#"{"id":"int_1","status":"completed","outputs":[{"type":"text","text":"done"}],"usage":{"input_tokens":8,"output_tokens":4}}"#,
+    )?;
+    assert!(gem.terminal.is_seen());
+    assert!(!gem.out.interrupted);
+    assert_eq!(gem.out.finish, Some(FinishKind::Stop));
+    Ok(())
+}
+
+#[test]
+fn streaming_error_frame_redacts_provider_api_key() {
+    let secret = ["AI", "zaSyTestSecretKey1234567890123456"].concat();
+    let frame = crate::sse::SseFrame {
+        id: None,
+        event: Some("error".to_owned()),
+        data: format!(
+            r#"{{"error":{{"type":"authentication_error","message":"Rejected key {secret}"}}}}"#
+        ),
+    };
+    let mut st = StreamState::default();
+    st.handle_frame(
+        ProviderDialect::GoogleGemini,
+        &frame,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    let reason = st.out.error_reason.as_deref().unwrap_or("");
+    assert!(reason.contains("[REDACTED]"), "{reason}");
+    assert!(!reason.contains(&secret), "{reason}");
+
+    let raw_frame = crate::sse::SseFrame {
+        id: None,
+        event: Some("error".to_owned()),
+        data: format!("invalid api key {secret}"),
+    };
+    let mut st_raw = StreamState::default();
+    st_raw.handle_frame(
+        ProviderDialect::GoogleGemini,
+        &raw_frame,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    let raw_reason = st_raw.out.error_reason.as_deref().unwrap_or("");
+    assert!(raw_reason.contains("[REDACTED]"), "{raw_reason}");
+    assert!(!raw_reason.contains(&secret), "{raw_reason}");
+}
+
+#[test]
+fn openai_completed_drops_unrepairable_pending_tool_json() {
+    let mut st = StreamState::default();
+    let frames = [
+        r#"{"type":"response.output_item.added","output_index":0,"item":{"id":"fc_1","type":"function_call","call_id":"call_bad","name":"shell"}}"#,
+        r#"{"type":"response.function_call_arguments.delta","output_index":0,"item_id":"fc_1","delta":"{\"cmd\": [1, 2}"}"#,
+        r#"{"type":"response.output_item.added","output_index":1,"item":{"id":"fc_2","type":"function_call","call_id":"call_str","name":"read"}}"#,
+        r#"{"type":"response.function_call_arguments.delta","output_index":1,"item_id":"fc_2","delta":"{\"path\": \"unterminated"}"#,
+        r#"{"type":"response.completed","response":{"id":"resp_bad","output":[]}}"#,
+    ];
+    for f in frames {
+        st.handle_payload(ProviderDialect::OpenAi, f, &mut |_| {}, &mut |_| {});
+    }
+    st.finalize(ProviderDialect::OpenAi);
+    assert_eq!(st.out.tool_calls.len(), 0);
+    assert!(st.out.dropped_incomplete_tool_calls);
+}
+
+#[test]
+fn gemini_media_only_eof_preserves_image_as_interrupted() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut st = StreamState::default();
+    let chunk = r#"{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"iVBORw0KGgo="}}]}}]}"#;
+    st.handle_payload(
+        ProviderDialect::GoogleGemini,
+        chunk,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    assert!(st.has_media());
+    crate::long_decode::finish_stream(ProviderDialect::GoogleGemini, &mut st)?;
+    assert_eq!(st.out.media.len(), 1);
+    assert!(st.out.interrupted);
+    Ok(())
+}
+
+#[test]
+fn gemini_step_delta_function_call_preserves_step_start_meta() {
+    let mut st = StreamState::default();
+    let frames = [
+        r#"{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"call_g1","name":"read","thought_signature":"sig_g1"}}"#,
+        r#"{"event_type":"step.delta","index":0,"delta":{"type":"function_call","arguments":{"path":"src/lib.rs"}}}"#,
+        r#"{"event_type":"interaction.requires_action","interaction":{"id":"int_2","status":"requires_action"}}"#,
+    ];
+    for f in frames {
+        st.handle_payload(ProviderDialect::GoogleGemini, f, &mut |_| {}, &mut |_| {});
+    }
+    st.finalize(ProviderDialect::GoogleGemini);
+    assert_eq!(st.out.tool_calls.len(), 1);
+    assert_eq!(
+        st.out.tool_calls.first().map(|c| (
+            c.call_id.as_str(),
+            c.name.as_str(),
+            c.arguments_json.as_str(),
+            c.thought_signature.as_deref(),
+        )),
+        Some((
+            "call_g1",
+            "read",
+            r#"{"path":"src/lib.rs"}"#,
+            Some("sig_g1"),
+        ))
+    );
+}

@@ -411,3 +411,24 @@ fn dag_projection_fails_closed_for_missing_node_id() -> TestResult {
     assert_eq!(err.key, DiagnosticKey::StorageNotFound);
     Ok(())
 }
+
+#[test]
+fn auto_retryable_ignores_transient_substring_in_reason() {
+    use crate::error_policy::{FailureKind, failure_error};
+
+    let bad_req = failure_error(
+        FailureKind::BadRequest,
+        400,
+        None,
+        Some("unknown field transient_id in request"),
+    );
+    assert!(!is_auto_retryable(&bad_req));
+
+    let transient = failure_error(
+        FailureKind::Transient,
+        400,
+        None,
+        Some("server is busy, please try again later"),
+    );
+    assert!(is_auto_retryable(&transient));
+}

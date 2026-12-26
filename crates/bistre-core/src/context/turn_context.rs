@@ -45,7 +45,7 @@ pub(crate) fn is_auto_retryable(err: &BistreError) -> bool {
         DiagnosticKey::ProviderRateLimited | DiagnosticKey::ProviderStreamInterrupted => true,
         DiagnosticKey::ProviderRequestFailed => err.detail_code.as_deref().is_some_and(|d| {
             d == "connect"
-                || d.contains("transient")
+                || d.split(';').any(|part| part == "transient")
                 || d.starts_with("http_5")
                 || d.starts_with("http_408")
                 || d.starts_with("http_409")
