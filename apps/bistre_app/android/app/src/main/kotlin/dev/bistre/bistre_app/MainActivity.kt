@@ -1407,7 +1407,13 @@ class MainActivity : FlutterActivity() {
                     if (hook != null) {
                         hook(appContext)
                     } else {
+                        val dlopenStartMs = SystemClock.elapsedRealtime()
                         System.loadLibrary("bistre_ffi")
+                        val dlopenDurMs = SystemClock.elapsedRealtime() - dlopenStartMs
+                        Log.i(
+                            "BistrePerf",
+                            "[BISTRE_PERF] phase=ffi_dlopen epoch_ms=${System.currentTimeMillis()} dur_ms=$dlopenDurMs",
+                        )
                         val initialized = nativeInitTlsVerifier(appContext)
                         if (initialized) {
                             SafWorkspaceMirror.markNativeLibraryLoaded()

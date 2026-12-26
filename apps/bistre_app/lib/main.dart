@@ -111,6 +111,9 @@ Directory? _findRepoRoot(Directory start) {
 
 Future<void> main(List<String> args) async {
   final bootClock = Stopwatch()..start();
+  debugPrint(
+    '[BISTRE_PERF] phase=dart_isolate_ready epoch_ms=${DateTime.now().millisecondsSinceEpoch}',
+  );
   WidgetsFlutterBinding.ensureInitialized();
   // Bound decoded image memory (8 MiB normal on 8 GB hosts; lowered to 4 MiB on < 4 GB).
   PaintingBinding.instance.imageCache
@@ -192,7 +195,7 @@ VoidCallback scheduleBootstrapAfterFirstFrame({
   WidgetsBinding.instance.addPostFrameCallback((_) {
     if (bootClock != null) {
       debugPrint(
-        '[BISTRE_PERF] first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
+        '[BISTRE_PERF] phase=first_frame epoch_ms=${DateTime.now().millisecondsSinceEpoch} first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
       );
     }
     if (!isAndroid) {

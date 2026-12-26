@@ -733,7 +733,7 @@ async fn provider_advanced_model_overrides_feed_limits() -> TestResult {
         .await?;
     diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
     let seen = server.finish().await;
-    let body: serde_json::Value = serde_json::from_slice(&seen.first().ok_or("no request")?.body)?;
+    let body: serde_json::Value = seen.first().ok_or("no request")?.body_json()?;
     assert_eq!(
         body.get("max_tokens"),
         Some(&serde_json::json!(1234)),
@@ -789,7 +789,7 @@ async fn a_thinking_level_the_model_lacks_steps_down_to_one_it_has() -> TestResu
         .await?;
     diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
     let seen = server.finish().await;
-    let body: serde_json::Value = serde_json::from_slice(&seen.first().ok_or("no request")?.body)?;
+    let body: serde_json::Value = seen.first().ok_or("no request")?.body_json()?;
     // User-selected or provider-default effort passes verbatim without silent catalog clamping.
     assert_eq!(
         body.get("reasoning_effort"),
@@ -814,7 +814,7 @@ async fn provider_advanced_default_thinking_effort_reaches_the_wire() -> TestRes
         .await?;
     diagnostics_until_finished(&mut rx, &chat.thread_id).await?;
     let seen = server.finish().await;
-    let body: serde_json::Value = serde_json::from_slice(&seen.first().ok_or("no request")?.body)?;
+    let body: serde_json::Value = seen.first().ok_or("no request")?.body_json()?;
     assert_eq!(
         body.get("reasoning_effort"),
         Some(&serde_json::json!("high")),

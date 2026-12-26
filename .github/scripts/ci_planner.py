@@ -125,6 +125,21 @@ CALLGRIND_TRIGGER_FILES: Set[str] = {
     ".guard/callgrind_baseline.json",
 }
 
+ANDROID_PERF_TRIGGER_PREFIXES = (
+    "android/",
+    "apps/bistre_app/android/",
+    "crates/bistre-ffi/",
+    "apps/bistre_app/lib/",
+)
+
+ANDROID_PERF_TRIGGER_FILES: Set[str] = {
+    "Cargo.lock",
+    "Cargo.toml",
+    "rust-toolchain.toml",
+    ".github/scripts/run-android-emulator-perf.sh",
+    ".github/workflows/ci.yml",
+}
+
 ALL_JOBS: List[str] = [
     "guard-and-lint",
     "workflow-security",
@@ -467,6 +482,7 @@ def plan_single_pr(
             "dart_guard": True,
             "rust_full_workspace": True,
             "rust_callgrind": True,
+            "android_perf": True,
         }
 
     if files and all(is_non_guarded_doc(f) for f in files):
@@ -476,6 +492,7 @@ def plan_single_pr(
             "dart_guard": False,
             "rust_full_workspace": False,
             "rust_callgrind": False,
+            "android_perf": False,
         }
 
     rev = build_reverse_crate_graph(crates_graph)
@@ -511,6 +528,7 @@ def plan_single_pr(
     has_dart_guard = False
     has_rust_full_workspace = flags["touches_lockfile"]
     has_rust_callgrind = False
+    has_android_perf = "bistre-ffi" in impacted_crates
     has_ffi_boundary = flags["touches_ffi_abi"]
     extra_jobs: Set[str] = set()
 
@@ -556,6 +574,8 @@ def plan_single_pr(
             has_flutter_ui = has_desktop_linux = has_desktop_windows = True
             has_android = has_guard_lint = has_ffi_boundary = True
             has_dart_guard = has_rust_full_workspace = has_rust_callgrind = True
+        if f.startswith(ANDROID_PERF_TRIGGER_PREFIXES) or f in ANDROID_PERF_TRIGGER_FILES or f.startswith(".cargo/"):
+            has_android_perf = True
         if f.startswith(CALLGRIND_TRIGGER_PREFIXES) or f in CALLGRIND_TRIGGER_FILES:
             has_rust_callgrind = True
             has_rust_linux = True
@@ -586,6 +606,10 @@ def plan_single_pr(
         if f.startswith("apps/bistre_app/linux/") or f.startswith("packaging/linux/"):
             has_desktop_linux = True
             has_guard_lint = True
+        if f.startswith("test/goldens/") or "/test/goldens/" in f:
+            has_flutter_ui = True
+            has_guard_lint = True
+            has_dart_guard = True
         if (
             (
                 f.startswith("apps/")
@@ -670,6 +694,7 @@ def plan_single_pr(
         "dart_guard": has_dart_guard,
         "rust_full_workspace": has_rust_full_workspace,
         "rust_callgrind": has_rust_callgrind,
+        "android_perf": has_android_perf,
     }
 
 
@@ -718,6 +743,7 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
     dart_guard = bool(plan.get("dart_guard", True))
     rust_full_workspace = bool(plan.get("rust_full_workspace", True))
     rust_callgrind = bool(plan.get("rust_callgrind", False))
+    android_perf = bool(plan.get("android_perf", "android-arm64-16kb" in jobs))
     impacted = [] if rust_full_workspace else list(plan.get("impacted_crates", []))
     return {
         "security": str("workflow-security" in jobs).lower(),
@@ -733,6 +759,7 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
         "desktop_windows": str(desktop_windows).lower(),
         "desktop_os_matrix": json.dumps(desktop_os, separators=(",", ":")),
         "android": str("android-arm64-16kb" in jobs).lower(),
+        "android_perf": str(android_perf).lower(),
         "dart_guard": str(dart_guard).lower(),
         "rust_full_workspace": str(rust_full_workspace).lower(),
         "rust_callgrind": str(rust_callgrind).lower(),
@@ -802,6 +829,7 @@ def main() -> int:
             "dart_guard": True,
             "rust_full_workspace": True,
             "rust_callgrind": True,
+            "android_perf": True,
         }
     else:
         files = [

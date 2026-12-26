@@ -47,11 +47,14 @@ if(MSVC)
   # Restrict static OS DLL lookup strictly to the application directory and System32:
   # 0x0A00 = LOAD_LIBRARY_SEARCH_APPLICATION_DIR (0x200) | LOAD_LIBRARY_SEARCH_SYSTEM32 (0x800).
   # Delay-load Media Foundation and OLE Automation so they stay unmapped while idle.
+  # Enable Release WPO/LTCG, dead-code/COMDAT folding, and suppress PDB emission in runner/Release.
+  target_compile_options(${BINARY_NAME} PRIVATE "$<$<CONFIG:Release>:/GL>")
   target_link_libraries(${BINARY_NAME} PRIVATE "delayimp.lib")
   target_link_options(${BINARY_NAME} PRIVATE
     "/DEPENDENTLOADFLAG:0x0A00"
     "/DELAYLOAD:mfplat.dll"
     "/DELAYLOAD:oleaut32.dll"
+    "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF;/LTCG;/DEBUG:NONE>"
   )
 endif()
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")

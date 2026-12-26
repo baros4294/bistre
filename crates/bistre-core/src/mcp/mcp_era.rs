@@ -3,9 +3,12 @@
 //! `resultType` / Multi Round-Trip Requests (`MRTR`), bounded tool discovery, and the per-server
 //! HTTP era cache with init locks and auth epochs.
 
-use std::collections::{BTreeMap, HashMap};
+#[cfg(feature = "desktop-host")]
+use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::ops::RangeInclusive;
 use std::sync::{Arc, LazyLock, Mutex};
+#[cfg(feature = "desktop-host")]
 use std::time::Duration;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
@@ -15,6 +18,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use crate::mcp::{MCP_PROTOCOL_2026, McpServerConfig};
 
 /// How long the stdio probe waits for `server/discover`; silence means a legacy server.
+#[cfg(feature = "desktop-host")]
 pub(crate) const MCP_DISCOVER_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 /// JSON-RPC error codes the MCP spec reserves for itself (`UnsupportedProtocolVersion` = `-32022`).
 const MCP_SPEC_ERROR_CODES: RangeInclusive<i64> = -32099..=-32020;
@@ -95,10 +99,17 @@ pub(crate) fn canonicalize_tools_bounded(
             })
         })
         .collect();
-    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out.sort_by(cmp_mcp_tool_by_name);
     out.dedup_by(|a, b| a.name == b.name);
     out.truncate(MAX_MCP_TOOLS_PER_SERVER);
     out
+}
+
+pub(crate) fn cmp_mcp_tool_by_name(
+    a: &crate::mcp::McpDiscoveredTool,
+    b: &crate::mcp::McpDiscoveredTool,
+) -> std::cmp::Ordering {
+    a.name.cmp(&b.name)
 }
 
 pub(crate) use crate::mcp::mcp_support::{BoundedLru, wrap_mcp_result};
@@ -106,6 +117,7 @@ use crate::mcp::mcp_support::{keyed_async_lock, mcp_err};
 
 /// Stable session fingerprint for a stdio MCP server config using a BLAKE3 digest of the sorted
 /// resolved `env` map (never plaintext env secrets).
+#[cfg(feature = "desktop-host")]
 #[must_use]
 pub(crate) fn stdio_session_fingerprint(
     server: &McpServerConfig,

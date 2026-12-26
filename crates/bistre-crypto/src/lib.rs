@@ -26,6 +26,7 @@ mod windows_child_win32;
 use std::path::Path;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+#[cfg(feature = "minisign")]
 use minisign_verify::{PublicKey, Signature};
 use sha2::{Digest, Sha256};
 #[cfg(windows)]
@@ -106,6 +107,7 @@ pub fn sha256_file(path: &Path) -> std::io::Result<(String, u64)> {
 ///
 /// Rejects legacy (non-prehashed) signatures unless explicitly encoded as valid minisign format,
 /// enforcing strict Ed25519 verification with zero external C crypto dependencies.
+#[cfg(feature = "minisign")]
 pub fn verify_minisign_bytes(
     public_key_b64: &str,
     payload: &[u8],

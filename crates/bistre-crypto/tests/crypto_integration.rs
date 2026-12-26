@@ -4,9 +4,9 @@ use bistre_crypto::env_scrub::{SCRUBBED_ENV_SUFFIXES, SCRUBBED_EXACT_ENV_VARS};
 use bistre_crypto::snapshot_cipher::{
     SNAPSHOT_MAGIC, decrypt_snapshot, derive_snapshot_key, encrypt_snapshot,
 };
-use bistre_crypto::{
-    LocalSecretVault, Sha256Stream, VaultKey, sha256_file, sha256_hex, verify_minisign_bytes,
-};
+#[cfg(feature = "minisign")]
+use bistre_crypto::verify_minisign_bytes;
+use bistre_crypto::{LocalSecretVault, Sha256Stream, VaultKey, sha256_file, sha256_hex};
 use bistre_protocol::{DiagnosticKey, atomic_write_bytes};
 use tempfile::tempdir;
 
@@ -36,6 +36,7 @@ fn sha256_hex_stream_file_agree_chunks() -> TestResult {
     Ok(())
 }
 
+#[cfg(feature = "minisign")]
 #[test]
 fn verify_minisign_rejects_malformed_key_sig() {
     let bad_pk = verify_minisign_bytes("not-base64-pk", b"manifest", "sig");

@@ -739,8 +739,62 @@ fn size_check_enforces_budgets_and_fails_on_oversized_artifacts() -> Result<(), 
         report
             .measurements
             .iter()
-            .all(|m| m.status == SizeStatus::Ok)
+            .all(|m| m.status == SizeStatus::Ok && m.top_files.is_empty())
     );
+    Ok(())
+}
+
+#[test]
+fn size_check_formats_top_files_breakdown_on_bundle_failure() -> Result<(), String> {
+    use crate::size_check::{
+        DESKTOP_BUNDLE_BUDGET_BYTES, DESKTOP_BUNDLE_HARD_FAIL_BYTES, FileSizeEntry,
+        SizeMeasurement, SizeReport, SizeStatus, TargetPlatform, format_size_report,
+        top_directory_files,
+    };
+
+    assert_eq!(DESKTOP_BUNDLE_BUDGET_BYTES, 33 * 1024 * 1024);
+    assert_eq!(DESKTOP_BUNDLE_HARD_FAIL_BYTES, 38 * 1024 * 1024);
+
+    let root = crate::io_util::create_scratch_dir("bistre_tool_top_files_test")?;
+    crate::io_util::write_string(&root.join("data/app.so"), &"a".repeat(4096))?;
+    crate::io_util::write_string(&root.join("flutter_windows.dll"), &"b".repeat(8192))?;
+    crate::io_util::write_string(&root.join("bistre_app.exe"), &"c".repeat(1024))?;
+    crate::io_util::write_string(&root.join("data/tiny.txt"), "x")?;
+    let top = top_directory_files(&root, 2)?;
+    let _ = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        top,
+        vec![
+            FileSizeEntry {
+                path: "flutter_windows.dll".to_owned(),
+                bytes: 8192,
+            },
+            FileSizeEntry {
+                path: "data/app.so".to_owned(),
+                bytes: 4096,
+            },
+        ]
+    );
+
+    let report = SizeReport {
+        platform: TargetPlatform::Windows,
+        measurements: vec![SizeMeasurement {
+            name: "release_bundle_windows".to_owned(),
+            path: "apps/bistre_app/build/windows/x64/runner/Release".to_owned(),
+            bytes: DESKTOP_BUNDLE_HARD_FAIL_BYTES + 1024,
+            budget_bytes: DESKTOP_BUNDLE_BUDGET_BYTES,
+            hard_fail_bytes: DESKTOP_BUNDLE_HARD_FAIL_BYTES,
+            status: SizeStatus::Fail,
+            top_files: top,
+        }],
+        failures: 1,
+    };
+    let formatted = format_size_report(&report);
+    assert!(formatted.contains("top 2 files in apps/bistre_app/build/windows/x64/runner/Release:"));
+    assert!(formatted.contains("flutter_windows.dll"));
+    assert!(formatted.contains("data/app.so"));
+    assert!(formatted.contains("size-check: FAIL (1 budget violation(s))"));
     Ok(())
 }
 
@@ -1869,6 +1923,55 @@ fn perf_hard_fails_when_daemon_memory_or_chat_ready_is_missing() {
 }
 
 #[test]
+fn perf_headless_linux_env_isolates_llvmpipe_without_affecting_gpu_hosts() -> Result<(), String> {
+    use std::fs;
+
+    use crate::io_util::create_scratch_dir;
+    use crate::perf::{build_release_app_env, linux_has_drm_render_node};
+    use crate::size_check::TargetPlatform;
+
+    let root = create_scratch_dir("perf_drm_test")?;
+    let missing = root.join("no_dri");
+    assert!(!linux_has_drm_render_node(&missing));
+
+    let card_only = root.join("dri_card_only");
+    fs::create_dir_all(&card_only).map_err(|e| e.to_string())?;
+    let _card_file = fs::File::create(card_only.join("card0")).map_err(|e| e.to_string())?;
+    assert!(!linux_has_drm_render_node(&card_only));
+
+    let with_render = root.join("dri_gpu");
+    fs::create_dir_all(&with_render).map_err(|e| e.to_string())?;
+    let _render_file =
+        fs::File::create(with_render.join("renderD128")).map_err(|e| e.to_string())?;
+    assert!(linux_has_drm_render_node(&with_render));
+
+    let headless = build_release_app_env(TargetPlatform::Linux, "/d", "/p", false, None, None);
+    assert!(
+        headless
+            .iter()
+            .any(|(k, v)| *k == "GALLIUM_NOOP" && v == "1")
+    );
+
+    let gpu_linux = build_release_app_env(TargetPlatform::Linux, "/d", "/p", true, None, None);
+    assert!(!gpu_linux.iter().any(|(k, _)| *k == "GALLIUM_NOOP"));
+
+    let explicit_noop =
+        build_release_app_env(TargetPlatform::Linux, "/d", "/p", false, Some("0"), None);
+    assert!(!explicit_noop.iter().any(|(k, _)| *k == "GALLIUM_NOOP"));
+
+    let explicit_impeller =
+        build_release_app_env(TargetPlatform::Linux, "/d", "/p", false, None, Some("on"));
+    assert!(!explicit_impeller.iter().any(|(k, _)| *k == "GALLIUM_NOOP"));
+
+    let windows =
+        build_release_app_env(TargetPlatform::Windows, "C:\\d", "C:\\p", false, None, None);
+    assert!(!windows.iter().any(|(k, _)| *k == "GALLIUM_NOOP"));
+
+    fs::remove_dir_all(&root).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[test]
 fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
     let spaced = ["good", " ", "enough"].concat();
     let hyphenated = ["Good", "-", "Enough"].concat();
@@ -1889,10 +1992,10 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
     for path in [
         "SOUL.md",
         "AGENTS.md",
-        "README.md",
-        "CONTRIBUTING.md",
         "docs/ARCHITECTURE.md",
         ".agents/skills/plan/SKILL.md",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        ".github/PULL_REQUEST_TEMPLATE/feature.md",
     ] {
         let mut findings = Vec::new();
         crate::text_checks::scan_text_file(path, &doc, &mut findings);
@@ -1907,16 +2010,34 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
             "unexpected no-buzzword-phrasing lines in {path}: {findings:?}"
         );
         assert!(
-            findings.iter().any(|f| f.rule == "no-buzzword-phrasing"
-                && f.fix_hint.contains("SOUL.md")
-                && f.fix_hint.contains("AGENTS.md")),
-            "expected no-buzzword-phrasing fix hint to point to SOUL.md/AGENTS.md: {findings:?}"
+            findings
+                .iter()
+                .all(|f| f.rule != "no-buzzword-phrasing" || f.fix_hint.contains("SOUL.md")),
+            "expected no-buzzword-phrasing fix hint to point to SOUL.md: {findings:?}"
         );
         assert!(
             findings
                 .iter()
                 .any(|f| f.rule == "no-em-dash" && f.line == 7 && f.fix_hint.contains("SOUL.md")),
             "expected no-em-dash on line 7 with SOUL.md pointer in {path}: {findings:?}"
+        );
+    }
+
+    for out_of_scope in [
+        "README.md",
+        "CONTRIBUTING.md",
+        "crates/bistre-core/src/lib.rs",
+        "apps/bistre_app/lib/main.dart",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(out_of_scope, &doc, &mut findings);
+        assert!(
+            !findings.iter().any(|f| f.rule == "no-buzzword-phrasing"),
+            "out-of-scope file {out_of_scope} must not trigger no-buzzword-phrasing: {findings:?}"
+        );
+        assert!(
+            findings.iter().any(|f| f.rule == "no-em-dash"),
+            "out-of-scope file {out_of_scope} should still check em dashes: {findings:?}"
         );
     }
 
@@ -2102,6 +2223,62 @@ fn workflow_doc_sync_flags_non_pr_jobs_in_pull_request_sections() -> Result<(), 
     assert!(
         ok_findings.is_empty(),
         "expected clean docs/CI_AND_RELEASE.md to pass workflow-doc-sync, got: {ok_findings:?}"
+    );
+    assert!(!crate::workflow_checks::expr_allows_pull_request(
+        "${{ github.event_name == 'push' }}"
+    ));
+    assert!(!crate::workflow_checks::expr_allows_pull_request(
+        "'refs/heads/main' == github.ref"
+    ));
+    assert!(!crate::workflow_checks::expr_allows_pull_request(
+        "!(github.event_name == 'pull_request')"
+    ));
+    assert!(!crate::workflow_checks::expr_allows_pull_request(
+        "github.event_name == 'schedule'"
+    ));
+    assert!(crate::workflow_checks::expr_allows_pull_request(
+        "${{ github.event_name == 'pull_request' || github.event_name == 'push' }}"
+    ));
+    Ok(())
+}
+
+#[test]
+fn settings_ui_parity_requires_explicit_classification_on_every_field() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_settings_ui_parity_test")?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/settings.rs"),
+        concat!(
+            "pub struct AppSettings {\n",
+            "    #[setting(ui_key = \"appearance.theme\")]\n",
+            "    pub theme: String,\n",
+            "    #[setting(internal = \"Window geometry persisted automatically\")]\n",
+            "    pub window_bounds_json: String,\n",
+            "    pub unannotated_field: bool,\n",
+            "    #[setting(ui_key = \"\")]\n",
+            "    pub empty_ui_key: String,\n",
+            "    #[setting(ui_key = \"a.b\", internal = \"conflict\")]\n",
+            "    pub both_classified: bool,\n",
+            "}\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::settings_checks::check_settings_ui_parity(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 3, "expected 3 findings, got: {findings:?}");
+    assert!(findings.iter().all(|f| f.rule == "settings-ui-parity"));
+    assert!(findings.iter().all(|f| f.fix_hint.contains("AGENTS.md")));
+    for bad in ["unannotated_field", "empty_ui_key", "both_classified"] {
+        assert!(
+            findings.iter().any(|f| f.message.contains(bad)),
+            "expected finding for `{bad}`, got: {findings:?}"
+        );
+    }
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.message.contains("theme") || f.message.contains("window_bounds_json"))
     );
     Ok(())
 }

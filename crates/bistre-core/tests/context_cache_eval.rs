@@ -81,7 +81,12 @@ async fn read_http_request(sock: &mut tokio::net::TcpStream) -> CapturedReq {
         }
     }
     let end = header_end.unwrap_or(buf.len());
-    let body = match buf.get(end..).map(serde_json::from_slice) {
+    let body = match buf
+        .get(end..)
+        .and_then(|slice| match std::str::from_utf8(slice) {
+            Ok(text) => Some(serde_json::from_str(text)),
+            Err(_) => None,
+        }) {
         Some(Ok(v)) => v,
         Some(Err(_)) | None => Value::Null,
     };

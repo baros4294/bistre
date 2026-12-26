@@ -268,8 +268,14 @@ fn token_rates(
     }
 }
 
+fn utf8_body(body: &[u8]) -> serde_json::Result<&str> {
+    std::str::from_utf8(body).map_err(|err| {
+        serde_json::Error::io(std::io::Error::new(std::io::ErrorKind::InvalidData, err))
+    })
+}
+
 fn parse_openrouter(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>> {
-    let doc: ListDoc = serde_json::from_slice(body)?;
+    let doc: ListDoc = serde_json::from_str(utf8_body(body)?)?;
     Ok(doc
         .data
         .into_iter()
@@ -335,7 +341,7 @@ fn dearest_per_second_micros(skus: BTreeMap<String, Lenient<Decimal>>) -> Option
 }
 
 fn parse_openrouter_videos(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>> {
-    let doc: VideoDoc = serde_json::from_slice(body)?;
+    let doc: VideoDoc = serde_json::from_str(utf8_body(body)?)?;
     Ok(doc
         .data
         .into_iter()
@@ -376,7 +382,7 @@ fn parse_openrouter_videos(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>>
 }
 
 fn parse_openrouter_images(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>> {
-    let doc: ImageDoc = serde_json::from_slice(body)?;
+    let doc: ImageDoc = serde_json::from_str(utf8_body(body)?)?;
     Ok(doc
         .data
         .into_iter()
@@ -561,7 +567,7 @@ fn litellm_entry(key: String, spec: LiteSpec) -> Option<CatalogEntry> {
 }
 
 fn parse_litellm(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>> {
-    let doc: BTreeMap<String, Lenient<LiteSpec>> = serde_json::from_slice(body)?;
+    let doc: BTreeMap<String, Lenient<LiteSpec>> = serde_json::from_str(utf8_body(body)?)?;
     Ok(doc
         .into_iter()
         .filter_map(|(id, spec)| litellm_entry(id, spec.get()?))

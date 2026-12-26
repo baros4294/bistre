@@ -107,7 +107,7 @@ async fn anthropic_count_tokens_sends_official_payload_headers_and_caches_hit() 
     assert_eq!(req.path, "/v1/messages/count_tokens");
     assert_eq!(req.header("x-api-key"), Some("sk-ant-test-key"));
     assert!(req.header("anthropic-version").is_some());
-    let body: Value = serde_json::from_slice(&req.body)?;
+    let body: Value = req.body_json()?;
     assert_eq!(body.get("model"), Some(&json!("test-reasoning-model")));
     assert!(body.get("system").is_some());
     assert!(body.get("tools").is_some());
@@ -158,7 +158,7 @@ async fn gemini_count_tokens_sends_generate_content_request_and_parses_total_tok
     assert_eq!(req.method, "POST");
     assert_eq!(req.path, "/v1beta/models/test-chat-model:countTokens");
     assert_eq!(req.header("x-goog-api-key"), Some("AIza-test-key"));
-    let body: Value = serde_json::from_slice(&req.body)?;
+    let body: Value = req.body_json()?;
     let inner = body
         .get("generateContentRequest")
         .ok_or("missing generateContentRequest")?;
@@ -216,7 +216,7 @@ async fn openai_responses_input_tokens_sends_bearer_auth_and_parses_count() -> T
     assert_eq!(req.method, "POST");
     assert_eq!(req.path, "/v1/responses/input_tokens");
     assert_eq!(req.header("authorization"), Some("Bearer sk-oai-test-key"));
-    let body: Value = serde_json::from_slice(&req.body)?;
+    let body: Value = req.body_json()?;
     assert_eq!(body.get("model"), Some(&json!("test-reasoning-model")));
     assert!(body.get("input").is_some());
     assert!(body.get("tools").is_some());
