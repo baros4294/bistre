@@ -129,62 +129,76 @@ class FolioController extends FolioControllerBase
     super.pendingCrashReport,
   });
 
-  late final ThreadController threadController = ThreadController(this);
-  late final ComposerDraftController composerDraftController =
-      ComposerDraftController(this);
-  late final MessageMutationController messageMutationController =
-      MessageMutationController(this);
+  final Map<String, Object> _lazyControllers = <String, Object>{};
+
+  T _lazy<T extends Object>(String name, T Function() create) =>
+      (_lazyControllers[name] ??= create()) as T;
+
+  ThreadController get threadController =>
+      _lazy('threadController', () => ThreadController(this));
+  ComposerDraftController get composerDraftController =>
+      _lazy('composerDraftController', () => ComposerDraftController(this));
+  MessageMutationController get messageMutationController =>
+      _lazy('messageMutationController', () => MessageMutationController(this));
   @override
-  late final ThreadBranchController threadBranchController =
-      ThreadBranchController(this);
+  ThreadBranchController get threadBranchController =>
+      _lazy('threadBranchController', () => ThreadBranchController(this));
   @override
-  late final BranchCompareController branchCompareController =
-      BranchCompareController(this);
+  BranchCompareController get branchCompareController =>
+      _lazy('branchCompareController', () => BranchCompareController(this));
   @override
-  late final HistoryWindowController historyWindowController =
-      HistoryWindowController(this);
+  HistoryWindowController get historyWindowController =>
+      _lazy('historyWindowController', () => HistoryWindowController(this));
   @override
-  late final FolioDiagnosticsController diagnosticsController =
-      FolioDiagnosticsController(this);
-  late final ThreadWorkspaceController threadWorkspaceController =
-      ThreadWorkspaceController(this);
-  late final ThreadSearchController threadSearchController =
-      ThreadSearchController(this);
-  late final ThreadTransferController threadTransferController =
-      ThreadTransferController(this);
-  late final ProviderCatalogController providerCatalogController =
-      ProviderCatalogController(this);
-  late final ModelCatalogController modelCatalogController =
-      ModelCatalogController(this);
-  late final AssistantCatalogController assistantCatalogController =
-      AssistantCatalogController(this);
-  late final LibraryController libraryController = LibraryController(this);
-  late final McpController mcpController = McpController(this);
-  late final MemoryCronController memoryCronController = MemoryCronController(
-    this,
+  FolioDiagnosticsController get diagnosticsController =>
+      _lazy('diagnosticsController', () => FolioDiagnosticsController(this));
+  ThreadWorkspaceController get threadWorkspaceController =>
+      _lazy('threadWorkspaceController', () => ThreadWorkspaceController(this));
+  ThreadSearchController get threadSearchController =>
+      _lazy('threadSearchController', () => ThreadSearchController(this));
+  ThreadTransferController get threadTransferController =>
+      _lazy('threadTransferController', () => ThreadTransferController(this));
+  ProviderCatalogController get providerCatalogController =>
+      _lazy('providerCatalogController', () => ProviderCatalogController(this));
+  ModelCatalogController get modelCatalogController =>
+      _lazy('modelCatalogController', () => ModelCatalogController(this));
+  AssistantCatalogController get assistantCatalogController => _lazy(
+    'assistantCatalogController',
+    () => AssistantCatalogController(this),
   );
-  late final OtaStorageController otaStorageController = OtaStorageController(
-    this,
+  LibraryController get libraryController =>
+      _lazy('libraryController', () => LibraryController(this));
+  McpController get mcpController =>
+      _lazy('mcpController', () => McpController(this));
+  MemoryCronController get memoryCronController =>
+      _lazy('memoryCronController', () => MemoryCronController(this));
+  OtaStorageController get otaStorageController =>
+      _lazy('otaStorageController', () => OtaStorageController(this));
+  SettingsController get settingsController =>
+      _lazy('settingsController', () => SettingsController(this));
+  SessionLifecycleController get lifecycleController =>
+      _lazy('lifecycleController', () => SessionLifecycleController(this));
+  HostHandoffController get hostHandoffController =>
+      _lazy('hostHandoffController', () => HostHandoffController(this));
+  EngineEventController get engineEventController =>
+      _lazy('engineEventController', () => EngineEventController(this));
+  ThreadActivationController get threadActivationController => _lazy(
+    'threadActivationController',
+    () => ThreadActivationController(this),
   );
-  late final SettingsController settingsController = SettingsController(this);
-  late final SessionLifecycleController lifecycleController =
-      SessionLifecycleController(this);
-  late final HostHandoffController hostHandoffController =
-      HostHandoffController(this);
-  late final EngineEventController engineEventController =
-      EngineEventController(this);
-  late final ThreadActivationController threadActivationController =
-      ThreadActivationController(this);
-  late final AgentRunController agentRunController = AgentRunController(this);
-  late final ToolApprovalController toolApprovalController =
-      ToolApprovalController(this);
-  late final SessionOpsController sessionOpsController = SessionOpsController(
-    this,
-  );
-  late final AttachmentController attachmentController = AttachmentController(
-    this,
-  );
-  late final VoiceController voiceController = VoiceController(this);
+  AgentRunController get agentRunController =>
+      _lazy('agentRunController', () => AgentRunController(this));
+  ToolApprovalController get toolApprovalController =>
+      _lazy('toolApprovalController', () => ToolApprovalController(this));
+  SessionOpsController get sessionOpsController =>
+      _lazy('sessionOpsController', () => SessionOpsController(this));
+  AttachmentController get attachmentController =>
+      _lazy('attachmentController', () => AttachmentController(this));
+  VoiceController get voiceController =>
+      _lazy('voiceController', () => VoiceController(this));
+
+  @visibleForTesting
+  Set<String> get instantiatedControllers => _lazyControllers.keys.toSet();
 
   static const Duration searchDebounce = ThreadStore.searchDebounce;
 
@@ -220,6 +234,7 @@ class FolioController extends FolioControllerBase
   bool get stagingUpdate => catalog.stagingUpdate;
   bool get installingUpdate => catalog.installingUpdate;
   String? get pendingUpdateVersion => catalog.pendingUpdateVersion;
+  bool get showUpdateBanner => catalog.showUpdateBanner;
   int get readyProviderCount {
     ensureShellStateSynced();
     return shellState.current.readyProviderCount;
@@ -376,25 +391,6 @@ class FolioController extends FolioControllerBase
   );
   void restoreSteeringAttachments(List<EngineNodeAttachment> items) =>
       composerDraftController.restoreSteeringAttachments(items);
-  void openSettings([SettingsTab? tab]) => settingsController.openSettings(tab);
-  void openSettingsAt(
-    SettingsTab tab, {
-    String? sectionKey,
-    String? anchorKey,
-    String? disclosureId,
-    String? settingKey,
-    String? providerId,
-  }) => settingsController.openSettingsAt(
-    tab,
-    sectionKey: sectionKey,
-    anchorKey: anchorKey,
-    disclosureId: disclosureId,
-    settingKey: settingKey,
-    providerId: providerId,
-  );
-  void closeSettings() => settingsController.closeSettings();
-  Future<void> persistCurrentWindowBounds() =>
-      settingsController.persistCurrentWindowBounds();
   Future<void> refreshPrices() => modelCatalogController.refreshPrices();
   Future<void> recordRecentModel(String providerId, String modelId) =>
       modelCatalogController.recordRecentModel(providerId, modelId);

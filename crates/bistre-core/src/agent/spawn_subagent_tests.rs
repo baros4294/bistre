@@ -358,7 +358,7 @@ async fn pre_tool_use_workspace_hook_blocks_subagent_tool_call() -> TestResult {
 async fn daily_wallet_ceiling_zero_halts_subagent_before_llm_request() -> TestResult {
     let server = MockServer::start(vec![text_turn("should never be called")]).await?;
     let fx = SubagentFixture::open(&server, Some("paid.test")).await?;
-    fx.engine.pricing.publish(vec![CatalogEntry {
+    fx.engine.pricing().publish(vec![CatalogEntry {
         namespace: None,
         id: TEST_MODEL.to_owned(),
         rates: ModelRates {
@@ -1247,7 +1247,7 @@ async fn subagent_multi_step_max_spend_micros_halts_before_second_step() -> Test
         &mut std::fs::File::create(fx.ws.join("note.txt"))?,
         b"hello spend cap\n",
     )?;
-    fx.engine.pricing.publish(vec![CatalogEntry {
+    fx.engine.pricing().publish(vec![CatalogEntry {
         namespace: None,
         id: TEST_MODEL.to_owned(),
         rates: ModelRates {

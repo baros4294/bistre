@@ -150,7 +150,7 @@ async fn a_malformed_chat_cap_denies_the_request() -> TestResult {
     let server = MockServer::start(vec![chat_completion_without_usage("hi")]).await?;
     let chat = paid_chat(&server, "priced-model").await?;
     chat.engine
-        .pricing
+        .pricing()
         .publish(vec![crate::registry::CatalogEntry {
             namespace: None,
             id: "priced-model".to_owned(),
@@ -191,7 +191,7 @@ async fn a_reply_without_usage_is_billed_from_the_estimate() -> TestResult {
     .await?;
     let chat = paid_chat(&server, "priced-model").await?;
     chat.engine
-        .pricing
+        .pricing()
         .publish(vec![crate::registry::CatalogEntry {
             namespace: None,
             id: "priced-model".to_owned(),
@@ -224,7 +224,7 @@ async fn read_aloud_is_blocked_when_the_daily_cap_is_reached() -> TestResult {
     let server = MockServer::start(vec![Scripted::status(200)]).await?;
     let chat = paid_chat(&server, "tts-model").await?;
     chat.engine
-        .pricing
+        .pricing()
         .publish(vec![crate::registry::CatalogEntry {
             namespace: None,
             id: "tts-model".to_owned(),
@@ -318,7 +318,7 @@ async fn a_run_and_its_helpers_are_booked_under_their_own_purpose() -> TestResul
     .await?;
     let chat = paid_chat(&server, "priced-model").await?;
     chat.engine
-        .pricing
+        .pricing()
         .publish(vec![crate::registry::CatalogEntry {
             namespace: None,
             id: "priced-model".to_owned(),

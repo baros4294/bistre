@@ -98,6 +98,13 @@ class CatalogStore extends ChangeNotifier {
   String? pendingUpdateVersion, lastOtaDiagnostic, lastOtaDetail;
   bool updateBannerDismissed = false;
 
+  bool get showUpdateBanner =>
+      ((updateCheck?.updateAvailable ?? false) ||
+          stagingUpdate ||
+          installingUpdate ||
+          pendingUpdateVersion != null) &&
+      !updateBannerDismissed;
+
   final FolioLibraryState library = FolioLibraryState();
   String webSearchEndpoint = '';
   List<EngineMcpServerConfig> mcpServers = const [];

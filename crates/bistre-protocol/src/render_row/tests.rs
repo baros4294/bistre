@@ -351,10 +351,18 @@ fn windowed_projection_tracks_cursor_and_suppresses_synthetic_root_pager() {
 
 #[test]
 fn compaction_summary_standalone_actions_are_empty() {
-    let idle_actions =
-        super::project_turn::standalone_actions(RenderRowKind::CompactionSummary, true, false);
-    let busy_actions =
-        super::project_turn::standalone_actions(RenderRowKind::CompactionSummary, false, true);
+    let idle_actions = super::project_turn::standalone_actions(
+        RenderRowKind::CompactionSummary,
+        true,
+        false,
+        true,
+    );
+    let busy_actions = super::project_turn::standalone_actions(
+        RenderRowKind::CompactionSummary,
+        false,
+        true,
+        true,
+    );
     assert_eq!(idle_actions, Vec::new());
     assert_eq!(busy_actions, Vec::new());
 }
@@ -525,4 +533,116 @@ fn message_rows_carry_complete_display_fields() {
             Some(("u1", 1, 2))
         );
     }
+}
+
+#[test]
+fn passage_actions_gate_by_role_idle_and_non_empty_body() {
+    let u_full = make_node("u1", None, NodeRole::User, "Hello", None);
+    let a_full = make_node("a1", Some("u1"), NodeRole::Assistant, "Reply", None);
+    let a_empty = make_node("a2", Some("a1"), NodeRole::Assistant, "   ", None);
+    let nodes = [u_full, a_full, a_empty];
+
+    let idle_req = default_request(false);
+    let idle_proj = project_thread_render_rows(&RenderProjectionInput {
+        request: &idle_req,
+        nodes: &nodes,
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+        has_earlier: false,
+    });
+    let u_idle = idle_proj.rows.first().map_or(&[][..], |r| &r.actions);
+    assert!(u_idle.contains(&RenderRowAction::CopyPlain));
+    assert!(u_idle.contains(&RenderRowAction::BranchNewChat));
+    assert!(u_idle.contains(&RenderRowAction::Translate));
+    assert!(u_idle.contains(&RenderRowAction::InspectTurn));
+    assert!(
+        !u_idle.contains(&RenderRowAction::Reply)
+            && !u_idle.contains(&RenderRowAction::Speak)
+            && !u_idle.contains(&RenderRowAction::SaveSkill)
+            && !u_idle.contains(&RenderRowAction::RegenerateWithModel)
+    );
+
+    let a_idle = idle_proj.rows.get(1).map_or(&[][..], |r| &r.actions);
+    assert!(a_idle.contains(&RenderRowAction::Reply));
+    assert!(a_idle.contains(&RenderRowAction::Speak));
+    assert!(a_idle.contains(&RenderRowAction::SaveSkill));
+    assert!(a_idle.contains(&RenderRowAction::RegenerateWithModel));
+    assert!(a_idle.contains(&RenderRowAction::Translate));
+
+    let a_empty_actions = idle_proj.rows.get(2).map_or(&[][..], |r| &r.actions);
+    assert!(
+        !a_empty_actions.contains(&RenderRowAction::CopyPlain)
+            && !a_empty_actions.contains(&RenderRowAction::SaveSkill)
+            && !a_empty_actions.contains(&RenderRowAction::Translate)
+    );
+
+    let stream_req = default_request(true);
+    let stream_proj = project_thread_render_rows(&RenderProjectionInput {
+        request: &stream_req,
+        nodes: &nodes,
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+        has_earlier: false,
+    });
+    let a_stream = stream_proj.rows.get(1).map_or(&[][..], |r| &r.actions);
+    assert!(a_stream.contains(&RenderRowAction::CopyPlain));
+    assert!(a_stream.contains(&RenderRowAction::SaveSkill));
+    assert!(
+        !a_stream.contains(&RenderRowAction::Translate)
+            && !a_stream.contains(&RenderRowAction::BranchNewChat)
+            && !a_stream.contains(&RenderRowAction::RegenerateWithModel)
+    );
+}
+
+#[test]
+fn render_projection_binary_round_trips_all_row_actions() -> crate::BistreResult<()> {
+    let all_actions = vec![
+        RenderRowAction::Copy,
+        RenderRowAction::CopyPlain,
+        RenderRowAction::Edit,
+        RenderRowAction::Reply,
+        RenderRowAction::Regenerate,
+        RenderRowAction::RegenerateWithModel,
+        RenderRowAction::Continue,
+        RenderRowAction::Delete,
+        RenderRowAction::BranchSwitch,
+        RenderRowAction::BranchNewChat,
+        RenderRowAction::PinContext,
+        RenderRowAction::PinReply,
+        RenderRowAction::ToggleExclude,
+        RenderRowAction::Translate,
+        RenderRowAction::SaveSkill,
+        RenderRowAction::InspectTurn,
+        RenderRowAction::Speak,
+        RenderRowAction::UnfoldBranch,
+        RenderRowAction::ApprovePlan,
+        RenderRowAction::RevisePlan,
+        RenderRowAction::AnswerQuestion,
+        RenderRowAction::Unknown,
+    ];
+    let u = make_node("u1", None, NodeRole::User, "Hi", None);
+    let req = default_request(false);
+    let mut proj = project_thread_render_rows(&RenderProjectionInput {
+        request: &req,
+        nodes: &[u],
+        branch_folds: &[],
+        excluded_node_ids: &[],
+        pinned_context_node_id: None,
+        pinned_reply_ids: &[],
+        has_earlier: false,
+    });
+    if let Some(row) = proj.rows.first_mut() {
+        row.actions.clone_from(&all_actions);
+    }
+    let bytes = super::encode_render_projection(&proj)?;
+    let decoded = super::decode_render_projection(&bytes)?;
+    assert_eq!(
+        decoded.rows.first().map(|r| r.actions.as_slice()),
+        Some(all_actions.as_slice())
+    );
+    Ok(())
 }

@@ -1,10 +1,8 @@
-import 'dart:async';
-import 'dart:convert';
 import 'dart:ui' show PlatformDispatcher;
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'l10n_catalogs.g.dart';
 import 'l10n_keys.g.dart';
 
 /// Normalizes locale tags (`ar_EG`, `ar-SA`, `vi_VN`, `en_US`) to lowercase base language code.
@@ -184,7 +182,7 @@ int _findMatchingBrace(String text, int openIndex) {
   return -1;
 }
 
-/// Parsed single-locale catalog loaded from bundled assets or signed Track-A OTA packs.
+/// Single-locale catalog backed by compile-time generated `const` Dart tables.
 class BistreLocaleCatalog {
   const BistreLocaleCatalog({
     required this.locale,
@@ -195,41 +193,21 @@ class BistreLocaleCatalog {
   final String locale;
   final TextDirection direction;
   final Map<String, String> messages;
-
-  factory BistreLocaleCatalog.fromJsonString(String rawJson) {
-    final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
-    final locale = decoded['locale'] as String;
-    final dirStr = decoded['direction'] as String;
-    final entries = decoded['entries'] as Map<String, dynamic>;
-    final msgs = <String, String>{};
-    for (final entry in entries.entries) {
-      final value = entry.value;
-      final msg = value is Map<String, dynamic> ? value['message'] : value;
-      if (msg is String) msgs[entry.key] = msg;
-    }
-    return BistreLocaleCatalog(
-      locale: normalizeLocaleCode(locale),
-      direction: dirStr == 'rtl' ? TextDirection.rtl : TextDirection.ltr,
-      messages: Map<String, String>.unmodifiable(msgs),
-    );
-  }
 }
 
-/// Live localization controller supporting instant locale switching and zero-restart OTA locale packs.
+/// Live localization controller supporting instant zero-I/O locale switching over
+/// compile-time `const` catalogs.
 class BistreLocalizationController extends ChangeNotifier {
   BistreLocalizationController({
-    required Map<String, BistreLocaleCatalog> catalogs,
-    String initialLocale = 'en',
-    List<String>? bundledLocales,
-    AssetBundle? assetBundle,
-  }) : _catalogs = <String, BistreLocaleCatalog>{
-         for (final e in catalogs.entries) normalizeLocaleCode(e.key): e.value,
-       },
-       _bundledLocales = List<String>.unmodifiable(
-         (bundledLocales ?? catalogs.keys.toList()).map(normalizeLocaleCode),
-       ),
-       _assetBundle = assetBundle,
-       _desiredLocale = normalizeLocaleCode(initialLocale),
+    Map<String, BistreLocaleCatalog>? catalogs,
+    String? initialLocale,
+  }) : _catalogs = catalogs == null
+           ? kBundledLocaleCatalogs
+           : <String, BistreLocaleCatalog>{
+               for (final e in catalogs.entries)
+                 normalizeLocaleCode(e.key): e.value,
+             },
+       _desiredLocale = normalizeLocaleCode(initialLocale ?? 'en'),
        _activeLocale = 'en' {
     if (_catalogs.containsKey(_desiredLocale)) {
       _activeLocale = _desiredLocale;
@@ -242,25 +220,17 @@ class BistreLocalizationController extends ChangeNotifier {
     messages: <String, String>{},
   );
 
-  /// Creates a zero-I/O controller ready for immediate `runApp` mount; infers initial
-  /// locale and RTL directionality from the platform locale before async hydration.
-  factory BistreLocalizationController.deferred({
-    AssetBundle? bundle,
+  /// Creates a zero-I/O controller initialized from the platform locale.
+  factory BistreLocalizationController.fromPlatformLocale({
     String? initialLocale,
   }) => BistreLocalizationController(
-    catalogs: const <String, BistreLocaleCatalog>{'en': _emptyFallback},
     initialLocale:
         initialLocale ?? PlatformDispatcher.instance.locale.toLanguageTag(),
-    bundledLocales: const <String>['en'],
-    assetBundle: bundle ?? rootBundle,
   );
 
   final Map<String, BistreLocaleCatalog> _catalogs;
-  List<String> _bundledLocales;
-  final AssetBundle? _assetBundle;
-  final Set<String> _loadingLocales = <String>{};
   String _activeLocale, _desiredLocale;
-  bool _disposed = false, _hydrated = false;
+  bool _disposed = false;
 
   String get activeLocale => _activeLocale;
 
@@ -275,47 +245,22 @@ class BistreLocalizationController extends ChangeNotifier {
         : (cat?.direction ?? TextDirection.ltr);
   }
 
-  /// Switches active locale instantaneously when already cached, or lazy-loads the bundled
-  /// locale catalog from Flutter assets on first switch (saving ~65% startup l10n RAM/I/O).
-  void setLocale(String locale) => unawaited(setLocaleAndLoad(locale));
-
-  /// Switches active locale and awaits lazy catalog loading when not yet cached.
-  Future<void> setLocaleAndLoad(String locale) async {
+  /// Switches active locale instantaneously against the compile-time `const` catalogs.
+  void setLocale(String locale) {
     if (_disposed) return;
     final norm = normalizeLocaleCode(locale);
     _desiredLocale = norm;
-    if (_activeLocale == norm &&
-        (_catalogs[norm]?.messages.isNotEmpty ?? false)) {
-      return;
-    }
+    if (_activeLocale == norm) return;
     if (_catalogs.containsKey(norm)) {
       _activeLocale = norm;
       notifyListeners();
-      return;
-    }
-    if (_bundledLocales.contains(norm) && _assetBundle != null) {
-      await _loadBundledLocaleAndActivate(norm);
     }
   }
 
-  Future<void> _loadBundledLocaleAndActivate(String locale) async {
-    if (!_loadingLocales.add(locale)) return;
-    try {
-      final raw = await _assetBundle!.loadString(
-        'assets/l10n/$locale.bistre-l10n.json',
-        cache: false,
-      );
-      if (_disposed) return;
-      _catalogs[locale] = BistreLocaleCatalog.fromJsonString(raw);
-      if (_desiredLocale == locale && _activeLocale != locale) {
-        _activeLocale = locale;
-        notifyListeners();
-      }
-    } on Object catch (e) {
-      debugPrint('[bistre] non-fatal l10n load ($locale): $e');
-    } finally {
-      _loadingLocales.remove(locale);
-    }
+  /// Synchronous-completing helper for call sites that await locale sync.
+  Future<void> setLocaleAndLoad(String locale) {
+    setLocale(locale);
+    return Future<void>.value();
   }
 
   @override
@@ -432,61 +377,6 @@ class BistreLocalizationController extends ChangeNotifier {
   /// Inherently left-to-right [text] (currency, URLs, code, technical tokens) wrapped in LRI.
   String isolateLtr(String text) => bidiIsolateLtr(text);
 
-  static Future<(List<String>, Map<String, BistreLocaleCatalog>)>
-  _readBundledCatalogs(AssetBundle bundle, String desiredLocale) async {
-    final (manifestRaw, enRaw) = await (
-      bundle.loadString('assets/l10n/manifest.json', cache: false),
-      bundle
-          .loadString('assets/l10n/en.bistre-l10n.json', cache: false)
-          .then<String?>((raw) => raw, onError: (Object _) => null),
-    ).wait;
-    final locales =
-        ((jsonDecode(manifestRaw) as Map<String, dynamic>)['locales']
-                as List<dynamic>)
-            .cast<String>();
-    final eager = <String>{
-      if (locales.contains('en')) 'en',
-      if (locales.contains(desiredLocale)) desiredLocale,
-    };
-    if (eager.isEmpty && locales.isNotEmpty) eager.add(locales.first);
-    final hasEn = enRaw != null && eager.remove('en');
-    final rest = await Future.wait([
-      for (final c in eager)
-        bundle
-            .loadString('assets/l10n/$c.bistre-l10n.json', cache: false)
-            .then((r) => MapEntry(c, BistreLocaleCatalog.fromJsonString(r))),
-    ]);
-    return (
-      locales,
-      <String, BistreLocaleCatalog>{
-        if (hasEn) 'en': BistreLocaleCatalog.fromJsonString(enRaw),
-        for (final e in rest) e.key: e.value,
-      },
-    );
-  }
-
-  /// Asynchronously loads bundled `en` (and [_desiredLocale] when different)
-  /// after `runApp` so startup never blocks Frame 1 on asset I/O.
-  Future<void> hydrateBundled() async {
-    if (_hydrated || _disposed) return;
-    _hydrated = true;
-    try {
-      final (locales, loaded) = await _readBundledCatalogs(
-        _assetBundle ?? rootBundle,
-        _desiredLocale,
-      );
-      if (_disposed) return;
-      _bundledLocales = List<String>.unmodifiable(locales);
-      _catalogs.addAll(loaded);
-      _activeLocale = _catalogs.containsKey(_desiredLocale)
-          ? _desiredLocale
-          : (_catalogs.containsKey('en') ? 'en' : _activeLocale);
-      notifyListeners();
-    } on Object catch (e) {
-      debugPrint('[bistre] non-fatal deferred l10n hydration: $e');
-    }
-  }
-
   static final RegExp _kStructuredDiagCodeRe = RegExp(
     r'^(?:diag\.[a-z0-9_.]+|[a-zA-Z0-9]+(?:[_.:/-][a-zA-Z0-9]+)+)$',
   );
@@ -505,26 +395,6 @@ class BistreLocalizationController extends ChangeNotifier {
       return resolveDiagnosticText(reason);
     }
     return t(L10nKey.chatDiagProviderReason, {'reason': isolate(reason)});
-  }
-
-  /// Loads `en` (plus `initialLocale` when different) at startup and defers other bundled
-  /// catalogs (`vi`, `ar`) until selected via [setLocale].
-  static Future<BistreLocalizationController> loadBundled({
-    AssetBundle? bundle,
-    String initialLocale = 'en',
-  }) async {
-    final norm = normalizeLocaleCode(initialLocale);
-    final effectiveBundle = bundle ?? rootBundle;
-    final (locales, catalogs) = await _readBundledCatalogs(
-      effectiveBundle,
-      norm,
-    );
-    return BistreLocalizationController(
-      catalogs: catalogs,
-      initialLocale: norm,
-      bundledLocales: locales,
-      assetBundle: effectiveBundle,
-    );
   }
 }
 

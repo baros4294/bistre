@@ -53,6 +53,7 @@ mod wallet_breakdown_repo;
 mod wallet_repo;
 mod writer;
 
+pub use boot_snapshot::BOOT_THREADS_PAGE_SIZE;
 pub(crate) use boot_snapshot::set_kv_meta_on as upsert_kv_meta_on;
 use boot_snapshot::{get_kv_meta_on, health_on, load_draft_on, load_settings_on};
 use catalog_repo::normalize_topic;

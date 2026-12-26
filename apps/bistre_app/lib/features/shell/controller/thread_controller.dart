@@ -23,12 +23,60 @@ class ThreadController {
 
   String get builtInTitlePrompt => _gw.defaultTitlePrompt();
 
+  Future<void> loadMoreThreads({
+    int limit = ThreadStore.kThreadsPageSize,
+  }) async {
+    if (_ses.disposed || _ts.loadingMoreThreads || !_ts.hasMoreThreads) return;
+    _ts.loadingMoreThreads = true;
+    try {
+      final page = await _gw.listThreadsPage(
+        limit: limit,
+        offset: _ts.threads.length,
+      );
+      if (_ses.disposed) return;
+      if (page.isEmpty) {
+        _ts.totalThreadCount = _ts.threads.length;
+        return;
+      }
+      final seen = <String>{for (final t in _ts.threads) t.id};
+      final added = <EngineThread>[
+        for (final t in page)
+          if (seen.add(t.id)) t,
+      ];
+      if (added.isNotEmpty) {
+        _ts.threads = <EngineThread>[..._ts.threads, ...added];
+      }
+      if (page.length < limit) {
+        _ts.totalThreadCount = _ts.threads.length;
+      }
+      if (added.isNotEmpty) {
+        _folio.notify(StoreMask.thread);
+      }
+    } finally {
+      _ts.loadingMoreThreads = false;
+    }
+  }
+
+  Future<void> ensureAllThreadsLoaded() async {
+    if (_ses.disposed || !_ts.hasMoreThreads) return;
+    final all = await _gw.listThreads();
+    if (_ses.disposed) return;
+    _ts.threads = all;
+    _ts.totalThreadCount = all.length;
+    _folio.notify(StoreMask.thread);
+  }
+
   Future<void> selectThread(String threadId) async {
-    final target = _ts.findThread(threadId);
+    var target = _ts.findThread(threadId);
+    if (target == null && _ts.hasMoreThreads) {
+      await ensureAllThreadsLoaded();
+      if (_ses.disposed) return;
+      target = _ts.findThread(threadId);
+    }
     if (target == null) return;
     if (_ts.activeThread?.id != target.id) _ses.chatState.dictationSeq++;
     await _folio.guardVoid(() async {
-      await _folio.threadActivationController.activateThread(target);
+      await _folio.threadActivationController.activateThread(target!);
       _folio.notify(
         StoreMask.threadSwitch |
             _folio.settingsController.dismissSettingsForChatMask(),
@@ -64,6 +112,9 @@ class ThreadController {
     ).wait;
     if (_ses.disposed) return;
     _ses.health = health;
+    _ts.totalThreadCount = health.threadCount > _ts.threads.length
+        ? health.threadCount
+        : _ts.threads.length;
     _cat.storageStats = stats;
     _folio.notify(
       StoreMask.threadSwitch |
@@ -85,11 +136,16 @@ class ThreadController {
     _folio.cleanupThreadState(threadId);
     _ts.openTabIds.remove(threadId);
     await _folio.guardVoid(() async {
+      final reloadLimit = _ts.threads.length.clamp(
+        ThreadStore.kBootThreadsPageSize,
+        500,
+      );
       await _gw.deleteThread(threadId);
       if (_ses.disposed) return;
-      _ts.threads = await _gw.listThreads();
+      _ts.threads = await _gw.listThreadsPage(limit: reloadLimit, offset: 0);
       if (_ses.disposed) return;
       if (_ts.threads.isEmpty) {
+        _ts.totalThreadCount = 0;
         await createNewFolio();
       } else if (_ts.activeThread?.id == threadId) {
         await (_prefs.uiPrefs.newChatAfterDelete
@@ -100,6 +156,8 @@ class ThreadController {
       }
       if (_ses.disposed) return;
       await refreshStorageHealth(_folio);
+      final hc = _ses.health?.threadCount ?? _ts.threads.length;
+      _ts.totalThreadCount = hc > _ts.threads.length ? hc : _ts.threads.length;
       _folio.showToast(L10nKey.toastDeleted);
       _folio.notify(StoreMask.threadSwitch | StoreMask.catalog);
     });
@@ -109,12 +167,17 @@ class ThreadController {
     _ts.draftDebounce?.cancel();
     _ts.pendingDraft = null;
     _ts.transitions.cancelAll();
+    if (_ts.hasMoreThreads) {
+      await ensureAllThreadsLoaded();
+      if (_ses.disposed) return;
+    }
     final ids = <String>{for (final t in _ts.threads) t.id};
     final activeIds = _folio.activeThreadIdsIn(ids);
     ids.forEach(_folio.cleanupThreadState);
     _ts
       ..openTabIds.clear()
       ..threads = const <EngineThread>[]
+      ..totalThreadCount = 0
       ..activeThread = null
       ..renderProjection = EngineRenderProjection.empty
       ..activeTodos = const <EngineTodoItemRecord>[];

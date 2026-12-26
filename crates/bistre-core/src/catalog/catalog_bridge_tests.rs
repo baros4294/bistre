@@ -44,7 +44,7 @@ async fn fetch_provider_models_enriches_known_catalog() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     engine
-        .pricing
+        .pricing()
         .publish(vec![sample_catalog_entry("test-vision-model")]);
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -108,7 +108,7 @@ async fn resolve_model_catalog_batches_offline() -> TestResult {
     settings.pricing_auto_refresh = false;
     engine.save_settings(settings).await?;
     engine
-        .pricing
+        .pricing()
         .publish(vec![sample_catalog_entry("test-reasoning-model")]);
 
     let resolved = engine

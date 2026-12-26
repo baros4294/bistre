@@ -231,14 +231,23 @@ impl InProcessEngine {
                 spawn_refresh(
                     Arc::clone(&self.storage),
                     Arc::clone(&self.vault),
-                    self.mcp_http.clone(),
+                    self.mcp_http().clone(),
                     server.clone(),
                     static_bearer,
                 );
             }
             listened.push((server, bearer));
         }
-        crate::mcp_listen::keep_listening(&self.storage, &self.vault, &self.mcp_http, listened);
+        if listened.is_empty() {
+            crate::mcp_listen::stop_all();
+        } else {
+            crate::mcp_listen::keep_listening(
+                &self.storage,
+                &self.vault,
+                self.mcp_http(),
+                listened,
+            );
+        }
     }
 }
 

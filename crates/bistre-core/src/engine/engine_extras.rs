@@ -209,7 +209,7 @@ impl InProcessEngine {
         let profile = adv.speaking(&hydrated);
         let keys = self.load_key_ring(provider_id)?;
         let raw_rates = self
-            .pricing
+            .pricing()
             .rates_for(&crate::registry::CatalogScope::of(&hydrated), model_id)
             .await;
         let rates = adv.resolve_rates(model_id, raw_rates);
@@ -229,7 +229,7 @@ impl InProcessEngine {
         let reservation =
             reserve_tts_billing(&self.storage, &profile, model_id, rates.as_ref(), text)?;
         let catalog_voice = self
-            .pricing
+            .pricing()
             .snapshot()
             .voice(model_id)
             .map(ToOwned::to_owned);
@@ -264,7 +264,7 @@ impl InProcessEngine {
         let overrides = crate::provider_prefs::load_provider_overrides(&self.storage, provider_id)?;
         let billing =
             reserve_live_voice_billing(&self.storage, &profile, model_id, rates, &system_prompt)?;
-        self.live_voice.start_session(
+        self.live_voice().start_session(
             LiveVoiceSessionConfig {
                 provider: profile,
                 keys,
@@ -344,11 +344,11 @@ impl InProcessEngine {
             return Err(crate::tool_spill::err_invalid("dictation_empty"));
         }
         let profiles = self.hydrated_providers()?;
-        let snap = self.pricing.snapshot();
+        let snap = self.pricing().snapshot();
         let (chosen, model) = resolve_dictation_provider(&self.storage, &profiles, &snap)?;
         let keys = self.load_key_ring(&chosen.id)?;
         let rates = self
-            .pricing
+            .pricing()
             .rates_for(&crate::registry::CatalogScope::of(&chosen), &model)
             .await;
         let http = self.http_client()?;

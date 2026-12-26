@@ -23,7 +23,7 @@ import 'folio_shell_parts.dart';
 /// True when any shell modal overlay (palette, session tree, rewind, pins, or previews) is open.
 bool hasFolioModalOverlayOpen(FolioController ctrl) =>
     ctrl.commandPaletteOpen ||
-    ctrl.threadSearchController.globalSearchOpen ||
+    ctrl.prefs.globalSearchOpen ||
     ctrl.rewindMenuOpen ||
     ctrl.pinnedPanelOpen ||
     ctrl.inspectingTurnNode != null ||
@@ -128,7 +128,7 @@ Widget buildFolioModalOverlays({
     controller.workbenchOpen,
     controller.inspectedSubagentRun,
     controller.commandPaletteOpen,
-    controller.threadSearchController.globalSearchOpen,
+    controller.prefs.globalSearchOpen,
     controller.rewindMenuOpen,
     controller.rewindCheckpointId,
     controller.pinnedPanelOpen,
@@ -206,7 +206,7 @@ List<Widget> _buildNavigationOverlays(
         ),
       ),
     ),
-  if (ctrl.threadSearchController.globalSearchOpen)
+  if (ctrl.prefs.globalSearchOpen)
     GlobalSearchModal(
       controller: ctrl,
       initialQuery: globalSearchInitialQuery,

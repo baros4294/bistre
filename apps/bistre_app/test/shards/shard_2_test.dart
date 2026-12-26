@@ -1,6 +1,7 @@
 import '../chat/chat_composer_inputs_test.dart' as s05;
 import '../chat/chat_metrics_grounding_test.dart' as s04;
 import '../chat/chat_voice_media_test.dart' as s03;
+import '../chat/passage_overflow_popover_test.dart' as s17;
 import '../design/bidi_primitives_overlays_test.dart' as s13;
 import '../design/design_invariants_test.dart' as s02;
 import '../design/live_status_announcer_suite.dart' as s14;
@@ -34,6 +35,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('design/live_status_announcer_suite.dart', s14.main),
   ShardSuite('search/inline_find_global_test.dart', s15.main),
   ShardSuite('markdown/markdown_preprocessing_semantics_test.dart', s16.main),
+  ShardSuite('chat/passage_overflow_popover_test.dart', s17.main),
 ];
 
 void main() => runShard(shard2Suites);

@@ -518,6 +518,8 @@ void main() {
     final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
     await c.lifecycleController.bootstrap('/tmp/test');
     await _drainMicrotasks();
+    expect(c.threads.length, ThreadStore.kBootThreadsPageSize);
+    await c.threadController.ensureAllThreadsLoaded();
     gw.calls.clear();
 
     final targetId = c.threads.last.id;

@@ -37,6 +37,14 @@ String _readRowAction(BinReader r) => switch (r.readU8()) {
   10 => 'approve_plan',
   11 => 'revise_plan',
   12 => 'answer_question',
+  13 => 'copy_plain',
+  14 => 'reply',
+  15 => 'translate',
+  16 => 'save_skill',
+  17 => 'branch_new_chat',
+  18 => 'inspect_turn',
+  19 => 'speak',
+  20 => 'regenerate_with_model',
   _ => 'unknown',
 };
 

@@ -20,7 +20,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final timingMode = resolvePerfTimingMode();
-    final l10n = await BistreLocalizationController.loadBundled();
+    final l10n = BistreLocalizationController();
 
     late UiFrameJankTraceResult result;
     await binding.traceAction(() async {

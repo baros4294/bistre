@@ -6,6 +6,7 @@
 //!
 //! Exposed on `InProcessEngine` without breaking existing `EngineClient` / IPC wire signatures.
 
+#[cfg(feature = "desktop-host")]
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
@@ -28,8 +29,8 @@ use crate::off_worker::{blocking, off_worker};
 use crate::ota_install;
 use crate::power::{PowerCoordinator, PowerLeasePolicy};
 use crate::{
-    BoxFuture, CORE_VERSION, InProcessEngine, diag_log, http_clients, media_jobs, providers,
-    registry, ssrf, turn_context,
+    BoxFuture, CORE_VERSION, InProcessEngine, computer_use, diag_log, http_clients, mcp,
+    media_jobs, providers, registry, ssrf, turn_context, voice,
 };
 
 pub(crate) fn find_assistant(
@@ -52,32 +53,29 @@ pub(crate) fn load_thread_context(
     let assistant = find_assistant(storage, &thread.assistant_id)?;
     Ok((thread, assistant))
 }
-/// power policy hydration, finished OTA cleanup, startup drain of `pending_remote_deletions`,
-/// and conditional pricing sync).
+/// Runs boot-time housekeeping (wallet reservation release, stale video job cut-off,
+/// power policy hydration, finished OTA cleanup, and startup drain of `pending_remote_deletions`).
 pub(crate) fn run_boot_housekeeping(
-    dir: &Path,
+    #[cfg(feature = "desktop-host")] dir: &Path,
     storage: &Arc<StorageHandle>,
     vault: &Arc<bistre_crypto::LocalSecretVault>,
     power: &PowerCoordinator,
-    web: &ssrf::PublicWebTransport,
     preseeded_http: Option<&http_clients::HttpClient>,
-) -> BistreResult<Arc<registry::PricingRegistry>> {
+) -> BistreResult<()> {
     storage.release_all_wallet_reservations()?;
     crate::events::note_write(
         "cut_off_video_jobs",
         media_jobs::book_cut_off(storage, turn_context::utc_now_unix_ms()),
     );
-    let pricing_auto_refresh = crate::events::ok_or_warn(
+    if let Some(settings) = crate::events::ok_or_warn(
         storage.load_settings(),
         "settings unreadable at engine start",
-    )
-    .is_some_and(|settings| {
+    ) {
         power.update_policy(PowerLeasePolicy {
             keep_awake_while_running: settings.keep_awake_while_running,
             windows_keep_awake_on_battery: settings.windows_keep_awake_on_battery,
         });
-        settings.pricing_auto_refresh
-    });
+    }
     #[cfg(feature = "desktop-host")]
     crate::events::note_write(
         "clear_finished_updates",
@@ -88,16 +86,7 @@ pub(crate) fn run_boot_housekeeping(
         Arc::clone(vault),
         preseeded_http.cloned(),
     );
-    let pricing = Arc::new(registry::PricingRegistry::with_cache(
-        dir.join("pricing_cache.json"),
-    ));
-    let has_provider = storage
-        .list_providers()
-        .is_ok_and(|list| list.iter().any(|p| p.has_api_key));
-    if has_provider && pricing_auto_refresh {
-        pricing.ensure_fresh(web);
-    }
-    Ok(pricing)
+    Ok(())
 }
 
 /// Initializes the lazily populated provider HTTP client pool, pre-seeding a test client if given.
@@ -285,14 +274,46 @@ impl InProcessEngine {
         self.ota_http.get()
     }
 
+    /// Lazily initializes the SSRF-hardened public web transport on first use.
+    pub(crate) fn web(&self) -> &ssrf::PublicWebTransport {
+        self.web.get_or_init(ssrf::PublicWebTransport::new)
+    }
+
+    /// Lazily initializes the MCP HTTP transport on first use.
+    pub(crate) fn mcp_http(&self) -> &mcp::McpHttpTransport {
+        self.mcp_http
+            .get_or_init(|| mcp::McpHttpTransport::with_public(self.web().clone()))
+    }
+
+    /// Lazily initializes the live pricing registry on first use from its on-disk cache.
+    pub(crate) fn pricing(&self) -> &Arc<registry::PricingRegistry> {
+        self.pricing.get_or_init(|| {
+            Arc::new(registry::PricingRegistry::with_cache(
+                self.data_dir.join("pricing_cache.json"),
+            ))
+        })
+    }
+
+    /// Lazily initializes the Live Voice session manager on first use.
+    pub(crate) fn live_voice(&self) -> &Arc<voice::LiveVoiceManager> {
+        self.live_voice
+            .get_or_init(|| Arc::new(voice::LiveVoiceManager::new()))
+    }
+
+    /// Lazily initializes the host-action broker on first use.
+    pub(crate) fn host_actions(&self) -> &Arc<computer_use::HostActionBroker> {
+        self.host_actions
+            .get_or_init(|| Arc::new(computer_use::HostActionBroker::new()))
+    }
+
     /// The shared services one run's task needs, bound to that run's `wake` signal.
     pub(crate) fn stream_services(&self, wake: &Arc<Notify>) -> BistreResult<StreamServices> {
         Ok(StreamServices {
             http: self.http_client()?,
-            web: self.web.clone(),
-            mcp_http: self.mcp_http.clone(),
+            web: self.web().clone(),
+            mcp_http: self.mcp_http().clone(),
             vault: Arc::clone(&self.vault),
-            pricing: Arc::clone(&self.pricing),
+            pricing: Arc::clone(self.pricing()),
             wake: Arc::clone(wake),
             data_dir: self.data_dir.clone(),
             reasoning_unsupported: Arc::clone(&self.reasoning_unsupported),
@@ -303,7 +324,7 @@ impl InProcessEngine {
             thread_auto_approvals: Arc::clone(&self.thread_auto_approvals),
             power: Arc::clone(&self.power),
             unpriced_allowed: Arc::clone(&self.unpriced_allowed),
-            host_actions: Arc::clone(&self.host_actions),
+            host_actions: Arc::clone(self.host_actions()),
             bg_tasks: Arc::clone(&self.bg_tasks),
             exact_token_cache: self.exact_token_cache.clone(),
             clock: self.replay.clock.clone(),

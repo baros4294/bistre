@@ -5,6 +5,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_screen.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/android_host_contract.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -199,32 +200,22 @@ void registerColdStartHandoffsCases() {
     expect(ctrl.bootState, BootState.ready);
   });
 
-  test('BistreLocalizationController loads manifest.json and en catalog concurrently', () async {
-    final manifestCompleter = Completer<String>();
-    final enCompleter = Completer<String>();
-    final requested = <String>[];
-    final bundle = _RecordingAssetBundle((key) {
-      requested.add(key);
-      if (key == 'assets/l10n/manifest.json') return manifestCompleter.future;
-      if (key == 'assets/l10n/en.bistre-l10n.json') return enCompleter.future;
-      throw StateError('unexpected asset $key');
-    });
-
-    final loadFuture = BistreLocalizationController.loadBundled(bundle: bundle);
-    expect(requested, <String>[
-      'assets/l10n/manifest.json',
-      'assets/l10n/en.bistre-l10n.json',
-    ]);
-
-    manifestCompleter.complete('{"locales":["en","vi"]}');
-    enCompleter.complete(
-      '{"locale":"en","name":"English","direction":"ltr","entries":{"app.title":"Bistre"}}',
-    );
-    final l10n = await loadFuture;
+  test('BistreLocalizationController resolves const catalogs synchronously without asset I/O', () {
+    final l10n = BistreLocalizationController();
     addTearDown(l10n.dispose);
 
     expect(l10n.activeLocale, 'en');
-    expect(l10n.tRawKey('app.title'), 'Bistre');
+    expect(l10n.textDirection, TextDirection.ltr);
+    expect(l10n.t(L10nKey.sidebarNewFolio), isNot(L10nKey.sidebarNewFolio.key));
+
+    l10n.setLocale('ar');
+    expect(l10n.activeLocale, 'ar');
+    expect(l10n.textDirection, TextDirection.rtl);
+    expect(l10n.t(L10nKey.sidebarNewFolio), isNot(L10nKey.sidebarNewFolio.key));
+
+    l10n.setLocale('vi');
+    expect(l10n.activeLocale, 'vi');
+    expect(l10n.textDirection, TextDirection.ltr);
   });
 
   test('waitForFirstFrameDisplayed gates Android bootstrap until host signals Frame 1 display', () async {
@@ -268,16 +259,4 @@ void registerColdStartHandoffsCases() {
     await waitFuture;
     expect(released, isTrue);
   });
-}
-
-class _RecordingAssetBundle extends CachingAssetBundle {
-  _RecordingAssetBundle(this._load);
-
-  final Future<String> Function(String key) _load;
-
-  @override
-  Future<ByteData> load(String key) => throw UnimplementedError();
-
-  @override
-  Future<String> loadString(String key, {bool cache = true}) => _load(key);
 }
