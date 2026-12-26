@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/layout/label_control_layout.dart';
 import 'package:bistre_app/design/motion/folio_top_banner.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -5,13 +9,24 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_toolbar_layout.dart';
+import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/gallery_harness.dart' show loadBundledFonts;
 import '../support/shell_harness.dart';
+import '../support/studio_fixtures.dart' show tapSettled, wireOtaCheckGateway;
+import '../support/test_helpers.dart';
 
 void main() {
+  setUpAll(loadBundledFonts);
+
   testWidgets(
     'bistreComposerSheet uses soft hairline + ambient shadows and preserves High Contrast outlines',
     (tester) async {
@@ -345,6 +360,144 @@ void main() {
           expect((box.border! as Border).top.color, theme.borderHairline);
         }
       }
+    },
+  );
+
+  testWidgets(
+    '320x640 @ 200% mobile header stays single-row and defers non-urgent OTA updates into overflow indicator',
+    (tester) async {
+      final gw =
+          wireOtaCheckGateway(
+              check: const EngineUpdateCheck(
+                currentVersion: kTestCoreVersion,
+                latestVersion: kTestNextVersion,
+                updateAvailable: true,
+                track: 'stable',
+                ownershipMode: 'direct',
+                signatureVerified: true,
+                activeRunsBlocking: false,
+                releaseNotes: '',
+                downloadUrl:
+                    'https://example.invalid/bistre-$kTestNextVersion.tar.gz',
+                sha256Hex: '',
+                downloadSizeBytes: 1024,
+                checkedAtMs: 0,
+              ),
+            )
+            ..gate('stageUpdate')
+            ..on<String>('installStagedUpdate', (_) => '');
+      await withShell(tester, gw: gw, layout: ShellLayout.phone, scale: 2.0, (
+        s,
+      ) async {
+        tester.view.physicalSize = const Size(320, 640);
+        await tester.pump(SessionStore.kDeferredOtaCheckDelay);
+        await tester.pumpAndSettle();
+
+        final titleRect = tester.getRect(find.byType(HeaderTitleRow));
+        final actionsRect = tester.getRect(find.byType(ChatHeaderActions));
+        final feedRect = tester.getRect(find.byType(FolioMessageFeed));
+        final availText = s.t(L10nKey.settingsUpdatesAvailable, const {
+          'version': kTestNextVersion,
+        });
+
+        expect(actionsRect.top, lessThan(titleRect.bottom));
+        expect(titleRect.top, lessThan(actionsRect.bottom));
+        expect(feedRect.top, lessThanOrEqualTo(160.0));
+        expect(find.text(availText), findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('chat_header_ota_dot')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        await tapSettled(
+          tester,
+          find.byKey(const ValueKey<String>('chat_header_overflow')),
+        );
+        final otaRow = find.byKey(
+          const ValueKey<String>('chat_header_ota_action'),
+        );
+        expect(otaRow, findsOneWidget);
+        expect(find.text(availText), findsOneWidget);
+
+        await tester.tap(otaRow);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(gw.callsTo('stageUpdate'), hasLength(1));
+        expect(find.textContaining(kTestNextVersion), findsOneWidget);
+
+        gw.release('stageUpdate');
+        await tester.pumpAndSettle();
+        expect(s.controller.pendingUpdateVersion, kTestNextVersion);
+        expect(
+          find.byKey(const ValueKey<String>('chat_header_ota_dot')),
+          findsOneWidget,
+        );
+
+        await tapSettled(
+          tester,
+          find.byKey(const ValueKey<String>('chat_header_overflow')),
+        );
+        expect(otaRow, findsOneWidget);
+        await tester.tap(otaRow);
+        await tester.pumpAndSettle();
+        expect(gw.callsTo('installStagedUpdate'), hasLength(1));
+        expect(tester.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    '320x640 @ 200% urgent safe-mode and crash banners stay visible without three-row action wrap',
+    (tester) async {
+      final tempDir = Directory.systemTemp.createTempSync('bistre_safe_200_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      for (var i = 0; i < CrashRecorder.safeModeCrashThreshold; i++) {
+        CrashRecorder.recordStartupCrashSync(tempDir.path);
+      }
+      await withShell(tester, layout: ShellLayout.phone, scale: 2.0, (s) async {
+        tester.view.physicalSize = const Size(320, 640);
+        await tester.pumpAndSettle();
+
+        s.controller.setPendingCrashReport('panic in core');
+        await tester.pumpAndSettle();
+        final crashText = find.text(s.t(L10nKey.shellCrashBanner));
+        expect(crashText, findsOneWidget);
+        final crashBanner = find.ancestor(
+          of: crashText,
+          matching: find.byType(FolioTopBanner),
+        );
+        expect(tester.getSize(crashBanner).height, lessThanOrEqualTo(96.0));
+        expect(
+          tester.getRect(find.byType(FolioMessageFeed)).top,
+          lessThanOrEqualTo(160.0),
+        );
+        expect(tester.takeException(), isNull);
+
+        tester.view.physicalSize = const Size(390, 844);
+        await tester.pumpAndSettle();
+        final crashLayout = tester.renderObject<RenderLabelControlLayout>(
+          find.descendant(
+            of: crashBanner,
+            matching: find.byType(LabelControlLayout),
+          ),
+        );
+        expect(crashLayout.isStacked, isFalse);
+
+        tester.view.physicalSize = const Size(320, 640);
+        s.controller.dismissCrashReport();
+        await s.controller.lifecycleController.bootstrap(tempDir.path);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        final safeBanner = find.byKey(const Key('shell.safe_mode_banner'));
+        expect(find.text(s.t(L10nKey.shellSafeModeBanner)), findsOneWidget);
+        expect(tester.getSize(safeBanner).height, lessThanOrEqualTo(96.0));
+        expect(
+          tester.getRect(find.byType(FolioMessageFeed)).top,
+          lessThanOrEqualTo(160.0),
+        );
+        expect(tester.takeException(), isNull);
+      });
     },
   );
 }
