@@ -766,12 +766,35 @@ mod tests {
     }
 
     #[test]
-    fn structural_capability_and_sandbox_invariants_hold() {
-        let tool_batch_src = include_str!("tool_batch.rs");
+    fn structural_capability_and_sandbox_invariants_hold() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let tool_batch_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/agent/tool_batch");
+        let mut tool_batch_files = Vec::new();
+        for entry in std::fs::read_dir(&tool_batch_dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let src = std::fs::read_to_string(&path)?;
+                tool_batch_files.push((name, src));
+            }
+        }
         assert!(
-            !tool_batch_src.contains("mint_turn_capability"),
-            "tool_batch.rs must use monotonic reissue instead of calling mint_turn_capability directly"
+            !tool_batch_files.is_empty(),
+            "crates/bistre-core/src/agent/tool_batch/ must contain production Rust sources"
         );
+        for (name, src) in &tool_batch_files {
+            assert!(
+                !src.contains("mint_turn_capability"),
+                "tool_batch/{name} must use monotonic reissue instead of calling mint_turn_capability directly"
+            );
+            assert!(
+                !src.contains("clippy::too_many_lines")
+                    && !src.contains("clippy::cognitive_complexity"),
+                "tool_batch/{name} must not suppress clippy::too_many_lines or clippy::cognitive_complexity"
+            );
+        }
         let subagent_src = include_str!("spawn_subagent.rs");
         assert!(
             subagent_src.contains(".check_spend_budget("),
@@ -796,5 +819,6 @@ mod tests {
             !verify_net_body.contains("\"auto\"") && !verify_net_body.contains("\"duckduckgo\""),
             "verify_tool_network must not exempt auto or duckduckgo web_search backends"
         );
+        Ok(())
     }
 }
