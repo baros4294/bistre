@@ -51,19 +51,64 @@ jobs:
           fi
           unset STITCH_AUTOMERGE_TOKEN GITHUB_FALLBACK_TOKEN
 
+          gh_retry() {
+            local max_attempts=3
+            local delay="${AUTOMERGE_RETRY_DELAY_SECONDS:-5}"
+            local attempt=1
+            local out_file err_file rc err_text err_lc is_transient
+            local http_net_re='(^|[^[:alnum:]#/])(500|502|503|504)([^[:alnum:]/]|$)|bad gateway|service unavailable|gateway timeout|connection reset|timed out|(^|[^[:alnum:]])eof([^[:alnum:]]|$)'
+            local merge_re='base branch was modified|try the merge again|mergeability|still being computed'
+            out_file="$(mktemp)"
+            err_file="$(mktemp)"
+            while true; do
+              rc=0
+              gh "$@" >"$out_file" 2>"$err_file" || rc=$?
+              if [ "$rc" -eq 0 ]; then
+                cat "$out_file"
+                if [ -s "$err_file" ]; then
+                  cat "$err_file" >&2
+                fi
+                rm -f "$out_file" "$err_file"
+                return 0
+              fi
+              if [ -s "$out_file" ]; then
+                cat "$out_file" >&2
+              fi
+              if [ -s "$err_file" ]; then
+                cat "$err_file" >&2
+              fi
+              err_text="$(cat "$err_file" "$out_file")"
+              err_lc="${err_text,,}"
+              is_transient="false"
+              if [[ "$err_lc" =~ $http_net_re ]]; then
+                is_transient="true"
+              elif [ "${1:-}" = "pr" ] && [ "${2:-}" = "merge" ] && [[ "$err_lc" =~ $merge_re ]]; then
+                is_transient="true"
+              fi
+              if [ "$attempt" -lt "$max_attempts" ] && [ "$is_transient" = "true" ]; then
+                echo "Transient gh error on attempt ${attempt}/${max_attempts}; retrying in ${delay}s..." >&2
+                sleep "$delay"
+                attempt=$((attempt + 1))
+                continue
+              fi
+              rm -f "$out_file" "$err_file"
+              return "$rc"
+            done
+          }
+
           # Locate candidate open PR targeting main.
           if [ -n "$INPUT_PR" ]; then
             if ! [[ "$INPUT_PR" =~ ^[0-9]+$ ]]; then
               echo "ERROR: invalid pr_number '${INPUT_PR}'" >&2
               exit 1
             fi
-            pr_json="$(gh api "repos/${REPO}/pulls/${INPUT_PR}")"
+            pr_json="$(gh_retry api "repos/${REPO}/pulls/${INPUT_PR}")"
           else
             if [ -z "$RUN_SHA" ]; then
               echo "No workflow_run head_sha; skipping."
               exit 0
             fi
-            pr_json="$(gh api "repos/${REPO}/pulls?state=open&base=main&per_page=100" \
+            pr_json="$(gh_retry api "repos/${REPO}/pulls?state=open&base=main&per_page=100" \
               | jq -c --arg sha "$RUN_SHA" 'map(select(.head.sha == $sha)) | .[0] // empty')"
             if [ -z "$pr_json" ]; then
               echo "No open PR targeting main matches head SHA ${RUN_SHA}; skipping."
@@ -109,7 +154,7 @@ jobs:
           fi
 
           # Verify ci-gate passed on exact head SHA.
-          ci_ok="$(gh api "repos/${REPO}/commits/${head_sha}/check-runs?per_page=100" \
+          ci_ok="$(gh_retry api "repos/${REPO}/commits/${head_sha}/check-runs?per_page=100" \
             --jq '[.check_runs[] | select(.name == "ci-gate" and .status == "completed" and .conclusion == "success")] | length')"
           if [ "${ci_ok:-0}" -lt 1 ]; then
             echo "PR #${pr_num} (${head_sha}) does not have a passing ci-gate check run; skipping."
@@ -117,38 +162,16 @@ jobs:
           fi
 
           if [ "$is_dependabot" = "true" ]; then
-            gh pr review "$pr_num" --repo "$REPO" --approve || true
+            gh_retry pr review "$pr_num" --repo "$REPO" --approve || true
           fi
 
-          merge_max_attempts=3
-          merge_retry_delay="${AUTOMERGE_RETRY_DELAY_SECONDS:-5}"
-          merge_attempt=1
-          while true; do
-            merge_err=""
-            if merge_err="$(gh pr merge "$pr_num" --repo "$REPO" --squash --delete-branch --match-head-commit "$head_sha" 2>&1)"; then
-              if [ -n "$merge_err" ]; then
-                echo "$merge_err"
-              fi
-              break
-            else
-              merge_rc=$?
-            fi
-            echo "$merge_err" >&2
-            merge_err_lc="${merge_err,,}"
-            if [ "$merge_attempt" -lt "$merge_max_attempts" ] && [[ "$merge_err_lc" == *"base branch was modified"* || "$merge_err_lc" == *"try the merge again"* || "$merge_err_lc" == *"mergeability"* || "$merge_err_lc" == *"still being computed"* ]]; then
-              echo "Transient merge error on attempt ${merge_attempt}/${merge_max_attempts}; retrying in ${merge_retry_delay}s..." >&2
-              sleep "$merge_retry_delay"
-              merge_attempt=$((merge_attempt + 1))
-              continue
-            fi
-            exit "$merge_rc"
-          done
+          gh_retry pr merge "$pr_num" --repo "$REPO" --squash --delete-branch --match-head-commit "$head_sha"
           echo "Squash-merged PR #${pr_num} (${head_ref} @ ${head_sha})."
 
           if [ "$used_custom_token" = "true" ]; then
             echo "Merged with STITCH_AUTOMERGE_TOKEN; push event on main will trigger ci.yml."
           else
             # GITHUB_TOKEN merges do not trigger push workflows; dispatch CI on main explicitly.
-            gh workflow run ci.yml --repo "$REPO" --ref main
+            gh_retry workflow run ci.yml --repo "$REPO" --ref main
             echo "Dispatched ci.yml on main."
           fi

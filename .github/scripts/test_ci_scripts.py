@@ -381,13 +381,24 @@ def _run_automerge_with_stub_gh(
     stitch_token: str,
     fallback_token: str,
     merge_outcomes: list[tuple[int, str]] | None = None,
+    api_pull_outcomes: list[tuple[int, str]] | None = None,
+    api_checks_outcomes: list[tuple[int, str]] | None = None,
+    workflow_run_outcomes: list[tuple[int, str]] | None = None,
     check: bool = True,
 ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
         log_path = root / "gh_calls.jsonl"
-        outcomes_path = root / "merge_outcomes.json"
-        outcomes_path.write_text(json.dumps(merge_outcomes or []), encoding="utf-8")
+        outcomes_path = root / "gh_outcomes.json"
+        outcomes_path.write_text(
+            json.dumps({
+                "pr_merge": merge_outcomes or [],
+                "api_pull": api_pull_outcomes or [],
+                "api_checks": api_checks_outcomes or [],
+                "workflow_run": workflow_run_outcomes or [],
+            }),
+            encoding="utf-8",
+        )
         stub_gh = root / "gh"
         stub_gh.write_text(
             "#!/usr/bin/env python3\n"
@@ -402,7 +413,20 @@ def _run_automerge_with_stub_gh(
             "        'stitch_token': os.environ.get('STITCH_AUTOMERGE_TOKEN'),\n"
             "        'fallback_token': os.environ.get('GITHUB_FALLBACK_TOKEN'),\n"
             "    }) + '\\n')\n"
+            "def pop_outcome(key):\n"
+            "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
+            "    queue = data.get(key, [])\n"
+            "    if not queue:\n"
+            "        return\n"
+            "    rc, msg = queue.pop(0)\n"
+            "    data[key] = queue\n"
+            "    outcomes_path.write_text(json.dumps(data), encoding='utf-8')\n"
+            "    if msg:\n"
+            "        (sys.stderr if rc else sys.stdout).write(msg + '\\n')\n"
+            "    if rc:\n"
+            "        sys.exit(rc)\n"
             "if args[:1] == ['api'] and '/pulls/42' in args[1]:\n"
+            "    pop_outcome('api_pull')\n"
             "    print(json.dumps({\n"
             "        'number': 42, 'state': 'open', 'draft': False,\n"
             "        'base': {'ref': 'main'},\n"
@@ -410,15 +434,12 @@ def _run_automerge_with_stub_gh(
             "        'user': {'login': 'bot'},\n"
             "    }))\n"
             "elif args[:1] == ['api'] and '/check-runs' in args[1]:\n"
+            "    pop_outcome('api_checks')\n"
             "    print('1')\n"
             "elif args[:2] == ['pr', 'merge']:\n"
-            "    outcomes = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
-            "    if outcomes:\n"
-            "        rc, msg = outcomes.pop(0)\n"
-            "        outcomes_path.write_text(json.dumps(outcomes), encoding='utf-8')\n"
-            "        if msg:\n"
-            "            (sys.stderr if rc else sys.stdout).write(msg + '\\n')\n"
-            "        sys.exit(rc)\n",
+            "    pop_outcome('pr_merge')\n"
+            "elif args[:2] == ['workflow', 'run']:\n"
+            "    pop_outcome('workflow_run')\n",
             encoding="utf-8",
         )
         os.chmod(stub_gh, stat.S_IRWXU)
@@ -497,6 +518,60 @@ class AutomergeWorkflowTests(unittest.TestCase):
         )
         self.assertNotEqual(conflict_proc.returncode, 0)
         self.assertEqual(sum(1 for c in conflict_calls if c["args"][:2] == ["pr", "merge"]), 1)
+
+    def test_automerge_retries_transient_http_5xx_across_gh_calls(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+        bad_gateway = "gh: non-200 OK status code: 502 Bad Gateway"
+
+        ok_proc, ok_calls = _run_automerge_with_stub_gh(
+            script, "", "ghs_fallback_token",
+            api_pull_outcomes=[(1, bad_gateway), (0, "")],
+            api_checks_outcomes=[(1, bad_gateway), (0, "")],
+            merge_outcomes=[(1, bad_gateway), (0, "")],
+            workflow_run_outcomes=[(1, bad_gateway), (0, "")],
+        )
+        self.assertEqual(ok_proc.returncode, 0)
+        self.assertEqual(sum(1 for c in ok_calls if c["args"][:1] == ["api"] and "/pulls/42" in c["args"][1]), 2)
+        self.assertEqual(sum(1 for c in ok_calls if c["args"][:1] == ["api"] and "/check-runs" in c["args"][1]), 2)
+        self.assertEqual(sum(1 for c in ok_calls if c["args"][:2] == ["pr", "merge"]), 2)
+        self.assertEqual(sum(1 for c in ok_calls if c["args"][:2] == ["workflow", "run"]), 2)
+
+        exhausted_proc, exhausted_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token",
+            api_pull_outcomes=[(1, bad_gateway), (1, bad_gateway), (1, bad_gateway)],
+            check=False,
+        )
+        self.assertNotEqual(exhausted_proc.returncode, 0)
+        self.assertEqual(sum(1 for c in exhausted_calls if c["args"][:1] == ["api"] and "/pulls/42" in c["args"][1]), 3)
+
+    def test_automerge_fails_fast_on_non_transient_http_4xx(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        not_found_proc, not_found_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token",
+            api_pull_outcomes=[(1, "gh: Not Found (HTTP 404)")],
+            check=False,
+        )
+        self.assertNotEqual(not_found_proc.returncode, 0)
+        self.assertEqual(sum(1 for c in not_found_calls if c["args"][:1] == ["api"] and "/pulls/42" in c["args"][1]), 1)
+
+        forbidden_proc, forbidden_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token",
+            api_checks_outcomes=[(1, "gh: Resource not accessible by integration (HTTP 403)")],
+            check=False,
+        )
+        self.assertNotEqual(forbidden_proc.returncode, 0)
+        self.assertEqual(sum(1 for c in forbidden_calls if c["args"][:1] == ["api"] and "/check-runs" in c["args"][1]), 1)
+
+        unprocessable_proc, unprocessable_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token",
+            merge_outcomes=[(1, "gh: Validation Failed (HTTP 422): Pull Request #502 is not mergeable")],
+            check=False,
+        )
+        self.assertNotEqual(unprocessable_proc.returncode, 0)
+        self.assertEqual(sum(1 for c in unprocessable_calls if c["args"][:2] == ["pr", "merge"]), 1)
 
 
 if __name__ == "__main__":
