@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
@@ -460,13 +461,13 @@ List<EngineProviderModel> modelPickerMatches(
   Set<String> hidden,
   String query,
 ) {
-  final q = query.trim().toLowerCase();
-  return <EngineProviderModel>[
+  final visible = <EngineProviderModel>[
     for (final m in models)
-      if (!hidden.contains(m.id) &&
-          (q.isEmpty ||
-              m.id.toLowerCase().contains(q) ||
-              m.displayName.toLowerCase().contains(q)))
-        m,
+      if (!hidden.contains(m.id)) m,
   ];
+  return fuzzyFilter<EngineProviderModel>(
+    visible,
+    query,
+    (m) => [m.displayName, m.id],
+  );
 }

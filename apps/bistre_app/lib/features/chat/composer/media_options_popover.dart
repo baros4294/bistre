@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -456,30 +457,61 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
   }) {
     final optionLabel = _l10n.t(title);
     String fmt(T c) => label != null ? label(c) : '$c';
+    final useDropdown = choices.length > 3;
     return BistreSpacing.only(b: BistreSpacing.s12).pad(
       bistreColumn([
         InkText.label(optionLabel, isHeader: true),
-        bistreWrap([
-          InkChip(
-            label: _l10n.t(L10nKey.chatMediaDefault),
-            tooltip: _l10n.t(L10nKey.chatMediaDefaultHint, {
-              'option': optionLabel,
-            }),
-            selected: chosen == null,
-            onSelected: () => onSelect(null),
-          ),
-          for (final c in choices)
+        if (useDropdown)
+          BistreDropdown<T?>(
+            expand: true,
+            alignStart: true,
+            formField: true,
+            searchable: true,
+            reduceMotionOverride: widget.reduceMotionOverride,
+            semanticsLabel: optionLabel,
+            selected: chosen,
+            onSelected: onSelect,
+            options: [
+              BistreDropdownOption<T?>(
+                value: null,
+                label: _l10n.t(L10nKey.chatMediaDefault),
+              ),
+              if (chosen != null && !choices.contains(chosen))
+                BistreDropdownOption<T?>(
+                  value: chosen,
+                  label: fmt(chosen),
+                  leading: leading?.call(chosen),
+                ),
+              for (final c in choices)
+                BistreDropdownOption<T?>(
+                  value: c,
+                  label: fmt(c),
+                  leading: leading?.call(c),
+                ),
+            ],
+          )
+        else
+          bistreWrap([
             InkChip(
-              label: fmt(c),
-              tooltip: _l10n.t(L10nKey.chatMediaChoiceHint, {
+              label: _l10n.t(L10nKey.chatMediaDefault),
+              tooltip: _l10n.t(L10nKey.chatMediaDefaultHint, {
                 'option': optionLabel,
-                'value': fmt(c),
               }),
-              leading: leading?.call(c),
-              selected: c == chosen,
-              onSelected: () => onSelect(c),
+              selected: chosen == null,
+              onSelected: () => onSelect(null),
             ),
-        ], spacing: 6),
+            for (final c in choices)
+              InkChip(
+                label: fmt(c),
+                tooltip: _l10n.t(L10nKey.chatMediaChoiceHint, {
+                  'option': optionLabel,
+                  'value': fmt(c),
+                }),
+                leading: leading?.call(c),
+                selected: c == chosen,
+                onSelected: () => onSelect(c),
+              ),
+          ], spacing: 6),
         if (customRow != null)
           BistreSpacing.only(t: BistreSpacing.s4).pad(customRow),
       ], spacing: BistreSpacing.s4),

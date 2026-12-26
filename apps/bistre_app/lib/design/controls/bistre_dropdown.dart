@@ -156,7 +156,9 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       config: theme.typography,
     );
     var widest = 0.0;
-    for (final opt in widget.options) {
+    final sampleCount = math.min(widget.options.length, 64);
+    for (var i = 0; i < sampleCount; i++) {
+      final opt = widget.options[i];
       final tp = TextPainter(
         text: TextSpan(text: opt.label, style: style),
         maxLines: 1,

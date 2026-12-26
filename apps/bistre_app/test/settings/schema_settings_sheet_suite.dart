@@ -1011,4 +1011,61 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'searchable BistreDropdown scales to 150 options without overflow and selects via fuzzy subsequence',
+    (tester) async {
+      final options = <BistreDropdownOption<String>>[
+        for (var i = 0; i < 150; i++)
+          BistreDropdownOption<String>(
+            value: 'opt-$i',
+            label: i == 137 ? 'Solarized Ember Nocturne' : 'Provider Preset $i',
+          ),
+      ];
+      var selected = 'opt-0';
+
+      await pumpFresh(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) => Align(
+            alignment: Alignment.topLeft,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: BistreDropdown<String>(
+                key: const ValueKey<String>('unlimited_dropdown'),
+                options: options,
+                selected: selected,
+                searchable: true,
+                formField: true,
+                expand: true,
+                alignStart: true,
+                onSelected: (v) => setState(() => selected = v),
+              ),
+            ),
+          ),
+        ),
+        size: const Size(360, 640),
+        settle: true,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('unlimited_dropdown')),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final searchInput = find.byKey(
+        const ValueKey<String>('bistre_dropdown_search_input'),
+      );
+      expect(searchInput, findsOneWidget);
+      await tester.enterText(searchInput, 'slrznoct');
+      await tester.pumpAndSettle();
+      expect(find.text('Solarized Ember Nocturne'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(selected, 'opt-137');
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

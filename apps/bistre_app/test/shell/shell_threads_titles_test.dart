@@ -315,19 +315,19 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         expect(find.byType(FolioComposer), findsNothing);
         expect(find.byType(ProviderQuickSetupCard), findsOneWidget);
+        await tapVisible(
+          t,
+          find.byKey(const Key('quick_setup_provider_dropdown')),
+        );
         for (final label in const [
           'OpenAI',
           'Google Gemini',
           'Anthropic',
           'OpenRouter',
-          'Local or custom server',
         ]) {
-          expect(find.text(label), findsOneWidget);
+          expect(find.text(label), findsAtLeastNWidgets(1));
         }
-        await tapVisible(
-          t,
-          find.byKey(const ValueKey('quick_setup_chip_anthropic')),
-        );
+        await tapVisible(t, find.text('Anthropic').last);
         expect(find.text('Paste your Anthropic API key'), findsOneWidget);
         final editable = editableIn('quick_setup_api_key_input');
         expect(t.widget<EditableText>(editable).obscureText, isTrue);
@@ -362,12 +362,24 @@ void main() {
         expect(find.text('Paste an API key to continue.'), findsOneWidget);
         await tapVisible(
           t,
-          find.byKey(const ValueKey('quick_setup_chip_custom')),
+          find.byKey(const Key('quick_setup_provider_dropdown')),
         );
+        await t.enterText(
+          find.descendant(
+            of: find.byKey(
+              const ValueKey<String>('bistre_dropdown_search_input'),
+            ),
+            matching: find.byType(EditableText),
+          ),
+          'local',
+        );
+        await t.pumpAndSettle();
+        await tapVisible(t, find.text('Local or custom server').last);
         await tapVisible(
           t,
-          find.byKey(const ValueKey('quick_setup_preset_custom')),
+          find.byKey(const Key('quick_setup_preset_dropdown')),
         );
+        await tapVisible(t, find.text('Custom').last);
         await t.enterText(
           editableIn('quick_setup_server_url_input'),
           'not-a-url',
@@ -650,16 +662,25 @@ void main() {
       expect(t.widget<QuillInput>(keyField).errorText, isNotNull);
       await tapSettled(
         t,
-        find.byKey(const ValueKey('quick_setup_chip_custom')),
+        find.byKey(const Key('quick_setup_provider_dropdown')),
       );
+      await t.enterText(
+        find.descendant(
+          of: find.byKey(
+            const ValueKey<String>('bistre_dropdown_search_input'),
+          ),
+          matching: find.byType(EditableText),
+        ),
+        'local',
+      );
+      await t.pumpAndSettle();
+      await tapSettled(t, find.text('Local or custom server').last);
       final urlField = find.byKey(const Key('quick_setup_server_url_input'));
       expect(t.widget<QuillInput>(urlField).errorText, isNull);
 
       // Invalid server URL binds inline errorText and clears on edit.
-      await tapSettled(
-        t,
-        find.byKey(const ValueKey('quick_setup_preset_custom')),
-      );
+      await tapSettled(t, find.byKey(const Key('quick_setup_preset_dropdown')));
+      await tapSettled(t, find.text('Custom').last);
       await tapSettled(t, submit);
       expect(
         t.widget<QuillInput>(urlField).errorText,
@@ -675,8 +696,9 @@ void main() {
       // Backend save failure renders form-level error without field errorText.
       await tapSettled(
         t,
-        find.byKey(const ValueKey('quick_setup_chip_openai')),
+        find.byKey(const Key('quick_setup_provider_dropdown')),
       );
+      await tapSettled(t, find.text('OpenAI').last);
       await t.enterText(
         find.descendant(of: keyField, matching: find.byType(EditableText)),
         'sk-fail',

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -375,7 +376,7 @@ String settingsSearchEntryLabel(
 ) => _trKey(l10n, entry.labelKey);
 
 /// Returns all visible settings on [tab] matching [query], ranked by:
-/// 0 = exact label prefix, 1 = label substring, 2 = description substring.
+/// 0 = exact label prefix, 1 = label substring, 2 = description substring, 3 = fuzzy match.
 List<SettingsSearchMatch> settingsMatchingEntries(
   BistreLocalizationController l10n,
   EngineSettingsProjection projection,
@@ -393,14 +394,22 @@ List<SettingsSearchMatch> settingsMatchingEntries(
       continue;
     }
     final label = _trKey(l10n, e.labelKey);
+    final desc = e.descriptionKey != null
+        ? _trKey(l10n, e.descriptionKey!)
+        : '';
     final low = label.toLowerCase();
     final rank = low.startsWith(q)
         ? 0
         : low.contains(q)
         ? 1
-        : e.descriptionKey != null &&
-              _trKey(l10n, e.descriptionKey!).toLowerCase().contains(q)
+        : desc.toLowerCase().contains(q)
         ? 2
+        : fuzzyFilter<SettingsSearchEntry>(
+            [e],
+            query,
+            (_) => [label, if (desc.isNotEmpty) desc],
+          ).isNotEmpty
+        ? 3
         : null;
     if (rank != null) {
       scored.add((

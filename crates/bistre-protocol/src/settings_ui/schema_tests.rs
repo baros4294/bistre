@@ -368,6 +368,22 @@ fn reasoning_effort_uses_localized_keys_and_locale_keeps_autonyms()
             .all(|c| !c.search_terms.is_empty() && c.search_terms.contains(&c.value)),
         "locale choices must project searchable terms including locale code"
     );
+    for id in [
+        SettingId::Theme,
+        SettingId::AccentPreset,
+        SettingId::ReasoningEffort,
+    ] {
+        let row = proj
+            .sections
+            .iter()
+            .flat_map(|s| s.rows.iter())
+            .find(|r| r.id == id)
+            .ok_or("expected extensible setting row")?;
+        let ControlSpec::SegmentedChoice { presentation, .. } = &row.control else {
+            return Err("extensible setting must be SegmentedChoice".into());
+        };
+        assert_eq!(*presentation, ChoicePresentation::SearchableDropdown);
+    }
     Ok(())
 }
 

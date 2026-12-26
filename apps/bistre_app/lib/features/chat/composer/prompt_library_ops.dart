@@ -1,6 +1,7 @@
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/action_stream.dart';
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -11,14 +12,13 @@ import 'composer_trigger_menu.dart';
 const String kPromptTriggerTokenPrefix = '/prompt:';
 const int _kMaxPromptSlashResults = 20;
 
-/// Whether [prompt] matches a case-insensitive keyword [query] across title, tags, or body.
-bool promptMatchesQuery(EnginePromptTemplate prompt, String query) {
-  final q = query.trim().toLowerCase();
-  return q.isEmpty ||
-      prompt.title.toLowerCase().contains(q) ||
-      prompt.tags.any((t) => t.toLowerCase().contains(q)) ||
-      prompt.body.toLowerCase().contains(q);
-}
+/// Whether [prompt] matches a fuzzy [query] across title, tags, or body.
+bool promptMatchesQuery(EnginePromptTemplate prompt, String query) =>
+    fuzzyFilter<EnginePromptTemplate>(
+      [prompt],
+      query,
+      (p) => [p.title, ...p.tags, p.body],
+    ).isNotEmpty;
 
 /// Converts visible user prompt templates into unified Rust [ActionItemInput] candidates.
 List<ActionItemInput> buildPromptActionInputs({

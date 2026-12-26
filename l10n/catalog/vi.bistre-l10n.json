@@ -5498,13 +5498,6 @@
       "max_chars": 36,
       "placeholders": {}
     },
-    "provider.setup.local_option_hint": {
-      "message": "Kết nối máy chủ cục bộ hoặc tùy chỉnh tương thích OpenAI",
-      "context": "Hover hint for the Local or custom server starter chip",
-      "tone": "concise_action",
-      "max_chars": 84,
-      "placeholders": {}
-    },
     "provider.setup.models_auto_hint": {
       "message": "Mô hình sẽ được tải tự động sau khi kết nối được xác minh.",
       "context": "Helper caption beneath Server URL for local presets explaining automatic model loading",
@@ -5539,18 +5532,6 @@
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
-    },
-    "provider.setup.starter_hint": {
-      "message": "Thiết lập {provider} bằng khóa API của bạn",
-      "context": "Hover hint for a starter provider chip on the quick setup card",
-      "tone": "concise_action",
-      "max_chars": 80,
-      "placeholders": {
-        "provider": {
-          "type": "string",
-          "example": "OpenAI"
-        }
-      }
     },
     "provider.setup.title": {
       "message": "Kết nối nhà cung cấp AI",
@@ -7557,18 +7538,6 @@
       "tone": "diagnostic",
       "max_chars": 96,
       "placeholders": {}
-    },
-    "settings.budget.quick_cap_hint": {
-      "message": "Đặt giới hạn chi tiêu hằng ngày thành {amount}",
-      "context": "Hover hint for a daily spending limit preset chip",
-      "tone": "concise_action",
-      "max_chars": 80,
-      "placeholders": {
-        "amount": {
-          "type": "string",
-          "example": "$10"
-        }
-      }
     },
     "settings.budget.today_spend": {
       "message": "Chi tiêu hôm nay",

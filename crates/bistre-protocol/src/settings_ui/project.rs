@@ -424,7 +424,7 @@ fn appearance_theme_section(s: &AppSettings) -> SettingSection {
                             Some("moon"),
                         ),
                     ],
-                    presentation: ChoicePresentation::Dropdown,
+                    presentation: ChoicePresentation::SearchableDropdown,
                 },
             ),
             make_row(
@@ -444,7 +444,7 @@ fn appearance_theme_section(s: &AppSettings) -> SettingSection {
                         .iter()
                         .map(|(value, label_key)| choice(value, label_key, None))
                         .collect(),
-                    presentation: ChoicePresentation::Dropdown,
+                    presentation: ChoicePresentation::SearchableDropdown,
                 },
             ),
             make_row(
