@@ -15,6 +15,7 @@ pub mod shell_exec;
 pub(crate) mod shell_launch;
 pub(crate) mod shell_prefix_allowlist;
 pub(crate) mod spawn_subagent;
+pub(crate) mod spawn_subagent_policy;
 pub(crate) mod tool_batch;
 pub(crate) mod tool_prefetch;
 

@@ -90,6 +90,15 @@ pub fn load_workspace_hooks(workspace_root: &Path) -> BistreResult<Option<Worksp
     }))
 }
 
+/// Reads `.bistre/hooks.json` from `workspace_root` on Tokio's blocking pool so disk I/O,
+/// JSON parsing, and `blake3` hashing never stall async worker threads.
+pub async fn load_workspace_hooks_async(
+    workspace_root: &Path,
+) -> BistreResult<Option<WorkspaceHooks>> {
+    let root = workspace_root.to_path_buf();
+    crate::off_worker::blocking(move || load_workspace_hooks(&root)).await
+}
+
 /// `kv_meta` key holding the approved hooks digest for one workspace root.
 pub fn hooks_approval_key(workspace_root: &Path) -> String {
     let root = workspace_root.to_string_lossy();
@@ -118,7 +127,7 @@ pub async fn run_lifecycle_hooks(
     tool_name: Option<&str>,
     approved_digest: Option<&str>,
 ) -> BistreResult<HookRun> {
-    let Some(file) = load_workspace_hooks(workspace_root)? else {
+    let Some(file) = load_workspace_hooks_async(workspace_root).await? else {
         return Ok(HookRun::None);
     };
     let matching: Vec<WorkspaceHookConfig> = file
@@ -260,6 +269,48 @@ mod tests {
             HookRun::NotApproved,
             "an edited file needs a new approval"
         );
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn run_lifecycle_hooks_offloads_file_load_off_async_worker() -> TestResult {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        let dir = tempdir()?;
+        let cfg_dir = dir.path().join(".bistre");
+        std::fs::create_dir_all(&cfg_dir)?;
+        bistre_protocol::atomic_write_bytes(
+            &cfg_dir.join("hooks.json"),
+            br#"[{"event":"pre_tool_use","tool_filter":"edit","command":"echo off_worker"}]"#,
+        )?;
+        let digest = load_workspace_hooks_async(dir.path())
+            .await?
+            .map_or_else(String::new, |h| h.digest);
+
+        let done = Arc::new(AtomicBool::new(false));
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let done_c = Arc::clone(&done);
+        let ticks_c = Arc::clone(&ticks);
+        let ticker = tokio::spawn(async move {
+            while !done_c.load(Ordering::Relaxed) {
+                tokio::task::yield_now().await;
+                ticks_c.fetch_add(1, Ordering::Relaxed);
+            }
+        });
+
+        let skipped = run_lifecycle_hooks(
+            dir.path(),
+            HookEventKind::PreToolUse,
+            Some("read"),
+            Some(&digest),
+        )
+        .await?;
+        done.store(true, Ordering::Relaxed);
+        ticker.await?;
+
+        assert_eq!(skipped, HookRun::None);
+        assert!(ticks.load(Ordering::Relaxed) >= 1);
         Ok(())
     }
 }
