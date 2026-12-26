@@ -1115,7 +1115,7 @@ jobs:
             rm -f "$log_tmp"
             exit "$rc"
           fi
-      - name: Run live Rust FRB v2 Native Assets round-trip test
+      - name: Run live Rust C-ABI FFI round-trip test
         working-directory: apps/bistre_app
         shell: bash
         env:

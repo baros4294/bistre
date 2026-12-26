@@ -1,5 +1,5 @@
 //! Runtime lifecycle, non-poisonable `parking_lot::RwLock` engine state,
-//! and cancellation-tracked event stream access shared by `bistre-ffi`'s FRB boundary.
+//! and cancellation-tracked event stream access shared by `bistre-ffi`'s C-ABI FFI boundary.
 
 use std::sync::{Arc, LazyLock};
 
