@@ -14,35 +14,6 @@ import 'overlay_focus_trap.dart';
 
 export 'overlay_focus_trap.dart';
 
-/// Shared LIFO registry of currently open anchored popovers so Android Back and Escape
-/// dismiss the topmost popover before closing panels or exiting the app.
-abstract final class AnchoredPopoverRegistry {
-  static final List<VoidCallback> _stack = [];
-
-  /// Registers [onDismiss] as the topmost active popover.
-  static void register(VoidCallback onDismiss) {
-    _stack.remove(onDismiss);
-    _stack.add(onDismiss);
-  }
-
-  /// Removes [onDismiss] when a popover closes or disposes.
-  static void unregister(VoidCallback onDismiss) {
-    _stack.remove(onDismiss);
-  }
-
-  /// Whether at least one anchored popover is currently open.
-  static bool get hasOpen => _stack.isNotEmpty;
-
-  /// Dismisses any active hover hint or the topmost open popover and returns `true`.
-  static bool dismissTop() {
-    if (HoverHint.dismissActive()) return true;
-    if (_stack.isEmpty) return false;
-    final top = _stack.removeLast();
-    top();
-    return true;
-  }
-}
-
 /// Safely resolves the localized dismiss label (`shell.dismiss`) even in bare widget tests.
 String? overlayDismissLabel(BuildContext context) => context
     .dependOnInheritedWidgetOfExactType<BistreLocalizations>()
@@ -95,6 +66,15 @@ abstract final class PopoverPlacement {
   /// Space kept between a popover and the window edge.
   static const double margin = 12;
 
+  /// Top clearance reserved for the app header bar below `padding.top` at 1x scale.
+  static const double headerClearance = 48;
+
+  static RenderBox? _mountedBox(BuildContext? ctx) {
+    if (ctx == null || !ctx.mounted) return null;
+    final box = ctx.findRenderObject();
+    return box is RenderBox && box.hasSize && box.attached ? box : null;
+  }
+
   /// [preferred] scaled for the current text size (up to [kMaxTextScaledWidthFactor])
   /// when [scaleWithText] is true, then capped to the window width less the margins.
   static double popoverWidthFor(
@@ -117,9 +97,8 @@ abstract final class PopoverPlacement {
     required double width,
     required bool alignStart,
   }) {
-    if (!anchor.mounted) return 0;
-    final box = anchor.findRenderObject();
-    if (box is! RenderBox || !box.hasSize || !box.attached) return 0;
+    final box = _mountedBox(anchor);
+    if (box == null) return 0;
     final screen = MediaQuery.sizeOf(anchor).width;
     final rtl = Directionality.of(anchor) == TextDirection.rtl;
     final left = box.localToGlobal(Offset.zero).dx;
@@ -135,13 +114,15 @@ abstract final class PopoverPlacement {
   /// Vertical placement for a popover anchored to [anchor]: opens above by default, or
   /// flips below when the trigger sits near the middle/top of the window (e.g. centered
   /// empty-chat composer) with more room underneath, and caps height to stay clear of the
-  /// soft keyboard (`viewInsets.bottom`) and status bar (`padding.top`).
+  /// soft keyboard (`viewInsets.bottom`), status bar (`padding.top`), and app header bar.
   static ({bool openBelow, double maxHeight}) verticalPlacementFor(
     BuildContext anchor, {
+    BuildContext? verticalAnchor,
     double preferredMaxHeight = 460,
     double minAboveBeforeFlip = 360,
     bool preferAbove = false,
     bool preferBelow = false,
+    double verticalGap = 8,
   }) {
     if (!anchor.mounted) {
       return (openBelow: preferBelow, maxHeight: preferredMaxHeight);
@@ -150,9 +131,13 @@ abstract final class PopoverPlacement {
     final padding = MediaQuery.paddingOf(anchor);
     final usableBottom =
         screenH - MediaQuery.viewInsetsOf(anchor).bottom - padding.bottom;
-    final usableTop = padding.top + margin;
-    final box = anchor.findRenderObject();
-    if (box is! RenderBox || !box.hasSize || !box.attached) {
+    final scale = math.max(1.0, textScaleOf(anchor));
+    final headerReserve = scale >= kHeaderStackTextScale
+        ? math.max(headerClearance * scale, 108.0)
+        : headerClearance * scale;
+    final usableTop = padding.top + headerReserve + margin;
+    final box = _mountedBox(anchor);
+    if (box == null) {
       return (
         openBelow: preferBelow,
         maxHeight: math.min(
@@ -163,8 +148,13 @@ abstract final class PopoverPlacement {
     }
     final topY = box.localToGlobal(Offset.zero).dy;
     final bottomY = topY + box.size.height;
-    final spaceAbove = math.max(0.0, topY - usableTop - 8);
-    final spaceBelow = math.max(0.0, usableBottom - bottomY - margin - 8);
+    final aboveTopY =
+        _mountedBox(verticalAnchor)?.localToGlobal(Offset.zero).dy ?? topY;
+    final spaceAbove = math.max(0.0, aboveTopY - usableTop - verticalGap);
+    final spaceBelow = math.max(
+      0.0,
+      usableBottom - bottomY - margin - verticalGap,
+    );
     final openBelow = preferBelow
         ? (spaceBelow >= math.min(preferredMaxHeight, 220.0) ||
               spaceBelow >= spaceAbove)
@@ -205,10 +195,8 @@ abstract final class PopoverPlacement {
     );
     final maxH = math.min(preferredMaxHeight, math.max(0.0, maxY - minY));
     final baseDx = rtl ? gap : -gap;
-    final box = anchorContext != null && anchorContext.mounted
-        ? anchorContext.findRenderObject()
-        : null;
-    if (box is! RenderBox || !box.hasSize || !box.attached) {
+    final box = _mountedBox(anchorContext);
+    if (box == null) {
       return (
         width: math.min(preferredWidth, fullW),
         maxHeight: maxH,
@@ -246,6 +234,7 @@ class BistreAnchoredPopover extends StatefulWidget {
     required this.onDismiss,
     required this.preferredWidth,
     required this.child,
+    this.verticalAnchorContext,
     this.minWidth,
     this.scaleWidthWithText = true,
     this.preferredMaxHeight = 460,
@@ -268,6 +257,7 @@ class BistreAnchoredPopover extends StatefulWidget {
       EdgeInsetsDirectional.fromSTEB(14, 12, 14, 12);
 
   final BuildContext anchorContext;
+  final BuildContext? verticalAnchorContext;
   final LayerLink link;
   final VoidCallback onDismiss;
   final double preferredWidth, preferredMaxHeight, minAboveBeforeFlip;
@@ -378,9 +368,8 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
     );
   }
 
-  ({BoxConstraints box, double shift, bool openBelow}) _resolvePlacement(
-    BuildContext context,
-  ) {
+  ({BoxConstraints box, double shift, double verticalOffset, bool openBelow})
+  _resolvePlacement(BuildContext context) {
     final maxW = PopoverPlacement.popoverWidthFor(
       context,
       widget.preferredWidth,
@@ -399,12 +388,22 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
         : context;
     final v = PopoverPlacement.verticalPlacementFor(
       anchor,
-      preferredMaxHeight:
-          widget.preferredMaxHeight * math.max(1.0, textScaleOf(context)),
+      verticalAnchor: widget.verticalAnchorContext,
+      preferredMaxHeight: widget.preferredMaxHeight,
       minAboveBeforeFlip: widget.minAboveBeforeFlip,
       preferAbove: widget.preferAbove,
       preferBelow: widget.preferBelow,
+      verticalGap: widget.verticalGap,
     );
+    final vBox = PopoverPlacement._mountedBox(widget.verticalAnchorContext);
+    final tBox = PopoverPlacement._mountedBox(widget.anchorContext);
+    final verticalOffset = v.openBelow
+        ? widget.verticalGap
+        : (vBox != null && tBox != null
+              ? vBox.localToGlobal(Offset.zero).dy -
+                    tBox.localToGlobal(Offset.zero).dy -
+                    widget.verticalGap
+              : -widget.verticalGap);
     return (
       box: BoxConstraints(
         minWidth: minW,
@@ -418,6 +417,7 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
               alignStart: widget.alignStart,
             )
           : 0,
+      verticalOffset: verticalOffset,
       openBelow: v.openBelow,
     );
   }
@@ -432,10 +432,7 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
       showWhenUnlinked: false,
       targetAnchor: _anchorEdge(p.openBelow, true).resolve(dir),
       followerAnchor: _anchorEdge(p.openBelow, false).resolve(dir),
-      offset: Offset(
-        p.shift,
-        p.openBelow ? widget.verticalGap : -widget.verticalGap,
-      ),
+      offset: Offset(p.shift, p.verticalOffset),
       child: FolioFadeSlide(
         beginOffset: Offset(0, p.openBelow ? -0.05 : 0.05),
         reduceMotionOverride: widget.reduceMotionOverride,

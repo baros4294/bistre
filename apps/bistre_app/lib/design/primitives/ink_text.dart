@@ -117,3 +117,25 @@ class InkText extends StatelessWidget {
     return isHeader ? Semantics(header: true, child: text) : text;
   }
 }
+
+/// Renders a `+`-separated keyboard shortcut combo as compact keycap pills.
+Widget buildPaletteKeycaps(BistreThemeData theme, String combo) =>
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: bistreRow([
+        for (final k in combo.split('+'))
+          bistrePanel(
+            theme.bgElevated,
+            radius: BistreRadius.chip,
+            border: theme.reducedEffects
+                ? theme.borderControl
+                : theme.borderHairline,
+            padding: BistreSpacing.xy(7, 2.5),
+            child: InkText(
+              k,
+              role: InkTextRole.kbdKey,
+              color: theme.inkSecondary,
+            ),
+          ),
+      ], spacing: 3),
+    );
