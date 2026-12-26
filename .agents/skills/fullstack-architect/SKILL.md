@@ -53,7 +53,7 @@ Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, and
 1. Contracts first: types, `DiagnosticKey`s, DTOs, schema, and tokens.
 2. Delete obsolete paths, replace weak layers from scratch, reuse existing code before adding new code, and keep only what beats the baseline on ground-truth metrics or deletes complexity.
 3. Ship thin vertical slices (UI -> FFI -> core -> storage) with automated checks that fail without the fix.
-4. Verify with `just check` / `just check-all` and `just test-goldens` (for UI edits), sync owning docs under `docs/`, and stop once user value is delivered.
+4. Verify with `just check` / `just check-all` and `just test-goldens` (for UI edits), and sync owning docs under `docs/`.
 
 ## 5. Audit Output
 
