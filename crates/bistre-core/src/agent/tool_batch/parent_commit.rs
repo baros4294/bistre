@@ -1,0 +1,297 @@
+//! Durable SQLite/DAG commit, step settlement, and event emission helpers for
+//! `ParentBatchAdapter`.
+
+use std::sync::atomic::Ordering;
+use std::time::Instant;
+
+use bistre_protocol::{BistreError, DiagnosticKey, EngineEvent, ToolRiskTier};
+use bistre_storage::{ToolIntentState, ToolStepSettlement};
+use serde_json::{Value, json};
+
+use crate::agent::shell_prefix_allowlist::append_approval_feedback;
+use crate::durability::{PostDispatchCommit, finish_tool_post_dispatch};
+use crate::events::emit;
+use crate::replay_policy::StoredToolCall;
+use crate::tools::ToolExecutionOutput;
+
+use super::parent::ParentBatchAdapter;
+
+impl ParentBatchAdapter<'_, '_> {
+    pub(super) fn commit_failed(
+        &mut self,
+        call: &StoredToolCall,
+        risk_tier: ToolRiskTier,
+        intent_state: Option<ToolIntentState>,
+        step: ToolStepSettlement,
+        output_text: &str,
+        duration_ms: i64,
+    ) {
+        self.outcome.last_node_id = finish_tool_post_dispatch(
+            self.ctx.storage,
+            self.ctx.events_tx,
+            PostDispatchCommit {
+                thread_id: self.ctx.thread_id,
+                run_id: self.ctx.run_id,
+                parent_id: &self.outcome.last_node_id,
+                call,
+                risk_tier,
+                intent_state,
+                step,
+                output_text,
+                is_error: true,
+                media_attachments: Vec::new(),
+                diff_text: None,
+                checkpoint_id: None,
+                duration_ms,
+            },
+        );
+    }
+
+    pub(super) fn settle_prefetched_or_reject(
+        &mut self,
+        call: &StoredToolCall,
+        risk: ToolRiskTier,
+        status: &str,
+        output_json: &Value,
+        message: &str,
+    ) {
+        if let Some(hit) = self.current_prefetched.take() {
+            let step = settle_step_id(
+                hit.pre_dispatch.step_id,
+                status,
+                output_json,
+                hit.duration_ms,
+            );
+            self.commit_failed(
+                call,
+                risk,
+                Some(ToolIntentState::Failed),
+                step,
+                message,
+                hit.duration_ms,
+            );
+        } else {
+            self.commit_failed(call, risk, None, ToolStepSettlement::Skip, message, 0);
+        }
+    }
+
+    pub(super) fn emit_update(
+        &self,
+        call: &StoredToolCall,
+        risk: ToolRiskTier,
+        status: &str,
+        summary_and_output: (String, String),
+        duration_ms: i64,
+    ) {
+        emit(
+            self.ctx.events_tx,
+            EngineEvent::ToolExecutionUpdated {
+                thread_id: self.ctx.thread_id.to_owned(),
+                run_id: self.ctx.run_id.to_owned(),
+                call_id: call.call_id.clone(),
+                tool_name: call.name.clone(),
+                arguments_json: call.arguments_json.clone(),
+                risk_tier: risk,
+                status: status.to_owned(),
+                summary: summary_and_output.0,
+                output_text: summary_and_output.1,
+                diff_text: None,
+                checkpoint_id: None,
+                duration_ms,
+            },
+        );
+    }
+
+    pub(super) fn finish_dispatch_timing(&mut self, call_cancelled: bool) {
+        if self.current_duration_ms == 0 {
+            self.current_duration_ms = elapsed_ms(self.current_started);
+        }
+        self.outcome.cancelled |= call_cancelled || self.ctx.cancel_flag.load(Ordering::SeqCst);
+    }
+
+    pub(super) fn commit_hook_blocked(
+        &mut self,
+        call: &StoredToolCall,
+        risk: ToolRiskTier,
+        message: &str,
+        cancelled: bool,
+    ) {
+        self.outcome.cancelled |= cancelled;
+        let hook_duration_ms = elapsed_ms(self.current_started);
+        self.emit_update(
+            call,
+            risk,
+            "failed",
+            (message.to_owned(), message.to_owned()),
+            hook_duration_ms,
+        );
+        let (intent_state, step, duration_ms) = if let Some(hit) = self.current_prefetched.take() {
+            let status = if cancelled { "cancelled" } else { "failed" };
+            let step = settle_step_id(
+                hit.pre_dispatch.step_id,
+                status,
+                &json!({ "blocked": message }),
+                hit.duration_ms,
+            );
+            (Some(ToolIntentState::Failed), step, hit.duration_ms)
+        } else {
+            (
+                None,
+                ToolStepSettlement::InsertFailed {
+                    step_index: *self.run_step_seq,
+                    tool_name: call.name.clone(),
+                    risk_tier: risk,
+                    idempotency_key: format!("{}:tool:{}", self.ctx.run_id, call.call_id),
+                    input_json: call.arguments_json.clone(),
+                    output_json: json!({ "blocked": message }).to_string(),
+                    duration_ms: hook_duration_ms,
+                },
+                hook_duration_ms,
+            )
+        };
+        self.commit_failed(call, risk, intent_state, step, message, duration_ms);
+    }
+
+    pub(super) fn commit_success(
+        &mut self,
+        call: &StoredToolCall,
+        parsed_args: &Value,
+        out: ToolExecutionOutput,
+        spilled: String,
+        committed_text: &str,
+    ) {
+        let duration_ms = self.current_duration_ms;
+        crate::diag_log::record(
+            if out.ok { "info" } else { "warn" },
+            "tool",
+            &format!("name={} ok={} duration_ms={duration_ms}", call.name, out.ok),
+        );
+        if out.ok {
+            self.outcome.any_succeeded = true;
+            self.outcome.all_failed = false;
+            self.outcome.waiting_for_user |=
+                matches!(call.name.as_str(), "ask_user" | "exit_plan_mode");
+        }
+        let (step_status, intent_state) = if out.ok {
+            ("completed", ToolIntentState::Completed)
+        } else {
+            ("failed", ToolIntentState::Failed)
+        };
+        let step = settle_step_id(
+            self.current_pre_dispatch.take().and_then(|p| p.step_id),
+            step_status,
+            &json!({ "summary": out.summary, "ok": out.ok }),
+            duration_ms,
+        );
+        crate::agent::prefix::emit_tool_done_sync_fold(
+            self.ctx.storage,
+            self.ctx.events_tx,
+            self.ctx.thread_id,
+            self.ctx.run_id,
+            call,
+            parsed_args,
+            &out,
+            step_status,
+            spilled,
+            duration_ms,
+            &mut self.outcome.last_node_id,
+        );
+        self.outcome.last_node_id = finish_tool_post_dispatch(
+            self.ctx.storage,
+            self.ctx.events_tx,
+            PostDispatchCommit {
+                thread_id: self.ctx.thread_id,
+                run_id: self.ctx.run_id,
+                parent_id: &self.outcome.last_node_id,
+                call,
+                risk_tier: out.risk_tier,
+                intent_state: Some(intent_state),
+                step,
+                output_text: committed_text,
+                is_error: !out.ok,
+                media_attachments: out.media_attachments,
+                diff_text: out.diff_text,
+                checkpoint_id: out.checkpoint_id,
+                duration_ms,
+            },
+        );
+    }
+
+    pub(super) fn commit_error(
+        &mut self,
+        call: &StoredToolCall,
+        tool_name: &str,
+        risk: ToolRiskTier,
+        err: &BistreError,
+        approval_feedback: Option<&str>,
+    ) {
+        let duration_ms = self.current_duration_ms;
+        let pre = self.current_pre_dispatch.take();
+        let replay_safe = pre.as_ref().is_some_and(|p| p.replay_safe);
+        let end_state = if self.outcome.cancelled && !replay_safe {
+            ToolIntentState::Indeterminate
+        } else {
+            ToolIntentState::Failed
+        };
+        let err_detail = err.detail_code.as_deref().unwrap_or("");
+        crate::diag_log::record(
+            "warn",
+            "tool",
+            &format!(
+                "name={} err={} detail={err_detail} duration_ms={duration_ms}",
+                call.name,
+                err.key.as_key()
+            ),
+        );
+        let raw_err = if err.key == DiagnosticKey::McpRequestFailed {
+            let server_name = self
+                .ctx
+                .catalog
+                .mcp_dispatch
+                .get(tool_name)
+                .map_or("mcp", |(srv, _)| srv.name.as_str());
+            format!(
+                "Tool `{}` failed:\n{}",
+                call.name,
+                crate::mcp_era::wrap_mcp_result(server_name, tool_name, &err.to_string())
+            )
+        } else {
+            format!("Tool `{}` failed: {err}", call.name)
+        };
+        let err_text = append_approval_feedback(raw_err, approval_feedback);
+        let step = settle_step_id(
+            pre.and_then(|p| p.step_id),
+            "failed",
+            &json!({ "error": err.key.as_key(), "detail": err.detail_code }),
+            duration_ms,
+        );
+        self.emit_update(
+            call,
+            risk,
+            "failed",
+            (err_text.clone(), err_text.clone()),
+            duration_ms,
+        );
+        self.commit_failed(call, risk, Some(end_state), step, &err_text, duration_ms);
+    }
+}
+
+fn settle_step_id(
+    step_id: Option<String>,
+    status: &str,
+    output_json: &Value,
+    duration_ms: i64,
+) -> ToolStepSettlement {
+    step_id.map_or(ToolStepSettlement::Skip, |id| {
+        ToolStepSettlement::UpdateExisting {
+            step_id: id,
+            status: status.to_owned(),
+            output_json: output_json.to_string(),
+            duration_ms,
+        }
+    })
+}
+
+fn elapsed_ms(started: Option<Instant>) -> i64 {
+    started.map_or(0, |s| i64::try_from(s.elapsed().as_millis()).unwrap_or(0))
+}
