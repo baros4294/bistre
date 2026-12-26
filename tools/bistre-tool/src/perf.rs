@@ -110,6 +110,17 @@ pub struct PerfReport {
     pub platform: TargetPlatform,
     pub metrics: Vec<PerfMetric>,
     pub failures: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<String>,
+}
+
+/// Linux RSS breakdown from `/proc/<pid>/status` and `/proc/<pid>/smaps_rollup`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinuxRssBreakdown {
+    pub rss_anon_bytes: Option<u64>,
+    pub rss_file_bytes: Option<u64>,
+    pub rss_shmem_bytes: Option<u64>,
+    pub pss_bytes: Option<u64>,
 }
 
 /// OS-level process memory snapshot.
@@ -244,6 +255,89 @@ pub fn parse_linux_proc_status(status_text: &str) -> Option<ProcessMemory> {
         private_bytes: rss_anon_kb.map(|kb| kb.saturating_mul(1024)),
         thread_count: threads,
     })
+}
+
+/// Parses Linux `/proc/<pid>/status` and `/proc/<pid>/smaps_rollup` into an RSS breakdown.
+pub fn parse_linux_smaps_rollup(
+    status_text: Option<&str>,
+    smaps_rollup_text: Option<&str>,
+) -> Option<LinuxRssBreakdown> {
+    let mut rss_anon_kb: Option<u64> = None;
+    let mut rss_file_kb: Option<u64> = None;
+    let mut rss_shmem_kb: Option<u64> = None;
+    let mut pss_kb: Option<u64> = None;
+    let mut smaps_anon_kb: Option<u64> = None;
+
+    for text in [status_text, smaps_rollup_text].into_iter().flatten() {
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("RssAnon:") {
+                rss_anon_kb = rss_anon_kb.or_else(|| parse_first_u64(rest));
+            } else if let Some(rest) = line.strip_prefix("RssFile:") {
+                rss_file_kb = rss_file_kb.or_else(|| parse_first_u64(rest));
+            } else if let Some(rest) = line.strip_prefix("RssShmem:") {
+                rss_shmem_kb = rss_shmem_kb.or_else(|| parse_first_u64(rest));
+            } else if let Some(rest) = line.strip_prefix("Pss:") {
+                pss_kb = pss_kb.or_else(|| parse_first_u64(rest));
+            } else if let Some(rest) = line.strip_prefix("Anonymous:") {
+                smaps_anon_kb = smaps_anon_kb.or_else(|| parse_first_u64(rest));
+            }
+        }
+    }
+
+    let rss_anon_bytes = rss_anon_kb
+        .or(smaps_anon_kb)
+        .map(|kb| kb.saturating_mul(1024));
+    let rss_file_bytes = rss_file_kb.map(|kb| kb.saturating_mul(1024));
+    let rss_shmem_bytes = rss_shmem_kb.map(|kb| kb.saturating_mul(1024));
+    let pss_bytes = pss_kb.map(|kb| kb.saturating_mul(1024));
+    if rss_anon_bytes.is_none()
+        && rss_file_bytes.is_none()
+        && rss_shmem_bytes.is_none()
+        && pss_bytes.is_none()
+    {
+        return None;
+    }
+    Some(LinuxRssBreakdown {
+        rss_anon_bytes,
+        rss_file_bytes,
+        rss_shmem_bytes,
+        pss_bytes,
+    })
+}
+
+/// Formats a concise `smaps_rollup` diagnostic line for `desktop_idle_rss_mib`.
+pub fn format_linux_rss_breakdown(breakdown: &LinuxRssBreakdown) -> String {
+    let mut parts = Vec::new();
+    if let Some(bytes) = breakdown.rss_anon_bytes {
+        parts.push(format!("RssAnon={}MiB", bytes / (1024 * 1024)));
+    }
+    if let Some(bytes) = breakdown.rss_file_bytes {
+        parts.push(format!("RssFile={}MiB", bytes / (1024 * 1024)));
+    }
+    if let Some(bytes) = breakdown.rss_shmem_bytes {
+        parts.push(format!("RssShmem={}MiB", bytes / (1024 * 1024)));
+    }
+    if let Some(bytes) = breakdown.pss_bytes {
+        parts.push(format!("Pss={}MiB", bytes / (1024 * 1024)));
+    }
+    format!(
+        "desktop_idle_rss_mib smaps_rollup breakdown: {}",
+        parts.join(" ")
+    )
+}
+
+/// Returns diagnostic lines when `desktop_idle_rss_mib` exceeds its budget.
+pub fn collect_release_diagnostics(
+    metrics: &[PerfMetric],
+    idle_app_rss_breakdown: Option<LinuxRssBreakdown>,
+) -> Vec<String> {
+    let rss_over_budget = metrics
+        .iter()
+        .any(|m| m.name == "desktop_idle_rss_mib" && m.status != MetricStatus::Ok);
+    if rss_over_budget && let Some(breakdown) = idle_app_rss_breakdown {
+        return vec![format_linux_rss_breakdown(&breakdown)];
+    }
+    Vec::new()
 }
 
 fn parse_windows_cim_memory_obj(
@@ -646,9 +740,12 @@ fn ws_send_pong(stream: &mut TcpStream, payload: &[u8]) -> Result<(), String> {
 pub fn run_perf(repo_root: &Path, opts: &PerfOptions) -> Result<PerfReport, String> {
     let platform = TargetPlatform::current();
     let mut metrics = Vec::new();
+    let mut diagnostics = Vec::new();
 
     if matches!(opts.mode, PerfMode::All | PerfMode::Release) {
-        metrics.extend(run_release_perf(repo_root, platform, opts)?);
+        let (release_metrics, release_diagnostics) = run_release_perf(repo_root, platform, opts)?;
+        metrics.extend(release_metrics);
+        diagnostics.extend(release_diagnostics);
     }
     if matches!(opts.mode, PerfMode::All | PerfMode::Profile) {
         metrics.extend(run_profile_perf(repo_root, platform, opts)?);
@@ -663,6 +760,7 @@ pub fn run_perf(repo_root: &Path, opts: &PerfOptions) -> Result<PerfReport, Stri
         platform,
         metrics,
         failures,
+        diagnostics,
     })
 }
 
@@ -687,6 +785,9 @@ pub fn format_perf_report(report: &PerfReport) -> String {
             "  {tag} [{}] {:<32} {:>6}{}{}",
             m.mode, m.name, m.value, m.unit, budget_desc
         );
+    }
+    for diag in &report.diagnostics {
+        let _ = writeln!(out, "  DIAG {diag}");
     }
     if report.failures == 0 {
         let _ = writeln!(out, "perf: PASS");
@@ -892,7 +993,7 @@ fn run_release_perf(
     repo_root: &Path,
     platform: TargetPlatform,
     opts: &PerfOptions,
-) -> Result<Vec<PerfMetric>, String> {
+) -> Result<(Vec<PerfMetric>, Vec<String>), String> {
     let daemon_path = desktop_daemon_path(repo_root, platform);
     let app_path = desktop_release_app_path(repo_root, platform);
     if !path_is_file(&daemon_path) {
@@ -922,6 +1023,7 @@ fn run_release_perf(
     let mut chat_readies = Vec::with_capacity(run_count);
     let mut idle_app_mem: Option<ProcessMemory> = None;
     let mut idle_daemon_mem: Option<ProcessMemory> = None;
+    let mut idle_app_rss_breakdown: Option<LinuxRssBreakdown> = None;
 
     for run_idx in 0..run_count {
         let probe_file = scratch_root.join(format!("probe_{run_idx}.txt"));
@@ -945,16 +1047,19 @@ fn run_release_perf(
         if capture_idle {
             idle_app_mem = pass.idle_app_mem;
             idle_daemon_mem = pass.idle_daemon_mem;
+            idle_app_rss_breakdown = pass.idle_app_rss_breakdown;
         }
     }
 
-    evaluate_release_metrics(
+    let metrics = evaluate_release_metrics(
         platform,
         &first_frames,
         &chat_readies,
         idle_app_mem,
         idle_daemon_mem,
-    )
+    )?;
+    let diagnostics = collect_release_diagnostics(&metrics, idle_app_rss_breakdown);
+    Ok((metrics, diagnostics))
 }
 
 fn run_profile_perf(
@@ -1044,6 +1149,7 @@ struct AppPassResult {
     chat_ready_ms: Option<u64>,
     idle_app_mem: Option<ProcessMemory>,
     idle_daemon_mem: Option<ProcessMemory>,
+    idle_app_rss_breakdown: Option<LinuxRssBreakdown>,
 }
 
 /// Returns `true` when `dri_dir` (normally `/dev/dri`) contains a hardware DRM render node
@@ -1161,12 +1267,16 @@ fn run_app_pass(
 
     let mut idle_app_mem = None;
     let mut idle_daemon_mem = None;
+    let mut idle_app_rss_breakdown = None;
     if capture_idle && first_frame_ms.is_some() && chat_ready_ms.is_some() {
         if settle_secs > 0 {
             sleep_ms(settle_secs.saturating_mul(1000));
         }
         idle_app_mem = capture_process_memory(pid, platform);
         idle_daemon_mem = capture_daemon_memory(data_dir, platform);
+        if platform == TargetPlatform::Linux {
+            idle_app_rss_breakdown = capture_linux_rss_breakdown(pid);
+        }
     }
 
     let _ = child.kill();
@@ -1181,6 +1291,7 @@ fn run_app_pass(
         chat_ready_ms,
         idle_app_mem,
         idle_daemon_mem,
+        idle_app_rss_breakdown,
     })
 }
 
@@ -1236,6 +1347,12 @@ fn drain_lines(
         buf.push_str(&line);
         buf.push('\n');
     }
+}
+
+fn capture_linux_rss_breakdown(pid: u32) -> Option<LinuxRssBreakdown> {
+    let status_text = read_string_opt(&PathBuf::from(format!("/proc/{pid}/status")));
+    let smaps_rollup_text = read_string_opt(&PathBuf::from(format!("/proc/{pid}/smaps_rollup")));
+    parse_linux_smaps_rollup(status_text.as_deref(), smaps_rollup_text.as_deref())
 }
 
 fn capture_process_memory(pid: u32, platform: TargetPlatform) -> Option<ProcessMemory> {
