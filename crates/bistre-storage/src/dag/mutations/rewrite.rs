@@ -9,14 +9,16 @@ use super::super::{
     SELECT_DAG_NODE, decode_dag_node_with_parents, load_thread_edges_map, map_raw_node_row,
 };
 use super::temp_tables::populate_temp_ids;
+use super::verify::{PostRewriteStore, compute_folded_span_count, verify_rewritten_dag};
 use crate::durability::{err_detail, not_found};
+use crate::node_lookup::SnapshotConn;
 use crate::thread_repo::exec_cached;
 use crate::{MAX_BRANCH_DEPTH, query_all, query_opt};
 
 pub(super) struct RewriteOutcome {
     pub(super) rewritten: Vec<DagNode>,
     pub(super) id_map: HashMap<String, NodeId>,
-    pub(super) spliced_parents: HashMap<String, Vec<NodeId>>,
+    pub(super) spliced_parents: HashMap<String, Option<NodeId>>,
 }
 
 pub(super) fn fetch_node_parents_in_tx(
@@ -76,8 +78,7 @@ pub(super) fn load_toposorted_descendants(
     thread_id: &str,
     descendant_ids: &[String],
 ) -> BistreResult<Vec<DagNode>> {
-    let mut edges =
-        load_thread_edges_map(crate::node_lookup::SnapshotConn::from_tx(tx), thread_id)?;
+    let mut edges = load_thread_edges_map(SnapshotConn::from_tx(tx), thread_id)?;
     let desc_set: HashSet<&str> = descendant_ids.iter().map(String::as_str).collect();
     populate_temp_ids(
         tx,
@@ -148,124 +149,165 @@ pub(crate) fn toposort_subset(
     Ok(ordered)
 }
 
-fn resolve_rewritten_parents(
+fn resolve_parent_link(
+    parent: NodeId,
+    deleted_id: &str,
+    deleted_primary: Option<NodeId>,
+    id_map: &HashMap<String, NodeId>,
+    spliced_parents: &HashMap<String, Option<NodeId>>,
+) -> Option<NodeId> {
+    let p_hex = parent.to_hex();
+    if p_hex.as_str() == deleted_id {
+        deleted_primary
+    } else if let Some(&spliced) = spliced_parents.get(p_hex.as_str()) {
+        spliced
+    } else {
+        Some(id_map.get(p_hex.as_str()).copied().unwrap_or(parent))
+    }
+}
+
+fn resolve_non_fold_parents(
     parents: &[NodeId],
     deleted_id: &str,
-    deleted_parents: &[NodeId],
+    deleted_primary: Option<NodeId>,
     id_map: &HashMap<String, NodeId>,
-    spliced_parents: &HashMap<String, Vec<NodeId>>,
+    spliced_parents: &HashMap<String, Option<NodeId>>,
 ) -> Vec<NodeId> {
     let mut new_parents = Vec::with_capacity(parents.len());
     let mut seen = HashSet::new();
-    for p in parents {
-        let p_hex = p.to_hex();
-        if p_hex.as_str() == deleted_id {
-            for &gp in deleted_parents {
-                if seen.insert(gp) {
-                    new_parents.push(gp);
-                }
-            }
-        } else if let Some(spliced) = spliced_parents.get(p_hex.as_str()) {
-            for &gp in spliced {
-                if seen.insert(gp) {
-                    new_parents.push(gp);
-                }
-            }
-        } else {
-            let mapped = id_map.get(p_hex.as_str()).copied().unwrap_or(*p);
-            if seen.insert(mapped) {
-                new_parents.push(mapped);
-            }
+    for &p in parents {
+        if let Some(mapped) =
+            resolve_parent_link(p, deleted_id, deleted_primary, id_map, spliced_parents)
+            && seen.insert(mapped)
+        {
+            new_parents.push(mapped);
         }
     }
     new_parents
 }
 
-/// Updates `folded_branch_head` for a `BranchFold` node after deleting `deleted_id`.
-/// Returns `true` when the folded span became empty and the fold node must be spliced out.
-fn rewrite_branch_fold_head(
+enum FoldRewrite {
+    SplicedOut {
+        primary_parent: Option<NodeId>,
+    },
+    Rewritten {
+        parents: Vec<NodeId>,
+        payload: NodePayload,
+    },
+}
+
+fn rewrite_branch_fold_node(
+    store: &mut PostRewriteStore<'_, '_>,
     parents: &[NodeId],
+    summary: String,
+    folded_branch_head: NodeId,
     deleted_id: &str,
-    deleted_parents: &[NodeId],
+    deleted_primary: Option<NodeId>,
     id_map: &HashMap<String, NodeId>,
-    spliced_parents: &HashMap<String, Vec<NodeId>>,
-    folded_branch_head: &mut NodeId,
-) -> bool {
-    let mapped_anc = parents
+    spliced_parents: &HashMap<String, Option<NodeId>>,
+) -> BistreResult<FoldRewrite> {
+    let old_anc = parents
         .first()
-        .filter(|p| *p != folded_branch_head)
-        .and_then(|anc| {
-            let anc_hex = anc.to_hex();
-            if anc_hex.as_str() == deleted_id {
-                deleted_parents.first().copied()
-            } else if let Some(sp) = spliced_parents.get(anc_hex.as_str()) {
-                sp.first().copied()
-            } else {
-                Some(id_map.get(anc_hex.as_str()).copied().unwrap_or(*anc))
-            }
+        .copied()
+        .filter(|p| *p != folded_branch_head);
+    let new_anc = old_anc.and_then(|anc| {
+        resolve_parent_link(anc, deleted_id, deleted_primary, id_map, spliced_parents)
+    });
+    let new_head = resolve_parent_link(
+        folded_branch_head,
+        deleted_id,
+        deleted_primary,
+        id_map,
+        spliced_parents,
+    );
+    let Some(head) = new_head.filter(|h| new_anc != Some(*h)) else {
+        return Ok(FoldRewrite::SplicedOut {
+            primary_parent: new_anc,
         });
-    let head_hex = folded_branch_head.to_hex();
-    let new_head = if let Some(&mapped) = id_map.get(head_hex.as_str()) {
-        Some(mapped)
-    } else if let Some(sp) = spliced_parents.get(head_hex.as_str()) {
-        sp.first().copied()
-    } else if head_hex.as_str() == deleted_id {
-        deleted_parents.first().copied()
-    } else {
-        Some(*folded_branch_head)
     };
-    let span_emptied = new_head
-        .as_ref()
-        .is_none_or(|head| mapped_anc.as_ref() == Some(head));
-    if !span_emptied && let Some(head) = new_head {
-        *folded_branch_head = head;
+    let folded_count = compute_folded_span_count(store, new_anc, head)?;
+    if folded_count == 0 {
+        return Ok(FoldRewrite::SplicedOut {
+            primary_parent: new_anc,
+        });
     }
-    span_emptied
+    let mut new_parents = Vec::with_capacity(2);
+    if let Some(anc) = new_anc {
+        new_parents.push(anc);
+    }
+    new_parents.push(head);
+    Ok(FoldRewrite::Rewritten {
+        parents: new_parents,
+        payload: NodePayload::BranchFold {
+            summary,
+            folded_branch_head: head,
+            folded_count,
+        },
+    })
 }
 
 pub(super) fn rewrite_descendants(
+    tx: &Transaction<'_>,
     thread_id: &str,
     deleted_id: &str,
-    deleted_parents: &[NodeId],
+    deleted_primary: Option<NodeId>,
     ordered: Vec<DagNode>,
 ) -> BistreResult<RewriteOutcome> {
+    let doomed_old_ids: HashSet<String> = ordered
+        .iter()
+        .map(|n| n.id.to_hex().as_str().to_owned())
+        .collect();
+    let mut store = PostRewriteStore::new(tx, thread_id, deleted_id, doomed_old_ids, ordered.len());
     let mut id_map: HashMap<String, NodeId> = HashMap::with_capacity(ordered.len());
-    let mut spliced_parents: HashMap<String, Vec<NodeId>> = HashMap::new();
+    let mut spliced_parents: HashMap<String, Option<NodeId>> = HashMap::new();
     let mut rewritten = Vec::with_capacity(ordered.len());
+
     for desc in ordered {
-        let new_parents = resolve_rewritten_parents(
-            &desc.parents,
-            deleted_id,
-            deleted_parents,
-            &id_map,
-            &spliced_parents,
-        );
-        let mut payload = desc.payload;
-        if let NodePayload::BranchFold {
-            ref mut folded_branch_head,
-            ..
-        } = payload
-            && rewrite_branch_fold_head(
+        let desc_hex = desc.id.to_hex().as_str().to_owned();
+        let (new_parents, payload) = match desc.payload {
+            NodePayload::BranchFold {
+                summary,
+                folded_branch_head,
+                ..
+            } => match rewrite_branch_fold_node(
+                &mut store,
                 &desc.parents,
+                summary,
+                folded_branch_head,
                 deleted_id,
-                deleted_parents,
+                deleted_primary,
                 &id_map,
                 &spliced_parents,
-                folded_branch_head,
-            )
-        {
-            spliced_parents.insert(desc.id.to_hex().as_str().to_owned(), new_parents);
-            continue;
-        }
+            )? {
+                FoldRewrite::SplicedOut { primary_parent } => {
+                    spliced_parents.insert(desc_hex, primary_parent);
+                    continue;
+                }
+                FoldRewrite::Rewritten { parents, payload } => (parents, payload),
+            },
+            other => (
+                resolve_non_fold_parents(
+                    &desc.parents,
+                    deleted_id,
+                    deleted_primary,
+                    &id_map,
+                    &spliced_parents,
+                ),
+                other,
+            ),
+        };
         let new_node = DagNode::new(
             thread_id.to_owned(),
             new_parents,
             payload,
             desc.created_at_ms,
         )?;
-        id_map.insert(desc.id.to_hex().as_str().to_owned(), new_node.id);
+        id_map.insert(desc_hex, new_node.id);
+        store.insert_rewritten(new_node.clone());
         rewritten.push(new_node);
     }
+
+    verify_rewritten_dag(&mut store, &rewritten)?;
     Ok(RewriteOutcome {
         rewritten,
         id_map,

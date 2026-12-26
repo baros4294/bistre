@@ -34,7 +34,7 @@ fn update_refs_before_node_delete(
         let fallback_parent = if head == deleted_id {
             Some(primary_parent)
         } else {
-            outcome.spliced_parents.get(head).map(|ps| ps.first())
+            outcome.spliced_parents.get(head).map(Option::as_ref)
         };
         if let Some(&new_head) = outcome.id_map.get(head) {
             upsert_dag_ref_in_tx(
@@ -89,7 +89,7 @@ fn resolve_next_active_head(
             let fallback = if head == node_id {
                 primary_parent
             } else {
-                outcome.spliced_parents.get(head).and_then(|ps| ps.first())
+                outcome.spliced_parents.get(head).and_then(Option::as_ref)
             };
             match fallback {
                 Some(parent) => Ok(Some(parent.to_hex().as_str().to_owned())),
@@ -141,7 +141,8 @@ pub(crate) fn delete_node_in_tx(
             .iter()
             .map(|n| n.id.to_hex().as_str().to_owned())
             .collect();
-        let outcome = rewrite_descendants(thread_id, node_id, &deleted_parents, ordered)?;
+        let outcome =
+            rewrite_descendants(tx, thread_id, node_id, primary_parent.copied(), ordered)?;
         for node in &outcome.rewritten {
             insert_dag_node_in_tx(tx, node)?;
         }
