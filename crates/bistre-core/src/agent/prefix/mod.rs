@@ -16,7 +16,9 @@ fn eligible_memory_entries(
     thread_id: &str,
 ) -> Vec<(String, String, String)> {
     let project_id = crate::agent_context::resolve_thread_project(storage, thread_id);
-    let access = MemoryAccessScope::new(thread_id, project_id.as_deref());
+    let workspace_id = crate::agent_context::resolve_thread_workspace(storage, thread_id);
+    let access = MemoryAccessScope::new(thread_id, project_id.as_deref())
+        .with_workspace(workspace_id.as_deref());
     match storage.list_memory_entries_scoped(None, &access) {
         Ok(entries) => entries
             .into_iter()
