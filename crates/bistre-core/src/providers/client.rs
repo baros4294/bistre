@@ -733,9 +733,10 @@ async fn stream_completion_inner(
                 state.out.cancelled = true;
                 break;
             };
-            let can_retry = |out: &StreamOutcome| {
-                crate::error_policy::may_retry_stream(&out.full_text, out.tool_calls.len())
-                    && out.thinking_text.is_empty()
+            let can_retry = |st: &StreamState| {
+                crate::error_policy::may_retry_stream(&st.out.full_text, st.out.tool_calls.len())
+                    && st.out.thinking_text.is_empty()
+                    && !st.has_media()
             };
             let next_chunk = match waited {
                 Ok(Ok(chunk)) => chunk,
@@ -745,7 +746,7 @@ async fn stream_completion_inner(
                         Ok(Err(None)) => "resume_stall",
                         _ => "stream_io",
                     };
-                    if can_retry(&state.out) {
+                    if can_retry(&state) {
                         return Err(err_stream(detail));
                     }
                     state.out.interrupted = true;
@@ -767,7 +768,7 @@ async fn stream_completion_inner(
             let frames = match sse.push_frames(&bytes) {
                 Ok(frames) => frames,
                 Err(err) => {
-                    if can_retry(&state.out) {
+                    if can_retry(&state) {
                         return Err(err);
                     }
                     crate::events::warn_err(&err, "stream stopped after output; reply kept as interrupted");

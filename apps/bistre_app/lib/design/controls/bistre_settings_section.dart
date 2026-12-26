@@ -29,6 +29,7 @@ class SettingsPageHeader extends StatelessWidget {
     required this.title,
     this.role = InkTextRole.titleLarge,
     this.color,
+    this.fontWeight,
     this.maxLines,
     this.overflow,
     this.focusNode,
@@ -37,6 +38,7 @@ class SettingsPageHeader extends StatelessWidget {
   final String title;
   final InkTextRole role;
   final Color? color;
+  final FontWeight? fontWeight;
   final int? maxLines;
   final TextOverflow? overflow;
   final FocusNode? focusNode;
@@ -47,6 +49,7 @@ class SettingsPageHeader extends StatelessWidget {
       title,
       role: role,
       color: color,
+      fontWeight: fontWeight,
       maxLines: maxLines,
       overflow: overflow,
       isHeader: true,
@@ -62,7 +65,11 @@ Widget _buildSectionHeading(
   String title,
   String? subtitle,
 ) => bistreColumn([
-  SettingsPageHeader(title: title, role: InkTextRole.titleMedium),
+  SettingsPageHeader(
+    title: title,
+    role: InkTextRole.titleMedium,
+    fontWeight: FontWeight.w600,
+  ),
   if (subtitle != null && subtitle.isNotEmpty)
     InkText.caption(subtitle, color: theme.inkMuted),
 ], spacing: 3);

@@ -552,7 +552,11 @@ pub(crate) fn merge_usage_of_frame(
                     usage.flex_tier = true;
                 }
             }
-            if let Some(output) = val.pointer("/response/output").and_then(Value::as_array) {
+            if let Some(output) = val
+                .pointer("/response/output")
+                .or_else(|| val.get("output"))
+                .and_then(Value::as_array)
+            {
                 merge_openai_paid_calls(output, usage);
             }
             let u = val
@@ -702,13 +706,29 @@ pub(crate) fn is_terminal_frame(dialect: ProviderDialect, val: &Value) -> bool {
         return true;
     }
     match dialect {
-        ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => chat_finished(),
-        ProviderDialect::Anthropic | ProviderDialect::Unknown => false,
-        ProviderDialect::GoogleGemini => val
-            .get("candidates")
-            .and_then(|c| c.get(0))
-            .and_then(|c| c.get("finishReason"))
-            .is_some_and(|f| !f.is_null()),
+        ProviderDialect::OpenAi => {
+            let openai_plain = matches!(
+                val.get("status").and_then(Value::as_str),
+                Some("completed" | "incomplete" | "failed")
+            ) && (val.get("output").is_some()
+                || val.get("object").and_then(Value::as_str) == Some("response"));
+            openai_plain || chat_finished()
+        }
+        ProviderDialect::CustomOpenAi => chat_finished(),
+        ProviderDialect::Anthropic => val.get("type").and_then(Value::as_str) == Some("message"),
+        ProviderDialect::GoogleGemini => {
+            let gemini_plain = matches!(
+                val.get("status").and_then(Value::as_str),
+                Some("completed" | "requires_action" | "incomplete" | "failed")
+            ) && val.get("outputs").is_some();
+            gemini_plain
+                || val
+                    .get("candidates")
+                    .and_then(|c| c.get(0))
+                    .and_then(|c| c.get("finishReason"))
+                    .is_some_and(|f| !f.is_null())
+        }
+        ProviderDialect::Unknown => false,
     }
 }
 

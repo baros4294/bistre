@@ -1,11 +1,28 @@
-//! Fast text safety checks (zero em-dash, hardcoded credentials) and FFI isolation.
+//! Fast text safety checks (zero em-dash, banned approximation phrasing, hardcoded credentials) and FFI isolation.
 
 use std::path::Path;
+use std::sync::LazyLock;
+
+use regex_lite::Regex;
 
 use crate::Finding;
 use crate::asset_checks::clean_yaml_scalar;
 use crate::io_util::{path_is_dir, path_is_file, read_string_opt, run_cmd};
 use crate::version::parse_app_version;
+
+static BANNED_PHRASING_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let pat = concat!(
+        "(?i)\\b",
+        "good",
+        "[\\s\\-\u{2010}\u{2011}\u{2012}\u{2013}\u{2014}\u{2015}]+",
+        "enough",
+        "\\b"
+    );
+    match Regex::new(pat) {
+        Ok(re) => Some(re),
+        Err(_) => None,
+    }
+});
 
 const BINARY_EXTS: &[&str] = &[
     ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".icns", ".ttf", ".otf", ".woff", ".woff2",
@@ -41,11 +58,13 @@ fn is_scannable_text(rel: &str) -> bool {
         .any(|ext| rel.to_ascii_lowercase().ends_with(ext))
 }
 
-/// Scans a single file's UTF-8 content for em dashes (`U+2014`) and hardcoded secrets.
+/// Scans a single file's UTF-8 content for em dashes (`U+2014`), banned vague
+/// approximation phrasing, and hardcoded secrets.
 pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     if !is_scannable_text(rel) {
         return;
     }
+    scan_banned_phrasing(rel, text, findings);
     let cred_prefixes: [(String, usize); 5] = [
         (["sk-", "proj-"].concat(), 20),
         (["sk-", "ant-"].concat(), 20),
@@ -95,6 +114,24 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
                 }
             }
         }
+    }
+}
+
+fn scan_banned_phrasing(rel: &str, text: &str, findings: &mut Vec<Finding>) {
+    let Some(re) = BANNED_PHRASING_RE.as_ref() else {
+        return;
+    };
+    for m in re.find_iter(text) {
+        let line_no = text.get(..m.start()).map_or(1, |prefix| {
+            prefix.bytes().filter(|&b| b == b'\n').count() + 1
+        });
+        findings.push(Finding::error(
+            rel,
+            line_no,
+            "no-buzzword-phrasing",
+            "Forbidden vague approximation phrasing found.",
+            "Replace with concrete engineering language naming exact ground-truth sources instead of heuristics or fallbacks.",
+        ));
     }
 }
 

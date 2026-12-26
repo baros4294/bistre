@@ -170,6 +170,10 @@ pub struct StreamState {
 }
 
 impl StreamState {
+    pub(crate) fn has_media(&self) -> bool {
+        !self.out.media.is_empty() || self.media.has_items()
+    }
+
     pub(crate) fn pause_server_tool(&mut self) {
         self.server_tool_active = true;
         if self.first_token_at.is_some() && self.server_tool_pause_started.is_none() {
@@ -227,12 +231,51 @@ impl StreamState {
         }
     }
 
+    fn mark_output_chunk_hot(&mut self, chunk_text: Option<&str>, is_visible: bool) {
+        self.resume_server_tool();
+        self.semantic_delta_count = self.semantic_delta_count.saturating_add(1);
+        self.last_semantic_phase = Some(if is_visible {
+            crate::providers::idle_timeout::IdlePhase::InVisibleText
+        } else {
+            crate::providers::idle_timeout::IdlePhase::InThinking
+        });
+        self.output_chunks = self.output_chunks.saturating_add(1);
+        let need_first_token = self.first_token_at.is_none();
+        let need_first_visible = is_visible && self.first_visible_at.is_none();
+        if need_first_token || need_first_visible {
+            let now = Instant::now();
+            if need_first_token {
+                record_first_chunk(
+                    &mut self.first_token_at,
+                    &mut self.out.first_chunk_tokens,
+                    &mut self.out.usage.first_token_ms,
+                    self.started_at,
+                    now,
+                    chunk_text,
+                );
+            }
+            if need_first_visible {
+                record_first_chunk(
+                    &mut self.first_visible_at,
+                    &mut self.out.first_visible_chunk_tokens,
+                    &mut self.out.usage.first_visible_ms,
+                    self.started_at,
+                    now,
+                    chunk_text,
+                );
+            }
+        }
+        if is_visible {
+            self.visible_chunks = self.visible_chunks.saturating_add(1);
+        }
+    }
+
     pub(crate) fn mark_visible_token(&mut self, text: &str) {
-        self.mark_output_chunk_at(Instant::now(), Some(text), true);
+        self.mark_output_chunk_hot(Some(text), true);
     }
 
     pub(super) fn mark_thinking_token(&mut self, text: &str) {
-        self.mark_output_chunk_at(Instant::now(), Some(text), false);
+        self.mark_output_chunk_hot(Some(text), false);
     }
 
     pub(crate) fn finalize_timing_at(&mut self, end: Instant) {
@@ -249,11 +292,21 @@ impl StreamState {
             ) = (0, 0);
             (self.out.decode_ms, self.out.visible_decode_ms) = (0, 0);
         } else {
-            if let Some((a, b)) = self.first_token_at.zip(self.last_token_at) {
-                self.out.decode_ms = span_ms(a, b);
+            if let Some(a) = self.first_token_at {
+                let b = self
+                    .last_token_at
+                    .or_else(|| (self.output_chunks > 1).then_some(end));
+                if let Some(b) = b {
+                    self.out.decode_ms = span_ms(a, b);
+                }
             }
-            if let Some((a, b)) = self.first_visible_at.zip(self.last_visible_at) {
-                self.out.visible_decode_ms = span_ms(a, b);
+            if let Some(a) = self.first_visible_at {
+                let b = self
+                    .last_visible_at
+                    .or_else(|| (self.visible_chunks > 1).then_some(end));
+                if let Some(b) = b {
+                    self.out.visible_decode_ms = span_ms(a, b);
+                }
             }
         }
         if let Some(t0) = self.started_at {
@@ -372,26 +425,42 @@ impl StreamState {
             {
                 return;
             }
-            if dialect == ProviderDialect::GoogleGemini {
-                if let Some(delta) = dedup_dialect_delta(
-                    dialect,
-                    &mut self.gemini_streamed_text,
-                    fast.text.into_owned(),
-                    false,
-                ) {
-                    self.emit_visible_delta(&delta, on_delta);
+            match fast.kind {
+                bistre_protocol::FastDeltaKind::Text => {
+                    if dialect == ProviderDialect::GoogleGemini {
+                        self.gemini_streamed_text.push_str(&fast.text);
+                    }
+                    self.emit_visible_delta(&fast.text, on_delta);
                 }
-            } else {
-                self.emit_visible_delta(&fast.text, on_delta);
+                bistre_protocol::FastDeltaKind::Thinking => {
+                    if dialect == ProviderDialect::CustomOpenAi
+                        && crate::reasoning_details::is_placeholder(&fast.text)
+                    {
+                        return;
+                    }
+                    if let Some(idx) = fast.anthropic_block_index {
+                        self.anthropic_blocks
+                            .entry(idx)
+                            .or_default()
+                            .text
+                            .push_str(&fast.text);
+                    }
+                    if dialect == ProviderDialect::GoogleGemini {
+                        self.gemini_thought_buf.push_str(&fast.text);
+                        self.gemini_streamed_thinking.push_str(&fast.text);
+                    }
+                    self.emit_thinking_delta(&fast.text, on_thinking);
+                }
             }
             return;
         }
         let Ok(val) = serde_json::from_str::<Value>(payload) else {
             if is_sse_error {
-                let clean = crate::finish::sanitize_reason(payload);
+                let redacted = crate::diag_log::redact_secrets(payload);
+                let clean = crate::finish::sanitize_reason(&redacted);
                 self.out.error_reason = (!clean.is_empty()).then_some(clean);
                 self.terminal.mark_soft();
-                self.set_finish(crate::finish::error_from_raw_text(payload));
+                self.set_finish(crate::finish::error_from_raw_text(&redacted));
             }
             return;
         };
@@ -414,7 +483,9 @@ impl StreamState {
         }
         if let Some(finish) = crate::finish::finish_of_frame_with_event(dialect, sse_event, &val) {
             if matches!(finish, FinishKind::Error { .. }) {
-                self.out.error_reason = crate::finish::provider_reason(payload);
+                self.out.error_reason = crate::finish::provider_reason(payload)
+                    .map(|r| crate::finish::sanitize_reason(&crate::diag_log::redact_secrets(&r)))
+                    .filter(|r| !r.is_empty());
                 self.terminal.mark_soft();
             }
             self.set_finish(finish);
@@ -674,6 +745,8 @@ impl StreamState {
                     } else if serde_json::from_str::<Value>(acc.arguments.trim()).is_ok() {
                         self.out.dropped_incomplete_tool_calls = true;
                     } else {
+                        // Preserve unparseable arguments on a completed turn so tool_batch
+                        // rejects the call fail-closed with a model-visible JSON error.
                         self.push_tool_call_ex(&acc.call_id, acc.name, acc.arguments, None, false);
                     }
                 }

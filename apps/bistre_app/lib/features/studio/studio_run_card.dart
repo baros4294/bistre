@@ -76,6 +76,8 @@ Widget buildStudioRunCard(
   final canOpen = run.threadId.isNotEmpty;
   final card = FolioSurface(
     tone: FolioTone.elevated,
+    borderRadius: BistreRadius.r12,
+    boxShadow: theme.cardShadow,
     child: bistreColumn(
       [
         BistrePanelHeader(
@@ -84,7 +86,7 @@ Widget buildStudioRunCard(
           singleLine: true,
           trailing: WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
         ),
-        InkText.caption(meta, color: theme.inkMuted),
+        InkText.caption(meta, color: theme.inkMuted, tabularFigures: true),
         if (run.status == 'indeterminate_halt')
           BistreSpacing.only(t: 4).pad(
             bistreColumn(
@@ -141,13 +143,17 @@ Widget buildGroundingSourceRow(
   );
   return FolioSurface(
     tone: FolioTone.elevated,
-    borderRadius: BistreRadius.r8,
+    boxShadow: theme.cardShadow,
     padding: BistreSpacing.steb(10, 8, 4, 8),
     child: bistreRow(
       [
         BistreSpacing.only(t: 2).pad(
           citationIndex != null
-              ? InkText.caption('[$citationIndex]', color: theme.accentBrass)
+              ? InkText.caption(
+                  '[$citationIndex]',
+                  color: theme.accentBrass,
+                  tabularFigures: true,
+                )
               : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
         ),
         const SizedBox(width: 8),
@@ -170,6 +176,7 @@ Widget buildGroundingSourceRow(
               if (turnNumber != null)
                 InkText.caption(
                   l10n.t(L10nKey.chatSourcesTurnLabel, {'turn': turnNumber}),
+                  tabularFigures: true,
                 ),
             ],
             spacing: 6,

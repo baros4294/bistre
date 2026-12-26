@@ -90,6 +90,7 @@ class _StudioBackgroundTasksSectionState
 
     return FolioSurface(
       tone: FolioTone.elevated,
+      boxShadow: theme.cardShadow,
       padding: BistreSpacing.steb(10, 8, 8, 8),
       child: bistreColumn(
         [
@@ -139,8 +140,11 @@ class _StudioBackgroundTasksSectionState
             ),
             if (task.outputTail.trim().isNotEmpty)
               bistrePanel(
-                theme.bgCanvas,
-                radius: BistreRadius.chip,
+                theme.codeCardSurface,
+                radius: BistreRadius.control,
+                border: theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.borderHairline,
                 child: const EdgeInsetsDirectional.all(8).pad(
                   InkText(
                     task.outputTail.trim(),

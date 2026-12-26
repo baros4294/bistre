@@ -113,7 +113,8 @@ pub(crate) fn dispatch_mcp_schema(
         "mcp_schema",
         format!("Loaded schema for {name}"),
         crate::mcp_era::wrap_mcp_result(server_name, name, &pretty),
-    ))
+    )
+    .already_framed())
 }
 
 /// Resolves the effective user permission for a tool call, applying the three-tier MCP
@@ -222,6 +223,7 @@ pub(crate) async fn invoke_mcp_tool(
         format!("{} ({})", remote_name, srv.name),
         crate::mcp_era::wrap_mcp_result(&srv.name, remote_name, &out.text),
     )
+    .already_framed()
     .with_duration(started);
     res.media_attachments = out.media_attachments;
     Ok(res)

@@ -264,8 +264,13 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: theme.bgElevated,
+            boxShadow: theme.floatingShadow,
             border: BorderDirectional(
-              start: BorderSide(color: theme.borderControl),
+              start: BorderSide(
+                color: theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.borderHairline,
+              ),
             ),
           ),
           child: bistreColumn([

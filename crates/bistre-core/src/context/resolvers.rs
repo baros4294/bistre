@@ -263,28 +263,27 @@ async fn run_git_diff_stdout(
     staged: bool,
     path_arg: Option<&str>,
 ) -> Result<String, String> {
+    let mut cmd = no_window_command("git");
+    cmd.current_dir(root);
+    cmd.arg("diff");
+    cmd.arg("--no-color");
+    if staged {
+        cmd.arg("--cached");
+    } else if let Some(path) = path_arg
+        && !path.is_empty()
+        && !path.starts_with('-')
     {
-        let mut cmd = no_window_command("git");
-        cmd.current_dir(root);
-        cmd.arg("diff");
-        cmd.arg("--no-color");
-        if staged {
-            cmd.arg("--cached");
-        } else if let Some(path) = path_arg
-            && !path.is_empty()
-            && !path.starts_with('-')
-        {
-            cmd.arg("--");
-            cmd.arg(path);
-        }
-        run_bounded(cmd, DIFF_TIMEOUT)
-            .await
-            .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
-            .map_err(|err| {
-                err.detail_code
-                    .unwrap_or_else(|| err.key.as_key().to_owned())
-            })
+        cmd.arg("--");
+        cmd.arg(path);
     }
+    let out = run_bounded(cmd, DIFF_TIMEOUT).await.map_err(|err| {
+        err.detail_code
+            .unwrap_or_else(|| err.key.as_key().to_owned())
+    })?;
+    if !out.status.success() {
+        return Err("git_diff_failed".to_owned());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 fn build_diff_item(clean: &str, body: &str) -> ResolvedContextItem {
@@ -613,6 +612,34 @@ mod tests {
             resp.items
                 .get(4)
                 .is_some_and(|i| i.content.contains("changed"))
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn diff_mention_in_non_git_directory_fails_with_git_diff_failed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let non_git = dir.path().join("plain_dir");
+        std::fs::create_dir_all(&non_git)?;
+        let storage = StorageHandle::open(dir.path().join("nongit.sqlite"))?;
+        let thread = storage.create_thread(None, "nongit", ThreadMode::Act, None, None)?;
+        storage.set_kv_meta("agent.workspace_root".into(), non_git.display().to_string())?;
+
+        let resp = resolve_context_mentions(
+            &storage,
+            &thread.id,
+            vec![ContextMentionRequest {
+                kind: ContextMentionKind::Diff,
+                target: String::new(),
+            }],
+        )
+        .await?;
+        assert_eq!(resp.items.len(), 1);
+        assert_eq!(resp.items.first().map(|i| i.ok), Some(false));
+        assert_eq!(
+            resp.items.first().and_then(|i| i.error_detail.as_deref()),
+            Some("git_diff_failed")
         );
         Ok(())
     }

@@ -13,7 +13,10 @@ use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use uuid::Uuid;
 
-use crate::{agent_tools::TOOL_OUTPUT_SPILL_BYTES, tools::ToolExecutionOutput};
+use crate::{
+    agent_tools::TOOL_OUTPUT_SPILL_BYTES,
+    tools::{OutputTrustPolicy, ToolExecutionOutput},
+};
 
 const SPILL_HALF_PREVIEW_BYTES: usize = 2 * 1024;
 const MAX_BLOB_READ_BYTES: usize = 32 * 1024;
@@ -87,50 +90,6 @@ fn spill_large_output(data_dir: &Path, thread_id: &str, call_id: &str, text: &st
     spill_preview(text, wrote.then_some(filename.as_str()))
 }
 
-/// Unwraps balanced `<untrusted_data_NONCE source="...">...</untrusted_data_NONCE>` envelopes
-/// before preview slicing so head/tail truncation never severs a nonce boundary.
-fn unwrap_untrusted_envelopes(text: &str) -> Option<(String, String)> {
-    if !text.contains("<untrusted_data_") && !text.contains("</untrusted_data_") {
-        return None;
-    }
-    let mut plain = String::with_capacity(text.len());
-    let mut source: Option<String> = None;
-    let mut rest = text;
-    while let Some(open_idx) = rest.find("<untrusted_data_") {
-        let Some(after_prefix) = rest.get(open_idx + "<untrusted_data_".len()..) else {
-            break;
-        };
-        let Some((header, after_header)) = after_prefix.split_once(">\n") else {
-            break;
-        };
-        let Some((nonce, src_attr)) = header.split_once(" source=\"") else {
-            break;
-        };
-        let Some(src) = src_attr.strip_suffix('"') else {
-            break;
-        };
-        let close_marker = format!("\n</untrusted_data_{nonce}>");
-        let Some(close_idx) = after_header.find(&close_marker) else {
-            break;
-        };
-        plain.push_str(rest.get(..open_idx).unwrap_or(""));
-        plain.push_str(after_header.get(..close_idx).unwrap_or(""));
-        match &source {
-            None => source = Some(src.to_owned()),
-            Some(prev) if prev != src => source = Some("spilled_tool_output".to_owned()),
-            Some(_) => {}
-        }
-        rest = after_header
-            .get(close_idx + close_marker.len()..)
-            .unwrap_or("");
-    }
-    plain.push_str(rest);
-    Some((
-        source.unwrap_or_else(|| "spilled_tool_output".to_owned()),
-        plain,
-    ))
-}
-
 fn head_tail_slice(body: &str) -> (String, usize) {
     let head_cut = body.floor_char_boundary(SPILL_HALF_PREVIEW_BYTES);
     let tail_start = body.ceil_char_boundary(body.len().saturating_sub(SPILL_HALF_PREVIEW_BYTES));
@@ -154,7 +113,8 @@ fn head_tail_slice(body: &str) -> (String, usize) {
 /// Metadata-first 50/50 head + tail preview (`2 KiB` head + `2 KiB` tail) so exit diagnostics and
 /// errors at the end of long build/test logs are preserved without slicing untrusted envelopes.
 fn spill_preview(text: &str, saved_as: Option<&str>) -> String {
-    let unwrapped = unwrap_untrusted_envelopes(text);
+    let unwrapped =
+        crate::tools::untrusted::unwrap_untrusted_envelopes(text, "spilled_tool_output");
     let (preview_body, omitted) = match &unwrapped {
         Some((_, plain)) => head_tail_slice(plain),
         None => head_tail_slice(text),
@@ -207,7 +167,8 @@ pub(crate) fn read_thread_blob(
         "read",
         format!("read blob:{name} L{from}-{actual_to}"),
         wrapped,
-    ))
+    )
+    .already_framed())
 }
 
 impl ToolExecutionOutput {
@@ -228,6 +189,7 @@ impl ToolExecutionOutput {
             checkpoint_id: None,
             duration_ms: 0,
             media_attachments: Vec::new(),
+            trust_policy: OutputTrustPolicy::TrustedControl,
         }
     }
 
@@ -243,6 +205,36 @@ impl ToolExecutionOutput {
             summary,
             output_text,
         )
+    }
+
+    pub(crate) fn already_framed(mut self) -> Self {
+        self.trust_policy = OutputTrustPolicy::AlreadyFramed;
+        self
+    }
+
+    pub(crate) fn untrusted_source(
+        mut self,
+        source: impl Into<String>,
+        max_bytes: Option<usize>,
+    ) -> Self {
+        self.trust_policy = OutputTrustPolicy::Untrusted {
+            source: source.into(),
+            max_bytes,
+        };
+        self
+    }
+
+    /// Enforces truncate-before-wrap framing on unframed untrusted outputs once, transitioning
+    /// to [`OutputTrustPolicy::AlreadyFramed`] so repeated calls never double-wrap.
+    pub(crate) fn ensure_framed(&mut self) {
+        if let OutputTrustPolicy::Untrusted { source, max_bytes } = &self.trust_policy {
+            let cap = max_bytes
+                .unwrap_or(crate::tools::MAX_TOOL_OUTPUT_BYTES)
+                .min(crate::tools::MAX_TOOL_OUTPUT_BYTES);
+            self.output_text =
+                crate::tools::untrusted::wrap_untrusted_bounded(source, &self.output_text, cap);
+            self.trust_policy = OutputTrustPolicy::AlreadyFramed;
+        }
     }
 
     pub(crate) fn with_duration(mut self, started: std::time::Instant) -> Self {
@@ -432,7 +424,8 @@ pub(crate) fn grep_thread_blob(
         "blob_grep",
         format!("blob_grep {name}: {matched} match(es)"),
         wrapped,
-    ))
+    )
+    .already_framed())
 }
 
 /// Copies spilled tool blobs from `source_thread_id` to `target_thread_id` prefix on branch fork

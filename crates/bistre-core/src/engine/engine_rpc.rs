@@ -116,6 +116,19 @@ enum ExportThreadParams {
     Legacy(String, String),
 }
 
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum EnqueueSteeringParams {
+    Full(
+        String,
+        String,
+        SteeringLane,
+        Vec<AttachmentInput>,
+        Vec<bistre_protocol::ResolvedContextItem>,
+    ),
+    Legacy(String, String, SteeringLane),
+}
+
 pub async fn dispatch_engine_rpc(
     engine: &dyn EngineClient,
     method: &str,
@@ -133,6 +146,21 @@ pub async fn dispatch_engine_rpc(
             branch_scope,
             include_thinking,
             include_tools,
+        ))
+        .await;
+    }
+    if method == "enqueue_steering" {
+        let (thread_id, content, lane, attachments, context_items) =
+            match parse_params::<EnqueueSteeringParams>(params)? {
+                EnqueueSteeringParams::Full(t, c, l, a, ctx) => (t, c, l, a, ctx),
+                EnqueueSteeringParams::Legacy(t, c, l) => (t, c, l, Vec::new(), Vec::new()),
+            };
+        return finish_rpc(engine.enqueue_steering(
+            thread_id,
+            content,
+            lane,
+            attachments,
+            context_items,
         ))
         .await;
     }

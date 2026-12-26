@@ -481,16 +481,19 @@ impl BackgroundTaskManager {
         promoted: &Arc<AtomicBool>,
         mut done_rx: watch::Receiver<bool>,
     ) -> BistreResult<Option<ToolExecutionOutput>> {
+        let mut kill_guard = SyncTaskKillGuard {
+            manager: self,
+            task_id,
+            armed: true,
+        };
         let wait_dur = Duration::from_millis(wait_ms.min(MAX_SHELL_WAIT_MS));
         let finished_sync = tokio::select! {
             _ = done_rx.changed() => *done_rx.borrow(),
             () = tokio::time::sleep(wait_dur) => false,
-            () = until_cancelled(cancel_flag) => {
-                self.kill_task(task_id);
-                false
-            }
+            () = until_cancelled(cancel_flag) => false,
         };
         if finished_sync {
+            kill_guard.disarm();
             let rec = lock_or_recover(snapshot, "bg_task_sync_read").clone();
             return Ok(Some(format_sync_shell_output(rec, clean_label, started)));
         }
@@ -503,9 +506,11 @@ impl BackgroundTaskManager {
             let _state_guard = lock_or_recover(&self.state, "bg_task_promote_handoff");
             let rec = lock_or_recover(snapshot, "bg_task_promote").clone();
             if rec.finished_at_ms.is_some() {
+                kill_guard.disarm();
                 return Ok(Some(format_sync_shell_output(rec, clean_label, started)));
             }
             promoted.store(true, Ordering::SeqCst);
+            kill_guard.disarm();
             rec
         };
         persist_and_emit(&self.storage, &self.events_tx, "bg_task_promote", live_rec);
@@ -674,6 +679,46 @@ impl BackgroundTaskManager {
             return Err(crate::tool_spill::err_invalid("bg_task_limit_reached"));
         }
         Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn active_task_count(&self) -> usize {
+        lock_or_recover(&self.state, "bg_tasks_active_count")
+            .tasks
+            .len()
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn wait_supervisors_idle(&self, timeout: Duration) -> bool {
+        let mut supervisors = std::mem::take(&mut *lock_or_recover(
+            &self.supervisors,
+            "bg_task_supervisors_wait",
+        ));
+        drain_join_set(&mut supervisors, timeout, "background task supervisors").await
+    }
+}
+
+/// Kill-on-drop guard for synchronous shell waits; disarms on normal completion or promotion.
+#[cfg(feature = "desktop-host")]
+struct SyncTaskKillGuard<'a> {
+    manager: &'a BackgroundTaskManager,
+    task_id: &'a str,
+    armed: bool,
+}
+
+#[cfg(feature = "desktop-host")]
+impl SyncTaskKillGuard<'_> {
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+#[cfg(feature = "desktop-host")]
+impl Drop for SyncTaskKillGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.manager.kill_task(self.task_id);
+        }
     }
 }
 

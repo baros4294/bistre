@@ -187,18 +187,22 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
         fadeColor: theme.bgElevated,
         child: bistreColumn([
           // The plain summary first: model, tokens, time, cost.
-          if (widget.node.usageMeta case final usage?) ...[
-            InkText.label(
-              usage.providerName.isEmpty
-                  ? _l.isolate(usage.modelId)
-                  : _l.t(L10nKey.shellModelOnProvider, {
-                      'model': _l.isolate(usage.modelId),
-                      'provider': _l.isolate(usage.providerName),
-                    }),
-              isHeader: true,
+          if (widget.node.usageMeta case final usage?)
+            FolioSurface(
+              child: bistreColumn([
+                InkText(
+                  usage.providerName.isEmpty
+                      ? _l.isolate(usage.modelId)
+                      : _l.t(L10nKey.shellModelOnProvider, {
+                          'model': _l.isolate(usage.modelId),
+                          'provider': _l.isolate(usage.providerName),
+                        }),
+                  role: InkTextRole.labelStrong,
+                  isHeader: true,
+                ),
+                buildUsageBreakdownRows(context, usage),
+              ], spacing: BistreSpacing.s8),
             ),
-            buildUsageBreakdownRows(context, usage),
-          ],
           if (sources.isNotEmpty) ...[
             InkText.label(
               _l.t(L10nKey.chatTurnSources, {'count': sources.length}),
@@ -288,9 +292,23 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     DisclosureReveal(
       open: open,
       child: BistreSpacing.only(t: BistreSpacing.s8).pad(
-        FolioSurface(
-          borderRadius: BistreRadius.r8,
-          child: InkText(text, role: InkTextRole.codeBlock),
+        Builder(
+          builder: (context) {
+            final theme = BistreTheme.of(context);
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.codeCardSurface,
+                borderRadius: BistreRadius.circular(BistreRadius.r10),
+                border: Border.all(
+                  color: theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.borderHairline,
+                ),
+              ),
+              child: const EdgeInsetsDirectional.all(BistreSpacing.s12)
+                  .pad(InkText(text, role: InkTextRole.codeBlock)),
+            );
+          },
         ),
       ),
     ),

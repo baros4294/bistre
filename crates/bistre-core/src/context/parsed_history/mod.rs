@@ -312,7 +312,7 @@ impl<'a> WireHistoryPrep<'a> {
             compaction_at: latest_compaction_ms(slice),
             foreign_idx: replay_ctx
                 .and_then(|ctx| latest_foreign_turn_index_with_metas(slice, &metas, ctx)),
-            ids: ToolIdPlan::with_metas_bounded(slice, &metas, max_tool_id_len),
+            ids: ToolIdPlan::with_metas_bounded(slice, &metas, max_tool_id_len, chain_skip),
             last_asst: latest_assistant_index(slice),
             retained_images: crate::compaction::plan_image_retention(
                 slice,

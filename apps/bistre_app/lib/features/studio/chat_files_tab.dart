@@ -322,10 +322,12 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 InkText.caption(
                   l10n.t(L10nKey.toolDiffAdded, {'count': group.added}),
                   color: theme.statusOk,
+                  tabularFigures: true,
                 ),
                 InkText.caption(
                   l10n.t(L10nKey.toolDiffRemoved, {'count': group.removed}),
                   color: theme.statusErr,
+                  tabularFigures: true,
                 ),
               ],
             ],
@@ -342,7 +344,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 ),
                 color: accent,
               ),
-              if (meta.isNotEmpty) InkText.caption(meta),
+              if (meta.isNotEmpty) InkText.caption(meta, tabularFigures: true),
             ],
             spacing: 8,
             runSpacing: 2,
@@ -367,6 +369,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     final card = FolioSurface(
       tone: FolioTone.elevated,
       bordered: !selected,
+      boxShadow: theme.cardShadow,
       child: bistreColumn(
         [
           header,

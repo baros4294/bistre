@@ -395,9 +395,9 @@ fn walk_dag_branch_on(
 impl StorageHandle {
     /// Persists a content-addressed [`DagNode`] and its parent edges atomically.
     pub fn put_dag_node(&self, node: DagNode) -> BistreResult<DagNode> {
-        self.write_tx(move |tx| {
+        self.write_node_change_tx(move |tx| {
             insert_dag_node_in_tx(tx, &node)?;
-            Ok(node)
+            Ok(node.clone())
         })
     }
 
@@ -493,16 +493,16 @@ impl StorageHandle {
             tail_id_map.to_vec(),
             ref_name.map(str::to_owned),
         );
-        self.write_tx(move |tx| {
+        self.write_node_change_tx(move |tx| {
             for node in std::iter::once(&fold).chain(&tail) {
                 insert_dag_node_in_tx(tx, node)?;
             }
             let head_id = tail.last().unwrap_or(&fold).id.clone();
             mutations::remap_fold_tail_side_tables_in_tx(tx, &fold.thread_id, &remap)?;
-            if let Some(ref_name) = rname {
+            if let Some(ref ref_name) = rname {
                 let dag_ref = DagRef {
-                    thread_id: fold.thread_id,
-                    ref_name,
+                    thread_id: fold.thread_id.clone(),
+                    ref_name: ref_name.clone(),
                     head_node_id: head_id.clone(),
                     updated_at_ms: fold.created_at_ms,
                 };

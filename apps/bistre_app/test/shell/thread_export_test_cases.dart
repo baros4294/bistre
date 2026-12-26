@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
@@ -153,9 +154,19 @@ void registerThreadExportTests() {
         );
         expect(find.text(s.t(L10nKey.shellHeaderSearchMessages)), findsNothing);
         expect(find.text(s.t(L10nKey.studioTitle)), findsNothing);
+        expect(find.text(s.t(L10nKey.threadPin)), findsNothing);
+        expect(find.text(s.t(L10nKey.threadRegenerateTitle)), findsNothing);
         expect(find.text(s.t(L10nKey.shortcutPalette)), findsOneWidget);
         expect(
           find.text(s.t(L10nKey.chatInspectorExportSection)),
+          findsOneWidget,
+        );
+        final desktopMenu = find.ancestor(
+          of: find.text(s.t(L10nKey.shortcutPalette)),
+          matching: find.byType(SingleChildScrollView),
+        );
+        expect(
+          find.descendant(of: desktopMenu, matching: find.byType(FolioDivider)),
           findsOneWidget,
         );
       });
@@ -175,6 +186,12 @@ void registerThreadExportTests() {
           findsOneWidget,
         );
         expect(find.text(s.t(L10nKey.studioTitle)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.threadPin)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.threadRegenerateTitle)), findsOneWidget);
+        expect(
+          find.text(s.t(L10nKey.chatInspectorExportSection)),
+          findsOneWidget,
+        );
         await tapSettled(t, find.text(s.t(L10nKey.studioTitle)));
         expect(s.controller.studioPaneOpen, isTrue);
       });
@@ -328,6 +345,67 @@ void registerThreadExportTests() {
           iconFor(L10nKey.shortcutFindInChat),
           isNot(iconFor(L10nKey.shortcutSearch)),
         );
+      });
+    },
+  );
+
+  testWidgets(
+    'CommandPalette matches settings search and ellipsizes long assistant subtitles without overflow',
+    (t) async {
+      const longSubtitle =
+          'Reviews distributed systems architecture, SQLite concurrency '
+          'invariants, and cross-platform layout stability across narrow viewports';
+      final gw = RecordingStubGateway();
+      gw.assistants.add(
+        const EngineAssistant(
+          id: 'asst_long_subtitle',
+          name: 'Systems Reviewer',
+          roleSubtitle: longSubtitle,
+          systemPrompt: 'Review architecture carefully.',
+          defaultMode: 'chat',
+          badgeCode: 'SR',
+          isBuiltin: false,
+          createdAtMs: 2,
+        ),
+      );
+      await withShell(t, gw: gw, (s) async {
+        s.controller.toggleCommandPalette();
+        await t.pumpAndSettle();
+        final pal = find.byType(CommandPalette);
+        final subtitleFinder = find.descendant(
+          of: pal,
+          matching: find.text(longSubtitle),
+        );
+        expect(subtitleFinder, findsOneWidget);
+        final subtitleWidget = t.widget<Text>(subtitleFinder);
+        expect(subtitleWidget.maxLines, 1);
+        expect(subtitleWidget.overflow, TextOverflow.ellipsis);
+        expect(
+          t.getRect(subtitleFinder).right,
+          lessThanOrEqualTo(t.getRect(pal).right),
+        );
+        expect(t.takeException(), isNull);
+
+        await t.enterText(
+          find.descendant(of: pal, matching: find.byType(EditableText)),
+          'settings',
+        );
+        await t.pumpAndSettle();
+        final settingsEntry = find.descendant(
+          of: pal,
+          matching: find.text(s.t(L10nKey.shortcutSettings)),
+        );
+        expect(settingsEntry, findsOneWidget);
+        expect(
+          find.descendant(
+            of: pal,
+            matching: find.text(s.t(L10nKey.settingsTabProviders)),
+          ),
+          findsNothing,
+        );
+        await tapVisible(t, settingsEntry);
+        expect(find.byType(CommandPalette), findsNothing);
+        expect(s.controller.settingsOpen, isTrue);
       });
     },
   );

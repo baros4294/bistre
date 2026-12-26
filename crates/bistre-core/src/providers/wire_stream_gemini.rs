@@ -324,16 +324,31 @@ impl StreamState {
                 let args = json_arguments_to_string(delta.get("arguments"));
                 self.mark_visible_token(&args);
                 self.gemini_streamed_calls = true;
-                let cid = first_non_empty_str(delta, &["id"]).unwrap_or("").to_owned();
-                let name = first_non_empty_str(delta, &["name"])
-                    .unwrap_or("")
-                    .to_owned();
-                let sig = first_non_empty_str(delta, &["thought_signature", "thoughtSignature"])
-                    .map(ToOwned::to_owned)
-                    .or_else(|| self.gemini_thought_sig.clone())
-                    .or_else(|| self.gemini_latest_thought_sig.clone());
                 let key = self.resolve_gemini_call_key(val, Some(delta));
                 let prior = self.gemini_calls_by_slot.remove(&key);
+                let cid = first_non_empty_str(delta, &["id"])
+                    .map(ToOwned::to_owned)
+                    .or_else(|| {
+                        prior
+                            .as_ref()
+                            .map(|acc| acc.call_id.clone())
+                            .filter(|s| !s.is_empty())
+                    })
+                    .unwrap_or_default();
+                let name = first_non_empty_str(delta, &["name"])
+                    .map(ToOwned::to_owned)
+                    .or_else(|| {
+                        prior
+                            .as_ref()
+                            .map(|acc| acc.name.clone())
+                            .filter(|s| !s.trim().is_empty())
+                    })
+                    .unwrap_or_default();
+                let sig = first_non_empty_str(delta, &["thought_signature", "thoughtSignature"])
+                    .map(ToOwned::to_owned)
+                    .or_else(|| prior.as_ref().and_then(|acc| acc.thought_signature.clone()))
+                    .or_else(|| self.gemini_thought_sig.clone())
+                    .or_else(|| self.gemini_latest_thought_sig.clone());
                 let final_args = if is_empty_args_json(&args)
                     && let Some(ref acc) = prior
                     && !is_empty_args_json(&acc.arguments)
@@ -342,7 +357,11 @@ impl StreamState {
                 } else {
                     args
                 };
-                self.push_validated_tool_call(&cid, name, &final_args, sig, false);
+                if name.trim().is_empty() {
+                    self.out.dropped_incomplete_tool_calls = true;
+                } else {
+                    self.push_validated_tool_call(&cid, name, &final_args, sig, false);
+                }
             }
             _ => {}
         }

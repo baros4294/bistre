@@ -34,7 +34,7 @@ class ShortcutActionSpec {
     ShortcutActionSpec._(
       'toggle_plan_mode',
       L10nKey.shortcutTogglePlanMode,
-      'Shift+Tab',
+      'Ctrl+Shift+P',
     ),
   ];
 }
@@ -103,8 +103,7 @@ abstract final class ShortcutCombo {
     final name = nameOf(key);
     if (name == null || (key == LogicalKeyboardKey.tab && control)) return null;
     final functionKey = _functionKeys.contains(key);
-    final shiftTab = key == LogicalKeyboardKey.tab && shift;
-    if (!functionKey && !shiftTab && !control && !meta && !alt) {
+    if (!functionKey && !control && !meta && !alt) {
       return (combo: null, refusal: ShortcutRefusal.needsModifier);
     }
     if ((control || meta) && !alt && _editingKeys.contains(name)) {

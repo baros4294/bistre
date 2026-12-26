@@ -673,6 +673,113 @@ void main() {
       }
     });
   });
+
+  testWidgets(
+    'wide desktop and compact composers show and invoke dictation on shared capability',
+    (tester) async {
+      expect(
+        BistreDesktopHost.canDictateOrCaptureMic,
+        BistreDesktopHost.canDictate || BistreDesktopHost.canCaptureMic,
+      );
+      var micStarted = 0;
+      mockHostChannel(tester, (call) {
+        if (call.method == 'dictateVoiceOnce') {
+          return '__bistre_status:mic_unavailable';
+        }
+        if (call.method == 'startMicCapture') {
+          micStarted++;
+          return true;
+        }
+        return call.method == 'stopMicCapture' ? true : null;
+      });
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.on<String>('transcribeDictationAudio', (_) async => 'dictated note');
+
+      await withShell(tester, gw: gw, (s) async {
+        final mic = iconButtonByLabel(s.t(L10nKey.composerVoiceDictate));
+        if (!BistreDesktopHost.canDictateOrCaptureMic) {
+          expect(mic, findsNothing);
+          return;
+        }
+        expect(mic, findsOneWidget);
+        await tester.tap(mic);
+        await tester.pump();
+        expect(micStarted, 1);
+        final pcmChunk = base64Encode(Uint8List(16000));
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'bistre/desktop_host',
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('onMicPcmChunk', pcmChunk),
+          ),
+          (_) {},
+        );
+        await tester.tap(mic);
+        await tester.pumpAndSettle();
+        final input = find.descendant(
+          of: find.byKey(const Key('composer_input')),
+          matching: find.byType(EditableText),
+        );
+        expect(
+          tester.widget<EditableText>(input).controller.text,
+          'dictated note',
+        );
+      });
+
+      final compactGw = RecordingStubGateway(seedConnectedOpenAi: true);
+      compactGw.on<String>(
+        'transcribeDictationAudio',
+        (_) async => 'dictated note',
+      );
+      await withShell(tester, gw: compactGw, layout: ShellLayout.phone, (
+        s,
+      ) async {
+        final mic = iconButtonByLabel(s.t(L10nKey.composerVoiceDictate));
+        if (!BistreDesktopHost.canDictateOrCaptureMic) {
+          expect(mic, findsNothing);
+          return;
+        }
+        expect(mic, findsOneWidget);
+        expect(find.byType(ComposerCircleAction), findsNothing);
+        await tester.tap(mic);
+        await tester.pump();
+        expect(micStarted, 2);
+        await s.controller.stopDictation();
+        await tester.pumpAndSettle();
+
+        final input = find.byKey(const Key('composer_input'));
+        await tester.enterText(input, 'typed draft');
+        await tester.pump();
+        expect(mic, findsNothing);
+        expect(
+          find.byKey(const ValueKey('composer_send_phone')),
+          findsOneWidget,
+        );
+
+        await tester.enterText(input, '');
+        await tester.pump();
+        expect(mic, findsOneWidget);
+
+        final tid = s.controller.activeThread!.id;
+        compactGw.emit(
+          RunStartedEvent(threadId: tid, nodeId: 'stream-compact'),
+        );
+        await _pump50(tester);
+        expect(mic, findsNothing);
+        expect(
+          find.byKey(const ValueKey('composer_stop_phone')),
+          findsOneWidget,
+        );
+
+        await tester.enterText(input, 'queued note');
+        await tester.pump();
+        expect(mic, findsNothing);
+        expect(
+          find.byKey(const ValueKey('composer_queue_phone')),
+          findsOneWidget,
+        );
+      });
+    },
+  );
 }
 
 Future<void> _pump50(WidgetTester t) async {

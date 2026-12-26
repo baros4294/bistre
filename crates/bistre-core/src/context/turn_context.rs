@@ -17,10 +17,9 @@ pub(crate) use history_projection::project_turn_history_with_options;
 pub(crate) use history_projection::{
     TurnHistoryOptions, append_ephemeral_goal_reminder, append_ephemeral_trailing_context,
     build_frozen_system_prompt, force_fold_active_branch, has_goal_chain_drift,
-    history_has_client_filter, history_open_permitted, is_ephemeral_trailing_context,
-    is_human_user_turn, load_thread_mode, load_turn_context, maybe_fold_active_branch,
-    project_turn_history, project_turn_history_with_mode, resolve_turn_tool_catalog_strict,
-    tools_wire_has_tool,
+    history_has_client_filter, history_open_permitted, is_human_user_turn, load_thread_mode,
+    load_turn_context, maybe_fold_active_branch, project_turn_history,
+    project_turn_history_with_mode, resolve_turn_tool_catalog_strict, tools_wire_has_tool,
 };
 
 /// System prompt input for [`reserve_paid_request`]: either raw text to count or a precomputed
@@ -45,7 +44,7 @@ pub(crate) fn is_auto_retryable(err: &BistreError) -> bool {
         DiagnosticKey::ProviderRateLimited | DiagnosticKey::ProviderStreamInterrupted => true,
         DiagnosticKey::ProviderRequestFailed => err.detail_code.as_deref().is_some_and(|d| {
             d == "connect"
-                || d.contains("transient")
+                || d.split(';').any(|part| part == "transient")
                 || d.starts_with("http_5")
                 || d.starts_with("http_408")
                 || d.starts_with("http_409")
@@ -478,7 +477,10 @@ fn evaluate_goal_check_step(
 #[path = "../steering.rs"]
 mod steering;
 
-pub(crate) use steering::{format_turn_meter, has_pending_steer_lane, take_steering};
+pub(crate) use steering::{
+    encode_steering_payload, fallback_attachment_text, format_turn_meter, has_pending_steer_lane,
+    take_steering,
+};
 
 /// The run that goes on with a user turn it adds itself (queued steering or a work check).
 pub(crate) struct RunTurn<'a> {

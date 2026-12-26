@@ -8,9 +8,12 @@
 use std::hint::black_box;
 
 use bistre_core::{
-    SseFramer, bench_apply_masked_tools, bench_count_tokens, extract_markdown_link_sources,
+    SseFramer, StreamState, bench_apply_masked_tools, bench_count_tokens,
+    extract_markdown_link_sources,
 };
-use bistre_protocol::{NodeRecord, NodeRole, ThreadMode, project_node_meta_single_pass};
+use bistre_protocol::{
+    NodeRecord, NodeRole, ProviderDialect, ThreadMode, project_node_meta_single_pass,
+};
 use bistre_storage::{ImportedNodeInput, ImportedThreadInput, StorageHandle};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -26,6 +29,53 @@ fn callgrind_sse_framing() -> TestResult {
     total = total.saturating_add(framer.finish().len());
     assert_eq!(black_box(total), 500);
     Ok(())
+}
+
+#[test]
+fn callgrind_sse_stream_deltas() {
+    let cases = [
+        (
+            ProviderDialect::OpenAi,
+            r#"{"type":"response.output_text.delta","delta":"deterministic token "}"#,
+            r#"{"type":"response.reasoning_summary_text.delta","delta":"step "}"#,
+        ),
+        (
+            ProviderDialect::Anthropic,
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"deterministic token "}}"#,
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"step "}}"#,
+        ),
+        (
+            ProviderDialect::GoogleGemini,
+            r#"{"event_type":"step.delta","delta":{"type":"text","text":"deterministic token "}}"#,
+            r#"{"event_type":"step.delta","delta":{"type":"thought_summary","content":{"type":"text","text":"step "}}}"#,
+        ),
+        (
+            ProviderDialect::CustomOpenAi,
+            r#"{"choices":[{"index":0,"delta":{"content":"deterministic token "},"finish_reason":null}]}"#,
+            r#"{"choices":[{"index":0,"delta":{"reasoning_content":"step "},"finish_reason":null}]}"#,
+        ),
+    ];
+    let mut visible_bytes = 0_usize;
+    let mut thinking_bytes = 0_usize;
+    for (dialect, text_frame, think_frame) in cases {
+        let mut state = StreamState::default();
+        let mut on_delta = |s: &str| visible_bytes = visible_bytes.saturating_add(s.len());
+        let mut on_think = |s: &str| thinking_bytes = thinking_bytes.saturating_add(s.len());
+        for _ in 0..40 {
+            state.handle_payload(
+                dialect,
+                black_box(think_frame),
+                &mut on_delta,
+                &mut on_think,
+            );
+            state.handle_payload(dialect, black_box(text_frame), &mut on_delta, &mut on_think);
+        }
+    }
+    assert_eq!(
+        black_box(visible_bytes),
+        4 * 40 * "deterministic token ".len()
+    );
+    assert_eq!(black_box(thinking_bytes), 4 * 40 * "step ".len());
 }
 
 #[test]
