@@ -74,52 +74,74 @@ class InlineFindBar extends StatelessWidget {
           canRequestFocus: false,
           skipTraversal: true,
           onKeyEvent: (_, event) => _handleKeyEvent(event),
-          child: bistreWrap(
-            [
-              QuillInput(
-                controller: textController,
-                focusNode: focusNode,
-                placeholder: hint,
-                semanticsLabel: hint,
-                maxLines: 1,
-                submitOnEnter: false,
-                onSubmitted: () => unawaited(controller.stepInlineFind(1)),
-                onChanged: (q) => unawaited(controller.updateSearch(q)),
-              ).constrain(
-                minWidth: 180,
-                maxWidth: (MediaQuery.sizeOf(context).width - 64).clamp(
-                  180.0,
-                  360.0,
+          child: bistrePanel(
+            theme.bgElevated,
+            radius: BistreRadius.card,
+            border: theme.borderHairline,
+            boxShadow: theme.cardShadow,
+            padding: BistreSpacing.steb(10, 4, 6, 4),
+            child: bistreWrap(
+              [
+                bistreRow([
+                  BistreUiIcon.search.glyph(13, theme.inkMuted),
+                  const SizedBox(width: 8),
+                  QuillInput(
+                    controller: textController,
+                    focusNode: focusNode,
+                    placeholder: hint,
+                    semanticsLabel: hint,
+                    maxLines: 1,
+                    submitOnEnter: false,
+                    frameless: true,
+                    showFocusBorder: false,
+                    onSubmitted: () => unawaited(controller.stepInlineFind(1)),
+                    onChanged: (q) => unawaited(controller.updateSearch(q)),
+                  ).exp,
+                ], max: true).constrain(
+                  minWidth: 160,
+                  maxWidth: (MediaQuery.sizeOf(context).width - 88).clamp(
+                    160.0,
+                    320.0,
+                  ),
                 ),
-              ),
-              if (statusText.isNotEmpty)
-                BistreLiveStatus.text(
-                  statusText,
-                  color: hasMatches ? theme.inkSecondary : theme.inkMuted,
-                  padding: BistreSpacing.xy(4, 0),
-                  debounce: BistreLiveStatus.defaultDebounce,
+                if (statusText.isNotEmpty)
+                  BistreLiveStatus(
+                    announcement: statusText,
+                    debounce: BistreLiveStatus.defaultDebounce,
+                    child: BistreSpacing.xy(6, 0).pad(
+                      InkText.caption(
+                        statusText,
+                        color: hasMatches ? theme.inkSecondary : theme.inkMuted,
+                        tabularFigures: true,
+                      ),
+                    ),
+                  ),
+                for (final (icon, key, delta) in const [
+                  (BistreUiIcon.chevronUp, L10nKey.chatFindPrev, -1),
+                  (BistreUiIcon.chevronDown, L10nKey.chatFindNext, 1),
+                ])
+                  _iconBtn(
+                    icon,
+                    l10n.t(key),
+                    hasMatches
+                        ? () => unawaited(controller.stepInlineFind(delta))
+                        : null,
+                  ),
+                InkChip(
+                  label: l10n.t(L10nKey.chatSearchAllScope),
+                  tooltip: l10n.t(L10nKey.chatSearchAllScopeHint),
+                  selected: false,
+                  onSelected: onOpenGlobalSearch,
                 ),
-              for (final (icon, key, delta) in const [
-                (BistreUiIcon.chevronUp, L10nKey.chatFindPrev, -1),
-                (BistreUiIcon.chevronDown, L10nKey.chatFindNext, 1),
-              ])
                 _iconBtn(
-                  icon,
-                  l10n.t(key),
-                  hasMatches
-                      ? () => unawaited(controller.stepInlineFind(delta))
-                      : null,
+                  BistreUiIcon.close,
+                  l10n.t(L10nKey.shellClose),
+                  onClose,
                 ),
-              InkChip(
-                label: l10n.t(L10nKey.chatSearchAllScope),
-                tooltip: l10n.t(L10nKey.chatSearchAllScopeHint),
-                selected: false,
-                onSelected: onOpenGlobalSearch,
-              ),
-              _iconBtn(BistreUiIcon.close, l10n.t(L10nKey.shellClose), onClose),
-            ],
-            spacing: 6,
-            center: true,
+              ],
+              spacing: 4,
+              center: true,
+            ),
           ),
         );
       },

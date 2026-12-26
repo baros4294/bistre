@@ -377,6 +377,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
       icon: BistreUiIcon.assistant,
       closeLabel: l10n.t(L10nKey.shellClose),
       onClose: _saving ? null : widget.onClose,
+      showDivider: true,
       maxWidth: 520,
       maxHeight: (MediaQuery.sizeOf(context).height - 64).clamp(320.0, 660.0),
       reduceMotionOverride: widget.controller.reduceMotionOverride,
@@ -413,7 +414,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
             maxLines: 8,
             submitOnEnter: false,
           ),
-          _buildModelSection(theme, l10n),
+          FolioSurface(child: _buildModelSection(theme, l10n)),
           if (_saveFailed)
             KeyedSubtree(
               key: const Key('assistant_editor_error_banner'),

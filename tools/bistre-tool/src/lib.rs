@@ -13,6 +13,7 @@ pub mod i18n;
 pub mod io_util;
 pub mod orphan_checks;
 pub mod perf;
+pub mod settings_checks;
 pub mod size_check;
 pub mod text_checks;
 pub mod version;
@@ -114,6 +115,7 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
         asset_checks::check_flutter_assets(repo_root, &mut findings);
         check_flutter_test_shards(repo_root, &mut findings);
         orphan_checks::check_orphaned_rust_files(repo_root, &mut findings);
+        settings_checks::check_dead_app_settings_fields(repo_root, &mut findings);
         findings.extend(i18n::check_i18n(repo_root));
     }
 
@@ -232,7 +234,7 @@ pub fn lint_repo_files(repo_root: &Path, rel_paths: &[String]) -> Result<Vec<Fin
 }
 
 /// Determines which files are genuine `#[cfg(test)]` external modules by walking `syn::Item::Mod`.
-fn compute_test_modules(parsed: &BTreeMap<String, syn::File>) -> BTreeSet<String> {
+pub(crate) fn compute_test_modules(parsed: &BTreeMap<String, syn::File>) -> BTreeSet<String> {
     let mut cfg_test_targets: BTreeSet<String> = BTreeSet::new();
     let mut non_test_targets: BTreeSet<String> = BTreeSet::new();
 

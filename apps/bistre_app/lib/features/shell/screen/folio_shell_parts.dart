@@ -54,24 +54,32 @@ class HeaderPressable extends StatelessWidget {
   final MouseCursor cursor;
 
   @override
-  Widget build(BuildContext context) => HoverHint(
-    message: onPressed != null ? semanticsLabel : '',
-    child: BistreInteractive(
-      focusNode: focusNode,
-      semanticsLabel: semanticsLabel,
-      expanded: expanded,
-      enabled: onPressed != null,
-      cursor: onPressed != null ? cursor : MouseCursor.defer,
-      focusBorderRadius: BistreRadius.r6,
-      onTap: onPressed,
-      builder: (_, _, _) => Align(
-        alignment: AlignmentDirectional.centerStart,
-        widthFactor: 1,
-        heightFactor: 1,
-        child: child,
-      ).constrain(minHeight: 24),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return HoverHint(
+      message: onPressed != null ? semanticsLabel : '',
+      child: BistreInteractive(
+        focusNode: focusNode,
+        semanticsLabel: semanticsLabel,
+        expanded: expanded,
+        enabled: onPressed != null,
+        cursor: onPressed != null ? cursor : MouseCursor.defer,
+        focusBorderRadius: BistreRadius.r6,
+        onTap: onPressed,
+        builder: (_, hovered, _) => bistrePanel(
+          hovered && onPressed != null ? theme.hoverTint : null,
+          radius: BistreRadius.chip,
+          padding: BistreSpacing.xy(6, 3),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            widthFactor: 1,
+            heightFactor: 1,
+            child: child,
+          ).constrain(minHeight: 24),
+        ),
+      ),
+    );
+  }
 }
 
 /// Top OTA banner covering all lifecycle phases: available, downloading (with live progress bar),

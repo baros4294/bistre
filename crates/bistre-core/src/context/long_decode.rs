@@ -44,9 +44,13 @@ pub(crate) fn finish_stream(dialect: ProviderDialect, state: &mut StreamState) -
     {
         let no_output = state.out.full_text.is_empty()
             && state.out.thinking_text.is_empty()
-            && state.out.tool_calls.is_empty();
+            && state.out.tool_calls.is_empty()
+            && !state.has_media();
         if no_output {
-            let mut detail = format!("stream_error:{}", crate::finish::sanitize_reason(&code));
+            let mut detail = format!(
+                "stream_error:{}",
+                crate::finish::sanitize_reason(&crate::diag_log::redact_secrets(&code))
+            );
             if let Some(reason) = state.out.error_reason.as_deref() {
                 detail.push_str(";reason=");
                 detail.push_str(reason);
@@ -69,6 +73,7 @@ pub(crate) fn finish_stream(dialect: ProviderDialect, state: &mut StreamState) -
         && state.out.full_text.is_empty()
         && state.out.thinking_text.is_empty()
         && state.out.tool_calls.is_empty()
+        && !state.has_media()
     {
         return Err(crate::tool_spill::err_stream("eof_before_output"));
     }

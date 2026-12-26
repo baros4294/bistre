@@ -335,14 +335,10 @@ impl StorageHandle {
         leaf_id: &str,
         carried_kv: &[&str],
     ) -> BistreResult<ThreadSummary> {
-        // Single pooled reader checkout loads branch, attachments, and carried kv outside the write tx.
+        // Single pooled reader checkout loads branch/DAG subgraph, attachments, and carried kv outside the write tx.
         let plan = {
             let conn = self.open_reader()?;
-            let branch = crate::thread_queries::list_branch_on(&conn, thread_id, leaf_id)?;
-            if branch.last().map(|n| n.id.as_str()) != Some(leaf_id) {
-                return Err(not_found());
-            }
-            crate::fork_plan::prepare_fork_plan_on(&conn, thread_id, branch, carried_kv)?
+            crate::fork_plan::prepare_fork_plan_for_leaf(&conn, thread_id, leaf_id, carried_kv)?
         };
         let source_id = thread_id.to_owned();
         let now = now_unix_ms();
@@ -421,11 +417,12 @@ fn copy_thread_row_returning(
 }
 
 pub(crate) fn map_node_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NodeRecord> {
+    let role = NodeRole::parse(row.get_ref(3)?.as_str()?);
     Ok(NodeRecord {
         id: row.get(0)?,
         thread_id: row.get(1)?,
         parent_id: row.get(2)?,
-        role: NodeRole::parse(&row.get::<_, String>(3)?),
+        role,
         content: row.get(4)?,
         provider_meta_json: row.get(5)?,
         created_at_ms: row.get(6)?,

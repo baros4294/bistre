@@ -170,6 +170,10 @@ pub struct StreamState {
 }
 
 impl StreamState {
+    pub(crate) fn has_media(&self) -> bool {
+        !self.out.media.is_empty() || self.media.has_items()
+    }
+
     pub(crate) fn pause_server_tool(&mut self) {
         self.server_tool_active = true;
         if self.first_token_at.is_some() && self.server_tool_pause_started.is_none() {
@@ -358,12 +362,41 @@ impl StreamState {
             return;
         }
         let is_sse_error = sse_event.is_some_and(|e| e.eq_ignore_ascii_case("error"));
+        if !is_sse_error
+            && let Some(fast) = bistre_protocol::try_parse_fast_text_delta(dialect, payload)
+        {
+            if let Some(seq) = fast.openai_seq
+                && self.record_openai_seq(seq)
+            {
+                return;
+            }
+            if let Some(ev_id) = fast.gemini_event_id
+                && !ev_id.is_empty()
+                && self.record_gemini_event_id(ev_id)
+            {
+                return;
+            }
+            if dialect == ProviderDialect::GoogleGemini {
+                if let Some(delta) = dedup_dialect_delta(
+                    dialect,
+                    &mut self.gemini_streamed_text,
+                    fast.text.into_owned(),
+                    false,
+                ) {
+                    self.emit_visible_delta(&delta, on_delta);
+                }
+            } else {
+                self.emit_visible_delta(&fast.text, on_delta);
+            }
+            return;
+        }
         let Ok(val) = serde_json::from_str::<Value>(payload) else {
             if is_sse_error {
-                let clean = crate::finish::sanitize_reason(payload);
+                let redacted = crate::diag_log::redact_secrets(payload);
+                let clean = crate::finish::sanitize_reason(&redacted);
                 self.out.error_reason = (!clean.is_empty()).then_some(clean);
                 self.terminal.mark_soft();
-                self.set_finish(crate::finish::error_from_raw_text(payload));
+                self.set_finish(crate::finish::error_from_raw_text(&redacted));
             }
             return;
         };
@@ -378,10 +411,17 @@ impl StreamState {
         }
         crate::wire_parse::merge_usage_of_frame(dialect, &val, &mut self.out.usage);
         self.capture_structured_frame(dialect, &val);
-        self.grounding.absorb_frame(&val);
+        if payload.contains("grounding")
+            || payload.contains("citation")
+            || payload.contains("web_search")
+        {
+            self.grounding.absorb_frame(&val);
+        }
         if let Some(finish) = crate::finish::finish_of_frame_with_event(dialect, sse_event, &val) {
             if matches!(finish, FinishKind::Error { .. }) {
-                self.out.error_reason = crate::finish::provider_reason(payload);
+                self.out.error_reason = crate::finish::provider_reason(payload)
+                    .map(|r| crate::finish::sanitize_reason(&crate::diag_log::redact_secrets(&r)))
+                    .filter(|r| !r.is_empty());
                 self.terminal.mark_soft();
             }
             self.set_finish(finish);
@@ -641,6 +681,8 @@ impl StreamState {
                     } else if serde_json::from_str::<Value>(acc.arguments.trim()).is_ok() {
                         self.out.dropped_incomplete_tool_calls = true;
                     } else {
+                        // Preserve unparseable arguments on a completed turn so tool_batch
+                        // rejects the call fail-closed with a model-visible JSON error.
                         self.push_tool_call_ex(&acc.call_id, acc.name, acc.arguments, None, false);
                     }
                 }

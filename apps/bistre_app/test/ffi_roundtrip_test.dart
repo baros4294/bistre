@@ -456,7 +456,6 @@ _streamOneLoopbackTurn(
   await gateway.saveSettings(
     EngineSettings(
       theme: 'night',
-      layoutMode: 'open_folio',
       locale: 'vi',
       trustPreset: 'strict',
       walletDailyCeilingMicros: null,

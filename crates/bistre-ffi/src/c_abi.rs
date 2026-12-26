@@ -97,6 +97,11 @@ fn report_panic(req_id: u64, cb: BistreAsyncCallback) {
     cb(req_id, STATUS_ERR, buf.ptr, buf.len);
 }
 
+fn finish_async(req_id: u64, cb: BistreAsyncCallback, status: i32, bytes: Vec<u8>) {
+    let buf = into_raw_buf(bytes);
+    cb(req_id, status, buf.ptr, buf.len);
+}
+
 fn spawn_async<F>(req_id: u64, cb: BistreAsyncCallback, fut: F)
 where
     F: Future<Output = (i32, Vec<u8>)> + Send + 'static,
@@ -105,14 +110,10 @@ where
         Ok(rt) => {
             rt.spawn(async move {
                 let (status, bytes) = fut.await;
-                let buf = into_raw_buf(bytes);
-                cb(req_id, status, buf.ptr, buf.len);
+                finish_async(req_id, cb, status, bytes);
             });
         }
-        Err(err) => {
-            let buf = string_to_buf(err.clone());
-            cb(req_id, STATUS_ERR, buf.ptr, buf.len);
-        }
+        Err(err) => finish_async(req_id, cb, STATUS_ERR, err.as_bytes().to_vec()),
     }
 }
 

@@ -364,8 +364,13 @@ pub fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<FinishKi
         ));
     }
     match dialect {
-        ProviderDialect::Anthropic => match kind {
-            "message_delta" => match val.pointer("/delta/stop_reason").and_then(Value::as_str)? {
+        ProviderDialect::Anthropic => {
+            let stop_reason = match kind {
+                "message_delta" => val.pointer("/delta/stop_reason").and_then(Value::as_str),
+                "message" => val.get("stop_reason").and_then(Value::as_str),
+                _ => None,
+            }?;
+            match stop_reason {
                 "end_turn" | "stop_sequence" | "compaction" => Some(FinishKind::Stop),
                 "max_tokens" => Some(FinishKind::Length),
                 "model_context_window_exceeded" => Some(FinishKind::ContextWindowExceeded),
@@ -373,9 +378,8 @@ pub fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<FinishKi
                 "pause_turn" => Some(FinishKind::PauseTurn),
                 "refusal" => Some(FinishKind::Refusal),
                 _ => None,
-            },
-            _ => None,
-        },
+            }
+        }
         ProviderDialect::OpenAi => openai_finish_of_frame(kind, val),
         ProviderDialect::CustomOpenAi => chat_finish(val),
         ProviderDialect::GoogleGemini => gemini_finish_of_frame(val),

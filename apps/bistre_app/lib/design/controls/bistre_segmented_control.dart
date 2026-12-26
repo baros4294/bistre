@@ -145,9 +145,18 @@ class BistreSegmentedControl<T> extends StatelessWidget {
         intrinsicSize: Size(totalContentW + _chromeFor(_tilePadH, 4.0), 38.0),
         child: LayoutBuilder(
           builder: (context, constraints) => bistrePanel(
-            theme.bgSurface,
+            theme.reducedEffects
+                ? theme.bgSurface
+                : BistreHsv.blendOver(
+                    theme.inkPrimary.withValues(
+                      alpha: theme.isDark ? 0.08 : 0.055,
+                    ),
+                    theme.bgSurface,
+                  ),
             radius: BistreRadius.control,
-            border: theme.borderControl,
+            border: theme.reducedEffects
+                ? theme.borderControl
+                : theme.borderHairline,
             padding: const EdgeInsetsDirectional.all(3),
             child: _buildContent(
               context,

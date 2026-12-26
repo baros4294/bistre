@@ -95,3 +95,25 @@ fn provider_reasons_bounded_no_forge() {
     );
     assert_eq!(provider_reason("not json"), None);
 }
+
+#[test]
+fn anthropic_plain_json_message_preserves_stop_reason() {
+    use ProviderDialect as D;
+    let cases = [
+        ("end_turn", FinishKind::Stop),
+        ("max_tokens", FinishKind::Length),
+        (
+            "model_context_window_exceeded",
+            FinishKind::ContextWindowExceeded,
+        ),
+        ("tool_use", FinishKind::ToolUse),
+        ("pause_turn", FinishKind::PauseTurn),
+        ("refusal", FinishKind::Refusal),
+    ];
+    for (reason, expected) in cases {
+        let raw = format!(
+            r#"{{"type":"message","stop_reason":"{reason}","content":[{{"type":"text","text":"hi"}}]}}"#
+        );
+        assert_eq!(finish(D::Anthropic, &raw), Some(expected));
+    }
+}

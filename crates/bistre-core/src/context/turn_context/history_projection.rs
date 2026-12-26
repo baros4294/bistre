@@ -1,8 +1,6 @@
 //! Turn history projection, continuation-aware tool compaction gating, and strict tool catalog
 //! resolution (`PM-P1-11`, `3B-P0-3`, `D4-2`, `D4-4`).
 
-use std::collections::HashMap;
-
 use bistre_protocol::dag::{
     FoldBranchRequest, FoldBudget, FoldOutcome, NodeId, default_dag_node_tokens,
     deterministic_fold_summary, fold_branch_in_dag, plan_branch_fold, project_dag_nodes_to_records,
@@ -35,15 +33,6 @@ pub(crate) fn resolve_turn_tool_catalog_strict(
     #[cfg(test)]
     crate::engine::engine_runs_step_tests::note_resolve_turn_tool_catalog_strict();
     crate::agent_tools::resolve_active_tool_catalog(storage, Some(thread_id), thread_mode)
-}
-
-/// Returns `true` only when `tool_name` is actually present in `catalog.canonical_schemas`.
-#[must_use]
-pub(crate) fn catalog_has_tool(catalog: &ActiveToolCatalog, tool_name: &str) -> bool {
-    catalog
-        .canonical_schemas
-        .iter()
-        .any(|schema| schema.get("name").and_then(Value::as_str) == Some(tool_name))
 }
 
 /// Returns `true` only when `tool_name` is actually present in a dialect-formatted outbound
@@ -216,14 +205,14 @@ pub(crate) fn project_turn_history_with_mode(
         project_branch_via_dag_fold(storage, thread_id, leaf_id, pinned_start.as_deref())?;
     let excluded = crate::context_exclusion::load(storage, thread_id)?;
     let projected = crate::context_exclusion::apply(raw_effective, &excluded);
+    let has_condensed = crate::history_recall::has_condensed_history(&projected);
     let history_open_available = if let Some(flag) = opts.history_open_available {
         flag
-    } else if opts.history_open_permitted.is_some() {
-        false
+    } else if let Some(permitted) = opts.history_open_permitted {
+        permitted && has_condensed
     } else {
-        let mut catalog = resolve_turn_tool_catalog_strict(storage, thread_id, mode)?;
-        crate::history_recall::offer(&mut catalog, &projected);
-        catalog_has_tool(&catalog, crate::history_recall::OPEN)
+        let catalog = resolve_turn_tool_catalog_strict(storage, thread_id, mode)?;
+        history_open_permitted(&catalog) && has_condensed
     };
     let masked_tools = crate::context_prune::load_masked_tools(storage, thread_id)?;
     let history_limit = crate::history_limit::load(storage);
@@ -272,35 +261,6 @@ fn compute_fold_budget(ctx_window: Option<u64>, base_tokens: u64, active_len: us
         );
     }
     FoldBudget::for_window(target_tokens)
-}
-
-fn remap_kv_node_ids(
-    storage: &StorageHandle,
-    key: &str,
-    existing: Vec<String>,
-    id_map: &HashMap<&str, &str>,
-) -> BistreResult<()> {
-    if existing.is_empty() || id_map.is_empty() {
-        return Ok(());
-    }
-    let mut updated = existing;
-    let mut changed = false;
-    let mut additions = Vec::new();
-    for id in &updated {
-        if let Some(&new_id) = id_map.get(id.as_str())
-            && !updated.iter().any(|cur| cur == new_id)
-        {
-            additions.push(new_id.to_owned());
-            changed = true;
-        }
-    }
-    if changed {
-        updated.extend(additions);
-        let encoded = serde_json::to_string(&updated)
-            .map_err(|_| crate::tool_spill::err_internal("fold_remap_encode"))?;
-        storage.set_kv_meta(key.to_owned(), encoded)?;
-    }
-    Ok(())
 }
 
 /// Checks token pressure and branch depth for `current_parent_id` and persists a deterministic
@@ -389,31 +349,14 @@ fn fold_active_branch_with_budget(
     else {
         return Ok(None);
     };
-    let persisted_head =
-        storage.persist_branch_fold(&fold_node, &reanchored_tail, Some("folded"))?;
-    let id_map: HashMap<&str, &str> = plan
+    let tail_id_map: Vec<(NodeId, NodeId)> = plan
         .kept_node_ids
         .iter()
         .zip(reanchored_tail.iter())
-        .map(|(old_id, new_node)| (old_id.as_str(), new_node.id.as_str()))
+        .map(|(old_id, new_node)| (old_id.clone(), new_node.id.clone()))
         .collect();
-    let excluded = crate::context_exclusion::load(storage, thread_id)?;
-    remap_kv_node_ids(
-        storage,
-        &format!("{}{thread_id}", crate::context_exclusion::KEY_PREFIX),
-        excluded,
-        &id_map,
-    )?;
-    let masked = crate::context_prune::load_masked_tools(storage, thread_id)?;
-    remap_kv_node_ids(
-        storage,
-        &format!(
-            "{}{thread_id}",
-            crate::context_prune::MASKED_TOOL_KEY_PREFIX
-        ),
-        masked,
-        &id_map,
-    )?;
+    let persisted_head =
+        storage.persist_branch_fold(&fold_node, &reanchored_tail, &tail_id_map, Some("folded"))?;
     persisted_head.as_str().clone_into(current_parent_id);
     Ok(Some(persisted_head))
 }

@@ -325,6 +325,7 @@ pub(crate) async fn session_rpc(
                     if !slot.closed.load(Ordering::SeqCst)
                         && reused
                         && !retried
+                        && method != "tools/call"
                         && is_reused_process_death(&err)
                     {
                         retried = true;

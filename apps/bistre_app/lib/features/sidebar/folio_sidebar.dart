@@ -175,17 +175,25 @@ class _FolioSidebarState extends State<FolioSidebar> {
             _buildBrandHeader(theme, l10n, ctrl),
             BistreSpacing.steb(12, 0, 12, 12).pad(_buildTabSwitch(ctrl, l10n)),
             if (ctrl.sidebarTab != SidebarTab.assistant)
-              BistreSpacing.steb(12, 0, 12, 8).pad(
+              BistreSpacing.steb(12, 0, 12, 10).pad(
                 bistrePanel(
-                  theme.bgCanvas.withValues(alpha: theme.isDark ? 0.55 : 0.65),
+                  BistreHsv.blendOver(
+                    theme.bgCanvas.withValues(
+                      alpha: theme.isDark ? 0.72 : 0.80,
+                    ),
+                    theme.bgSurface,
+                  ),
                   radius: BistreRadius.card,
                   border: _filterFocused
                       ? theme.accentBrass
                       : theme.borderControl,
-                  borderWidth: _filterFocused ? 1.4 : 1,
+                  borderWidth: _filterFocused ? 1.5 : 1,
                   padding: BistreSpacing.xy(10, 6),
                   child: bistreRow([
-                    BistreUiIcon.search.glyph(13, theme.inkMuted),
+                    BistreUiIcon.search.glyph(
+                      13,
+                      _filterFocused ? theme.accentBrass : theme.inkMuted,
+                    ),
                     const SizedBox(width: 8),
                     QuillInput(
                       controller: _filterController,
@@ -195,6 +203,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
                       maxLines: 1,
                       submitOnEnter: false,
                       frameless: true,
+                      showFocusBorder: false,
                       onSubmitted: () {},
                       onChanged: ctrl.setSidebarFilter,
                     ).exp,

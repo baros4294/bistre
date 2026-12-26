@@ -37,14 +37,23 @@ Widget buildDiagnosticBannerSurface(
         onPressed: onCopyDetails,
       ),
   ];
+  final bg = theme.reducedEffects
+      ? theme.bgElevated
+      : BistreHsv.blendOver(
+          dotColor.withValues(alpha: theme.isDark ? 0.10 : 0.05),
+          theme.bgElevated,
+        );
+  final border = theme.reducedEffects
+      ? dotColor
+      : dotColor.withValues(alpha: theme.isDark ? 0.35 : 0.25);
   return FolioFadeSlide(
     key: key,
     beginOffset: beginOffset,
     reduceMotionOverride: reduceMotionOverride,
     child: bistrePanel(
-      theme.bgElevated,
+      bg,
       radius: BistreRadius.surface,
-      border: theme.borderHairline,
+      border: border,
       boxShadow: theme.cardShadow,
       padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
       child: bistreRow(
@@ -59,7 +68,7 @@ Widget buildDiagnosticBannerSurface(
             label: Semantics(
               liveRegion: true,
               child: bistreColumn([
-                InkText.compact(message),
+                InkText.compact(message, fontWeight: FontWeight.w500),
                 if (reason case final r? when r.isNotEmpty)
                   InkText.caption(r, color: theme.inkSecondary),
               ], start: true),

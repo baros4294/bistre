@@ -89,6 +89,7 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
           : l10n.t(L10nKey.chatTreeTitle),
       closeLabel: l10n.t(L10nKey.settingsClose),
       onClose: widget.onClose,
+      showDivider: true,
       maxWidth: 620,
       maxHeight: 540,
       reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -180,8 +181,13 @@ Widget _treeNodeRow(
   required String forkLabel,
   required VoidCallback onSelect,
   VoidCallback? onFork,
-}) => BistreSpacing.steb((depth.clamp(0, 4) * 14).toDouble(), 3, 0, 3).pad(
-  BistreInteractive(
+}) {
+  final clampedDepth = depth.clamp(0, 4);
+  final activeFill = BistreHsv.blendOver(
+    theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08),
+    theme.bgElevated,
+  );
+  final card = BistreInteractive(
     semanticsLabel: '$roleLabel: $summary',
     selected: onActivePath,
     showDefaultFocusRing: false,
@@ -190,7 +196,7 @@ Widget _treeNodeRow(
       hovered
           ? theme.hoverTint
           : onActivePath
-          ? theme.bgSurface.withValues(alpha: 0.72)
+          ? activeFill
           : null,
       radius: BistreRadius.card,
       border: focused || onActivePath ? theme.accentBrass : theme.borderControl,
@@ -204,6 +210,7 @@ Widget _treeNodeRow(
               InkText.caption(
                 roleLabel,
                 color: onActivePath ? theme.accentBrass : theme.inkMuted,
+                fontWeight: onActivePath ? FontWeight.w600 : null,
               ),
               InkText.compact(
                 summary,
@@ -229,5 +236,27 @@ Widget _treeNodeRow(
         max: true,
       ),
     ),
-  ),
-);
+  );
+  return BistreSpacing.steb(
+    clampedDepth > 0 ? (clampedDepth - 1) * 14.0 + 4.0 : 0,
+    3,
+    0,
+    3,
+  ).pad(
+    clampedDepth > 0
+        ? bistreRow([
+            SizedBox(
+              width: 2,
+              height: 22,
+              child: ColoredBox(
+                color: onActivePath
+                    ? theme.accentBrass.withValues(alpha: 0.45)
+                    : theme.borderHairline,
+              ),
+            ),
+            const SizedBox(width: 8),
+            card.exp,
+          ], max: true)
+        : card,
+  );
+}

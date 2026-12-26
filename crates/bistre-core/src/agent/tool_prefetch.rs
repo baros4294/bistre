@@ -97,9 +97,13 @@ async fn execute_ready_prefetch(
     run_id: &str,
     ready: Vec<(usize, StoredToolCall, Value, u32, ToolPreDispatchOutcome)>,
 ) -> HashMap<usize, PrefetchedToolCall> {
-    let mut out = HashMap::new();
+    let mut pending: HashMap<usize, (u32, ToolPreDispatchOutcome)> =
+        HashMap::with_capacity(ready.len());
+    let mut out = HashMap::with_capacity(ready.len());
     let mut join_set = tokio::task::JoinSet::new();
+    let batch_started = Instant::now();
     for (idx, call, args, step_seq, pre_dispatch) in ready {
+        pending.insert(idx, (step_seq, pre_dispatch));
         let storage_c = Arc::clone(storage);
         let services_c = services.clone();
         let catalog_c = catalog.clone();
@@ -124,32 +128,56 @@ async fn execute_ready_prefetch(
             )
             .await;
             let dur = i64::try_from(started.elapsed().as_millis()).unwrap_or(0);
-            (idx, res, dur, step_seq, pre_dispatch)
+            (idx, res, dur)
         });
     }
+    let mut aborted_for_cancel = false;
     loop {
         tokio::select! {
             biased;
             () = crate::providers::until_cancelled(cancel_flag) => {
+                aborted_for_cancel = true;
                 join_set.abort_all();
                 break;
             }
             next = join_set.join_next() => match next {
-                Some(Ok((idx, outcome, duration_ms, step_seq, pre_dispatch))) => {
-                    out.insert(
-                        idx,
-                        PrefetchedToolCall {
-                            outcome,
-                            duration_ms,
-                            pre_dispatch,
-                            step_seq,
-                        },
-                    );
+                Some(Ok((idx, outcome, duration_ms))) => {
+                    if let Some((step_seq, pre_dispatch)) = pending.remove(&idx) {
+                        out.insert(
+                            idx,
+                            PrefetchedToolCall {
+                                outcome,
+                                duration_ms,
+                                pre_dispatch,
+                                step_seq,
+                            },
+                        );
+                    }
                 }
-                Some(Err(_)) => {}
+                Some(Err(join_err)) => {
+                    tracing::warn!(%join_err, "read-only prefetch task panicked or aborted");
+                }
                 None => break,
             }
         }
+    }
+    let fallback_dur = i64::try_from(batch_started.elapsed().as_millis()).unwrap_or(0);
+    let is_cancelled = aborted_for_cancel || cancel_flag.load(Ordering::SeqCst);
+    for (idx, (step_seq, pre_dispatch)) in pending {
+        let outcome = if is_cancelled {
+            Err(crate::tool_spill::err_stream("cancelled"))
+        } else {
+            Err(crate::tool_spill::err_internal("prefetch_task_failed"))
+        };
+        out.insert(
+            idx,
+            PrefetchedToolCall {
+                outcome,
+                duration_ms: fallback_dur,
+                pre_dispatch,
+                step_seq,
+            },
+        );
     }
     out
 }
@@ -408,6 +436,81 @@ mod tests {
             ToolRiskTier::Tier1ReversibleEdit
         );
         assert!(crate::tools::works_in_workspace("fs_multi_edit"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn execute_ready_prefetch_preserves_pre_dispatch_metadata_when_cancelled()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let ws = dir.path().join("ws");
+        std::fs::create_dir_all(&ws)?;
+        bistre_protocol::atomic_write_bytes(&ws.join("a.txt"), b"alpha\n")?;
+        bistre_protocol::atomic_write_bytes(&ws.join("b.txt"), b"beta\n")?;
+
+        let client = crate::http_clients::provider_client()?;
+        let engine = crate::InProcessEngine::open_for_test(dir.path(), client)?;
+        let thread = engine.storage.create_thread(
+            None,
+            "prefetch-cancel",
+            bistre_protocol::ThreadMode::Act,
+            None,
+            None,
+        )?;
+        let run = engine
+            .storage
+            .create_agent_run(bistre_storage::CreateAgentRunParams {
+                thread_id: thread.id.clone(),
+                parent_run_id: None,
+                root_node_id: None,
+                mode: bistre_protocol::ThreadMode::Act,
+                max_steps: 8,
+                unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+                worktree_path: None,
+            })?;
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let services = engine.stream_services(&wake)?;
+        let catalog = ActiveToolCatalog {
+            trust_preset: TrustPreset::GuidedCraft,
+            workspace_root: Some(ws.clone()),
+            workspace_roots: vec![ws],
+            ..ActiveToolCatalog::default()
+        };
+        let policy = RunApprovalPolicy::load(&engine.storage, &run.id);
+        let calls = vec![
+            test_call("c1", "read", r#"{"path":"a.txt"}"#),
+            test_call("c2", "read", r#"{"path":"b.txt"}"#),
+        ];
+        let ready = collect_prefetch_candidates(
+            &engine.storage,
+            &services,
+            &catalog,
+            &thread.id,
+            &run.id,
+            0,
+            &policy,
+            &calls,
+        );
+        assert_eq!(ready.len(), 2);
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        crate::providers::trigger_cancel(&cancel);
+        let settled = execute_ready_prefetch(
+            &engine.storage,
+            &services,
+            &catalog,
+            &cancel,
+            &thread.id,
+            &run.id,
+            ready,
+        )
+        .await;
+        assert_eq!(settled.len(), 2);
+        for idx in [0, 1] {
+            let hit = settled.get(&idx).ok_or("missing prefetched hit")?;
+            assert!(hit.outcome.is_err());
+            assert!(hit.pre_dispatch.step_id.is_some());
+        }
         Ok(())
     }
 }

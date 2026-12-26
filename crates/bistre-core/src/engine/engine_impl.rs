@@ -78,7 +78,7 @@ impl InProcessEngine {
         self.export_settings_json() -> String => off_worker(&self.storage, storage_files::export_settings_json).await;
         self.export_thread(thread_id: String, format: String, branch_scope: Option<String>, include_thinking: Option<bool>, include_tools: Option<bool>) -> String => off_worker(&self.storage, move |s| s.export_thread_with_options(&thread_id, &format, bistre_storage::ThreadExportOptions::from_rpc(branch_scope.as_deref(), include_thinking, include_tools))).await;
         self.backup_database(dest_path: String) -> () => { let _maint = self.maintenance_lock.lock().await; off_worker(&self.storage, move |s| s.backup_database(Path::new(&dest_path))).await };
-        self.restore_database(src_path: String) -> RestoreDatabaseResult => { let _maint = self.maintenance_lock.lock().await; let _barrier = self.maintenance_barrier.try_write().map_err(|_| crate::tool_spill::err_running("restore_active_runs"))?; let res = off_worker(&self.storage, move |s| s.restore_database(Path::new(&src_path))).await?; self.on_database_swapped(); Ok(res) };
+        self.restore_database(src_path: String) -> RestoreDatabaseResult => self.restore_database_inner(src_path).await;
         self.list_nodes(thread_id: String) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_nodes(&thread_id)).await;
         self.search_nodes(query: String, thread_id: Option<String>, limit: u32) -> Vec<SearchHit> => off_worker(&self.storage, move |s| s.search_nodes(&query, thread_id.as_deref(), limit)).await;
         self.list_providers() -> Vec<ProviderProfile> => self.hydrated_providers();
@@ -89,7 +89,7 @@ impl InProcessEngine {
         self.send_and_stream_reply(thread_id: String, parent_id: Option<String>, user_content: String) -> NodeRecord => self.send_and_stream_reply_with_context(thread_id, parent_id, user_content, Vec::new(), Vec::new()).await;
         self.send_and_stream_reply_with_attachments(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>) -> NodeRecord => self.send_and_stream_reply_with_context(thread_id, parent_id, user_content, attachments, Vec::new()).await;
         self.send_and_stream_reply_with_context(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>, context_items: Vec<bistre_protocol::ResolvedContextItem>) -> NodeRecord => { self.refresh_stale_mcp_tools(); self.stop_previous_run(&thread_id).await; self.send_with_attachments_and_context_inner(thread_id, parent_id, &user_content, &attachments, &context_items) };
-        self.import_settings_json(raw_json: String, allow_loosening: bool) -> AppSettings => { let imported = off_worker(&self.storage, move |s| storage_files::import_settings_json(s, &raw_json, allow_loosening)).await?; self.revoke_approvals(); Ok(imported) };
+        self.import_settings_json(raw_json: String, allow_loosening: bool) -> AppSettings => self.import_settings_json_inner(raw_json, allow_loosening).await;
         self.regenerate_reply(thread_id: String, user_node_id: String) -> String => self.regenerate_reply_guided(thread_id, user_node_id, String::new(), None, None).await;
         self.pending_update_version() -> Option<String> => { let dir = self.data_dir.clone(); crate::off_worker::blocking(move || Ok(ota_install::pending_staged_update(&dir, CORE_VERSION)?.map(|r| r.version))).await };
         self.stage_update(expected_version: String) -> String => self.stage_verified_update(expected_version, false).await;
@@ -107,9 +107,69 @@ impl InProcessEngine {
         self.check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult => { let settings = self.storage.load_settings()?; let feed_url = feed_url_override.map(|u| u.trim().to_owned()).filter(|u| !u.is_empty()).unwrap_or(settings.ota_feed_url); let ota_http = self.ota_http_client()?; let (summary, verified) = ota::check_for_updates_on_channel(&ota_http, &feed_url, CORE_VERSION, &settings.ota_channel, self.active_runs.load(Ordering::Relaxed), self.ota_release_key.get().map(String::as_str), *self.ota_target.get_or_init(crate::ota_manifest::OtaTarget::current)).await?; *lock_or_recover(&self.verified_update, "verified_update") = Some(verified); Ok(summary) };
     }
 
+    async fn import_settings_json_inner(
+        &self,
+        raw_json: String,
+        allow_loosening: bool,
+    ) -> BistreResult<AppSettings> {
+        let previous_mcp = mcp::mcp_engine::read_stored_servers(&self.storage);
+        let imported = off_worker(&self.storage, move |s| {
+            storage_files::import_settings_json(s, &raw_json, allow_loosening)
+        })
+        .await?;
+        let current_mcp = mcp::mcp_engine::read_stored_servers(&self.storage);
+        if previous_mcp != current_mcp {
+            mcp::mcp_engine::reconcile_mcp_servers_after_import(
+                &previous_mcp,
+                &current_mcp,
+                &self.vault,
+                &self.mcp_http,
+            )?;
+        }
+        self.revoke_approvals();
+        Ok(imported)
+    }
+
+    async fn restore_database_inner(
+        &self,
+        src_path: String,
+    ) -> BistreResult<RestoreDatabaseResult> {
+        let _maint = self.maintenance_lock.lock().await;
+        let _barrier = self
+            .maintenance_barrier
+            .try_write()
+            .map_err(|_| crate::tool_spill::err_running("restore_active_runs"))?;
+        let previous_mcp = mcp::mcp_engine::read_stored_servers(&self.storage);
+        let (_, _) = tokio::join!(
+            self.bg_tasks
+                .terminate_all_tasks(crate::mcp_stdio::STDIO_SHUTDOWN_GRACE),
+            crate::mcp_stdio::close_all_stdio_sessions_within(
+                crate::mcp_stdio::STDIO_SHUTDOWN_GRACE
+            ),
+        );
+        crate::mcp_listen::stop_all();
+        mcp::mcp_engine::close_all_http_sessions(&previous_mcp, &self.vault, &self.mcp_http);
+        let res = off_worker(&self.storage, move |s| {
+            s.restore_database(Path::new(&src_path))
+        })
+        .await?;
+        self.on_database_swapped();
+        Ok(res)
+    }
+
     fn on_database_swapped(&self) {
         self.revoke_approvals();
         self.exact_token_cache.clear();
+        if let Err(err) =
+            crate::durability::recover_interrupted_runs(&self.storage, &self.events_tx)
+        {
+            crate::events::warn_err(&err, "restore recovery of interrupted agent runs failed");
+        }
+        crate::events::note_write(
+            "restore_reconcile_background_tasks",
+            self.storage
+                .reconcile_stale_background_tasks(crate::turn_context::utc_now_unix_ms()),
+        );
         crate::cron::notify_cron_scheduler();
         self.tray_config_changed.notify_waiters();
         emit(&self.events_tx, EngineEvent::EventStreamRestored);

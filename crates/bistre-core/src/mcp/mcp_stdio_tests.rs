@@ -168,6 +168,7 @@ fn mock_stdio_server_entry() -> std::io::Result<()> {
                 }
                 Some("die") => return Ok(()),
                 Some("die_once") => {
+                    note("die_once")?;
                     if let Some(flag) = heartbeat.as_deref().map(|p| p.with_extension("died"))
                         && std::fs::metadata(&flag).is_err()
                     {
@@ -678,5 +679,28 @@ async fn close_all_stdio_sessions_within_timeout_aborts_and_kills_unresponsive_s
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         Err(err) => return Err(err.into()),
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn reused_stdio_tools_call_never_retries_after_process_death() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let notes = dir.path().join("die_once.txt");
+    let server = mock_server("die-once-no-retry", Some(&notes))?;
+    let _session = SessionGuard::new(server.id.clone());
+    let before = pid_of(&server).await?;
+
+    let res = call_stdio_mcp_tool(&server, "die_once", &json!({}), None).await;
+    let err = res
+        .err()
+        .ok_or("side-effecting tools/call must fail instead of retrying")?;
+    assert_eq!(err.detail_code.as_deref(), Some("mcp_stdio_eof"));
+
+    let log = std::fs::read_to_string(&notes)?;
+    let calls = log.lines().filter(|line| *line == "die_once").count();
+    assert_eq!(calls, 1, "tools/call must be sent exactly once");
+
+    let after = pid_of(&server).await?;
+    assert_ne!(after, before, "dead session must be dropped for next call");
     Ok(())
 }

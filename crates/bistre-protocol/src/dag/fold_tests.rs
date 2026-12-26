@@ -345,3 +345,23 @@ fn dag_node_to_record_uses_canonical_node_id() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn late_pinned_start_excludes_pre_pin_budget() -> TestResult {
+    let (dag, ids) = seed_linear_chat(12, 30)?;
+    let head = ids.last().ok_or("head")?;
+    let active = project_folded_context(&dag, head)?;
+    let pin = ids.get(6).ok_or("pin")?;
+
+    // [6..12) fits comfortably inside 500 tokens even though [0..12) exceeds 750 tokens.
+    let generous = FoldBudget::with_recent(500, 180, 2);
+    assert!(plan_branch_fold(&active, &generous, Some(pin), &default_dag_node_tokens).is_none());
+
+    // When [6..12) exceeds budget, [0..6) must not saturate tail_cap to 0.
+    let tight = FoldBudget::with_recent(260, 140, 2);
+    let plan = plan_branch_fold(&active, &tight, Some(pin), &default_dag_node_tokens)
+        .ok_or("expected fold plan")?;
+    assert!(plan.kept_node_ids.len() >= 2);
+    assert_eq!(plan.fold_ancestor.as_ref(), Some(pin));
+    Ok(())
+}

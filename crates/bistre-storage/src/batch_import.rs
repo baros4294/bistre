@@ -92,6 +92,7 @@ fn insert_imported_thread(
 
     let ordered_indices = toposort_imported_nodes(&bundle.nodes)?;
     let mut id_map: HashMap<&str, NodeId> = HashMap::with_capacity(bundle.nodes.len());
+    let mut prepared = Vec::with_capacity(ordered_indices.len());
     let mut last_inserted_id: Option<NodeId> = None;
     for idx in ordered_indices {
         let Some(node) = bundle.nodes.get(idx) else {
@@ -111,13 +112,15 @@ fn insert_imported_thread(
             sub_run_id: None,
             legacy_node_id: Some(Uuid::now_v7().to_string()),
         };
-        let dag_node = DagNode::new(thread_id.clone(), mapped_parent, payload, now)?;
-        crate::dag::insert_dag_node_in_tx(tx, &dag_node)?;
+        let (dag_node, payload_json) =
+            DagNode::new_with_payload_json(thread_id.clone(), mapped_parent, payload, now)?;
         if !node.old_id.is_empty() {
             id_map.insert(node.old_id.as_str(), dag_node.id.clone());
         }
-        last_inserted_id = Some(dag_node.id);
+        last_inserted_id = Some(dag_node.id.clone());
+        prepared.push((dag_node, payload_json));
     }
+    crate::dag::insert_verified_dag_nodes_batch_in_tx(tx, &prepared)?;
     let head_id = bundle
         .active_head_old_id
         .as_deref()
