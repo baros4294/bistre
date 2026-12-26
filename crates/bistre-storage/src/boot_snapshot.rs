@@ -1,11 +1,13 @@
 //! Single-snapshot cold-start state loader (`load_boot_snapshot`) and shared connection-level
 //! read/open helpers reused across `StorageHandle` methods.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use bistre_protocol::{
     AppHealthSnapshot, AppSettings, BistreError, BistreResult, BootSnapshot, DiagnosticKey,
-    DraftRecord,
+    DraftRecord, RenderProjection, RenderProjectionInput, RenderProjectionRequest,
+    project_thread_render_rows,
 };
 use rusqlite::Connection;
 
@@ -70,6 +72,7 @@ fn load_boot_snapshot_in_tx(
         active_context_start_pin: None,
         active_checkpoints: Vec::new(),
         active_draft: None,
+        active_render_projection: None,
         event_cursor: i64::try_from(crate::harness_recovery::seed_latest_cursor(conn)?)
             .unwrap_or(i64::MAX),
     };
@@ -85,8 +88,80 @@ fn load_boot_snapshot_in_tx(
         snap.active_checkpoints =
             list_checkpoints_metadata_on(conn, tid, DEFAULT_BOOT_CHECKPOINT_LIMIT)?;
         snap.active_draft = load_draft_on(conn, tid)?.map(|d| d.text);
+        snap.active_render_projection = Some(boot_render_projection_on(
+            conn,
+            tid,
+            node_window_limit,
+            snap.ui_prefs_json.as_deref(),
+        )?);
     }
     Ok(snap)
+}
+
+fn decode_id_list(raw: Option<&str>) -> Vec<String> {
+    let Some(raw) = raw else {
+        return Vec::new();
+    };
+    match serde_json::from_str::<Vec<String>>(raw) {
+        Ok(ids) => ids,
+        Err(err) => {
+            tracing::warn!(error = %err, "malformed boot projection kv json ignored");
+            Vec::new()
+        }
+    }
+}
+
+fn show_cards_from_ui_prefs(ui_prefs_json: Option<&str>) -> bool {
+    let Some(raw) = ui_prefs_json else {
+        return true;
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return true;
+    };
+    val.get("chatDensity").and_then(serde_json::Value::as_str) != Some("compact")
+}
+
+fn boot_render_projection_on(
+    conn: &Connection,
+    thread_id: &str,
+    node_window_limit: usize,
+    ui_prefs_json: Option<&str>,
+) -> BistreResult<RenderProjection> {
+    let ps = crate::node_lookup::load_render_projection_snapshot_on(
+        conn,
+        thread_id,
+        None,
+        None,
+        node_window_limit,
+    )?;
+    let show_cards = show_cards_from_ui_prefs(ui_prefs_json);
+    let req = RenderProjectionRequest {
+        thread_id: thread_id.to_owned(),
+        selected_children: BTreeMap::new(),
+        show_thinking_cards: show_cards,
+        show_tool_cards: show_cards,
+        is_streaming: false,
+        streaming_text: None,
+        streaming_thinking: None,
+        before_node_id: None,
+        from_node_id: None,
+        limit: match u32::try_from(node_window_limit) {
+            Ok(v) => Some(v),
+            Err(_) => Some(u32::MAX),
+        },
+    };
+    let excluded = decode_id_list(ps.excluded_json.as_deref());
+    let pinned_replies = decode_id_list(ps.pinned_reply_ids_json.as_deref());
+    let input = RenderProjectionInput {
+        request: &req,
+        nodes: &ps.nodes,
+        branch_folds: &ps.branch_folds,
+        excluded_node_ids: &excluded,
+        pinned_context_node_id: ps.pinned_context_node_id.as_deref(),
+        pinned_reply_ids: &pinned_replies,
+        has_earlier: ps.has_earlier,
+    };
+    Ok(project_thread_render_rows(&input))
 }
 
 pub(crate) fn health_on(conn: &Connection) -> BistreResult<StorageHealth> {

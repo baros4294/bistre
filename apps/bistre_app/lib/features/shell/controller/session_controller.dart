@@ -23,6 +23,7 @@ import '../../subagents/subagent_models.dart'
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 import 'kv_persistence_helper.dart';
+import 'stores/render_projection_sync.dart';
 import 'stores/thread_workspace_helpers.dart';
 
 /// Direct boot, shutdown, event-stream, agent-run, steering, host-handoff,
@@ -976,12 +977,31 @@ class SessionController {
     _ts.switchingToThreadId = thread.id;
     try {
       if (snapshot != null) {
+        var proj = snapshot.activeRenderProjection;
+        if (proj == null || proj.threadId != thread.id) {
+          final fetched = await _loadInitialProjection(
+            thread.id,
+            limit: snapshot.activeNodes.length > ThreadStore.kFeedPage
+                ? snapshot.activeNodes.length
+                : ThreadStore.kFeedPage,
+          );
+          if (generation != _ts.threadGeneration || _ses.disposed) return;
+          proj = fetched;
+        }
         _finalizeThreadCommit(
           thread,
           generation,
           steering: snapshot.activePendingSteering,
           deferExtras: deferExtras,
-          commitStore: () => _ts.commitSnapshot(thread, snapshot),
+          commitStore: () {
+            _ts.commitSnapshot(thread, snapshot, renderProjection: proj);
+            if (proj != null && proj.threadId == thread.id) {
+              _ts.renderProjectionKey = renderProjectionKeyFor(
+                _folio,
+                thread.id,
+              );
+            }
+          },
         );
       } else {
         await _loadAndCommitThread(
@@ -1059,14 +1079,35 @@ class SessionController {
     maybeEnsureSubagentRunsLoaded();
   }
 
+  Future<EngineRenderProjection?> _loadInitialProjection(
+    String threadId, {
+    int limit = ThreadStore.kFeedPage,
+  }) async {
+    try {
+      return await _gw.getThreadRenderProjection(
+        EngineRenderProjectionRequest(
+          threadId: threadId,
+          showThinkingCards: _prefs.uiPrefs.showThinkingCards,
+          showToolCards: _prefs.uiPrefs.showToolCards,
+          isStreaming: _folio.isThreadStreaming(threadId),
+          limit: limit,
+        ),
+      );
+    } on Object catch (e) {
+      _folio.noteNonFatal('render_projection', e);
+      return null;
+    }
+  }
+
   Future<void> _loadAndCommitThread(
     EngineThread thread,
     int generation, {
     bool deferExtras = false,
   }) async {
     final query = _folio.search.query;
-    final (page, steering, pin, checkpoints, draft, hits) = await (
+    final (page, projection, steering, pin, checkpoints, draft, hits) = await (
       _folio.loadNodes(thread.id),
+      _loadInitialProjection(thread.id),
       _gw.listPendingSteering(thread.id),
       _gw.getContextStartPin(thread.id),
       _gw.listCheckpoints(thread.id),
@@ -1084,15 +1125,21 @@ class SessionController {
       generation,
       steering: steering,
       deferExtras: deferExtras,
-      commitStore: () => _ts.commitActiveThread(
-        thread: thread,
-        nodes: page.nodes,
-        hasEarlierNodes: page.earlier,
-        partialSpendMicros: spend,
-        pinnedContextNodeId: pin,
-        checkpoints: checkpoints,
-        draft: draft,
-      ),
+      commitStore: () {
+        _ts.commitActiveThread(
+          thread: thread,
+          nodes: page.nodes,
+          hasEarlierNodes: page.earlier,
+          partialSpendMicros: spend,
+          pinnedContextNodeId: pin,
+          checkpoints: checkpoints,
+          draft: draft,
+          renderProjection: projection,
+        );
+        if (projection != null && projection.threadId == thread.id) {
+          _ts.renderProjectionKey = renderProjectionKeyFor(_folio, thread.id);
+        }
+      },
     );
     if (hits != null && _folio.search.query == query) {
       _folio.threadController.refreshInlineFindMatches(hits: hits);

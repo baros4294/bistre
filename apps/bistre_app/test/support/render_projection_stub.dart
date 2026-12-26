@@ -14,18 +14,33 @@ EngineRenderProjection buildStubRenderProjection(
   EngineRenderProjectionRequest req,
 ) {
   final full = gw.nodesOf(req.threadId);
-  var endIdx = full.length;
-  if (req.beforeNodeId != null) {
-    final anchorIdx = full.indexWhere((n) => n.id == req.beforeNodeId);
-    endIdx = anchorIdx < 0 ? 0 : anchorIdx;
+  final cap = (req.limit ?? 80).clamp(1, 10000);
+  int startIdx;
+  int endIdx;
+  if (req.fromNodeId != null) {
+    final anchorIdx = full.indexWhere((n) => n.id == req.fromNodeId);
+    if (anchorIdx >= 0) {
+      startIdx = anchorIdx;
+      endIdx = (startIdx + cap).clamp(startIdx, full.length);
+    } else {
+      endIdx = full.length;
+      startIdx = endIdx > cap ? endIdx - cap : 0;
+    }
+  } else {
+    endIdx = full.length;
+    if (req.beforeNodeId != null) {
+      final anchorIdx = full.indexWhere((n) => n.id == req.beforeNodeId);
+      endIdx = anchorIdx < 0 ? 0 : anchorIdx;
+    }
+    startIdx = endIdx > cap ? endIdx - cap : 0;
   }
-  final cap = (req.limit ?? 80).clamp(1, 500);
-  final startIdx = endIdx > cap ? endIdx - cap : 0;
   final hasEarlier = startIdx > 0;
   final all = full.sublist(startIdx, endIdx);
-  final visible = _resolveBranch(all, req.selectedChildren);
-  final metas = [_forMeta(visible)];
-  final parsed = metas.first;
+  final (visible, pagers) = _resolveBranch(all, req.selectedChildren);
+  final pinnedReplies = _pinnedReplyIds(gw, req.threadId);
+  final excludedIds = _excludedNodeIds(gw, req.threadId);
+  final pinnedStart = gw.kvMeta['thread_context_start:${req.threadId}'];
+  final parsed = _forMeta(visible);
   final callsById = <String, _Call>{};
   for (final m in parsed) {
     for (final c in m.toolCalls) {
@@ -78,8 +93,20 @@ EngineRenderProjection buildStubRenderProjection(
             coveredNodeIds: [for (final x in groupNodes) x.id],
             role: 'assistant',
             createdAtMs: ans.createdAtMs,
+            parentId: ans.parentId,
             body: ans.content,
-            style: _styleOf(ans, am, isLast: end == visible.length - 1),
+            attachments: ans.attachments,
+            providerMetaJson: ans.providerMetaJson,
+            branchPager: pagers[ans.id],
+            style: _styleOf(
+              ans,
+              am,
+              pinnedReplies: pinnedReplies,
+              excludedIds: excludedIds,
+              pinnedStart: pinnedStart,
+              isLast: end == visible.length - 1,
+              isStreaming: req.isStreaming,
+            ),
             turn: EngineRenderTurn(
               steps: steps,
               totalDurationMs: durMs,
@@ -106,10 +133,17 @@ EngineRenderProjection buildStubRenderProjection(
             coveredNodeIds: [for (final x in groupNodes) x.id],
             role: 'assistant',
             createdAtMs: anchor.createdAtMs,
+            parentId: anchor.parentId,
+            providerMetaJson: anchor.providerMetaJson,
+            branchPager: pagers[anchor.id],
             style: _styleOf(
               anchor,
               parsed[start],
+              pinnedReplies: pinnedReplies,
+              excludedIds: excludedIds,
+              pinnedStart: pinnedStart,
               isLast: end == visible.length - 1,
+              isStreaming: req.isStreaming,
             ),
             turn: EngineRenderTurn(
               steps: steps,
@@ -123,7 +157,20 @@ EngineRenderProjection buildStubRenderProjection(
       }
       continue;
     }
-    rows.add(_singleRow(n, m, i, visible.length, callsById, req));
+    rows.add(
+      _singleRow(
+        n,
+        m,
+        i,
+        visible.length,
+        callsById,
+        pagers,
+        pinnedReplies,
+        excludedIds,
+        pinnedStart,
+        req,
+      ),
+    );
     i++;
   }
   return EngineRenderProjection(
@@ -146,13 +193,21 @@ EngineRenderRow _singleRow(
   int idx,
   int total,
   Map<String, _Call> callsById,
+  Map<String, EngineRenderBranchPager> pagers,
+  Set<String> pinnedReplies,
+  Set<String> excludedIds,
+  String? pinnedStart,
   EngineRenderProjectionRequest req,
 ) {
   final isLast = idx == total - 1;
   final style = _styleOf(
     n,
     m,
+    pinnedReplies: pinnedReplies,
+    excludedIds: excludedIds,
+    pinnedStart: pinnedStart,
     isLast: isLast,
+    isStreaming: req.isStreaming,
     canAct: !req.isStreaming && isLast,
   );
   if (n.role == 'tool' && m.toolResultName == 'ask_user') {
@@ -165,7 +220,10 @@ EngineRenderRow _singleRow(
       coveredNodeIds: [n.id],
       role: 'tool',
       createdAtMs: n.createdAtMs,
+      parentId: n.parentId,
       body: n.content,
+      providerMetaJson: n.providerMetaJson,
+      branchPager: pagers[n.id],
       style: style,
       askQuestion: args['question'] as String? ?? n.content,
       askOptions: [
@@ -184,7 +242,10 @@ EngineRenderRow _singleRow(
       coveredNodeIds: [n.id],
       role: 'tool',
       createdAtMs: n.createdAtMs,
+      parentId: n.parentId,
       body: n.content,
+      providerMetaJson: n.providerMetaJson,
+      branchPager: pagers[n.id],
       style: style,
       planTitle: args['title'] as String?,
       planSummary: args['summary'] as String? ?? n.content,
@@ -192,6 +253,7 @@ EngineRenderRow _singleRow(
   }
   final kind = switch (n.role) {
     'compaction_summary' => 'compaction_summary',
+    'system' when m.compactedCount > 0 => 'compaction_summary',
     'user' when m.isBgWakeup => 'background_task_wakeup',
     'user' when m.isGoalCheck => 'goal_check_note',
     'user' => 'user_message',
@@ -235,8 +297,12 @@ EngineRenderRow _singleRow(
     coveredNodeIds: [n.id],
     role: n.role,
     createdAtMs: n.createdAtMs,
+    parentId: n.parentId,
     body: body,
     contextChips: contextChips,
+    attachments: n.attachments,
+    providerMetaJson: n.providerMetaJson,
+    branchPager: pagers[n.id],
     style: style,
     turn: turn,
   );
@@ -290,15 +356,38 @@ List<EngineRenderStep> _collectSteps(
   return out;
 }
 
+Set<String> _pinnedReplyIds(RecordingStubGateway gw, String threadId) {
+  final raw = gw.kvMeta['thread_pinned_nodes:$threadId'];
+  if (raw == null || raw.trim().isEmpty) return const <String>{};
+  final decoded = jsonDecode(raw);
+  if (decoded is! List<Object?>) return const <String>{};
+  return decoded.whereType<String>().where((s) => s.isNotEmpty).toSet();
+}
+
+Set<String> _excludedNodeIds(RecordingStubGateway gw, String threadId) {
+  final raw = gw.kvMeta['__stub_excluded:$threadId'];
+  if (raw == null || raw.trim().isEmpty) return const <String>{};
+  final decoded = jsonDecode(raw);
+  if (decoded is! List<Object?>) return const <String>{};
+  return decoded.whereType<String>().where((s) => s.isNotEmpty).toSet();
+}
+
 EngineRenderRowStyle _styleOf(
   EngineNode n,
   _Meta m, {
+  required Set<String> pinnedReplies,
+  required Set<String> excludedIds,
+  required String? pinnedStart,
   required bool isLast,
+  required bool isStreaming,
   bool? canAct,
 }) => EngineRenderRowStyle(
-  isIncomplete: m.interrupted,
-  isTruncated: m.truncated,
-  showBottomDivider: !isLast,
+  isIncomplete: n.interrupted || m.interrupted,
+  isTruncated: n.truncated || m.truncated,
+  isExcluded: excludedIds.contains(n.id),
+  isPinnedContextStart: pinnedStart == n.id,
+  isPinnedReply: pinnedReplies.contains(n.id),
+  showBottomDivider: (!isLast || isStreaming) && n.role == 'assistant',
   canAct: canAct ?? (n.role == 'user' || n.role == 'assistant'),
 );
 
@@ -332,11 +421,13 @@ bool _isStepNode(EngineNode n, _Meta m) {
       n.content.trim().isEmpty;
 }
 
-List<EngineNode> _resolveBranch(
+(List<EngineNode>, Map<String, EngineRenderBranchPager>) _resolveBranch(
   List<EngineNode> all,
   Map<String, int> selected,
 ) {
-  if (all.isEmpty) return const <EngineNode>[];
+  if (all.isEmpty) {
+    return (const <EngineNode>[], const <String, EngineRenderBranchPager>{});
+  }
   final loadedIds = <String>{for (final n in all) n.id};
   final byParent = <String?, List<EngineNode>>{};
   for (final n in all) {
@@ -346,6 +437,7 @@ List<EngineNode> _resolveBranch(
     (byParent[key] ??= <EngineNode>[]).add(n);
   }
   final out = <EngineNode>[];
+  final pagers = <String, EngineRenderBranchPager>{};
   String? cur;
   final seen = <String>{};
   while (true) {
@@ -357,10 +449,17 @@ List<EngineNode> _resolveBranch(
     final pick = (rawPick ?? kids.length - 1).clamp(0, kids.length - 1);
     final next = kids[pick];
     if (!seen.add(next.id)) break;
+    if (kids.length > 1 && (cur != null || next.parentId == null)) {
+      pagers[next.id] = EngineRenderBranchPager(
+        parentKey: cur ?? '__root__',
+        index: pick,
+        total: kids.length,
+      );
+    }
     out.add(next);
     cur = next.id;
   }
-  return out;
+  return (out, pagers);
 }
 
 TurnUsageSummary? _mergeUsage(List<EngineNode> nodes) {
@@ -442,6 +541,7 @@ class _Meta {
     this.truncated = false,
     this.isBgWakeup = false,
     this.isGoalCheck = false,
+    this.compactedCount = 0,
   });
 
   final List<_Call> toolCalls;
@@ -453,7 +553,7 @@ class _Meta {
       isBgWakeup,
       isGoalCheck;
   final String thinking, riskTier;
-  final int durationMs;
+  final int durationMs, compactedCount;
   final List<EngineNodeAttachment> attachments;
 
   factory _Meta.parse(String? raw) {
@@ -507,6 +607,7 @@ class _Meta {
       truncated: j['truncated'] as bool? ?? false,
       isBgWakeup: j['bg_task_wakeup'] as bool? ?? false,
       isGoalCheck: j['goal_check'] as bool? ?? false,
+      compactedCount: (j['compacted_count'] as num?)?.toInt() ?? 0,
     );
   }
 }

@@ -50,6 +50,7 @@ fn project_thread(
     let snap = storage.load_render_projection_snapshot(
         &request.thread_id,
         request.before_node_id.as_deref(),
+        request.from_node_id.as_deref(),
         limit,
     )?;
     let excluded = crate::context_exclusion::decode(snap.excluded_json.as_deref())?;

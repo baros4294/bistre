@@ -72,6 +72,8 @@ pub struct BootSnapshot {
     pub active_context_start_pin: Option<String>,
     pub active_checkpoints: Vec<CheckpointMetadata>,
     pub active_draft: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_render_projection: Option<crate::RenderProjection>,
     pub event_cursor: i64,
 }
 

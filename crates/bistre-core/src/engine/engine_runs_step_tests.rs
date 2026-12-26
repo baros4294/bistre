@@ -482,6 +482,7 @@ async fn auto_branch_fold_projects_renders_unfolds() -> Result<(), Box<dyn std::
             streaming_text: None,
             streaming_thinking: None,
             before_node_id: None,
+            from_node_id: None,
             limit: None,
         })
         .await?;
@@ -578,6 +579,7 @@ async fn folded_thread_paginated_keeps_banner_only() -> Result<(), Box<dyn std::
             streaming_text: None,
             streaming_thinking: None,
             before_node_id: None,
+            from_node_id: None,
             limit: None,
         })
         .await?;

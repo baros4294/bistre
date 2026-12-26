@@ -57,14 +57,16 @@ Widget buildPinnedContextBanner(BuildContext context, VoidCallback onClear) {
 
 /// A read-only summary standing in for earlier messages in the conversation history.
 class CompactionSummaryCard extends StatelessWidget {
-  const CompactionSummaryCard({super.key, required this.node});
+  const CompactionSummaryCard({super.key, this.node, this.content});
 
-  final EngineNode node;
+  final EngineNode? node;
+  final String? content;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final text = content ?? node?.content ?? '';
     return BistreSpacing.symV(10).pad(
       FolioSurface(
         padding: BistreSpacing.steb(14, 12, 14, 12),
@@ -74,7 +76,7 @@ class CompactionSummaryCard extends StatelessWidget {
             titleColor: theme.accentBrass,
             leading: const BistreIcon.accent(BistreUiIcon.document, size: 14),
           ),
-          InkText.compact(node.content, color: theme.inkSecondary),
+          InkText.compact(text, color: theme.inkSecondary),
         ], spacing: 8),
       ),
     );

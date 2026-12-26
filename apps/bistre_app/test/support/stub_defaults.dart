@@ -33,7 +33,6 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listThreadGrounding': _empty<EngineGroundingSource>,
   'resolveContextMentions': _c(const EngineResolveContextResponse()),
   'listTodosForBranch': _empty<EngineTodoItemRecord>,
-  'listExcludedNodes': _empty<String>,
   'listChatFiles': _empty<EngineChatFile>,
   'listAppSkills': _empty<EngineSkillIndex>,
   'discoverSkills': _empty<EngineSkillIndex>,
@@ -180,6 +179,8 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     ),
     'listThreadSummary' => g(() => stubThreadSummary(gw, s(0))),
     'listPinnedNodes' => g(() => stubPinnedNodes(gw, s(0))),
+    'listExcludedNodes' => g(() => _excludedNodes(gw, s(0))),
+    'setNodeExcluded' => g(() => _setNodeExcluded(gw, c)),
     'listTreeOutline' => g(() => stubTreeOutline(gw.nodesOf(s(0)))),
     'appendNode' => g(() => _appendNode(gw, c)),
     'deleteNode' => g<void>(() {
@@ -238,6 +239,23 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'shutdown' => g<void>(gw.closeEvents),
     _ => dispatchSubagentStubDefault(gw, name, c) ?? g<Null>(() => null),
   };
+}
+
+List<String> _excludedNodes(_Gw gw, String threadId) {
+  final raw = gw.kvMeta['__stub_excluded:$threadId'];
+  if (raw == null || raw.isEmpty) return const <String>[];
+  return (jsonDecode(raw) as List<Object?>).whereType<String>().toList();
+}
+
+List<String> _setNodeExcluded(_Gw gw, StubCall c) {
+  final tid = c.named['threadId']! as String;
+  final nid = c.named['nodeId']! as String;
+  final excluded = c.named['excluded']! as bool;
+  final set = _excludedNodes(gw, tid).toSet();
+  excluded ? set.add(nid) : set.remove(nid);
+  final out = set.toList();
+  gw.kvMeta['__stub_excluded:$tid'] = jsonEncode(out);
+  return out;
 }
 
 String _keyHint(String key) => key.isEmpty

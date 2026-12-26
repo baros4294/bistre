@@ -1,4 +1,5 @@
 import 'engine_harness_records.dart';
+import 'engine_render_projection.dart';
 import 'engine_settings_record.dart';
 import 'engine_thread_records.dart';
 
@@ -333,6 +334,7 @@ class EngineBootSnapshot {
     this.activeContextStartPin,
     this.activeCheckpoints = const [],
     this.activeDraft,
+    this.activeRenderProjection,
     this.eventCursor = 0,
   });
 
@@ -348,6 +350,7 @@ class EngineBootSnapshot {
   final List<EngineSteeringMessage> activePendingSteering;
   final String? activeContextStartPin, activeDraft;
   final List<EngineCheckpoint> activeCheckpoints;
+  final EngineRenderProjection? activeRenderProjection;
   final int eventCursor;
 
   static EngineBootSnapshot fromJson(Map<String, Object?> m) =>
@@ -379,6 +382,11 @@ class EngineBootSnapshot {
           EngineCheckpoint.fromJson,
         ),
         activeDraft: m['active_draft'] as String?,
+        activeRenderProjection: m['active_render_projection'] is Map
+            ? EngineRenderProjection.fromJson(
+                (m['active_render_projection']! as Map).cast<String, Object?>(),
+              )
+            : null,
         eventCursor: jsonInt(m, 'event_cursor'),
       );
 }

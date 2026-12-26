@@ -17,13 +17,14 @@ class EngineRenderProjectionRequest {
     this.showToolCards = true,
     this.isStreaming = false,
     this.beforeNodeId,
+    this.fromNodeId,
     this.limit,
   });
 
   final String threadId;
   final Map<String, int> selectedChildren;
   final bool showThinkingCards, showToolCards, isStreaming;
-  final String? beforeNodeId;
+  final String? beforeNodeId, fromNodeId;
   final int? limit;
 
   _J toJson() => <String, Object?>{
@@ -33,6 +34,7 @@ class EngineRenderProjectionRequest {
     'show_tool_cards': showToolCards,
     'is_streaming': isStreaming,
     if (beforeNodeId != null) 'before_node_id': beforeNodeId,
+    if (fromNodeId != null) 'from_node_id': fromNodeId,
     if (limit != null) 'limit': limit,
   };
 }
@@ -183,12 +185,31 @@ class EngineRenderBranchFold {
   );
 }
 
+/// Sibling branch pager metadata projected by Rust for one transcript row.
+class EngineRenderBranchPager {
+  const EngineRenderBranchPager({
+    required this.parentKey,
+    required this.index,
+    required this.total,
+  });
+
+  final String parentKey;
+  final int index, total;
+
+  factory EngineRenderBranchPager.fromJson(_J j) => EngineRenderBranchPager(
+    parentKey: _str(j, 'parent_key'),
+    index: _int(j, 'index'),
+    total: _int(j, 'total'),
+  );
+}
+
 /// One flat, stable-keyed transcript row projected by Rust.
 class EngineRenderRow {
   const EngineRenderRow({
     required this.key,
     required this.kind,
     this.nodeId,
+    this.parentId,
     this.nodeIndex,
     this.coveredNodeIds = const <String>[],
     this.role = 'user',
@@ -196,7 +217,10 @@ class EngineRenderRow {
     this.title,
     this.body = '',
     this.contextChips = const <EngineContextChip>[],
+    this.attachments = const <EngineNodeAttachment>[],
+    this.providerMetaJson,
     this.style = const EngineRenderRowStyle(),
+    this.branchPager,
     this.turn,
     this.askQuestion,
     this.askOptions = const <String>[],
@@ -207,14 +231,31 @@ class EngineRenderRow {
 
   final String key, kind, role, body;
   String get id => key;
-  final String? nodeId, title, askQuestion, planTitle, planSummary;
+  final String? nodeId, parentId, title, providerMetaJson;
+  final String? askQuestion, planTitle, planSummary;
   final int? nodeIndex;
   final int createdAtMs;
   final List<String> coveredNodeIds, askOptions;
   final List<EngineContextChip> contextChips;
+  final List<EngineNodeAttachment> attachments;
   final EngineRenderRowStyle style;
+  final EngineRenderBranchPager? branchPager;
   final EngineRenderTurn? turn;
   final EngineRenderBranchFold? branchFold;
+
+  EngineNode toEngineNode(String threadId) => EngineNode(
+    id: nodeId ?? key,
+    threadId: threadId,
+    parentId: parentId,
+    role: kind == 'assistant_turn' ? 'assistant' : role,
+    content: body,
+    providerMetaJson: providerMetaJson,
+    createdAtMs: createdAtMs,
+    interrupted: style.isIncomplete && !style.isTruncated,
+    truncated: style.isTruncated,
+    attachments: attachments,
+    contextChips: contextChips,
+  );
 
   bool matchesNodeId(String targetId) =>
       nodeId == targetId || coveredNodeIds.contains(targetId);
@@ -226,10 +267,12 @@ class EngineRenderRow {
     final ask = j['ask_user'] is Map ? _map(j['ask_user']) : null;
     final plan = j['plan_approval'] is Map ? _map(j['plan_approval']) : null;
     final fold = j['branch_fold'] is Map ? _map(j['branch_fold']) : null;
+    final pager = j['branch_pager'] is Map ? _map(j['branch_pager']) : null;
     return EngineRenderRow(
       key: _str(j, 'key'),
       kind: _str(j, 'kind', 'unknown'),
       nodeId: j['node_id'] as String?,
+      parentId: j['parent_id'] as String?,
       nodeIndex: (j['node_index'] as num?)?.toInt(),
       coveredNodeIds: [
         for (final id in j['covered_node_ids'] as List? ?? const [])
@@ -243,7 +286,15 @@ class EngineRenderRow {
         for (final c in j['context_chips'] as List? ?? const [])
           EngineContextChip.fromJson(_map(c)),
       ],
+      attachments: [
+        for (final a in j['attachments'] as List? ?? const [])
+          EngineNodeAttachment.fromJson(_map(a)),
+      ],
+      providerMetaJson: j['provider_meta_json'] as String?,
       style: EngineRenderRowStyle.fromJson(_map(j['style'])),
+      branchPager: pager == null
+          ? null
+          : EngineRenderBranchPager.fromJson(pager),
       turn: j['turn'] is Map
           ? EngineRenderTurn.fromJson(_map(j['turn']))
           : null,
