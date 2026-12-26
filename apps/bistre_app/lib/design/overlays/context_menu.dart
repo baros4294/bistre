@@ -177,6 +177,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
               restoreFocus: false,
               child: FolioSurface(
                 tone: FolioTone.elevated,
+                borderRadius: BistreRadius.r12,
                 padding: const EdgeInsetsDirectional.all(6),
                 boxShadow: theme.floatingShadow,
                 child: ScrollEdgeFade(
@@ -325,8 +326,9 @@ class ContextMenuRow extends StatelessWidget {
                 if (trailing != null) ...[const SizedBox(width: 8), trailing!],
                 if (shortcut.isNotEmpty) ...[
                   const SizedBox(width: 8),
-                  InkText.caption(
+                  InkText(
                     shortcut,
+                    role: InkTextRole.kbdKey,
                     color: theme.inkMuted,
                     maxLines: 1,
                     softWrap: false,

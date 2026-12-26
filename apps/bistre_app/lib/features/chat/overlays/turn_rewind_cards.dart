@@ -110,16 +110,18 @@ Widget buildRewindTurnRow(
   final filesLabel = entry.fileCount > 0
       ? l.t(L10nKey.rewindFilesCount, {'count': '${entry.fileCount}'})
       : null;
+  final selectedFill = BistreHsv.blendOver(
+    t.accentBrass.withValues(alpha: t.isDark ? 0.16 : 0.09),
+    t.bgElevated,
+  );
   return BistreSpacing.only(b: 4).pad(
     BistreInteractive(
       onTap: onTap,
       semanticsLabel: joinSemanticsLabel(entry.summary, filesLabel),
       selected: selected,
       builder: (_, hov, _) => bistrePanel(
-        selected
-            ? t.accentBrass.withValues(alpha: 0.14)
-            : (hov ? t.bgElevated : t.bgSurface),
-        radius: BistreRadius.control,
+        selected ? selectedFill : (hov ? t.hoverTint : t.bgSurface),
+        radius: BistreRadius.card,
         border: selected ? t.accentBrass : t.borderHairline,
         child: BistreSpacing.xy(10, 8).pad(
           bistreRow(
@@ -128,10 +130,15 @@ Widget buildRewindTurnRow(
               InkText.compact(
                 entry.summary,
                 color: selected ? t.inkPrimary : t.inkSecondary,
+                fontWeight: selected ? FontWeight.w600 : null,
                 singleLine: true,
               ).exp,
               if (filesLabel != null)
-                InkText.caption(filesLabel, color: accent),
+                InkText.caption(
+                  filesLabel,
+                  color: accent,
+                  tabularFigures: true,
+                ),
             ],
             spacing: 8,
             max: true,
@@ -167,7 +174,19 @@ Widget buildRewindFileCard(
           [
             BistreUiIcon.document.glyph(13, color),
             InkText.label(file.filePath, singleLine: true).exp,
-            InkText.caption(l.t(key), color: color),
+            bistrePanel(
+              BistreHsv.blendOver(
+                color.withValues(alpha: t.isDark ? 0.16 : 0.10),
+                t.bgSurface,
+              ),
+              radius: BistreRadius.full,
+              padding: BistreSpacing.xy(8, 2),
+              child: InkText.caption(
+                l.t(key),
+                color: color,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ],
           spacing: 6,
           max: true,

@@ -80,7 +80,12 @@ List<SidebarChatEntry> buildSidebarDateEntries(
 
 /// Shared muted section header for sidebar groups (date buckets, Projects, Pinned).
 Widget sidebarSectionHeader(BistreThemeData theme, String label) =>
-    InkText.caption(label, color: theme.inkMuted, isHeader: true);
+    InkText.caption(
+      label,
+      color: theme.inkMuted,
+      fontWeight: FontWeight.w600,
+      isHeader: true,
+    );
 
 /// Empty-list placeholder shared by the Chats and Pinned sidebar tabs.
 class SidebarEmptyListState extends StatelessWidget {

@@ -268,11 +268,12 @@ class ChatHeaderActions extends StatelessWidget {
     return stacked
         ? bistreWrap(
             items,
+            spacing: 2,
             runSpacing: BistreSpacing.s4,
             alignment: WrapAlignment.end,
             center: true,
           )
-        : Row(mainAxisSize: MainAxisSize.min, children: items);
+        : Row(mainAxisSize: MainAxisSize.min, spacing: 2, children: items);
   }
 
   Widget _studioBadgePill(

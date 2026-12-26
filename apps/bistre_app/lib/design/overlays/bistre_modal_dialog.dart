@@ -126,7 +126,7 @@ class BistreModalDialog extends StatelessWidget {
           child:
               FolioSurface(
                 tone: FolioTone.elevated,
-                borderRadius: BistreRadius.r12,
+                borderRadius: BistreRadius.r14,
                 padding: padding,
                 boxShadow: theme.floatingShadow,
                 child: bistreColumn([

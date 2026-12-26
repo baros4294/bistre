@@ -271,6 +271,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       ),
       closeLabel: _l.t(L10nKey.settingsClose),
       onClose: widget.onClose,
+      showDivider: true,
       maxWidth: split ? 960 : 720,
       maxHeight: 620,
       reduceMotionOverride: _ctrl.reduceMotionOverride,
@@ -328,9 +329,10 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     );
     return bistreColumn(
       [
-        InkText.label(
+        InkText.caption(
           _l.t(L10nKey.rewindTurnsHeading),
-          color: _t.inkSecondary,
+          color: _t.inkMuted,
+          fontWeight: FontWeight.w600,
           isHeader: true,
         ),
         maxH != null ? list.constrain(maxHeight: maxH) : list.exp,

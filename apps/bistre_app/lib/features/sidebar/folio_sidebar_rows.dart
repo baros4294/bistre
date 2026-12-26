@@ -80,8 +80,10 @@ Widget _sidebarRowFrame(
     return bistrePanel(
       isSelected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
       radius: BistreRadius.card,
-      border: hasFocusWithin ? theme.accentBrass : null,
-      borderWidth: 2,
+      border: hasFocusWithin
+          ? theme.accentBrass
+          : (isSelected ? theme.borderHairline : null),
+      borderWidth: hasFocusWithin ? 2 : 1,
       boxShadow: isSelected ? theme.cardShadow : null,
       padding: padding,
       child: bistreRow([
@@ -154,13 +156,22 @@ class AssistantListTile extends StatelessWidget {
         onTap: onTap,
         leading: bistreRow(
           [
+            if (isSelected) const RubricMark.bar(),
             SizedBox.square(
               dimension: 28,
               child: bistrePanel(
                 isSelected
-                    ? theme.bgSurface
+                    ? BistreHsv.blendOver(
+                        theme.accentBrass.withValues(
+                          alpha: theme.isDark ? 0.16 : 0.10,
+                        ),
+                        theme.bgElevated,
+                      )
                     : theme.bgCanvas.withValues(alpha: 0.7),
                 radius: BistreRadius.control,
+                border: isSelected
+                    ? theme.accentBrass.withValues(alpha: 0.28)
+                    : theme.borderHairline,
                 child: _buildIcon(theme),
               ),
             ),

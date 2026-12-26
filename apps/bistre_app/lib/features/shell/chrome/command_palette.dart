@@ -225,12 +225,14 @@ class _CommandPaletteState extends State<CommandPalette>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (index == 0 || entries[index - 1].section != entry.section)
-          BistreSpacing.steb(
-            10,
-            index == 0 ? 4 : 10,
-            10,
-            4,
-          ).pad(InkText.caption(entry.section, isHeader: true)),
+          BistreSpacing.steb(10, index == 0 ? 4 : 12, 10, 4).pad(
+            InkText.caption(
+              entry.section,
+              color: theme.inkMuted,
+              fontWeight: FontWeight.w600,
+              isHeader: true,
+            ),
+          ),
         buildPaletteTile(
           theme: theme,
           semanticsLabel: joinSemanticsLabel(entry.label, entry.shortcut),
@@ -239,7 +241,7 @@ class _CommandPaletteState extends State<CommandPalette>
             if (selectedIndex != index) setState(() => selectedIndex = index);
           },
           onTap: () => _runEntry(entry),
-          padding: BistreSpacing.xy(10, 7),
+          padding: BistreSpacing.xy(10, 8),
           child: bistreRow([
             entry.icon.glyph(
               14,
