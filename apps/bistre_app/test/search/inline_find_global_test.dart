@@ -16,6 +16,7 @@ import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 import 'global_search_async_panel_cases.dart';
 import 'inline_find_perf_cases.dart';
+import 'search_unicode_highlight_cases.dart';
 
 Finder _inlineFindEditable(ShellHarness s) => find.descendant(
   of: find.byWidgetPredicate(
@@ -420,4 +421,5 @@ void main() {
     );
   });
   registerInlineFindPerfTests();
+  registerSearchUnicodeHighlightTests();
 }
