@@ -190,7 +190,7 @@ async fn bench_ipc_mux_boot_snapshot_300() -> TestResult {
             protocol_version: IPC_PROTOCOL_VERSION,
             request_id: u64::try_from(idx).unwrap_or(1),
             method: "health".to_owned(),
-            params: serde_json::Value::Null,
+            params: serde_json::value::RawValue::from_string("null".to_owned())?,
         };
         let t0 = Instant::now();
         let resp = pool
