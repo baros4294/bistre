@@ -4,6 +4,7 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/forbid_empty_catch.dart';
 import 'package:bistre_lints/src/forbid_feature_sync_io.dart';
+import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
 import 'package:bistre_lints/src/forbid_layout_animations.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
 import 'package:bistre_lints/src/forbid_perf_slop_widgets.dart';
@@ -28,6 +29,7 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> technicalInputs = <AstNode>[];
   final List<AstNode> staticFadeTransitions = <AstNode>[];
   final List<AstNode> rawOverlayEntries = <AstNode>[];
+  final List<AstNode> hardcodedUiStrings = <AstNode>[];
 
   void _checkCall(AstNode node, ArgumentList args) {
     final prefixes = collectImportPrefixes(node);
@@ -84,6 +86,13 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
     )) {
       technicalInputs.add(node);
     }
+    hardcodedUiStrings.addAll(
+      ForbidHardcodedUiStringsRule.findViolations(
+        node,
+        args,
+        importPrefixes: prefixes,
+      ),
+    );
   }
 
   void _checkMember(AstNode node) {
@@ -463,5 +472,34 @@ Widget buildBad(Animation<double> anim) {
 ''');
     expect(collector.staticFadeTransitions, hasLength(2));
     expect(collector.rawOverlayEntries, hasLength(2));
+  });
+
+  test('forbids multi-word hardcoded string literals in showBistreConfirmDialog message and semanticsLabel', () {
+    final collector = _analyze('''
+Future<void> checkStrings(dynamic ctx, dynamic l10n, String name, int done, int total, String profile, String summary, String? opt) async {
+  await showBistreConfirmDialog(
+    ctx,
+    title: l10n.t(L10nKey.title),
+    message: 'Remove this API key from \$name?',
+    confirmLabel: l10n.t(L10nKey.ok),
+    cancelLabel: l10n.t(L10nKey.cancel),
+  );
+  await showBistreConfirmDialog(
+    ctx,
+    title: l10n.t(L10nKey.title),
+    message: l10n.t(L10nKey.msg, {'name': name}),
+    confirmLabel: l10n.t(L10nKey.ok),
+    cancelLabel: l10n.t(L10nKey.cancel),
+  );
+  BistreInteractive(semanticsLabel: 'Work tasks: \$done of \$total done');
+  BistreIconButton(semanticsLabel: opt ?? 'Close settings panel');
+  BistreIconButton(semanticsLabel: '');
+  BistreIconButton(semanticsLabel: 'settings');
+  BistreIconButton(semanticsLabel: '\$profile · \$summary');
+  BistreIconButton(semanticsLabel: l10n.t(L10nKey.close));
+  BistreIconButton(semanticsLabel: l10n?.t(L10nKey.copy) ?? 'Copy CSV');
+}
+''');
+    expect(collector.hardcodedUiStrings, hasLength(3));
   });
 }

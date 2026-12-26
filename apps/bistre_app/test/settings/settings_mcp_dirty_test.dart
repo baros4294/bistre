@@ -267,22 +267,7 @@ void main() {
         find.byWidgetPredicate((w) => w is QuillInput && w.placeholder == ph),
         find.byType(EditableText),
       );
-      late final RecordingStubGateway gw;
-      gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<EngineAssistant>('updateAssistant', (c) {
-          final updated = EngineAssistant(
-            id: c.named['assistantId']! as String,
-            name: c.named['name']! as String,
-            roleSubtitle: c.named['roleSubtitle'] as String? ?? '',
-            systemPrompt: c.named['systemPrompt'] as String? ?? '',
-            defaultMode: 'chat',
-            badgeCode: 'DF',
-            isBuiltin: true,
-            createdAtMs: 1,
-          );
-          gw.assistants[0] = updated;
-          return updated;
-        });
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
         await openSettingsTab(t, c, SettingsTab.providers);

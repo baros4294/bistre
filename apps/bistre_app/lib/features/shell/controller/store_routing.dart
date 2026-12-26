@@ -74,7 +74,6 @@ final class ShellStoreBindings {
       ]),
       sidebar = Listenable.merge([thread, session.sidebarRunRevision, prefs]),
       sidebarFilter = prefs.sidebarFilterQuery,
-      sidebarAssistants = Listenable.merge([prefs.sidebarFilterQuery, catalog]),
       workspace = Listenable.merge([
         thread,
         session.feedRevision,
@@ -98,11 +97,10 @@ final class ShellStoreBindings {
   final List<(int, VoidCallback)> _routes;
 
   final Listenable feed, feedUpdates, composer, header, sidebar;
-  final Listenable sidebarFilter, sidebarAssistants, workspace, panes;
+  final Listenable sidebarFilter, workspace, panes;
   final Listenable modal, settings, windowTitle;
 
-  Listenable sidebarList(bool assistantTab) =>
-      assistantTab ? sidebarAssistants : sidebarFilter;
+  Listenable get sidebarList => sidebarFilter;
 
   /// Dispatches [mask] notifications to only the owning domain stores and gated side-effects.
   void dispatch(
