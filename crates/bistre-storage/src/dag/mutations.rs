@@ -74,7 +74,8 @@ fn load_toposorted_descendants(
     thread_id: &str,
     descendant_ids: &[String],
 ) -> BistreResult<Vec<DagNode>> {
-    let mut edges = load_thread_edges_map(tx, thread_id)?;
+    let mut edges =
+        load_thread_edges_map(crate::node_lookup::SnapshotConn::from_tx(tx), thread_id)?;
     let desc_set: HashSet<&str> = descendant_ids.iter().map(String::as_str).collect();
     let mut nodes_by_id: HashMap<String, DagNode> = HashMap::with_capacity(descendant_ids.len());
     let select_sql = format!("{SELECT_DAG_NODE} WHERE thread_id = ?1 AND id = ?2");

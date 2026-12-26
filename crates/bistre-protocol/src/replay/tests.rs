@@ -1,0 +1,242 @@
+use serde_json::json;
+
+use crate::{DiagnosticKey, NodeRole, ProviderDialect, ToolRiskTier};
+
+use super::{
+    ExchangeTerminal, ProviderExchangeQuery, REPLAY_BUNDLE_SCHEMA_VERSION,
+    RecordedProviderExchange, RecordedToolExecution, RecordedToolOutcome, RecordedWireFrame,
+    ReplayBundle, ReplayCursor, ReplayDiagnostic, ReplayFault, ReplayLineage, ReplayRecorder,
+    ToolExecutionQuery, canonicalize_json_value, digest_canonical_json, fingerprint_request,
+};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn sample_bundle() -> Result<ReplayBundle, Box<dyn std::error::Error>> {
+    let mut rec = ReplayRecorder::new(
+        "fixture-sample-01",
+        ReplayLineage {
+            thread_id: "thread-1".to_owned(),
+            root_node_id: Some("node-root".to_owned()),
+            parent_node_id: Some("node-user-1".to_owned()),
+            run_id: Some("run-1".to_owned()),
+            turn_id: Some("turn-1".to_owned()),
+            dag_node_ids: vec!["node-root".to_owned(), "node-user-1".to_owned()],
+        },
+    );
+    let fp = fingerprint_request(
+        ProviderDialect::OpenAi,
+        "test-chat-model",
+        "You are helpful.",
+        &[(NodeRole::User, "Read README.md")],
+        "tools-hash-1",
+        None,
+    );
+    rec.push_exchange(RecordedProviderExchange {
+        exchange_index: 0,
+        request_id: "run-1:llm:0".to_owned(),
+        dialect: ProviderDialect::OpenAi,
+        model: "test-chat-model".to_owned(),
+        request_fingerprint: fp,
+        http_status: 200,
+        response_headers: vec![("content-type".to_owned(), "text/event-stream".to_owned())],
+        frames: vec![
+            RecordedWireFrame {
+                index: 0,
+                event: Some("response.output_text.delta".to_owned()),
+                id: None,
+                data: r#"{"type":"response.output_text.delta","delta":"Hello"}"#.to_owned(),
+                is_plain_json: false,
+            },
+            RecordedWireFrame {
+                index: 1,
+                event: Some("response.completed".to_owned()),
+                id: None,
+                data: r#"{"type":"response.completed","response":{"status":"completed"}}"#
+                    .to_owned(),
+                is_plain_json: false,
+            },
+        ],
+        terminal: ExchangeTerminal::Completed,
+    });
+    rec.push_tool_execution(RecordedToolExecution {
+        execution_index: 0,
+        tool_name: "read".to_owned(),
+        call_id: "call_1".to_owned(),
+        arguments_digest: digest_canonical_json(&json!({"path": "README.md", "start_line": 1})),
+        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        outcome: RecordedToolOutcome::Succeeded {
+            summary: "read README.md".to_owned(),
+            output_text: "Bistre docs".to_owned(),
+            diff_text: None,
+            checkpoint_id: None,
+            duration_ms: 4,
+            media_attachments: Vec::new(),
+            untrusted_source: Some("workspace_file:README.md".to_owned()),
+            untrusted_max_bytes: Some(4096),
+            already_framed: false,
+        },
+    });
+    Ok(rec.seal()?)
+}
+
+#[test]
+fn canonical_json_normalizes_nested_key_order() {
+    let a = json!({"z": 1, "a": {"y": true, "x": [3, 2, 1]}});
+    let b = json!({"a": {"x": [3, 2, 1], "y": true}, "z": 1});
+    assert_eq!(canonicalize_json_value(&a), canonicalize_json_value(&b));
+    assert_eq!(digest_canonical_json(&a), digest_canonical_json(&b));
+    assert_eq!(digest_canonical_json(&a).len(), 64);
+}
+
+#[test]
+fn bundle_seal_verify_roundtrip_rejects_tampering() -> TestResult {
+    let bundle = sample_bundle()?;
+    assert_eq!(bundle.schema_version, REPLAY_BUNDLE_SCHEMA_VERSION);
+    assert_eq!(bundle.content_hash.len(), 64);
+
+    let encoded = bundle.to_verified_json()?;
+    let decoded = ReplayBundle::from_verified_json(&encoded)?;
+    assert_eq!(decoded, bundle);
+
+    let mut tampered = bundle.clone();
+    if let Some(ex) = tampered.exchanges.first_mut()
+        && let Some(frame) = ex.frames.first_mut()
+    {
+        frame.data.push_str(" tampered");
+    }
+    let err = tampered
+        .verify_integrity()
+        .err()
+        .ok_or("tampered bundle must fail")?;
+    assert_eq!(err.key, DiagnosticKey::CryptoSignatureInvalid);
+
+    let cursor_err = ReplayCursor::new(tampered)
+        .err()
+        .ok_or("cursor must reject tampered bundle")?;
+    assert!(matches!(
+        cursor_err,
+        ReplayDiagnostic::IntegrityFailed { .. }
+    ));
+    Ok(())
+}
+
+#[test]
+fn cursor_enforces_strict_sequence_diagnostics() -> TestResult {
+    let bundle = sample_bundle()?;
+    let mut cursor = ReplayCursor::new(bundle)?;
+
+    let bad_query = ProviderExchangeQuery {
+        dialect: ProviderDialect::Anthropic,
+        model: "test-chat-model".to_owned(),
+        fingerprint: fingerprint_request(
+            ProviderDialect::Anthropic,
+            "test-chat-model",
+            "You are helpful.",
+            &[(NodeRole::User, "Read README.md")],
+            "tools-hash-1",
+            None,
+        ),
+    };
+    let mismatch = cursor
+        .next_provider_exchange(&bad_query)
+        .err()
+        .ok_or("wrong dialect must fail")?;
+    assert!(matches!(
+        mismatch,
+        ReplayDiagnostic::ProviderRequestMismatch { ref field, .. } if field == "dialect"
+    ));
+
+    let good_query = ProviderExchangeQuery {
+        dialect: ProviderDialect::OpenAi,
+        model: "test-chat-model".to_owned(),
+        fingerprint: fingerprint_request(
+            ProviderDialect::OpenAi,
+            "test-chat-model",
+            "You are helpful.",
+            &[(NodeRole::User, "Read README.md")],
+            "tools-hash-1",
+            None,
+        ),
+    };
+    let turn = cursor.next_provider_exchange(&good_query)?;
+    assert_eq!(turn.frames.len(), 2);
+
+    let extra = cursor
+        .next_provider_exchange(&good_query)
+        .err()
+        .ok_or("extra provider call must fail")?;
+    assert!(matches!(
+        extra,
+        ReplayDiagnostic::UnexpectedProviderCall { .. }
+    ));
+
+    let wrong_tool = cursor
+        .next_tool_execution(&ToolExecutionQuery {
+            tool_name: "read".to_owned(),
+            call_id: "call_1".to_owned(),
+            arguments_digest: digest_canonical_json(&json!({"path": "OTHER.md"})),
+        })
+        .err()
+        .ok_or("argument mismatch must fail")?;
+    assert!(matches!(
+        wrong_tool,
+        ReplayDiagnostic::ToolExecutionMismatch { ref field, .. } if field == "arguments_digest"
+    ));
+
+    let outcome = cursor.next_tool_execution(&ToolExecutionQuery {
+        tool_name: "read".to_owned(),
+        call_id: "call_1".to_owned(),
+        arguments_digest: digest_canonical_json(&json!({"start_line": 1, "path": "README.md"})),
+    })?;
+    assert!(matches!(outcome, RecordedToolOutcome::Succeeded { .. }));
+    cursor.assert_exhausted()?;
+    Ok(())
+}
+
+#[test]
+fn fault_injection_cuts_frames_at_exact_index() -> TestResult {
+    let bundle = sample_bundle()?;
+    let mut cursor = ReplayCursor::new(bundle)?
+        .with_fault(ReplayFault::CancelStreamAtFrame {
+            exchange_index: 0,
+            at_frame: 1,
+        })
+        .with_fault(ReplayFault::CancelTool {
+            execution_index: 0,
+            indeterminate: true,
+            detail: Some("injected_cancel".to_owned()),
+        });
+
+    let query = ProviderExchangeQuery {
+        dialect: ProviderDialect::OpenAi,
+        model: "test-chat-model".to_owned(),
+        fingerprint: fingerprint_request(
+            ProviderDialect::OpenAi,
+            "test-chat-model",
+            "You are helpful.",
+            &[(NodeRole::User, "Read README.md")],
+            "tools-hash-1",
+            None,
+        ),
+    };
+    let turn = cursor.next_provider_exchange(&query)?;
+    assert_eq!(turn.frames.len(), 1);
+    assert_eq!(
+        turn.terminal,
+        ExchangeTerminal::Cancelled { at_frame: Some(1) }
+    );
+
+    let tool_outcome = cursor.next_tool_execution(&ToolExecutionQuery {
+        tool_name: "read".to_owned(),
+        call_id: "call_1".to_owned(),
+        arguments_digest: digest_canonical_json(&json!({"path": "README.md", "start_line": 1})),
+    })?;
+    assert_eq!(
+        tool_outcome,
+        RecordedToolOutcome::Cancelled {
+            indeterminate: true,
+            detail: Some("injected_cancel".to_owned()),
+        }
+    );
+    Ok(())
+}

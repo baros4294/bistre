@@ -5,13 +5,16 @@
 //! the parent, never deadlocks on unserviced approval channels, and returns a
 //! structured summary back to the parent turn.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, GenerationParams, NodeRecord, NodeRole,
-    ProviderProfile, ReasoningEffort, SpendPurpose, ThreadMode, ToolRiskTier,
+    BistreError, BistreResult, CapabilityNarrowRequest, CapabilityToken, DiagnosticKey,
+    EngineEvent, GenerationParams, MoneyMicros, NetworkHostScope, NodeRecord, NodeRole,
+    ProviderProfile, ReasoningEffort, SpendBudgetNarrow, SpendPurpose, ThreadMode, ToolRiskTier,
+    ToolScope,
 };
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
@@ -138,6 +141,7 @@ fn build_subagent_catalog(
     mode: SubagentMode,
     parent_catalog: &ActiveToolCatalog,
     allowed: &[String],
+    child_token: CapabilityToken,
 ) -> ActiveToolCatalog {
     let child_schemas: Vec<Value> = parent_catalog
         .canonical_schemas
@@ -150,17 +154,91 @@ fn build_subagent_catalog(
         })
         .cloned()
         .collect();
+    let child_roots = child_token.claims().workspace_roots.clone();
     ActiveToolCatalog {
         canonical_schemas: child_schemas,
-        workspace_root: parent_catalog.workspace_root.clone(),
-        workspace_roots: parent_catalog.workspace_roots.clone(),
+        workspace_root: child_roots.first().cloned(),
+        workspace_roots: child_roots,
         hook_roots: parent_catalog.hook_roots.clone(),
         permissions: parent_catalog.permissions.clone(),
-        trust_preset: parent_catalog.trust_preset,
+        trust_preset: child_token.claims().trust_preset,
         policy_unreadable: parent_catalog.policy_unreadable,
-        read_only: mode.is_read_only() || parent_catalog.read_only,
+        read_only: child_token.claims().read_only || mode.is_read_only(),
+        capability_token: Some(child_token),
         ..ActiveToolCatalog::default()
     }
+}
+
+fn narrow_subagent_capability(
+    services: &StreamServices,
+    parent_catalog: &ActiveToolCatalog,
+    mode: SubagentMode,
+    subagent_id: &str,
+    allowed: &[String],
+    args: &Value,
+    timeout: Duration,
+) -> BistreResult<CapabilityToken> {
+    let parent_token = parent_catalog
+        .capability_token
+        .as_ref()
+        .ok_or_else(|| crate::tool_spill::err_approval("capability_token_missing"))?;
+    let now_ms = services.now_unix_ms();
+    let parent_verified = services
+        .broker
+        .authority()
+        .verify(parent_token, now_ms)
+        .map_err(BistreError::from)?;
+    let p = parent_verified.claims();
+    let timeout_ms = i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX);
+    let expires_at_ms = now_ms.saturating_add(timeout_ms).min(p.expires_at_ms);
+    let read_only = mode.is_read_only() || p.read_only;
+    let max_risk_tier = if read_only {
+        ToolRiskTier::Tier0ReadOnly
+    } else if p.max_risk_tier.as_u8() < ToolRiskTier::Tier2ExternalSideEffect.as_u8() {
+        p.max_risk_tier
+    } else {
+        ToolRiskTier::Tier2ExternalSideEffect
+    };
+    let tool_set: BTreeSet<String> = allowed
+        .iter()
+        .filter(|name| p.tool_scope.allows(name, permission_key(name)))
+        .cloned()
+        .collect();
+    let tool_scope = if tool_set.is_empty() {
+        ToolScope::DenyAll
+    } else {
+        ToolScope::AllowList(tool_set)
+    };
+    let spend_budget = match args.get("max_spend_micros").and_then(Value::as_i64) {
+        Some(cap) => SpendBudgetNarrow::Cap(MoneyMicros::from_micros(cap)),
+        None => SpendBudgetNarrow::Inherit,
+    };
+    let workspace_roots = args
+        .get("workspace_subpath")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|sub| {
+            p.workspace_roots.first().map_or_else(
+                || vec![std::path::PathBuf::from(sub)],
+                |r| vec![r.join(sub)],
+            )
+        });
+    let req = CapabilityNarrowRequest {
+        turn_id: Some(format!("{}:sub:{subagent_id}", p.turn_id)),
+        expires_at_ms: Some(expires_at_ms),
+        read_only: Some(read_only),
+        max_risk_tier: Some(max_risk_tier),
+        workspace_roots,
+        network_hosts: Some(NetworkHostScope::DenyAll),
+        tool_scope: Some(tool_scope),
+        spend_budget,
+    };
+    services
+        .broker
+        .authority()
+        .narrow(parent_token, &req, now_ms)
+        .map_err(BistreError::from)
 }
 
 fn settle_subagent_spend(
@@ -181,7 +259,7 @@ fn settle_subagent_spend(
         ),
     );
     let cost = crate::providers::estimate_cost_micros(helper.provider, rates, usage)
-        .unwrap_or(bistre_protocol::MoneyMicros::ZERO);
+        .unwrap_or(MoneyMicros::ZERO);
     if let Err(err) = reservation.settle(
         cost,
         usage.input_tokens,
@@ -298,10 +376,19 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
         ThreadMode::Act
     };
     let allowed = allowed_tools_for_subagent(mode, parent_mode, parent_catalog);
-    let sub_catalog = build_subagent_catalog(mode, parent_catalog, &allowed);
+    let subagent_id = Uuid::now_v7().to_string();
+    let child_token = narrow_subagent_capability(
+        services,
+        parent_catalog,
+        mode,
+        &subagent_id,
+        &allowed,
+        args,
+        timeout,
+    )?;
+    let sub_catalog = build_subagent_catalog(mode, parent_catalog, &allowed, child_token);
     let tools_wire = sub_catalog.wire_tools_for_dialect(helper.provider.dialect);
     let is_local = crate::net::is_loopback_url(&helper.provider.base_url);
-    let subagent_id = Uuid::now_v7().to_string();
 
     let mut history = vec![synthetic_node(thread_id, NodeRole::User, task.to_owned())];
     let system_prompt = mode.system_prompt().to_owned();
@@ -325,6 +412,26 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
                 return Err(BistreError::with_detail(
                     DiagnosticKey::ProviderRequestFailed,
                     "subagent_cancelled",
+                ));
+            }
+            let step_token = sub_catalog
+                .capability_token
+                .as_ref()
+                .ok_or_else(|| crate::tool_spill::err_approval("capability_token_missing"))?;
+            let step_cap = services
+                .broker
+                .authority()
+                .verify(step_token, services.now_unix_ms())
+                .map_err(BistreError::from)?;
+            if !is_local
+                && step_cap
+                    .claims()
+                    .spend_budget_micros
+                    .is_some_and(|b| b <= MoneyMicros::ZERO)
+            {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::WalletCeilingExceeded,
+                    "capability_budget_exceeded",
                 ));
             }
             let reservation = if is_local {

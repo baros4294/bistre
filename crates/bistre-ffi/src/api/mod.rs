@@ -13,9 +13,15 @@ use crate::state::{
     ffi_err, install_engine, open_engine, retire_engine,
 };
 
+mod display_frame;
 mod projection;
 pub mod runtime_handler;
 mod stream;
+pub use display_frame::{
+    project_diff_frame_json, project_display_frame_json, project_markdown_plain_text,
+    stream_projector_create, stream_projector_destroy, stream_projector_push_json,
+    stream_projector_reset,
+};
 pub(crate) use projection::{
     needs_ui_projection, project_agent_run_json, project_node_json, project_ui_response,
 };

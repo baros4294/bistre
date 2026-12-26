@@ -335,14 +335,19 @@ impl StorageHandle {
         leaf_id: &str,
         carried_kv: &[&str],
     ) -> BistreResult<ThreadSummary> {
-        // Single pooled reader checkout loads branch/DAG subgraph, attachments, and carried kv outside the write tx.
-        let plan = {
-            let conn = self.open_reader()?;
-            crate::fork_plan::prepare_fork_plan_for_leaf(&conn, thread_id, leaf_id, carried_kv)?
-        };
         let source_id = thread_id.to_owned();
+        let leaf_id = leaf_id.to_owned();
+        let carried_kv: Vec<String> = carried_kv.iter().map(|&s| s.to_owned()).collect();
         let now = now_unix_ms();
         self.write_node_change_tx(move |tx| {
+            let carried_refs: Vec<&str> = carried_kv.iter().map(String::as_str).collect();
+            let snap = crate::node_lookup::SnapshotConn::from_tx(tx);
+            let plan = crate::fork_plan::prepare_fork_plan_for_leaf(
+                snap,
+                &source_id,
+                &leaf_id,
+                &carried_refs,
+            )?;
             let head_hex = plan.head_id.map(|id| id.to_hex());
             let summary = copy_thread_row_returning(
                 tx,
