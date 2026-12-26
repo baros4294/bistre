@@ -229,7 +229,7 @@ class SessionController {
       );
       _schedulePostFirstPaint(
         firstThread.id,
-        _ts.threadGeneration,
+        _folio.threadEpoch,
         deferPostBoot,
         restoreMainWindowBounds: restoreMainWindowBounds,
         onReadyPainted: onReadyPainted,
@@ -429,6 +429,7 @@ class SessionController {
     _ses.secondaryMetadataTimer = null;
     await _folio.nonFatalVoid('shutdown_flush', () async {
       await _folio.threadController.flushPendingDraft();
+      await _ts.transitions.awaitAllDraftSaves();
       await _folio.settingsController.persistCurrentWindowBounds();
       await _prefs.settingsSaveChain;
     });
@@ -804,7 +805,7 @@ class SessionController {
             if (siblings != null && siblings.isNotEmpty) {
               _ts.selectedChildIndex[parentKey] = siblings.length - 1;
               _ts.branchSelectionVersion++;
-              _ts.branchGeneration++;
+              _ts.transitions.invalidateBranch();
               if (_folio.threadController.hasInFlightTodoRefresh) {
                 unawaited(_folio.threadController.refreshTodos());
               }
@@ -925,7 +926,7 @@ class SessionController {
 
   Future<void> _refreshAfterRun(String threadId) => _folio.guardVoid(() async {
     final active = _ts.activeThread?.id == threadId;
-    final generation = _ts.threadGeneration;
+    final generation = _folio.threadEpoch;
     final (
       threads,
       spend,
@@ -996,27 +997,24 @@ class SessionController {
   }, threadId: threadId);
 
   bool isStillOn(String threadId, int generation) =>
-      !_ses.disposed &&
-      generation == _ts.threadGeneration &&
-      _ts.activeThread?.id == threadId;
+      _folio.isCurrentEpoch(generation) && _ts.activeThread?.id == threadId;
 
   Future<void> activateThread(
     EngineThread thread, {
     bool deferExtras = false,
     EngineBootSnapshot? snapshot,
   }) async {
+    final token = _ts.transitions.beginSwitch(thread.id);
+    _ts.ensureOpenTab(thread.id);
     if (snapshot == null) {
       if (!deferExtras) _ses.contextUsageDeferred = false;
-      await _folio.threadController.flushPendingDraft();
+      unawaited(_folio.threadController.flushPendingDraft());
     }
-    final generation = ++_ts.threadGeneration;
-    _ts.ensureOpenTab(thread.id);
-    _ts.switchingToThreadId = thread.id;
     try {
       if (snapshot != null) {
         _finalizeThreadCommit(
           thread,
-          generation,
+          token.epoch,
           steering: snapshot.activePendingSteering,
           excluded: snapshot.activeExcludedNodeIds,
           goal: snapshot.activeGoal,
@@ -1028,6 +1026,8 @@ class SessionController {
           commitStore: () => _ts.commitSnapshot(thread, snapshot),
         );
       } else {
+        await _ts.transitions.awaitDraftSave(thread.id);
+        if (!_ts.transitions.isCurrentToken(token) || _ses.disposed) return;
         final query = _folio.search.query;
         final snap = await _gw.loadThreadSnapshot(
           EngineThreadSnapshotRequest(
@@ -1040,10 +1040,10 @@ class SessionController {
             searchQuery: query.isNotEmpty ? query : null,
           ),
         );
-        if (generation != _ts.threadGeneration || _ses.disposed) return;
+        if (!_ts.transitions.isCurrentToken(token) || _ses.disposed) return;
         _finalizeThreadCommit(
           thread,
-          generation,
+          token.epoch,
           steering: snap.pendingSteering,
           excluded: snap.excludedNodeIds,
           goal: snap.goal,
@@ -1061,9 +1061,9 @@ class SessionController {
           );
         }
       }
-      if (generation == _ts.threadGeneration) _folio.syncChatFolder();
+      if (_ts.transitions.isCurrentToken(token)) _folio.syncChatFolder();
     } finally {
-      if (generation == _ts.threadGeneration) _ts.switchingToThreadId = null;
+      _ts.transitions.finishSwitch(token);
     }
   }
 
