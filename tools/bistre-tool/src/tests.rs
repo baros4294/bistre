@@ -1869,6 +1869,55 @@ fn perf_hard_fails_when_daemon_memory_or_chat_ready_is_missing() {
 }
 
 #[test]
+fn perf_headless_linux_env_isolates_llvmpipe_without_affecting_gpu_hosts() -> Result<(), String> {
+    use std::fs;
+
+    use crate::io_util::create_scratch_dir;
+    use crate::perf::{build_release_app_env, linux_has_drm_render_node};
+    use crate::size_check::TargetPlatform;
+
+    let root = create_scratch_dir("perf_drm_test")?;
+    let missing = root.join("no_dri");
+    assert!(!linux_has_drm_render_node(&missing));
+
+    let card_only = root.join("dri_card_only");
+    fs::create_dir_all(&card_only).map_err(|e| e.to_string())?;
+    let _card_file = fs::File::create(card_only.join("card0")).map_err(|e| e.to_string())?;
+    assert!(!linux_has_drm_render_node(&card_only));
+
+    let with_render = root.join("dri_gpu");
+    fs::create_dir_all(&with_render).map_err(|e| e.to_string())?;
+    let _render_file =
+        fs::File::create(with_render.join("renderD128")).map_err(|e| e.to_string())?;
+    assert!(linux_has_drm_render_node(&with_render));
+
+    let headless = build_release_app_env(TargetPlatform::Linux, "/d", "/p", false, None, None);
+    assert!(
+        headless
+            .iter()
+            .any(|(k, v)| *k == "GALLIUM_NOOP" && v == "1")
+    );
+
+    let gpu_linux = build_release_app_env(TargetPlatform::Linux, "/d", "/p", true, None, None);
+    assert!(!gpu_linux.iter().any(|(k, _)| *k == "GALLIUM_NOOP"));
+
+    let explicit_noop =
+        build_release_app_env(TargetPlatform::Linux, "/d", "/p", false, Some("0"), None);
+    assert!(!explicit_noop.iter().any(|(k, _)| *k == "GALLIUM_NOOP"));
+
+    let explicit_impeller =
+        build_release_app_env(TargetPlatform::Linux, "/d", "/p", false, None, Some("on"));
+    assert!(!explicit_impeller.iter().any(|(k, _)| *k == "GALLIUM_NOOP"));
+
+    let windows =
+        build_release_app_env(TargetPlatform::Windows, "C:\\d", "C:\\p", false, None, None);
+    assert!(!windows.iter().any(|(k, _)| *k == "GALLIUM_NOOP"));
+
+    fs::remove_dir_all(&root).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[test]
 fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
     let spaced = ["good", " ", "enough"].concat();
     let hyphenated = ["Good", "-", "Enough"].concat();
