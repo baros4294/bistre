@@ -1159,8 +1159,20 @@ fn server_tool_ledger_structural_guard() {
             include_str!("wire_decode_anthropic.rs"),
         ),
         (
-            "wire_decode_gemini.rs",
-            include_str!("wire_decode_gemini.rs"),
+            "wire_decode_gemini/mod.rs",
+            include_str!("wire_decode_gemini/mod.rs"),
+        ),
+        (
+            "wire_decode_gemini/partial_args.rs",
+            include_str!("wire_decode_gemini/partial_args.rs"),
+        ),
+        (
+            "wire_decode_gemini/interactions.rs",
+            include_str!("wire_decode_gemini/interactions.rs"),
+        ),
+        (
+            "wire_decode_gemini/classic.rs",
+            include_str!("wire_decode_gemini/classic.rs"),
         ),
         ("wire_parse.rs", include_str!("wire_parse.rs")),
         ("idle_timeout.rs", include_str!("idle_timeout.rs")),
