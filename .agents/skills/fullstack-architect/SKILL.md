@@ -5,7 +5,7 @@ description: Plan, build, and audit Bistre end to end (Rust core, FFI, Flutter p
 
 # fullstack-architect
 
-Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, and `docs/ARCHITECTURE.md` hold the contract; this skill applies it end to end. Follow `SOUL.md` (replace over patch, ground truth over heuristics, stop on flat value) and `AGENTS.md` invariant 2 (flag risky product/surface removals such as the context ring or assistant tab, or preference-sensitive changes, for user approval before opening a PR). Document invariants in owning docs and lock them in structural tests or doc-pointed guards.
+Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, and `docs/ARCHITECTURE.md` hold the contract; this skill applies it end to end. Follow `SOUL.md` (replace over patch, ground truth over heuristics) and `AGENTS.md` invariant 2 (flag risky product/surface removals such as the context ring or assistant tab, or preference-sensitive changes, for user approval before opening a PR). Document invariants in owning docs and lock them in structural tests or doc-pointed guards.
 
 ## 1. Ground First
 
@@ -32,7 +32,7 @@ Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, and
 3. Plan: pick tokens, type roles, spacing, and 10 Ink Primitives (`apps/bistre_app/lib/design/primitives/ink_primitives.dart`) from `docs/UI_DESIGN.md`, including the RTL mirror.
 4. Review against the brief: follow `SOUL.md` (delete before adding; replace a layout that fights the task instead of patching around it) and `AGENTS.md` invariant 2 (flag risky product/surface removals or preference-sensitive changes for user approval before opening a PR).
 5. Build one semantic block at a time without reskinning untouched surfaces.
-6. Critique with pixels: run `just test-goldens` and inspect PNGs across light, dark, phone, desktop, 200% text, and RTL against `docs/UI_DESIGN.md`, removing unnecessary borders, labels, icons, or tints, and stop once extra polish stops moving real user value. Attach actual screenshots and updated Linux gallery goldens on every UI/UX PR. Mark unrendered checks `NOT RUN`.
+6. Critique with pixels: run `just test-goldens` and inspect PNGs across light, dark, phone, desktop, 200% text, and RTL against `docs/UI_DESIGN.md`, removing unnecessary borders, labels, icons, or tints. Attach actual screenshots and updated Linux gallery goldens on every UI/UX PR. Mark unrendered checks `NOT RUN`.
 7. Update `docs/UI_DESIGN.md` and `l10n/catalog/*.bistre-l10n.json` (`en`, `vi`, `ar` via `just i18n-gen`) in the same change.
 
 ### 3.2 Visual Craft
