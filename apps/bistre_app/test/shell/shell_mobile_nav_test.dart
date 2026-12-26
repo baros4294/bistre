@@ -628,6 +628,10 @@ void main() {
             SidebarTab.chat,
             SidebarTab.pinned,
           ]);
+          expect(SidebarTab.fromStorage('assistant'), SidebarTab.chat);
+          expect(SidebarTab.fromStorage('pinned'), SidebarTab.pinned);
+          expect(SidebarTab.fromStorage('chat'), SidebarTab.chat);
+          expect(SidebarTab.fromStorage(null), SidebarTab.chat);
           final tabCentersY = <double>[];
           for (final key in const [
             L10nKey.sidebarTabChat,
