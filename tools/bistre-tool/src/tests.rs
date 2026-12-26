@@ -799,6 +799,84 @@ fn size_check_formats_top_files_breakdown_on_bundle_failure() -> Result<(), Stri
 }
 
 #[test]
+fn size_check_emits_top_files_on_over_budget_and_omits_on_ok() -> Result<(), String> {
+    use crate::size_check::{
+        DESKTOP_BUNDLE_BUDGET_BYTES, FileSizeEntry, SizeStatus, TargetPlatform, format_size_report,
+        run_size_check,
+    };
+
+    let root = crate::io_util::create_scratch_dir("bistre_tool_over_budget_test")?;
+    crate::io_util::write_string(&root.join("target/release/bistre-daemon"), "ok-daemon")?;
+    crate::io_util::write_string(&root.join("target/release/libbistre_ffi.so"), "ok-ffi")?;
+
+    let bundle_dir = root.join("apps/bistre_app/build/linux/x64/release/bundle");
+    let libapp_path = bundle_dir.join("lib/libapp.so");
+    crate::io_util::write_string(&libapp_path, "")?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&libapp_path)
+        .and_then(|file| file.set_len(DESKTOP_BUNDLE_BUDGET_BYTES))
+        .map_err(|err| format!("failed to size libapp.so: {err}"))?;
+    let runner_path = bundle_dir.join("bistre_app");
+    crate::io_util::write_string(&runner_path, "")?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&runner_path)
+        .and_then(|file| file.set_len(4096))
+        .map_err(|err| format!("failed to size bistre_app: {err}"))?;
+
+    let over_report = run_size_check(&root, TargetPlatform::Linux)?;
+    let bundle = over_report
+        .measurements
+        .iter()
+        .find(|m| m.name == "release_bundle_linux")
+        .ok_or_else(|| "missing release_bundle_linux measurement".to_owned())?;
+    assert_eq!(over_report.failures, 0);
+    assert_eq!(bundle.status, SizeStatus::Over);
+    assert_eq!(
+        bundle.top_files,
+        vec![
+            FileSizeEntry {
+                path: "lib/libapp.so".to_owned(),
+                bytes: DESKTOP_BUNDLE_BUDGET_BYTES,
+            },
+            FileSizeEntry {
+                path: "bistre_app".to_owned(),
+                bytes: 4096,
+            },
+        ]
+    );
+    let over_formatted = format_size_report(&over_report);
+    assert!(over_formatted.contains("OVER release_bundle_linux"));
+    assert!(
+        over_formatted.contains("top 2 files in apps/bistre_app/build/linux/x64/release/bundle:")
+    );
+    assert!(over_formatted.contains("lib/libapp.so"));
+    assert!(over_formatted.contains("bistre_app"));
+    assert!(over_formatted.contains("size-check: PASS"));
+
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&libapp_path)
+        .and_then(|file| file.set_len(1024))
+        .map_err(|err| format!("failed to shrink libapp.so: {err}"))?;
+    let ok_report = run_size_check(&root, TargetPlatform::Linux)?;
+    std::fs::remove_dir_all(&root).map_err(|err| format!("failed to clean scratch dir: {err}"))?;
+
+    let ok_bundle = ok_report
+        .measurements
+        .iter()
+        .find(|m| m.name == "release_bundle_linux")
+        .ok_or_else(|| "missing release_bundle_linux measurement".to_owned())?;
+    assert_eq!(ok_bundle.status, SizeStatus::Ok);
+    assert_eq!(ok_bundle.top_files, Vec::<FileSizeEntry>::new());
+    let ok_formatted = format_size_report(&ok_report);
+    assert!(!ok_formatted.contains("top "));
+    assert!(ok_formatted.contains("size-check: PASS"));
+    Ok(())
+}
+
+#[test]
 fn rejects_literal_choice_outside_language_autonyms() {
     let bad_extra = r#"
 fn default_models_section() {

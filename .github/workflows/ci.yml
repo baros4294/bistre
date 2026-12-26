@@ -1545,9 +1545,9 @@ jobs:
             set -euo pipefail
             cd apps/bistre_app
             if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-              flutter build linux --release --no-pub --split-debug-info=build/debug-info
+              flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info
             else
-              flutter build windows --release --no-pub --split-debug-info=build/debug-info
+              flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info
             fi
           ) >"$flutter_log" 2>&1 &
           pid_flutter=$!
