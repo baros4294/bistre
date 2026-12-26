@@ -568,7 +568,12 @@ pub(crate) async fn dispatch_single_tool(
             crate::mcp::agent_dispatch::dispatch_mcp_call(services, catalog, args, cancel).await
         }
         "web_fetch" => {
-            tool_web_fetch(&services.web, req_str_arg(args, "url", "missing_url")?).await
+            tool_web_fetch(
+                &services.web,
+                req_str_arg(args, "url", "missing_url")?,
+                &verified.claims().network_hosts,
+            )
+            .await
         }
         "web_search" => {
             let q = req_str_arg(args, "query", "missing_query")?;
@@ -577,7 +582,14 @@ pub(crate) async fn dispatch_single_tool(
                 .web_search_endpoint
                 .as_deref()
                 .ok_or_else(|| err_invalid("web_search_off"))?;
-            crate::web_tools::tool_web_search_with_endpoint(&services.web, q, max, ep).await
+            crate::web_tools::tool_web_search_with_endpoint(
+                &services.web,
+                q,
+                max,
+                ep,
+                &verified.claims().network_hosts,
+            )
+            .await
         }
         "skill_load" => crate::tools::skills::dispatch_skill_load(
             storage,
