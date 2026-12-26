@@ -2083,10 +2083,17 @@ class SessionController {
   Future<void> stopDictation() => _endDictation(pause: false);
 
   Future<void> continueDictationIntoComposer() async {
+    final targetThreadId = _ts.activeThread?.id;
+    final targetEpoch = _ts.draftEpoch;
     final heard = await dictateVoiceOnce();
-    if (heard != null && heard.isNotEmpty) {
-      _folio.threadController.insertDraftText(heard);
+    if (heard == null ||
+        heard.isEmpty ||
+        _ses.disposed ||
+        _ts.activeThread?.id != targetThreadId ||
+        _ts.draftEpoch != targetEpoch) {
+      return;
     }
+    _folio.threadController.insertDraftText(heard);
   }
 
   Future<void> escalateDictationToLiveVoice() async {

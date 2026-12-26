@@ -19,6 +19,7 @@ class BistreTwoPressConfirmButton extends StatefulWidget {
     required this.semanticsLabel,
     required this.confirmLabel,
     required this.onConfirmed,
+    this.onArmed,
     this.confirmSemanticsLabel,
     this.iconSize = 14,
     this.dimension = 28,
@@ -32,6 +33,7 @@ class BistreTwoPressConfirmButton extends StatefulWidget {
     required String label,
     required this.confirmLabel,
     required this.onConfirmed,
+    this.onArmed,
     this.icon,
     this.semanticsLabel,
     this.confirmSemanticsLabel,
@@ -51,6 +53,7 @@ class BistreTwoPressConfirmButton extends StatefulWidget {
   final bool compact, enabled;
   final Duration armTimeout;
   final VoidCallback onConfirmed;
+  final VoidCallback? onArmed;
 
   @override
   State<BistreTwoPressConfirmButton> createState() =>
@@ -132,6 +135,7 @@ class _BistreTwoPressConfirmButtonState
       widget.onConfirmed();
       return;
     }
+    widget.onArmed?.call();
     _activeDisarm?.call();
     _activeDisarm = _disarm;
     _armTimer?.cancel();

@@ -70,9 +70,10 @@ void main() {
         findsOneWidget,
       );
       await tapVisible(t, inLc(f(L10nKey.settingsStorageAppLogClear)));
+      expect(readLog(), isNotEmpty);
       await tapSettled(
         t,
-        find.byKey(const ValueKey<String>('bistre_confirm_accept')),
+        inLc(find.byKey(const Key('diagnostic_log_clear_btn'))),
       );
       expect(readLog(), isEmpty);
       expect(inLc(find.textContaining('heal_gemini_step_list')), findsNothing);
