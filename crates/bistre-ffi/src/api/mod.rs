@@ -36,8 +36,8 @@ pub(crate) use projection::{
     needs_ui_projection, project_agent_run_json, project_node_json, project_ui_response,
 };
 pub use shell_state::{
-    shell_reducer_create, shell_reducer_destroy, shell_reducer_dispatch_json,
-    shell_reducer_snapshot_json,
+    shell_reducer_create, shell_reducer_destroy, shell_reducer_dispatch_bin,
+    shell_reducer_snapshot_bin,
 };
 pub(crate) use stream::pump_event_stream;
 #[cfg(test)]
@@ -275,13 +275,6 @@ pub fn resolve_provider_endpoint_json(dialect: &str, base_url: &str) -> String {
 #[must_use]
 pub fn default_title_prompt() -> String {
     bistre_protocol::DEFAULT_TITLE_PROMPT.to_owned()
-}
-
-/// Parses Markdown text into a serialized `bistre_protocol::MarkdownDocument` JSON payload.
-#[must_use]
-pub fn parse_markdown_ast_json(markdown: &str) -> String {
-    let doc = bistre_protocol::parse_markdown_ast(markdown);
-    serde_json::to_string(&doc).unwrap_or_else(|_| r#"{"schema_version":1,"blocks":[]}"#.to_owned())
 }
 
 /// Dispatches Linux desktop helper actions (`pick_folder`, `notify`, `open_*`, `speak_*`).

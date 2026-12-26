@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 
 use bistre_protocol::{
     SHELL_STATE_SCHEMA_VERSION, ShellCommand, ShellReducer, ShellStateDelta, ShellStateSnapshot,
+    encode_shell_state_delta, encode_shell_state_snapshot,
 };
 use parking_lot::Mutex;
 
@@ -40,16 +41,16 @@ impl ShellReducerRegistry {
 static SHELL_REDUCER_REGISTRY: LazyLock<Mutex<ShellReducerRegistry>> =
     LazyLock::new(|| Mutex::new(ShellReducerRegistry::new()));
 
-fn empty_snapshot_json() -> String {
-    serde_json::to_string(&ShellStateSnapshot {
+fn empty_snapshot_bin() -> Vec<u8> {
+    encode_shell_state_snapshot(&ShellStateSnapshot {
         schema_version: SHELL_STATE_SCHEMA_VERSION,
         ..ShellStateSnapshot::default()
     })
-    .unwrap_or_else(|_| r#"{"schema_version":1,"revision":0}"#.to_owned())
+    .unwrap_or_else(|_| Vec::new())
 }
 
-fn empty_delta_json() -> String {
-    serde_json::to_string(&ShellStateDelta {
+fn empty_delta_bin() -> Vec<u8> {
+    encode_shell_state_delta(&ShellStateDelta {
         schema_version: SHELL_STATE_SCHEMA_VERSION,
         revision: 0,
         changed_slices: 0,
@@ -58,7 +59,7 @@ fn empty_delta_json() -> String {
             ..ShellStateSnapshot::default()
         },
     })
-    .unwrap_or_else(|_| r#"{"schema_version":1,"revision":0,"changed_slices":0}"#.to_owned())
+    .unwrap_or_else(|_| Vec::new())
 }
 
 /// Allocates a stateful Rust `ShellReducer` handle.
@@ -67,19 +68,19 @@ pub fn shell_reducer_create() -> u64 {
     SHELL_REDUCER_REGISTRY.lock().create()
 }
 
-/// Dispatches a JSON-encoded `ShellCommand` onto `handle` and returns the serialized `ShellStateDelta`.
+/// Dispatches a JSON-encoded `ShellCommand` onto `handle` and returns the binary `ShellStateDelta`.
 #[must_use]
-pub fn shell_reducer_dispatch_json(handle: u64, command_json: &str) -> String {
+pub fn shell_reducer_dispatch_bin(handle: u64, command_json: &str) -> Vec<u8> {
     let Ok(cmd) = serde_json::from_str::<ShellCommand>(command_json) else {
-        return shell_reducer_snapshot_delta_json(handle);
+        return shell_reducer_snapshot_delta_bin(handle);
     };
     let mut reg = SHELL_REDUCER_REGISTRY.lock();
     let reducer = reg.handles.entry(handle).or_default();
     let delta = reducer.dispatch(cmd);
-    serde_json::to_string(&delta).unwrap_or_else(|_| empty_delta_json())
+    encode_shell_state_delta(&delta).unwrap_or_else(|_| empty_delta_bin())
 }
 
-fn shell_reducer_snapshot_delta_json(handle: u64) -> String {
+fn shell_reducer_snapshot_delta_bin(handle: u64) -> Vec<u8> {
     let mut reg = SHELL_REDUCER_REGISTRY.lock();
     let reducer = reg.handles.entry(handle).or_default();
     let snap = reducer.snapshot();
@@ -89,16 +90,16 @@ fn shell_reducer_snapshot_delta_json(handle: u64) -> String {
         changed_slices: 0,
         snapshot: snap,
     };
-    serde_json::to_string(&delta).unwrap_or_else(|_| empty_delta_json())
+    encode_shell_state_delta(&delta).unwrap_or_else(|_| empty_delta_bin())
 }
 
-/// Returns the current serialized `ShellStateSnapshot` for `handle`.
+/// Returns the current binary `ShellStateSnapshot` for `handle`.
 #[must_use]
-pub fn shell_reducer_snapshot_json(handle: u64) -> String {
+pub fn shell_reducer_snapshot_bin(handle: u64) -> Vec<u8> {
     let mut reg = SHELL_REDUCER_REGISTRY.lock();
     let reducer = reg.handles.entry(handle).or_default();
     let snap = reducer.snapshot();
-    serde_json::to_string(&snap).unwrap_or_else(|_| empty_snapshot_json())
+    encode_shell_state_snapshot(&snap).unwrap_or_else(|_| empty_snapshot_bin())
 }
 
 /// Destroys a `ShellReducer` handle and releases its state.
@@ -108,22 +109,25 @@ pub fn shell_reducer_destroy(handle: u64) {
 
 #[cfg(test)]
 mod tests {
+    use bistre_protocol::{decode_shell_state_delta, decode_shell_state_snapshot};
+
     use super::*;
 
     #[test]
-    fn shell_reducer_ffi_lifecycle_and_dispatch() {
+    fn shell_reducer_ffi_lifecycle_and_dispatch() -> Result<(), Box<dyn std::error::Error>> {
         let handle = shell_reducer_create();
         assert!(handle > 0);
 
-        let initial = shell_reducer_snapshot_json(handle);
-        assert!(initial.contains(r#""schema_version":1"#));
-        assert!(initial.contains(r#""revision":0"#));
+        let initial = decode_shell_state_snapshot(&shell_reducer_snapshot_bin(handle))?;
+        assert_eq!(initial.schema_version, SHELL_STATE_SCHEMA_VERSION);
+        assert_eq!(initial.revision, 0);
 
         let cmd = r#"{"cmd":"set_sidebar_filter","query":"atelier"}"#;
-        let delta = shell_reducer_dispatch_json(handle, cmd);
-        assert!(delta.contains(r#""revision":1"#));
-        assert!(delta.contains(r#""filter_query":"atelier""#));
+        let delta = decode_shell_state_delta(&shell_reducer_dispatch_bin(handle, cmd))?;
+        assert_eq!(delta.revision, 1);
+        assert_eq!(delta.snapshot.sidebar.filter_query, "atelier");
 
         shell_reducer_destroy(handle);
+        Ok(())
     }
 }

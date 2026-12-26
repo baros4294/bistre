@@ -4,11 +4,14 @@ use std::collections::BTreeMap;
 
 use bistre_protocol::{
     AppSettings, NodeRecord, NodeRole, RenderProjectionInput, RenderProjectionRequest, SettingId,
-    SettingMutation, SettingMutationResult, SettingValue, UiPrefsRecord,
-    apply_setting_mutation_in_memory, decode_diff_display_frame, decode_render_projection,
-    decode_setting_mutation_result, decode_settings_projection, encode_diff_display_frame,
+    SettingMutation, SettingMutationResult, SettingValue, ShellBootState, ShellCommand,
+    ShellDiagnosticScope, ShellModelCapabilityInput, ShellProviderInput, ShellReducer,
+    ShellSidebarTab, UiPrefsRecord, apply_setting_mutation_in_memory, decode_diff_display_frame,
+    decode_render_projection, decode_setting_mutation_result, decode_settings_projection,
+    decode_shell_state_delta, decode_shell_state_snapshot, encode_diff_display_frame,
     encode_render_projection, encode_setting_mutation_result, encode_settings_projection,
-    project_diff_frame, project_settings, project_thread_render_rows,
+    encode_shell_state_delta, encode_shell_state_snapshot, project_diff_frame, project_settings,
+    project_thread_render_rows,
 };
 
 #[cfg(feature = "markdown")]
@@ -148,5 +151,76 @@ fn settings_projection_and_mutation_binary_roundtrip() -> Result<(), Box<dyn std
     let decoded_res = decode_setting_mutation_result(&encode_setting_mutation_result(&res)?)?;
     assert_eq!(decoded_res, res);
     assert_eq!(decoded_res.settings.theme, res.settings.theme);
+    Ok(())
+}
+
+#[test]
+fn shell_state_snapshot_and_delta_binary_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+    let mut reducer = ShellReducer::new();
+    reducer.dispatch(ShellCommand::SyncCatalog {
+        providers: vec![ShellProviderInput {
+            id: "prov-a".to_owned(),
+            default_model: "test-chat-model".to_owned(),
+            is_enabled: true,
+            is_ready: true,
+        }],
+        assistants: Vec::new(),
+        default_models: bistre_protocol::ShellDefaultModelsInput::default(),
+        fallback_assistant_id: Some("asst-1".to_owned()),
+    });
+    reducer.dispatch(ShellCommand::SetBootState {
+        boot_state: ShellBootState::Ready,
+        safe_mode: Some(true),
+        low_memory_mode: Some(false),
+    });
+    reducer.dispatch(ShellCommand::SetSidebarTab {
+        tab: ShellSidebarTab::Assistant,
+    });
+    reducer.dispatch(ShellCommand::SetModelCapabilities {
+        capabilities: ShellModelCapabilityInput {
+            provider_id: "prov-a".to_owned(),
+            model_id: "test-chat-model".to_owned(),
+            context_limit: Some(64_000),
+            supports_vision: true,
+            supports_tools: true,
+            supports_thinking: true,
+        },
+    });
+    reducer.dispatch(ShellCommand::SetDiagnostic {
+        scope: ShellDiagnosticScope::Global,
+        thread_id: None,
+        raw_error: "diag.provider.auth_failed: reason=bad_key".to_owned(),
+        explicit_detail: Some("detail-1".to_owned()),
+        explicit_reason: Some("bad_key".to_owned()),
+    });
+    reducer.dispatch(ShellCommand::SetCrashReport {
+        report: Some("crash-trace".to_owned()),
+    });
+    reducer.dispatch(ShellCommand::SetActiveThread {
+        thread_id: Some("t-1".to_owned()),
+        switching: false,
+    });
+    let delta = reducer.dispatch(ShellCommand::SetBackoff {
+        thread_id: "t-1".to_owned(),
+        retry_at_ms: Some(1_700_000_000_000),
+        attempt: Some(2),
+        reason_detail: Some("rate_limit".to_owned()),
+    });
+
+    let snap = reducer.snapshot();
+    let decoded_snap = decode_shell_state_snapshot(&encode_shell_state_snapshot(&snap)?)?;
+    assert_eq!(decoded_snap, snap);
+
+    let decoded_delta = decode_shell_state_delta(&encode_shell_state_delta(&delta)?)?;
+    assert_eq!(decoded_delta, delta);
+    assert_eq!(
+        decoded_delta
+            .snapshot
+            .banner
+            .active_backoff
+            .as_ref()
+            .and_then(|b| b.attempt),
+        Some(2)
+    );
     Ok(())
 }

@@ -236,24 +236,6 @@ pub extern "C" fn bistre_default_title_prompt() -> BistreBuf {
         .map_or_else(|_| string_to_buf(String::new()), string_to_buf)
 }
 
-/// Parses Markdown into a serialized `MarkdownDocument` JSON AST synchronously.
-///
-/// # Safety
-/// `md_ptr` must be valid for `md_len` bytes for the duration of the call.
-#[expect(unsafe_code, reason = "Audited C-ABI export.")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_parse_markdown_ast_json(
-    md_ptr: *const u8,
-    md_len: usize,
-) -> BistreBuf {
-    catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: Caller upholds valid slice bounds for the call duration.
-        let md = unsafe { borrow_utf8_lossy(md_ptr, md_len) };
-        string_to_buf(api::parse_markdown_ast_json(&md))
-    }))
-    .unwrap_or_else(|_| string_to_buf(r#"{"schema_version":1,"blocks":[]}"#.to_owned()))
-}
-
 /// Initializes the local Rust engine or connects to `bistre-daemon`.
 ///
 /// # Safety
@@ -757,14 +739,14 @@ pub extern "C" fn bistre_shell_reducer_create() -> u64 {
     catch_unwind(api::shell_reducer_create).unwrap_or(0)
 }
 
-/// Dispatches a JSON-encoded `ShellCommand` onto `handle` and returns a serialized
-/// `ShellStateDelta` JSON payload.
+/// Dispatches a JSON-encoded `ShellCommand` onto `handle` and returns a compact binary
+/// `ShellStateDelta` payload.
 ///
 /// # Safety
 /// `cmd_ptr` must be valid for `cmd_len` bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_shell_reducer_dispatch_json(
+pub unsafe extern "C" fn bistre_shell_reducer_dispatch_bin(
     handle: u64,
     cmd_ptr: *const u8,
     cmd_len: usize,
@@ -772,21 +754,19 @@ pub unsafe extern "C" fn bistre_shell_reducer_dispatch_json(
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let cmd = unsafe { borrow_utf8_lossy(cmd_ptr, cmd_len) };
-        string_to_buf(api::shell_reducer_dispatch_json(handle, &cmd))
+        into_raw_buf(api::shell_reducer_dispatch_bin(handle, &cmd))
     }))
-    .unwrap_or_else(|_| {
-        string_to_buf(r#"{"schema_version":1,"revision":0,"changed_slices":0}"#.to_owned())
-    })
+    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
 
-/// Returns the current serialized `ShellStateSnapshot` JSON payload for `handle`.
+/// Returns the current compact binary `ShellStateSnapshot` payload for `handle`.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub extern "C" fn bistre_shell_reducer_snapshot_json(handle: u64) -> BistreBuf {
+pub extern "C" fn bistre_shell_reducer_snapshot_bin(handle: u64) -> BistreBuf {
     catch_unwind(AssertUnwindSafe(|| {
-        string_to_buf(api::shell_reducer_snapshot_json(handle))
+        into_raw_buf(api::shell_reducer_snapshot_bin(handle))
     }))
-    .unwrap_or_else(|_| string_to_buf(r#"{"schema_version":1,"revision":0}"#.to_owned()))
+    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }
 
 /// Destroys a `ShellReducer` handle and releases its Rust state.
@@ -890,38 +870,5 @@ mod tests {
         // SAFETY: Null pointer with length 0 is explicitly handled as empty.
         let empty = unsafe { borrow_utf8_lossy(ptr::null(), 0) };
         assert!(matches!(empty, Cow::Borrowed("")));
-    }
-
-    #[test]
-    #[expect(
-        unsafe_code,
-        reason = "Testing C-ABI alloc, parse, and free roundtrip."
-    )]
-    fn alloc_parse_free_roundtrip() {
-        assert!(bistre_alloc_bytes(0).is_null());
-
-        let md = b"# Heading\n\nBody text\n";
-        let ptr = bistre_alloc_bytes(md.len());
-        assert!(!ptr.is_null());
-        // SAFETY: `ptr` was allocated for `md.len()` bytes and does not overlap `md`.
-        unsafe {
-            ptr::copy_nonoverlapping(md.as_ptr(), ptr, md.len());
-        }
-        // SAFETY: `ptr` now holds `md.len()` initialized UTF-8 bytes.
-        let out = unsafe { bistre_parse_markdown_ast_json(ptr, md.len()) };
-        // SAFETY: `ptr` and `md.len()` came from `bistre_alloc_bytes` and are freed once.
-        unsafe {
-            bistre_free_bytes(ptr, md.len());
-        }
-        assert!(!out.ptr.is_null());
-        assert!(out.len > 0);
-        // SAFETY: `out.ptr` is valid for `out.len` bytes until freed below.
-        let json = unsafe { borrow_utf8_lossy(out.ptr, out.len) }.into_owned();
-        // SAFETY: `out.ptr` and `out.len` came from `bistre_parse_markdown_ast_json` and are freed once.
-        unsafe {
-            bistre_free_bytes(out.ptr, out.len);
-        }
-        assert!(json.contains("\"kind\":\"heading\""));
-        assert!(json.contains("\"kind\":\"paragraph\""));
     }
 }
