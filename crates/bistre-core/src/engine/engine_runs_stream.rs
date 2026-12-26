@@ -215,6 +215,26 @@ impl DurableRun<'_> {
         Ok(())
     }
 
+    async fn drive_stream_with_flushes<Fut>(
+        &self,
+        stream: Fut,
+        pending_delta: &Mutex<String>,
+        pending_thinking: &Mutex<String>,
+    ) -> BistreResult<providers::StreamOutcome>
+    where
+        Fut: Future<Output = BistreResult<providers::StreamOutcome>>,
+    {
+        tokio::pin!(stream);
+        let mut frame = tokio::time::interval(DELTA_FRAME);
+        frame.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                out = &mut stream => break out,
+                _ = frame.tick() => self.flush_stream_frame(pending_delta, pending_thinking),
+            }
+        }
+    }
+
     pub(super) async fn stream_one_llm_call(
         &self,
         step: &mut PreparedStep,
@@ -252,14 +272,16 @@ impl DurableRun<'_> {
             self.push_stream_chunk(ChunkKind::Thinking, chunk, &pending_thinking);
         };
         let outcome = if let Some(transport) = &self.services.stream_transport {
-            crate::run_machine::replay::stream_durable_step(
+            let stream = crate::run_machine::replay::stream_durable_step(
                 transport.as_ref(),
                 (self.run_id, self.thread_id, request_id),
                 (self.provider, self.model),
                 step,
-                (&on_text, &on_thinking),
-            )
-            .await
+                on_text,
+                on_thinking,
+            );
+            self.drive_stream_with_flushes(stream, &pending_delta, &pending_thinking)
+                .await
         } else {
             let step_ref: &PreparedStep = step;
             let stream_opts = self.build_stream_options(step_ref, request_id, &transient_shots);
@@ -278,15 +300,8 @@ impl DurableRun<'_> {
                 on_thinking,
                 |_usage: UsageMetrics| self.reserve_gemini_hop_budget(step_ref, &hop_reservations),
             );
-            tokio::pin!(stream);
-            let mut frame = tokio::time::interval(DELTA_FRAME);
-            frame.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            loop {
-                tokio::select! {
-                    out = &mut stream => break out,
-                    _ = frame.tick() => self.flush_stream_frame(&pending_delta, &pending_thinking),
-                }
-            }
+            self.drive_stream_with_flushes(stream, &pending_delta, &pending_thinking)
+                .await
         };
         let rem_edge = lock_or_recover(&edge_buf, "hop_edge_buf").finish();
         if !rem_edge.is_empty() {

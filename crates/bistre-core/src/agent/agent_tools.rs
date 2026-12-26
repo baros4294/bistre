@@ -455,9 +455,16 @@ pub(crate) async fn dispatch_with_progress(
         }
     };
     if let Some(rec) = &services.replay_recorder {
+        let private_requests = crate::privacy_policy::load_private_requests_fail_closed(storage);
         let cancelled = helper.cancel_flag.load(std::sync::atomic::Ordering::SeqCst);
         crate::run_machine::wire_replay::record_tool_outcome(
-            rec, call, args, risk, &result, cancelled,
+            rec,
+            call,
+            args,
+            risk,
+            &result,
+            cancelled,
+            private_requests,
         );
     }
     result

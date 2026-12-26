@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use bistre_core::run_machine::{
     FinishKind, ManualClock, ProviderStreamRequest, ProviderStreamTransport, WireReplayDriver,
-    fingerprint_history_request,
+    fingerprint_history_request, hash_tools_wire,
 };
 use bistre_core::{InProcessEngine, VaultKey};
 use bistre_protocol::replay::{
@@ -20,8 +20,8 @@ use bistre_protocol::replay::{
     digest_canonical_json,
 };
 use bistre_protocol::{
-    DiagnosticKey, EngineEvent, NodeRole, ProviderDialect, ThreadMode, ToolRiskTier, TrustPreset,
-    lock_or_recover,
+    DiagnosticKey, EngineEvent, NodeRole, ProviderDialect, ReasoningEffort, ThreadMode,
+    ToolRiskTier, TrustPreset, lock_or_recover,
 };
 use bistre_storage::ToolIntentState;
 use serde_json::json;
@@ -153,7 +153,8 @@ fn build_exchange(
     frames: Vec<RecordedWireFrame>,
     terminal: ExchangeTerminal,
 ) -> RecordedProviderExchange {
-    let fp = fingerprint_history_request(dialect, TEST_MODEL, "", &[], None);
+    let tools_hash = hash_tools_wire(None);
+    let fp = fingerprint_history_request(dialect, TEST_MODEL, "", &[], &tools_hash, None);
     RecordedProviderExchange {
         exchange_index: 0,
         request_id: "replay:llm:0".to_owned(),
@@ -178,6 +179,8 @@ fn empty_stream_request(dialect: ProviderDialect, model: &str) -> ProviderStream
         model: model.to_owned(),
         system_prompt: String::new(),
         history: Vec::new(),
+        tools_wire: Vec::new(),
+        reasoning_effort: ReasoningEffort::default(),
         continuation_tier: None,
         continuation_token: None,
         previous_server_id: None,
@@ -700,6 +703,7 @@ async fn setup_live_recorder_engine(
         .build()?;
     let mut settings = engine.storage().load_settings()?;
     settings.trust_preset = TrustPreset::UnchainedSandbox;
+    settings.provider_stateless_default = false;
     engine.storage().save_settings(settings)?;
     let prov = engine
         .create_provider(

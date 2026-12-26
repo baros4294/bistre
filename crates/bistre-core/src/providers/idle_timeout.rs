@@ -35,6 +35,19 @@ pub(crate) enum IdlePhase {
     InServerTool,
 }
 
+impl IdlePhase {
+    /// Canonical lowercase label for diagnostics and wire-replay introspection.
+    #[must_use]
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::AwaitingFirstDelta => "awaiting_first_delta",
+            Self::InThinking => "in_thinking",
+            Self::InVisibleText => "in_visible_text",
+            Self::InServerTool => "in_server_tool",
+        }
+    }
+}
+
 /// Monotonic deadline tracker keyed to semantic stream phases.
 #[derive(Debug, Clone)]
 pub(crate) struct StreamIdleTracker {
@@ -132,7 +145,6 @@ impl StreamIdleTracker {
         }
     }
 
-    #[cfg(test)]
     #[must_use]
     pub(crate) const fn phase(&self) -> IdlePhase {
         self.phase
