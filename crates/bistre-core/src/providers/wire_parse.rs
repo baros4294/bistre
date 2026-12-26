@@ -616,6 +616,8 @@ fn merge_gemini_usage_frame(val: &Value, usage: &mut UsageMetrics) {
     if let Some(steps) = val
         .pointer("/interaction/steps")
         .or_else(|| val.pointer("/interaction/outputs"))
+        .or_else(|| val.get("steps"))
+        .or_else(|| val.get("outputs"))
         .and_then(Value::as_array)
     {
         // Count `google_search_call` / `google_search` steps once (never double-count paired
@@ -710,17 +712,22 @@ pub(crate) fn is_terminal_frame(dialect: ProviderDialect, val: &Value) -> bool {
             let openai_plain = matches!(
                 val.get("status").and_then(Value::as_str),
                 Some("completed" | "incomplete" | "failed")
-            ) && (val.get("output").is_some()
+            ) && (val.get("type").is_none()
+                || val.get("output").is_some()
                 || val.get("object").and_then(Value::as_str) == Some("response"));
             openai_plain || chat_finished()
         }
         ProviderDialect::CustomOpenAi => chat_finished(),
-        ProviderDialect::Anthropic => val.get("type").and_then(Value::as_str) == Some("message"),
+        ProviderDialect::Anthropic => {
+            val.get("type").and_then(Value::as_str) == Some("message")
+                && val.get("stop_reason").is_some_and(|s| !s.is_null())
+        }
         ProviderDialect::GoogleGemini => {
-            let gemini_plain = matches!(
-                val.get("status").and_then(Value::as_str),
-                Some("completed" | "requires_action" | "incomplete" | "failed")
-            ) && val.get("outputs").is_some();
+            let gemini_plain = val.get("event_type").is_none()
+                && matches!(
+                    val.get("status").and_then(Value::as_str),
+                    Some("completed" | "requires_action" | "incomplete" | "failed")
+                );
             gemini_plain
                 || val
                     .get("candidates")

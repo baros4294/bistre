@@ -1,7 +1,8 @@
 //! The only place that builds `hyper` HTTP clients (`clippy.toml` bans the builders elsewhere).
 //!
 //! Four policies exist, each built lazily per engine:
-//! - **provider**: the shared provider client (OS verifier, keepalive, 300 s first-token read),
+//! - **provider**: the shared provider client (OS verifier, keepalive, no socket read timeout;
+//!   streaming enforces [`StreamIdleTracker`] and control-plane calls set explicit request timeouts),
 //!   wrapped in a generation-tracked [`SwappableHttpPool`] so OS sleep/wake evicts stale sockets.
 //!   It follows **no** redirects: a cross-host redirect would carry `x-api-key` /
 //!   `x-goog-api-key` and, for 307/308, the request body.
@@ -45,7 +46,6 @@ use tower_service::Service;
 use crate::platform::http_gzip::GzipStreamDecoder;
 use crate::platform::http_proxy::{AppConnector, resolve_env_proxy};
 use crate::providers::ensure_tls_provider;
-use crate::sse::INITIAL_LINE_TIMEOUT;
 use crate::tool_spill::err_internal;
 use crate::url_parse::{Url, UrlParseError};
 
@@ -681,7 +681,7 @@ fn provider_spec(resolver: Arc<dyn DnsResolver>) -> ClientBuildSpec {
             user_agent: Some(USER_AGENT),
             redirect_policy: RedirectPolicy::None,
             use_env_proxy: true,
-            read_timeout: Some(INITIAL_LINE_TIMEOUT),
+            read_timeout: None,
             total_timeout: None,
         },
         connect_timeout: Duration::from_secs(15),
@@ -690,8 +690,8 @@ fn provider_spec(resolver: Arc<dyn DnsResolver>) -> ClientBuildSpec {
     }
 }
 
-/// Builds a fresh provider client. The socket read timeout equals the 300 s first-token
-/// budget; the tighter 90 s idle budget between chunks is enforced by the stream loop.
+/// Builds a fresh provider client. Streaming timeouts are enforced solely by `StreamIdleTracker`;
+/// non-streaming control-plane calls apply explicit per-request timeouts.
 pub(crate) fn provider_client() -> BistreResult<HttpClient> {
     build_hyper_client(provider_spec(Arc::new(SystemDnsResolver)))
         .map_err(|_| err_internal("http_client_init"))
