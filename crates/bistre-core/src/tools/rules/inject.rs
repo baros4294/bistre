@@ -114,17 +114,27 @@ pub(crate) fn append_lazy_rules_for_tool(
         .iter()
         .map(|(rel, _)| format!("{prefix}:{rel}"))
         .collect();
-    let claimed: HashSet<String> = claim_unseen_rules(storage, thread_id, &keys)
-        .into_iter()
-        .collect();
+    let mut existing = load_injected_rules(storage, thread_id);
+    let mut slots_left = MAX_INJECTED_RULES_PER_THREAD.saturating_sub(existing.len());
     let mut block = String::new();
     let mut remaining = MAX_NESTED_RULES_BYTES;
+    let mut appended_keys = Vec::new();
     for ((rel, text), key) in discovered.into_iter().zip(keys) {
-        if claimed.contains(&key)
-            && !append_wrapped_budgeted(&mut block, &rel, &text, &mut remaining)
-        {
+        if slots_left == 0 || remaining == 0 {
             break;
         }
+        if !existing.insert(key.clone()) {
+            continue;
+        }
+        let has_budget_left = append_wrapped_budgeted(&mut block, &rel, &text, &mut remaining);
+        appended_keys.push(key);
+        slots_left = slots_left.saturating_sub(1);
+        if !has_budget_left {
+            break;
+        }
+    }
+    if !appended_keys.is_empty() {
+        record_injected_rules(storage, thread_id, &appended_keys);
     }
     if !block.is_empty() {
         if !out.output_text.is_empty() {
@@ -216,15 +226,14 @@ fn collect_output_paths(output_text: &str, is_grep: bool, out: &mut Vec<String>)
     }
 }
 
-fn claim_unseen_rules(
+fn cached_rules_entry<'a>(
+    guard: &'a mut InjectedRulesCache,
     storage: &StorageHandle,
     thread_id: &str,
-    candidates: &[String],
-) -> Vec<String> {
-    let mut guard = bistre_protocol::lock_or_recover(&INJECTED_RULES_CACHE, "injected_rules");
+) -> &'a mut HashSet<String> {
     let kv_key = format!("{KV_THREAD_INJECTED_RULES_PREFIX}{thread_id}");
     let cache_key = (storage.db_path().to_path_buf(), thread_id.to_owned());
-    let entry = guard
+    guard
         .entry(cache_key)
         .or_insert_with(|| match storage.get_kv_meta(&kv_key) {
             Ok(Some(raw)) => match serde_json::from_str::<Vec<String>>(&raw) {
@@ -239,17 +248,28 @@ fn claim_unseen_rules(
                 tracing::warn!(key = err.key.as_key(), "injected_rules unreadable");
                 HashSet::new()
             }
-        });
-    let mut claimed = Vec::new();
-    for key in candidates {
+        })
+}
+
+fn load_injected_rules(storage: &StorageHandle, thread_id: &str) -> HashSet<String> {
+    let mut guard = bistre_protocol::lock_or_recover(&INJECTED_RULES_CACHE, "injected_rules");
+    cached_rules_entry(&mut guard, storage, thread_id).clone()
+}
+
+fn record_injected_rules(storage: &StorageHandle, thread_id: &str, appended: &[String]) {
+    let mut guard = bistre_protocol::lock_or_recover(&INJECTED_RULES_CACHE, "injected_rules");
+    let entry = cached_rules_entry(&mut guard, storage, thread_id);
+    let mut changed = false;
+    for key in appended {
         if entry.len() >= MAX_INJECTED_RULES_PER_THREAD {
             break;
         }
         if entry.insert(key.clone()) {
-            claimed.push(key.clone());
+            changed = true;
         }
     }
-    if !claimed.is_empty() {
+    if changed {
+        let kv_key = format!("{KV_THREAD_INJECTED_RULES_PREFIX}{thread_id}");
         let mut sorted: Vec<String> = entry.iter().cloned().collect();
         sorted.sort();
         if let Ok(encoded) = serde_json::to_string(&sorted)
@@ -258,5 +278,4 @@ fn claim_unseen_rules(
             tracing::warn!(key = err.key.as_key(), "failed to persist injected_rules");
         }
     }
-    claimed
 }

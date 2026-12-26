@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -538,7 +537,7 @@ class _FolioComposerState extends State<FolioComposer> {
           hasAttachments: ctrl.attachments.isNotEmpty,
           streaming: ctrl.isStreaming,
           dictating: ctrl.dictatingActive,
-          canDictate: BistreDesktopHost.canDictate || Platform.isWindows,
+          canDictate: BistreDesktopHost.canDictateOrCaptureMic,
           canCaptureMic: BistreDesktopHost.canCaptureMic,
           liveVoiceActive: ctrl.liveVoiceActive,
           onSend: () => unawaited(_submit(fromSendButton: true)),

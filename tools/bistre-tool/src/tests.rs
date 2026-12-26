@@ -1798,7 +1798,6 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
         "self files must not self-trigger: {self_findings:?}"
     );
 }
-
 #[test]
 fn doc_checks_flag_retired_legacy_refs_and_agents_md_budget() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_doc_stale_legacy_ref_test")?;

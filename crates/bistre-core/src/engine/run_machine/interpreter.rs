@@ -1,12 +1,13 @@
 //! Shared production `RunEffect` interpreter for primary and subagent [`AgentRunMachine`] runs.
 
 use std::collections::VecDeque;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bistre_protocol::{
     AgentRunRecord, BistreError, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, RunStatus,
+    lock_or_recover,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle};
 use tokio::sync::broadcast;
@@ -130,6 +131,78 @@ pub(crate) fn persist_live_status(
     };
     let tx = tx.map(|(tx, tid)| (tx, tid, tid.is_some()));
     persist_status_patch(st, tx, run_id, patch);
+}
+
+/// Synchronously steps wait-state [`RunEvent`]s through [`AgentRunMachine::step`] and persists
+/// emitted [`RunEffect::TransitionStatus`] effects via [`persist_live_status`].
+pub(crate) struct LiveRunStepper<'a> {
+    storage: &'a StorageHandle,
+    events_tx: &'a broadcast::Sender<EngineEvent>,
+    thread_id: &'a str,
+    run_id: &'a str,
+    state: Mutex<&'a mut RunMachineState>,
+    deferred_finalize: Mutex<Option<RunEffect>>,
+}
+
+impl<'a> LiveRunStepper<'a> {
+    pub(crate) fn new(
+        storage: &'a StorageHandle,
+        events_tx: &'a broadcast::Sender<EngineEvent>,
+        thread_id: &'a str,
+        run_id: &'a str,
+        state: &'a mut RunMachineState,
+    ) -> Self {
+        Self {
+            storage,
+            events_tx,
+            thread_id,
+            run_id,
+            state: Mutex::new(state),
+            deferred_finalize: Mutex::new(None),
+        }
+    }
+
+    pub(crate) fn step_event(&self, event: RunEvent) {
+        let (effects, is_terminal) = {
+            let mut guard = lock_or_recover(&self.state, "live_run_stepper");
+            let placeholder = RunMachineState::new(guard.config.clone());
+            let prev = std::mem::replace(&mut **guard, placeholder);
+            let (next, effects) = AgentRunMachine::step(prev, event);
+            let is_terminal = next.phase.is_terminal();
+            **guard = next;
+            (effects, is_terminal)
+        };
+        for effect in effects {
+            match effect {
+                RunEffect::TransitionStatus { to, error_key, .. } => {
+                    if !is_terminal {
+                        let tx = Some((self.events_tx, Some(self.thread_id)));
+                        persist_live_status(self.storage, tx, self.run_id, to, error_key);
+                    }
+                }
+                fin @ RunEffect::FinalizeRun { .. } => {
+                    *lock_or_recover(&self.deferred_finalize, "deferred_finalize") = Some(fin);
+                }
+                RunEffect::EmitDiagnostic { key, detail_code } => {
+                    crate::events::emit_diag_logged(
+                        self.storage,
+                        self.events_tx,
+                        Some(self.thread_id.to_owned()),
+                        key,
+                        detail_code,
+                    );
+                }
+                RunEffect::InvokeLlm { .. }
+                | RunEffect::ExecuteToolBatch { .. }
+                | RunEffect::WaitBackoff { .. }
+                | RunEffect::ResolveSteering => {}
+            }
+        }
+    }
+
+    pub(crate) fn take_deferred_finalize(&self) -> Option<RunEffect> {
+        lock_or_recover(&self.deferred_finalize, "deferred_finalize").take()
+    }
 }
 
 /// Waits reactively until `wait` elapses, `cancel` fires, or `svc.wake` is notified.

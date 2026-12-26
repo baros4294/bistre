@@ -46,6 +46,7 @@ pub(crate) struct HelperContext<'a> {
     pub(crate) model: &'a str,
     pub(crate) cancel_flag: &'a Arc<AtomicBool>,
     pub(crate) run_policy: &'a RunApprovalPolicy,
+    pub(crate) run_stepper: Option<&'a crate::engine::run_machine::interpreter::LiveRunStepper<'a>>,
 }
 
 /// Subagent capability profile.
@@ -193,6 +194,39 @@ fn settle_subagent_spend(
     }
 }
 
+/// Scoped per-subagent cancel flag that mirrors the parent flag and triggers on drop
+/// without mutating the parent turn's cancel flag.
+struct SubagentCancelGuard {
+    child: Arc<AtomicBool>,
+    mirror: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl SubagentCancelGuard {
+    fn new(parent: &Arc<AtomicBool>) -> Self {
+        let child = Arc::new(AtomicBool::new(parent.load(Ordering::SeqCst)));
+        let mirror = if child.load(Ordering::SeqCst) {
+            None
+        } else {
+            let parent_c = Arc::clone(parent);
+            let child_c = Arc::clone(&child);
+            Some(tokio::spawn(async move {
+                crate::providers::until_cancelled(&parent_c).await;
+                crate::providers::trigger_cancel(&child_c);
+            }))
+        };
+        Self { child, mirror }
+    }
+}
+
+impl Drop for SubagentCancelGuard {
+    fn drop(&mut self) {
+        if let Some(handle) = self.mirror.take() {
+            handle.abort();
+        }
+        crate::providers::trigger_cancel(&self.child);
+    }
+}
+
 /// Entry point called by `agent_tools::dispatch_with_progress` for `spawn_subagent`.
 #[expect(
     clippy::too_many_arguments,
@@ -271,10 +305,20 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
     let mut history = vec![synthetic_node(thread_id, NodeRole::User, task.to_owned())];
     let system_prompt = mode.system_prompt().to_owned();
     let prov_adv = crate::provider_prefs::load_provider_advanced(storage, &helper.provider.id);
+    let cancel_guard = SubagentCancelGuard::new(helper.cancel_flag);
+    let sub_cancel = Arc::clone(&cancel_guard.child);
+    let sub_helper = HelperContext {
+        provider: helper.provider,
+        keys: helper.keys,
+        model: helper.model,
+        cancel_flag: &sub_cancel,
+        run_policy: helper.run_policy,
+    };
     let fut = async {
+        let _cancel_guard = cancel_guard;
         let mut final_text = String::new();
         for step in 0..max_steps {
-            if helper.cancel_flag.load(Ordering::SeqCst) {
+            if sub_cancel.load(Ordering::SeqCst) {
                 return Err(BistreError::with_detail(
                     DiagnosticKey::ProviderRequestFailed,
                     "subagent_cancelled",
@@ -287,9 +331,9 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
                     storage,
                     services,
                     thread_id,
-                    helper.provider,
+                    sub_helper.provider,
                     &prov_adv,
-                    helper.model,
+                    sub_helper.model,
                     PromptBudget::Prompt(&system_prompt),
                     &history,
                     SpendPurpose::Helper,
@@ -313,21 +357,34 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
             };
             let outcome = stream_completion_with_options(
                 &services.http,
-                helper.provider,
-                helper.keys,
-                helper.model,
+                sub_helper.provider,
+                sub_helper.keys,
+                sub_helper.model,
                 &system_prompt,
                 &history,
                 gen_params,
                 Some(&services.data_dir),
                 &opts,
-                helper.cancel_flag,
+                &sub_cancel,
                 |_| {},
                 |_| {},
             )
             .await?;
 
-            settle_subagent_spend(reservation, services, helper, &prov_adv, &outcome.usage);
+            settle_subagent_spend(
+                reservation,
+                services,
+                &sub_helper,
+                &prov_adv,
+                &outcome.usage,
+            );
+
+            if outcome.cancelled || sub_cancel.load(Ordering::SeqCst) {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::ProviderRequestFailed,
+                    "subagent_cancelled",
+                ));
+            }
 
             if !outcome.full_text.trim().is_empty() {
                 final_text = outcome.full_text.clone();
@@ -363,13 +420,13 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
                 storage,
                 services,
                 events_tx,
-                helper.cancel_flag,
+                &sub_cancel,
                 &sub_catalog,
                 thread_id,
                 run_id,
                 &stored_calls,
-                helper,
-                helper.run_policy,
+                &sub_helper,
+                sub_helper.run_policy,
                 &allowed,
             )
             .await;
