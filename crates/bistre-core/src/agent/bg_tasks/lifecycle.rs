@@ -55,24 +55,21 @@ pub(crate) enum TaskLifecycleState {
 }
 
 /// Deterministic input events driving [`TaskLifecycleMachine`].
+#[cfg(any(test, feature = "desktop-host"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TaskLifecycleEvent {
-    #[cfg(any(test, feature = "desktop-host"))]
     Start {
         promoted: bool,
     },
-    #[cfg(any(test, feature = "desktop-host"))]
     Promote,
+    #[cfg(test)]
     RequestCancel {
         reason: CancelReason,
     },
-    #[cfg(any(test, feature = "desktop-host"))]
     ChildExited {
         exit_code: Option<i32>,
     },
-    #[cfg(any(test, feature = "desktop-host"))]
     PipesDrained,
-    #[cfg(any(test, feature = "desktop-host"))]
     AbortCleanup,
 }
 
@@ -136,34 +133,32 @@ impl TaskLifecycleMachine {
     }
 
     #[must_use]
-    pub(crate) const fn is_terminal(&self) -> bool {
+    pub(crate) const fn is_terminal(self) -> bool {
         #[cfg(any(test, feature = "desktop-host"))]
         {
             matches!(self.state, TaskLifecycleState::Terminal { .. })
         }
         #[cfg(not(any(test, feature = "desktop-host")))]
         {
-            let _state = self.state;
-            false
+            match self.state {
+                TaskLifecycleState::Queued | TaskLifecycleState::Cancelling { .. } => false,
+            }
         }
     }
 
     /// Applies one lifecycle event and returns the resulting transition effect.
+    #[cfg(any(test, feature = "desktop-host"))]
     pub(crate) fn apply(
         &mut self,
         event: TaskLifecycleEvent,
     ) -> Result<TransitionEffect, &'static str> {
         match event {
-            #[cfg(any(test, feature = "desktop-host"))]
             TaskLifecycleEvent::Start { promoted } => self.on_start(promoted),
-            #[cfg(any(test, feature = "desktop-host"))]
             TaskLifecycleEvent::Promote => self.on_promote(),
-            TaskLifecycleEvent::RequestCancel { reason } => Ok(self.on_cancel(reason)),
-            #[cfg(any(test, feature = "desktop-host"))]
+            #[cfg(test)]
+            TaskLifecycleEvent::RequestCancel { reason } => Ok(self.request_cancel(reason)),
             TaskLifecycleEvent::ChildExited { exit_code } => self.on_child_exit(exit_code),
-            #[cfg(any(test, feature = "desktop-host"))]
             TaskLifecycleEvent::PipesDrained => self.on_pipes_drained(),
-            #[cfg(any(test, feature = "desktop-host"))]
             TaskLifecycleEvent::AbortCleanup => Ok(self.on_abort_cleanup()),
         }
     }
@@ -202,7 +197,8 @@ impl TaskLifecycleMachine {
         }
     }
 
-    fn on_cancel(&mut self, reason: CancelReason) -> TransitionEffect {
+    /// Transitions any active task into `Cancelling` (idempotent if already cancelling/terminal).
+    pub(crate) fn request_cancel(&mut self, reason: CancelReason) -> TransitionEffect {
         match self.state {
             TaskLifecycleState::Queued => {
                 self.state = TaskLifecycleState::Cancelling {

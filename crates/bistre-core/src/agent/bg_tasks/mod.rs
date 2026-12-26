@@ -27,7 +27,7 @@ use tokio::sync::{Notify, broadcast, mpsc, oneshot};
 pub(crate) use self::lifecycle::CompletedWakeup;
 #[cfg(any(test, feature = "desktop-host"))]
 pub(crate) use self::lifecycle::WakeupKind;
-use self::lifecycle::{CancelReason, TaskLifecycleEvent, TaskLifecycleMachine};
+use self::lifecycle::{CancelReason, TaskLifecycleMachine};
 use crate::{
     agent::bg_task_io::{MAX_TAIL_BYTES, drain_join_set, read_confined_task_log, tail_utf8},
     events::note_write,
@@ -276,12 +276,7 @@ impl BackgroundTaskManager {
             if thread_id.is_some_and(|tid| entry.thread_id != tid) {
                 return Err(thread_mismatch_err());
             }
-            if let Err(err) = entry
-                .lifecycle
-                .apply(TaskLifecycleEvent::RequestCancel { reason })
-            {
-                tracing::debug!(task_id, err, "kill transition skipped");
-            }
+            entry.lifecycle.request_cancel(reason);
             entry.stdin_tx.take();
             entry.kill_tx.take()
         };
@@ -318,12 +313,7 @@ impl BackgroundTaskManager {
                 .values_mut()
                 .filter(|e| thread_id.is_none_or(|tid| e.thread_id == tid))
                 .filter_map(|e| {
-                    if let Err(err) = e
-                        .lifecycle
-                        .apply(TaskLifecycleEvent::RequestCancel { reason })
-                    {
-                        tracing::debug!(err, "batch kill transition skipped");
-                    }
+                    e.lifecycle.request_cancel(reason);
                     e.stdin_tx.take();
                     e.kill_tx.take()
                 })
