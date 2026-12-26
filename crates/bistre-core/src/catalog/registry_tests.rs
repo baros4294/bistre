@@ -1,7 +1,11 @@
-//! Unit tests for `registry.rs`.
+//! Unit tests for `catalog::registry`.
+
+use std::time::Duration;
+
+use bistre_protocol::{MoneyMicros, ProviderDialect};
+use serde_json::{Value, json};
 
 use super::*;
-use serde_json::{Value, json};
 
 fn parse(doc: &Value) -> Vec<CatalogEntry> {
     parse_openrouter_catalog(doc.to_string().as_bytes())
@@ -754,6 +758,139 @@ fn effort_levels_round_trip_through_price_cache() -> Result<(), Box<dyn std::err
             .lookup(ANY, "vendor/reasoner")
             .and_then(|r| r.effort_levels),
         Some(expected)
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn sync_parsing_and_cache_persistence_run_off_worker()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("off_worker_cache.json");
+    let registry = PricingRegistry::with_cache(path.clone());
+    let models: Vec<Value> = (0..128)
+        .map(|idx| {
+            json!({
+                "id": format!("vendor/test-chat-model-{idx}"),
+                "context_length": 128_000,
+                "pricing": {
+                    "prompt": "0.000001",
+                    "completion": "0.000002",
+                    "input_cache_read": "0.0000001"
+                }
+            })
+        })
+        .collect();
+    let body = serde_json::to_vec(&json!({ "data": models }))?;
+
+    let done = Arc::new(AtomicBool::new(false));
+    let ticks = Arc::new(AtomicUsize::new(0));
+    let ticker_done = Arc::clone(&done);
+    let ticker_ticks = Arc::clone(&ticks);
+    let ticker = tokio::spawn(async move {
+        while !ticker_done.load(Ordering::Relaxed) {
+            tokio::task::yield_now().await;
+            ticker_ticks.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+
+    registry.complete_sync_with_body(Some(body)).await;
+    done.store(true, Ordering::Relaxed);
+    ticker.await?;
+
+    assert!(
+        ticks.load(Ordering::Relaxed) >= 1,
+        "concurrent async task must advance while catalog parse and cache write run off-worker"
+    );
+    assert_eq!(
+        registry
+            .snapshot()
+            .lookup(ANY, "vendor/test-chat-model-0")
+            .map(|r| r.input_per_mtok),
+        Some(1_000_000)
+    );
+    let reloaded = PricingRegistry::with_cache(path);
+    assert_eq!(
+        reloaded
+            .snapshot()
+            .lookup(ANY, "vendor/test-chat-model-127")
+            .map(|r| r.output_per_mtok),
+        Some(2_000_000)
+    );
+    assert!(!reloaded.sync_due());
+    Ok(())
+}
+
+fn count_prod_sloc(src: &str) -> usize {
+    let mut in_block_comment = false;
+    let mut count = 0;
+    for line in src.lines() {
+        let trimmed = line.trim();
+        if in_block_comment {
+            if let Some(idx) = trimmed.find("*/") {
+                in_block_comment = false;
+                let rest = trimmed.get(idx + 2..).unwrap_or("").trim();
+                if !rest.is_empty() && !rest.starts_with("//") {
+                    count += 1;
+                }
+            }
+            continue;
+        }
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            continue;
+        }
+        if trimmed.starts_with("/*") {
+            if !trimmed.contains("*/") {
+                in_block_comment = true;
+            }
+            continue;
+        }
+        count += 1;
+    }
+    count
+}
+
+#[test]
+fn registry_prod_submodules_stay_within_sloc_budget() -> Result<(), Box<dyn std::error::Error>> {
+    const MIN_PROD_SLOC: usize = 30;
+    const MAX_PROD_SLOC: usize = 450;
+
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/catalog/registry");
+    let mut checked = 0usize;
+    let mut violations = Vec::new();
+    for entry in std::fs::read_dir(&dir)? {
+        let path = entry?.path();
+        if path
+            .extension()
+            .is_none_or(|ext| !ext.eq_ignore_ascii_case("rs"))
+        {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let src = std::fs::read_to_string(&path)?;
+        let sloc = count_prod_sloc(&src);
+        if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {
+            violations.push(format!(
+                "src/catalog/registry/{name}: {sloc} prod SLOC (expected {MIN_PROD_SLOC}..={MAX_PROD_SLOC})"
+            ));
+        }
+        checked += 1;
+    }
+    assert!(
+        checked >= 4,
+        "expected at least 4 production submodules under src/catalog/registry/, found {checked}"
+    );
+    assert!(
+        violations.is_empty(),
+        "catalog/registry SLOC budget violations: {}",
+        violations.join(", ")
     );
     Ok(())
 }
