@@ -233,6 +233,14 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     ),
     'importPromptTemplatesJson' => g(() => _importPrompts(gw, s(0))),
     'listThreads' => g(() => _sortedThreads(gw)),
+    'listThreadsPage' => g(() {
+      final all = _sortedThreads(gw);
+      final offset = (c.named['offset'] as int?) ?? 0;
+      final limit = (c.named['limit'] as int?) ?? 20;
+      if (offset >= all.length || limit <= 0) return <EngineThread>[];
+      final end = (offset + limit).clamp(0, all.length);
+      return all.sublist(offset, end);
+    }),
     'createThread' => g(() => _createThread(gw, c)),
     'updateThread' => g(() => _updateThread(gw, c)),
     'deleteThread' => g<void>(() => _deleteThread(gw, s(0))),

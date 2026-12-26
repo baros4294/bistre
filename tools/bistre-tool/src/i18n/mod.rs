@@ -23,7 +23,7 @@ pub use unused_keys::{DYNAMIC_KEY_PREFIXES, check_unused_keys_with_prefixes};
 pub(super) const CATALOG_DIR: &str = "l10n/catalog";
 pub(super) const CATALOG_SUFFIX: &str = ".bistre-l10n.json";
 pub(super) const GENERATED_KEYS_DART: &str = "apps/bistre_app/lib/l10n/l10n_keys.g.dart";
-pub(super) const ASSETS_L10N_DIR: &str = "apps/bistre_app/assets/l10n";
+pub(super) const GENERATED_CATALOGS_DART: &str = "apps/bistre_app/lib/l10n/l10n_catalogs.g.dart";
 pub(super) const DART_LIB_DIR: &str = "apps/bistre_app/lib";
 
 /// Validates all localization catalogs, ICU syntax/placeholders, Arabic plurals,
@@ -70,7 +70,7 @@ pub fn check_i18n(repo_root: &Path) -> Vec<Finding> {
     findings
 }
 
-/// Regenerates `l10n_keys.g.dart`, `assets/l10n/manifest.json`, and compact locale assets.
+/// Regenerates `l10n_keys.g.dart` and compile-time `const` `l10n_catalogs.g.dart`.
 pub fn gen_i18n(repo_root: &Path) -> Result<Vec<String>, String> {
     let mut findings = Vec::new();
     let catalogs = catalog::load_catalogs(repo_root, &mut findings);
@@ -87,18 +87,9 @@ pub fn gen_i18n(repo_root: &Path) -> Result<Vec<String>, String> {
     write_string(&repo_root.join(GENERATED_KEYS_DART), &dart_src)?;
     written.push(GENERATED_KEYS_DART.to_owned());
 
-    let locales: Vec<String> = catalogs.keys().cloned().collect();
-    let manifest_json = codegen::render_manifest_json(&locales)?;
-    let manifest_rel = format!("{ASSETS_L10N_DIR}/manifest.json");
-    write_string(&repo_root.join(&manifest_rel), &manifest_json)?;
-    written.push(manifest_rel);
-
-    for (locale, cat) in &catalogs {
-        let compiled = codegen::render_compiled_catalog(cat)?;
-        let asset_rel = format!("{ASSETS_L10N_DIR}/{locale}{CATALOG_SUFFIX}");
-        write_string(&repo_root.join(&asset_rel), &compiled)?;
-        written.push(asset_rel);
-    }
+    let catalogs_src = codegen::render_l10n_catalogs_dart(&catalogs);
+    write_string(&repo_root.join(GENERATED_CATALOGS_DART), &catalogs_src)?;
+    written.push(GENERATED_CATALOGS_DART.to_owned());
 
     Ok(written)
 }

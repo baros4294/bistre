@@ -154,7 +154,7 @@ async fn hanging_paid_title_generation_settles_estimated_spend_on_timeout() -> T
     }])
     .await?;
     let chat = paid_chat(&server, "test-chat-model").await?;
-    chat.engine.pricing.publish(vec![CatalogEntry {
+    chat.engine.pricing().publish(vec![CatalogEntry {
         namespace: None,
         id: "test-chat-model".to_owned(),
         rates: ModelRates {

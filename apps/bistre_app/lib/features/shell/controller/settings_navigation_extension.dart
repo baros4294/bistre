@@ -41,10 +41,19 @@ mixin SettingsNavigationMixin
     );
   }
 
-  void setSidebarTab(SidebarTab tab) =>
-      _setBoolFlag(prefs.sidebarTab != tab, () => prefs.sidebarTab = tab);
+  void setSidebarTab(SidebarTab tab) {
+    _setBoolFlag(prefs.sidebarTab != tab, () => prefs.sidebarTab = tab);
+    if (tab == SidebarTab.pinned && folio.hasMoreThreads) {
+      unawaited(folio.threadController.ensureAllThreadsLoaded());
+    }
+  }
 
-  void setSidebarFilter(String query) => folio.sidebarFilterQuery.value = query;
+  void setSidebarFilter(String query) {
+    folio.sidebarFilterQuery.value = query;
+    if (query.trim().isNotEmpty && folio.hasMoreThreads) {
+      unawaited(folio.threadController.ensureAllThreadsLoaded());
+    }
+  }
 
   void toggleSearchPanel() {
     prefs.searchPanelOpen = !prefs.searchPanelOpen;
@@ -366,6 +375,25 @@ mixin SettingsControllerFacade on FolioControllerBase {
   void clearPendingSettingsSectionKey() =>
       _settings.clearPendingSettingsSectionKey();
   void setSettingsTab(SettingsTab tab) => _settings.setSettingsTab(tab);
+  void openSettings([SettingsTab? tab]) => _settings.openSettings(tab);
+  void openSettingsAt(
+    SettingsTab tab, {
+    String? sectionKey,
+    String? anchorKey,
+    String? disclosureId,
+    String? settingKey,
+    String? providerId,
+  }) => _settings.openSettingsAt(
+    tab,
+    sectionKey: sectionKey,
+    anchorKey: anchorKey,
+    disclosureId: disclosureId,
+    settingKey: settingKey,
+    providerId: providerId,
+  );
+  void closeSettings() => _settings.closeSettings();
+  Future<void> persistCurrentWindowBounds() =>
+      _settings.persistCurrentWindowBounds();
   void togglePinnedPanel() => _settings.togglePinnedPanel();
   void clearHighlightedSetting() => _settings.clearHighlightedSetting();
   void toggleCommandPalette() => _settings.toggleCommandPalette();

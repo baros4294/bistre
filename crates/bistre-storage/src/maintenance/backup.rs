@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, TempFileGuard, ensure_private_dir,
+    BistreError, BistreResult, DiagnosticKey, ensure_private_dir,
     rename_with_sharing_retry_sync as rename_retry, restrict_file_permissions, sync_file,
     sync_parent_dir, unique_sibling_tmp,
 };
@@ -95,15 +95,9 @@ pub(crate) fn vacuum_into_atomic_with_budget(
         ensure_private_dir(parent).map_err(|err| map_io_backup_err(&err, err_key, "backup_dir"))?;
     }
     let tmp = unique_sibling_tmp(dest);
-    let mut tmp_guard = TempFileGuard::new(tmp.clone());
+    let mut tmp_guard = SqliteTempFileGuard::new(tmp.clone());
 
-    if let Err(err) =
-        run_online_backup_with_budget(conn, &tmp, err_key, max_busy_retries, max_duration)
-    {
-        remove_sqlite_sidecars(&tmp);
-        return Err(err);
-    }
-
+    run_online_backup_with_budget(conn, &tmp, err_key, max_busy_retries, max_duration)?;
     finalize_backup_temp_file(&tmp, dest, err_key)?;
     tmp_guard.disarm();
     Ok(())
@@ -232,6 +226,32 @@ pub(crate) fn remove_file_if_exists(path: &Path, context: &str) -> bool {
 pub(crate) fn remove_sqlite_sidecars(path: &Path) {
     for suffix in ["-journal", "-wal", "-shm", ".clean-boot"] {
         remove_file_if_exists(&append_os_suffix(path, suffix), "sqlite_sidecar");
+    }
+}
+
+/// Removes a temporary SQLite file and its sidecars (`-journal`, `-wal`, `-shm`, `.clean-boot`)
+/// on drop unless explicitly disarmed after a successful rename.
+#[derive(Debug)]
+pub(crate) struct SqliteTempFileGuard {
+    path: Option<PathBuf>,
+}
+
+impl SqliteTempFileGuard {
+    pub(crate) const fn new(path: PathBuf) -> Self {
+        Self { path: Some(path) }
+    }
+
+    pub(crate) fn disarm(&mut self) {
+        self.path = None;
+    }
+}
+
+impl Drop for SqliteTempFileGuard {
+    fn drop(&mut self) {
+        if let Some(path) = self.path.take() {
+            remove_file_if_exists(&path, "sqlite_temp_file");
+            remove_sqlite_sidecars(&path);
+        }
     }
 }
 

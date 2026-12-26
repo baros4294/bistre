@@ -61,15 +61,16 @@ impl InProcessEngine {
         self.set_threads_pinned_batch(thread_ids: Vec<String>, is_pinned: bool) -> u32 => self.storage.set_threads_pinned_batch(thread_ids, is_pinned);
         self.delete_threads_batch(thread_ids: Vec<String>) -> u32 => self.delete_threads_batch_inner(thread_ids).await;
         self.list_threads(workspace_id: Option<String>) -> Vec<ThreadSummary> => off_worker(&self.storage, move |s| s.list_threads(workspace_id.as_deref())).await;
+        self.list_threads_page(workspace_id: Option<String>, limit: usize, offset: usize) -> Vec<ThreadSummary> => off_worker(&self.storage, move |s| s.list_threads_page(workspace_id.as_deref(), limit, offset)).await;
         self.synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8> => self.synthesize_speech_inner(&provider_id, &model_id, &text, voice.as_deref()).await;
         self.start_live_voice_session(provider_id: String, model_id: String, voice: String, system_prompt: String) -> String => self.start_live_voice_session_inner(&provider_id, &model_id, voice, system_prompt).await;
-        self.send_live_voice_pcm_chunk(session_id: String, pcm_base64: String) -> () => self.live_voice.send_pcm_chunk(&session_id, pcm_base64);
-        self.stop_live_voice_session(session_id: String) -> () => { self.live_voice.stop_session(&session_id); Ok(()) };
+        self.send_live_voice_pcm_chunk(session_id: String, pcm_base64: String) -> () => self.live_voice().send_pcm_chunk(&session_id, pcm_base64);
+        self.stop_live_voice_session(session_id: String) -> () => { if let Some(lv) = self.live_voice.get() { lv.stop_session(&session_id); } Ok(()) };
         self.delete_node(thread_id: String, node_id: String) -> () => self.storage.delete_node(thread_id, node_id);
         self.delete_from_node(thread_id: String, node_id: String) -> () => { self.stop_previous_run(&thread_id).await; self.storage.delete_from_node(thread_id, node_id) };
         self.clear_thread_messages(thread_id: String) -> () => { self.stop_previous_run(&thread_id).await; self.storage.clear_thread_messages(thread_id) };
         self.wallet_daily_spend_micros() -> MoneyMicros => self.storage.sum_wallet_spend_since_micros(utc_day_start_unix_ms());
-        self.search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage => crate::mcp_registry::search_registry(&self.web, &query, cursor.as_deref()).await;
+        self.search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage => crate::mcp_registry::search_registry(self.web(), &query, cursor.as_deref()).await;
         self.thread_spend_micros(thread_id: String) -> MoneyMicros => self.storage.thread_spend_micros(&thread_id);
         self.wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<PurposeUsage> => off_worker(&self.storage, move |s| s.wallet_usage_by_purpose(since_unix_ms)).await;
         self.wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown => off_worker(&self.storage, move |s| s.wallet_spend_breakdown(since_unix_ms)).await;
@@ -216,7 +217,7 @@ impl InProcessEngine {
                 &previous_mcp,
                 &current_mcp,
                 &self.vault,
-                &self.mcp_http,
+                self.mcp_http(),
             )?;
         }
         self.revoke_approvals();
@@ -247,7 +248,9 @@ impl InProcessEngine {
             .terminate_all_tasks(std::time::Duration::from_secs(2))
             .await;
         crate::mcp_listen::stop_all();
-        mcp::mcp_engine::close_all_http_sessions(&previous_mcp, &self.vault, &self.mcp_http);
+        if !previous_mcp.is_empty() {
+            mcp::mcp_engine::close_all_http_sessions(&previous_mcp, &self.vault, self.mcp_http());
+        }
         let res = off_worker(&self.storage, move |s| {
             s.restore_database(Path::new(&src_path))
         })
@@ -349,7 +352,7 @@ impl InProcessEngine {
     ) -> BistreResult<()> {
         let mut settings = self.storage.load_settings()?;
         if refresh_pricing && settings.pricing_auto_refresh {
-            self.pricing.ensure_fresh(&self.web);
+            self.pricing().ensure_fresh(self.web());
         }
         let model = default_model.trim();
         let active = settings.active_provider_id.trim();

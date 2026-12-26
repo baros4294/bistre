@@ -4,13 +4,14 @@ use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, TempFileGuard,
-    open_private_new_file, rename_with_sharing_retry_sync, sync_file, sync_parent_dir,
-    unique_sibling_tmp,
+    BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, open_private_new_file,
+    rename_with_sharing_retry_sync, sync_file, sync_parent_dir, unique_sibling_tmp,
 };
 use rusqlite::Connection;
 
-use crate::backup::{prune_numbered_backups, remove_sqlite_sidecars, vacuum_into_atomic};
+use crate::backup::{
+    SqliteTempFileGuard, prune_numbered_backups, remove_sqlite_sidecars, vacuum_into_atomic,
+};
 use crate::boot_snapshot::{health_on, set_kv_meta_on};
 use crate::durability::{
     append_os_suffix, enable_fts5_secure_delete, err_detail, exec_batch, fts_table_exists,
@@ -56,7 +57,7 @@ pub(crate) fn check_restore_max_bytes(len: u64, max_bytes: u64) -> BistreResult<
 /// Validated, migrated staged database handle for two-phase multi-store restores.
 pub struct StagedDatabaseRestore {
     pub(crate) tmp_path: PathBuf,
-    pub(crate) guard: TempFileGuard,
+    pub(crate) guard: SqliteTempFileGuard,
     attachment_digests: Vec<(String, String)>,
 }
 
@@ -101,7 +102,7 @@ pub(crate) fn stage_backup_with_kv(
     check_restore_size_bounds(meta.len(), MAX_RESTORE_DB_BYTES)?;
 
     let tmp_path = unique_sibling_tmp(target_db_path);
-    let guard = TempFileGuard::new(tmp_path.clone());
+    let guard = SqliteTempFileGuard::new(tmp_path.clone());
     copy_verify_magic(src_path, &tmp_path)?;
     let attachment_digests = validate_migrate_staged(&tmp_path, kv_overrides)?;
     Ok(StagedDatabaseRestore {
@@ -285,7 +286,7 @@ fn rollback_from_safety(db_path: &Path, safety_path: &Path) -> BistreResult<Conn
     };
     let mut src = std::fs::File::open(safety_path).map_err(map_rb("open_safety"))?;
     let tmp = unique_sibling_tmp(db_path);
-    let mut guard = TempFileGuard::new(tmp.clone());
+    let mut guard = SqliteTempFileGuard::new(tmp.clone());
     let mut dst = open_private_new_file(&tmp).map_err(map_rb("create_tmp"))?;
     std::io::copy(&mut src, &mut dst).map_err(map_rb("copy_safety"))?;
     dst.sync_all().map_err(map_rb("sync_tmp"))?;

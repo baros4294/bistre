@@ -325,7 +325,7 @@ impl crate::InProcessEngine {
         leaf_node_id: String,
         draft: String,
     ) -> bistre_protocol::BistreResult<crate::ContextBreakdown> {
-        let prices = self.pricing.snapshot();
+        let prices = self.pricing().snapshot();
         let key = (
             thread_id.clone(),
             leaf_node_id.clone(),
@@ -396,7 +396,7 @@ impl crate::InProcessEngine {
         if spoken.requires_api_key() && keys.is_empty() {
             return None;
         }
-        let prices = self.pricing.snapshot();
+        let prices = self.pricing().snapshot();
         let rates = prices.lookup(&crate::registry::CatalogScope::of(&spoken), &model);
         let wired = crate::media_gen::chat_wire_for(spoken, rates.as_ref());
         let overrides = crate::ok_opt(crate::provider_prefs::load_provider_overrides(

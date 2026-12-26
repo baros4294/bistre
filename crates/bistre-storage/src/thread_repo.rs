@@ -239,6 +239,21 @@ impl StorageHandle {
         crate::thread_queries::list_threads_on(&*self.open_reader()?, workspace_id)
     }
 
+    /// Lists a bounded page of threads ordered pinned first, then newest-updated first.
+    pub fn list_threads_page(
+        &self,
+        workspace_id: Option<&str>,
+        limit: usize,
+        offset: usize,
+    ) -> BistreResult<Vec<ThreadSummary>> {
+        crate::thread_queries::list_threads_page_on(
+            &*self.open_reader()?,
+            workspace_id,
+            limit,
+            offset,
+        )
+    }
+
     /// Appends a new canonical DAG node to `thread_id`, updating `active_head_node_id` and `updated_at_ms` atomically.
     pub fn append_node(
         &self,

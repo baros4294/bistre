@@ -177,13 +177,25 @@ Widget buildRewindFileCard(
       t.statusOk,
     ),
   };
+  final callId = 'rewind:${file.filePath}';
+  final counts = !file.isBinary && file.diffText.isNotEmpty
+      ? memoizedDiffLineCounts(callId, file.diffText)
+      : null;
+  final hasCounts = counts != null && (counts.added > 0 || counts.removed > 0);
   return BistreSpacing.only(b: 8).pad(
     FolioSurface(
       child: bistreColumn([
         bistreRow(
           [
-            BistreUiIcon.document.glyph(13, color),
-            InkText.label(file.filePath, singleLine: true).exp,
+            bistreRow([
+              BistreUiIcon.document.glyph(13, color),
+              InkText.label(
+                file.filePath,
+                singleLine: true,
+                textDirection: TextDirection.ltr,
+              ).flexible,
+              if (hasCounts) buildDiffLineCountsBadge(t, l, counts),
+            ], spacing: 6).exp,
             bistrePanel(
               BistreHsv.blendOver(
                 color.withValues(alpha: t.isDark ? 0.16 : 0.10),
@@ -198,7 +210,7 @@ Widget buildRewindFileCard(
               ),
             ),
           ],
-          spacing: 6,
+          spacing: 8,
           max: true,
         ),
         if (file.hasExternalConflict)
@@ -230,8 +242,11 @@ Widget buildRewindFileCard(
         else if (file.diffText.isNotEmpty)
           ToolDiffViewer(
             diffText: file.diffText,
-            callId: 'rewind:${file.filePath}',
+            callId: callId,
+            filePath: file.filePath,
             maxHeight: 200,
+            showHeader: false,
+            showModeToggle: false,
           ),
       ], spacing: 8),
     ),

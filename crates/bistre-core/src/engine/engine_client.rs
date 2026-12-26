@@ -75,6 +75,7 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating fn set_threads_pinned_batch(thread_ids: Vec<String>, is_pinned: bool) -> u32;
             Reply Mutating fn delete_threads_batch(thread_ids: Vec<String>) -> u32;
             Reply Idempotent fn list_threads(workspace_id: Option<String>) -> Vec<ThreadSummary>;
+            Reply Idempotent fn list_threads_page(workspace_id: Option<String>, limit: usize, offset: usize) -> Vec<ThreadSummary>;
             Reply Mutating fn append_node(thread_id: String, parent_id: Option<String>, role: NodeRole, content: String, provider_meta_json: Option<String>) -> NodeRecord;
             Work Mutating fn send_and_stream_reply(thread_id: String, parent_id: Option<String>, user_content: String) -> NodeRecord;
             Work Mutating fn send_and_stream_reply_with_attachments(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>) -> NodeRecord;

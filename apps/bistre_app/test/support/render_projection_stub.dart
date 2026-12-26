@@ -83,6 +83,15 @@ EngineRenderProjection buildStubRenderProjection(
         final ans = visible[end];
         final am = parsed[end];
         final toolCount = steps.where((s) => s.kind == 'tool_call').length;
+        final style = _styleOf(
+          ans,
+          am,
+          pinnedReplies: pinnedReplies,
+          excludedIds: excludedIds,
+          pinnedStart: pinnedStart,
+          isLast: end == visible.length - 1,
+          isStreaming: req.isStreaming,
+        );
         rows.add(
           EngineRenderRow(
             key: 'turn:${ans.id}',
@@ -96,16 +105,14 @@ EngineRenderProjection buildStubRenderProjection(
             body: ans.content,
             attachments: ans.attachments,
             providerMetaJson: ans.providerMetaJson,
-            branchPager: pagers[ans.id],
-            style: _styleOf(
-              ans,
-              am,
-              pinnedReplies: pinnedReplies,
-              excludedIds: excludedIds,
-              pinnedStart: pinnedStart,
-              isLast: end == visible.length - 1,
-              isStreaming: req.isStreaming,
+            actions: _assistantActions(
+              idle: !req.isStreaming,
+              isIncomplete: style.isIncomplete,
+              hasPager: pagers[ans.id] != null,
+              hasBody: ans.content.trim().isNotEmpty,
             ),
+            branchPager: pagers[ans.id],
+            style: style,
             turn: EngineRenderTurn(
               steps: steps,
               totalDurationMs: durMs,
@@ -281,6 +288,22 @@ EngineRenderRow _singleRow(
       : null;
   final body = n.content;
   final contextChips = n.contextChips;
+  final hasBody = body.trim().isNotEmpty;
+  final hasPager = pagers[n.id] != null;
+  final actions = switch (kind) {
+    'user_message' => _userActions(
+      idle: !req.isStreaming,
+      hasPager: hasPager,
+      hasBody: hasBody,
+    ),
+    'assistant_turn' => _assistantActions(
+      idle: !req.isStreaming,
+      isIncomplete: style.isIncomplete,
+      hasPager: hasPager,
+      hasBody: hasBody,
+    ),
+    _ => const <String>[],
+  };
   return EngineRenderRow(
     key: 'node:${n.id}',
     kind: kind,
@@ -294,11 +317,59 @@ EngineRenderRow _singleRow(
     contextChips: contextChips,
     attachments: n.attachments,
     providerMetaJson: n.providerMetaJson,
+    actions: actions,
     branchPager: pagers[n.id],
     style: style,
     turn: turn,
   );
 }
+
+List<String> _userActions({
+  required bool idle,
+  required bool hasPager,
+  required bool hasBody,
+}) => <String>[
+  'copy',
+  'pin_reply',
+  'inspect_turn',
+  if (hasBody) 'copy_plain',
+  if (hasPager) 'branch_switch',
+  if (idle) ...[
+    'edit',
+    'regenerate',
+    'delete',
+    'pin_context',
+    'toggle_exclude',
+    'branch_new_chat',
+    if (hasBody) 'translate',
+  ],
+];
+
+List<String> _assistantActions({
+  required bool idle,
+  required bool isIncomplete,
+  required bool hasPager,
+  required bool hasBody,
+}) => <String>[
+  'copy',
+  'pin_reply',
+  'reply',
+  'speak',
+  'inspect_turn',
+  if (hasBody) ...['copy_plain', 'save_skill'],
+  if (hasPager) 'branch_switch',
+  if (idle) ...[
+    'edit',
+    'regenerate',
+    'regenerate_with_model',
+    'delete',
+    'pin_context',
+    'toggle_exclude',
+    'branch_new_chat',
+    if (hasBody) 'translate',
+    if (isIncomplete) 'continue',
+  ],
+];
 
 List<EngineRenderStep> _collectSteps(
   List<EngineNode> nodes,

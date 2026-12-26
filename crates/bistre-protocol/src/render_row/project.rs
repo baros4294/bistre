@@ -426,6 +426,7 @@ fn build_basic_node_row(
             .get(idx)
             .and_then(Option::as_ref)
             .is_some(),
+        !node.content.trim().is_empty(),
     );
     let (context_chips, body) = if node.role == NodeRole::User {
         (meta.context_chips.clone(), node.content.clone())

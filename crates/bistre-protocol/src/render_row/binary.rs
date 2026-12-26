@@ -119,7 +119,15 @@ const fn action_to_u8(a: RenderRowAction) -> u8 {
         RenderRowAction::ApprovePlan => 10,
         RenderRowAction::RevisePlan => 11,
         RenderRowAction::AnswerQuestion => 12,
-        RenderRowAction::Unknown => 13,
+        RenderRowAction::CopyPlain => 13,
+        RenderRowAction::Reply => 14,
+        RenderRowAction::Translate => 15,
+        RenderRowAction::SaveSkill => 16,
+        RenderRowAction::BranchNewChat => 17,
+        RenderRowAction::InspectTurn => 18,
+        RenderRowAction::Speak => 19,
+        RenderRowAction::RegenerateWithModel => 20,
+        RenderRowAction::Unknown => 21,
     }
 }
 
@@ -138,6 +146,14 @@ const fn action_from_u8(v: u8) -> RenderRowAction {
         10 => RenderRowAction::ApprovePlan,
         11 => RenderRowAction::RevisePlan,
         12 => RenderRowAction::AnswerQuestion,
+        13 => RenderRowAction::CopyPlain,
+        14 => RenderRowAction::Reply,
+        15 => RenderRowAction::Translate,
+        16 => RenderRowAction::SaveSkill,
+        17 => RenderRowAction::BranchNewChat,
+        18 => RenderRowAction::InspectTurn,
+        19 => RenderRowAction::Speak,
+        20 => RenderRowAction::RegenerateWithModel,
         _ => RenderRowAction::Unknown,
     }
 }
@@ -420,7 +436,7 @@ fn read_row(r: &mut BinReader<'_>) -> BistreResult<RenderRow> {
     let attachments = read_attachments(r)?;
     let provider_meta_json = r.read_opt_string()?;
     let action_len = read_len(r)?;
-    let mut actions = Vec::with_capacity(action_len.min(16));
+    let mut actions = Vec::with_capacity(action_len.min(24));
     for _ in 0..action_len {
         actions.push(action_from_u8(r.read_u8()?));
     }

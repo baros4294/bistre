@@ -433,7 +433,7 @@ impl crate::InProcessEngine {
             self.resolve_execution_target(&settings, &thread, assistant.as_ref(), (None, None))?;
         let adv = provider_prefs::load_provider_advanced(&self.storage, &provider.id);
         let spoken = adv.speaking(&provider);
-        let prices = self.pricing.snapshot();
+        let prices = self.pricing().snapshot();
         let rates = prices.lookup(&crate::registry::CatalogScope::of(&spoken), &model);
         let wired = media_gen::chat_wire_for(spoken, rates.as_ref());
         let overrides = provider_prefs::load_provider_overrides(&self.storage, &provider.id)?;

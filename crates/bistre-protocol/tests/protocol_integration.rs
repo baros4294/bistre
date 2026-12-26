@@ -657,6 +657,32 @@ fn custom_deserialize_protocol_types_round_trip() -> TestResult {
         assert_rt(&ev)?;
     }
 
+    for action in [
+        RenderRowAction::Copy,
+        RenderRowAction::CopyPlain,
+        RenderRowAction::Edit,
+        RenderRowAction::Reply,
+        RenderRowAction::Regenerate,
+        RenderRowAction::RegenerateWithModel,
+        RenderRowAction::Continue,
+        RenderRowAction::Delete,
+        RenderRowAction::BranchSwitch,
+        RenderRowAction::BranchNewChat,
+        RenderRowAction::PinContext,
+        RenderRowAction::PinReply,
+        RenderRowAction::ToggleExclude,
+        RenderRowAction::Translate,
+        RenderRowAction::SaveSkill,
+        RenderRowAction::InspectTurn,
+        RenderRowAction::Speak,
+        RenderRowAction::UnfoldBranch,
+        RenderRowAction::ApprovePlan,
+        RenderRowAction::RevisePlan,
+        RenderRowAction::AnswerQuestion,
+    ] {
+        assert_rt(&action)?;
+    }
+
     Ok(())
 }
 

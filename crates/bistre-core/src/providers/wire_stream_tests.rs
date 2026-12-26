@@ -1421,7 +1421,19 @@ fn finish_stream_blocks_retry_after_server_tool_but_retries_clean_stream()
 fn single_stream_retry_predicate_structural_guard() {
     let sources = [
         ("transport.rs", include_str!("client/transport.rs")),
-        ("error_policy.rs", include_str!("error_policy.rs")),
+        ("error_policy/mod.rs", include_str!("error_policy/mod.rs")),
+        (
+            "error_policy/classify.rs",
+            include_str!("error_policy/classify.rs"),
+        ),
+        (
+            "error_policy/heals.rs",
+            include_str!("error_policy/heals.rs"),
+        ),
+        (
+            "error_policy/mutate.rs",
+            include_str!("error_policy/mutate.rs"),
+        ),
         ("long_decode.rs", include_str!("../context/long_decode.rs")),
         (
             "wire_replay.rs",
