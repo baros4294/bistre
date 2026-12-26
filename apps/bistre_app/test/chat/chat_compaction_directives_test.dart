@@ -130,7 +130,7 @@ void main() {
       await tapVisible(t, dismiss);
       expect(find.text(s.t(L10nKey.composerSideTitle)), findsNothing);
       await tapVisible(t, iconButtonByLabel(s.t(L10nKey.chatActionMore)).last);
-      await tapVisible(t, iconButtonByLabel(s.t(L10nKey.chatTurnDetails)));
+      await tapVisible(t, find.text(s.t(L10nKey.chatTurnDetails)));
       for (final k in const [
         L10nKey.chatTurnRawRequest,
         L10nKey.chatTurnRawResponse,
@@ -166,7 +166,7 @@ void main() {
       await s.controller.selectThread(gw2.threads.first.id);
       await pumpFrames(t, 6);
       await tapVisible(t, iconButtonByLabel(s.t(L10nKey.chatActionMore)).last);
-      await tapVisible(t, iconButtonByLabel(s.t(L10nKey.chatTurnDetails)));
+      await tapVisible(t, find.text(s.t(L10nKey.chatTurnDetails)));
       expect(find.text(s.t(L10nKey.chatTurnRawGone)), findsOne);
       expect(find.text(s.t(L10nKey.chatTurnRawRequest)), findsNothing);
     });
@@ -657,11 +657,14 @@ void main() {
           t,
           iconButtonByLabel(s.t(L10nKey.chatActionMore)).last,
         );
-        final pickerBtns = iconButtonByLabel(
-          s.t(L10nKey.chatActionRegenerateWithModel),
+        expect(
+          iconButtonByLabel(s.t(L10nKey.chatActionRegenerateWithModel)),
+          findsOneWidget,
         );
-        expect(pickerBtns, findsOneWidget);
-        await tapVisible(t, pickerBtns);
+        await tapVisible(
+          t,
+          find.text(s.t(L10nKey.chatActionRegenerateWithModel)),
+        );
         expect(find.byType(ModelPickerPopover), findsOneWidget);
         await t.tapAt(const Offset(4, 4));
         await pumpFrames(t, 2);

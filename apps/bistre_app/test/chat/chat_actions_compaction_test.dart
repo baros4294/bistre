@@ -91,20 +91,18 @@ void main() {
     await _open(t, gw, (s) async {
       final reply = s.controller.visibleBranchNodes.last;
       await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionMore)).last);
-      await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionExcludeContext)));
+      await _tap(t, find.text(s.t(L10nKey.chatActionExcludeContext)));
       expect(s.controller.sessionOpsController.isExcluded(reply.id), isTrue);
       expect(find.text(s.t(L10nKey.chatExcludedNote)), findsOne);
       final left = gw.callsTo('setNodeExcluded').single;
       expect((left.args['nodeId'], left.args['excluded']), (reply.id, true));
-      await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionIncludeContext)));
+      await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionMore)).last);
+      await _tap(t, find.text(s.t(L10nKey.chatActionIncludeContext)));
       expect(s.controller.sessionOpsController.isExcluded(reply.id), isFalse);
       expect(find.text(s.t(L10nKey.chatExcludedNote)), findsNothing);
 
-      final editBtn = iconButtonByLabel(s.t(L10nKey.chatActionEditReply));
-      if (editBtn.evaluate().isEmpty) {
-        await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionMore)).last);
-      }
-      await _tap(t, editBtn);
+      await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionMore)).last);
+      await _tap(t, find.text(s.t(L10nKey.chatActionEditReply)));
       await t.enterText(_ed('Porto.'), 'Porto, then Braga.');
       await _tap(t, _btn(s.t(L10nKey.chatActionSaveVersion)));
       expect(gw.callsTo('editReply').single.args['nodeId'], reply.id);
@@ -150,7 +148,7 @@ void main() {
     await _open(t, gw, (s) async {
       final src = s.controller.activeThread?.id;
       await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionMore)).last);
-      await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionBranchNewChat)));
+      await _tap(t, find.text(s.t(L10nKey.chatActionBranchNewChat)));
       expect(gw.callsTo('forkThread').single.args['threadId'], src);
       expect(s.controller.activeThread?.id, isNot(src));
       expect(_texts(s), ['Where to?', 'Lisbon.', 'And then?', 'Porto.']);

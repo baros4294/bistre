@@ -170,6 +170,7 @@ List<ContextMenuEntry> buildPassageMenuEntries({
       ?entry(L10nKey.chatActionEditReply, BistreUiIcon.edit, onStartEdit),
     ?entry(exKey, exIcon, w.onToggleExcluded),
     ?entry(L10nKey.chatActionCopy, BistreUiIcon.copy, w.onCopy),
+    ?entry(L10nKey.chatActionCopyPlain, BistreUiIcon.document, w.onCopyPlain),
     ?entry(L10nKey.chatActionRegenerate, BistreUiIcon.refresh, w.onRegenerate),
     if (isAssistant)
       ?entry(
@@ -185,6 +186,11 @@ List<ContextMenuEntry> buildPassageMenuEntries({
         BistreUiIcon.bookOpen,
         w.onSaveAsSkill,
       ),
+    ?entry(
+      L10nKey.chatActionBranchNewChat,
+      BistreUiIcon.newChat,
+      w.onBranchNewChat,
+    ),
     ?entry(L10nKey.chatTurnDetails, BistreUiIcon.info, w.onInspectTurnDetails),
     ?entry(
       L10nKey.chatPinContextStart,
@@ -197,56 +203,6 @@ List<ContextMenuEntry> buildPassageMenuEntries({
       w.onDelete,
       destructive: true,
     ),
-  ];
-}
-
-/// Builds the expanded "More" action bar buttons for a [PassageItem].
-List<Widget> buildPassageMoreActions(
-  BistreLocalizationController l10n, {
-  required PassageItem w,
-  required BistreThemeData theme,
-  required bool editing,
-  required VoidCallback onStartEdit,
-}) {
-  final isAssistant = w.node.role == 'assistant';
-  final (exIcon, exKey) = _excludeAction(w.isExcluded);
-  final (pinIcon, pinKey) = _pinAction(w.isPinnedReply);
-  final btn = passageActionBuilder(l10n);
-  return <Widget>[
-    if (isAssistant)
-      ?btn(BistreUiIcon.reply, L10nKey.chatActionReply, w.onReply, size: 14),
-    if (!editing) ...[
-      ?btn(
-        pinIcon,
-        pinKey,
-        w.onTogglePinReply,
-        color: w.isPinnedReply ? theme.accentBrass : theme.inkMuted,
-      ),
-      ?btn(
-        BistreUiIcon.branchTree,
-        L10nKey.chatPinContextStart,
-        w.onToggleContextPin,
-        color: w.isPinnedContextStart ? theme.accentBrass : theme.inkMuted,
-      ),
-      if (isAssistant && w.onEditReply != null)
-        ?btn(BistreUiIcon.edit, L10nKey.chatActionEditReply, onStartEdit),
-      ?btn(exIcon, exKey, w.onToggleExcluded, active: w.isExcluded),
-      ?btn(BistreUiIcon.globe, L10nKey.chatActionTranslate, w.onTranslate),
-      if (isAssistant)
-        ?btn(
-          BistreUiIcon.bookOpen,
-          L10nKey.chatActionSaveSkill,
-          w.onSaveAsSkill,
-        ),
-      ?btn(
-        BistreUiIcon.newChat,
-        L10nKey.chatActionBranchNewChat,
-        w.onBranchNewChat,
-      ),
-      ?btn(BistreUiIcon.trash, L10nKey.chatActionDelete, w.onDelete, size: 14),
-    ],
-    ?btn(BistreUiIcon.info, L10nKey.chatTurnDetails, w.onInspectTurnDetails),
-    ?btn(BistreUiIcon.document, L10nKey.chatActionCopyPlain, w.onCopyPlain),
   ];
 }
 
