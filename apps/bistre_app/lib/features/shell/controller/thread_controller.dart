@@ -598,13 +598,18 @@ class ThreadController {
     String? assistantId,
     String? projectId,
   }) => _folio.guardVoid(() async {
+    final requested = assistantId ?? _folio.activeAssistantId;
+    final resolvedAssistantId =
+        _cat.assistants.isEmpty || _cat.assistants.any((a) => a.id == requested)
+        ? requested
+        : _cat.assistants.first.id;
     final created = await _gw.createThread(
       title != null && title.trim().isNotEmpty
           ? title.trim()
           : _ts.defaultThreadTitle,
       'act',
       topic: 'general',
-      assistantId: assistantId ?? _folio.activeAssistantId,
+      assistantId: resolvedAssistantId,
       projectId: projectId,
     );
     if (_ses.disposed) return;
