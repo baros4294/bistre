@@ -661,6 +661,16 @@ jobs:
                 return 1
               fi
             done
+            for pkg in bistre-daemon bistre-ffi; do
+              if cargo tree --locked -p "$pkg" -e normal | grep -Eq '(^| )(reqwest|url|idna|idna_adapter|icu_[a-z0-9_]+|tower-http|async-compression) v'; then
+                echo "ERROR: Forbidden HTTP/ICU4X dependency leaked into $pkg"
+                return 1
+              fi
+            done
+            if cargo tree --locked -p bistre-ffi --features in-process-engine -e normal | grep -Eq '(^| )(reqwest|url|idna|idna_adapter|icu_[a-z0-9_]+|tower-http|async-compression) v'; then
+              echo "ERROR: Forbidden HTTP/ICU4X dependency leaked into bistre-ffi (in-process-engine)"
+              return 1
+            fi
           }
 
           impacted_list=()
@@ -1540,6 +1550,29 @@ jobs:
           fi
           t1="$(date +%s)"
           printf 'Daemon Health Smoke\tpass\t%s\tjust test-rust\tWAL + diag.ok\n' "$((t1 - t0))" >> "$gates_tsv"
+
+          t0="$(date +%s)"
+          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+            max_daemon_bytes=10700000
+            max_ffi_bytes=2621440
+          else
+            max_daemon_bytes=11534336
+            max_ffi_bytes=3145728
+          fi
+          daemon_bytes="$(wc -c < "$daemon_bin" | tr -d '[:space:]')"
+          ffi_bytes="$(wc -c < "$ffi_lib" | tr -d '[:space:]')"
+          echo "Binary size ratchet: ${daemon_bin}=${daemon_bytes} bytes (max ${max_daemon_bytes}), ${ffi_lib}=${ffi_bytes} bytes (max ${max_ffi_bytes})"
+          if [ "$daemon_bytes" -gt "$max_daemon_bytes" ] || [ "$ffi_bytes" -gt "$max_ffi_bytes" ]; then
+            t1="$(date +%s)"
+            printf 'Binary Size Ratchet\tfail\t%s\tcargo build --profile release-daemon -p bistre-daemon\tdaemon=%s (max %s) ffi=%s (max %s)\n' \
+              "$((t1 - t0))" "$daemon_bytes" "$max_daemon_bytes" "$ffi_bytes" "$max_ffi_bytes" >> "$gates_tsv"
+            printf 'Binary size ratchet exceeded: daemon=%s (max %s), ffi=%s (max %s)\n' \
+              "$daemon_bytes" "$max_daemon_bytes" "$ffi_bytes" "$max_ffi_bytes" > "$fail_log"
+            exit 1
+          fi
+          t1="$(date +%s)"
+          printf 'Binary Size Ratchet\tpass\t%s\tcargo build --profile release-daemon -p bistre-daemon\tdaemon=%sB ffi=%sB\n' \
+            "$((t1 - t0))" "$daemon_bytes" "$ffi_bytes" >> "$gates_tsv"
       - name: Save cached desktop release Rust binaries on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

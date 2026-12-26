@@ -92,7 +92,7 @@ struct PreparedStt {
 #[derive(Clone, Copy)]
 struct SttRunner<'a> {
     storage: &'a StorageHandle,
-    client: &'a reqwest::Client,
+    client: &'a crate::http_clients::HttpClient,
     stt: Option<&'a PreparedStt>,
     policy: FallbackPolicy,
     stt_sem: &'a Semaphore,
@@ -106,7 +106,7 @@ struct SttRunner<'a> {
 )]
 pub(crate) async fn prepare_history_media_fallbacks(
     storage: &StorageHandle,
-    client: &reqwest::Client,
+    client: &crate::http_clients::HttpClient,
     data_dir: &Path,
     dialect: ProviderDialect,
     base_url: &str,
@@ -282,7 +282,7 @@ fn apply_node_fallback_updates(
 }
 
 async fn call_stt_trimmed(
-    client: &reqwest::Client,
+    client: &crate::http_clients::HttpClient,
     stt: &PreparedStt,
     att: &StoredAttachment,
     bytes: &[u8],
@@ -313,7 +313,7 @@ async fn call_stt_trimmed(
 
 async fn reserve_and_transcribe(
     storage: &StorageHandle,
-    client: &reqwest::Client,
+    client: &crate::http_clients::HttpClient,
     stt: &PreparedStt,
     catalog_rates: Option<ModelRates>,
     att: &StoredAttachment,
@@ -397,7 +397,7 @@ async fn transcribe_audio_cached(
 )]
 pub(crate) async fn transcribe_ephemeral_wav(
     storage: &StorageHandle,
-    client: &reqwest::Client,
+    client: &crate::http_clients::HttpClient,
     provider: &ProviderProfile,
     keys: &KeyRing,
     model: &str,

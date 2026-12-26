@@ -7,8 +7,8 @@
 
 use crate::tools::ToolExecutionOutput;
 use bistre_protocol::{BistreResult, ToolRiskTier};
+use http::header::{ACCEPT, HeaderMap, HeaderValue};
 use regex::Regex;
-use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
 use std::sync::LazyLock;
 use std::time::Instant;
 
@@ -379,7 +379,7 @@ fn convert_links(html: &str, base_url: &str) -> String {
     let Some(re) = RE_LINK.as_ref() else {
         return html.to_owned();
     };
-    let parsed_base = reqwest::Url::parse(base_url);
+    let parsed_base = crate::url_parse::Url::parse(base_url);
     re.replace_all(html, |caps: &regex::Captures<'_>| {
         let decoded = decode_html_entities(caps.get(1).map_or("", |m| m.as_str()));
         let href: String = decoded.chars().filter(|c| !c.is_ascii_control()).collect();
@@ -393,7 +393,7 @@ fn convert_links(html: &str, base_url: &str) -> String {
         }
         let parsed = match parsed_base.as_ref() {
             Ok(base) => base.join(href),
-            Err(_) => reqwest::Url::parse(href),
+            Err(_) => crate::url_parse::Url::parse(href),
         };
         match parsed {
             Ok(u) if matches!(u.scheme(), "http" | "https") => format!("[{label}]({u})"),

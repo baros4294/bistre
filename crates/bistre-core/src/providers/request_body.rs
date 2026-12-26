@@ -4,7 +4,7 @@ use crate::media_wire::PickWire;
 use crate::providers::{StreamRequestOptions, WireRequest};
 use crate::registry::Modality;
 use bistre_protocol::{GenerationParams, NodeRecord, ProviderDialect, ReasoningEffort};
-use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
+use http::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
@@ -142,7 +142,7 @@ pub(crate) fn wire(
     let headers = stream_headers(dialect, &url, options);
     WireRequest {
         dialect,
-        method: reqwest::Method::POST,
+        method: http::Method::POST,
         url,
         headers,
         body: Some(body),
@@ -183,7 +183,7 @@ pub(crate) fn build_stream_request(
 }
 
 fn is_official_openai_base(base: &str) -> bool {
-    reqwest::Url::parse(base).is_ok_and(|u| {
+    crate::url_parse::Url::parse(base).is_ok_and(|u| {
         u.host_str()
             .is_some_and(|h| h.eq_ignore_ascii_case("api.openai.com"))
     })

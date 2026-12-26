@@ -7,21 +7,23 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
-use reqwest::{Method, StatusCode, Url};
+use http::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
+use http::{Method, StatusCode};
 use serde_json::Value;
 
+use crate::http_clients::{HttpClient, HttpResponse};
 use crate::mcp::client::{MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, json_rpc_result};
 use crate::mcp::mcp_support::{CancellationToken, mcp_err};
 use crate::ssrf::{PublicBody, PublicWebTransport};
 use crate::tool_spill::{err_blocked, err_internal, err_invalid};
+use crate::url_parse::Url;
 
 const MCP_SESSION_HEADER: &str = "Mcp-Session-Id";
 
 /// HTTP transport for user-configured MCP servers.
 #[derive(Debug, Clone)]
 pub struct McpHttpTransport {
-    local: Arc<OnceLock<Result<reqwest::Client, BistreError>>>,
+    local: Arc<OnceLock<Result<HttpClient, BistreError>>>,
     public: PublicWebTransport,
 }
 
@@ -44,7 +46,7 @@ impl McpHttpTransport {
         }
     }
 
-    fn local_client(&self) -> BistreResult<&reqwest::Client> {
+    fn local_client(&self) -> BistreResult<&HttpClient> {
         self.local
             .get_or_init(|| {
                 crate::http_clients::loopback_client(Duration::from_secs(5), MCP_CALL_TIMEOUT)
@@ -55,14 +57,14 @@ impl McpHttpTransport {
     }
 
     /// Sends a JSON `POST` (when `body` is `Some`) or SSE resume `GET` (when `body` is `None`),
-    /// returning the raw streaming `reqwest::Response` limited to `max_open`.
+    /// returning the raw streaming [`HttpResponse`] limited to `max_open`.
     pub(super) async fn open_json_response(
         &self,
         url: &str,
-        headers: HeaderMap,
+        mut headers: HeaderMap,
         body: Option<&Value>,
         max_open: Duration,
-    ) -> BistreResult<reqwest::Response> {
+    ) -> BistreResult<HttpResponse> {
         let parsed = validate_remote_mcp_url(url, true)?;
         if !crate::net::is_loopback_url(parsed.as_str()) {
             return self
@@ -72,7 +74,14 @@ impl McpHttpTransport {
         }
         let client = self.local_client()?;
         let req = match body {
-            Some(payload) => client.post(parsed).json(payload),
+            Some(payload) => {
+                let bytes =
+                    serde_json::to_vec(payload).map_err(|_| err_invalid("mcp_json_encode"))?;
+                if !headers.contains_key(CONTENT_TYPE) {
+                    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+                }
+                client.post(parsed).body(bytes)
+            }
             None => client.get(parsed),
         };
         req.headers(headers)
@@ -88,7 +97,7 @@ impl McpHttpTransport {
         url: &str,
         headers: HeaderMap,
         body: &Value,
-    ) -> BistreResult<reqwest::Response> {
+    ) -> BistreResult<HttpResponse> {
         self.open_json_response(
             url,
             headers,
@@ -174,7 +183,7 @@ pub(super) fn mcp_headers(
         let clean: String = tok.chars().filter(|c| !c.is_control()).collect();
         let val = HeaderValue::from_str(&format!("Bearer {clean}"))
             .map_err(|_| err_invalid("mcp_bearer_not_a_header_value"))?;
-        headers.insert(reqwest::header::AUTHORIZATION, val);
+        headers.insert(AUTHORIZATION, val);
     }
     Ok(headers)
 }
@@ -220,7 +229,7 @@ pub(super) fn handle_http_error(
 }
 
 async fn next_http_chunk(
-    resp: &mut reqwest::Response,
+    resp: &mut HttpResponse,
     timeout: Duration,
     cancel: &CancellationToken,
     read_detail: &'static str,
@@ -241,7 +250,7 @@ async fn next_http_chunk(
 }
 
 pub(super) async fn read_http_body_bounded(
-    mut resp: reqwest::Response,
+    mut resp: HttpResponse,
     max_bytes: usize,
     timeout: Duration,
     cancel: &CancellationToken,
@@ -269,7 +278,7 @@ pub(super) async fn read_http_body_bounded(
 /// returning as soon as `expected_id` arrives under per-chunk idle timeout, cancellation, and
 /// hard byte cap. Captures any SSE `id:` into `last_event_id` for `Last-Event-ID` resumption.
 pub(super) async fn stream_mcp_sse_response(
-    mut resp: reqwest::Response,
+    mut resp: HttpResponse,
     expected_id: Option<u64>,
     server_id: &str,
     cancel: &CancellationToken,
