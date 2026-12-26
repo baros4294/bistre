@@ -598,16 +598,17 @@ jobs:
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
           New-Item -Path $key -Force | Out-Null
           Set-ItemProperty -Path $key -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -Type DWord -Force
-      - name: Restore cached bistre-tool binary
+      - name: Restore cached bistre-tool binary (Linux)
         id: tool-bin-cache
+        if: runner.os == 'Linux'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: target/release/bistre-tool*
+          path: target/release/bistre-tool
           key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
       - name: Setup Rust toolchain, lint cache, and cargo-deny
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          components: rustfmt,clippy
+          components: ${{ runner.os == 'Linux' && 'rustfmt,clippy' || 'clippy' }}
           cache-shared-key: rust-lint-v2-${{ matrix.os }}
           cache-workspace-crates: "false"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
@@ -629,12 +630,8 @@ jobs:
           : > "$gates_tsv"
           : > "$fail_log"
 
-          tool_ext=""
-          if [ "$RUNNER_OS_NAME" = "Windows" ]; then
-            tool_ext=".exe"
-          fi
-          tool_bin="target/release/bistre-tool${tool_ext}"
-          if [ ! -x "$tool_bin" ]; then
+          tool_bin="target/release/bistre-tool"
+          if [ "$RUNNER_OS_NAME" = "Linux" ] && [ ! -x "$tool_bin" ]; then
             echo "::group::Build bistre-tool (release)"
             cargo build --locked --release -p bistre-tool
             echo "::endgroup::"
@@ -697,27 +694,34 @@ jobs:
             done
           fi
 
-          # Run non-building lints/audits in parallel with Clippy checks (which share target/ lock).
-          run_par_gate "rust_fmt" "Rust Format" "cargo fmt --all -- --check" \
-            cargo fmt --all -- --check &
-          pid_fmt=$!
-
+          # Run OS-agnostic checks only on Linux (already gated on ubuntu-24.04) so Windows runs
+          # only Windows-specific Clippy/target checks.
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+            run_par_gate "rust_fmt" "Rust Format" "cargo fmt --all -- --check" \
+              cargo fmt --all -- --check &
+            pid_fmt=$!
+
             run_par_gate "cargo_deny" "Cargo Deny" "cargo deny --locked check" \
               cargo deny --locked check &
             pid_deny=$!
+
+            run_par_gate "crate_bounds" "Crate Boundaries" "just lint-rust" \
+              run_crate_boundaries &
+            pid_bounds=$!
+
+            run_par_gate "ffi_iso" "FFI Isolation Gate" "bistre-tool ffi-isolation" \
+              "./${tool_bin}" ffi-isolation &
+            pid_ffi_iso=$!
           else
+            printf 'Rust Format\tskip\t0\tcargo fmt --all -- --check\tLinux only\n' > "${par_dir}/rust_fmt.tsv"
             printf 'Cargo Deny\tskip\t0\tcargo deny --locked check\tLinux only\n' > "${par_dir}/cargo_deny.tsv"
+            printf 'Crate Boundaries\tskip\t0\tjust lint-rust\tLinux only\n' > "${par_dir}/crate_bounds.tsv"
+            printf 'FFI Isolation Gate\tskip\t0\tbistre-tool ffi-isolation\tLinux only\n' > "${par_dir}/ffi_iso.tsv"
+            pid_fmt=""
             pid_deny=""
+            pid_bounds=""
+            pid_ffi_iso=""
           fi
-
-          run_par_gate "crate_bounds" "Crate Boundaries" "just lint-rust" \
-            run_crate_boundaries &
-          pid_bounds=$!
-
-          run_par_gate "ffi_iso" "FFI Isolation Gate" "bistre-tool ffi-isolation" \
-            "./${tool_bin}" ffi-isolation &
-          pid_ffi_iso=$!
 
           (
             rc_clippy=0
@@ -736,11 +740,11 @@ jobs:
           ) &
           pid_clippy=$!
 
-          rc_fmt=0; wait "$pid_fmt" || rc_fmt=$?
+          rc_fmt=0; if [ -n "$pid_fmt" ]; then wait "$pid_fmt" || rc_fmt=$?; fi
           rc_clippy=0; wait "$pid_clippy" || rc_clippy=$?
           rc_deny=0; if [ -n "$pid_deny" ]; then wait "$pid_deny" || rc_deny=$?; fi
-          rc_bounds=0; wait "$pid_bounds" || rc_bounds=$?
-          rc_ffi_iso=0; wait "$pid_ffi_iso" || rc_ffi_iso=$?
+          rc_bounds=0; if [ -n "$pid_bounds" ]; then wait "$pid_bounds" || rc_bounds=$?; fi
+          rc_ffi_iso=0; if [ -n "$pid_ffi_iso" ]; then wait "$pid_ffi_iso" || rc_ffi_iso=$?; fi
 
           emit_par() {
             local id="$1" title="$2" rc="$3"
@@ -1440,16 +1444,28 @@ jobs:
             target/release/libbistre_ffi.so
             target/release/bistre_ffi.dll
           key: bistre-desktop-rust-bin-v2-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
-      - name: Restore cached bistre-tool binary
+      - name: Restore cached bistre-tool binary (Linux)
         id: bistre-tool-bin-cache
+        if: runner.os == 'Linux'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: target/release/bistre-tool*
+          path: target/release/bistre-tool
           key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
-      - name: Setup Rust toolchain (desktop release fallback)
-        if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true' || steps.bistre-tool-bin-cache.outputs.cache-hit != 'true'
+      - name: Restore cached bistre-tool binary (Windows)
+        id: bistre-tool-win-bin-cache
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/release/bistre-tool.exe
+          key: bistre-tool-win-bin-v1-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
+      - name: Setup Rust toolchain and desktop release dependency cache (fallback)
+        if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true' || (runner.os == 'Linux' && steps.bistre-tool-bin-cache.outputs.cache-hit != 'true') || (runner.os == 'Windows' && steps.bistre-tool-win-bin-cache.outputs.cache-hit != 'true')
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-      - name: Build release daemon & FFI library and smoke-test daemon
+        with:
+          cache-shared-key: rust-desktop-release-v1-${{ matrix.os }} # shared read-only with release.yml on Windows (identical release-daemon/release-ffi flags)
+          cache-workspace-crates: "false"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+      - name: Build release daemon/FFI and Flutter release bundle in parallel, and smoke-test daemon
         shell: bash
         env:
           RUNNER_OS_NAME: ${{ runner.os }}
@@ -1458,7 +1474,9 @@ jobs:
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
-          mkdir -p "$ci_dir"
+          par_dir="${ci_dir}/desktop-par"
+          rm -rf "$par_dir"
+          mkdir -p "$ci_dir" "$par_dir"
           gates_tsv="${ci_dir}/gates.tsv"
           fail_log="${ci_dir}/failure.log"
           : > "$gates_tsv"
@@ -1467,23 +1485,25 @@ jobs:
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
             daemon_bin="target/release/bistre-daemon"
             ffi_lib="target/release/libbistre_ffi.so"
+            tool_bin="target/release/bistre-tool"
           else
             daemon_bin="target/release/bistre-daemon.exe"
             ffi_lib="target/release/bistre_ffi.dll"
+            tool_bin="target/release/bistre-tool.exe"
           fi
 
-          if [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" = "true" ] && [ -f "$daemon_bin" ] && [ -f "$ffi_lib" ]; then
-            if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-              chmod 0755 "$daemon_bin"
-            fi
-            printf 'Build Release Daemon & FFI\tskip\t0\tcargo build --locked --profile release-daemon -p bistre-daemon && cargo build --locked --profile release-ffi -p bistre-ffi\tcached binaries\n' >> "$gates_tsv"
-          else
-            t0="$(date +%s)"
-            log_tmp="$(mktemp)"
-            echo "::group::Build bistre-daemon (release-daemon) and bistre-ffi (release-ffi)"
-            set +e
-            (
-              set -euo pipefail
+          # Overlap Rust release builds with Flutter desktop release compilation.
+          rust_log="${par_dir}/rust.log"
+          flutter_log="${par_dir}/flutter.log"
+          t_rust0="$(date +%s)"
+          (
+            set -euo pipefail
+            if [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" = "true" ] && [ -f "$daemon_bin" ] && [ -f "$ffi_lib" ]; then
+              if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+                chmod 0755 "$daemon_bin"
+              fi
+              echo "Using cached release daemon and FFI binaries."
+            else
               if [ "$RUNNER_OS_NAME" = "Linux" ]; then
                 CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
                 RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs" \
@@ -1504,21 +1524,68 @@ jobs:
                 cargo build --locked --profile release-ffi -p bistre-ffi
                 cp -f target/release-ffi/bistre_ffi.dll target/release/bistre_ffi.dll
               fi
-            ) 2>&1 | tee "$log_tmp"
-            rc="${PIPESTATUS[0]}"
-            set -e
-            echo "::endgroup::"
-            t1="$(date +%s)"
-            dur=$((t1 - t0))
-            if [ "$rc" -ne 0 ]; then
-              printf 'Build Release Daemon & FFI\tfail\t%s\tcargo build --locked --profile release-daemon -p bistre-daemon && cargo build --locked --profile release-ffi -p bistre-ffi\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
-              tail -n 60 "$log_tmp" > "$fail_log"
-              rm -f "$log_tmp"
-              exit "$rc"
             fi
-            printf 'Build Release Daemon & FFI\tpass\t%s\tcargo build --locked --profile release-daemon -p bistre-daemon && cargo build --locked --profile release-ffi -p bistre-ffi\tok\n' "$dur" >> "$gates_tsv"
-            rm -f "$log_tmp"
+            if [ ! -f "$tool_bin" ]; then
+              cargo build --locked --release -p bistre-tool
+            fi
+            if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+              chmod 0755 "$tool_bin"
+            fi
+          ) >"$rust_log" 2>&1 &
+          pid_rust=$!
+
+          t_fl0="$(date +%s)"
+          (
+            set -euo pipefail
+            cd apps/bistre_app
+            if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+              flutter build linux --release --no-pub
+            else
+              flutter build windows --release --no-pub
+            fi
+          ) >"$flutter_log" 2>&1 &
+          pid_flutter=$!
+
+          rc_rust=0; wait "$pid_rust" || rc_rust=$?
+          t_rust1="$(date +%s)"
+          rc_flutter=0; wait "$pid_flutter" || rc_flutter=$?
+          t_fl1="$(date +%s)"
+
+          echo "::group::Build bistre-daemon (release-daemon), bistre-ffi (release-ffi), and bistre-tool"
+          cat "$rust_log"
+          echo "::endgroup::"
+          if [ "$rc_rust" -ne 0 ]; then
+            printf 'Build Release Daemon & FFI\tfail\t%s\tcargo build --locked --profile release-daemon -p bistre-daemon && cargo build --locked --profile release-ffi -p bistre-ffi\texit %s\n' "$((t_rust1 - t_rust0))" "$rc_rust" >> "$gates_tsv"
+            tail -n 60 "$rust_log" > "$fail_log"
+            exit "$rc_rust"
+          elif [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" = "true" ]; then
+            printf 'Build Release Daemon & FFI\tskip\t0\tcargo build --locked --profile release-daemon -p bistre-daemon && cargo build --locked --profile release-ffi -p bistre-ffi\tcached binaries\n' >> "$gates_tsv"
+          else
+            printf 'Build Release Daemon & FFI\tpass\t%s\tcargo build --locked --profile release-daemon -p bistre-daemon && cargo build --locked --profile release-ffi -p bistre-ffi\tok\n' "$((t_rust1 - t_rust0))" >> "$gates_tsv"
           fi
+
+          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+            fl_gate="Flutter Linux Release Build"
+            fl_repro="cd apps/bistre_app && flutter build linux --release --no-pub"
+          else
+            fl_gate="Flutter Windows Release Build"
+            fl_repro="cd apps/bistre_app && flutter build windows --release --no-pub"
+          fi
+          echo "::group::${fl_gate}"
+          cat "$flutter_log"
+          echo "::endgroup::"
+          if [ "$rc_flutter" -ne 0 ]; then
+            printf '%s\tfail\t%s\t%s\texit %s\n' "$fl_gate" "$((t_fl1 - t_fl0))" "$fl_repro" "$rc_flutter" >> "$gates_tsv"
+            tail -n 60 "$flutter_log" > "$fail_log"
+            exit "$rc_flutter"
+          fi
+          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+            mkdir -p apps/bistre_app/build/linux/x64/release/bundle/lib
+            cp -f target/release/libbistre_ffi.so apps/bistre_app/build/linux/x64/release/bundle/lib/libbistre_ffi.so
+          else
+            cp -f target/release/bistre_ffi.dll apps/bistre_app/build/windows/x64/runner/Release/bistre_ffi.dll
+          fi
+          printf '%s\tpass\t%s\t%s\tok\n' "$fl_gate" "$((t_fl1 - t_fl0))" "$fl_repro" >> "$gates_tsv"
 
           t0="$(date +%s)"
           forbidden_deps="$(cargo tree --locked -p bistre-daemon -e normal | grep -E '\b(globset|ignore|aho-corasick)\b' || true)"
@@ -1616,7 +1683,13 @@ jobs:
             target/release/libbistre_ffi.so
             target/release/bistre_ffi.dll
           key: bistre-desktop-rust-bin-v2-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
-      - name: Build desktop release bundle and enforce Spec 11 budgets
+      - name: Save cached Windows bistre-tool binary on main
+        if: runner.os == 'Windows' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.bistre-tool-win-bin-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/release/bistre-tool.exe
+          key: bistre-tool-win-bin-v1-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
+      - name: Enforce Spec 11 desktop budgets and run profile perf & platform tests
         shell: bash
         env:
           RUNNER_OS_NAME: ${{ runner.os }}
@@ -1662,19 +1735,11 @@ jobs:
           else
             tool_bin="./target/release/bistre-tool.exe"
           fi
-          if [ ! -f "$tool_bin" ]; then
-            run_gate "Build bistre-tool (release)" "cargo build --locked --release -p bistre-tool" \
-              "Build bistre-tool release binary" no \
-              cargo build --locked --release -p bistre-tool
-          fi
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
             chmod 0755 "$tool_bin"
           fi
 
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            run_gate "Flutter Linux Release Build" "cd apps/bistre_app && flutter build linux --release --no-pub" \
-              "Build Linux release bundle" no \
-              bash -c 'cd apps/bistre_app && flutter build linux --release --no-pub && mkdir -p build/linux/x64/release/bundle/lib && cp -f ../../target/release/libbistre_ffi.so build/linux/x64/release/bundle/lib/libbistre_ffi.so'
             run_gate "Desktop Binary Size Ratchet" "just perf" \
               "Enforce Linux binary and bundle size budgets" yes \
               "$tool_bin" size-check
@@ -1693,9 +1758,6 @@ jobs:
               "Run Linux streaming frame probe (profile)" yes \
               bash -c 'cd apps/bistre_app && xvfb-run -a flutter drive --profile --no-pub -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart'
           else
-            run_gate "Flutter Windows Release Build" "cd apps/bistre_app && flutter build windows --release --no-pub" \
-              "Build Windows release bundle" no \
-              bash -c 'cd apps/bistre_app && flutter build windows --release --no-pub && cp -f ../../target/release/bistre_ffi.dll build/windows/x64/runner/Release/bistre_ffi.dll'
             run_gate "Desktop Binary Size Ratchet" "just perf" \
               "Enforce Windows binary and bundle size budgets" yes \
               "$tool_bin" size-check
@@ -1771,6 +1833,11 @@ jobs:
           cache-shared-key: android-arm64-v3
           cache-workspace-crates: "false"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+      - name: Restore cached bistre-tool binary (read-only from main cache)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/release/bistre-tool
+          key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
       - name: Setup Flutter SDK
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
@@ -1937,7 +2004,7 @@ jobs:
             offline_tried=1
             : > "$log_tmp"
             set +e
-            ./gradlew --offline testDebugUnitTest -Ptarget-platform=android-arm64 \
+            ./gradlew --offline testDebugUnitTest -x compileFlutterBuildDebug -Ptarget-platform=android-arm64 \
               "-Probolectric.dependency.repo.url=${robolectric_repos[0]}" 2>&1 | tee "$log_tmp"
             rc="${PIPESTATUS[0]}"
             set -e
@@ -1950,7 +2017,7 @@ jobs:
             : > "$log_tmp"
             repo_url="${robolectric_repos[$((attempt - 1))]}"
             set +e
-            ./gradlew testDebugUnitTest -Ptarget-platform=android-arm64 \
+            ./gradlew testDebugUnitTest -x compileFlutterBuildDebug -Ptarget-platform=android-arm64 \
               "-Probolectric.dependency.repo.url=${repo_url}" 2>&1 | tee "$log_tmp"
             rc="${PIPESTATUS[0]}"
             set -e
@@ -2082,7 +2149,7 @@ jobs:
           echo "::group::Provision Android SDK & NDK"
           bash .github/scripts/provision-android-sdk.sh
           echo "::endgroup::"
-      - name: Build Android x86_64 emulator release APK
+      - name: Build Android x86_64 emulator release APK and prepare emulator image in parallel
         working-directory: apps/bistre_app
         shell: bash
         env:
@@ -2096,28 +2163,45 @@ jobs:
           : > "$gates_tsv"
           : > "$fail_log"
           t0="$(date +%s)"
-          log_tmp="$(mktemp)"
-          echo "::group::build-android-ffi.sh x86_64 + flutter build apk --release --target-platform android-x64"
-          set +e
+          apk_log="$(mktemp)"
+          emu_prep_log="$(mktemp)"
+          trap 'rm -f "$apk_log" "$emu_prep_log"' EXIT
+
+          # Overlap system image download and AVD creation with APK compilation;
+          # both finish before booting the emulator so perf measurements have zero build contention.
+          bash ../../.github/scripts/run-android-emulator-perf.sh --prepare-only >"$emu_prep_log" 2>&1 &
+          pid_emu_prep=$!
+
           (
             set -euo pipefail
             bash ../../.github/scripts/build-android-ffi.sh x86_64
             bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 --split-debug-info=build/debug-info-x64
-          ) 2>&1 | tee "$log_tmp"
-          rc="${PIPESTATUS[0]}"
-          set -e
+          ) >"$apk_log" 2>&1 &
+          pid_apk=$!
+
+          rc_apk=0; wait "$pid_apk" || rc_apk=$?
+          rc_emu_prep=0; wait "$pid_emu_prep" || rc_emu_prep=$?
+
+          echo "::group::build-android-ffi.sh x86_64 + flutter build apk --release --target-platform android-x64"
+          cat "$apk_log"
           echo "::endgroup::"
+          echo "::group::Prepare x86_64 Android emulator image and AVD"
+          cat "$emu_prep_log"
+          echo "::endgroup::"
+
           t1="$(date +%s)"
           dur=$((t1 - t0))
-          if [ "$rc" -eq 0 ]; then
+          if [ "$rc_apk" -eq 0 ] && [ "$rc_emu_prep" -eq 0 ]; then
             cp -f build/app/outputs/flutter-apk/app-release.apk "${ci_dir}/app-x86_64-release.apk"
             printf 'Build x86_64 Emulator APK\tpass\t%s\tcd apps/bistre_app && flutter build apk --release --target-platform android-x64\tok\n' "$dur" >> "$gates_tsv"
-            rm -f "$log_tmp"
+          elif [ "$rc_apk" -ne 0 ]; then
+            printf 'Build x86_64 Emulator APK\tfail\t%s\tcd apps/bistre_app && flutter build apk --release --target-platform android-x64\texit %s\n' "$dur" "$rc_apk" >> "$gates_tsv"
+            tail -n 60 "$apk_log" > "$fail_log"
+            exit "$rc_apk"
           else
-            printf 'Build x86_64 Emulator APK\tfail\t%s\tcd apps/bistre_app && flutter build apk --release --target-platform android-x64\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
-            tail -n 60 "$log_tmp" > "$fail_log"
-            rm -f "$log_tmp"
-            exit "$rc"
+            printf 'Prepare x86_64 Emulator Image\tfail\t%s\tbash .github/scripts/run-android-emulator-perf.sh --prepare-only\texit %s\n' "$dur" "$rc_emu_prep" >> "$gates_tsv"
+            tail -n 60 "$emu_prep_log" > "$fail_log"
+            exit "$rc_emu_prep"
           fi
       - name: Measure Android cold start and TOTAL PSS on headless x86_64 emulator
         shell: bash

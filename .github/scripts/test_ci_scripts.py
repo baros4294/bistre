@@ -813,6 +813,66 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertIn(["logcat", "-b", "crash", "-d", "-t", "80"], adb_calls)
             self.assertIn(["logcat", "-d", "-t", "120"], adb_calls)
 
+    def test_emulator_perf_prepare_only_skips_emulator_boot_and_adb(self) -> None:
+        script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            sdk_root = root / "android-sdk"
+            avd_home = root / "avd"
+            calls_log = root / "tool_calls.log"
+
+            (sdk_root / "system-images/android-35/default/x86_64").mkdir(parents=True)
+            sdkmanager = sdk_root / "cmdline-tools/latest/bin/sdkmanager"
+            avdmanager = sdk_root / "cmdline-tools/latest/bin/avdmanager"
+            emulator = sdk_root / "emulator/emulator"
+            adb = sdk_root / "platform-tools/adb"
+            for tool in (sdkmanager, avdmanager, emulator, adb):
+                tool.parent.mkdir(parents=True, exist_ok=True)
+
+            sdkmanager.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            avdmanager.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                f"echo avdmanager >> {str(calls_log)!r}\n"
+                "mkdir -p \"${ANDROID_AVD_HOME}\"\n"
+                "printf 'avd.ini.encoding=UTF-8\\n' > \"${ANDROID_AVD_HOME}/bistre_ci_perf.ini\"\n",
+                encoding="utf-8",
+            )
+            emulator.write_text(
+                "#!/usr/bin/env bash\n"
+                f"echo emulator >> {str(calls_log)!r}\n"
+                "exit 99\n",
+                encoding="utf-8",
+            )
+            adb.write_text(
+                "#!/usr/bin/env bash\n"
+                f"echo adb >> {str(calls_log)!r}\n"
+                "exit 99\n",
+                encoding="utf-8",
+            )
+            for tool in (sdkmanager, avdmanager, emulator, adb):
+                os.chmod(tool, stat.S_IRWXU)
+
+            env = {
+                **os.environ,
+                "ANDROID_HOME": str(sdk_root),
+                "ANDROID_SDK_ROOT": str(sdk_root),
+                "ANDROID_USER_HOME": str(root / "dot-android"),
+                "ANDROID_AVD_HOME": str(avd_home),
+            }
+            proc = subprocess.run(
+                ["bash", str(script), "--prepare-only"],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("Prepared Android emulator image and AVD", proc.stdout)
+            self.assertTrue((avd_home / "bistre_ci_perf.ini").is_file())
+            self.assertEqual(calls_log.read_text(encoding="utf-8").splitlines(), ["avdmanager"])
+
     def test_android_proguard_rules_preserve_jni_and_flutter_entrypoints(self) -> None:
         rules = (
             REPO_ROOT / "apps/bistre_app/android/app/proguard-rules.pro"
@@ -953,9 +1013,45 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertIn(".github/scripts", prune_section)
         self.assertIn(".github/workflows", prune_section)
         self.assertNotIn("flutter-desktop-v5-windows-2025", release_text)
-        self.assertIn("rust-fortress-v4-windows-2025", release_text)
+        self.assertIn("rust-desktop-release-v1-windows-2025", release_text)
+        self.assertIn("release-linux-glibc231-v1", release_text)
         for text in (ci_text, release_text, pruner_text):
             self.assertNotIn("\u2014", text)
+
+    def test_release_workflow_reuses_stage1_tools_without_downstream_cargo_builds(self) -> None:
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertIn("  build-release-tools:\n", release_text)
+        self.assertIn("name: release-tools-linux-x64", release_text)
+
+        sign_android_job = release_text.split("  sign-android:\n", 1)[1].split("  packaging-smoke:\n", 1)[0]
+        self.assertIn("build-release-tools", sign_android_job)
+        self.assertIn("release-tools-linux-x64", sign_android_job)
+        self.assertNotIn("install-rust.sh", sign_android_job)
+        self.assertNotIn("flutter-action", sign_android_job)
+
+        prepare_ota_job = release_text.split("  prepare-ota-manifest:\n", 1)[1].split("  sign-and-publish:\n", 1)[0]
+        self.assertIn("build-release-tools", prepare_ota_job)
+        self.assertIn("release-tools-linux-x64", prepare_ota_job)
+        self.assertNotIn("install-rust.sh", prepare_ota_job)
+        self.assertNotIn("cargo build", prepare_ota_job)
+
+    def test_ci_workflow_optimizations_preserve_gates(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        rust_lint_job = ci_text.split("  rust-lint:\n", 1)[1].split("  rust-test:\n", 1)[0]
+        self.assertIn("components: ${{ runner.os == 'Linux' && 'rustfmt,clippy' || 'clippy' }}", rust_lint_job)
+        self.assertIn("if: runner.os == 'Linux'", rust_lint_job)
+
+        desktop_job = ci_text.split("  flutter-desktop:\n", 1)[1].split("  android-apk-verify:\n", 1)[0]
+        self.assertIn("cache-shared-key: rust-desktop-release-v1-${{ matrix.os }}", desktop_job)
+        self.assertIn("bistre-tool-win-bin-v1-", desktop_job)
+
+        apk_job = ci_text.split("  android-apk-verify:\n", 1)[1].split("  android-emulator-perf:\n", 1)[0]
+        self.assertIn("bistre-tool-bin-v1-", apk_job)
+        self.assertIn("-x compileFlutterBuildDebug", apk_job)
+
+        emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
+        self.assertIn("run-android-emulator-perf.sh --prepare-only", emu_job)
+        self.assertIn("run-android-emulator-perf.sh \"${ci_dir}/app-x86_64-release.apk\"", emu_job)
 
 
 class SqliteFlagsConfigTests(unittest.TestCase):

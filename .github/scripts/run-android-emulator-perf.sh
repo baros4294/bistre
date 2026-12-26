@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # Boot a headless x86_64 Android emulator on Linux CI, install the built x86_64 release APK,
 # and measure cold start TotalTime and 10s idle TOTAL PSS directly via adb.
-# Usage: run-android-emulator-perf.sh <apk-path>
+# Usage: run-android-emulator-perf.sh [--prepare-only | <apk-path>]
 set -euo pipefail
 
-apk="${1:?APK path required}"
-test -f "$apk"
+prepare_only=false
+apk=""
+if [ "${1:-}" = "--prepare-only" ]; then
+  prepare_only=true
+else
+  apk="${1:?APK path required}"
+  test -f "$apk"
+fi
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -66,7 +72,9 @@ avd_log="$(mktemp)"
 emu_log="$(mktemp)"
 emu_pid=""
 cleanup() {
-  "$adb_bin" emu kill >/dev/null 2>&1 || true
+  if [ "$prepare_only" != true ]; then
+    "$adb_bin" emu kill >/dev/null 2>&1 || true
+  fi
   if [ -n "$emu_pid" ] && kill -0 "$emu_pid" 2>/dev/null; then
     kill "$emu_pid" 2>/dev/null || true
     wait "$emu_pid" 2>/dev/null || true
@@ -75,16 +83,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
-set +o pipefail
-if ! echo "no" | "$avdmanager_bin" create avd --force -n "$avd_name" -k "$sys_image" --device "pixel_6" >"$avd_log" 2>&1; then
-  if ! echo "no" | "$avdmanager_bin" create avd --force -n "$avd_name" -k "$sys_image" >"$avd_log" 2>&1; then
-    set -o pipefail
-    echo "ERROR: avdmanager failed to create AVD '${avd_name}' in '${ANDROID_AVD_HOME}'." >&2
-    cat "$avd_log" >&2 || true
-    exit 1
+if [ ! -f "${ANDROID_AVD_HOME}/${avd_name}.ini" ] || [ "${ANDROID_EMU_RECREATE_AVD:-0}" = "1" ]; then
+  set +o pipefail
+  if ! echo "no" | "$avdmanager_bin" create avd --force -n "$avd_name" -k "$sys_image" --device "pixel_6" >"$avd_log" 2>&1; then
+    if ! echo "no" | "$avdmanager_bin" create avd --force -n "$avd_name" -k "$sys_image" >"$avd_log" 2>&1; then
+      set -o pipefail
+      echo "ERROR: avdmanager failed to create AVD '${avd_name}' in '${ANDROID_AVD_HOME}'." >&2
+      cat "$avd_log" >&2 || true
+      exit 1
+    fi
   fi
+  set -o pipefail
 fi
-set -o pipefail
 
 if ! test -f "${ANDROID_AVD_HOME}/${avd_name}.ini"; then
   echo "ERROR: Expected AVD config '${ANDROID_AVD_HOME}/${avd_name}.ini' was not created." >&2
@@ -92,6 +102,11 @@ if ! test -f "${ANDROID_AVD_HOME}/${avd_name}.ini"; then
   ls -la "$ANDROID_AVD_HOME" >&2 || true
   cat "$avd_log" >&2 || true
   exit 1
+fi
+
+if [ "$prepare_only" = true ]; then
+  echo "Prepared Android emulator image and AVD '${avd_name}' (${sys_image})."
+  exit 0
 fi
 
 "$adb_bin" start-server >/dev/null
