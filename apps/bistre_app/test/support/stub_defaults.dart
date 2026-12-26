@@ -125,6 +125,9 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'listAssistants' => g(
       () => List<EngineAssistant>.unmodifiable(gw.assistants),
     ),
+    'createAssistant' => g(() => _createAssistant(gw, c)),
+    'updateAssistant' => g(() => _updateAssistant(gw, c)),
+    'deleteAssistant' => g<void>(() => _deleteAssistant(gw, s(0))),
     'listPromptTemplates' => g(
       () => [
         for (final p in gw.promptTemplates)
@@ -314,6 +317,62 @@ void _deleteThread(RecordingStubGateway gw, String id) {
   gw.threads.removeWhere((t) => t.id == id);
   gw.nodes.removeWhere((n) => n.threadId == id);
   gw.drafts.remove(id);
+}
+
+EngineAssistant _createAssistant(_Gw gw, StubCall c) {
+  final id = 'custom_${++gw.clock}';
+  final created = EngineAssistant(
+    id: id,
+    name: c.named['name']! as String,
+    roleSubtitle: c.named['roleSubtitle'] as String? ?? '',
+    systemPrompt: c.named['systemPrompt'] as String? ?? '',
+    defaultMode: c.named['defaultMode'] as String? ?? 'act',
+    badgeCode: c.named['badgeCode'] as String? ?? '',
+    isBuiltin: false,
+    createdAtMs: gw.clock,
+  );
+  gw.assistants.add(created);
+  return created;
+}
+
+EngineAssistant _updateAssistant(_Gw gw, StubCall c) {
+  final id = c.named['assistantId']! as String;
+  final i = gw.assistants.indexWhere((a) => a.id == id);
+  final o = gw.assistants[i];
+  T? clr<T>(String val, String flag, T? cur) =>
+      c.named[flag] == true ? null : (c.named[val] as T? ?? cur);
+  return gw.assistants[i] = EngineAssistant(
+    id: o.id,
+    name: c.named['name'] as String? ?? o.name,
+    roleSubtitle: c.named['roleSubtitle'] as String? ?? o.roleSubtitle,
+    systemPrompt: c.named['systemPrompt'] as String? ?? o.systemPrompt,
+    defaultMode: c.named['defaultMode'] as String? ?? o.defaultMode,
+    badgeCode: c.named['badgeCode'] as String? ?? o.badgeCode,
+    iconSlug: c.named['iconSlug'] as String? ?? o.iconSlug,
+    defaultProviderId:
+        c.named['defaultProviderId'] as String? ?? o.defaultProviderId,
+    defaultModelId: c.named['defaultModelId'] as String? ?? o.defaultModelId,
+    temperatureMilli: clr(
+      'temperatureMilli',
+      'clearTemperature',
+      o.temperatureMilli,
+    ),
+    maxOutputTokens: clr(
+      'maxOutputTokens',
+      'clearMaxOutputTokens',
+      o.maxOutputTokens,
+    ),
+    topPMilli: clr('topPMilli', 'clearTopP', o.topPMilli),
+    isBuiltin: o.isBuiltin,
+    createdAtMs: o.createdAtMs,
+  );
+}
+
+void _deleteAssistant(_Gw gw, String id) {
+  if (gw.assistants.length <= 1) {
+    throw StateError('diag.invalid_input: cannot_delete_last_assistant');
+  }
+  gw.assistants.removeWhere((a) => a.id == id);
 }
 
 int _moveBatch(_Gw gw, StubCall c) {

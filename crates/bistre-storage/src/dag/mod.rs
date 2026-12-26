@@ -478,16 +478,19 @@ impl StorageHandle {
         list_dag_refs_on(&*self.open_reader()?, thread_id)
     }
 
-    /// Atomically persists a `BranchFold` node, any re-anchored tail nodes, and updates `ref_name`.
+    /// Atomically persists a `BranchFold` node, any re-anchored tail nodes, side-table/kv_meta
+    /// remappings for `tail_id_map`, and updates `ref_name`.
     pub fn persist_branch_fold(
         &self,
         fold_node: &DagNode,
         reanchored_tail: &[DagNode],
+        tail_id_map: &[(NodeId, NodeId)],
         ref_name: Option<&str>,
     ) -> BistreResult<NodeId> {
-        let (fold, tail, rname) = (
+        let (fold, tail, remap, rname) = (
             fold_node.clone(),
             reanchored_tail.to_vec(),
+            tail_id_map.to_vec(),
             ref_name.map(str::to_owned),
         );
         self.write_tx(move |tx| {
@@ -495,6 +498,7 @@ impl StorageHandle {
                 insert_dag_node_in_tx(tx, node)?;
             }
             let head_id = tail.last().unwrap_or(&fold).id.clone();
+            mutations::remap_fold_tail_side_tables_in_tx(tx, &fold.thread_id, &remap)?;
             if let Some(ref_name) = rname {
                 let dag_ref = DagRef {
                     thread_id: fold.thread_id,

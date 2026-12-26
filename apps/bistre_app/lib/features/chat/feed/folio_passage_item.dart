@@ -375,8 +375,9 @@ class _PassageItemState extends State<PassageItem>
     if (!isAssistant) {
       inner = BistreSpacing.only(t: 10, b: BistreSpacing.s12).pad(
         bistrePanel(
-          theme.bgSurface.withValues(alpha: theme.isDark ? 0.60 : 0.72),
+          theme.bgSurface.withValues(alpha: theme.isDark ? 0.68 : 0.80),
           radius: BorderRadius.circular(14),
+          border: theme.borderHairline,
           padding: phone
               ? BistreSpacing.steb(14, 10, 14, 12)
               : BistreSpacing.steb(16, 12, 16, 14),

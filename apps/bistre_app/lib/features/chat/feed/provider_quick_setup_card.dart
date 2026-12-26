@@ -400,8 +400,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
 
     return FolioSurface(
       tone: FolioTone.elevated,
-      customBorderRadius: BistreRadius.surface,
-      boxShadow: theme.cardShadow,
+      customBorderRadius: BistreRadius.sheet,
+      boxShadow: theme.floatingShadow,
       padding: EdgeInsetsDirectional.all(
         isPhoneWidth(context) ? BistreSpacing.s16 : BistreSpacing.s24,
       ),
@@ -409,14 +409,19 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         BistrePanelHeader(
           title: l10n.t(L10nKey.providerSetupTitle),
           role: InkTextRole.titleLarge,
-          leading: const BistreIcon.accent(BistreUiIcon.key, size: 18),
+          leading: bistrePanel(
+            theme.accentWax.withValues(alpha: theme.isDark ? 0.16 : 0.10),
+            radius: BistreRadius.control,
+            padding: const EdgeInsetsDirectional.all(7),
+            child: const BistreIcon.accent(BistreUiIcon.key, size: 17),
+          ),
         ),
         const SizedBox(height: BistreSpacing.s8),
         InkText.compact(
           l10n.t(L10nKey.providerSetupBody),
           color: theme.inkSecondary,
         ),
-        const SizedBox(height: BistreSpacing.s24),
+        const SizedBox(height: 20),
         buildQuickSetupProviderChips(
           theme,
           l10n,
@@ -425,11 +430,13 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
           customId: _kCustomId,
           onSelected: _selectOption,
         ),
-        const SizedBox(height: BistreSpacing.s24),
+        const SizedBox(height: 20),
         ..._buildFields(theme, l10n, selected),
         const SizedBox(height: BistreSpacing.s12),
         buildQuickSetupErrorBanner(theme, _errorMessage),
         const SizedBox(height: BistreSpacing.s12),
+        const FolioDivider(),
+        const SizedBox(height: BistreSpacing.s16),
         _buildFooter(theme, l10n),
       ]),
     );

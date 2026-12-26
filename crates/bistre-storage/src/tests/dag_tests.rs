@@ -287,7 +287,7 @@ fn persist_branch_fold_roundtrip_unfolds_losslessly() -> TestResult {
         return Err("expected branch fold".into());
     };
     let persisted_head =
-        storage.persist_branch_fold(&fold_node, &reanchored_tail, Some("folded"))?;
+        storage.persist_branch_fold(&fold_node, &reanchored_tail, &[], Some("folded"))?;
 
     let reloaded = storage.load_thread_dag(&thread.id)?;
     let folded_ref = reloaded
@@ -402,7 +402,7 @@ fn tampered_branch_fold_hash_fails_load_closed() -> TestResult {
         10,
     )?;
     let fold_id = fold.id.as_str().to_owned();
-    storage.persist_branch_fold(&fold, &[], Some("folded"))?;
+    storage.persist_branch_fold(&fold, &[], &[], Some("folded"))?;
 
     let conn = rusqlite::Connection::open(&db_path)?;
     conn.execute(
@@ -416,5 +416,116 @@ fn tampered_branch_fold_hash_fails_load_closed() -> TestResult {
         .ok_or("expected fail-closed hash mismatch")?;
     assert_eq!(err.key, DiagnosticKey::InvalidInput);
     assert_eq!(err.detail_code.as_deref(), Some("dag_node_id_mismatch"));
+    Ok(())
+}
+
+#[test]
+fn persist_branch_fold_remaps_side_tables_pins() -> TestResult {
+    use bistre_protocol::CreateTodoInput;
+
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_remap.sqlite"))?;
+    let thread = storage.create_thread(None, "FoldRemap", ThreadMode::Act, None, None)?;
+    let n1 = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "old-1".to_owned(),
+        None,
+    )?;
+    let n2 = storage.append_node(
+        thread.id.clone(),
+        Some(n1.id.clone()),
+        NodeRole::Assistant,
+        "tail-1".to_owned(),
+        None,
+    )?;
+
+    let att_id = super::seed_attachment_row(
+        &storage,
+        &thread.id,
+        Some(&n2.id),
+        "abc",
+        "blobs/note.txt",
+        "hello",
+    )?;
+    let todo = storage.create_todo(CreateTodoInput {
+        thread_id: thread.id.clone(),
+        title: "Track tail".to_owned(),
+        created_at_node_id: Some(n2.id.clone()),
+        completed_at_node_id: Some(n2.id.clone()),
+        ..CreateTodoInput::default()
+    })?;
+    storage.save_workspace_checkpoint(
+        thread.id.clone(),
+        None,
+        Some(n2.id.clone()),
+        "src/lib.rs".to_owned(),
+        "b0".to_owned(),
+        "b1".to_owned(),
+        b"old".to_vec(),
+    )?;
+    storage.set_kv_meta(
+        format!("thread_pinned_nodes:{}", thread.id),
+        serde_json::json!([n2.id]).to_string(),
+    )?;
+
+    let old_n1 = NodeId::parse(&n1.id)?;
+    let old_n2 = NodeId::parse(&n2.id)?;
+    let fold = DagNode::new(
+        thread.id.clone(),
+        vec![old_n1.clone()],
+        NodePayload::BranchFold {
+            summary: "[Folded 1 nodes]".to_owned(),
+            folded_branch_head: old_n1,
+            folded_count: 1,
+        },
+        100,
+    )?;
+    let new_n2 = DagNode::new(
+        thread.id.clone(),
+        vec![fold.id.clone()],
+        msg_payload(NodeRole::Assistant, "tail-1"),
+        200,
+    )?;
+    let new_n2_id = new_n2.id.clone();
+    storage.persist_branch_fold(
+        &fold,
+        &[new_n2],
+        &[(old_n2, new_n2_id.clone())],
+        Some("folded"),
+    )?;
+
+    let atts = super::list_attachment_nodes(&storage, &thread.id)?;
+    assert_eq!(
+        atts.iter()
+            .find(|(id, _)| id == &att_id)
+            .and_then(|(_, nid)| nid.as_deref()),
+        Some(new_n2_id.as_str())
+    );
+    let todos = storage.list_todos(&thread.id)?;
+    let got_todo = todos
+        .iter()
+        .find(|t| t.id == todo.id)
+        .ok_or("missing todo")?;
+    assert_eq!(
+        got_todo.created_at_node_id.as_deref(),
+        Some(new_n2_id.as_str())
+    );
+    assert_eq!(
+        got_todo.completed_at_node_id.as_deref(),
+        Some(new_n2_id.as_str())
+    );
+    let cps = storage.list_checkpoints_metadata(&thread.id, 10)?;
+    assert_eq!(
+        cps.first().and_then(|c| c.node_id.as_deref()),
+        Some(new_n2_id.as_str())
+    );
+    let pinned = storage.list_pinned_nodes(&thread.id)?;
+    assert_eq!(pinned.len(), 1);
+    assert_eq!(
+        pinned.first().map(|n| n.id.as_str()),
+        Some(new_n2_id.as_str())
+    );
     Ok(())
 }

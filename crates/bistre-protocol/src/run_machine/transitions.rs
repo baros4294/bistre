@@ -75,7 +75,11 @@ pub fn validate_run_status_transition(
             S::Running
                 | S::SleepPaused
                 | S::BackoffWait
+                | S::WaitingApproval
+                | S::WaitingForTasks
                 | S::IndeterminateHalt
+                | S::Completed
+                | S::Incomplete
                 | S::Failed
                 | S::Cancelled
                 | S::Stopped

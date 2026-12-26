@@ -329,7 +329,6 @@ List<SettingsSearchEntry> settingsSearchEntries(
   for (final sec in projection.sections) {
     final secKey = _sectionKeyFromProjection(sec.id);
     for (final row in sec.rows) {
-      if (row.id == 'layout_mode') continue;
       final tab = _tabFromProjection(row.tab);
       if (tab == null || !seenAnchors.add(row.anchorKey)) continue;
       entries.add(

@@ -265,19 +265,19 @@ pub fn plan_branch_fold(
     pinned_start: Option<&NodeId>,
     token_fn: &dyn Fn(&DagNode) -> u64,
 ) -> Option<FoldPlan> {
-    let total_tokens = sum_tokens(active, token_fn);
+    let pin_pos = pinned_start.and_then(|pin| active.iter().position(|n| &n.id == pin));
+    let pin_start = pin_pos.unwrap_or(0);
+    let total_tokens = sum_tokens(active.get(pin_start..).unwrap_or_default(), token_fn);
     if budget.max_context_tokens > 0 && total_tokens <= budget.max_context_tokens {
         return None;
     }
     let all_groups = partition_dag_turn_groups(active);
-    let prefix_end = pinned_start
-        .and_then(|pin| active.iter().position(|n| &n.id == pin))
-        .map_or(0, |pos| {
-            all_groups
-                .iter()
-                .find(|&&(s, e)| pos >= s && pos < e)
-                .map_or(pos.saturating_add(1), |&(_, e)| e)
-        });
+    let prefix_end = pin_pos.map_or(0, |pos| {
+        all_groups
+            .iter()
+            .find(|&&(s, e)| pos >= s && pos < e)
+            .map_or(pos.saturating_add(1), |&(_, e)| e)
+    });
     let fold_ancestor = prefix_end
         .checked_sub(1)
         .and_then(|idx| active.get(idx))
@@ -286,7 +286,10 @@ pub fn plan_branch_fold(
     if foldable.len() < 2 {
         return None;
     }
-    let pinned_tokens = sum_tokens(active.get(..prefix_end).unwrap_or_default(), token_fn);
+    let pinned_tokens = sum_tokens(
+        active.get(pin_start..prefix_end).unwrap_or_default(),
+        token_fn,
+    );
     let summary_floor_tokens = u64::try_from(MIN_FOLD_SUMMARY_CHARS / 4 + 4).unwrap_or(20);
     let tail_cap = (budget.max_context_tokens > 0).then(|| {
         budget
@@ -298,9 +301,8 @@ pub fn plan_branch_fold(
     } else {
         all_groups
             .into_iter()
-            .filter_map(|(s, e)| {
-                (e > prefix_end).then_some((s.saturating_sub(prefix_end), e - prefix_end))
-            })
+            .filter(|&(_, e)| e > prefix_end)
+            .map(|(s, e)| (s.saturating_sub(prefix_end), e - prefix_end))
             .collect()
     };
     let split_idx = select_split_index(foldable, &groups, budget, tail_cap, token_fn)?;
@@ -442,7 +444,12 @@ pub fn fold_branch_in_dag(
     token_fn: &dyn Fn(&DagNode) -> u64,
 ) -> BistreResult<FoldOutcome> {
     let active = project_folded_context(dag, req.head_id)?;
-    let current_tokens = sum_tokens(&active, token_fn);
+    let pin_start = req
+        .pinned_start
+        .and_then(|pin| active.iter().position(|n| &n.id == pin))
+        .unwrap_or(0);
+    let visible_active = active.get(pin_start..).unwrap_or_default();
+    let current_tokens = sum_tokens(visible_active, token_fn);
     let Some(plan) = plan_branch_fold(&active, &req.budget, req.pinned_start, token_fn) else {
         return Ok(FoldOutcome::Unchanged {
             head_id: req.head_id.clone(),
@@ -452,7 +459,7 @@ pub fn fold_branch_in_dag(
     let fold_set: HashSet<&NodeId> = plan.folded_node_ids.iter().collect();
     let mut to_fold = Vec::with_capacity(plan.folded_node_ids.len());
     let mut retained_tokens = 0_u64;
-    for node in &active {
+    for node in visible_active {
         if fold_set.contains(&node.id) {
             to_fold.push(*node);
         } else {

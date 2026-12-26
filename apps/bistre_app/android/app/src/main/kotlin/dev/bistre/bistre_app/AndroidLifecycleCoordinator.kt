@@ -29,7 +29,10 @@ internal class AndroidLifecycleCoordinator(
             TimeUnit.SECONDS,
             LinkedBlockingQueue(),
         ) { r ->
-            Thread(r, "bistre-android-io").apply { isDaemon = true }
+            Thread(r, "bistre-android-io").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+            }
         }.apply {
             allowCoreThreadTimeOut(true)
         }

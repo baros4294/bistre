@@ -432,3 +432,232 @@ fn fork_and_import_enter_dag_and_extend_on_append() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn delete_node_remaps_kv_meta_node_refs() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("kv_remap.sqlite"))?;
+    let t = storage.create_thread(None, "KvRemap", ThreadMode::Act, None, None)?;
+    let n1 = storage.append_node(t.id.clone(), None, NodeRole::User, "q1".to_owned(), None)?;
+    let n2 = storage.append_node(
+        t.id.clone(),
+        Some(n1.id.clone()),
+        NodeRole::Assistant,
+        "a1".to_owned(),
+        None,
+    )?;
+    let n3 = storage.append_node(
+        t.id.clone(),
+        Some(n2.id.clone()),
+        NodeRole::Tool,
+        "tool-out".to_owned(),
+        None,
+    )?;
+    let n4 = storage.append_node(
+        t.id.clone(),
+        Some(n3.id.clone()),
+        NodeRole::User,
+        "q2".to_owned(),
+        None,
+    )?;
+
+    storage.set_kv_meta(
+        format!("thread_excluded:{}", t.id),
+        serde_json::json!([n2.id, n4.id]).to_string(),
+    )?;
+    storage.set_kv_meta(
+        format!("thread_masked_tools:{}", t.id),
+        serde_json::json!([n3.id]).to_string(),
+    )?;
+    storage.set_kv_meta(
+        format!("thread_pinned_nodes:{}", t.id),
+        serde_json::json!([n1.id, n2.id, n4.id]).to_string(),
+    )?;
+    storage.set_kv_meta(format!("thread_context_start:{}", t.id), n3.id.clone())?;
+
+    storage.delete_node(t.id.clone(), n2.id.clone())?;
+    let dag = storage.load_thread_dag(&t.id)?;
+    let head = dag
+        .get_ref(&t.id, "main")
+        .ok_or("missing main ref")?
+        .head_node_id
+        .clone();
+    let branch = storage.walk_dag_branch(&t.id, &head)?;
+    assert_eq!(branch.len(), 3);
+    let new_n3 = branch.get(1).ok_or("missing n3")?.id.as_str();
+    let new_n4 = branch.get(2).ok_or("missing n4")?.id.as_str();
+
+    let excl: Vec<String> = serde_json::from_str(
+        &storage
+            .get_kv_meta(&format!("thread_excluded:{}", t.id))?
+            .ok_or("missing excluded")?,
+    )?;
+    assert_eq!(excl, vec![new_n4.to_owned()]);
+    let masked: Vec<String> = serde_json::from_str(
+        &storage
+            .get_kv_meta(&format!("thread_masked_tools:{}", t.id))?
+            .ok_or("missing masked")?,
+    )?;
+    assert_eq!(masked, vec![new_n3.to_owned()]);
+    let pinned: Vec<String> = serde_json::from_str(
+        &storage
+            .get_kv_meta(&format!("thread_pinned_nodes:{}", t.id))?
+            .ok_or("missing pinned")?,
+    )?;
+    assert_eq!(pinned, vec![n1.id, new_n4.to_owned()]);
+    assert_eq!(
+        storage.get_kv_meta(&format!("thread_context_start:{}", t.id))?,
+        Some(new_n3.to_owned())
+    );
+
+    storage.delete_node(t.id.clone(), new_n3.to_owned())?;
+    assert_eq!(
+        storage.get_kv_meta(&format!("thread_context_start:{}", t.id))?,
+        None
+    );
+    Ok(())
+}
+
+#[test]
+fn delete_folded_branch_root_keeps_unfold_valid() -> TestResult {
+    use bistre_protocol::dag::unfold_branch;
+
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("del_fold_root.sqlite"))?;
+    let t = storage.create_thread(None, "FoldRootDel", ThreadMode::Act, None, None)?;
+    let root = storage.append_node(t.id.clone(), None, NodeRole::User, "root".to_owned(), None)?;
+    let root_id = NodeId::parse(&root.id)?;
+    let fold = DagNode::new(
+        t.id.clone(),
+        vec![root_id.clone()],
+        NodePayload::BranchFold {
+            summary: "[Folded 1 nodes]".to_owned(),
+            folded_branch_head: root_id,
+            folded_count: 1,
+        },
+        10,
+    )?;
+    let tail = DagNode::new(
+        t.id.clone(),
+        vec![fold.id.clone()],
+        NodePayload::Message {
+            role: NodeRole::User,
+            content: "after-fold".to_owned(),
+            provider_meta_json: None,
+            sub_run_id: None,
+            legacy_node_id: None,
+        },
+        20,
+    )?;
+    let head = storage.persist_branch_fold(&fold, &[tail], &[], Some("main"))?;
+    let tail_next = storage.append_node(
+        t.id.clone(),
+        Some(head.as_str().to_owned()),
+        NodeRole::Assistant,
+        "reply".to_owned(),
+        None,
+    )?;
+    assert_ne!(tail_next.id, "");
+
+    storage.delete_node(t.id.clone(), root.id)?;
+    let dag = storage.load_thread_dag(&t.id)?;
+    let surviving_head = dag
+        .get_ref(&t.id, "main")
+        .ok_or("missing surviving main ref")?
+        .head_node_id
+        .clone();
+    let unfolded = unfold_branch(&dag, &surviving_head)?;
+    let texts: Vec<&str> = unfolded
+        .iter()
+        .filter_map(|n| match &n.payload {
+            NodePayload::Message { content, .. } => Some(content.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, vec!["after-fold", "reply"]);
+    Ok(())
+}
+
+#[test]
+fn fork_thread_preserves_branch_fold_unfold_summary() -> TestResult {
+    use bistre_protocol::dag::{
+        project_dag_nodes_to_records, project_folded_context, unfold_branch,
+    };
+
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fork_fold.sqlite"))?;
+    let t = storage.create_thread(None, "ForkFold", ThreadMode::Act, None, None)?;
+    let n1 = storage.append_node(
+        t.id.clone(),
+        None,
+        NodeRole::User,
+        "secret-1".to_owned(),
+        None,
+    )?;
+    let n2 = storage.append_node(
+        t.id.clone(),
+        Some(n1.id),
+        NodeRole::Assistant,
+        "secret-2".to_owned(),
+        None,
+    )?;
+    let folded_head = NodeId::parse(&n2.id)?;
+    let fold = DagNode::new(
+        t.id.clone(),
+        vec![folded_head.clone()],
+        NodePayload::BranchFold {
+            summary: "[Folded 2 nodes]\nuser: secret-1".to_owned(),
+            folded_branch_head: folded_head,
+            folded_count: 2,
+        },
+        50,
+    )?;
+    let tail = DagNode::new(
+        t.id.clone(),
+        vec![fold.id.clone()],
+        NodePayload::Message {
+            role: NodeRole::User,
+            content: "tail-msg".to_owned(),
+            provider_meta_json: None,
+            sub_run_id: None,
+            legacy_node_id: None,
+        },
+        60,
+    )?;
+    let head = storage.persist_branch_fold(&fold, &[tail], &[], Some("main"))?;
+
+    let forked = storage.fork_thread(&t.id, head.as_str(), &[])?;
+    let forked_head = NodeId::parse(
+        &forked
+            .active_head_node_id
+            .ok_or("missing forked active head")?,
+    )?;
+    let forked_dag = storage.load_thread_dag(&forked.id)?;
+    let projected = project_folded_context(&forked_dag, &forked_head)?;
+    assert_eq!(
+        projected.first().map(|n| n.kind),
+        Some(bistre_protocol::NodeKind::BranchFold)
+    );
+    let wire_records = project_dag_nodes_to_records(&projected);
+    assert!(
+        wire_records
+            .first()
+            .and_then(|r| r.provider_meta_json.as_deref())
+            .is_some_and(|m| m.contains("\"branch_fold\":true"))
+    );
+    assert!(
+        wire_records
+            .first()
+            .is_some_and(|r| r.content.contains("[Folded 2 nodes]"))
+    );
+    let unfolded = unfold_branch(&forked_dag, &forked_head)?;
+    let recovered: Vec<&str> = unfolded
+        .iter()
+        .filter_map(|n| match &n.payload {
+            NodePayload::Message { content, .. } => Some(content.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(recovered, vec!["secret-1", "secret-2", "tail-msg"]);
+    Ok(())
+}

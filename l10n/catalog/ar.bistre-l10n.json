@@ -1460,6 +1460,62 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "chat.empty.starter_draft_prompt": {
+      "message": "اكتب مسودة واضحة وموجزة حول ",
+      "context": "Starter prompt prefilled into the composer when tapping Draft a note",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "chat.empty.starter_draft_title": {
+      "message": "اكتب مسودة",
+      "context": "Welcome canvas starter card title for drafting a short note",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.empty.starter_explain_prompt": {
+      "message": "اشرح كيف يعمل هذا الكود خطوة بخطوة:\n",
+      "context": "Starter prompt prefilled into the composer when tapping Explain code",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "chat.empty.starter_explain_title": {
+      "message": "اشرح الكود",
+      "context": "Welcome canvas starter card title for explaining code",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.empty.starter_review_prompt": {
+      "message": "راجع @diff للتحقق من الأخطاء أو الحالات الحدية.",
+      "context": "Starter prompt prefilled into the composer when tapping Review changes",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "chat.empty.starter_review_title": {
+      "message": "راجع التغييرات",
+      "context": "Welcome canvas starter card title for reviewing git diff changes",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.empty.starter_summarize_prompt": {
+      "message": "لخّص النقاط الرئيسية في @file:",
+      "context": "Starter prompt prefilled into the composer when tapping Summarize a file",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "chat.empty.starter_summarize_title": {
+      "message": "لخّص ملفًا",
+      "context": "Welcome canvas starter card title for summarizing a file",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "chat.excluded_note": {
       "message": "مستبعد من سياق المحادثة",
       "context": "Note above a dimmed message the model no longer receives",
@@ -3993,6 +4049,13 @@
       "max_chars": 96,
       "placeholders": {}
     },
+    "diag.context.mention_failed": {
+      "message": "تعذر إرفاق بعض إشارات @.",
+      "context": "Inline composer warning when one or more @file/@diff/@thread/@mcp mentions failed to resolve or returned empty content",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "diag.crypto.signature_invalid": {
       "message": "فشل التحقق من التوقيع.",
       "context": "Rust DiagnosticKey::CryptoSignatureInvalid message",
@@ -4369,13 +4432,6 @@
       "context": "Rust DiagnosticKey::ToolEditHashMismatch message",
       "tone": "diagnostic",
       "max_chars": 80,
-      "placeholders": {}
-    },
-    "diag.context.mention_failed": {
-      "message": "تعذر إرفاق بعض إشارات @.",
-      "context": "Inline composer warning when one or more @file/@diff/@thread/@mcp mentions failed to resolve or returned empty content",
-      "tone": "diagnostic",
-      "max_chars": 96,
       "placeholders": {}
     },
     "diag.tool.path_denied": {
@@ -6794,13 +6850,6 @@
       "max_chars": 72,
       "placeholders": {}
     },
-    "settings.appearance.layout": {
-      "message": "تخطيط المحادثة",
-      "context": "Setting row label for Document vs Bubbles",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "settings.appearance.layout_section": {
       "message": "تخطيط المحادثة",
       "context": "Section heading in Appearance settings for message style, density, code wrapping, and motion",
@@ -7098,6 +7147,32 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "settings.assistants.copy_name": {
+      "message": "{name} (نسخة)",
+      "context": "Name given to a duplicated assistant",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Writer"
+        }
+      }
+    },
+    "settings.assistants.create_action": {
+      "message": "إضافة مساعد",
+      "context": "Submit button creating custom assistant",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.create_title": {
+      "message": "إنشاء مساعد مخصص",
+      "context": "Form heading inside Assistants settings tab",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.assistants.default_model": {
       "message": "النموذج الافتراضي",
       "context": "Optional default model bound to an assistant",
@@ -7109,6 +7184,142 @@
       "message": "المزوّد الافتراضي",
       "context": "Optional default provider bound to an assistant",
       "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.assistants.delete_action": {
+      "message": "حذف المساعد",
+      "context": "Action deleting an assistant",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.delete_confirm": {
+      "message": "اضغط مرة أخرى للحذف",
+      "context": "Settings > Assistants: delete button label after first press while awaiting confirmation",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.assistants.delete_named": {
+      "message": "حذف {name}",
+      "context": "Accessible label for deleting a specific assistant row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Researcher"
+        }
+      }
+    },
+    "settings.assistants.duplicate": {
+      "message": "تكرار",
+      "context": "Assistant editor button: make a copy of this assistant",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.edit_named": {
+      "message": "تعديل {name}",
+      "context": "Accessible label for editing a specific assistant row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Researcher"
+        }
+      }
+    },
+    "settings.assistants.edit_title": {
+      "message": "تعديل المساعد",
+      "context": "Heading when editing an existing assistant",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.assistants.instructions_label": {
+      "message": "التعليمات",
+      "context": "Settings > Assistants > editor: label of the instructions field",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.max_tokens": {
+      "message": "الحد الأقصى للرموز",
+      "context": "Generation max output tokens label",
+      "tone": "calm_editorial",
+      "max_chars": 44,
+      "placeholders": {}
+    },
+    "settings.assistants.name_label": {
+      "message": "الاسم",
+      "context": "Settings > Assistants > editor: label of the name field",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.name_placeholder": {
+      "message": "اسم المساعد",
+      "context": "Input placeholder for new assistant name",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.assistants.params_default": {
+      "message": "افتراضي",
+      "context": "Value label when numeric generation parameter is unset",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.prompt_placeholder": {
+      "message": "تعليمات النظام لهذا المساعد",
+      "context": "Input placeholder for assistant system prompt",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.assistants.save_action": {
+      "message": "حفظ التغييرات",
+      "context": "Primary button saving assistant edits",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.subtitle_label": {
+      "message": "الوصف",
+      "context": "Settings > Assistants > editor: label of the short description field",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.subtitle_placeholder": {
+      "message": "وصف مختصر للدور",
+      "context": "Input placeholder for new assistant description",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.assistants.temperature": {
+      "message": "درجة العشوائية",
+      "context": "Generation temperature parameter label",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.assistants.top_p": {
+      "message": "Top P",
+      "context": "Nucleus sampling top-p parameter label",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.use_global_default": {
+      "message": "استخدام افتراضي التطبيق",
+      "context": "Option inheriting global active provider/model",
+      "tone": "concise_action",
       "max_chars": 40,
       "placeholders": {}
     },
@@ -9371,20 +9582,6 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "shell.layout.bubbles": {
-      "message": "فقاعات",
-      "context": "Chat bubble message layout option",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "shell.layout.folio": {
-      "message": "مستند",
-      "context": "Clean document-style reading layout option",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "shell.model_on_provider": {
       "message": "{model} على {provider}",
       "context": "Header subtitle naming the active model and its provider; opens the model picker",
@@ -9780,6 +9977,13 @@
       "context": "Sidebar footer button to open Settings",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.tab.assistant": {
+      "message": "المساعد",
+      "context": "Left sidebar top segmented tab for assistants",
+      "tone": "concise_action",
+      "max_chars": 16,
       "placeholders": {}
     },
     "sidebar.tab.chat": {
@@ -10774,6 +10978,27 @@
       "context": "Unpin chat from top of sidebar",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "toast.assistant_created": {
+      "message": "تمت إضافة المساعد",
+      "context": "Toast after creating assistant",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "toast.assistant_deleted": {
+      "message": "تم حذف المساعد",
+      "context": "Toast after deleting an assistant",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "toast.assistant_updated": {
+      "message": "تم تحديث المساعد",
+      "context": "Toast after updating an assistant",
+      "tone": "concise_action",
+      "max_chars": 36,
       "placeholders": {}
     },
     "toast.back_again_to_exit": {

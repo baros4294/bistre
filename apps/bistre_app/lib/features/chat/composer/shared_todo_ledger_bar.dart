@@ -45,13 +45,22 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
         todos.where((t) => t.isPending).firstOrNull ??
         todos.last;
     final allDone = total > 0 && done == total;
+    final progress = total > 0 ? (done / total).clamp(0.0, 1.0) : 0.0;
     final statusColor = allDone ? theme.statusOk : theme.accentBrass;
     final countArgs = <String, Object>{'done': done, 'total': total};
+    final countFill = allDone
+        ? BistreHsv.blendOver(
+            theme.statusOk.withValues(alpha: theme.isDark ? 0.16 : 0.10),
+            theme.bgSurface,
+          )
+        : theme.bgSurface;
 
     return FolioSurface(
       key: const Key('shared_todo_ledger_bar'),
       tone: FolioTone.elevated,
       borderRadius: BistreRadius.r12,
+      padding: EdgeInsetsDirectional.zero,
+      boxShadow: theme.cardShadow,
       child: bistreColumn([
         BistreInteractive(
           key: const Key('shared_todo_ledger_toggle'),
@@ -61,26 +70,60 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
           builder: (_, hovered, _) => bistrePanel(
             hovered ? theme.hoverTint : null,
             radius: BistreRadius.card,
-            padding: BistreSpacing.xy(BistreSpacing.s12, BistreSpacing.s8),
-            child: bistreRow(
-              [
-                BistreUiIcon.check.glyph(14, statusColor),
-                WaxSealBadge(
-                  label: l10n.t(L10nKey.chatTodoLedgerBadge, countArgs),
-                  status: allDone ? WaxSealStatus.ok : WaxSealStatus.neutral,
-                  tabularFigures: true,
+            padding: BistreSpacing.steb(12, 9, 10, 9),
+            child: bistreColumn([
+              bistreRow(
+                [
+                  BistreUiIcon.check.glyph(14, statusColor),
+                  bistrePanel(
+                    countFill,
+                    radius: BistreRadius.full,
+                    border: allDone
+                        ? theme.statusOk.withValues(alpha: 0.36)
+                        : theme.borderHairline,
+                    padding: BistreSpacing.xy(8, 2),
+                    child: InkText.caption(
+                      l10n.t(L10nKey.chatTodoLedgerBadge, countArgs),
+                      color: allDone ? theme.statusOk : theme.inkSecondary,
+                      singleLine: true,
+                      tabularFigures: true,
+                    ),
+                  ),
+                  InkText.compact(
+                    headline.title,
+                    color: theme.inkPrimary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ).exp,
+                  (_expanded
+                          ? BistreUiIcon.chevronUp
+                          : BistreUiIcon.chevronDown)
+                      .glyph(14, theme.inkMuted),
+                ],
+                spacing: BistreSpacing.s8,
+                max: true,
+              ),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 3,
+                child: ClipRRect(
+                  borderRadius: BistreRadius.full,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ColoredBox(
+                        color: theme.borderHairline.withValues(alpha: 0.7),
+                      ),
+                      FractionallySizedBox(
+                        alignment: AlignmentDirectional.centerStart,
+                        widthFactor: progress,
+                        child: ColoredBox(color: statusColor),
+                      ),
+                    ],
+                  ),
                 ),
-                InkText.compact(
-                  headline.title,
-                  color: theme.inkPrimary,
-                  maxLines: 1,
-                ).exp,
-                (_expanded ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
-                    .glyph(14, theme.inkMuted),
-              ],
-              spacing: BistreSpacing.s8,
-              max: true,
-            ),
+              ),
+            ]),
           ),
         ),
         DisclosureReveal(
@@ -88,7 +131,7 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
           reduceMotionOverride: widget.reduceMotionOverride,
           child: bistreColumn([
             const FolioDivider(),
-            BistreSpacing.xy(BistreSpacing.s12, BistreSpacing.s8).pad(
+            BistreSpacing.xy(BistreSpacing.s12, 10).pad(
               bistreColumn([
                 for (final todo in todos) _buildTodoRow(theme, todo),
               ], spacing: BistreSpacing.s8),
@@ -100,30 +143,18 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
   }
 
   Widget _buildTodoRow(BistreThemeData theme, EngineTodoItemRecord todo) {
-    final (glyph, color) = switch (todo.status) {
-      'completed' => (
-        BistreUiIcon.check.glyph(13, theme.statusOk),
-        theme.statusOk,
-      ),
-      'in_progress' => (
-        BistreUiIcon.refresh.glyph(13, theme.accentBrass),
-        theme.accentBrass,
-      ),
-      'cancelled' => (
-        BistreUiIcon.close.glyph(13, theme.inkMuted),
-        theme.inkMuted,
-      ),
-      _ => (
-        Container(
-          width: 8,
-          height: 8,
-          margin: const EdgeInsetsDirectional.all(2.5),
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: theme.inkMuted, width: 1.5),
-          ),
+    final glyph = switch (todo.status) {
+      'completed' => BistreUiIcon.check.glyph(13, theme.statusOk),
+      'in_progress' => BistreUiIcon.refresh.glyph(13, theme.accentBrass),
+      'cancelled' => BistreUiIcon.close.glyph(13, theme.inkMuted),
+      _ => Container(
+        width: 8,
+        height: 8,
+        margin: const EdgeInsetsDirectional.all(2.5),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: theme.inkMuted, width: 1.5),
         ),
-        theme.inkMuted,
       ),
     };
     final muted = todo.isCompleted || todo.isCancelled;
@@ -144,16 +175,25 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
                 maxLines: 2,
               ),
             if (todo.proofLinks.isNotEmpty)
-              bistreWrap(
-                [
-                  for (final link in todo.proofLinks)
-                    WaxSealBadge(
-                      label: '${link.kind}: ${link.displayLabel}',
-                      status: WaxSealStatus.neutral,
-                    ),
-                ],
-                spacing: BistreSpacing.s4,
-                runSpacing: BistreSpacing.s4,
+              BistreSpacing.only(t: 2).pad(
+                bistreWrap(
+                  [
+                    for (final link in todo.proofLinks)
+                      bistrePanel(
+                        theme.bgSurface,
+                        radius: BistreRadius.chip,
+                        border: theme.borderHairline,
+                        padding: BistreSpacing.xy(8, 2),
+                        child: InkText.caption(
+                          '${link.kind}: ${link.displayLabel}',
+                          color: theme.inkSecondary,
+                          singleLine: true,
+                        ),
+                      ),
+                  ],
+                  spacing: BistreSpacing.s4,
+                  runSpacing: BistreSpacing.s4,
+                ),
               ),
           ],
           spacing: 3,

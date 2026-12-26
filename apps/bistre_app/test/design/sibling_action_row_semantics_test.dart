@@ -83,7 +83,7 @@ void _focusButton(WidgetTester tester, Finder buttonFinder) {
 
 void main() {
   testWidgets(
-    'ThreadListTile has zero nested buttons, stays discoverable at rest, and reveals on focus-within',
+    'ThreadListTile and AssistantListTile have zero nested buttons, stay discoverable at rest, and reveal on focus-within',
     (tester) async {
       await _withSemantics(tester, () async {
         const thread = EngineThread(
@@ -93,6 +93,16 @@ void main() {
           mode: 'chat',
           createdAtMs: 1000,
           updatedAtMs: 2000,
+        );
+        const assistant = EngineAssistant(
+          id: 'a1',
+          name: 'Writer',
+          roleSubtitle: 'Editor',
+          systemPrompt: 'Help write clearly',
+          defaultMode: 'chat',
+          badgeCode: 'W',
+          isBuiltin: false,
+          createdAtMs: 1000,
         );
 
         final l10n = await pumpFresh(
@@ -114,16 +124,31 @@ void main() {
                   onRegenerateTitle: () {},
                   onRequestDelete: () {},
                 ),
+                AssistantListTile(
+                  assistant: assistant,
+                  isSelected: false,
+                  canDelete: true,
+                  onTap: () {},
+                  onEdit: () {},
+                  onDelete: () {},
+                ),
               ],
             ),
           ),
         );
 
         final threadNode = tester.getSemantics(find.byType(ThreadListTile));
+        final asstNode = tester.getSemantics(find.byType(AssistantListTile));
         _assertNoNestedButtons(threadNode);
+        _assertNoNestedButtons(asstNode);
 
+        String aL(L10nKey k) => l10n.t(k, {'name': 'Writer'});
         final threadLabels = _collectSemanticsLabels(threadNode);
         expect(threadLabels, contains(l10n.t(L10nKey.shellHeaderChatActions)));
+
+        final asstLabels = _collectSemanticsLabels(asstNode);
+        expect(asstLabels, contains(aL(L10nKey.settingsAssistantsEditNamed)));
+        expect(asstLabels, contains(aL(L10nKey.settingsAssistantsDeleteNamed)));
 
         final threadActions = find.descendant(
           of: find.byType(ThreadListTile),

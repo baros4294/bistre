@@ -239,11 +239,44 @@ class _MermaidPainter extends CustomPainter {
     ..style = PaintingStyle.stroke
     ..strokeWidth = width;
 
-  (Paint, Paint) _boxPaints() =>
-      (Paint()..color = theme.bgSurface, _stroke(theme.accentBrass, 1.4));
+  (Paint, Paint, Paint?) _boxPaints() {
+    final fillColor = BistreHsv.blendOver(
+      theme.accentBrass.withValues(alpha: theme.isDark ? 0.10 : 0.05),
+      theme.isDark ? theme.bgSurface : theme.bgElevated,
+    );
+    final borderColor = theme.reducedEffects
+        ? theme.accentBrass
+        : theme.accentBrass.withValues(alpha: theme.isDark ? 0.52 : 0.42);
+    final shadowPaint = theme.reducedEffects
+        ? null
+        : (Paint()
+            ..color = (theme.isDark ? theme.scrim : theme.inkPrimary)
+                .withValues(alpha: theme.isDark ? 0.28 : 0.08)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
+    return (
+      Paint()..color = fillColor,
+      _stroke(borderColor, 1.15),
+      shadowPaint,
+    );
+  }
+
+  void _drawNodeCard(
+    Canvas canvas,
+    RRect rect,
+    Paint fill,
+    Paint stroke,
+    Paint? shadow,
+  ) {
+    if (shadow != null) {
+      canvas.drawRRect(rect.shift(const Offset(0, 2)), shadow);
+    }
+    canvas
+      ..drawRRect(rect, fill)
+      ..drawRRect(rect, stroke);
+  }
 
   void _paintSequence(Canvas canvas, Size size) {
-    final (boxFill, boxStroke) = _boxPaints();
+    final (boxFill, boxStroke, boxShadow) = _boxPaints();
     final linePaint = _stroke(theme.borderControl, 1.2);
     final arrowPaint = _stroke(theme.accentWax, 1.6);
     final boxH = layout.seqBoxHeight;
@@ -259,14 +292,12 @@ class _MermaidPainter extends CustomPainter {
         Rect.fromCenter(center: Offset(cx, boxCy), width: 122, height: boxH),
         const Radius.circular(8),
       );
-      canvas
-        ..drawRRect(rect, boxFill)
-        ..drawRRect(rect, boxStroke)
-        ..drawLine(
-          Offset(cx, lifelineTop),
-          Offset(cx, size.height - 16),
-          linePaint,
-        );
+      canvas.drawLine(
+        Offset(cx, lifelineTop),
+        Offset(cx, size.height - 16),
+        linePaint,
+      );
+      _drawNodeCard(canvas, rect, boxFill, boxStroke, boxShadow);
       _text(canvas, node.label, Offset(cx, boxCy), 112, theme.inkPrimary);
     }
 
@@ -295,7 +326,7 @@ class _MermaidPainter extends CustomPainter {
   }
 
   void _paintGraph(Canvas canvas, Size size) {
-    final (boxFill, boxStroke) = _boxPaints();
+    final (boxFill, boxStroke, boxShadow) = _boxPaints();
     final edgePaint = _stroke(theme.inkMuted, 1.4);
     final nodeH = layout.graphNodeHeight;
     final rowStep = nodeH + math.max(48.0, layout.edgeLabelHeight + 28.0);
@@ -345,10 +376,8 @@ class _MermaidPainter extends CustomPainter {
     for (final node in diagram.nodes) {
       final rect = rects[node.id];
       if (rect == null) continue;
-      final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(9));
-      canvas
-        ..drawRRect(rrect, boxFill)
-        ..drawRRect(rrect, boxStroke);
+      final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(10));
+      _drawNodeCard(canvas, rrect, boxFill, boxStroke, boxShadow);
       _text(canvas, node.label, rect.center, rect.width - 14, theme.inkPrimary);
     }
   }

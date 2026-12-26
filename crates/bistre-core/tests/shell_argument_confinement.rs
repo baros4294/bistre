@@ -56,7 +56,7 @@ fn scoped_shell_confines_paths_symlinks() {
         "git diff -U3 src/hello.txt",
         "git log -n10",
         "git grep HELLO_WORKSPACE_LINE",
-        "fd -H pattern src",
+        "fd pattern src",
     ] {
         assert!(parse_direct_invocation_syntax(cmd, true).is_some(), "{cmd}");
     }
@@ -82,6 +82,16 @@ fn shell_risk_tier_blocks_secret_paths() {
         "grep -if.env .",
         "git diff --no-index .env /dev/null",
         "cat <.env",
+        r"cat .e\nv",
+        r"cat .g\it/config",
+        r"cat .s\sh/id_\rsa",
+        r#"cat .e"n"v"#,
+        "cat '.e'nv",
+        "cat .en?",
+        "cat .e*",
+        "cat .gi?",
+        "cat .ss?/id_*",
+        r"cat C:\Users\alice\.env",
     ] {
         assert_eq!(risk(cmd), ToolRiskTier::Tier3Blocked, "{cmd}");
     }
@@ -94,6 +104,10 @@ fn shell_risk_tier_blocks_secret_paths() {
         "git diff src/hello.txt",
         "cargo test a::b",
         "echo ok >/dev/null",
+        r"cat src\main.rs",
+        "ls *.rs",
+        "ls *.json",
+        "echo *",
     ] {
         assert_eq!(risk(cmd), ToolRiskTier::Tier2ExternalSideEffect, "{cmd}");
     }
@@ -633,6 +647,43 @@ fn rustc_blocks_bypass_flags() {
         assert!(
             parse_direct_invocation_syntax(benign, true).is_some(),
             "{benign}"
+        );
+    }
+}
+
+#[test]
+fn scoped_rg_and_fd_block_hidden_and_no_ignore_flags() {
+    for blocked in [
+        "rg -u pattern src",
+        "rg -uu pattern src",
+        "rg -uuu pattern src",
+        "rg -. pattern src",
+        "rg --hidden pattern src",
+        "rg --no-ignore pattern src",
+        "rg --no-ignore-dot pattern src",
+        "rg --no-ignore-vcs pattern src",
+        "rg --no-ignore-parent pattern src",
+        "rg --no-ignore-global pattern src",
+        "rg --unrestricted pattern src",
+        "fd -H pattern src",
+        "fd -I pattern src",
+        "fd -H -I pattern src",
+        "fd -u pattern src",
+        "fd -. pattern src",
+        "fd --hidden pattern src",
+        "fd --no-ignore pattern src",
+        "fd --no-ignore-vcs pattern src",
+        "fd --unrestricted pattern src",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, false),
+            None,
+            "{blocked}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
         );
     }
 }

@@ -399,3 +399,97 @@ async fn cancelling_during_subagent_shell_sleep_aborts_promptly() -> TestResult 
     assert_eq!(server.finish().await.len(), 1);
     Ok(())
 }
+
+#[tokio::test]
+async fn approval_wait_timeout_cleans_up_pending_approval_and_restores_running() -> TestResult {
+    let server = MockServer::start(vec![
+        tool_turn(
+            "sub_timeout_1",
+            "write",
+            &json!({ "path": "never.txt", "content": "nope\n" }),
+        ),
+        text_turn("unreachable"),
+    ])
+    .await?;
+    let fx = SubagentFixture::open(&server, None).await?;
+    fx.engine.storage.save_settings(AppSettings {
+        trust_preset: TrustPreset::Strict,
+        ..AppSettings::default()
+    })?;
+    let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let wake = Arc::new(Notify::new());
+    let services = fx.engine.stream_services(&wake)?;
+    let keys = KeyRing::new(vec![zeroize::Zeroizing::new("sk-test".to_owned())]);
+    let helper = HelperContext {
+        provider: &fx.provider,
+        keys: &keys,
+        model: TEST_MODEL,
+        cancel_flag: &cancel_flag,
+        run_policy: &RunApprovalPolicy::INTERACTIVE,
+    };
+
+    let res = super::dispatch_spawn_subagent_with_timeout(
+        &fx.engine.storage,
+        &services,
+        &catalog,
+        &helper,
+        &fx.engine.events_tx,
+        &fx.thread_id,
+        &fx.run_id,
+        &json!({ "task": "write file", "mode": "worker" }),
+        Duration::from_millis(150),
+    )
+    .await;
+    let err = res.err().ok_or("expected subagent timeout")?;
+    assert_eq!(err.detail_code.as_deref(), Some("subagent_timeout"));
+    assert_eq!(fx.engine.pending_tool_approvals().await?.len(), 0);
+    let run = fx
+        .engine
+        .storage
+        .get_agent_run(&fx.run_id)?
+        .ok_or("missing agent run")?;
+    assert_eq!(run.status, bistre_protocol::RunStatus::Running);
+    assert!(std::fs::symlink_metadata(fx.ws.join("never.txt")).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn subagent_spills_oversized_tool_output_before_appending_to_history() -> TestResult {
+    let server = MockServer::start(vec![
+        tool_turn(
+            "sub_big_read",
+            "read",
+            &json!({ "path": "huge.txt", "start_line": 1, "end_line": 2000 }),
+        ),
+        text_turn("summarized huge file"),
+    ])
+    .await?;
+    let fx = SubagentFixture::open(&server, None).await?;
+    let big_body = format!(
+        "SUBAGENT_HEAD\n{}\nSUBAGENT_TAIL\n",
+        "0123456789abcdef0123456789abcdef\n".repeat(1200)
+    );
+    bistre_protocol::atomic_write_bytes(&fx.ws.join("huge.txt"), big_body.as_bytes())?;
+    fx.engine.storage.save_settings(AppSettings {
+        trust_preset: TrustPreset::UnchainedSandbox,
+        ..AppSettings::default()
+    })?;
+    let catalog = resolve_active_tool_catalog(&fx.engine.storage, None, ThreadMode::Act)?;
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let out = fx
+        .run_worker(&catalog, &cancel_flag, &RunApprovalPolicy::INTERACTIVE)
+        .await?;
+    assert!(out.ok);
+    let requests = server.finish().await;
+    assert_eq!(requests.len(), 2);
+    let second_body = requests
+        .get(1)
+        .ok_or("missing second request")?
+        .body_json()?
+        .to_string();
+    assert!(second_body.contains("tool output spilled:"));
+    assert!(second_body.contains("blob:"));
+    assert!(second_body.len() < crate::agent_tools::TOOL_OUTPUT_SPILL_BYTES);
+    Ok(())
+}

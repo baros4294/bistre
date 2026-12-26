@@ -566,7 +566,8 @@ class SettingsController {
 
   // --- Sidebar, Modals, Workbench & Navigation ---
 
-  Listenable get sidebarList => _folio.stores.sidebarList;
+  Listenable get sidebarList =>
+      _folio.stores.sidebarList(_prefs.sidebarTab == SidebarTab.assistant);
 
   void _setBoolFlag(bool current, void Function() update) {
     if (!current) return;
@@ -636,12 +637,6 @@ class SettingsController {
       providerId: providerId,
     );
     setSettingsTab(tab);
-  }
-
-  void openAssistantEditor([String? assistantId]) {
-    _cat.editingAssistantId = assistantId;
-    _prefs.openAssistantEditor();
-    _folio.notify(StoreMask.catalog | StoreMask.prefs);
   }
 
   void closeSettings() {
@@ -781,7 +776,6 @@ class SettingsController {
     for (final (open, dismiss) in <(bool, VoidCallback)>[
       (_med.previewingAttachment != null, _folio.closeAttachmentPreview),
       (_med.inspectingTurnNode != null, _folio.closeTurnDetails),
-      (_prefs.assistantEditorOpen, _folio.dismissAssistantEditor),
       (_prefs.pinnedPanelOpen, closePinnedPanel),
       (_prefs.rewindMenuOpen, closeRewindMenu),
       (_prefs.sessionTreeOpen, closeSessionTree),
@@ -942,8 +936,6 @@ extension SettingsControllerFacade on FolioController {
       settingsController.pendingSettingsSectionKey;
   void clearPendingSettingsSectionKey() =>
       settingsController.clearPendingSettingsSectionKey();
-  void openAssistantEditor([String? assistantId]) =>
-      settingsController.openAssistantEditor(assistantId);
   void setSettingsTab(SettingsTab tab) =>
       settingsController.setSettingsTab(tab);
   void togglePinnedPanel() => settingsController.togglePinnedPanel();

@@ -26,6 +26,61 @@ void main() {
 
     final initialAssistants = await gateway.listAssistants();
     expect(initialAssistants.map((a) => a.name), <String>['Default']);
+    await expectLater(
+      () => gateway.deleteAssistant(initialAssistants.first.id),
+      throwsA(
+        predicate<Object>(
+          (e) => e.toString().contains('cannot_delete_last_assistant'),
+        ),
+      ),
+    );
+    final customAssistant = await gateway.createAssistant(
+      name: 'Researcher',
+      roleSubtitle: 'Citation checker',
+      systemPrompt: 'Verify every claim.',
+      defaultMode: 'plan',
+      badgeCode: 'RS',
+    );
+    expect(
+      (
+        customAssistant.name,
+        customAssistant.defaultMode,
+        customAssistant.isBuiltin,
+      ),
+      ('Researcher', 'plan', false),
+    );
+    final updatedAssistant = await gateway.updateAssistant(
+      assistantId: customAssistant.id,
+      name: 'Senior Researcher',
+      temperatureMilli: 350,
+      maxOutputTokens: 2048,
+      topPMilli: 900,
+    );
+    expect(
+      (
+        updatedAssistant.name,
+        updatedAssistant.temperatureMilli,
+        updatedAssistant.maxOutputTokens,
+        updatedAssistant.topPMilli,
+      ),
+      ('Senior Researcher', 350, 2048, 900),
+    );
+    final clearedAssistant = await gateway.updateAssistant(
+      assistantId: customAssistant.id,
+      clearTemperature: true,
+      clearMaxOutputTokens: true,
+      clearTopP: true,
+    );
+    expect(
+      (
+        clearedAssistant.temperatureMilli,
+        clearedAssistant.maxOutputTokens,
+        clearedAssistant.topPMilli,
+      ),
+      (null, null, null),
+    );
+    await gateway.deleteAssistant(customAssistant.id);
+    expect((await gateway.listAssistants()).length, 1);
 
     final presets = gateway.providerPresets();
     expect(presets.length, 12);
