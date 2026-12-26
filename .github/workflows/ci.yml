@@ -1378,10 +1378,10 @@ jobs:
           g1="$(date +%s)"
           gdur=$((g1 - g0))
           if [ "$grc" -eq 0 ]; then
-            printf 'Gallery Golden Bijection\tpass\t%s\tjust ui-gallery\tok\n' "$gdur" >> "$gates_tsv"
+            printf 'Gallery Golden Bijection\tpass\t%s\tjust test-goldens\tok\n' "$gdur" >> "$gates_tsv"
             rm -f "$log_tmp"
           else
-            printf 'Gallery Golden Bijection\tfail\t%s\tjust ui-gallery\texit %s\n' "$gdur" "$grc" >> "$gates_tsv"
+            printf 'Gallery Golden Bijection\tfail\t%s\tjust test-goldens\texit %s\n' "$gdur" "$grc" >> "$gates_tsv"
             tail -n 60 "$log_tmp" > "$fail_log"
             rm -f "$log_tmp"
             exit "$grc"
@@ -1473,7 +1473,7 @@ jobs:
             if [ "$RUNNER_OS_NAME" = "Linux" ]; then
               chmod 0755 "$daemon_bin"
             fi
-            printf 'Build Release Daemon & FFI\tskip\t0\tjust build-desktop-rust --release\tcached binaries\n' >> "$gates_tsv"
+            printf 'Build Release Daemon & FFI\tskip\t0\tcargo build --locked --profile release-daemon -p bistre-daemon && cargo build --locked --profile release-ffi -p bistre-ffi\tcached binaries\n' >> "$gates_tsv"
           else
             t0="$(date +%s)"
             log_tmp="$(mktemp)"
@@ -1508,12 +1508,12 @@ jobs:
             t1="$(date +%s)"
             dur=$((t1 - t0))
             if [ "$rc" -ne 0 ]; then
-              printf 'Build Release Daemon & FFI\tfail\t%s\tjust build-desktop-rust --release\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
+              printf 'Build Release Daemon & FFI\tfail\t%s\tcargo build --locked --profile release-daemon -p bistre-daemon && cargo build --locked --profile release-ffi -p bistre-ffi\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
               tail -n 60 "$log_tmp" > "$fail_log"
               rm -f "$log_tmp"
               exit "$rc"
             fi
-            printf 'Build Release Daemon & FFI\tpass\t%s\tjust build-desktop-rust --release\tok\n' "$dur" >> "$gates_tsv"
+            printf 'Build Release Daemon & FFI\tpass\t%s\tcargo build --locked --profile release-daemon -p bistre-daemon && cargo build --locked --profile release-ffi -p bistre-ffi\tok\n' "$dur" >> "$gates_tsv"
             rm -f "$log_tmp"
           fi
 
@@ -1969,10 +1969,10 @@ jobs:
           t1="$(date +%s)"
           dur=$((t1 - t0))
           if [ "$rc" -eq 0 ]; then
-            printf 'Android Kotlin Unit Tests\tpass\t%s\tjust test-android\tok\n' "$dur" >> "$gates_tsv"
+            printf 'Android Kotlin Unit Tests\tpass\t%s\tcd apps/bistre_app/android && ./gradlew testDebugUnitTest -Ptarget-platform=android-arm64\tok\n' "$dur" >> "$gates_tsv"
             rm -f "$log_tmp"
           else
-            printf 'Android Kotlin Unit Tests\tfail\t%s\tjust test-android\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
+            printf 'Android Kotlin Unit Tests\tfail\t%s\tcd apps/bistre_app/android && ./gradlew testDebugUnitTest -Ptarget-platform=android-arm64\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
             tail -n 60 "$log_tmp" > "$fail_log"
             rm -f "$log_tmp"
             exit "$rc"

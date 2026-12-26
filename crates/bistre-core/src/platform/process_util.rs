@@ -1,4 +1,4 @@
-//! Centralized child-process creation (`AGENTS.md` §7, enforced by `just guard`).
+//! Centralized child-process creation (`AGENTS.md` §7, enforced by `just check`).
 //!
 //! Every Bistre child process is created through [`no_window_command`]:
 //! - Windows: `CREATE_NO_WINDOW` (`0x0800_0000`) so consoles never flash or steal focus.

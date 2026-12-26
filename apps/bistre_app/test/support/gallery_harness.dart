@@ -1,4 +1,4 @@
-/// Shared deterministic gallery harness (`just ui-gallery`): bundled OFL fonts, on-disk ICU
+/// Shared deterministic gallery harness (`just test-goldens`): bundled OFL fonts, on-disk ICU
 /// catalogs, high-DPI PNG capture, and a seeded gateway over [RecordingStubGateway].
 library;
 
@@ -86,11 +86,11 @@ Future<void> loadBundledFonts() async {
 
 BistreLocalizationController loadDiskCatalogs() => loadShellCatalogs();
 
-/// `BISTRE_GOLDENS=compare` (Linux CI only, Spec 08 §4): byte-for-byte baseline comparison.
+/// `BISTRE_GOLDENS=compare` (Linux CI only): byte-for-byte baseline comparison.
 final bool _compareGoldens =
     Platform.isLinux && Platform.environment['BISTRE_GOLDENS'] == 'compare';
 
-/// Only rasterize 1.5x PNGs when comparing goldens or explicitly requested by `just ui-gallery`.
+/// Only rasterize 1.5x PNGs when comparing goldens or explicitly requested by `just test-goldens`.
 final bool shouldCaptureGalleryPng =
     _compareGoldens ||
     Platform.environment['BISTRE_GOLDENS'] == 'write' ||
