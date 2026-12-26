@@ -331,6 +331,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
           assistant: assistant,
           isSelected: ctrl.activeAssistantId == assistant.id,
           canDelete: canDelete,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
           onTap: () {
             unawaited(ctrl.selectAssistant(assistant.id));
             widget.onSelectThreadComplete();
