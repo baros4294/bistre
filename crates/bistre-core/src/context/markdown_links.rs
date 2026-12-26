@@ -133,6 +133,7 @@ struct RegionCursors([usize; 7]);
 impl RegionCursors {
     fn next(&mut self, slot: usize, region: &str, from: usize, needle: u8) -> usize {
         let bytes = region.as_bytes();
+        debug_assert!(from <= bytes.len() && region.is_char_boundary(from));
         let Some(cursor) = self.0.get_mut(slot) else {
             return bytes.len();
         };
