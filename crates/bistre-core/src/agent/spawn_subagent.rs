@@ -46,6 +46,7 @@ pub(crate) struct HelperContext<'a> {
     pub(crate) model: &'a str,
     pub(crate) cancel_flag: &'a Arc<AtomicBool>,
     pub(crate) run_policy: &'a RunApprovalPolicy,
+    pub(crate) run_stepper: Option<&'a crate::engine::run_machine::interpreter::LiveRunStepper<'a>>,
 }
 
 /// Subagent capability profile.

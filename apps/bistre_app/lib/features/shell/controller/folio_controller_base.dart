@@ -343,7 +343,13 @@ abstract class FolioControllerBase extends ChangeNotifier {
     String? assistantId,
     String? projectId,
   });
-  Future<bool> enqueueSteeringMessage(String text, {String lane = 'steer'});
+  Future<bool> enqueueSteeringMessage(
+    String text, {
+    String lane = 'steer',
+    List<EngineAttachmentInput> attachments = const <EngineAttachmentInput>[],
+    List<EngineResolvedContextItem> contextItems =
+        const <EngineResolvedContextItem>[],
+  });
   Future<void> reloadSteering(String tid, {L10nKey? toast});
   Future<void> markThreadViewed(String threadId);
   Future<void> restoreUnreadDone();
