@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/android_termux_bridge_card.dart';
 import 'package:bistre_app/features/settings/shell/schema_settings_sheet.dart';
 import 'package:bistre_app/features/settings/shell/settings_search.dart';
@@ -172,6 +174,118 @@ void main() {
             'AppSettings ui_keys without tappable/interactive control: $missingInteractive',
       );
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'deep_sepia folio cards separate cleanly from parchment and HC preserves explicit control borders',
+    (tester) async {
+      final deepSepia = BistreThemeData.resolve(
+        isDark: false,
+        themeId: 'deep_sepia',
+      );
+      expect(
+        deepSepia.bgElevated.computeLuminance(),
+        greaterThan(deepSepia.bgCanvas.computeLuminance() + 0.08),
+      );
+      expect(deepSepia.cardShadow, hasLength(1));
+
+      final hcNight = BistreThemeData.resolve(
+        isDark: true,
+        themeId: 'night',
+        highContrast: true,
+      );
+      expect(hcNight.reducedEffects, isTrue);
+      expect(hcNight.cardShadow, isEmpty);
+
+      await pumpFresh(
+        tester,
+        const BistreSettingsSection(
+          title: 'Profile',
+          children: [SizedBox(height: 40, width: 200)],
+        ),
+        theme: hcNight,
+        size: const Size(480, 240),
+      );
+
+      final hcSurface = tester
+          .widgetList<DecoratedBox>(find.byType(DecoratedBox))
+          .map((d) => d.decoration)
+          .whereType<BoxDecoration>()
+          .where((d) => d.color == hcNight.bgElevated)
+          .first;
+      expect((hcSurface.border! as Border).top.color, hcNight.borderControl);
+      expect(hcSurface.boxShadow, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'QuillInput inset uses warm hairline at rest, accent focus ring on focus, and explicit borderControl in HC',
+    (tester) async {
+      final ctrl = TextEditingController();
+      final focus = FocusNode();
+      addTearDown(() {
+        ctrl.dispose();
+        focus.dispose();
+      });
+
+      const standard = BistreThemeData.warmSepia;
+      await pumpFresh(
+        tester,
+        QuillInput(
+          controller: ctrl,
+          focusNode: focus,
+          placeholder: 'Your name',
+          semanticsLabel: 'Your name',
+          onSubmitted: () {},
+          inset: true,
+        ),
+        size: const Size(420, 120),
+      );
+
+      BoxDecoration readBox() =>
+          tester
+                  .widget<DecoratedBox>(
+                    find.descendant(
+                      of: find.byType(QuillInput),
+                      matching: find.byType(DecoratedBox),
+                    ),
+                  )
+                  .decoration
+              as BoxDecoration;
+
+      expect((readBox().border! as Border).top.color, standard.borderHairline);
+      expect(readBox().boxShadow ?? const <BoxShadow>[], isEmpty);
+
+      focus.requestFocus();
+      await tester.pumpAndSettle();
+      expect((readBox().border! as Border).top.color, standard.accentBrass);
+      expect(readBox().color, standard.bgElevated);
+      expect(readBox().boxShadow, hasLength(1));
+
+      focus.unfocus();
+      final hc = BistreThemeData.resolve(
+        isDark: true,
+        themeId: 'night',
+        highContrast: true,
+      );
+      await pumpFresh(
+        tester,
+        QuillInput(
+          controller: ctrl,
+          focusNode: focus,
+          placeholder: 'Your name',
+          semanticsLabel: 'Your name',
+          onSubmitted: () {},
+          inset: true,
+        ),
+        theme: hc,
+        size: const Size(420, 120),
+      );
+
+      expect((readBox().border! as Border).top.color, hc.borderControl);
+      expect(readBox().color, hc.bgElevated);
+      expect(readBox().boxShadow ?? const <BoxShadow>[], isEmpty);
     },
   );
 }

@@ -7,6 +7,7 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -293,9 +294,12 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
           }
         }
         if (!widget.wrapInSection && widgets.length == 1) return widgets.first;
+        final sectionGap = isPhoneWidth(context) || textScaleOf(context) >= 1.5
+            ? 14.0
+            : 20.0;
         return bistreColumn(
           widgets,
-          spacing: widget.wrapInSection ? BistreSpacing.s16 : 0,
+          spacing: widget.wrapInSection ? sectionGap : 0,
         );
       },
     );

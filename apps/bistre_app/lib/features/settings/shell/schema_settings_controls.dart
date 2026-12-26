@@ -163,6 +163,7 @@ class _SchemaEditableRowState extends State<SchemaEditableRow> {
                 placeholder: '',
                 maxLines: 1,
                 compact: true,
+                inset: true,
                 submitOnEnter: false,
                 semanticsLabel: widget.label,
                 onSubmitted: () => unawaited(_commitEdit()),

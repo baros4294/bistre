@@ -238,6 +238,77 @@ void registerSearchUnicodeHighlightTests() {
           );
         },
       );
+
+      test('stripMarkdownSnippet removes raw Markdown syntax while preserving prose, snake_case, and Unicode', () {
+        expect(
+          stripMarkdownSnippet(
+            '## Clean Single-Writer WAL Pattern\n\n'
+            'Isolating **writes** with `PRAGMA wal_checkpoint` and '
+            '[SQLite docs](https://sqlite.org) keeps _fast_ reads.\n'
+            '- **Writer**: `READ_WRITE` handle\n'
+            '> Quoted ~~old~~ note with snake_case_id and \u0130stanbul',
+          ),
+          'Clean Single-Writer WAL Pattern \u00B7 '
+          'Isolating writes with PRAGMA wal_checkpoint and SQLite docs keeps fast reads. '
+          'Writer: READ_WRITE handle '
+          'Quoted old note with snake_case_id and \u0130stanbul',
+        );
+        expect(stripMarkdownSnippet('```rust\nlet x = 1;\n```'), 'let x = 1;');
+        expect(stripMarkdownSnippet(''), '');
+      });
+
+      testWidgets(
+        'GlobalSearchHitCard strips Markdown markers while highlighting matched terms',
+        (t) async {
+          final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+          final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
+          addTearDown(ctrl.dispose);
+          await ctrl.bootstrap('memory');
+          const theme = BistreThemeData.warmSepia;
+
+          await pumpFresh(
+            t,
+            GlobalSearchHitCard(
+              controller: ctrl,
+              hit: const EngineSearchHit(
+                nodeId: 'n-md',
+                threadId: 't-md',
+                threadTitle: 'SQLite WAL',
+                role: 'assistant',
+                snippet: '## Clean **WAL** Pattern\n\nUse `wal_checkpoint`.',
+                createdAtMs: 1710411660000,
+              ),
+              isSelected: true,
+              use24Hour: false,
+              query: 'WAL',
+              onHoverEnter: () {},
+              onTap: () {},
+            ),
+            size: const Size(640, 240),
+          );
+
+          expect(t.takeException(), isNull);
+          final renderedText = t
+              .widgetList<RichText>(find.byType(RichText))
+              .map((rt) => rt.text.toPlainText())
+              .join('\n');
+          expect(
+            renderedText,
+            contains('Clean WAL Pattern \u00B7 Use wal_checkpoint.'),
+          );
+          expect(renderedText, isNot(contains('##')));
+          expect(renderedText, isNot(contains('**')));
+          expect(renderedText, isNot(contains('`')));
+          expect(
+            _widgetHighlightedTexts(
+              t,
+              find.byType(GlobalSearchHitCard),
+              theme.selectionFill,
+            ),
+            <String>['WAL', 'wal'],
+          );
+        },
+      );
     },
   );
 }
