@@ -116,8 +116,11 @@ Widget _buildMathExpr(
     bistreRow([for (final n in nodes) _buildMathNode(n, style, hairlineColor)]);
 
 Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
-  final rawFontSize = style.fontSize ?? 16.0;
-  final fontSize = rawFontSize.isFinite ? rawFontSize.clamp(6.0, 72.0) : 16.0;
+  final rawFontSize =
+      style.fontSize ?? BistreTypographyConfig.defaults.baseFontSizePx;
+  final fontSize = rawFontSize.isFinite
+      ? rawFontSize.clamp(6.0, 72.0)
+      : BistreTypographyConfig.defaults.baseFontSizePx;
   double scaled(double factor) => (fontSize * factor).clamp(6.0, 72.0);
   Widget child(List<MathNode> list, double factor) => _buildMathExpr(
     list,

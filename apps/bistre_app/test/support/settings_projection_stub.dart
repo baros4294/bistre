@@ -339,7 +339,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
             12,
             28,
             1,
-            15,
+            14,
             unitKey: 'settings.appearance.pixels',
             slashVerb: '/font-size',
           ),

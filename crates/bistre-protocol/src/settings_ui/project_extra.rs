@@ -31,7 +31,7 @@ pub(super) fn appearance_typography_section(s: &AppSettings) -> SettingSection {
                     min: 12,
                     max: 28,
                     step: 1,
-                    default_value: 15,
+                    default_value: i64::from(crate::settings::default_font_size_px()),
                     unit_key: Some("settings.appearance.pixels".to_owned()),
                     scale_divisor: None,
                 },

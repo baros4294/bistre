@@ -29,6 +29,32 @@ fn projection_covers_every_setting_id_uniquely() {
 }
 
 #[test]
+fn default_font_size_is_14_in_projection() -> Result<(), Box<dyn std::error::Error>> {
+    let defaults = AppSettings::default();
+    assert_eq!(defaults.font_size_px, 14);
+    let from_empty: AppSettings = serde_json::from_str("{}")?;
+    assert_eq!(from_empty.font_size_px, 14);
+
+    let proj = project_settings(&defaults, &UiPrefsRecord::default());
+    let row = proj
+        .sections
+        .iter()
+        .flat_map(|sec| sec.rows.iter())
+        .find(|r| r.id == SettingId::FontSizePx)
+        .ok_or("missing FontSizePx row")?;
+    let ControlSpec::Slider {
+        value,
+        default_value,
+        ..
+    } = &row.control
+    else {
+        return Err("FontSizePx row must be Slider".into());
+    };
+    assert_eq!((*value, *default_value), (14, 14));
+    Ok(())
+}
+
+#[test]
 fn projection_splits_subpage_sections_cleanly() -> Result<(), Box<dyn std::error::Error>> {
     let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
     let sec = |id: &str| {
