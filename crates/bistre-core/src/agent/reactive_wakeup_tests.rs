@@ -180,7 +180,7 @@ async fn delayed_killed_finalization_after_kill_thread_tasks_does_not_inject_wak
     let wake = Arc::new(tokio::sync::Notify::new());
     let services = engine.stream_services(&wake)?;
     let (events_tx, _rx) = broadcast::channel::<EngineEvent>(16);
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
 
     let mut old_sup =
         services
