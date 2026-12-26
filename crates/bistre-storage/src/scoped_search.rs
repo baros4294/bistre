@@ -87,8 +87,8 @@ impl StorageHandle {
             return Ok(Vec::new());
         };
         let conn = self.open_reader()?;
-        let needle = terms.first().map_or_else(String::new, |t| t.to_lowercase());
-        let scan = || search_nodes_scoped_by_scan(&conn, &terms, scope, lim, &needle);
+        let terms_lower: Vec<String> = terms.iter().map(|t| t.to_lowercase()).collect();
+        let scan = || search_nodes_scoped_by_scan(&conn, &terms, scope, lim, &terms_lower);
         if self.fts_stale.load(Ordering::Acquire) {
             return scan();
         }
@@ -99,7 +99,7 @@ impl StorageHandle {
                     ("nodes_fts_cjk", &fq, &verify),
                     scope,
                     lim,
-                    &needle,
+                    &terms_lower,
                 ),
                 None => scan(),
             };
@@ -108,7 +108,7 @@ impl StorageHandle {
         self.run_fts_and_or_fallback(
             &trimmed,
             terms.len(),
-            |fq| run_scoped_fts_query(&conn, ("nodes_fts", fq, &[]), scope, lim, &needle),
+            |fq| run_scoped_fts_query(&conn, ("nodes_fts", fq, &[]), scope, lim, &terms_lower),
             scan,
         )
     }
@@ -192,7 +192,7 @@ fn search_nodes_scoped_by_scan(
     terms: &[String],
     scope: &ScopedHistoryQuery<'_>,
     limit: i64,
-    needle: &str,
+    terms_lower: &[String],
 ) -> BistreResult<Vec<SearchHit>> {
     let mut q = SqlQuery::new(format!(
         "{NODE_HIT_SELECT}FROM nodes n CROSS JOIN threads t ON t.id = n.thread_id WHERE 1=1"
@@ -200,7 +200,7 @@ fn search_nodes_scoped_by_scan(
     append_like_terms(&mut q, "n", terms.iter().map(String::as_str));
     append_scope_predicates(&mut q, "n", scope);
     q.int(" ORDER BY n.rowid DESC LIMIT ?", limit);
-    q.query(conn, |r| map_search_hit(r, needle, false))
+    q.query(conn, |r| map_search_hit(r, terms_lower))
 }
 
 fn run_scoped_fts_query(
@@ -208,7 +208,7 @@ fn run_scoped_fts_query(
     (fts, fts_query, verify_terms): (&str, &str, &[&str]),
     scope: &ScopedHistoryQuery<'_>,
     limit: i64,
-    needle: &str,
+    terms_lower: &[String],
 ) -> BistreResult<Vec<SearchHit>> {
     let mut q = SqlQuery::new(format!(
         "{NODE_HIT_SELECT}FROM (SELECT {fts}.rowid AS hit_rowid FROM {fts} CROSS JOIN nodes nf ON nf.rowid = {fts}.rowid CROSS JOIN threads t ON t.id = nf.thread_id WHERE {fts} MATCH ?1"
@@ -221,7 +221,7 @@ fn run_scoped_fts_query(
         Value::Integer(limit),
         ") h CROSS JOIN nodes n ON n.rowid = h.hit_rowid LEFT JOIN threads t ON t.id = n.thread_id",
     );
-    q.query(conn, |r| map_search_hit(r, needle, true))
+    q.query(conn, |r| map_search_hit(r, terms_lower))
 }
 
 pub(crate) fn append_memory_access(

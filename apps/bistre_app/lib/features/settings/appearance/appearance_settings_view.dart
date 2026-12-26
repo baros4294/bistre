@@ -166,7 +166,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
     final ctrl = widget.controller;
     return buildHubScrollView(
       context,
-      top: 18,
+      top: textScaleOf(context) >= 1.5 ? 10 : 18,
+      bottom: (36.0 * textScaleOf(context)).clamp(48.0, 64.0),
       children: activeSubpage == true
           ? [
               SettingsSubpageHeader(
@@ -190,6 +191,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
     FolioController ctrl,
   ) {
     final tr = l10n.t, s = ctrl.settings;
+    final compact = textScaleOf(context) >= 1.5;
     return [
       const AppearancePreviewCard(),
       BistreSettingsSection(
@@ -204,6 +206,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
           BistreSettingRow(
             anchorKey: 'appearance.theme_presets',
             label: tr(L10nKey.settingsAppearanceThemePresets),
+            bottomSpacing: compact ? BistreSpacing.s8 : BistreSpacing.s12,
             bottom: ThemePresetChoices(
               activePresetId: BistreThemePreset.activePresetId(
                 s.theme,
@@ -228,6 +231,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
           BistreSettingRow(
             anchorKey: 'appearance.accent',
             label: tr(L10nKey.settingsAppearanceAccent),
+            bottomSpacing: compact ? BistreSpacing.s8 : BistreSpacing.s12,
             bottom: bistreColumn([
               Wrap(
                 spacing: 8,
@@ -315,7 +319,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                   ],
                 ),
               ),
-            ], spacing: 12),
+            ], spacing: textScaleOf(context) >= 1.5 ? 8 : 12),
           ),
           SettingsDrilldownRow(
             key: const ValueKey<String>('appearance_customize_surfaces_toggle'),

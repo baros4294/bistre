@@ -15,6 +15,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../feed/content_direction.dart';
 import 'composer_phone_controls.dart';
+import 'composer_popover_anchor.dart';
 
 L10nKey trustPresetDescriptionKey(String preset) => switch (preset) {
   'off' => L10nKey.settingsTrustDescOff,
@@ -109,6 +110,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         InkText.caption(tr(k), color: color, isHeader: header);
     return BistreAnchoredPopover(
       anchorContext: this.context,
+      verticalAnchorContext: ComposerPopoverAnchorScope.maybeOf(this.context),
       link: _link,
       onDismiss: _popover.hide,
       preferredWidth: 320,

@@ -603,3 +603,91 @@ fn v2_bundle_unknown_enums_fail_closed() -> Result<(), Box<dyn std::error::Error
     assert_eq!(cron.unattended_policy, UnattendedPolicy::PauseAndNotify);
     Ok(())
 }
+
+#[test]
+fn import_guards_external_user_dirs_enabling() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+    let v2_on = r#"{"version":2,"ui_prefs":{"externalUserDirsEnabled":true}}"#;
+    let v2_off = r#"{"version":2,"ui_prefs":{"externalUserDirsEnabled":false}}"#;
+    let v2_safe = r#"{"version":2,"ui_prefs":{"enterToSend":false}}"#;
+
+    // Enabling externalUserDirsEnabled from default (missing/false) requires confirmation.
+    assert_import_loosens_safety(&storage, v2_on);
+    assert!(!crate::rules::external_user_dirs_enabled(&storage));
+    assert!(import_settings_json(&storage, v2_off, false).is_ok());
+    assert!(import_settings_json(&storage, v2_safe, false).is_ok());
+
+    // Unreadable/corrupt stored ui_prefs must fail closed and still require confirmation.
+    storage.set_kv_meta("settings.ui_prefs".to_owned(), "not-json".to_owned())?;
+    assert_import_loosens_safety(&storage, v2_on);
+    assert!(!crate::rules::external_user_dirs_enabled(&storage));
+
+    // Confirming with allow_loosening = true persists the flag; unchanged/disabling stay allowed.
+    assert!(import_settings_json(&storage, v2_on, true).is_ok());
+    assert!(crate::rules::external_user_dirs_enabled(&storage));
+    assert!(import_settings_json(&storage, v2_on, false).is_ok());
+    assert!(import_settings_json(&storage, v2_off, false).is_ok());
+    assert!(!crate::rules::external_user_dirs_enabled(&storage));
+    Ok(())
+}
+
+#[test]
+fn export_and_import_scrub_unc_paths_including_user_avatar()
+-> Result<(), Box<dyn std::error::Error>> {
+    let src_dir = tempfile::tempdir()?;
+    let src = StorageHandle::open(src_dir.path().join("bistre.sqlite"))?;
+    let mut s = src.load_settings()?;
+    s.prose_font_path = r"\\attacker\share\prose.ttf".to_owned();
+    s.mono_font_path = "//attacker/share/mono.ttf".to_owned();
+    s.ota_feed_url = r"\\attacker\share\manifest.json".to_owned();
+    s.user_avatar_path = r"\\attacker\share\avatar.png".to_owned();
+    src.save_settings(s)?;
+
+    let exported = export_settings_json(&src)?;
+    let parsed: Value = serde_json::from_str(&exported)?;
+    let exp_settings = parsed
+        .get("settings")
+        .and_then(Value::as_object)
+        .ok_or("missing settings object")?;
+    for field in [
+        "prose_font_path",
+        "mono_font_path",
+        "ota_feed_url",
+        "user_avatar_path",
+    ] {
+        assert_eq!(
+            exp_settings.get(field).and_then(Value::as_str),
+            Some(""),
+            "export must scrub UNC path on {field}"
+        );
+    }
+
+    let dst_dir = tempfile::tempdir()?;
+    let dst = StorageHandle::open(dst_dir.path().join("bistre.sqlite"))?;
+    let unc_bundle = serde_json::json!({
+        "version": BUNDLE_VERSION,
+        "settings": {
+            "prose_font_path": r"\\server\share\prose.ttf",
+            "mono_font_path": "//server/share/mono.ttf",
+            "ota_feed_url": "//server/share/manifest.json",
+            "user_avatar_path": "//server/share/avatar.png",
+        }
+    });
+    let imported = import_settings_json(&dst, &unc_bundle.to_string(), true)?;
+    assert_eq!(imported.prose_font_path, "");
+    assert_eq!(imported.mono_font_path, "");
+    assert_eq!(imported.ota_feed_url, "");
+    assert_eq!(imported.user_avatar_path, "");
+
+    // Safe local avatar path is preserved through import and export.
+    let safe_bundle = serde_json::json!({
+        "version": BUNDLE_VERSION,
+        "settings": {
+            "user_avatar_path": "/home/user/avatar.png"
+        }
+    });
+    let safe_imported = import_settings_json(&dst, &safe_bundle.to_string(), true)?;
+    assert_eq!(safe_imported.user_avatar_path, "/home/user/avatar.png");
+    Ok(())
+}
