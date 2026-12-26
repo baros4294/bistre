@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, NodeId, NodePayload, RenderProjection,
     RenderProjectionInput, RenderProjectionRequest, UnfoldBranchRequest, UnfoldBranchResponse,
-    dag::{project_dag_nodes_to_records, unfold_branch as replay_unfold_branch},
+    dag::{project_dag_nodes_to_records, unfold_branch_until},
     project_thread_render_rows,
 };
 
@@ -76,7 +76,7 @@ fn validate_fold_node(
     dag: &bistre_protocol::InMemoryDag,
     raw_fold_id: &str,
     head_id: &NodeId,
-) -> BistreResult<()> {
+) -> BistreResult<Option<NodeId>> {
     let fold_id = NodeId::parse(raw_fold_id).map_err(|_| {
         BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_fold_node_id")
     })?;
@@ -86,7 +86,9 @@ fn validate_fold_node(
     match &fold_node.payload {
         NodePayload::BranchFold {
             folded_branch_head, ..
-        } if folded_branch_head == head_id => Ok(()),
+        } if folded_branch_head == head_id => {
+            Ok(fold_node.parents.first().filter(|p| *p != head_id).copied())
+        }
         _ => Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "fold_node_mismatch",
@@ -108,10 +110,13 @@ fn unfold_thread_branch(
         BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_folded_branch_head")
     })?;
     let dag = storage.load_thread_dag(&request.thread_id)?;
-    if let Some(raw_fold_id) = request.fold_node_id.as_deref() {
-        validate_fold_node(&dag, raw_fold_id, &head_id)?;
-    }
-    let unfolded = replay_unfold_branch(&dag, &head_id)?;
+    let stop_at = request
+        .fold_node_id
+        .as_deref()
+        .map(|raw_fold_id| validate_fold_node(&dag, raw_fold_id, &head_id))
+        .transpose()?
+        .flatten();
+    let unfolded = unfold_branch_until(&dag, &head_id, stop_at.as_ref())?;
     let nodes = project_dag_nodes_to_records(&unfolded);
     let excluded = crate::context_exclusion::load(storage, &request.thread_id)?;
     let pinned_context =
