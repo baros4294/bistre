@@ -463,8 +463,8 @@ void main() {
         final ctrl = shell.controller;
         await ctrl.selectThread(thread.id);
         await tester.pumpAndSettle();
-        await ctrl.saveDefaultModels(
-          ctrl.defaultModels.copyWith(
+        await ctrl.modelCatalogController.saveDefaultModels(
+          ctrl.modelCatalogController.defaultModels.copyWith(
             speechProviderId: ctrl.providers.first.id,
             speechModelId: kTestTtsModel,
           ),

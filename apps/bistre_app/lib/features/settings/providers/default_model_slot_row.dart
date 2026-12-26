@@ -64,7 +64,11 @@ Widget buildDefaultModelSlotRow(
               if (id.isEmpty) {
                 onSelectNone?.call();
               } else {
-                unawaited(controller.ensureCachedModelsLoaded(id));
+                unawaited(
+                  controller.modelCatalogController.ensureCachedModelsLoaded(
+                    id,
+                  ),
+                );
                 onSelectProvider(id);
               }
             },

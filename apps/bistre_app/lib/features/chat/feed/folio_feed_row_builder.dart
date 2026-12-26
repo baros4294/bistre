@@ -311,7 +311,7 @@ Widget _buildPassageItem(
     ),
     onSaveAsSkill: _asyncWhen(
       isAst && hasBody,
-      () => ctrl.saveReplyAsSkill(node),
+      () => ctrl.libraryController.saveReplyAsSkill(node),
     ),
     onCopyCode: ctrl.copyCode,
     onSaveCode: rowCtx.onSaveCode,

@@ -226,7 +226,7 @@ class VoiceController {
     final epoch = ++_ttsEpoch;
     _setSpeakingNodeId(nodeId);
     try {
-      if (_folio.catalogController.readAloudModel case final speech?) {
+      if (_folio.modelCatalogController.readAloudModel case final speech?) {
         final wav = await _gw.synthesizeSpeech(
           providerId: speech.provider.id,
           modelId: speech.modelId,

@@ -99,7 +99,7 @@ Widget _buildUpdateTopBanner(
         ViewportLayoutScope.keyboardOpenOf(context) && isCompactHeight(context);
     final visible =
         !suppressed &&
-        ctrl.showUpdateBanner &&
+        ctrl.otaStorageController.showUpdateBanner &&
         (!deferNonUrgent || ctrl.installingUpdate || isStaging);
     String message = '';
     String? actionLabel;
@@ -126,13 +126,14 @@ Widget _buildUpdateTopBanner(
       message = l10n.t(L10nKey.settingsOtaStagedReady, {'version': pending});
       actionLabel = l10n.t(L10nKey.settingsOtaInstall);
       actionEnabled = !ctrl.hasAnyActiveRun;
-      onAction = () => unawaited(ctrl.installUpdate());
+      onAction = () => unawaited(ctrl.otaStorageController.installUpdate());
     } else if (check != null && check.updateAvailable) {
       message = l10n.t(L10nKey.settingsUpdatesAvailable, {
         'version': check.latestVersion,
       });
       actionLabel = l10n.t(L10nKey.settingsUpdatesStage);
-      onAction = () => unawaited(ctrl.stageAvailableUpdate());
+      onAction = () =>
+          unawaited(ctrl.otaStorageController.stageAvailableUpdate());
     }
     return FolioTopBanner(
       visible: visible && message.isNotEmpty,
@@ -145,7 +146,7 @@ Widget _buildUpdateTopBanner(
       dismissLabel: l10n.t(L10nKey.shellDismiss),
       onDismiss: ctrl.stagingUpdate || ctrl.installingUpdate
           ? null
-          : ctrl.dismissUpdateBanner,
+          : ctrl.otaStorageController.dismissUpdateBanner,
       progress: barProgress,
       reduceMotionOverride: ctrl.settings.reduceMotionOverride,
     );

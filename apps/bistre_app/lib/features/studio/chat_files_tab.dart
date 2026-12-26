@@ -69,7 +69,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
   @override
   void initState() {
     super.initState();
-    if (widget.controller.chatFiles.isEmpty &&
+    if (widget.controller.libraryController.chatFiles.isEmpty &&
         widget.controller.checkpoints.isEmpty) {
       _refresh();
     } else {
@@ -191,9 +191,11 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
     final shown = switch (_filter) {
-      ChatFileFilter.all => ctrl.chatFiles,
-      ChatFileFilter.sent => ctrl.chatFiles.where((f) => f.fromUser).toList(),
-      ChatFileFilter.made => ctrl.chatFiles.where((f) => !f.fromUser).toList(),
+      ChatFileFilter.all => ctrl.libraryController.chatFiles,
+      ChatFileFilter.sent =>
+        ctrl.libraryController.chatFiles.where((f) => f.fromUser).toList(),
+      ChatFileFilter.made =>
+        ctrl.libraryController.chatFiles.where((f) => !f.fromUser).toList(),
       ChatFileFilter.edited => const <EngineChatFile>[],
     };
     final checkpoints = switch (_filter) {
@@ -208,9 +210,15 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           if (cp.preHashBlake3 != kAbsentFileDigest) cp,
       ],
     };
-    final isLoading = ctrl.chatFilesLoading || ctrl.checkpointsLoading;
-    final error = ctrl.chatFilesError ?? ctrl.checkpointsError;
-    final hasAnyRaw = ctrl.chatFiles.isNotEmpty || ctrl.checkpoints.isNotEmpty;
+    final isLoading =
+        ctrl.libraryController.chatFilesLoading ||
+        ctrl.libraryController.checkpointsLoading;
+    final error =
+        ctrl.libraryController.chatFilesError ??
+        ctrl.libraryController.checkpointsError;
+    final hasAnyRaw =
+        ctrl.libraryController.chatFiles.isNotEmpty ||
+        ctrl.checkpoints.isNotEmpty;
     final payload = (files: shown, checkpoints: checkpoints);
     final emptyLabel = l10n.t(
       _filter == ChatFileFilter.all

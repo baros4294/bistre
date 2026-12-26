@@ -97,9 +97,9 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     locale: 'ar',
     theme: 'deep_sepia',
     fixtures: seedContextAndSkills,
-    prepare: (s) async => s.ctrl.refreshMemorySkillsAndCron().then(
-      (_) => s.tap(find.byType(ContextGaugeRing)),
-    ),
+    prepare: (s) async => s.ctrl.memoryCronController
+        .refreshMemorySkillsAndCron()
+        .then((_) => s.tap(find.byType(ContextGaugeRing))),
   );
   await g.shoot(
     'rtl-modal-command-palette-ar',
@@ -152,7 +152,7 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     locale: 'ar',
     fixtures: seedMcpGalleryServers,
     prepare: (s) async {
-      await s.ctrl.ensureLibraryLoaded();
+      await s.ctrl.libraryController.ensureLibraryLoaded();
       s.ctrl.openSettingsAt(SettingsTab.agent, sectionKey: 'mcp');
       await s.tester.pumpAndSettle();
     },

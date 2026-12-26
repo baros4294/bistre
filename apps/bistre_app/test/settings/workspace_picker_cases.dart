@@ -92,7 +92,7 @@ void registerWorkspacePickerCases() {
     expect(ctrl.workspaceRootPath, dirA.path);
     expect(ctrl.threadWorkspaceController.activeGitBranch, 'alpha');
     expect(ctrl.threadWorkspaceController.workspaceHooks?.digest, 'digest-a');
-    expect(ctrl.discoveredSkills.single.name, 'skill-a');
+    expect(ctrl.memoryCronController.discoveredSkills.single.name, 'skill-a');
     expect(
       ctrl.threadWorkspaceController.workspaceEntries.map((e) => e.$1),
       contains('a.txt'),
@@ -109,7 +109,7 @@ void registerWorkspacePickerCases() {
     expect(ctrl.threadWorkspaceController.workspaceEntries, isEmpty);
     expect(ctrl.threadWorkspaceController.activeGitBranch, 'beta');
     expect(ctrl.threadWorkspaceController.workspaceHooks?.digest, 'digest-b');
-    expect(ctrl.discoveredSkills.single.name, 'skill-b');
+    expect(ctrl.memoryCronController.discoveredSkills.single.name, 'skill-b');
     expect(gw.kvMeta['agent.workspace_root'], dirB.path);
     expect(jsonDecode(gw.kvMeta['agent.workspace_folders']!), <String>[
       dirA.path,
@@ -120,7 +120,7 @@ void registerWorkspacePickerCases() {
     expect(ctrl.workspaceRootPath, dirA.path);
     expect(ctrl.threadWorkspaceController.activeGitBranch, 'alpha');
     expect(ctrl.threadWorkspaceController.workspaceHooks?.digest, 'digest-a');
-    expect(ctrl.discoveredSkills.single.name, 'skill-a');
+    expect(ctrl.memoryCronController.discoveredSkills.single.name, 'skill-a');
   });
 
   test('removeWorkspaceFolder preserves active root when removing inactive folder and promotes fallback when removing active', () async {
@@ -158,14 +158,14 @@ void registerWorkspacePickerCases() {
     expect(ctrl.workspaceRootPath, dirB.path);
     expect(ctrl.threadWorkspaceController.activeGitBranch, 'beta');
     expect(ctrl.threadWorkspaceController.workspaceHooks?.digest, 'digest-b');
-    expect(ctrl.discoveredSkills.single.name, 'skill-b');
+    expect(ctrl.memoryCronController.discoveredSkills.single.name, 'skill-b');
 
     await ctrl.threadWorkspaceController.removeWorkspaceFolder(dirB.path);
     expect(ctrl.threadWorkspaceController.workspaceFolders, isEmpty);
     expect(ctrl.workspaceRootPath, isEmpty);
     expect(ctrl.threadWorkspaceController.activeGitBranch, isEmpty);
     expect(ctrl.threadWorkspaceController.workspaceHooks, isNull);
-    expect(ctrl.discoveredSkills, isEmpty);
+    expect(ctrl.memoryCronController.discoveredSkills, isEmpty);
   });
 
   testWidgets(
@@ -210,7 +210,10 @@ void registerWorkspacePickerCases() {
           ctrl.threadWorkspaceController.workspaceHooks?.digest,
           'digest-a',
         );
-        expect(ctrl.discoveredSkills.single.name, 'skill-a');
+        expect(
+          ctrl.memoryCronController.discoveredSkills.single.name,
+          'skill-a',
+        );
 
         ctrl.closeSettings();
         await t.pumpAndSettle();
@@ -229,7 +232,10 @@ void registerWorkspacePickerCases() {
         ]);
         expect(ctrl.workspaceRootPath, dirB.path);
         expect(ctrl.threadWorkspaceController.activeGitBranch, 'beta');
-        expect(ctrl.discoveredSkills.single.name, 'skill-b');
+        expect(
+          ctrl.memoryCronController.discoveredSkills.single.name,
+          'skill-b',
+        );
 
         await openSettingsTab(t, ctrl, SettingsTab.agent, sectionKey: 'agent');
         await tapScrolled(t, find.text(dirA.path));

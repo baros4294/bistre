@@ -356,10 +356,12 @@ void main() {
       expect(catalogNotifies, 1);
       expect(c.modelsForProvider('prov-9').single.id, 'test-chat-model-9');
 
-      await c.loadCachedModelsForProviders();
+      await c.modelCatalogController.loadCachedModelsForProviders();
       expect(tracker.totalCalls, 10);
       c.catalog.modelsByProvider.remove('prov-0');
-      final single = c.ensureCachedModelsLoaded('prov-0');
+      final single = c.modelCatalogController.ensureCachedModelsLoaded(
+        'prov-0',
+      );
       expect(tracker.releaseNext(), isTrue);
       await single;
       expect(catalogNotifies, 2);
@@ -396,7 +398,7 @@ void main() {
         final c = s.controller;
         c.catalog.assistantTools.clear();
         trackActive = true;
-        final loadFuture = c.loadAllAssistantTools();
+        final loadFuture = c.assistantCatalogController.loadAllAssistantTools();
         await t.pump();
         expect(tracker.peakInFlight, kMaxClientIpcConcurrency);
         tracker.releaseAll();
@@ -407,7 +409,10 @@ void main() {
         expect(tracker.totalCalls, 12);
         expect(c.catalog.assistantTools.length, 11);
         expect(c.catalog.assistantTools.containsKey('asst-3'), isFalse);
-        expect(c.assistantToolsFor('asst-11').trustPreset, 'strict');
+        expect(
+          c.assistantCatalogController.assistantToolsFor('asst-11').trustPreset,
+          'strict',
+        );
       });
     },
   );
@@ -466,23 +471,24 @@ void main() {
         c.catalog.addListener(onCatalog);
         addTearDown(() => c.catalog.removeListener(onCatalog));
 
-        final refreshFuture = c.refreshMemorySkillsAndCron();
+        final refreshFuture = c.memoryCronController
+            .refreshMemorySkillsAndCron();
         await t.pump();
         expect(tracker.inFlight, 3);
         tracker.releaseAll();
         await refreshFuture;
         expect(catalogNotifies, 1);
-        expect(c.memoryEntries.single.id, 'm1');
-        expect(c.cronJobs.single.id, 'c1');
-        expect(c.discoveredSkills.single.name, 'lint');
+        expect(c.memoryCronController.memoryEntries.single.id, 'm1');
+        expect(c.memoryCronController.cronJobs.single.id, 'c1');
+        expect(c.memoryCronController.discoveredSkills.single.name, 'lint');
 
         c.threadStore.workspaceRootPath = '';
-        final emptyFuture = c.refreshMemorySkillsAndCron();
+        final emptyFuture = c.memoryCronController.refreshMemorySkillsAndCron();
         await t.pump();
         tracker.releaseAll();
         await emptyFuture;
         expect(gw.callsTo('discoverSkills'), hasLength(2));
-        expect(c.discoveredSkills.single.name, 'lint');
+        expect(c.memoryCronController.discoveredSkills.single.name, 'lint');
       });
     },
   );

@@ -135,7 +135,9 @@ class _CommandPaletteState extends State<CommandPalette>
           label: assistant.name,
           shortcut: assistant.roleSubtitle,
           isKeyCombo: false,
-          onRun: () => unawaited(ctrl.selectAssistant(assistant.id)),
+          onRun: () => unawaited(
+            ctrl.assistantCatalogController.selectAssistant(assistant.id),
+          ),
         ),
     ];
 

@@ -135,7 +135,7 @@ void main() {
       await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
         final ctrl = s.controller;
         final asstId = ctrl.activeAssistant!.id;
-        await ctrl.saveAssistantTools(
+        await ctrl.assistantCatalogController.saveAssistantTools(
           asstId,
           const AssistantToolConfig(trustPreset: 'strict'),
         );
@@ -158,11 +158,15 @@ void main() {
         expect(dropdown().selected, 'strict');
         expect(webSwitch().value, isFalse);
 
-        await ctrl.setEffectiveTrustPreset('guided_craft');
+        await ctrl.assistantCatalogController.setEffectiveTrustPreset(
+          'guided_craft',
+        );
         await t.pumpAndSettle();
         expect(dropdown().selected, 'guided_craft');
 
-        await ctrl.setEffectiveWebSearchEndpoint('auto');
+        await ctrl.assistantCatalogController.setEffectiveWebSearchEndpoint(
+          'auto',
+        );
         await t.pumpAndSettle();
         expect(webSwitch().value, isTrue);
 

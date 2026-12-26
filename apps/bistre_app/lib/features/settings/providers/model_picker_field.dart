@@ -147,7 +147,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
   }
 
   Future<void> _hydrateOrFetch(FolioController ctrl, String pid) async {
-    await ctrl.ensureCachedModelsLoaded(pid);
+    await ctrl.modelCatalogController.ensureCachedModelsLoaded(pid);
     if (mounted &&
         ctrl.modelsForProvider(pid).isEmpty &&
         ctrl.loadingModelsProviderId != pid) {

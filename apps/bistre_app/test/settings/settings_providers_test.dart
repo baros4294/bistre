@@ -138,7 +138,7 @@ void main() {
         isTrue,
       );
 
-      await c.createProvider(
+      await c.providerCatalogController.createProvider(
         name: 'Proxy',
         dialect: 'custom_openai',
         baseUrl: 'https://proxy.example.com/v1',
@@ -173,7 +173,7 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
         final p = c.providers.first;
-        await c.testProviderConnection(p.id);
+        await c.providerCatalogController.testProviderConnection(p.id);
         await t.pump();
         final toast = c.toast.value;
         final want = gw.resolveProviderEndpoint(p.dialect, p.baseUrl).modelsUrl;
@@ -262,7 +262,7 @@ void main() {
           lessThanOrEqualTo(2.0),
         );
 
-        await s.controller.removeModelForProvider(
+        await s.controller.modelCatalogController.removeModelForProvider(
           'openai',
           kTestReasoningModel,
         );
@@ -328,7 +328,7 @@ void main() {
         await gw.shutdown();
       });
       await c.lifecycleController.bootstrap('/tmp/bistre_test');
-      await c.saveProviderConfig(
+      await c.providerCatalogController.saveProviderConfig(
         providerId: 'anthropic',
         defaultModel: kTestChatModel,
       );

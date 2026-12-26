@@ -55,8 +55,10 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   @override
   void initState() {
     super.initState();
-    unawaited(widget.controller.loadCachedModelsForProviders());
-    unawaited(widget.controller.loadModelPickerPrefs());
+    unawaited(
+      widget.controller.modelCatalogController.loadCachedModelsForProviders(),
+    );
+    unawaited(widget.controller.modelCatalogController.loadModelPickerPrefs());
   }
 
   @override
@@ -124,7 +126,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       return;
     }
     unawaited(
-      widget.controller.setActiveProviderAndModel(
+      widget.controller.providerCatalogController.setActiveProviderAndModel(
         opt.provider.id,
         opt.modelId,
         forOpenChat: true,
@@ -405,7 +407,10 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                   option.modelId,
                 ),
                 onToggleFavorite: () => unawaited(
-                  ctrl.toggleFavoriteModel(option.provider.id, option.modelId),
+                  ctrl.modelCatalogController.toggleFavoriteModel(
+                    option.provider.id,
+                    option.modelId,
+                  ),
                 ),
                 onSelect: () => _selectOption(option),
               ),

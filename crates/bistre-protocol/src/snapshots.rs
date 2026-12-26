@@ -5,8 +5,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BackgroundTaskRecord, CheckpointMetadata, GoalStatus, NodeRecord, RenderProjection, SearchHit,
-    SteeringMessage, ThreadNodeSummary, TodoItemRecord, TreeOutlineNode,
+    BackgroundTaskRecord, BistreError, BistreResult, CheckpointMetadata, DiagnosticKey, GoalStatus,
+    NodeRecord, RenderProjection, SearchHit, SteeringMessage, ThreadNodeSummary, TodoItemRecord,
+    TreeOutlineNode,
 };
 
 const fn default_max_checks() -> u32 {
@@ -35,6 +36,18 @@ pub struct ThreadGoal {
     /// Last update timestamp (Unix ms).
     #[serde(default)]
     pub updated_at_ms: i64,
+}
+
+impl ThreadGoal {
+    /// Decodes a raw `thread_goal:<id>` JSON payload, failing closed on malformed JSON.
+    pub fn decode_json(raw: Option<&str>) -> BistreResult<Option<Self>> {
+        let Some(raw) = raw else {
+            return Ok(None);
+        };
+        serde_json::from_str(raw)
+            .map(Some)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "goal_decode"))
+    }
 }
 
 /// One web page a reply used. Only `http`/`https` URLs exist; text fields are bounded.

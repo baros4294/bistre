@@ -80,7 +80,7 @@ void main() {
           t.platformDispatcher.textScaleFactorTestValue = sc;
           s.l10n.setLocale(lc);
           for (final srv in List<EngineMcpServerConfig>.of(c.mcpServers)) {
-            await c.removeMcpServer(srv.id);
+            await c.mcpController.removeMcpServer(srv.id);
           }
           c.dismissToast();
           await c.applySettingMutation(
@@ -316,7 +316,7 @@ void main() {
               (c) => c.method == 'setKvMeta' && c.arg(0) == 'agent.mcp_servers',
             )
             .length;
-        final count = await s.controller.importMcpJsonText(
+        final count = await s.controller.mcpController.importMcpJsonText(
           jsonEncode(<String, Object?>{
             'mcpServers': <String, Object?>{
               'local-tools': <String, Object?>{
@@ -417,9 +417,20 @@ void main() {
             },
           },
         });
-        expect(await s.controller.importMcpJsonText('{not valid json'), 0);
-        expect(await s.controller.importMcpJsonText('{"mcpServers":{}}'), 0);
-        expect(await s.controller.importMcpJsonText(oversized), 0);
+        expect(
+          await s.controller.mcpController.importMcpJsonText('{not valid json'),
+          0,
+        );
+        expect(
+          await s.controller.mcpController.importMcpJsonText(
+            '{"mcpServers":{}}',
+          ),
+          0,
+        );
+        expect(
+          await s.controller.mcpController.importMcpJsonText(oversized),
+          0,
+        );
         expect(s.controller.mcpServers, isEmpty);
         expect(await s.gateway.getKvMeta('agent.mcp_servers'), isNull);
 
@@ -437,7 +448,7 @@ void main() {
         expect(androidEntries.single.server.name, 'http-ok');
 
         final count = await t.runAsync(
-          () => s.controller.importMcpJsonFile(file.path),
+          () => s.controller.mcpController.importMcpJsonFile(file.path),
         );
         expect(count, 2);
         expect(s.controller.mcpServers[0].env, isEmpty);

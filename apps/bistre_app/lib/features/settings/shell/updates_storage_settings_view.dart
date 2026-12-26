@@ -85,8 +85,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     super.initState();
     _syncFeedUrl(force: true);
     syncHubTarget(fromInit: true);
-    unawaited(widget.controller.ensureLibraryLoaded());
-    unawaited(widget.controller.refreshStorageFiles());
+    unawaited(widget.controller.libraryController.ensureLibraryLoaded());
+    unawaited(widget.controller.otaStorageController.refreshStorageFiles());
   }
 
   @override
@@ -268,7 +268,9 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                 : L10nKey.settingsOtaReinstall,
             ctrl.stagingUpdate
                 ? null
-                : () => unawaited(ctrl.reinstallCurrentVersion()),
+                : () => unawaited(
+                    ctrl.otaStorageController.reinstallCurrentVersion(),
+                  ),
           )
         : null;
     return BistreSettingsSection(
@@ -314,7 +316,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   : L10nKey.settingsOtaInstall,
               ctrl.installingUpdate || ctrl.hasAnyActiveRun
                   ? null
-                  : () => unawaited(ctrl.installUpdate()),
+                  : () => unawaited(ctrl.otaStorageController.installUpdate()),
               primary: true,
             ),
           ),
@@ -384,7 +386,9 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                         !ctrl.stagingUpdate && progress == null
                         ? _compactBtn(
                             L10nKey.settingsOtaDownloadStage,
-                            () => unawaited(ctrl.stageAvailableUpdate()),
+                            () => unawaited(
+                              ctrl.otaStorageController.stageAvailableUpdate(),
+                            ),
                             primary: true,
                           )
                         : _buildOtaProgressPanel(progress),
@@ -393,7 +397,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
               ),
             ),
           ),
-        if (ctrl.lastOtaDiagnostic case final otaDiag?)
+        if (ctrl.otaStorageController.lastOtaDiagnostic case final otaDiag?)
           BistreSpacing.steb(16, 0, 16, 12).pad(
             SettingsNoticeBox(
               isError: true,
@@ -420,7 +424,10 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   ),
                   if (_showOtaDetails)
                     InkText(
-                      [otaDiag, ?ctrl.lastOtaDetail].join(': '),
+                      [
+                        otaDiag,
+                        ?ctrl.otaStorageController.lastOtaDetail,
+                      ].join(': '),
                       role: InkTextRole.codeBlock,
                       color: theme.inkMuted,
                     ),
@@ -558,20 +565,20 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             anchorKey: 'updates.erase_all',
             label: tr(L10nKey.settingsStorageEraseAll),
             description: tr(
-              ctrl.dataWipePending
+              ctrl.libraryController.dataWipePending
                   ? L10nKey.settingsStorageErasePending
                   : L10nKey.settingsStorageEraseHint,
             ),
-            trailing: ctrl.dataWipePending
+            trailing: ctrl.libraryController.dataWipePending
                 ? _compactBtn(
                     L10nKey.settingsStorageEraseCancel,
-                    () => unawaited(ctrl.cancelDataWipe()),
+                    () => unawaited(ctrl.libraryController.cancelDataWipe()),
                   )
                 : _confirmBtn(
                     L10nKey.settingsStorageEraseAction,
                     L10nKey.settingsStorageEraseConfirm,
                     BistreUiIcon.trash,
-                    ctrl.requestDataWipe,
+                    ctrl.libraryController.requestDataWipe,
                   ),
           ),
           DiagnosticLogCard(controller: ctrl),

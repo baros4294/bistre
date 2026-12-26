@@ -263,8 +263,8 @@ class SessionLifecycleController {
           if (!_ses.workspaceConfigHydrated)
             _folio.threadWorkspaceController.loadAgentWorkspaceConfig(),
           _folio.settingsController.refreshSettingsProjection(notify: false),
-          _folio.catalogController.loadAllAssistantTools(),
-          _folio.catalogController.loadPendingUpdate(),
+          _folio.assistantCatalogController.loadAllAssistantTools(),
+          _folio.otaStorageController.loadPendingUpdate(),
           _folio.settingsController.loadExtendedKvPrefs(),
           if (!_ses.safeMode) _prefs.hydrateCustomFonts(),
         ]);
@@ -367,7 +367,9 @@ class SessionLifecycleController {
       _ses.otaAutoCheckTimer = Timer(SessionStore.kDeferredOtaCheckDelay, () {
         _ses.otaAutoCheckTimer = null;
         if (!_inactive && _prefs.settings.otaAutoCheck && !_ses.safeMode) {
-          unawaited(_folio.catalogController.checkForUpdates(background: true));
+          unawaited(
+            _folio.otaStorageController.checkForUpdates(background: true),
+          );
         }
       });
     }
