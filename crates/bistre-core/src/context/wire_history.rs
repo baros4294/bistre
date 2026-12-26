@@ -22,7 +22,7 @@ use crate::replay_policy::{
     ParsedTurnWireMeta, ReasoningBlock, ReplayContext, StoredToolCall,
     safe_reasoning_blocks_for_target,
 };
-use crate::tool_call_ids::{MAX_TOOL_CALL_ID_LEN, OPENAI_CHAT_MAX_TOOL_CALL_ID_LEN, ToolIdPlan};
+use crate::tool_call_ids::{MAX_TOOL_CALL_ID_LEN, OPENAI_CHAT_MAX_TOOL_CALL_ID_LEN};
 #[cfg(test)]
 pub(crate) use tests::{
     build_anthropic_messages_with_ctx, build_gemini_generate_contents_with_ctx,
@@ -191,6 +191,24 @@ pub(crate) fn prepare_user_turn_attachments(
     (text, atts)
 }
 
+pub(crate) fn prepare_tool_result_media(
+    node: &NodeRecord,
+    media_attachments: &[StoredAttachment],
+    retained_images: &HashSet<String>,
+    reads: Option<crate::registry::ModalitySet>,
+    data_dir: Option<&Path>,
+) -> (String, Vec<StoredAttachment>) {
+    if media_attachments.is_empty() {
+        return (node.content.clone(), Vec::new());
+    }
+    let (atts, mut omitted) =
+        retain_turn_attachments(&node.id, retained_images, media_attachments.to_vec());
+    let (atts, mod_notes) = filter_attachments_for_reads(atts, reads, data_dir);
+    omitted.extend(mod_notes);
+    let text = prepend_omitted_notes(&omitted, node.content.clone());
+    (text, atts)
+}
+
 fn user_message_with_parts(
     node: &NodeRecord,
     retained_images: &HashSet<String>,
@@ -299,11 +317,18 @@ pub(crate) fn build_openai_responses_input_with_opts<S: std::hash::BuildHasher>(
                         let txt = format_plain_tool_result(&res.name, &node.content, res.is_error);
                         out.push(json!({ "role": "user", "content": txt }));
                     } else if let Some(wire_id) = prep.ids.result(idx) {
+                        let (text, media) = prepare_tool_result_media(
+                            node,
+                            &res.media_attachments,
+                            &prep.retained_images,
+                            reads,
+                            data_dir,
+                        );
                         let output_val = encode_tool_media_output(
                             data_dir,
-                            &node.content,
+                            &text,
                             "input_text",
-                            &res.media_attachments,
+                            &media,
                             encode_openai_user_attachments,
                         );
                         out.push(json!({ "type": "function_call_output", "call_id": wire_id, "output": output_val }));
@@ -422,30 +447,37 @@ fn push_anthropic_message(out: &mut Vec<Value>, mut msg: Value) {
 }
 
 fn anthropic_tool_result_message(
-    history: &[NodeRecord],
-    metas: &[ParsedTurnWireMeta],
+    prep: &WireHistoryPrep<'_>,
     start: usize,
-    ids: &ToolIdPlan,
+    reads: Option<crate::registry::ModalitySet>,
     data_dir: Option<&Path>,
     has_tools: bool,
 ) -> (usize, Option<Value>) {
+    let history = prep.history.as_ref();
     let mut result_blocks: Vec<Value> = Vec::new();
     let mut plain_lines: Vec<String> = Vec::new();
     let mut i = start;
     while let Some(tnode) = history.get(i).filter(|n| n.role == NodeRole::Tool) {
-        if let Some(res) = metas.get(i).and_then(|m| m.tool_result.as_ref()) {
+        if let Some(res) = prep.metas.get(i).and_then(|m| m.tool_result.as_ref()) {
             if !has_tools {
                 plain_lines.push(format_plain_tool_result(
                     &res.name,
                     &tnode.content,
                     res.is_error,
                 ));
-            } else if let Some(wire_id) = ids.result(i) {
+            } else if let Some(wire_id) = prep.ids.result(i) {
+                let (text, media) = prepare_tool_result_media(
+                    tnode,
+                    &res.media_attachments,
+                    &prep.retained_images,
+                    reads,
+                    data_dir,
+                );
                 let content_val = encode_tool_media_output(
                     data_dir,
-                    &tnode.content,
+                    &text,
                     "text",
-                    &res.media_attachments,
+                    &media,
                     encode_anthropic_attachments_with_refs,
                 );
                 let mut block = json!({ "type": "tool_result", "tool_use_id": wire_id, "content": content_val });
@@ -573,14 +605,8 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
                 i += 1;
             }
             NodeRole::Tool => {
-                let (next_i, msg) = anthropic_tool_result_message(
-                    history,
-                    &prep.metas,
-                    i,
-                    &prep.ids,
-                    data_dir,
-                    has_tools,
-                );
+                let (next_i, msg) =
+                    anthropic_tool_result_message(&prep, i, reads, data_dir, has_tools);
                 if let Some(val) = msg {
                     push_anthropic_message(&mut out, val);
                 }
@@ -679,7 +705,24 @@ pub(crate) fn build_openai_compat_messages_with_opts(
                         let txt = format_plain_tool_result(&res.name, &node.content, res.is_error);
                         out.push(json!({ "role": "user", "content": txt }));
                     } else if let Some(wire_id) = prep.ids.result(idx) {
-                        out.push(json!({ "role": "tool", "tool_call_id": wire_id, "name": res.name, "content": node.content }));
+                        let (text, media) = prepare_tool_result_media(
+                            node,
+                            &res.media_attachments,
+                            &prep.retained_images,
+                            reads,
+                            data_dir,
+                        );
+                        let unsupported_notes: Vec<String> = media
+                            .iter()
+                            .map(|att| {
+                                format!(
+                                    "[Attachment omitted: tool result media not supported in chat completions ({})]",
+                                    att.name
+                                )
+                            })
+                            .collect();
+                        let content = prepend_omitted_notes(&unsupported_notes, text);
+                        out.push(json!({ "role": "tool", "tool_call_id": wire_id, "name": res.name, "content": content }));
                     }
                 }
             }

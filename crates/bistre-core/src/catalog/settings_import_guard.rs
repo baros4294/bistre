@@ -120,6 +120,42 @@ fn contains_high_risk_json_key(val: &Value) -> bool {
     })
 }
 
+/// `ui_prefs` boolean flag key enabling desktop/phone computer-use automation.
+pub(crate) const UI_PREF_COMPUTER_USE_ENABLED: &str = "computerUseEnabled";
+/// `ui_prefs` boolean flag key enabling external `$HOME` rule and skill discovery.
+pub(crate) const UI_PREF_EXTERNAL_USER_DIRS_ENABLED: &str = "externalUserDirsEnabled";
+
+/// Declarative registry of high-risk `settings.ui_prefs` privilege flags that require explicit
+/// confirmation whenever an import transitions any flag from disabled/unreadable to enabled.
+pub(crate) const HIGH_RISK_UI_PREF_FLAGS: &[&str] = &[
+    UI_PREF_COMPUTER_USE_ENABLED,
+    UI_PREF_EXTERNAL_USER_DIRS_ENABLED,
+];
+
+/// Reads a boolean flag from `kv_meta["settings.ui_prefs"]`, failing closed (`false`) on
+/// missing, unreadable, or malformed JSON.
+pub(crate) fn read_ui_pref_bool(storage: &StorageHandle, flag_key: &str) -> bool {
+    let raw = match storage.get_kv_meta("settings.ui_prefs") {
+        Ok(Some(raw)) if !raw.trim().is_empty() => raw,
+        Ok(_) => return false,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                pref = flag_key,
+                "ui_prefs unreadable"
+            );
+            return false;
+        }
+    };
+    match serde_json::from_str::<Value>(&raw) {
+        Ok(v) => v.get(flag_key).and_then(Value::as_bool).unwrap_or(false),
+        Err(err) => {
+            tracing::warn!(%err, pref = flag_key, "ui_prefs json unreadable");
+            false
+        }
+    }
+}
+
 fn ui_prefs_enables_high_risk(storage: &StorageHandle, ui_prefs: Option<&Value>) -> bool {
     let Some(prefs) = ui_prefs else {
         return false;
@@ -127,17 +163,21 @@ fn ui_prefs_enables_high_risk(storage: &StorageHandle, ui_prefs: Option<&Value>)
     if contains_high_risk_json_key(prefs) {
         return true;
     }
-    let incoming_cu = prefs
-        .get("computerUseEnabled")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    if !incoming_cu {
+    if !HIGH_RISK_UI_PREF_FLAGS
+        .iter()
+        .any(|key| prefs.get(*key).and_then(Value::as_bool).unwrap_or(false))
+    {
         return false;
     }
     match read_json_kv(storage, "settings.ui_prefs") {
-        Ok(val) => !val
-            .and_then(|v| v.get("computerUseEnabled").and_then(Value::as_bool))
-            .unwrap_or(false),
+        Ok(val) => HIGH_RISK_UI_PREF_FLAGS.iter().any(|key| {
+            let incoming = prefs.get(*key).and_then(Value::as_bool).unwrap_or(false);
+            let current = val
+                .as_ref()
+                .and_then(|v| v.get(*key).and_then(Value::as_bool))
+                .unwrap_or(false);
+            incoming && !current
+        }),
         Err(_) => true,
     }
 }
