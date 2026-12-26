@@ -989,3 +989,92 @@ fn flutter_test_shards_normalizes_windows_separators() {
         &shards
     ));
 }
+
+#[test]
+fn i18n_unused_key_catches_orphan_and_ignores_generated_artifacts() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_i18n_unused_catch")?;
+    crate::io_util::write_string(
+        &root.join("l10n/catalog/en.bistre-l10n.json"),
+        concat!(
+            "{\n",
+            "  \"locale\": \"en\",\n",
+            "  \"direction\": \"ltr\",\n",
+            "  \"entries\": {\n",
+            "    \"diag.sample.rust_key\": { \"message\": \"Rust diag\", \"placeholders\": {} },\n",
+            "    \"sample.orphan.dead_key\": { \"message\": \"Dead text\", \"placeholders\": {} },\n",
+            "    \"sample.used.dart_key\": { \"message\": \"Used text\", \"placeholders\": {} }\n",
+            "  }\n",
+            "}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/lib.rs"),
+        "#[serde(rename = \"diag.sample.rust_key\")]\nstruct Diag;\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/lib/demo.dart"),
+        "final k = L10nKey.sampleUsedDartKey;\n",
+    )?;
+    crate::i18n::gen_i18n(&root)?;
+
+    let findings = crate::i18n::check_i18n(&root);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        findings.len(),
+        1,
+        "expected exactly 1 unused-key finding, got: {findings:?}"
+    );
+    let hit = findings
+        .first()
+        .ok_or_else(|| "missing expected finding".to_owned())?;
+    assert_eq!(hit.rule, "i18n-unused-key");
+    assert_eq!(hit.file, "l10n/catalog/en.bistre-l10n.json");
+    assert_eq!(hit.line, 6);
+    assert!(
+        hit.message.contains("sample.orphan.dead_key")
+            && hit.message.contains("L10nKey.sampleOrphanDeadKey"),
+        "unexpected message: {}",
+        hit.message
+    );
+    assert!(
+        hit.fix_hint.contains("just i18n-gen"),
+        "unexpected fix_hint: {}",
+        hit.fix_hint
+    );
+    Ok(())
+}
+
+#[test]
+fn i18n_unused_key_passes_when_all_keys_referenced_in_dart_or_rust() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_i18n_unused_pass")?;
+    crate::io_util::write_string(
+        &root.join("l10n/catalog/en.bistre-l10n.json"),
+        concat!(
+            "{\n",
+            "  \"locale\": \"en\",\n",
+            "  \"direction\": \"ltr\",\n",
+            "  \"entries\": {\n",
+            "    \"diag.sample.rust_key\": { \"message\": \"Rust diag\", \"placeholders\": {} },\n",
+            "    \"sample.raw.rust_key\": { \"message\": \"Raw Rust\", \"placeholders\": {} },\n",
+            "    \"sample.used.dart_key\": { \"message\": \"Used Dart\", \"placeholders\": {} }\n",
+            "  }\n",
+            "}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/lib.rs"),
+        "#[serde(rename = \"diag.sample.rust_key\")]\nconst RAW: &str = \"sample.raw.rust_key\";\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/lib/demo.dart"),
+        "final k = L10nKey.sampleUsedDartKey;\n",
+    )?;
+    crate::i18n::gen_i18n(&root)?;
+
+    let findings = crate::i18n::check_i18n(&root);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert!(findings.is_empty(), "unexpected findings: {findings:?}");
+    Ok(())
+}

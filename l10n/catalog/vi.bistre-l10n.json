@@ -1439,13 +1439,6 @@
       "max_chars": 40,
       "placeholders": {}
     },
-    "chat.details.default_summary": {
-      "message": "Chi tiết",
-      "context": "Default label for a collapsible Markdown details block without a summary",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "chat.diag.provider_reason": {
       "message": "Nhà cung cấp cho biết: {reason}",
       "context": "Second line of a provider error: what the provider itself said; {reason} is its message, shown as is",
@@ -1803,13 +1796,6 @@
       "max_chars": 64,
       "placeholders": {}
     },
-    "chat.fix.sync_settings": {
-      "message": "Cài đặt đồng bộ",
-      "context": "Button on a sync diagnostic notice that opens Settings > Updates & Storage at Sync",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "chat.fix.tool_permissions": {
       "message": "Quyền công cụ",
       "context": "Button on a tool policy diagnostic notice that opens Settings > Agent at Tool permissions",
@@ -1836,27 +1822,6 @@
       "context": "Inline status label on an interrupted or incomplete assistant turn",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "chat.inspector.clear_confirm": {
-      "message": "Nhấn lần nữa để xóa",
-      "context": "The Clear messages button after one press: a second press deletes every message",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "chat.inspector.clear_messages": {
-      "message": "Xóa tin nhắn",
-      "context": "Chat details button: delete every message of this chat and keep the chat",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "chat.inspector.conversation_actions": {
-      "message": "Thao tác cuộc trò chuyện",
-      "context": "Collapsible section header in Chat parameters for maintenance and export actions",
-      "tone": "calm_editorial",
-      "max_chars": 40,
       "placeholders": {}
     },
     "chat.inspector.export_html": {
@@ -1887,79 +1852,11 @@
       "max_chars": 40,
       "placeholders": {}
     },
-    "chat.inspector.generation_custom_count": {
-      "message": "{count} tùy chỉnh",
-      "context": "Compact badge on the Generation parameters disclosure showing how many numeric overrides are active",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "chat.inspector.generation_params": {
-      "message": "Tham số tạo văn bản",
-      "context": "Collapsible section header in Chat parameters for temperature, max output tokens, and top P",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "chat.inspector.no_project": {
-      "message": "Chưa có dự án",
-      "context": "Chat settings drawer: choice keeping the chat outside every project",
-      "tone": "concise_action",
-      "max_chars": 14,
-      "placeholders": {}
-    },
-    "chat.inspector.override_prompt": {
-      "message": "Ghi đè hướng dẫn hệ thống",
-      "context": "Per-chat system prompt override editor label",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "chat.inspector.override_prompt_hint": {
-      "message": "Để trống để dùng hướng dẫn của trợ lý hiện tại...",
-      "context": "Placeholder for per-chat system prompt override",
-      "tone": "calm_editorial",
-      "max_chars": 90,
-      "placeholders": {}
-    },
-    "chat.inspector.project": {
-      "message": "Dự án",
-      "context": "Chat settings drawer: label of the project the chat belongs to",
-      "tone": "concise_action",
-      "max_chars": 9,
-      "placeholders": {}
-    },
-    "chat.inspector.reset_params": {
-      "message": "Đặt lại ghi đè",
-      "context": "Button clearing all per-chat parameter overrides",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "chat.inspector.summarize_new_chat": {
-      "message": "Tóm tắt sang cuộc trò chuyện mới",
-      "context": "Chat details button: summarize this chat and continue in a new chat that starts from the summary",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
     "chat.inspector.title": {
       "message": "Tham số cuộc trò chuyện",
       "context": "Title of right-side collapsible chat inspector drawer",
       "tone": "calm_editorial",
       "max_chars": 40,
-      "placeholders": {}
-    },
-    "chat.inspector.usage_title": {
-      "message": "Mức sử dụng cuộc trò chuyện",
-      "context": "Section header in Studio Chat tab for active chat token and cost readout",
-      "tone": "concise_action",
-      "max_chars": 32,
       "placeholders": {}
     },
     "chat.jump_to_latest": {
@@ -3022,13 +2919,6 @@
       "max_chars": 96,
       "placeholders": {}
     },
-    "chat.open_here": {
-      "message": "Mở tại đây",
-      "context": "Open split-view thread in primary pane",
-      "tone": "calm_editorial",
-      "max_chars": 22,
-      "placeholders": {}
-    },
     "chat.peek.hidden_steps": {
       "message": "Đã ẩn {count} bước trước",
       "context": "Tail window truncation note inside unified drawer",
@@ -3072,13 +2962,6 @@
       "context": "Per-chat persistent completion mode toggle label",
       "tone": "concise_action",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "chat.persistent_mode_hint": {
-      "message": "Tự động tiếp tục phản hồi bị ngắt và kiểm tra mục tiêu nhiều bước đến khi xong.",
-      "context": "Description under Persistent mode switch in composer tools popover",
-      "tone": "calm_editorial",
-      "max_chars": 120,
       "placeholders": {}
     },
     "chat.pin_context_start": {
@@ -3557,13 +3440,6 @@
       "max_chars": 30,
       "placeholders": {}
     },
-    "chat.tools.prefill_placeholder": {
-      "message": "Văn bản mở đầu tùy chọn...",
-      "context": "Placeholder for optional reply prefill input",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
     "chat.tools.reset_to_global": {
       "message": "Dùng mặc định",
       "context": "Action to clear per-assistant tool overrides",
@@ -3667,13 +3543,6 @@
         }
       }
     },
-    "chat.undo_compaction": {
-      "message": "Hoàn tác rút gọn",
-      "context": "Button reverting a compaction summary node back to full history",
-      "tone": "concise_action",
-      "max_chars": 26,
-      "placeholders": {}
-    },
     "chat.unpin_reply": {
       "message": "Bỏ ghim phản hồi",
       "context": "Action to remove a pin from a message inside the current chat",
@@ -3771,37 +3640,6 @@
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
-    },
-    "composer.goal.clear": {
-      "message": "Xóa mục tiêu",
-      "context": "Button that removes the chat goal",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "composer.goal.done": {
-      "message": "Đã đạt mục tiêu: {goal}",
-      "context": "Strip above the composer after the model marked the goal complete",
-      "tone": "calm_editorial",
-      "max_chars": 200,
-      "placeholders": {
-        "goal": {
-          "type": "string",
-          "example": "Port the parser tests"
-        }
-      }
-    },
-    "composer.goal.open": {
-      "message": "Mục tiêu: {goal}",
-      "context": "Strip above the composer naming the chat goal the model works toward",
-      "tone": "calm_editorial",
-      "max_chars": 200,
-      "placeholders": {
-        "goal": {
-          "type": "string",
-          "example": "Port the parser tests"
-        }
-      }
     },
     "composer.live_voice_connecting": {
       "message": "Đang kết nối giọng nói trực tiếp...",
@@ -4011,32 +3849,6 @@
       "max_chars": 20,
       "placeholders": {}
     },
-    "composer.prompts.fill_hint_multi": {
-      "message": "Enter ô tiếp · Enter ô cuối hoặc Ctrl+Enter để chèn",
-      "context": "Keyboard hint in variable-fill dialog when multiple fields exist",
-      "tone": "calm_editorial",
-      "max_chars": 72,
-      "placeholders": {}
-    },
-    "composer.prompts.fill_hint_single": {
-      "message": "Enter hoặc Ctrl+Enter để chèn",
-      "context": "Keyboard hint in variable-fill dialog when one field exists",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.prompts.fill_title": {
-      "message": "Điền mẫu: {title}",
-      "context": "Dialog title when filling template variables before inserting into composer",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {
-        "title": {
-          "type": "String",
-          "example": "Code review"
-        }
-      }
-    },
     "composer.prompts.hide": {
       "message": "Ẩn",
       "context": "Action button to hide a built-in prompt template",
@@ -4047,13 +3859,6 @@
     "composer.prompts.import": {
       "message": "Nhập",
       "context": "Button in prompt picker to import custom prompts from JSON",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "composer.prompts.insert": {
-      "message": "Chèn",
-      "context": "Primary button in variable-fill dialog to insert resolved prompt into composer",
       "tone": "concise_action",
       "max_chars": 20,
       "placeholders": {}
@@ -4076,13 +3881,6 @@
       "message": "Mẫu mới",
       "context": "Button in prompt picker to create a new reusable prompt",
       "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "composer.prompts.preview": {
-      "message": "Xem trước",
-      "context": "Label above live rendered prompt preview in variable-fill dialog",
-      "tone": "calm_editorial",
       "max_chars": 24,
       "placeholders": {}
     },
@@ -4189,13 +3987,6 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "composer.slash.compact_desc": {
-      "message": "Rút gọn trò chuyện; ghi sau đó điều cần giữ",
-      "context": "Description for /compact slash command; words typed after the command tell the summary what to keep",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
     "composer.slash.continue_desc": {
       "message": "Viết tiếp câu trả lời gần nhất",
       "context": "Slash command menu: /continue asks the model to go on from its last reply",
@@ -4217,13 +4008,6 @@
       "max_chars": 80,
       "placeholders": {}
     },
-    "composer.slash.goal_desc": {
-      "message": "Đặt mục tiêu cho cuộc trò chuyện, gõ riêng /goal để xóa",
-      "context": "Slash command menu: /goal sets the chat goal; typed alone it clears the goal",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
     "composer.slash.guide_desc": {
       "message": "Tạo lại câu trả lời gần nhất theo hướng bạn mô tả",
       "context": "Slash command menu: /guide regenerates the last reply in the direction typed after it",
@@ -4236,13 +4020,6 @@
       "context": "Description for /rewind slash command: removes the last message you sent and everything after it",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.slash.summarize_desc": {
-      "message": "Tóm tắt cuộc trò chuyện này sang cuộc mới",
-      "context": "Slash command menu: /summarize continues in a new chat that starts from a summary",
-      "tone": "calm_editorial",
-      "max_chars": 80,
       "placeholders": {}
     },
     "composer.slash.tree_desc": {
@@ -5131,13 +4908,6 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "palette.section.projects": {
-      "message": "Dự án",
-      "context": "Command menu project list heading",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "palette.split_view": {
       "message": "Bật/tắt chia đôi màn hình",
       "context": "Command palette action to toggle side-by-side split view",
@@ -5235,84 +5005,6 @@
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
-    },
-    "project.workspace.chats": {
-      "message": "Cuộc trò chuyện dự án",
-      "context": "Section heading for chats belonging to the open project workspace",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "project.workspace.chats_empty": {
-      "message": "Chưa có cuộc trò chuyện nào trong dự án này. Bắt đầu cuộc trò chuyện mới để dùng thư mục và hướng dẫn này.",
-      "context": "Empty state for the chats section in a project workspace",
-      "tone": "calm_editorial",
-      "max_chars": 140,
-      "placeholders": {}
-    },
-    "project.workspace.instructions_set": {
-      "message": "Đã đặt hướng dẫn",
-      "context": "Status badge showing that the project has custom instructions configured",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "project.workspace.memories": {
-      "message": "Bộ nhớ dự án",
-      "context": "Section heading for project-scoped memories in a project workspace",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "project.workspace.memories_empty": {
-      "message": "Chưa có bộ nhớ dự án nào. Thêm ghi chú ở trên để mọi cuộc trò chuyện trong dự án này đều ghi nhớ.",
-      "context": "Empty state for the memories section in a project workspace",
-      "tone": "calm_editorial",
-      "max_chars": 140,
-      "placeholders": {}
-    },
-    "project.workspace.memory_count": {
-      "message": "{count, plural, =0{0 mục} other{{count} mục}}",
-      "context": "Count of saved memories in the project workspace header",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "project.workspace.memory_placeholder": {
-      "message": "Thêm ghi nhớ cho {name}...",
-      "context": "Placeholder in the project memory input field",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "bistre"
-        }
-      }
-    },
-    "project.workspace.settings": {
-      "message": "Cài đặt dự án",
-      "context": "Collapsible section heading for project folder, instructions, and hooks",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "project.workspace.thread_count": {
-      "message": "{count, plural, =0{0 cuộc trò chuyện} other{{count} cuộc trò chuyện}}",
-      "context": "Count of chats in the project workspace header",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
     },
     "provider.action.clear_key": {
       "message": "Xóa khóa",
@@ -5571,60 +5263,11 @@
       "max_chars": 40,
       "placeholders": {}
     },
-    "provider.import_action": {
-      "message": "Thêm",
-      "context": "Button that adds the provider from the pasted share code",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
-    "provider.import_confirm_key": {
-      "message": "Nhập kèm khóa API",
-      "context": "Confirm button label when importing a provider share code that contains an API key",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "provider.import_invalid": {
-      "message": "Không đọc được mã này. Hãy sao chép lại và dán toàn bộ mã.",
-      "context": "Inline error under the share code field when core rejects the code; says what to do next",
-      "tone": "calm_editorial",
-      "max_chars": 90,
-      "placeholders": {}
-    },
-    "provider.import_key_warning": {
-      "message": "Mã này có kèm khóa API. Chỉ nhập từ người bạn tin cậy.",
-      "context": "Security warning shown when pasting a provider share code that embeds an API key",
-      "tone": "calm_editorial",
-      "max_chars": 120,
-      "placeholders": {}
-    },
     "provider.import_placeholder": {
       "message": "Dán mã chia sẻ",
       "context": "Example placeholder of a provider share code (keep the ai-provider:v1: prefix as is)",
       "tone": "concise_action",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "provider.import_security_note": {
-      "message": "Header tùy chỉnh không bao giờ được kèm theo. Chỉ nhập mã từ nguồn tin cậy.",
-      "context": "Security note on the provider share code import card",
-      "tone": "calm_editorial",
-      "max_chars": 120,
-      "placeholders": {}
-    },
-    "provider.import_share_code": {
-      "message": "Nhập mã chia sẻ",
-      "context": "Button in Providers & Keys that opens the share code import card",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "provider.import_title": {
-      "message": "Thêm từ mã chia sẻ",
-      "context": "Section title in Add provider: paste a code copied from another device to add that provider",
-      "tone": "concise_action",
-      "max_chars": 40,
       "placeholders": {}
     },
     "provider.key.add_action": {
@@ -5875,41 +5518,6 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "provider.share_config": {
-      "message": "Sao chép mã chia sẻ",
-      "context": "Copies a code another device can paste to add this provider; the API key is left out unless the switch beside it is on",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "provider.share_key_warning": {
-      "message": "Mã chia sẻ này chứa khóa API gốc chưa mã hóa. Bất kỳ ai có mã đều có thể tiêu tiền từ tài khoản của bạn.",
-      "context": "Security warning shown when Include the API key is turned on before copying a share code",
-      "tone": "calm_editorial",
-      "max_chars": 140,
-      "placeholders": {}
-    },
-    "provider.share_strip_note": {
-      "message": "Khóa API và header tùy chỉnh sẽ được bỏ qua trừ khi bạn bật Kèm khóa API.",
-      "context": "Security note explaining what provider share codes exclude by default",
-      "tone": "calm_editorial",
-      "max_chars": 120,
-      "placeholders": {}
-    },
-    "provider.share_with_key": {
-      "message": "Kèm khóa API",
-      "context": "Switch beside Copy share code: also puts the provider's API key in the copied code",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "provider.share_with_key_hint": {
-      "message": "Ai có mã này đều dùng được khóa và tiêu tiền trên đó.",
-      "context": "Warning under the Include the API key switch: the cost and privacy risk of sharing a key",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
     "provider.status.active": {
       "message": "Đang dùng",
       "context": "Badge indicating active selected provider",
@@ -6102,13 +5710,6 @@
       "context": "Empty-state prompt inside the global search modal before typing",
       "tone": "diagnostic",
       "max_chars": 64,
-      "placeholders": {}
-    },
-    "search.filter_all_projects": {
-      "message": "Mọi dự án",
-      "context": "Filter chip showing hits from all projects in global search",
-      "tone": "concise_action",
-      "max_chars": 28,
       "placeholders": {}
     },
     "search.filter_all_roles": {
@@ -7628,74 +7229,6 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "settings.assistant.custom_emoji": {
-      "message": "Biểu tượng cảm xúc",
-      "context": "Label for the optional single-emoji icon field on an assistant",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.assistant.custom_emoji_placeholder": {
-      "message": "Nhập hoặc dán một biểu tượng",
-      "context": "Placeholder inside the assistant custom emoji field",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.assistant.tools_custom_hint": {
-      "message": "Ghi đè quyền công cụ, tìm web và quyền từng công cụ cho trợ lý này.",
-      "context": "Description under Custom tool settings toggle",
-      "tone": "calm_editorial",
-      "max_chars": 128,
-      "placeholders": {}
-    },
-    "settings.assistant.tools_custom_toggle": {
-      "message": "Cài đặt công cụ riêng",
-      "context": "Toggle enabling per-assistant tool overrides",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.assistant.tools_heading": {
-      "message": "Công cụ tác nhân",
-      "context": "Section heading in assistant editor for per-assistant tool settings",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.assistant.tools_inherit": {
-      "message": "Mặc định",
-      "context": "Option indicating a tool setting inherits the global default",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.assistants.copy_name": {
-      "message": "{name} (bản sao)",
-      "context": "Name given to a duplicated assistant",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Writer"
-        }
-      }
-    },
-    "settings.assistants.create_action": {
-      "message": "Thêm trợ lý",
-      "context": "Submit button creating custom assistant",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.create_title": {
-      "message": "Tạo trợ lý tùy chỉnh",
-      "context": "Form heading inside Assistants settings tab",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
     "settings.assistants.default_model": {
       "message": "Mô hình mặc định",
       "context": "Optional default model bound to an assistant",
@@ -7707,177 +7240,6 @@
       "message": "Nhà cung cấp mặc định",
       "context": "Optional default provider bound to an assistant",
       "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.assistants.delete_action": {
-      "message": "Xóa trợ lý",
-      "context": "Action deleting an assistant",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.delete_confirm": {
-      "message": "Nhấn lần nữa để xóa",
-      "context": "Settings > Assistants: delete button label after first press while awaiting confirmation",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.assistants.delete_named": {
-      "message": "Xóa {name}",
-      "context": "Accessible label for deleting a specific assistant row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Researcher"
-        }
-      }
-    },
-    "settings.assistants.duplicate": {
-      "message": "Nhân bản",
-      "context": "Assistant editor button: make a copy of this assistant",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.edit_named": {
-      "message": "Sửa {name}",
-      "context": "Accessible label for editing a specific assistant row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Researcher"
-        }
-      }
-    },
-    "settings.assistants.edit_title": {
-      "message": "Sửa trợ lý",
-      "context": "Heading when editing an existing assistant",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.assistants.greeting": {
-      "message": "Lời chào mở đầu",
-      "context": "Assistant editor field: the reply each new chat with the assistant starts with",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.assistants.greeting_hint": {
-      "message": "Cuộc trò chuyện mới với trợ lý này bắt đầu bằng câu trả lời này.",
-      "context": "Description under the opening message field",
-      "tone": "calm_editorial",
-      "max_chars": 100,
-      "placeholders": {}
-    },
-    "settings.assistants.greeting_placeholder": {
-      "message": "Lời chào mở đầu",
-      "context": "Placeholder of the opening message field",
-      "tone": "calm_editorial",
-      "max_chars": 60,
-      "placeholders": {}
-    },
-    "settings.assistants.icon_label": {
-      "message": "Biểu tượng trợ lý",
-      "context": "Optional icon label in assistant editor",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.assistants.instructions_label": {
-      "message": "Hướng dẫn",
-      "context": "Settings > Assistants > editor: label of the instructions field",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.max_tokens": {
-      "message": "Giới hạn token đầu ra",
-      "context": "Generation max output tokens label",
-      "tone": "calm_editorial",
-      "max_chars": 44,
-      "placeholders": {}
-    },
-    "settings.assistants.model_default_not_sent": {
-      "message": "Mặc định của mô hình (không gửi)",
-      "context": "Description shown when temperature or top-p override switch is turned off",
-      "tone": "calm_editorial",
-      "max_chars": 44,
-      "placeholders": {}
-    },
-    "settings.assistants.name_label": {
-      "message": "Tên",
-      "context": "Settings > Assistants > editor: label of the name field",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.name_placeholder": {
-      "message": "Tên trợ lý",
-      "context": "Input placeholder for new assistant name",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.assistants.params_default": {
-      "message": "Mặc định",
-      "context": "Value label when numeric generation parameter is unset",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.prompt_placeholder": {
-      "message": "Hướng dẫn hệ thống cho trợ lý này",
-      "context": "Input placeholder for assistant system prompt",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.assistants.save_action": {
-      "message": "Lưu thay đổi",
-      "context": "Primary button saving assistant edits",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.subtitle_label": {
-      "message": "Mô tả",
-      "context": "Settings > Assistants > editor: label of the short description field",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.subtitle_placeholder": {
-      "message": "Mô tả ngắn vai trò",
-      "context": "Input placeholder for new assistant description",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.assistants.temperature": {
-      "message": "Độ sáng tạo (Temperature)",
-      "context": "Generation temperature parameter label",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.assistants.top_p": {
-      "message": "Top P",
-      "context": "Nucleus sampling top-p parameter label",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.use_global_default": {
-      "message": "Dùng mặc định ứng dụng",
-      "context": "Option inheriting global active provider/model",
-      "tone": "concise_action",
       "max_chars": 40,
       "placeholders": {}
     },
@@ -7922,116 +7284,6 @@
         }
       }
     },
-    "settings.budget.breakdown_daily_heading": {
-      "message": "Chi tiêu hằng ngày",
-      "context": "Heading above the daily settled spend bar chart strip in Safety & Budget settings",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_empty": {
-      "message": "Chưa có chi tiêu đã chốt trong khoảng thời gian này.",
-      "context": "Empty state inside Safety & Budget spend breakdown when no settled ledger rows match the selected range",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_group_hint": {
-      "message": "Nhóm các dòng chi tiêu theo {group}",
-      "context": "Hover hint for a spend breakdown grouping chip",
-      "tone": "concise_action",
-      "max_chars": 72,
-      "placeholders": {
-        "group": {
-          "type": "string",
-          "example": "Model"
-        }
-      }
-    },
-    "settings.budget.breakdown_group_model": {
-      "message": "Mô hình",
-      "context": "Spend breakdown grouping chip: group settled spend by model",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_group_provider": {
-      "message": "Nhà cung cấp",
-      "context": "Spend breakdown grouping chip: group settled spend by provider",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_group_purpose": {
-      "message": "Mục đích",
-      "context": "Spend breakdown grouping chip: group settled spend by request purpose",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_heading": {
-      "message": "Phân tích chi tiêu",
-      "context": "Section heading for on-demand spend breakdown in Safety & Budget settings",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_range_30d": {
-      "message": "30 ngày",
-      "context": "Spend breakdown time range chip: last 30 days",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_range_7d": {
-      "message": "7 ngày",
-      "context": "Spend breakdown time range chip: last 7 days",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_range_all": {
-      "message": "Mọi lúc",
-      "context": "Spend breakdown time range chip: all recorded history",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_range_hint": {
-      "message": "Lọc tổng chi tiêu đã chốt theo {range}",
-      "context": "Hover hint for a spend breakdown time range chip",
-      "tone": "concise_action",
-      "max_chars": 80,
-      "placeholders": {
-        "range": {
-          "type": "string",
-          "example": "30 days"
-        }
-      }
-    },
-    "settings.budget.breakdown_range_today": {
-      "message": "Hôm nay",
-      "context": "Spend breakdown time range chip: today (since UTC midnight)",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_row_meta": {
-      "message": "{requests, plural, other{{requests} yêu cầu}} · {tokens} token",
-      "context": "Subtitle under each spend breakdown row showing request count and total token count",
-      "tone": "diagnostic",
-      "max_chars": 56,
-      "placeholders": {
-        "requests": {
-          "type": "int",
-          "example": "12"
-        },
-        "tokens": {
-          "type": "string",
-          "example": "12.4k"
-        }
-      }
-    },
     "settings.budget.chat_limit": {
       "message": "Giới hạn cuộc trò chuyện (USD)",
       "context": "Optional per-chat spending cap label in Chat parameters",
@@ -8044,41 +7296,6 @@
       "context": "Custom USD numeric input label",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.budget.export_csv": {
-      "message": "Xuất CSV",
-      "context": "Button to export settled wallet ledger rows as CSV",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.budget.export_dialog_title": {
-      "message": "Xuất sổ chi tiêu",
-      "context": "OS save dialog title when exporting settled wallet ledger rows",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.budget.export_filter_csv": {
-      "message": "Tệp CSV",
-      "context": "File type filter label for CSV wallet ledger export",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.budget.export_filter_json": {
-      "message": "Tệp JSON",
-      "context": "File type filter label for JSON wallet ledger export",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.budget.export_json": {
-      "message": "Xuất JSON",
-      "context": "Button to export settled wallet ledger rows as JSON",
-      "tone": "concise_action",
-      "max_chars": 24,
       "placeholders": {}
     },
     "settings.budget.invalid_amount": {
@@ -8329,69 +7546,11 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.default_models.usage_chat": {
-      "message": "Trò chuyện",
-      "context": "Settings > Default models > Use in the last 30 days: row label for the user's own chat replies",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "settings.default_models.usage_heading": {
       "message": "Mức dùng trong 30 ngày qua",
       "context": "Heading of the section listing what paid requests were for over the last 30 days (chats, helpers, chat names, shortening, translations, voice)",
       "tone": "calm_editorial",
       "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_helper": {
-      "message": "Trợ lý phụ",
-      "context": "Settings > Default models > Use in the last 30 days: row label for read-only helper agents a chat started",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_summary": {
-      "message": "Rút gọn",
-      "context": "Settings > Default models > Use in the last 30 days: row label for shortening long chats",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_title": {
-      "message": "Đặt tên trò chuyện",
-      "context": "Settings > Default models > Use in the last 30 days: row label for naming chats automatically",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_translation": {
-      "message": "Bản dịch",
-      "context": "Settings > Default models > Use in the last 30 days: row label for translating messages",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_value": {
-      "message": "{requests, plural, other{{requests} yêu cầu}} · {cost}",
-      "context": "Settings > Default models > Use in the last 30 days: how many requests a row made and what they cost in US dollars",
-      "tone": "diagnostic",
-      "max_chars": 40,
-      "placeholders": {
-        "requests": {
-          "type": "int",
-          "example": "12"
-        },
-        "cost": {
-          "type": "string",
-          "example": "$0.04"
-        }
-      }
-    },
-    "settings.default_models.usage_voice": {
-      "message": "Giọng nói",
-      "context": "Settings > Default models > Use in the last 30 days: row label for read aloud and live voice",
-      "tone": "calm_editorial",
-      "max_chars": 28,
       "placeholders": {}
     },
     "settings.desktop.heading": {
@@ -9105,51 +8264,6 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "settings.presets.label": {
-      "message": "Lời nhắc đã lưu",
-      "context": "Assistant editor row: saved system prompts",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.presets.remove": {
-      "message": "Gỡ {name}",
-      "context": "Button that deletes a saved prompt",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Trip plan"
-        }
-      }
-    },
-    "settings.presets.remove_confirm": {
-      "message": "Xác nhận gỡ",
-      "context": "Short second-press confirmation label for deleting a saved system prompt preset chip",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.presets.save": {
-      "message": "Lưu làm mẫu",
-      "context": "Button that saves the instructions as a preset",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.presets.use": {
-      "message": "Dùng {name}",
-      "context": "Button that puts a saved prompt into the instructions field",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Trip plan"
-        }
-      }
-    },
     "settings.prices.auto_refresh": {
       "message": "Tự động cập nhật giá",
       "context": "Toggle for the daily public price-list check",
@@ -9218,97 +8332,6 @@
       "context": "Settings section heading for the user name",
       "tone": "calm_editorial",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.projects.choose_folder": {
-      "message": "Chọn thư mục",
-      "context": "Settings > Projects: button opening the folder picker",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
-    "settings.projects.clear_folder": {
-      "message": "Bỏ thư mục",
-      "context": "Settings > Projects: button removing the project's folder",
-      "tone": "concise_action",
-      "max_chars": 14,
-      "placeholders": {}
-    },
-    "settings.projects.create": {
-      "message": "Tạo dự án",
-      "context": "Settings > Projects: primary button saving a new project",
-      "tone": "concise_action",
-      "max_chars": 13,
-      "placeholders": {}
-    },
-    "settings.projects.delete": {
-      "message": "Xóa dự án",
-      "context": "Settings > Projects: button deleting the project; a second press confirms",
-      "tone": "concise_action",
-      "max_chars": 13,
-      "placeholders": {}
-    },
-    "settings.projects.delete_confirm": {
-      "message": "Xóa dự án này?",
-      "context": "Settings > Projects: the delete button after one press; the chats are kept outside any project",
-      "tone": "concise_action",
-      "max_chars": 27,
-      "placeholders": {}
-    },
-    "settings.projects.edit_title": {
-      "message": "Sửa dự án",
-      "context": "Settings > Projects: editor title for an existing project",
-      "tone": "concise_action",
-      "max_chars": 13,
-      "placeholders": {}
-    },
-    "settings.projects.folder": {
-      "message": "Thư mục",
-      "context": "Settings > Projects: label of the folder the project's chats work in; also the folder picker title",
-      "tone": "concise_action",
-      "max_chars": 11,
-      "placeholders": {}
-    },
-    "settings.projects.folder_hint": {
-      "message": "Các cuộc trò chuyện trong dự án này đọc và sửa tệp ở đây. Nếu không có thư mục, chúng dùng thư mục đang mở trong ứng dụng.",
-      "context": "Settings > Projects: what the folder does",
-      "tone": "calm_editorial",
-      "max_chars": 152,
-      "placeholders": {}
-    },
-    "settings.projects.instructions": {
-      "message": "Hướng dẫn",
-      "context": "Settings > Projects: label of the project's instructions",
-      "tone": "concise_action",
-      "max_chars": 13,
-      "placeholders": {}
-    },
-    "settings.projects.instructions_hint": {
-      "message": "Áp dụng cho mọi cuộc trò chuyện trong dự án.",
-      "context": "Settings > Projects: what the instructions do",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.projects.instructions_placeholder": {
-      "message": "Hướng dẫn cho mọi trò chuyện trong dự án",
-      "context": "Settings > Projects: placeholder of the instructions field",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.projects.name_placeholder": {
-      "message": "Tên dự án",
-      "context": "Settings > Projects: placeholder of the name field",
-      "tone": "calm_editorial",
-      "max_chars": 13,
-      "placeholders": {}
-    },
-    "settings.projects.new": {
-      "message": "Dự án mới",
-      "context": "Button and editor title for creating a project",
-      "tone": "concise_action",
-      "max_chars": 13,
       "placeholders": {}
     },
     "settings.provider.advanced_page_title": {
@@ -10174,18 +9197,6 @@
       "max_chars": 64,
       "placeholders": {}
     },
-    "settings.sub.assistants": {
-      "message": "{count, plural, =0{Chưa có trợ lý} other{{count} trợ lý và chỉ dẫn của chúng}}",
-      "context": "Phone settings: one-line summary under a page in the page list",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
     "settings.sub.default_models": {
       "message": "Mô hình trò chuyện, tiêu đề, tóm tắt, giọng nói",
       "context": "Phone settings: one-line summary under the Default models page in the page list",
@@ -10199,18 +9210,6 @@
       "tone": "calm_editorial",
       "max_chars": 64,
       "placeholders": {}
-    },
-    "settings.sub.projects": {
-      "message": "{count, plural, =0{Gom các cuộc trò chuyện với một thư mục và hướng dẫn} other{{count} dự án}}",
-      "context": "Phone settings: one-line summary under the Projects page in the page list",
-      "tone": "calm_editorial",
-      "max_chars": 117,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
     },
     "settings.sub.providers": {
       "message": "{count, plural, =0{Chưa có nhà cung cấp} other{{count} nhà cung cấp}}",
@@ -10266,245 +9265,11 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "settings.subtab.updates.sync": {
-      "message": "Đồng bộ",
-      "context": "Sub-tab label in Updates & Storage settings for encrypted snapshot sync",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "settings.subtab.updates.updates": {
       "message": "Cập nhật",
       "context": "Sub-tab label in Updates & Storage settings for OTA application updates",
       "tone": "concise_action",
       "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.sync.access_key": {
-      "message": "ID khóa truy cập",
-      "context": "Input label for S3 access key ID",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.sync.backend": {
-      "message": "Máy chủ đồng bộ",
-      "context": "Label for selecting the remote snapshot sync backend (Off, WebDAV, S3)",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.sync.backend_off": {
-      "message": "Tắt",
-      "context": "Option label when remote snapshot sync is disabled",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.sync.backend_s3": {
-      "message": "Tương thích S3",
-      "context": "Option label for S3-compatible object storage sync backend",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.sync.backend_webdav": {
-      "message": "WebDAV",
-      "context": "Option label for WebDAV snapshot sync backend",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.sync.bucket": {
-      "message": "Tên bucket",
-      "context": "Input label for S3 bucket name",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.sync.conflict_banner": {
-      "message": "Bản sao lưu từ xa (bản #{rev}) mới hơn thiết bị này. Hãy kéo về trước hoặc buộc ghi đè.",
-      "context": "Warning banner when pushing from a stale device detects a newer remote revision",
-      "tone": "calm_editorial",
-      "max_chars": 160,
-      "placeholders": {
-        "rev": {
-          "type": "int",
-          "example": "4"
-        }
-      }
-    },
-    "settings.sync.endpoint": {
-      "message": "Địa chỉ máy chủ",
-      "context": "Input label for WebDAV server URL or S3 endpoint URL",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.sync.endpoint_placeholder": {
-      "message": "https://dav.example.com/bistre",
-      "context": "Placeholder URL for WebDAV or S3 endpoint input",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.sync.force_overwrite": {
-      "message": "Buộc ghi đè bản từ xa",
-      "context": "Explicit confirmation button to overwrite a newer remote snapshot",
-      "tone": "concise_action",
-      "max_chars": 44,
-      "placeholders": {}
-    },
-    "settings.sync.include_providers": {
-      "message": "Bao gồm khóa API nhà cung cấp (đã mã hóa)",
-      "context": "Opt-in toggle label to include provider API keys inside encrypted snapshots",
-      "tone": "concise_action",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.sync.include_providers_hint": {
-      "message": "Mặc định tắt. Chỉ bật nếu bạn muốn đồng bộ khóa API bên trong gói lưu trữ đã mã hóa.",
-      "context": "Description explaining provider API keys are excluded unless explicitly enabled",
-      "tone": "calm_editorial",
-      "max_chars": 160,
-      "placeholders": {}
-    },
-    "settings.sync.passphrase": {
-      "message": "Mật khẩu mã hóa",
-      "context": "Input label for client-side snapshot encryption passphrase",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.sync.passphrase_placeholder": {
-      "message": "Nhập mật khẩu để mã hóa hoặc giải mã bản sao lưu",
-      "context": "Placeholder for snapshot encryption passphrase input",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "placeholders": {}
-    },
-    "settings.sync.password": {
-      "message": "Mật khẩu (lưu trong két bảo mật)",
-      "context": "Input label for WebDAV password stored in the OS vault",
-      "tone": "concise_action",
-      "max_chars": 56,
-      "placeholders": {}
-    },
-    "settings.sync.prefix": {
-      "message": "Thư mục đích từ xa",
-      "context": "Input label for remote folder or key prefix",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.sync.prefix_placeholder": {
-      "message": "bistre-sync",
-      "context": "Placeholder for remote folder prefix",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.sync.pull": {
-      "message": "Khôi phục bản chụp",
-      "context": "Button label to download, decrypt, and restore the remote snapshot",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.sync.pull_confirm": {
-      "message": "Xác nhận khôi phục bản chụp",
-      "context": "Second-step confirmation label before pulling and replacing local data",
-      "tone": "concise_action",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.sync.push": {
-      "message": "Đẩy bản sao lưu",
-      "context": "Button label to encrypt and upload a workspace snapshot",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.sync.region": {
-      "message": "Khu vực (Region)",
-      "context": "Input label for S3 region",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.sync.remember_passphrase": {
-      "message": "Ghi nhớ mật khẩu trong két bảo mật",
-      "context": "Toggle label to optionally cache the sync passphrase in the OS vault",
-      "tone": "concise_action",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.sync.save": {
-      "message": "Lưu cài đặt đồng bộ",
-      "context": "Button label to save snapshot sync configuration",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.sync.secret_key": {
-      "message": "Khóa truy cập bí mật (lưu trong két bảo mật)",
-      "context": "Input label for S3 secret access key stored in the OS vault",
-      "tone": "concise_action",
-      "max_chars": 56,
-      "placeholders": {}
-    },
-    "settings.sync.secret_saved_hint": {
-      "message": "Đã lưu trong két. Để trống để giữ nguyên",
-      "context": "Placeholder hint when a secret is already stored in the OS vault",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
-    "settings.sync.status_never": {
-      "message": "Chưa đồng bộ lần nào",
-      "context": "Status line when no snapshot has been synced yet",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.sync.status_synced": {
-      "message": "Bản đồng bộ gần nhất #{rev}",
-      "context": "Status line showing the last synced snapshot revision number",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "rev": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "settings.sync.subtitle": {
-      "message": "Đồng bộ cuộc trò chuyện, tệp đính kèm và cài đặt giữa các thiết bị bằng mã hóa phía máy khách.",
-      "context": "Section subtitle explaining client-side encrypted WebDAV and S3 snapshot sync",
-      "tone": "calm_editorial",
-      "max_chars": 160,
-      "placeholders": {}
-    },
-    "settings.sync.test": {
-      "message": "Kiểm tra kết nối",
-      "context": "Button label to test connectivity to the configured WebDAV or S3 server",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.sync.title": {
-      "message": "Đồng bộ bản sao lưu mã hóa",
-      "context": "Section title for encrypted WebDAV and S3 snapshot sync in Storage settings",
-      "tone": "calm_editorial",
-      "max_chars": 60,
-      "placeholders": {}
-    },
-    "settings.sync.username": {
-      "message": "Tên đăng nhập",
-      "context": "Input label for WebDAV username",
-      "tone": "concise_action",
-      "max_chars": 32,
       "placeholders": {}
     },
     "settings.tab.agent": {
@@ -10519,13 +9284,6 @@
       "context": "Settings tab label",
       "tone": "concise_action",
       "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.tab.assistants": {
-      "message": "Trợ lý",
-      "context": "Settings tab label",
-      "tone": "concise_action",
-      "max_chars": 24,
       "placeholders": {}
     },
     "settings.tab.data": {
@@ -10547,13 +9305,6 @@
       "context": "Settings navigation tab for profile, language, shortcuts, chat behavior, and notifications",
       "tone": "concise_action",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.tab.projects": {
-      "message": "Dự án",
-      "context": "Settings tab label; also the sidebar caption above the project groups",
-      "tone": "concise_action",
-      "max_chars": 9,
       "placeholders": {}
     },
     "settings.tab.providers": {
@@ -10729,25 +9480,6 @@
       "max_chars": 18,
       "placeholders": {}
     },
-    "shell.close_tab": {
-      "message": "Đóng thẻ",
-      "context": "Closes one open chat tab",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "shell.close_tab_named": {
-      "message": "Đóng {title}",
-      "context": "Accessible label for closing a specific open chat tab",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
-    },
     "shell.composer.message_bistre": {
       "message": "Nhắn cho Bistre...",
       "context": "Composer placeholder when using the built-in default assistant",
@@ -10921,96 +9653,6 @@
       "context": "Custom text selection toolbar select-all action",
       "tone": "concise_action",
       "max_chars": 20,
-      "placeholders": {}
-    },
-    "shell.tabs.active_count": {
-      "message": "{count} đang chạy",
-      "context": "Number of chats currently replying shown in tab overview heading",
-      "tone": "diagnostic",
-      "max_chars": 24,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "1"
-        }
-      }
-    },
-    "shell.tabs.close_empty": {
-      "message": "Đóng {count} tab trống",
-      "context": "Bulk action button in the tab switcher to close all empty untitled tabs",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "shell.tabs.close_others": {
-      "message": "Đóng tab khác",
-      "context": "Context menu item on a chat tab to close all other open tabs",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "shell.tabs.close_overview": {
-      "message": "Đóng tổng quan thẻ",
-      "context": "Close button label for the tab overview modal",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "shell.tabs.count": {
-      "message": "{count, plural, =1{1 thẻ} other{{count} thẻ}}",
-      "context": "Button opening the tab overview modal",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "shell.tabs.filter_placeholder": {
-      "message": "Lọc thẻ đang mở...",
-      "context": "Search input placeholder in the tab overview modal",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "shell.tabs.new_tab": {
-      "message": "Thẻ mới",
-      "context": "Button in tab bar or tab overview to open a new chat tab",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "shell.tabs.no_matches": {
-      "message": "Không có thẻ nào khớp",
-      "context": "Empty state when tab overview filter has no matches",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "shell.tabs.open_heading": {
-      "message": "Thẻ đang mở ({count})",
-      "context": "Heading of the open tabs overview modal",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "shell.tabs.replying_background": {
-      "message": "Đang trả lời trong nền",
-      "context": "Status label on a tab card while a reply is streaming",
-      "tone": "diagnostic",
-      "max_chars": 40,
       "placeholders": {}
     },
     "shell.theme.day": {
@@ -11202,74 +9844,6 @@
         }
       }
     },
-    "sidebar.add_assistant": {
-      "message": "Trợ lý mới",
-      "context": "Action to create a custom assistant",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "sidebar.assistant.new": {
-      "message": "Trợ lý mới",
-      "context": "Action button inside Assistant sidebar tab",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "sidebar.bulk.delete": {
-      "message": "Xóa",
-      "context": "Bulk action bar button to delete selected chats",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "sidebar.bulk.deselect_all": {
-      "message": "Bỏ chọn tất cả",
-      "context": "Bulk action bar button to clear all selected visible chats",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "sidebar.bulk.move": {
-      "message": "Di chuyển",
-      "context": "Bulk action bar button to move selected chats to a project",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "sidebar.bulk.pin": {
-      "message": "Ghim",
-      "context": "Bulk action bar button to pin selected chats",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "sidebar.bulk.select_all": {
-      "message": "Chọn tất cả",
-      "context": "Bulk action bar button to select all visible chats",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "sidebar.bulk.selected_count": {
-      "message": "Đã chọn {count}",
-      "context": "Label in sidebar bulk action bar showing how many chats are selected",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "sidebar.bulk.unpin": {
-      "message": "Bỏ ghim",
-      "context": "Bulk action bar button to unpin selected chats",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "sidebar.clear_all": {
       "message": "Xóa tất cả",
       "context": "Quiet sidebar button to clear all conversations",
@@ -11345,49 +9919,6 @@
       "max_chars": 40,
       "placeholders": {}
     },
-    "sidebar.project.new_chat": {
-      "message": "Chat mới trong dự án này",
-      "context": "Settings > Projects: button starting a chat in the project shown",
-      "tone": "concise_action",
-      "max_chars": 30,
-      "placeholders": {}
-    },
-    "sidebar.project.new_chat_in": {
-      "message": "Chat mới trong {name}",
-      "context": "Sidebar: label of the plus button on a project's row",
-      "tone": "concise_action",
-      "max_chars": 22,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Novel"
-        }
-      }
-    },
-    "sidebar.project.settings": {
-      "message": "Cài đặt của {name}",
-      "context": "Sidebar: label of the settings button on a project's row",
-      "tone": "concise_action",
-      "max_chars": 22,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Novel"
-        }
-      }
-    },
-    "sidebar.project.toggle_collapse": {
-      "message": "Thu gọn hoặc mở rộng {name}",
-      "context": "Sidebar: accessible label for the chevron button that expands or collapses a project's chats",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Novel"
-        }
-      }
-    },
     "sidebar.run.awaiting": {
       "message": "Đang chờ bạn",
       "context": "Spoken label of the small dot on a chat in the sidebar: the reply is waiting for the user to allow a tool",
@@ -11416,25 +9947,11 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "sidebar.select_chats": {
-      "message": "Chọn cuộc trò chuyện",
-      "context": "Tooltip and button label to toggle sidebar multi-select mode",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
     "sidebar.settings": {
       "message": "Cài đặt",
       "context": "Sidebar footer button to open Settings",
       "tone": "concise_action",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "sidebar.tab.assistant": {
-      "message": "Trợ lý",
-      "context": "Left sidebar top segmented tab for assistants",
-      "tone": "concise_action",
-      "max_chars": 16,
       "placeholders": {}
     },
     "sidebar.tab.chat": {
@@ -11714,41 +10231,6 @@
     "studio.files.show_in_chat": {
       "message": "Xem trong cuộc trò chuyện",
       "context": "Button that scrolls the chat to the message a file came with",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "studio.goal.status_active": {
-      "message": "Đang hoạt động",
-      "context": "Goal status badge while the agent works toward the goal",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.goal.status_completed": {
-      "message": "Hoàn tất",
-      "context": "Goal status badge after goal_complete succeeded",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.goal.status_stopped": {
-      "message": "Đã dừng",
-      "context": "Goal status badge after checks exhausted or cleared",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.goal.status_verifying": {
-      "message": "Đang kiểm tra",
-      "context": "Goal status badge while checking completion",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.goal.status_waiting_for_tasks": {
-      "message": "Đang chờ tác vụ",
-      "context": "Goal status badge while paused for background tasks",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
@@ -12424,20 +10906,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "thread.move_to_project": {
-      "message": "Chuyển vào dự án",
-      "context": "Menu and row action to move a chat into or out of a project",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "thread.open_in_split_view": {
-      "message": "Mở ở chế độ chia đôi",
-      "context": "Open chat in the side-by-side split view pane",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
     "thread.pin": {
       "message": "Ghim chat",
       "context": "Pin chat to top of sidebar",
@@ -12473,39 +10941,11 @@
       "max_chars": 16,
       "placeholders": {}
     },
-    "thread.select_split_view": {
-      "message": "Đổi chat chia đôi",
-      "context": "Accessible label for the split view pane chat selector",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
     "thread.unpin": {
       "message": "Bỏ ghim",
       "context": "Unpin chat from top of sidebar",
       "tone": "concise_action",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "toast.assistant_created": {
-      "message": "Đã thêm trợ lý",
-      "context": "Toast after creating assistant",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "toast.assistant_deleted": {
-      "message": "Đã xóa trợ lý",
-      "context": "Toast after deleting an assistant",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "toast.assistant_updated": {
-      "message": "Đã cập nhật trợ lý",
-      "context": "Toast after updating an assistant",
-      "tone": "concise_action",
-      "max_chars": 36,
       "placeholders": {}
     },
     "toast.back_again_to_exit": {
@@ -12556,54 +10996,6 @@
       "tone": "calm_editorial",
       "max_chars": 40,
       "placeholders": {}
-    },
-    "toast.chats_deleted": {
-      "message": "{count, plural, other{Đã xóa {count} cuộc trò chuyện}}",
-      "context": "Toast after bulk deleting selected chats with an Undo action",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "toast.chats_moved": {
-      "message": "{count, plural, other{Đã chuyển {count} cuộc trò chuyện}}",
-      "context": "Toast after bulk moving selected chats to a project",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "toast.chats_pinned": {
-      "message": "{count, plural, other{Đã ghim {count} cuộc trò chuyện}}",
-      "context": "Toast after bulk pinning selected chats",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "toast.chats_unpinned": {
-      "message": "{count, plural, other{Đã bỏ ghim {count} cuộc trò chuyện}}",
-      "context": "Toast after bulk unpinning selected chats",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
     },
     "toast.copied": {
       "message": "Đã sao chép",
@@ -12854,13 +11246,6 @@
       "max_chars": 16,
       "placeholders": {}
     },
-    "toast.restored": {
-      "message": "Đã khôi phục cuộc trò chuyện",
-      "context": "Toast after a deleted chat is restored with Undo",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
     "toast.resumed_from_summary": {
       "message": "Đã mở cuộc trò chuyện mới từ bản tóm tắt",
       "context": "Toast when the new chat that starts from the summary opens",
@@ -12906,51 +11291,6 @@
     "toast.storage_cleaned": {
       "message": "Đã dọn tệp lưu trữ không dùng",
       "context": "Toast shown after cleaning unused storage files",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "toast.summarizing": {
-      "message": "Đang tóm tắt cuộc trò chuyện",
-      "context": "Toast while the chat is summarized into a new chat",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "toast.sync_pulled": {
-      "message": "Đã khôi phục bản sao lưu mã hóa (bản #{rev})",
-      "context": "Toast confirmation after pulling and restoring an encrypted snapshot",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "rev": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "toast.sync_pushed": {
-      "message": "Đã tải lên bản sao lưu mã hóa (bản #{rev})",
-      "context": "Toast confirmation after pushing an encrypted snapshot",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "rev": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "toast.sync_saved": {
-      "message": "Đã lưu cài đặt đồng bộ",
-      "context": "Toast confirmation after saving WebDAV/S3 sync configuration",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "toast.sync_test_ok": {
-      "message": "Kết nối đồng bộ thành công",
-      "context": "Toast confirmation when WebDAV/S3 connection test succeeds",
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}

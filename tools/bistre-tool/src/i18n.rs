@@ -1,6 +1,6 @@
 //! Localization catalog validator and code/asset generator (`i18n-check` / `i18n-gen`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
@@ -15,6 +15,23 @@ const CATALOG_SUFFIX: &str = ".bistre-l10n.json";
 const GENERATED_KEYS_DART: &str = "apps/bistre_app/lib/l10n/l10n_keys.g.dart";
 const ASSETS_L10N_DIR: &str = "apps/bistre_app/assets/l10n";
 const PROTOCOL_LIB_RS: &str = "crates/bistre-protocol/src/lib.rs";
+const UNUSED_SCAN_DIRS: &[&str] = &["apps", "crates", "tools"];
+const SKIPPED_SCAN_DIRS: &[&str] = &[
+    ".cxx",
+    ".dart_tool",
+    ".git",
+    ".gradle",
+    ".idea",
+    "Pods",
+    "build",
+    "ephemeral",
+    "node_modules",
+    "target",
+];
+const TEXT_SOURCE_EXTS: &[&str] = &[
+    "cc", "cpp", "dart", "h", "hpp", "json", "kt", "py", "rs", "sh", "swift", "toml", "xml",
+    "yaml", "yml",
+];
 
 const ARABIC_PLURAL_GROUPS: &[(&str, &[&str])] = &[
     ("zero", &["zero", "=0"]),
@@ -52,7 +69,7 @@ struct L10nManifest {
 }
 
 /// Validates all localization catalogs, ICU syntax/placeholders, Arabic plurals,
-/// Rust `DiagnosticKey` parity, and generated Dart/asset freshness.
+/// Rust `DiagnosticKey` parity, unused-key hygiene, and generated Dart/asset freshness.
 #[must_use]
 pub fn check_i18n(repo_root: &Path) -> Vec<Finding> {
     let mut findings = Vec::new();
@@ -104,6 +121,7 @@ pub fn check_i18n(repo_root: &Path) -> Vec<Finding> {
     }
 
     check_diagnostic_key_parity(repo_root, &en_keys, &mut findings);
+    check_unused_keys(repo_root, &en_keys, &mut findings);
     check_generated_artifacts(repo_root, &catalogs, en, &mut findings);
 
     findings
@@ -343,6 +361,142 @@ fn check_diagnostic_key_parity(
             ));
         }
     }
+}
+
+fn check_unused_keys(repo_root: &Path, en_keys: &BTreeSet<&str>, findings: &mut Vec<Finding>) {
+    let mut idents = HashSet::new();
+    let mut dotted_keys = HashSet::new();
+    for &top in UNUSED_SCAN_DIRS {
+        collect_source_tokens(&repo_root.join(top), top, &mut idents, &mut dotted_keys);
+    }
+
+    let en_rel = format!("{CATALOG_DIR}/en{CATALOG_SUFFIX}");
+    let key_lines = read_string_opt(&repo_root.join(&en_rel))
+        .map_or_default(|raw| index_catalog_key_lines(&raw));
+
+    for &key in en_keys {
+        let ident = key_to_dart_ident(key);
+        if !dotted_keys.contains(key) && !idents.contains(ident.as_str()) {
+            let line = key_lines.get(key).copied().unwrap_or(1);
+            findings.push(Finding::error(
+                &en_rel,
+                line,
+                "i18n-unused-key",
+                format!(
+                    "Unused localization key `{key}` (Dart identifier `L10nKey.{ident}`) is not referenced in apps/, crates/, or tools/."
+                ),
+                "Remove the unused key from all l10n/catalog/*.bistre-l10n.json files and run `just i18n-gen`, or reference it in code.",
+            ));
+        }
+    }
+}
+
+fn collect_source_tokens(
+    dir: &Path,
+    rel_prefix: &str,
+    idents: &mut HashSet<String>,
+    dotted_keys: &mut HashSet<String>,
+) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let rel = format!("{rel_prefix}/{name}");
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_dir() {
+            if SKIPPED_SCAN_DIRS.contains(&name.as_str()) || rel == ASSETS_L10N_DIR {
+                continue;
+            }
+            collect_source_tokens(&entry.path(), &rel, idents, dotted_keys);
+        } else if !ft.is_symlink()
+            && rel != GENERATED_KEYS_DART
+            && has_text_source_ext(&name)
+            && let Some(src) = read_string_opt(&entry.path())
+        {
+            scan_tokens(&src, idents, dotted_keys);
+        }
+    }
+}
+
+fn has_text_source_ext(file_name: &str) -> bool {
+    Path::new(file_name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            TEXT_SOURCE_EXTS
+                .iter()
+                .any(|allowed| ext.eq_ignore_ascii_case(allowed))
+        })
+}
+
+fn scan_tokens(src: &str, idents: &mut HashSet<String>, dotted_keys: &mut HashSet<String>) {
+    let bytes = src.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        while bytes
+            .get(i)
+            .is_some_and(|b| !(b.is_ascii_alphanumeric() || *b == b'_'))
+        {
+            i += 1;
+        }
+        let start = i;
+        while bytes
+            .get(i)
+            .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        {
+            i += 1;
+        }
+        if i > start
+            && let Some(tok) = src.get(start..i)
+            && !idents.contains(tok)
+        {
+            idents.insert(tok.to_owned());
+        }
+    }
+
+    let mut j = 0;
+    while j < bytes.len() {
+        while bytes
+            .get(j)
+            .is_some_and(|b| !(b.is_ascii_alphanumeric() || matches!(*b, b'_' | b'.' | b'-')))
+        {
+            j += 1;
+        }
+        let start = j;
+        while bytes
+            .get(j)
+            .is_some_and(|b| b.is_ascii_alphanumeric() || matches!(*b, b'_' | b'.' | b'-'))
+        {
+            j += 1;
+        }
+        if j > start
+            && let Some(raw) = src.get(start..j)
+        {
+            let tok = raw.trim_matches(['.', '-']);
+            if tok.contains('.') && !dotted_keys.contains(tok) {
+                dotted_keys.insert(tok.to_owned());
+            }
+        }
+    }
+}
+
+fn index_catalog_key_lines(raw: &str) -> BTreeMap<String, usize> {
+    let mut lines = BTreeMap::new();
+    for (idx, line) in raw.lines().enumerate() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix('"')
+            && let Some((key, after)) = rest.split_once("\":")
+            && after.trim_start().starts_with('{')
+        {
+            lines.insert(key.to_owned(), idx + 1);
+        }
+    }
+    lines
 }
 
 fn check_generated_artifacts(

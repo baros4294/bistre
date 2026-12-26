@@ -1439,13 +1439,6 @@
       "max_chars": 40,
       "placeholders": {}
     },
-    "chat.details.default_summary": {
-      "message": "التفاصيل",
-      "context": "Default label for a collapsible Markdown details block without a summary",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "chat.diag.provider_reason": {
       "message": "قال المزوّد: {reason}",
       "context": "Second line of a provider error: what the provider itself said; {reason} is its message, shown as is",
@@ -1803,13 +1796,6 @@
       "max_chars": 64,
       "placeholders": {}
     },
-    "chat.fix.sync_settings": {
-      "message": "إعدادات المزامنة",
-      "context": "Button on a sync diagnostic notice that opens Settings > Updates & Storage at Sync",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "chat.fix.tool_permissions": {
       "message": "أذونات الأدوات",
       "context": "Button on a tool policy diagnostic notice that opens Settings > Agent at Tool permissions",
@@ -1836,27 +1822,6 @@
       "context": "Inline status label on an interrupted or incomplete assistant turn",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "chat.inspector.clear_confirm": {
-      "message": "اضغط مرة أخرى للمسح",
-      "context": "The Clear messages button after one press: a second press deletes every message",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "chat.inspector.clear_messages": {
-      "message": "مسح الرسائل",
-      "context": "Chat details button: delete every message of this chat and keep the chat",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "chat.inspector.conversation_actions": {
-      "message": "إجراءات المحادثة",
-      "context": "Collapsible section header in Chat parameters for maintenance and export actions",
-      "tone": "calm_editorial",
-      "max_chars": 40,
       "placeholders": {}
     },
     "chat.inspector.export_html": {
@@ -1887,79 +1852,11 @@
       "max_chars": 40,
       "placeholders": {}
     },
-    "chat.inspector.generation_custom_count": {
-      "message": "{count} مخصص",
-      "context": "Compact badge on the Generation parameters disclosure showing how many numeric overrides are active",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "chat.inspector.generation_params": {
-      "message": "معاملات التوليد",
-      "context": "Collapsible section header in Chat parameters for temperature, max output tokens, and top P",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "chat.inspector.no_project": {
-      "message": "بلا مشروع",
-      "context": "Chat settings drawer: choice keeping the chat outside every project",
-      "tone": "concise_action",
-      "max_chars": 13,
-      "placeholders": {}
-    },
-    "chat.inspector.override_prompt": {
-      "message": "تجاوز تعليمات النظام",
-      "context": "Per-chat system prompt override editor label",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "chat.inspector.override_prompt_hint": {
-      "message": "اتركه فارغاً لاستخدام تعليمات المساعد النشط...",
-      "context": "Placeholder for per-chat system prompt override",
-      "tone": "calm_editorial",
-      "max_chars": 90,
-      "placeholders": {}
-    },
-    "chat.inspector.project": {
-      "message": "المشروع",
-      "context": "Chat settings drawer: label of the project the chat belongs to",
-      "tone": "concise_action",
-      "max_chars": 11,
-      "placeholders": {}
-    },
-    "chat.inspector.reset_params": {
-      "message": "إعادة ضبط التجاوزات",
-      "context": "Button clearing all per-chat parameter overrides",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "chat.inspector.summarize_new_chat": {
-      "message": "تلخيص في محادثة جديدة",
-      "context": "Chat details button: summarize this chat and continue in a new chat that starts from the summary",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
     "chat.inspector.title": {
       "message": "إعدادات المحادثة",
       "context": "Title of right-side collapsible chat inspector drawer",
       "tone": "calm_editorial",
       "max_chars": 40,
-      "placeholders": {}
-    },
-    "chat.inspector.usage_title": {
-      "message": "استخدام المحادثة",
-      "context": "Section header in Studio Chat tab for active chat token and cost readout",
-      "tone": "concise_action",
-      "max_chars": 32,
       "placeholders": {}
     },
     "chat.jump_to_latest": {
@@ -3022,13 +2919,6 @@
       "max_chars": 96,
       "placeholders": {}
     },
-    "chat.open_here": {
-      "message": "افتح هنا",
-      "context": "Open split-view thread in primary pane",
-      "tone": "calm_editorial",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "chat.peek.hidden_steps": {
       "message": "{count, plural, zero{لا خطوات سابقة مخفية} one{تم إخفاء خطوة سابقة واحدة} two{تم إخفاء خطوتين سابقتين} few{تم إخفاء {count} خطوات سابقة} many{تم إخفاء {count} خطوة سابقة} other{تم إخفاء {count} خطوة سابقة}}",
       "context": "Tail window truncation note inside unified drawer",
@@ -3072,13 +2962,6 @@
       "context": "Per-chat persistent completion mode toggle label",
       "tone": "concise_action",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "chat.persistent_mode_hint": {
-      "message": "يواصل الردود المقطوعة تلقائيًا ويتحقق من الأهداف متعددة الخطوات حتى تكتمل.",
-      "context": "Description under Persistent mode switch in composer tools popover",
-      "tone": "calm_editorial",
-      "max_chars": 120,
       "placeholders": {}
     },
     "chat.pin_context_start": {
@@ -3557,13 +3440,6 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "chat.tools.prefill_placeholder": {
-      "message": "نص افتتاحي اختياري للرد...",
-      "context": "Placeholder for optional reply prefill input",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
     "chat.tools.reset_to_global": {
       "message": "استخدام العام",
       "context": "Action to clear per-assistant tool overrides",
@@ -3667,13 +3543,6 @@
         }
       }
     },
-    "chat.undo_compaction": {
-      "message": "التراجع عن الاختصار",
-      "context": "Button reverting a compaction summary node back to full history",
-      "tone": "concise_action",
-      "max_chars": 26,
-      "placeholders": {}
-    },
     "chat.unpin_reply": {
       "message": "إلغاء تثبيت الرد",
       "context": "Action to remove a pin from a message inside the current chat",
@@ -3771,37 +3640,6 @@
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
-    },
-    "composer.goal.clear": {
-      "message": "مسح الهدف",
-      "context": "Button that removes the chat goal",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "composer.goal.done": {
-      "message": "تحقق الهدف: {goal}",
-      "context": "Strip above the composer after the model marked the goal complete",
-      "tone": "calm_editorial",
-      "max_chars": 200,
-      "placeholders": {
-        "goal": {
-          "type": "string",
-          "example": "Port the parser tests"
-        }
-      }
-    },
-    "composer.goal.open": {
-      "message": "الهدف: {goal}",
-      "context": "Strip above the composer naming the chat goal the model works toward",
-      "tone": "calm_editorial",
-      "max_chars": 200,
-      "placeholders": {
-        "goal": {
-          "type": "string",
-          "example": "Port the parser tests"
-        }
-      }
     },
     "composer.live_voice_connecting": {
       "message": "جارٍ الاتصال بالصوت المباشر...",
@@ -4011,32 +3849,6 @@
       "max_chars": 20,
       "placeholders": {}
     },
-    "composer.prompts.fill_hint_multi": {
-      "message": "Enter للحقل التالي · Enter بالأخير أو Ctrl+Enter للإدراج",
-      "context": "Keyboard hint in variable-fill dialog when multiple fields exist",
-      "tone": "calm_editorial",
-      "max_chars": 72,
-      "placeholders": {}
-    },
-    "composer.prompts.fill_hint_single": {
-      "message": "Enter أو Ctrl+Enter للإدراج",
-      "context": "Keyboard hint in variable-fill dialog when one field exists",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.prompts.fill_title": {
-      "message": "تعبئة القالب: {title}",
-      "context": "Dialog title when filling template variables before inserting into composer",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {
-        "title": {
-          "type": "String",
-          "example": "Code review"
-        }
-      }
-    },
     "composer.prompts.hide": {
       "message": "إخفاء",
       "context": "Action button to hide a built-in prompt template",
@@ -4047,13 +3859,6 @@
     "composer.prompts.import": {
       "message": "استيراد",
       "context": "Button in prompt picker to import custom prompts from JSON",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "composer.prompts.insert": {
-      "message": "إدراج",
-      "context": "Primary button in variable-fill dialog to insert resolved prompt into composer",
       "tone": "concise_action",
       "max_chars": 20,
       "placeholders": {}
@@ -4076,13 +3881,6 @@
       "message": "قالب جديد",
       "context": "Button in prompt picker to create a new reusable prompt",
       "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "composer.prompts.preview": {
-      "message": "معاينة",
-      "context": "Label above live rendered prompt preview in variable-fill dialog",
-      "tone": "calm_editorial",
       "max_chars": 24,
       "placeholders": {}
     },
@@ -4189,13 +3987,6 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "composer.slash.compact_desc": {
-      "message": "اختصار المحادثة؛ اكتب بعده ما تريد إبقاءه",
-      "context": "Description for /compact slash command; words typed after the command tell the summary what to keep",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
     "composer.slash.continue_desc": {
       "message": "متابعة آخر رد",
       "context": "Slash command menu: /continue asks the model to go on from its last reply",
@@ -4217,13 +4008,6 @@
       "max_chars": 80,
       "placeholders": {}
     },
-    "composer.slash.goal_desc": {
-      "message": "تعيين هدف المحادثة، وكتابة /goal وحدها تمسحه",
-      "context": "Slash command menu: /goal sets the chat goal; typed alone it clears the goal",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
     "composer.slash.guide_desc": {
       "message": "إعادة إنشاء آخر رد بالطريقة التي تصفها",
       "context": "Slash command menu: /guide regenerates the last reply in the direction typed after it",
@@ -4236,13 +4020,6 @@
       "context": "Description for /rewind slash command: removes the last message you sent and everything after it",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.slash.summarize_desc": {
-      "message": "تلخيص هذه المحادثة في محادثة جديدة",
-      "context": "Slash command menu: /summarize continues in a new chat that starts from a summary",
-      "tone": "calm_editorial",
-      "max_chars": 80,
       "placeholders": {}
     },
     "composer.slash.tree_desc": {
@@ -5131,13 +4908,6 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "palette.section.projects": {
-      "message": "المشاريع",
-      "context": "Command menu project list heading",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "palette.split_view": {
       "message": "تبديل العرض المنقسم",
       "context": "Command palette action to toggle side-by-side split view",
@@ -5235,84 +5005,6 @@
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
-    },
-    "project.workspace.chats": {
-      "message": "محادثات المشروع",
-      "context": "Section heading for chats belonging to the open project workspace",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "project.workspace.chats_empty": {
-      "message": "لا توجد محادثات في هذا المشروع بعد. ابدأ محادثة جديدة لاستخدام هذا المجلد وتعليماته.",
-      "context": "Empty state for the chats section in a project workspace",
-      "tone": "calm_editorial",
-      "max_chars": 140,
-      "placeholders": {}
-    },
-    "project.workspace.instructions_set": {
-      "message": "تم تعيين التعليمات",
-      "context": "Status badge showing that the project has custom instructions configured",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "project.workspace.memories": {
-      "message": "ذاكرة المشروع",
-      "context": "Section heading for project-scoped memories in a project workspace",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "project.workspace.memories_empty": {
-      "message": "لا توجد ذاكرة لهذا المشروع بعد. أضف ملاحظة أعلاه لتتذكرها كل محادثة في هذا المشروع.",
-      "context": "Empty state for the memories section in a project workspace",
-      "tone": "calm_editorial",
-      "max_chars": 140,
-      "placeholders": {}
-    },
-    "project.workspace.memory_count": {
-      "message": "{count, plural, =0{0 عناصر} one{عنصر واحد} two{عنصران} few{{count} عناصر} many{{count} عنصرًا} other{{count} عنصر}}",
-      "context": "Count of saved memories in the project workspace header",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "project.workspace.memory_placeholder": {
-      "message": "أضف ذاكرة لمشروع {name}...",
-      "context": "Placeholder in the project memory input field",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "bistre"
-        }
-      }
-    },
-    "project.workspace.settings": {
-      "message": "إعدادات المشروع",
-      "context": "Collapsible section heading for project folder, instructions, and hooks",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "project.workspace.thread_count": {
-      "message": "{count, plural, =0{0 محادثات} one{محادثة واحدة} two{محادثتان} few{{count} محادثات} many{{count} محادثة} other{{count} محادثة}}",
-      "context": "Count of chats in the project workspace header",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
     },
     "provider.action.clear_key": {
       "message": "حذف المفتاح",
@@ -5571,60 +5263,11 @@
       "max_chars": 40,
       "placeholders": {}
     },
-    "provider.import_action": {
-      "message": "إضافة",
-      "context": "Button that adds the provider from the pasted share code",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
-    "provider.import_confirm_key": {
-      "message": "استيراد مع مفتاح API",
-      "context": "Confirm button label when importing a provider share code that contains an API key",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "provider.import_invalid": {
-      "message": "تعذّرت قراءة هذا الرمز. انسخه مرة أخرى والصق الرمز كاملاً.",
-      "context": "Inline error under the share code field when core rejects the code; says what to do next",
-      "tone": "calm_editorial",
-      "max_chars": 90,
-      "placeholders": {}
-    },
-    "provider.import_key_warning": {
-      "message": "يتضمن هذا الرمز مفتاح API. استورده فقط من شخص تثق به.",
-      "context": "Security warning shown when pasting a provider share code that embeds an API key",
-      "tone": "calm_editorial",
-      "max_chars": 120,
-      "placeholders": {}
-    },
     "provider.import_placeholder": {
       "message": "الصق رمز المشاركة",
       "context": "Example placeholder of a provider share code (keep the ai-provider:v1: prefix as is)",
       "tone": "concise_action",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "provider.import_security_note": {
-      "message": "لا تُضمَّن الترويسات المخصصة أبدًا. استورد الرموز من مصادر موثوقة فقط.",
-      "context": "Security note on the provider share code import card",
-      "tone": "calm_editorial",
-      "max_chars": 120,
-      "placeholders": {}
-    },
-    "provider.import_share_code": {
-      "message": "استيراد رمز المشاركة",
-      "context": "Button in Providers & Keys that opens the share code import card",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "provider.import_title": {
-      "message": "إضافة من رمز مشاركة",
-      "context": "Section title in Add provider: paste a code copied from another device to add that provider",
-      "tone": "concise_action",
-      "max_chars": 40,
       "placeholders": {}
     },
     "provider.key.add_action": {
@@ -5875,41 +5518,6 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "provider.share_config": {
-      "message": "نسخ رمز المشاركة",
-      "context": "Copies a code another device can paste to add this provider; the API key is left out unless the switch beside it is on",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "provider.share_key_warning": {
-      "message": "يحتوي رمز المشاركة هذا على مفتاح API غير مشفر. أي شخص لديه الرمز يمكنه الإنفاق من حسابك.",
-      "context": "Security warning shown when Include the API key is turned on before copying a share code",
-      "tone": "calm_editorial",
-      "max_chars": 140,
-      "placeholders": {}
-    },
-    "provider.share_strip_note": {
-      "message": "تُستبعد مفاتيح API والترويسات المخصصة ما لم تفعّل خيار تضمين مفتاح API.",
-      "context": "Security note explaining what provider share codes exclude by default",
-      "tone": "calm_editorial",
-      "max_chars": 120,
-      "placeholders": {}
-    },
-    "provider.share_with_key": {
-      "message": "تضمين مفتاح API",
-      "context": "Switch beside Copy share code: also puts the provider's API key in the copied code",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "provider.share_with_key_hint": {
-      "message": "أي شخص لديه الرمز يمكنه استخدام المفتاح والإنفاق منه.",
-      "context": "Warning under the Include the API key switch: the cost and privacy risk of sharing a key",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
     "provider.status.active": {
       "message": "نشط",
       "context": "Badge indicating active selected provider",
@@ -6102,13 +5710,6 @@
       "context": "Empty-state prompt inside the global search modal before typing",
       "tone": "diagnostic",
       "max_chars": 64,
-      "placeholders": {}
-    },
-    "search.filter_all_projects": {
-      "message": "كل المشاريع",
-      "context": "Filter chip showing hits from all projects in global search",
-      "tone": "concise_action",
-      "max_chars": 28,
       "placeholders": {}
     },
     "search.filter_all_roles": {
@@ -7628,74 +7229,6 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "settings.assistant.custom_emoji": {
-      "message": "رمز تعبيري مخصص",
-      "context": "Label for the optional single-emoji icon field on an assistant",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.assistant.custom_emoji_placeholder": {
-      "message": "اكتب أو الصق رمزًا تعبيريًا",
-      "context": "Placeholder inside the assistant custom emoji field",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.assistant.tools_custom_hint": {
-      "message": "تجاوز وصول الأدوات والبحث في الويب والأذونات العامة لهذا المساعد.",
-      "context": "Description under Custom tool settings toggle",
-      "tone": "calm_editorial",
-      "max_chars": 128,
-      "placeholders": {}
-    },
-    "settings.assistant.tools_custom_toggle": {
-      "message": "إعدادات أدوات مخصصة",
-      "context": "Toggle enabling per-assistant tool overrides",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.assistant.tools_heading": {
-      "message": "أدوات الوكيل",
-      "context": "Section heading in assistant editor for per-assistant tool settings",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.assistant.tools_inherit": {
-      "message": "عام",
-      "context": "Option indicating a tool setting inherits the global default",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.assistants.copy_name": {
-      "message": "{name} (نسخة)",
-      "context": "Name given to a duplicated assistant",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Writer"
-        }
-      }
-    },
-    "settings.assistants.create_action": {
-      "message": "إضافة مساعد",
-      "context": "Submit button creating custom assistant",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.create_title": {
-      "message": "إنشاء مساعد مخصص",
-      "context": "Form heading inside Assistants settings tab",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
     "settings.assistants.default_model": {
       "message": "النموذج الافتراضي",
       "context": "Optional default model bound to an assistant",
@@ -7707,177 +7240,6 @@
       "message": "المزوّد الافتراضي",
       "context": "Optional default provider bound to an assistant",
       "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.assistants.delete_action": {
-      "message": "حذف المساعد",
-      "context": "Action deleting an assistant",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.delete_confirm": {
-      "message": "اضغط مرة أخرى للحذف",
-      "context": "Settings > Assistants: delete button label after first press while awaiting confirmation",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.assistants.delete_named": {
-      "message": "حذف {name}",
-      "context": "Accessible label for deleting a specific assistant row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Researcher"
-        }
-      }
-    },
-    "settings.assistants.duplicate": {
-      "message": "تكرار",
-      "context": "Assistant editor button: make a copy of this assistant",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.edit_named": {
-      "message": "تعديل {name}",
-      "context": "Accessible label for editing a specific assistant row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Researcher"
-        }
-      }
-    },
-    "settings.assistants.edit_title": {
-      "message": "تعديل المساعد",
-      "context": "Heading when editing an existing assistant",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.assistants.greeting": {
-      "message": "الرسالة الافتتاحية",
-      "context": "Assistant editor field: the reply each new chat with the assistant starts with",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.assistants.greeting_hint": {
-      "message": "تبدأ المحادثات الجديدة مع هذا المساعد بهذا الرد.",
-      "context": "Description under the opening message field",
-      "tone": "calm_editorial",
-      "max_chars": 100,
-      "placeholders": {}
-    },
-    "settings.assistants.greeting_placeholder": {
-      "message": "رسالة الترحيب الافتتاحية",
-      "context": "Placeholder of the opening message field",
-      "tone": "calm_editorial",
-      "max_chars": 60,
-      "placeholders": {}
-    },
-    "settings.assistants.icon_label": {
-      "message": "أيقونة المساعد",
-      "context": "Optional icon label in assistant editor",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.assistants.instructions_label": {
-      "message": "التعليمات",
-      "context": "Settings > Assistants > editor: label of the instructions field",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.max_tokens": {
-      "message": "الحد الأقصى للرموز",
-      "context": "Generation max output tokens label",
-      "tone": "calm_editorial",
-      "max_chars": 44,
-      "placeholders": {}
-    },
-    "settings.assistants.model_default_not_sent": {
-      "message": "افتراضي النموذج (لا يُرسل)",
-      "context": "Description shown when temperature or top-p override switch is turned off",
-      "tone": "calm_editorial",
-      "max_chars": 44,
-      "placeholders": {}
-    },
-    "settings.assistants.name_label": {
-      "message": "الاسم",
-      "context": "Settings > Assistants > editor: label of the name field",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.name_placeholder": {
-      "message": "اسم المساعد",
-      "context": "Input placeholder for new assistant name",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.assistants.params_default": {
-      "message": "افتراضي",
-      "context": "Value label when numeric generation parameter is unset",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.prompt_placeholder": {
-      "message": "تعليمات النظام لهذا المساعد",
-      "context": "Input placeholder for assistant system prompt",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.assistants.save_action": {
-      "message": "حفظ التغييرات",
-      "context": "Primary button saving assistant edits",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.subtitle_label": {
-      "message": "الوصف",
-      "context": "Settings > Assistants > editor: label of the short description field",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.subtitle_placeholder": {
-      "message": "وصف مختصر للدور",
-      "context": "Input placeholder for new assistant description",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.assistants.temperature": {
-      "message": "درجة العشوائية",
-      "context": "Generation temperature parameter label",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.assistants.top_p": {
-      "message": "Top P",
-      "context": "Nucleus sampling top-p parameter label",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.assistants.use_global_default": {
-      "message": "استخدام افتراضي التطبيق",
-      "context": "Option inheriting global active provider/model",
-      "tone": "concise_action",
       "max_chars": 40,
       "placeholders": {}
     },
@@ -7922,116 +7284,6 @@
         }
       }
     },
-    "settings.budget.breakdown_daily_heading": {
-      "message": "الإنفاق اليومي",
-      "context": "Heading above the daily settled spend bar chart strip in Safety & Budget settings",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_empty": {
-      "message": "لا يوجد إنفاق مُسوّى في هذه الفترة بعد.",
-      "context": "Empty state inside Safety & Budget spend breakdown when no settled ledger rows match the selected range",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_group_hint": {
-      "message": "جمّع صفوف الإنفاق حسب {group}",
-      "context": "Hover hint for a spend breakdown grouping chip",
-      "tone": "concise_action",
-      "max_chars": 72,
-      "placeholders": {
-        "group": {
-          "type": "string",
-          "example": "Model"
-        }
-      }
-    },
-    "settings.budget.breakdown_group_model": {
-      "message": "النموذج",
-      "context": "Spend breakdown grouping chip: group settled spend by model",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_group_provider": {
-      "message": "المزود",
-      "context": "Spend breakdown grouping chip: group settled spend by provider",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_group_purpose": {
-      "message": "الغرض",
-      "context": "Spend breakdown grouping chip: group settled spend by request purpose",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_heading": {
-      "message": "تفصيل الإنفاق",
-      "context": "Section heading for on-demand spend breakdown in Safety & Budget settings",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_range_30d": {
-      "message": "30 يومًا",
-      "context": "Spend breakdown time range chip: last 30 days",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_range_7d": {
-      "message": "7 أيام",
-      "context": "Spend breakdown time range chip: last 7 days",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_range_all": {
-      "message": "كل الوقت",
-      "context": "Spend breakdown time range chip: all recorded history",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_range_hint": {
-      "message": "صفِّ إجمالي الإنفاق المسجّل لفترة {range}",
-      "context": "Hover hint for a spend breakdown time range chip",
-      "tone": "concise_action",
-      "max_chars": 80,
-      "placeholders": {
-        "range": {
-          "type": "string",
-          "example": "30 days"
-        }
-      }
-    },
-    "settings.budget.breakdown_range_today": {
-      "message": "اليوم",
-      "context": "Spend breakdown time range chip: today (since UTC midnight)",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.budget.breakdown_row_meta": {
-      "message": "{requests, plural, zero{لا طلبات} one{طلب واحد} two{طلبان} few{{requests} طلبات} many{{requests} طلبًا} other{{requests} طلب}} · {tokens} رمز",
-      "context": "Subtitle under each spend breakdown row showing request count and total token count",
-      "tone": "diagnostic",
-      "max_chars": 56,
-      "placeholders": {
-        "requests": {
-          "type": "int",
-          "example": "12"
-        },
-        "tokens": {
-          "type": "string",
-          "example": "12.4k"
-        }
-      }
-    },
     "settings.budget.chat_limit": {
       "message": "حد إنفاق المحادثة (دولار)",
       "context": "Optional per-chat spending cap label in Chat parameters",
@@ -8044,41 +7296,6 @@
       "context": "Custom USD numeric input label",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.budget.export_csv": {
-      "message": "تصدير CSV",
-      "context": "Button to export settled wallet ledger rows as CSV",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.budget.export_dialog_title": {
-      "message": "تصدير سجل الإنفاق",
-      "context": "OS save dialog title when exporting settled wallet ledger rows",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.budget.export_filter_csv": {
-      "message": "ملفات CSV",
-      "context": "File type filter label for CSV wallet ledger export",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.budget.export_filter_json": {
-      "message": "ملفات JSON",
-      "context": "File type filter label for JSON wallet ledger export",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.budget.export_json": {
-      "message": "تصدير JSON",
-      "context": "Button to export settled wallet ledger rows as JSON",
-      "tone": "concise_action",
-      "max_chars": 24,
       "placeholders": {}
     },
     "settings.budget.invalid_amount": {
@@ -8329,69 +7546,11 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.default_models.usage_chat": {
-      "message": "المحادثات",
-      "context": "Settings > Default models > Use in the last 30 days: row label for the user's own chat replies",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "settings.default_models.usage_heading": {
       "message": "الاستخدام خلال آخر 30 يومًا",
       "context": "Heading of the section listing what paid requests were for over the last 30 days (chats, helpers, chat names, shortening, translations, voice)",
       "tone": "calm_editorial",
       "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_helper": {
-      "message": "المساعدون",
-      "context": "Settings > Default models > Use in the last 30 days: row label for read-only helper agents a chat started",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_summary": {
-      "message": "الاختصار",
-      "context": "Settings > Default models > Use in the last 30 days: row label for shortening long chats",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_title": {
-      "message": "تسمية المحادثات",
-      "context": "Settings > Default models > Use in the last 30 days: row label for naming chats automatically",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_translation": {
-      "message": "الترجمات",
-      "context": "Settings > Default models > Use in the last 30 days: row label for translating messages",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.usage_value": {
-      "message": "{requests, plural, zero{لا طلبات} one{طلب واحد} two{طلبان} few{{requests} طلبات} many{{requests} طلبًا} other{{requests} طلب}} · {cost}",
-      "context": "Settings > Default models > Use in the last 30 days: how many requests a row made and what they cost in US dollars",
-      "tone": "diagnostic",
-      "max_chars": 40,
-      "placeholders": {
-        "requests": {
-          "type": "int",
-          "example": "12"
-        },
-        "cost": {
-          "type": "string",
-          "example": "$0.04"
-        }
-      }
-    },
-    "settings.default_models.usage_voice": {
-      "message": "الصوت",
-      "context": "Settings > Default models > Use in the last 30 days: row label for read aloud and live voice",
-      "tone": "calm_editorial",
-      "max_chars": 28,
       "placeholders": {}
     },
     "settings.desktop.heading": {
@@ -9105,51 +8264,6 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "settings.presets.label": {
-      "message": "التعليمات المحفوظة",
-      "context": "Assistant editor row: saved system prompts",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.presets.remove": {
-      "message": "إزالة {name}",
-      "context": "Button that deletes a saved prompt",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Trip plan"
-        }
-      }
-    },
-    "settings.presets.remove_confirm": {
-      "message": "تأكيد الإزالة",
-      "context": "Short second-press confirmation label for deleting a saved system prompt preset chip",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.presets.save": {
-      "message": "حفظ كقالب",
-      "context": "Button that saves the instructions as a preset",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.presets.use": {
-      "message": "استخدام {name}",
-      "context": "Button that puts a saved prompt into the instructions field",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Trip plan"
-        }
-      }
-    },
     "settings.prices.auto_refresh": {
       "message": "تحديث الأسعار تلقائيًا",
       "context": "Toggle for the daily public price-list check",
@@ -9218,97 +8332,6 @@
       "context": "Settings section heading for the user name",
       "tone": "calm_editorial",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.projects.choose_folder": {
-      "message": "اختيار مجلد",
-      "context": "Settings > Projects: button opening the folder picker",
-      "tone": "concise_action",
-      "max_chars": 15,
-      "placeholders": {}
-    },
-    "settings.projects.clear_folder": {
-      "message": "إزالة المجلد",
-      "context": "Settings > Projects: button removing the project's folder",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
-    "settings.projects.create": {
-      "message": "إنشاء المشروع",
-      "context": "Settings > Projects: primary button saving a new project",
-      "tone": "concise_action",
-      "max_chars": 17,
-      "placeholders": {}
-    },
-    "settings.projects.delete": {
-      "message": "حذف المشروع",
-      "context": "Settings > Projects: button deleting the project; a second press confirms",
-      "tone": "concise_action",
-      "max_chars": 15,
-      "placeholders": {}
-    },
-    "settings.projects.delete_confirm": {
-      "message": "حذف؟ تبقى محادثاته",
-      "context": "Settings > Projects: the delete button after one press; the chats are kept outside any project",
-      "tone": "concise_action",
-      "max_chars": 22,
-      "placeholders": {}
-    },
-    "settings.projects.edit_title": {
-      "message": "تعديل المشروع",
-      "context": "Settings > Projects: editor title for an existing project",
-      "tone": "concise_action",
-      "max_chars": 17,
-      "placeholders": {}
-    },
-    "settings.projects.folder": {
-      "message": "المجلد",
-      "context": "Settings > Projects: label of the folder the project's chats work in; also the folder picker title",
-      "tone": "concise_action",
-      "max_chars": 10,
-      "placeholders": {}
-    },
-    "settings.projects.folder_hint": {
-      "message": "تقرأ محادثات هذا المشروع الملفات وتعدّلها هنا. وإن لم يكن هناك مجلد، تستخدم المجلد المفتوح في التطبيق.",
-      "context": "Settings > Projects: what the folder does",
-      "tone": "calm_editorial",
-      "max_chars": 127,
-      "placeholders": {}
-    },
-    "settings.projects.instructions": {
-      "message": "التعليمات",
-      "context": "Settings > Projects: label of the project's instructions",
-      "tone": "concise_action",
-      "max_chars": 13,
-      "placeholders": {}
-    },
-    "settings.projects.instructions_hint": {
-      "message": "تقرؤها كل الردود في هذا المشروع.",
-      "context": "Settings > Projects: what the instructions do",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.projects.instructions_placeholder": {
-      "message": "تعليمات لمحادثات هذا المشروع",
-      "context": "Settings > Projects: placeholder of the instructions field",
-      "tone": "calm_editorial",
-      "max_chars": 41,
-      "placeholders": {}
-    },
-    "settings.projects.name_placeholder": {
-      "message": "اسم المشروع",
-      "context": "Settings > Projects: placeholder of the name field",
-      "tone": "calm_editorial",
-      "max_chars": 15,
-      "placeholders": {}
-    },
-    "settings.projects.new": {
-      "message": "مشروع جديد",
-      "context": "Button and editor title for creating a project",
-      "tone": "concise_action",
-      "max_chars": 14,
       "placeholders": {}
     },
     "settings.provider.advanced_page_title": {
@@ -10174,18 +9197,6 @@
       "max_chars": 64,
       "placeholders": {}
     },
-    "settings.sub.assistants": {
-      "message": "{count, plural, zero{0 مساعدين} one{مساعد واحد} two{مساعدان} few{{count} مساعدين} many{{count} مساعدًا} other{{count} مساعد}}",
-      "context": "Phone settings: one-line summary under a page in the page list",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
     "settings.sub.default_models": {
       "message": "النماذج الافتراضية للمحادثات والعناوين والملخصات والصوت",
       "context": "Phone settings: one-line summary under the Default models page in the page list",
@@ -10199,18 +9210,6 @@
       "tone": "calm_editorial",
       "max_chars": 64,
       "placeholders": {}
-    },
-    "settings.sub.projects": {
-      "message": "{count, plural, =0{اجمع المحادثات مع مجلد وتعليمات} one{مشروع واحد} two{مشروعان} few{{count} مشاريع} many{{count} مشروعًا} other{{count} مشروع}}",
-      "context": "Phone settings: one-line summary under the Projects page in the page list",
-      "tone": "calm_editorial",
-      "max_chars": 180,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
     },
     "settings.sub.providers": {
       "message": "{count, plural, zero{0 مزودين جاهزين} one{مزود واحد جاهز} two{مزودان جاهزان} few{{count} مزودين جاهزين} many{{count} مزودًا جاهزًا} other{{count} مزود جاهز}}",
@@ -10266,245 +9265,11 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "settings.subtab.updates.sync": {
-      "message": "المزامنة",
-      "context": "Sub-tab label in Updates & Storage settings for encrypted snapshot sync",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "settings.subtab.updates.updates": {
       "message": "التحديثات",
       "context": "Sub-tab label in Updates & Storage settings for OTA application updates",
       "tone": "concise_action",
       "max_chars": 20,
-      "placeholders": {}
-    },
-    "settings.sync.access_key": {
-      "message": "معرّف مفتاح الوصول",
-      "context": "Input label for S3 access key ID",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.sync.backend": {
-      "message": "خادم المزامنة",
-      "context": "Label for selecting the remote snapshot sync backend (Off, WebDAV, S3)",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.sync.backend_off": {
-      "message": "إيقاف",
-      "context": "Option label when remote snapshot sync is disabled",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.sync.backend_s3": {
-      "message": "متوافق مع S3",
-      "context": "Option label for S3-compatible object storage sync backend",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.sync.backend_webdav": {
-      "message": "WebDAV",
-      "context": "Option label for WebDAV snapshot sync backend",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.sync.bucket": {
-      "message": "اسم الحاوية (Bucket)",
-      "context": "Input label for S3 bucket name",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.sync.conflict_banner": {
-      "message": "اللقطة البعيدة (المراجعة #{rev}) أحدث من هذا الجهاز. اسحب أولاً أو افرض الاستبدال.",
-      "context": "Warning banner when pushing from a stale device detects a newer remote revision",
-      "tone": "calm_editorial",
-      "max_chars": 160,
-      "placeholders": {
-        "rev": {
-          "type": "int",
-          "example": "4"
-        }
-      }
-    },
-    "settings.sync.endpoint": {
-      "message": "رابط الخادم",
-      "context": "Input label for WebDAV server URL or S3 endpoint URL",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.sync.endpoint_placeholder": {
-      "message": "https://dav.example.com/bistre",
-      "context": "Placeholder URL for WebDAV or S3 endpoint input",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.sync.force_overwrite": {
-      "message": "فرض استبدال النسخة البعيدة",
-      "context": "Explicit confirmation button to overwrite a newer remote snapshot",
-      "tone": "concise_action",
-      "max_chars": 44,
-      "placeholders": {}
-    },
-    "settings.sync.include_providers": {
-      "message": "تضمين مفاتيح API للمزوّدين (مشفّرة)",
-      "context": "Opt-in toggle label to include provider API keys inside encrypted snapshots",
-      "tone": "concise_action",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.sync.include_providers_hint": {
-      "message": "موقّف افتراضياً. فعّله فقط إذا أردت مزامنة مفاتيح API داخل الأرشيف المشفّر.",
-      "context": "Description explaining provider API keys are excluded unless explicitly enabled",
-      "tone": "calm_editorial",
-      "max_chars": 160,
-      "placeholders": {}
-    },
-    "settings.sync.passphrase": {
-      "message": "عبارة مرور التشفير",
-      "context": "Input label for client-side snapshot encryption passphrase",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.sync.passphrase_placeholder": {
-      "message": "أدخل عبارة المرور لتشفير اللقطات أو فك تشفيرها",
-      "context": "Placeholder for snapshot encryption passphrase input",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "placeholders": {}
-    },
-    "settings.sync.password": {
-      "message": "كلمة المرور (تُحفظ في خزنة النظام)",
-      "context": "Input label for WebDAV password stored in the OS vault",
-      "tone": "concise_action",
-      "max_chars": 56,
-      "placeholders": {}
-    },
-    "settings.sync.prefix": {
-      "message": "بادئة المجلد البعيد",
-      "context": "Input label for remote folder or key prefix",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.sync.prefix_placeholder": {
-      "message": "bistre-sync",
-      "context": "Placeholder for remote folder prefix",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.sync.pull": {
-      "message": "استعادة اللقطة",
-      "context": "Button label to download, decrypt, and restore the remote snapshot",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.sync.pull_confirm": {
-      "message": "تأكيد استعادة اللقطة",
-      "context": "Second-step confirmation label before pulling and replacing local data",
-      "tone": "concise_action",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.sync.push": {
-      "message": "رفع اللقطة",
-      "context": "Button label to encrypt and upload a workspace snapshot",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.sync.region": {
-      "message": "المنطقة (Region)",
-      "context": "Input label for S3 region",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.sync.remember_passphrase": {
-      "message": "حفظ عبارة المرور في خزنة النظام",
-      "context": "Toggle label to optionally cache the sync passphrase in the OS vault",
-      "tone": "concise_action",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.sync.save": {
-      "message": "حفظ إعدادات المزامنة",
-      "context": "Button label to save snapshot sync configuration",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.sync.secret_key": {
-      "message": "مفتاح الوصول السري (يُحفظ في خزنة النظام)",
-      "context": "Input label for S3 secret access key stored in the OS vault",
-      "tone": "concise_action",
-      "max_chars": 56,
-      "placeholders": {}
-    },
-    "settings.sync.secret_saved_hint": {
-      "message": "محفوظ في الخزنة. اتركه فارغاً للإبقاء عليه",
-      "context": "Placeholder hint when a secret is already stored in the OS vault",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
-    "settings.sync.status_never": {
-      "message": "لم تتم المزامنة بعد",
-      "context": "Status line when no snapshot has been synced yet",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.sync.status_synced": {
-      "message": "آخر مراجعة متزامنة #{rev}",
-      "context": "Status line showing the last synced snapshot revision number",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "rev": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "settings.sync.subtitle": {
-      "message": "زامن المحادثات والمرفقات والإعدادات بين أجهزتك بتشفير من طرف العميل.",
-      "context": "Section subtitle explaining client-side encrypted WebDAV and S3 snapshot sync",
-      "tone": "calm_editorial",
-      "max_chars": 160,
-      "placeholders": {}
-    },
-    "settings.sync.test": {
-      "message": "اختبار الاتصال",
-      "context": "Button label to test connectivity to the configured WebDAV or S3 server",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.sync.title": {
-      "message": "مزامنة اللقطات المشفّرة",
-      "context": "Section title for encrypted WebDAV and S3 snapshot sync in Storage settings",
-      "tone": "calm_editorial",
-      "max_chars": 60,
-      "placeholders": {}
-    },
-    "settings.sync.username": {
-      "message": "اسم المستخدم",
-      "context": "Input label for WebDAV username",
-      "tone": "concise_action",
-      "max_chars": 32,
       "placeholders": {}
     },
     "settings.tab.agent": {
@@ -10519,13 +9284,6 @@
       "context": "Settings tab label",
       "tone": "concise_action",
       "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.tab.assistants": {
-      "message": "المساعدون",
-      "context": "Settings tab label",
-      "tone": "concise_action",
-      "max_chars": 24,
       "placeholders": {}
     },
     "settings.tab.data": {
@@ -10547,13 +9305,6 @@
       "context": "Settings navigation tab for profile, language, shortcuts, chat behavior, and notifications",
       "tone": "concise_action",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.tab.projects": {
-      "message": "المشاريع",
-      "context": "Settings tab label; also the sidebar caption above the project groups",
-      "tone": "concise_action",
-      "max_chars": 12,
       "placeholders": {}
     },
     "settings.tab.providers": {
@@ -10729,25 +9480,6 @@
       "max_chars": 18,
       "placeholders": {}
     },
-    "shell.close_tab": {
-      "message": "إغلاق التبويب",
-      "context": "Closes one open chat tab",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "shell.close_tab_named": {
-      "message": "إغلاق {title}",
-      "context": "Accessible label for closing a specific open chat tab",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
-    },
     "shell.composer.message_bistre": {
       "message": "راسل Bistre...",
       "context": "Composer placeholder when using the built-in default assistant",
@@ -10921,96 +9653,6 @@
       "context": "Custom text selection toolbar select-all action",
       "tone": "concise_action",
       "max_chars": 20,
-      "placeholders": {}
-    },
-    "shell.tabs.active_count": {
-      "message": "{count} نشط",
-      "context": "Number of chats currently replying shown in tab overview heading",
-      "tone": "diagnostic",
-      "max_chars": 24,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "1"
-        }
-      }
-    },
-    "shell.tabs.close_empty": {
-      "message": "إغلاق {count} فارغة",
-      "context": "Bulk action button in the tab switcher to close all empty untitled tabs",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "shell.tabs.close_others": {
-      "message": "إغلاق التبويبات الأخرى",
-      "context": "Context menu item on a chat tab to close all other open tabs",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "shell.tabs.close_overview": {
-      "message": "إغلاق نظرة عامة على التبويبات",
-      "context": "Close button label for the tab overview modal",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "shell.tabs.count": {
-      "message": "{count, plural, zero{0 تبويبات} one{تبويب واحد} two{تبويبان} few{{count} تبويبات} many{{count} تبويبًا} other{{count} تبويب}}",
-      "context": "Button opening the tab overview modal",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "shell.tabs.filter_placeholder": {
-      "message": "تصفية التبويبات المفتوحة...",
-      "context": "Search input placeholder in the tab overview modal",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "shell.tabs.new_tab": {
-      "message": "تبويب جديد",
-      "context": "Button in tab bar or tab overview to open a new chat tab",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "shell.tabs.no_matches": {
-      "message": "لا توجد تبويبات مطابقة",
-      "context": "Empty state when tab overview filter has no matches",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "shell.tabs.open_heading": {
-      "message": "علامات التبويب المفتوحة ({count})",
-      "context": "Heading of the open tabs overview modal",
-      "tone": "calm_editorial",
-      "max_chars": 44,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "shell.tabs.replying_background": {
-      "message": "يرد في الخلفية",
-      "context": "Status label on a tab card while a reply is streaming",
-      "tone": "diagnostic",
-      "max_chars": 40,
       "placeholders": {}
     },
     "shell.theme.day": {
@@ -11202,74 +9844,6 @@
         }
       }
     },
-    "sidebar.add_assistant": {
-      "message": "مساعد جديد",
-      "context": "Action to create a custom assistant",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "sidebar.assistant.new": {
-      "message": "مساعد جديد",
-      "context": "Action button inside Assistant sidebar tab",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "sidebar.bulk.delete": {
-      "message": "حذف",
-      "context": "Bulk action bar button to delete selected chats",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "sidebar.bulk.deselect_all": {
-      "message": "إلغاء تحديد الكل",
-      "context": "Bulk action bar button to clear all selected visible chats",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "sidebar.bulk.move": {
-      "message": "نقل",
-      "context": "Bulk action bar button to move selected chats to a project",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "sidebar.bulk.pin": {
-      "message": "تثبيت",
-      "context": "Bulk action bar button to pin selected chats",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "sidebar.bulk.select_all": {
-      "message": "تحديد الكل",
-      "context": "Bulk action bar button to select all visible chats",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "sidebar.bulk.selected_count": {
-      "message": "تم تحديد {count}",
-      "context": "Label in sidebar bulk action bar showing how many chats are selected",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "sidebar.bulk.unpin": {
-      "message": "إلغاء التثبيت",
-      "context": "Bulk action bar button to unpin selected chats",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "sidebar.clear_all": {
       "message": "مسح الكل",
       "context": "Quiet sidebar button to clear all conversations",
@@ -11345,49 +9919,6 @@
       "max_chars": 40,
       "placeholders": {}
     },
-    "sidebar.project.new_chat": {
-      "message": "محادثة جديدة في هذا المشروع",
-      "context": "Settings > Projects: button starting a chat in the project shown",
-      "tone": "concise_action",
-      "max_chars": 33,
-      "placeholders": {}
-    },
-    "sidebar.project.new_chat_in": {
-      "message": "محادثة جديدة في {name}",
-      "context": "Sidebar: label of the plus button on a project's row",
-      "tone": "concise_action",
-      "max_chars": 27,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Novel"
-        }
-      }
-    },
-    "sidebar.project.settings": {
-      "message": "إعدادات {name}",
-      "context": "Sidebar: label of the settings button on a project's row",
-      "tone": "concise_action",
-      "max_chars": 18,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Novel"
-        }
-      }
-    },
-    "sidebar.project.toggle_collapse": {
-      "message": "تبديل محادثات {name}",
-      "context": "Sidebar: accessible label for the chevron button that expands or collapses a project's chats",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Novel"
-        }
-      }
-    },
     "sidebar.run.awaiting": {
       "message": "بانتظارك",
       "context": "Spoken label of the small dot on a chat in the sidebar: the reply is waiting for the user to allow a tool",
@@ -11416,25 +9947,11 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "sidebar.select_chats": {
-      "message": "تحديد المحادثات",
-      "context": "Tooltip and button label to toggle sidebar multi-select mode",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
     "sidebar.settings": {
       "message": "الإعدادات",
       "context": "Sidebar footer button to open Settings",
       "tone": "concise_action",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "sidebar.tab.assistant": {
-      "message": "المساعد",
-      "context": "Left sidebar top segmented tab for assistants",
-      "tone": "concise_action",
-      "max_chars": 16,
       "placeholders": {}
     },
     "sidebar.tab.chat": {
@@ -11714,41 +10231,6 @@
     "studio.files.show_in_chat": {
       "message": "عرض في المحادثة",
       "context": "Button that scrolls the chat to the message a file came with",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "studio.goal.status_active": {
-      "message": "نشط",
-      "context": "Goal status badge while the agent works toward the goal",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.goal.status_completed": {
-      "message": "مكتمل",
-      "context": "Goal status badge after goal_complete succeeded",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.goal.status_stopped": {
-      "message": "متوقف",
-      "context": "Goal status badge after checks exhausted or cleared",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.goal.status_verifying": {
-      "message": "قيد التحقق",
-      "context": "Goal status badge while checking completion",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "studio.goal.status_waiting_for_tasks": {
-      "message": "بانتظار المهام",
-      "context": "Goal status badge while paused for background tasks",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
@@ -12424,20 +10906,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "thread.move_to_project": {
-      "message": "نقل إلى مشروع",
-      "context": "Menu and row action to move a chat into or out of a project",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "thread.open_in_split_view": {
-      "message": "فتح في العرض المنقسم",
-      "context": "Open chat in the side-by-side split view pane",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
     "thread.pin": {
       "message": "تثبيت المحادثة",
       "context": "Pin chat to top of sidebar",
@@ -12473,39 +10941,11 @@
       "max_chars": 16,
       "placeholders": {}
     },
-    "thread.select_split_view": {
-      "message": "تبديل محادثة العرض المنقسم",
-      "context": "Accessible label for the split view pane chat selector",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
     "thread.unpin": {
       "message": "إلغاء التثبيت",
       "context": "Unpin chat from top of sidebar",
       "tone": "concise_action",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "toast.assistant_created": {
-      "message": "تمت إضافة المساعد",
-      "context": "Toast after creating assistant",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "toast.assistant_deleted": {
-      "message": "تم حذف المساعد",
-      "context": "Toast after deleting an assistant",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "toast.assistant_updated": {
-      "message": "تم تحديث المساعد",
-      "context": "Toast after updating an assistant",
-      "tone": "concise_action",
-      "max_chars": 36,
       "placeholders": {}
     },
     "toast.back_again_to_exit": {
@@ -12556,54 +10996,6 @@
       "tone": "calm_editorial",
       "max_chars": 40,
       "placeholders": {}
-    },
-    "toast.chats_deleted": {
-      "message": "{count, plural, zero{لم يتم حذف أي محادثة} one{تم حذف محادثة واحدة} two{تم حذف محادثتين} few{تم حذف {count} محادثات} many{تم حذف {count} محادثة} other{تم حذف {count} محادثة}}",
-      "context": "Toast after bulk deleting selected chats with an Undo action",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "toast.chats_moved": {
-      "message": "{count, plural, zero{لم يتم نقل أي محادثة} one{تم نقل محادثة واحدة} two{تم نقل محادثتين} few{تم نقل {count} محادثات} many{تم نقل {count} محادثة} other{تم نقل {count} محادثة}}",
-      "context": "Toast after bulk moving selected chats to a project",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "toast.chats_pinned": {
-      "message": "{count, plural, zero{لم يتم تثبيت أي محادثة} one{تم تثبيت محادثة واحدة} two{تم تثبيت محادثتين} few{تم تثبيت {count} محادثات} many{تم تثبيت {count} محادثة} other{تم تثبيت {count} محادثة}}",
-      "context": "Toast after bulk pinning selected chats",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "toast.chats_unpinned": {
-      "message": "{count, plural, zero{لم يتم إلغاء تثبيت أي محادثة} one{تم إلغاء تثبيت محادثة واحدة} two{تم إلغاء تثبيت محادثتين} few{تم إلغاء تثبيت {count} محادثات} many{تم إلغاء تثبيت {count} محادثة} other{تم إلغاء تثبيت {count} محادثة}}",
-      "context": "Toast after bulk unpinning selected chats",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
     },
     "toast.copied": {
       "message": "تم النسخ إلى الحافظة",
@@ -12854,13 +11246,6 @@
       "max_chars": 16,
       "placeholders": {}
     },
-    "toast.restored": {
-      "message": "تمت استعادة المحادثة",
-      "context": "Toast after a deleted chat is restored with Undo",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
     "toast.resumed_from_summary": {
       "message": "بدأت محادثة جديدة من الملخص",
       "context": "Toast when the new chat that starts from the summary opens",
@@ -12906,51 +11291,6 @@
     "toast.storage_cleaned": {
       "message": "تم تنظيف ملفات التخزين غير المستخدمة",
       "context": "Toast shown after cleaning unused storage files",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "toast.summarizing": {
-      "message": "جارٍ تلخيص المحادثة",
-      "context": "Toast while the chat is summarized into a new chat",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "toast.sync_pulled": {
-      "message": "تمت استعادة اللقطة المشفّرة (المراجعة #{rev})",
-      "context": "Toast confirmation after pulling and restoring an encrypted snapshot",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "rev": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "toast.sync_pushed": {
-      "message": "تم رفع اللقطة المشفّرة (المراجعة #{rev})",
-      "context": "Toast confirmation after pushing an encrypted snapshot",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "rev": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "toast.sync_saved": {
-      "message": "تم حفظ إعدادات المزامنة",
-      "context": "Toast confirmation after saving WebDAV/S3 sync configuration",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "toast.sync_test_ok": {
-      "message": "نجح اختبار اتصال المزامنة",
-      "context": "Toast confirmation when WebDAV/S3 connection test succeeds",
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
