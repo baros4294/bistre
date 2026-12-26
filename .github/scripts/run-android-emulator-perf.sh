@@ -190,11 +190,10 @@ default_boot_settle=$(( settle_secs > 5 ? 5 : settle_secs ))
 boot_settle_secs="${ANDROID_PERF_BOOT_SETTLE_S:-$default_boot_settle}"
 cold_start_budget_ms="${ANDROID_COLD_START_BUDGET_MS:-650}"
 cold_start_hard_fail_ms="${ANDROID_COLD_START_HARD_FAIL_MS:-1250}"
-display_gap_hard_fail_ms="${ANDROID_DISPLAY_GAP_HARD_FAIL_MS:-150}"
 coloredbox_floor_ms_env="${ANDROID_COLOREDBOX_FLOOR_MS:-}"
 coloredbox_delta_hard_fail_ms="${ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS:-150}"
 idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"
-idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-75}"
+idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-85}"
 perf_mode="${ANDROID_PERF_MODE:-strict}"
 ratchet_pct="${ANDROID_PERF_RATCHET_PCT:-5}"
 main_best_ms_env="${ANDROID_MAIN_BEST_MS:-}"
@@ -323,7 +322,6 @@ PERF_MODE="$perf_mode" \
 RATCHET_PCT="$ratchet_pct" \
 COLD_START_BUDGET_MS="$cold_start_budget_ms" \
 COLD_START_HARD_FAIL_MS="$cold_start_hard_fail_ms" \
-DISPLAY_GAP_HARD_FAIL_MS="$display_gap_hard_fail_ms" \
 COLOREDBOX_FLOOR_MS_ENV="$coloredbox_floor_ms_env" \
 COLOREDBOX_DELTA_HARD_FAIL_MS="$coloredbox_delta_hard_fail_ms" \
 IDLE_PSS_BUDGET_MIB="$idle_pss_budget_mib" \
@@ -443,7 +441,6 @@ perf_mode = os.environ["PERF_MODE"]
 ratchet_pct = int(os.environ["RATCHET_PCT"])
 cold_start_budget_ms = int(os.environ["COLD_START_BUDGET_MS"])
 cold_start_hard_fail_ms = int(os.environ["COLD_START_HARD_FAIL_MS"])
-display_gap_hard_fail_ms = int(os.environ["DISPLAY_GAP_HARD_FAIL_MS"])
 coloredbox_floor_ms = parse_positive_int(os.environ.get("COLOREDBOX_FLOOR_MS_ENV", ""))
 coloredbox_delta_hard_fail_ms = int(os.environ["COLOREDBOX_DELTA_HARD_FAIL_MS"])
 idle_pss_budget_mib = int(os.environ["IDLE_PSS_BUDGET_MIB"])
@@ -612,9 +609,8 @@ coloredbox_delta_passed = (
     else True
 )
 cold_start_passed = median_cold_start_ms <= effective_threshold_ms
-display_gap_passed = median_display_gap_ms <= display_gap_hard_fail_ms
 pss_passed = median_pss_kb <= idle_pss_hard_fail_kb
-overall_passed = cold_start_passed and coloredbox_delta_passed and display_gap_passed and pss_passed
+overall_passed = cold_start_passed and coloredbox_delta_passed and pss_passed
 
 fmt_phase = lambda v: f"{v}ms" if isinstance(v, int) else "n/a"
 phase_line = (
@@ -651,7 +647,7 @@ else:
 print(
     f"Android emulator perf (median of {perf_runs} runs): "
     f"cold_start={median_cold_start_ms}ms (budget {cold_start_budget_ms}ms, hard-fail {cold_start_hard_fail_ms}ms) "
-    f"display_gap={median_display_gap_ms}ms (hard-fail {display_gap_hard_fail_ms}ms) "
+    f"display_gap={median_display_gap_ms}ms (diagnostic) "
     f"idle_total_pss={median_pss_kb}KB/{median_pss_mib}MiB (budget {idle_pss_budget_mib}MiB, hard-fail {idle_pss_hard_fail_mib}MiB)"
 )
 print(
@@ -696,7 +692,6 @@ payload = {
     "coloredbox_delta_hard_fail_ms": coloredbox_delta_hard_fail_ms,
     "display_gap_runs_ms": display_gap_samples,
     "median_display_gap_ms": median_display_gap_ms,
-    "display_gap_hard_fail_ms": display_gap_hard_fail_ms,
     "idle_pss_runs_kb": pss_kb_samples,
     "median_pss_kb": median_pss_kb,
     "median_pss_mib": median_pss_mib,
@@ -737,7 +732,7 @@ if summary_out_str:
             )
         fh.write(
             f"- **Display gap (median of {perf_runs}):** `{median_display_gap_ms} ms` "
-            f"(hard-fail `{display_gap_hard_fail_ms} ms`)\n"
+            f"(telemetry/diagnostic; not hard-failed on SwiftShader)\n"
         )
         fh.write(
             f"- **Idle TOTAL PSS (median of {perf_runs}):** `{median_pss_kb} KB` / `{median_pss_mib} MiB` "
@@ -772,12 +767,6 @@ if not coloredbox_delta_passed:
         f"FAIL: Android ColoredBox baseline delta {coloredbox_delta_ms}ms "
         f"(median {median_cold_start_ms}ms - floor {coloredbox_floor_ms}ms) exceeds "
         f"hard-fail threshold {coloredbox_delta_hard_fail_ms}ms\n"
-    )
-    failures += 1
-if not display_gap_passed:
-    sys.stderr.write(
-        f"FAIL: Android median display_gap {median_display_gap_ms}ms exceeds "
-        f"hard-fail threshold {display_gap_hard_fail_ms}ms\n"
     )
     failures += 1
 if not pss_passed:

@@ -100,10 +100,6 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
-        <!-- Defer non-Frame-1 Impeller shader compilation off the cold-start critical path. -->
-        <meta-data
-            android:name="io.flutter.embedding.android.ImpellerLazyShaderInitialization"
-            android:value="true" />
     </application>
     <queries>
         <intent>
