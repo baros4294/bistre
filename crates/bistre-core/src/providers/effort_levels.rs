@@ -19,9 +19,6 @@ pub(crate) const EFFORT_LEVELS: [ReasoningEffort; 7] = [
 pub(crate) struct EffortSet(u8);
 
 impl EffortSet {
-    /// Every standard level.
-    pub(crate) const ALL: Self = Self(0b111_1111);
-
     pub(crate) const fn bits(self) -> u8 {
         self.0
     }
@@ -43,34 +40,13 @@ impl EffortSet {
         }
     }
 
-    /// The standard level a catalog name means (`none`, `off`, `minimal`, `low`, ... `max`).
-    #[must_use]
-    pub(crate) fn level_of(name: &str) -> Option<ReasoningEffort> {
-        let norm = name.trim().to_ascii_lowercase();
-        let level = if norm == "none" {
-            ReasoningEffort::Off
-        } else {
-            ReasoningEffort::parse(&norm)
-        };
-        (Self::bit(&level) != 0).then_some(level)
-    }
-
     pub(crate) fn insert(&mut self, level: &ReasoningEffort) {
         self.0 |= Self::bit(level);
-    }
-
-    pub(crate) fn remove(&mut self, level: &ReasoningEffort) {
-        self.0 &= !Self::bit(level);
     }
 
     #[must_use]
     pub(crate) const fn contains(self, level: &ReasoningEffort) -> bool {
         self.0 & Self::bit(level) != 0
-    }
-
-    #[must_use]
-    pub(crate) const fn is_empty(self) -> bool {
-        self.0 == 0
     }
 
     /// The standard levels in the set, lowest first.
@@ -92,15 +68,12 @@ impl FromIterator<ReasoningEffort> for EffortSet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ReasoningEffort::{ExtraHigh, Minimal, Off};
+    use ReasoningEffort::{Adaptive, High, Low, Off};
 
     #[test]
-    fn catalog_names_map_to_levels() {
-        assert_eq!(EffortSet::level_of("none"), Some(Off));
-        assert_eq!(EffortSet::level_of("minimal"), Some(Minimal));
-        assert_eq!(EffortSet::level_of("xhigh"), Some(ExtraHigh));
-        assert_eq!(EffortSet::level_of("adaptive"), None);
-        assert_eq!(EffortSet::level_of("turbo"), None);
-        assert_eq!(EffortSet::ALL.levels().count(), EFFORT_LEVELS.len());
+    fn effort_set_round_trips_bits_in_ascending_order() {
+        let set: EffortSet = [High, Off, Adaptive, Low].into_iter().collect();
+        let restored = EffortSet::from_bits(set.bits());
+        assert_eq!(restored.levels().collect::<Vec<_>>(), vec![Off, Low, High]);
     }
 }
