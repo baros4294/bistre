@@ -10,7 +10,7 @@
 
 #[cfg(target_os = "linux")]
 mod dbus_conn;
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 mod dbus_wire;
 mod housekeeping;
 mod ipc_server;
