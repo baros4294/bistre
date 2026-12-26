@@ -1,8 +1,10 @@
-//! Pure-Rust Linux `StatusNotifierItem` system tray (`ksni 0.3.8`) inside `bistre-daemon` (ADR-0003).
+//! Pure-Rust Linux `StatusNotifierItem` system tray over the raw Unix-socket D-Bus v1 wire client
+//! (`tray_sni_dbus`) inside `bistre-daemon` (ADR-0003).
 //!
-//! Zero C/GTK dependencies; works across Wayland (GNOME `AppIndicator`, KDE Plasma, sway/waybar,
-//! COSMIC) and X11. Respects `settings.ui_prefs` (`systemTrayEnabled`) and `settings.tray_labels`
-//! live without restarting the daemon, and passes Wayland XDG activation tokens on window focus.
+//! Zero C/GTK or heavy D-Bus crate dependencies; works across Wayland (GNOME `AppIndicator`, KDE
+//! Plasma, sway/waybar, COSMIC) and X11. Respects `settings.ui_prefs` (`systemTrayEnabled`) and
+//! `settings.tray_labels` live without restarting the daemon, and passes Wayland XDG activation
+//! tokens on window focus.
 
 #![cfg(target_os = "linux")]
 
@@ -11,8 +13,10 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
 
 use bistre_core::{InProcessEngine, daemon_serve::AttachedApps};
-use ksni::TrayMethods;
 use tokio::sync::watch;
+
+use crate::tray_config::{TrayLabels, tray_enabled_in_storage, tray_labels_in_storage};
+use crate::tray_sni_dbus::{ActivationTokenSlot, SniTrayHandle, TrayHandler, spawn_sni_tray};
 
 const WATCHER_UNREGISTERED: u8 = 0;
 const WATCHER_ONLINE: u8 = 1;
@@ -23,29 +27,25 @@ fn set_tray_active(tx: &watch::Sender<bool>, active: bool) {
     tx.send_if_modified(|cur| std::mem::replace(cur, active) != active);
 }
 
-use crate::tray_config::{
-    TrayLabels, escape_dbusmenu_label, fallback_argb32_icon_24, tray_enabled_in_storage,
-    tray_labels_in_storage,
-};
-
 struct BistreTray {
     runtime: Arc<TrayRuntime>,
-    labels: TrayLabels,
     watcher_state: Arc<AtomicU8>,
+    activation_token: Arc<ActivationTokenSlot>,
 }
 
 impl BistreTray {
     fn trigger_action(&self, action: &'static str, args: &'static [&'static str]) {
         let rt = &self.runtime;
-        if let Some(tok) = ksni::current_xdg_activation_token() {
+        if let Some(tok) = self.activation_token.take() {
             return dispatch_window_action(&rt.engine, &rt.apps, action, args, Some(tok));
         }
         // KDE Plasma may deliver the Wayland activation token right after the D-Bus callback;
         // wait 1 ms asynchronously without blocking a runtime worker thread.
         let rt = Arc::clone(rt);
+        let slot = Arc::clone(&self.activation_token);
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(1)).await;
-            let tok = ksni::current_xdg_activation_token();
+            let tok = slot.take();
             dispatch_window_action(&rt.engine, &rt.apps, action, args, tok);
         });
     }
@@ -78,49 +78,6 @@ impl BistreTray {
             });
         }
     }
-}
-
-fn standard_menu_item(label: &str, activate: fn(&mut BistreTray)) -> ksni::MenuItem<BistreTray> {
-    ksni::MenuItem::Standard(ksni::menu::StandardItem {
-        label: escape_dbusmenu_label(label),
-        activate: Box::new(activate),
-        ..ksni::menu::StandardItem::default()
-    })
-}
-
-impl ksni::Tray for BistreTray {
-    fn id(&self) -> String {
-        self.runtime.tray_id.clone()
-    }
-
-    fn category(&self) -> ksni::Category {
-        ksni::Category::ApplicationStatus
-    }
-
-    fn title(&self) -> String {
-        "Bistre".to_owned()
-    }
-
-    fn status(&self) -> ksni::Status {
-        ksni::Status::Active
-    }
-
-    fn icon_name(&self) -> String {
-        "bistre".to_owned()
-    }
-
-    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-        let (width, height, data) = fallback_argb32_icon_24();
-        vec![ksni::Icon {
-            width,
-            height,
-            data,
-        }]
-    }
-
-    fn activate(&mut self, _x: i32, _y: i32) {
-        self.trigger_action("open", &[]);
-    }
 
     fn watcher_online(&self) {
         self.watcher_state.store(WATCHER_ONLINE, Ordering::SeqCst);
@@ -128,19 +85,36 @@ impl ksni::Tray for BistreTray {
         tracing::info!("Linux StatusNotifierWatcher online; tray active");
     }
 
-    fn watcher_offline(&self, _reason: ksni::OfflineReason) -> bool {
+    fn watcher_offline(&self) {
         self.watcher_state.store(WATCHER_OFFLINE, Ordering::SeqCst);
         set_tray_active(&self.runtime.tray_active, false);
         tracing::debug!("Linux StatusNotifierWatcher offline; tray inactive");
-        // Keep waiting for StatusNotifierWatcher (panel restart or slow desktop boot).
-        true
+    }
+}
+
+impl TrayHandler for BistreTray {
+    fn id(&self) -> String {
+        self.runtime.tray_id.clone()
     }
 
-    fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
-        vec![
-            standard_menu_item(&self.labels.open, |t| t.trigger_action("open", &[])),
-            standard_menu_item(&self.labels.quit, |t| t.trigger_quit()),
-        ]
+    fn on_open(&self) {
+        self.trigger_action("open", &[]);
+    }
+
+    fn on_quit(&self) {
+        self.trigger_quit();
+    }
+
+    fn on_watcher_online(&self) {
+        self.watcher_online();
+    }
+
+    fn on_watcher_offline(&self) {
+        self.watcher_offline();
+    }
+
+    fn store_activation_token(&self, token: String) {
+        self.activation_token.store(token);
     }
 }
 
@@ -220,7 +194,8 @@ pub(crate) fn spawn_linux_tray_task(
     });
     tokio::spawn(async move {
         let changed = rt.engine.tray_config_changed();
-        let (backend, active, mut handle) = (KsniBackend(Arc::clone(&rt)), &rt.tray_active, None);
+        let (backend, active, mut handle) =
+            (RawDbusTrayBackend(Arc::clone(&rt)), &rt.tray_active, None);
         while !*stop.borrow() {
             let eng = Arc::clone(&rt.engine);
             let read = tokio::task::spawn_blocking(move || {
@@ -254,31 +229,27 @@ trait TrayBackend: Send + Sync {
     fn shutdown_handle(&self, h: Self::Handle) -> impl Future<Output = ()> + Send;
 }
 
-struct KsniBackend(Arc<TrayRuntime>);
+struct RawDbusTrayBackend(Arc<TrayRuntime>);
 
-impl TrayBackend for KsniBackend {
-    type Handle = ksni::Handle<BistreTray>;
+impl TrayBackend for RawDbusTrayBackend {
+    type Handle = SniTrayHandle;
     async fn spawn_tray(
         &self,
         labels: TrayLabels,
         watcher_state: Arc<AtomicU8>,
     ) -> Result<Self::Handle, String> {
-        BistreTray {
+        let handler = Arc::new(BistreTray {
             runtime: Arc::clone(&self.0),
-            labels,
             watcher_state,
-        }
-        .disable_dbus_name(is_sandboxed())
-        .assume_sni_available(true)
-        .spawn()
-        .await
-        .map_err(|e| e.to_string())
+            activation_token: Arc::new(ActivationTokenSlot::default()),
+        });
+        spawn_sni_tray(handler, labels, is_sandboxed()).await
     }
     fn is_open(&self, h: &Self::Handle) -> bool {
         !h.is_closed()
     }
     async fn update_labels(&self, h: &Self::Handle, l: TrayLabels) {
-        let _updated = h.update(|t| t.labels = l).await;
+        h.update_labels(l).await;
     }
     async fn shutdown_handle(&self, h: Self::Handle) {
         h.shutdown().await;

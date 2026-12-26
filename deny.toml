@@ -54,9 +54,12 @@ deny = [
   { crate = "icu_normalizer", reason = "Avoid ICU4X compiled Unicode tables in release binaries." },
   { crate = "tower-http", reason = "Use bounded streaming flate2 gzip decoding inside bistre_core::http_clients." },
   { crate = "async-compression", reason = "Use bounded streaming flate2 gzip decoding inside bistre_core::http_clients." },
-  # Forbid GUI toolkits and tray crates outside the desktop daemon boundary.
-  { crate = "ksni", wrappers = ["bistre-daemon"], reason = "System tray integration is isolated strictly to bistre-daemon." },
-  { crate = "tray-icon", reason = "Use pure-Rust ksni (Linux) / Win32 Shell_NotifyIconW (Windows) inside bistre-daemon (ADR-0003)." },
+  # Forbid GUI toolkits, tray crates, and heavy D-Bus stacks across the workspace.
+  { crate = "ksni", reason = "Use the minimal raw Unix-socket D-Bus wire client in bistre-daemon instead of ksni." },
+  { crate = "zbus", reason = "Use the minimal raw Unix-socket D-Bus wire client in bistre-daemon instead of zbus." },
+  { crate = "zvariant", reason = "Use the minimal raw Unix-socket D-Bus wire client in bistre-daemon instead of zvariant." },
+  { crate = "async-io", reason = "Use Tokio async I/O and the minimal raw D-Bus wire client instead of async-io." },
+  { crate = "tray-icon", reason = "Use the raw D-Bus wire client (Linux) / Win32 Shell_NotifyIconW (Windows) inside bistre-daemon (ADR-0003)." },
   { crate = "tao", reason = "GUI event loops are forbidden in Rust crates." },
   { crate = "winit", reason = "GUI event loops are forbidden in Rust crates." },
   { crate = "eframe", reason = "GUI toolkits are forbidden in Rust crates." },

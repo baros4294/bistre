@@ -8,7 +8,6 @@ use bistre_protocol::{
     DaemonEventFrame, DaemonRpcRequest, DaemonRpcResponse, EngineEvent, IPC_PROTOCOL_VERSION,
     ThreadMode, lock_or_recover,
 };
-use ksni::Tray as _;
 
 use super::*;
 use crate::ipc_server::{remove_stale_socket, spawn_ipc_server_task};
@@ -89,11 +88,11 @@ impl TrayBackend for MockTrayBackend {
     }
 }
 
-fn test_tray(runtime: &Arc<TrayRuntime>, labels: TrayLabels) -> BistreTray {
+fn test_tray(runtime: &Arc<TrayRuntime>, _labels: TrayLabels) -> BistreTray {
     BistreTray {
         runtime: Arc::clone(runtime),
-        labels,
         watcher_state: Arc::new(AtomicU8::new(WATCHER_UNREGISTERED)),
+        activation_token: Arc::new(ActivationTokenSlot::default()),
     }
 }
 
@@ -131,32 +130,15 @@ async fn bistre_tray_metadata_menu_actions_dispatch() -> TestResult {
     let mut rx = runtime.engine.subscribe_events();
     let (client, attach_task) = attach_duplex_client(&runtime).await?;
 
-    let mut tray = test_tray(
+    let tray = test_tray(
         &runtime,
         TrayLabels {
             open: "Open".to_owned(),
             quit: "Quit".to_owned(),
         },
     );
-    assert_eq!(
-        (
-            tray.id().as_str(),
-            tray.title().as_str(),
-            tray.icon_name().as_str()
-        ),
-        ("dev.bistre.test", "Bistre", "bistre")
-    );
-    let menu = tray.menu();
-    assert_eq!((tray.icon_pixmap().len(), menu.len()), (1, 2));
-    let labels: Vec<&str> = menu
-        .iter()
-        .filter_map(|item| match item {
-            ksni::MenuItem::Standard(s) => Some(s.label.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(labels, vec!["Open", "Quit"]);
-    assert!(tray.watcher_offline(ksni::OfflineReason::No));
+    assert_eq!(tray.id(), "dev.bistre.test");
+    tray.watcher_offline();
 
     dispatch_window_action(
         &runtime.engine,
@@ -174,7 +156,7 @@ async fn bistre_tray_metadata_menu_actions_dispatch() -> TestResult {
         }
     );
 
-    tray.activate(0, 0);
+    tray.on_open();
     let activate_ev = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await??;
     assert_eq!(
         activate_ev,
@@ -319,12 +301,12 @@ async fn watcher_callbacks_toggle_tray_active() -> TestResult {
     let watcher_state = Arc::new(AtomicU8::new(WATCHER_UNREGISTERED));
     let tray = BistreTray {
         runtime: Arc::clone(&runtime),
-        labels: TrayLabels::default(),
         watcher_state: Arc::clone(&watcher_state),
+        activation_token: Arc::new(ActivationTokenSlot::default()),
     };
 
-    // If ksni reports watcher offline during spawn, initial registration must stay false.
-    assert!(tray.watcher_offline(ksni::OfflineReason::No));
+    // If the SNI watcher reports offline during spawn, initial registration must stay false.
+    tray.watcher_offline();
     mark_initial_online_if_not_offline(&watcher_state, &runtime.tray_active);
     assert!(!*tray_rx.borrow());
 
@@ -333,10 +315,202 @@ async fn watcher_callbacks_toggle_tray_active() -> TestResult {
     tray_rx.changed().await?;
     assert!(*tray_rx.borrow());
 
-    // When the panel goes away, watcher_offline flips tray_active to false and returns true.
-    assert!(tray.watcher_offline(ksni::OfflineReason::No));
+    // When the panel goes away, watcher_offline flips tray_active to false.
+    tray.watcher_offline();
     tray_rx.changed().await?;
     assert!(!*tray_rx.borrow());
+    Ok(())
+}
+
+#[tokio::test]
+async fn wire_sni_tray_handles_activate_menu_and_watcher() -> TestResult {
+    use crate::dbus_conn::DbusConn;
+    use crate::dbus_wire::{
+        HeaderSpec, MSG_METHOD_CALL, MSG_METHOD_RETURN, MSG_SIGNAL, MsgWriter, decode_message,
+        encode_message, peek_message_lengths,
+    };
+    use crate::tray_sni_dbus::spawn_sni_tray_on_conn;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let dir = tempfile::tempdir()?;
+    let (runtime, _shutdown_rx, mut tray_rx) = test_runtime(dir.path())?;
+    let mut rx = runtime.engine.subscribe_events();
+    let (client, attach_task) = attach_duplex_client(&runtime).await?;
+
+    let (client_stream, mut server) = tokio::net::UnixStream::pair()?;
+    let server_task = tokio::spawn(async move {
+        let mut buf = [0_u8; 1024];
+        let mut acc = Vec::new();
+        while !acc.ends_with(b"\r\n") {
+            let n = server.read(&mut buf).await.map_err(|e| e.to_string())?;
+            if let Some(s) = buf.get(..n) {
+                acc.extend_from_slice(s);
+            }
+        }
+        server
+            .write_all(b"OK 0123456789abcdef\r\n")
+            .await
+            .map_err(|e| e.to_string())?;
+        acc.clear();
+        while !acc.windows(7).any(|w| w == b"BEGIN\r\n") {
+            let n = server.read(&mut buf).await.map_err(|e| e.to_string())?;
+            if let Some(s) = buf.get(..n) {
+                acc.extend_from_slice(s);
+            }
+        }
+        if let Some(pos) = acc.windows(7).position(|w| w == b"BEGIN\r\n") {
+            acc.drain(..pos + 7);
+        }
+        let read_next = async |s: &mut tokio::net::UnixStream,
+                               acc: &mut Vec<u8>|
+               -> Result<crate::dbus_wire::DbusMsg, String> {
+            let mut tmp = [0_u8; 1024];
+            let (hdr_len, body_len) = loop {
+                if let Some(lens) = peek_message_lengths(acc)? {
+                    break lens;
+                }
+                let n = s.read(&mut tmp).await.map_err(|e| e.to_string())?;
+                if n == 0 {
+                    return Err("peer closed".to_owned());
+                }
+                if let Some(sl) = tmp.get(..n) {
+                    acc.extend_from_slice(sl);
+                }
+            };
+            while acc.len() < hdr_len + body_len {
+                let n = s.read(&mut tmp).await.map_err(|e| e.to_string())?;
+                if n == 0 {
+                    return Err("peer closed".to_owned());
+                }
+                if let Some(sl) = tmp.get(..n) {
+                    acc.extend_from_slice(sl);
+                }
+            }
+            let frame: Vec<u8> = acc.drain(..hdr_len + body_len).collect();
+            decode_message(&frame, hdr_len, Vec::new())
+        };
+        for step in 0..3_u32 {
+            let req = read_next(&mut server, &mut acc).await?;
+            let mut rw = MsgWriter::new();
+            let sig = if step == 0 {
+                rw.write_str(":1.55");
+                Some("s")
+            } else {
+                None
+            };
+            let resp = encode_message(
+                &HeaderSpec {
+                    msg_type: MSG_METHOD_RETURN,
+                    flags: 0,
+                    serial: step + 1,
+                    destination: Some(":1.55"),
+                    path: None,
+                    interface: None,
+                    member: None,
+                    error_name: None,
+                    reply_serial: Some(req.serial),
+                    signature: sig,
+                },
+                &rw.into_bytes(),
+            );
+            server.write_all(&resp).await.map_err(|e| e.to_string())?;
+        }
+        let mut tw = MsgWriter::new();
+        tw.write_str("wayland-tok-7");
+        let tok_call = encode_message(
+            &HeaderSpec {
+                msg_type: MSG_METHOD_CALL,
+                flags: 0,
+                serial: 20,
+                destination: Some(":1.55"),
+                path: Some("/StatusNotifierItem"),
+                interface: Some("org.kde.StatusNotifierItem"),
+                member: Some("ProvideXdgActivationToken"),
+                error_name: None,
+                reply_serial: None,
+                signature: Some("s"),
+            },
+            &tw.into_bytes(),
+        );
+        server
+            .write_all(&tok_call)
+            .await
+            .map_err(|e| e.to_string())?;
+        let tok_reply = read_next(&mut server, &mut acc).await?;
+        assert_eq!(tok_reply.reply_serial, 20);
+
+        let mut aw = MsgWriter::new();
+        aw.write_i32(10);
+        aw.write_i32(20);
+        let act_call = encode_message(
+            &HeaderSpec {
+                msg_type: MSG_METHOD_CALL,
+                flags: 0,
+                serial: 21,
+                destination: Some(":1.55"),
+                path: Some("/StatusNotifierItem"),
+                interface: Some("org.kde.StatusNotifierItem"),
+                member: Some("Activate"),
+                error_name: None,
+                reply_serial: None,
+                signature: Some("ii"),
+            },
+            &aw.into_bytes(),
+        );
+        server
+            .write_all(&act_call)
+            .await
+            .map_err(|e| e.to_string())?;
+        let act_reply = read_next(&mut server, &mut acc).await?;
+        assert_eq!(act_reply.reply_serial, 21);
+
+        let mut nw = MsgWriter::new();
+        nw.write_str("org.kde.StatusNotifierWatcher");
+        nw.write_str(":1.2");
+        nw.write_str("");
+        let noc = encode_message(
+            &HeaderSpec {
+                msg_type: MSG_SIGNAL,
+                flags: 0,
+                serial: 22,
+                destination: None,
+                path: Some("/org/freedesktop/DBus"),
+                interface: Some("org.freedesktop.DBus"),
+                member: Some("NameOwnerChanged"),
+                error_name: None,
+                reply_serial: None,
+                signature: Some("sss"),
+            },
+            &nw.into_bytes(),
+        );
+        server.write_all(&noc).await.map_err(|e| e.to_string())?;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        Ok::<(), String>(())
+    });
+
+    let conn = DbusConn::connect_stream(client_stream, false).await?;
+    let handler = Arc::new(BistreTray {
+        runtime: Arc::clone(&runtime),
+        watcher_state: Arc::new(AtomicU8::new(WATCHER_UNREGISTERED)),
+        activation_token: Arc::new(ActivationTokenSlot::default()),
+    });
+    let handle = spawn_sni_tray_on_conn(conn, handler, TrayLabels::default(), true).await?;
+
+    tokio::time::timeout(Duration::from_secs(2), tray_rx.wait_for(|&a| a)).await??;
+    let ev = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await??;
+    assert_eq!(
+        ev,
+        EngineEvent::WindowActionRequested {
+            action: "open".to_owned(),
+            activation_token: Some("wayland-tok-7".to_owned()),
+        }
+    );
+    tokio::time::timeout(Duration::from_secs(2), tray_rx.wait_for(|&a| !a)).await??;
+
+    handle.shutdown().await;
+    drop(client);
+    attach_task.await?;
+    server_task.await??;
     Ok(())
 }
 

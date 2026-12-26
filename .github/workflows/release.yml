@@ -182,7 +182,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "::group::Install Rust toolchain"
-          bash .github/scripts/install-rust.sh
+          bash .github/scripts/install-rust.sh --component rust-src
           echo "::endgroup::"
       # Windows reuses the active main-scoped desktop release Rust cache from ci.yml (same OS,
       # identical release-daemon/release-ffi flags, --locked build, workspace crates rebuilt fresh).
@@ -251,9 +251,13 @@ jobs:
             # Keep bistre-daemon built with the size-optimized `release-daemon` profile (`panic=abort`,
             # isolated Cargo feature graph) and stage into target/release/ for uniform packaging.
             if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+              RUSTC_BOOTSTRAP=1 \
+              CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
               CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
               RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
-                cargo build --locked --profile release-daemon -p bistre-daemon
+                cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -p bistre-daemon
+              mkdir -p target/release-daemon
+              cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release-daemon/bistre-daemon
               objcopy -R .eh_frame -R .gcc_except_table target/release-daemon/bistre-daemon
             else
               CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}" \
@@ -438,7 +442,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "::group::Install Rust toolchain (aarch64-linux-android)"
-          bash .github/scripts/install-rust.sh --target aarch64-linux-android
+          bash .github/scripts/install-rust.sh --component rust-src --target aarch64-linux-android
           echo "::endgroup::"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped android-arm64-v3 cache; Cargo.lock enforced with --locked

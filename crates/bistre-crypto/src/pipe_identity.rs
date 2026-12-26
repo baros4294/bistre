@@ -379,6 +379,144 @@ pub fn current_uid() -> u32 {
     unsafe { libc::getuid() }
 }
 
+/// The calling process's effective user id (Linux), for D-Bus SASL `EXTERNAL` authentication.
+#[cfg(target_os = "linux")]
+#[expect(
+    unsafe_code,
+    reason = "Audited: geteuid has no preconditions and cannot fail."
+)]
+pub fn current_euid() -> u32 {
+    // SAFETY: geteuid takes no arguments, has no preconditions, and always succeeds.
+    unsafe { libc::geteuid() }
+}
+
+/// Receives bytes and any `SCM_RIGHTS` file descriptors from a non-blocking Linux Unix socket.
+#[cfg(target_os = "linux")]
+#[expect(
+    unsafe_code,
+    reason = "Audited: recvmsg with MSG_CMSG_CLOEXEC for D-Bus UNIX_FD ancillary reception."
+)]
+pub fn recv_unix_with_fds(
+    fd: std::os::fd::BorrowedFd<'_>,
+    buf: &mut [u8],
+) -> std::io::Result<(usize, Vec<std::os::fd::OwnedFd>)> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+    const MAX_FDS: usize = 16;
+    let mut iov = libc::iovec {
+        iov_base: buf.as_mut_ptr().cast::<libc::c_void>(),
+        iov_len: buf.len(),
+    };
+    let mut cmsg_space = [0_u64; 32];
+    // SAFETY: msghdr is a plain C struct; zero-initialization leaves unused pointers null.
+    let mut msg: libc::msghdr = unsafe { core::mem::zeroed() };
+    msg.msg_iov = &raw mut iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = cmsg_space.as_mut_ptr().cast::<libc::c_void>();
+    msg.msg_controllen = size_of_val(&cmsg_space);
+
+    // SAFETY: `fd` is a valid open socket fd; `iov` and `cmsg_space` live for the call duration.
+    let rc = unsafe { libc::recvmsg(fd.as_raw_fd(), &raw mut msg, libc::MSG_CMSG_CLOEXEC) };
+    if rc < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let read_len = usize::try_from(rc).map_err(|_| std::io::Error::other("negative recvmsg"))?;
+    let mut fds = Vec::new();
+    // SAFETY: `msg` was populated by `recvmsg` using our aligned `cmsg_space` buffer.
+    let mut cmsg = unsafe { libc::CMSG_FIRSTHDR(&raw const msg) };
+    while !cmsg.is_null() {
+        // SAFETY: `cmsg` is a valid control header returned by `CMSG_FIRSTHDR`/`CMSG_NXTHDR`.
+        let hdr = unsafe { *cmsg };
+        if hdr.cmsg_level == libc::SOL_SOCKET && hdr.cmsg_type == libc::SCM_RIGHTS {
+            // SAFETY: `CMSG_LEN(0)` is the header offset before the `c_int` fd payload.
+            let hdr_len = usize::try_from(unsafe { libc::CMSG_LEN(0) }).unwrap_or(usize::MAX);
+            let data_len = hdr.cmsg_len.saturating_sub(hdr_len);
+            let count = (data_len / size_of::<libc::c_int>()).min(MAX_FDS);
+            // SAFETY: `CMSG_DATA` points to `count` unaligned `c_int` file descriptors.
+            let data_ptr = unsafe { libc::CMSG_DATA(cmsg) };
+            for i in 0..count {
+                let mut raw_fd: libc::c_int = -1;
+                // SAFETY: `i < count` stays strictly within `cmsg_len` payload bounds.
+                unsafe {
+                    core::ptr::copy_nonoverlapping(
+                        data_ptr.add(i * size_of::<libc::c_int>()),
+                        (&raw mut raw_fd).cast::<u8>(),
+                        size_of::<libc::c_int>(),
+                    );
+                }
+                if raw_fd >= 0 {
+                    // SAFETY: Kernel transferred ownership of `raw_fd` via `SCM_RIGHTS`.
+                    fds.push(unsafe { OwnedFd::from_raw_fd(raw_fd) });
+                }
+            }
+        }
+        // SAFETY: Advances to the next control message within `msg_control`.
+        cmsg = unsafe { libc::CMSG_NXTHDR(&raw const msg, cmsg) };
+    }
+    Ok((read_len, fds))
+}
+
+/// Sends bytes along with `SCM_RIGHTS` file descriptors over a Linux Unix socket.
+#[cfg(target_os = "linux")]
+#[expect(
+    unsafe_code,
+    reason = "Audited: sendmsg with SCM_RIGHTS for D-Bus UNIX_FD mock/wire transport."
+)]
+pub fn send_unix_with_fds(
+    fd: std::os::fd::BorrowedFd<'_>,
+    buf: &[u8],
+    fds: &[std::os::fd::BorrowedFd<'_>],
+) -> std::io::Result<usize> {
+    use std::os::fd::AsRawFd;
+
+    let raw_fds: Vec<libc::c_int> = fds.iter().map(AsRawFd::as_raw_fd).collect();
+    let payload_bytes = size_of_val(raw_fds.as_slice());
+    let payload_u32 = u32::try_from(payload_bytes)
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "too many fds"))?;
+    let mut iov = libc::iovec {
+        iov_base: buf.as_ptr().cast_mut().cast::<libc::c_void>(),
+        iov_len: buf.len(),
+    };
+    let mut cmsg_space = [0_u64; 32];
+    // SAFETY: `CMSG_SPACE` computes required ancillary buffer size for `payload_u32`.
+    let needed = usize::try_from(unsafe { libc::CMSG_SPACE(payload_u32) }).unwrap_or(usize::MAX);
+    if needed > size_of_val(&cmsg_space) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "too many fds for control buffer",
+        ));
+    }
+    // SAFETY: msghdr is a plain C struct.
+    let mut msg: libc::msghdr = unsafe { core::mem::zeroed() };
+    msg.msg_iov = &raw mut iov;
+    msg.msg_iovlen = 1;
+    if !raw_fds.is_empty() {
+        msg.msg_control = cmsg_space.as_mut_ptr().cast::<libc::c_void>();
+        msg.msg_controllen = needed;
+        // SAFETY: `msg_control` has `needed` bytes aligned to `u64`.
+        let cmsg = unsafe { libc::CMSG_FIRSTHDR(&raw const msg) };
+        if !cmsg.is_null() {
+            // SAFETY: `cmsg` points into `cmsg_space` with at least `CMSG_LEN(payload_u32)` bytes.
+            unsafe {
+                (*cmsg).cmsg_level = libc::SOL_SOCKET;
+                (*cmsg).cmsg_type = libc::SCM_RIGHTS;
+                (*cmsg).cmsg_len = usize::try_from(libc::CMSG_LEN(payload_u32)).unwrap_or(0);
+                core::ptr::copy_nonoverlapping(
+                    raw_fds.as_ptr().cast::<u8>(),
+                    libc::CMSG_DATA(cmsg),
+                    payload_bytes,
+                );
+            }
+        }
+    }
+    // SAFETY: `fd` is open; `iov` and `cmsg_space` remain valid across `sendmsg`.
+    let rc = unsafe { libc::sendmsg(fd.as_raw_fd(), &raw const msg, libc::MSG_NOSIGNAL) };
+    if rc < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    usize::try_from(rc).map_err(|_| std::io::Error::other("negative sendmsg"))
+}
+
 #[cfg(test)]
 #[path = "pipe_identity_tests.rs"]
 mod tests;

@@ -1,10 +1,12 @@
 //! Linux `systemd-logind` sleep/idle inhibitor and `PrepareForSleep` D-Bus watcher (`bistre-daemon`).
 //!
-//! 100% safe pure-Rust implementation (zero `unsafe` code, zero subprocesses):
+//! 100% safe pure-Rust implementation over the raw Unix-socket D-Bus v1 wire client (zero
+//! `zbus`/`zvariant`/`async-io` crates, zero subprocesses):
 //! - Holds a run-scoped `org.freedesktop.login1.Manager.Inhibit` (`sleep:idle`, `block`) file
-//!   descriptor over `zbus` while active runs are in flight, degrading cleanly when `logind` is absent.
-//! - Monitors `org.freedesktop.login1.Manager.PrepareForSleep` directly over `zbus` on the system
-//!   bus and delivers `SystemPowerEvent::WillSuspend` / `DidResume` to `PowerCoordinator` (`3B D5-4`).
+//!   descriptor received via `SCM_RIGHTS` while active runs are in flight, degrading cleanly when
+//!   `logind` is absent.
+//! - Monitors `org.freedesktop.login1.Manager.PrepareForSleep` directly on the system bus and
+//!   delivers `SystemPowerEvent::WillSuspend` / `DidResume` to `PowerCoordinator` (`3B D5-4`).
 
 #[cfg(target_os = "linux")]
 use bistre_core::power::{PowerCoordinator, PowerGuardBackend, PowerLeasePolicy};
@@ -14,8 +16,7 @@ use bistre_protocol::SystemPowerEvent;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 #[cfg(target_os = "linux")]
 use std::{
-    future::poll_fn,
-    pin::Pin,
+    os::fd::OwnedFd,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicI64, Ordering},
@@ -24,8 +25,11 @@ use std::{
 };
 #[cfg(target_os = "linux")]
 use tokio::sync::watch;
+
 #[cfg(target_os = "linux")]
-use zbus::{export::futures_core::Stream, zvariant::OwnedFd};
+use crate::dbus_conn::DbusConn;
+#[cfg(target_os = "linux")]
+use crate::dbus_wire::{MSG_SIGNAL, MsgWriter};
 
 #[cfg(target_os = "linux")]
 const AC_PROBE_TTL_MS: i64 = 5_000;
@@ -37,6 +41,8 @@ const LOGIND_DEST: &str = "org.freedesktop.login1";
 const LOGIND_PATH: &str = "/org/freedesktop/login1";
 #[cfg(target_os = "linux")]
 const LOGIND_MANAGER_IFACE: &str = "org.freedesktop.login1.Manager";
+#[cfg(target_os = "linux")]
+const PREPARE_FOR_SLEEP_MATCH: &str = "type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.login1.Manager',member='PrepareForSleep',path='/org/freedesktop/login1'";
 
 #[cfg(any(target_os = "linux", test))]
 pub(crate) const fn map_prepare_for_sleep(sleeping: bool) -> SystemPowerEvent {
@@ -47,7 +53,7 @@ pub(crate) const fn map_prepare_for_sleep(sleeping: bool) -> SystemPowerEvent {
     }
 }
 
-/// Spawns a background Linux `PrepareForSleep` D-Bus listener over `zbus` delivering OS
+/// Spawns a background Linux `PrepareForSleep` D-Bus listener over [`DbusConn`] delivering OS
 /// suspend/resume events to `coordinator`. Exits quietly when system D-Bus or `logind` is absent.
 #[cfg(target_os = "linux")]
 pub(crate) fn spawn_linux_sleep_watcher(
@@ -55,30 +61,34 @@ pub(crate) fn spawn_linux_sleep_watcher(
     mut stop: watch::Receiver<bool>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let setup = async {
-            let conn = zbus::Connection::system().await?;
-            let proxy: zbus::Proxy<'_> = zbus::proxy::Builder::new(&conn)
-                .destination(LOGIND_DEST)?
-                .path(LOGIND_PATH)?
-                .interface(LOGIND_MANAGER_IFACE)?
-                .cache_properties(zbus::proxy::CacheProperties::No)
-                .build()
-                .await?;
-            proxy.receive_signal("PrepareForSleep").await
-        };
-        let Some(Ok(mut stream)) = crate::race_stop(&mut stop, setup).await else {
+        let Some(Ok(conn)) = crate::race_stop(&mut stop, DbusConn::connect_system(false)).await
+        else {
             return;
         };
-        while let Some(Some(msg)) =
-            crate::race_stop(&mut stop, poll_fn(|cx| Pin::new(&mut stream).poll_next(cx))).await
-        {
-            if let Ok(sleeping) = msg.body().deserialize::<bool>() {
-                let event = map_prepare_for_sleep(sleeping);
-                tracing::info!(?event, "received Linux logind PrepareForSleep signal");
-                coordinator.notify_system_event(event);
-            }
-        }
+        watch_prepare_for_sleep_on_conn(conn, coordinator, &mut stop).await;
     })
+}
+
+#[cfg(target_os = "linux")]
+async fn watch_prepare_for_sleep_on_conn(
+    mut conn: DbusConn,
+    coordinator: Arc<PowerCoordinator>,
+    stop: &mut watch::Receiver<bool>,
+) {
+    let Some(Ok(())) = crate::race_stop(stop, conn.add_match(PREPARE_FOR_SLEEP_MATCH)).await else {
+        return;
+    };
+    while let Some(Ok(msg)) = crate::race_stop(stop, conn.recv_msg()).await {
+        if msg.msg_type == MSG_SIGNAL
+            && msg.interface == LOGIND_MANAGER_IFACE
+            && msg.member == "PrepareForSleep"
+            && let Ok(sleeping) = msg.reader().read_bool()
+        {
+            let event = map_prepare_for_sleep(sleeping);
+            tracing::info!(?event, "received Linux logind PrepareForSleep signal");
+            coordinator.notify_system_event(event);
+        }
+    }
 }
 
 /// Pure-safe Linux `systemd-logind` sleep & idle inhibitor backed by an `OwnedFd` from D-Bus.
@@ -173,19 +183,41 @@ impl PowerGuardBackend for LinuxPowerGuard {
 }
 
 #[cfg(target_os = "linux")]
+async fn acquire_logind_inhibitor_on_conn(
+    mut conn: DbusConn,
+    reason: &str,
+) -> Result<OwnedFd, String> {
+    let mut w = MsgWriter::new();
+    w.write_str("sleep:idle");
+    w.write_str("Bistre");
+    w.write_str(reason);
+    w.write_str("block");
+    let mut reply = conn
+        .call_method(
+            LOGIND_DEST,
+            LOGIND_PATH,
+            LOGIND_MANAGER_IFACE,
+            "Inhibit",
+            "ssss",
+            &w.into_bytes(),
+        )
+        .await?;
+    let fd_index = usize::try_from(reply.reader().read_u32()?)
+        .map_err(|_| "inhibit fd index overflow".to_owned())?;
+    if fd_index >= reply.fds.len() {
+        return Err(format!(
+            "inhibit fd index {fd_index} out of range (received {} fds)",
+            reply.fds.len()
+        ));
+    }
+    Ok(reply.fds.swap_remove(fd_index))
+}
+
+#[cfg(target_os = "linux")]
 async fn acquire_logind_inhibitor_async(reason: &str) -> BistreResult<OwnedFd> {
     let call = async {
-        let conn = zbus::Connection::system().await?;
-        let reply = conn
-            .call_method(
-                Some(LOGIND_DEST),
-                LOGIND_PATH,
-                Some(LOGIND_MANAGER_IFACE),
-                "Inhibit",
-                &("sleep:idle", "Bistre", reason, "block"),
-            )
-            .await?;
-        reply.body().deserialize::<OwnedFd>()
+        let conn = DbusConn::connect_system(true).await?;
+        acquire_logind_inhibitor_on_conn(conn, reason).await
     };
     if let Ok(Ok(fd)) = tokio::time::timeout(LOGIND_INHIBIT_TIMEOUT, call).await {
         return Ok(fd);

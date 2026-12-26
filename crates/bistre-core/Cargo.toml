@@ -17,7 +17,7 @@ required-features = ["desktop-host"]
 [features]
 default = ["desktop-ipc", "desktop-host"]
 desktop-ipc = ["dep:bistre-ipc-client"]
-desktop-host = ["tokio/process", "bistre-crypto/minisign"]
+desktop-host = ["tokio/process", "tokio/rt-multi-thread", "bistre-crypto/minisign"]
 failpoints = ["bistre-storage/failpoints"]
 heavy-tests = []
 
@@ -72,14 +72,11 @@ tracing.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
 
-[target.'cfg(not(target_os = "android"))'.dependencies]
-tokio = { workspace = true, features = ["rt-multi-thread"] }
-
 [target.'cfg(windows)'.dependencies]
 tokio = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
 bistre-storage = { workspace = true, features = ["test-support", "failpoints"] }
 tempfile.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 proptest.workspace = true

@@ -8,6 +8,10 @@
 //! - Serves deterministic per-`data_dir` local IPC over Windows Named Pipe or Linux Unix Domain Socket
 //!   with lossless `resume_after_cursor` event replay.
 
+#[cfg(target_os = "linux")]
+mod dbus_conn;
+#[cfg(target_os = "linux")]
+mod dbus_wire;
 mod housekeeping;
 mod ipc_server;
 mod log_init;
@@ -20,6 +24,8 @@ mod shutdown_win32;
 mod tray_config;
 #[cfg(target_os = "linux")]
 mod tray_linux;
+#[cfg(target_os = "linux")]
+mod tray_sni_dbus;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
