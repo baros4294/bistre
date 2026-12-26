@@ -263,6 +263,42 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("900 ms", docs_text)
         self.assertIn("ColoredBox", docs_text)
 
+    def test_ci_workflow_runs_android_rust_clippy_on_rust_prs(self) -> None:
+        for path in (
+            "crates/bistre-core/src/lib.rs",
+            "crates/bistre-ffi/src/lib.rs",
+            "crates/bistre-crypto/src/lib.rs",
+            "crates/bistre-storage/src/lib.rs",
+            "crates/bistre-protocol/src/lib.rs",
+        ):
+            pr_plan = ci_planner.plan_single_pr([path], NO_FLAGS)
+            self.assertEqual(
+                ci_planner.format_outputs(pr_plan)["android_perf"],
+                "true",
+                f"Expected android_perf=true on PR touching {path}",
+            )
+
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
+        self.assertIn("components: clippy", emu_job)
+        self.assertIn("target: x86_64-linux-android", emu_job)
+        self.assertIn("x86_64-linux-android29-clang", emu_job)
+        self.assertIn("AR_x86_64_linux_android", emu_job)
+        self.assertIn("CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER", emu_job)
+
+        normalized_emu = re.sub(r"\\\n\s*", " ", emu_job)
+        self.assertIn(
+            "cargo clippy --locked --target x86_64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi --features bistre-ffi/in-process-engine -- -D warnings",
+            normalized_emu,
+        )
+        self.assertIn("Android Rust Clippy (x86_64)", emu_job)
+        clippy_step_idx = emu_job.index("Run Clippy for Android code paths (x86_64)")
+        build_step_idx = emu_job.index("Build Android x86_64 emulator release APK")
+        self.assertLess(clippy_step_idx, build_step_idx)
+        build_step = emu_job[build_step_idx:].split("      - name: Restore Android perf", 1)[0]
+        self.assertNotIn(': > "$gates_tsv"', build_step)
+        self.assertNotIn(': > "$fail_log"', build_step)
+
     def test_plan_single_pr_callgrind_core_crate_routing(self) -> None:
         trigger_paths = [
             "crates/bistre-core/src/lib.rs",
