@@ -361,6 +361,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         const Key('quick_setup_open_settings'),
         l10n.t(L10nKey.providerSetupFullSettings),
         widget.onOpenProviders,
+        showChevron: true,
       ),
     ],
     spacing: BistreSpacing.s16,

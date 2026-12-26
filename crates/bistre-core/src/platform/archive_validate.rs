@@ -125,7 +125,8 @@ fn validate_single_attachment_rel_path(data_dir: Option<&Path>, raw_rel: &str) -
 }
 
 /// Stages only `referenced` `attachments/*` entries from `zip` into `stage_dir`, enforcing
-/// symlink rejection, per-file/cumulative byte caps, and `blake3` integrity.
+/// symlink rejection, per-file/cumulative byte caps, `blake3` integrity on every matching entry,
+/// deduplication by `file_name`, and owner-only private file permissions.
 pub(crate) fn stage_referenced_zip_attachments(
     zip: &mut MiniZipArchive<std::fs::File>,
     referenced: &HashSet<String>,
@@ -135,6 +136,7 @@ pub(crate) fn stage_referenced_zip_attachments(
 ) -> BistreResult<Vec<(PathBuf, String)>> {
     let invalid = |d: &str| BistreError::with_detail(DiagnosticKey::InvalidInput, d);
     let mut staged = Vec::new();
+    let mut seen = HashSet::new();
     let mut total_bytes = initial_bytes;
     let max_entry =
         usize::try_from(crate::attachments::MAX_ATTACHMENT_BYTES + 1).unwrap_or(usize::MAX);
@@ -170,25 +172,37 @@ pub(crate) fn stage_referenced_zip_attachments(
         if blake3::hash(&bytes).to_hex().as_str() != hash {
             return Err(invalid("zip_file_changed"));
         }
+        if !seen.insert(file_name.to_owned()) {
+            continue;
+        }
         let staged_path = stage_dir.join(file_name);
-        bistre_protocol::atomic_write_bytes(&staged_path, &bytes)
+        bistre_protocol::atomic_write_bytes_private(&staged_path, &bytes)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "zip_stage"))?;
         staged.push((staged_path, file_name.to_owned()));
     }
     Ok(staged)
 }
 
-/// Promotes staged content-addressed attachments into `<data_dir>/attachments/` after SQLite
-/// commit succeeds.
+/// Promotes staged content-addressed attachments into `<data_dir>/attachments/` before SQLite
+/// commit so committed threads can never reference missing blobs.
+///
+/// Returns the destination paths newly created by this call so the caller can unlink them if the
+/// subsequent SQLite commit fails, without removing pre-existing content-addressed blobs.
 pub(crate) fn promote_staged_attachments(
     data_dir: &Path,
     staged: Vec<(PathBuf, String)>,
-) -> BistreResult<()> {
+) -> BistreResult<Vec<PathBuf>> {
     if staged.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let att_dir = data_dir.join("attachments");
-    std::fs::create_dir_all(&att_dir)
+    if matches!(is_path_reparse_or_symlink(&att_dir), Ok(true)) {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolPathDenied,
+            "import_attachment_path_denied",
+        ));
+    }
+    bistre_protocol::ensure_private_dir(&att_dir)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "zip_promote"))?;
     if matches!(is_path_reparse_or_symlink(&att_dir), Ok(true)) {
         return Err(BistreError::with_detail(
@@ -196,12 +210,14 @@ pub(crate) fn promote_staged_attachments(
             "import_attachment_path_denied",
         ));
     }
+    let mut newly_promoted = Vec::new();
     for (staged_path, file_name) in staged {
         let dest = att_dir.join(&file_name);
         match rename_noreplace(&staged_path, &dest) {
-            Ok(()) => {}
+            Ok(()) => newly_promoted.push(dest),
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(_) => {
+                rollback_promoted_blobs(&newly_promoted);
                 return Err(BistreError::with_detail(
                     DiagnosticKey::InternalError,
                     "zip_promote",
@@ -209,5 +225,16 @@ pub(crate) fn promote_staged_attachments(
             }
         }
     }
-    Ok(())
+    Ok(newly_promoted)
+}
+
+/// Unlinks blobs newly promoted during a chat archive import when a subsequent step fails.
+pub(crate) fn rollback_promoted_blobs(paths: &[PathBuf]) {
+    for path in paths {
+        if let Err(err) = std::fs::remove_file(path)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::debug!("zip promoted blob rollback skipped: {}", err.kind());
+        }
+    }
 }
