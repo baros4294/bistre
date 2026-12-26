@@ -589,6 +589,88 @@ void main() {
   );
 
   testWidgets(
+    'BistreTwoPressConfirmButton keeps focus ring on inner EngravedButton while armed and disarms on Escape or focus loss',
+    (t) async {
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.alwaysTraditional;
+      addTearDown(
+        () => FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.automatic,
+      );
+      final otherFocus = FocusNode();
+      addTearDown(otherFocus.dispose);
+
+      await pumpFresh(
+        t,
+        FocusScope(
+          child: Column(
+            children: <Widget>[
+              Focus(
+                focusNode: otherFocus,
+                child: const SizedBox(width: 40, height: 20),
+              ),
+              BistreTwoPressConfirmButton.icon(
+                key: const Key('focus_icon_btn'),
+                semanticsLabel: 'Remove item',
+                confirmLabel: 'Confirm remove',
+                onConfirmed: () {},
+              ),
+              BistreTwoPressConfirmButton.labeled(
+                key: const Key('focus_labeled_btn'),
+                label: 'Reset',
+                confirmLabel: 'Confirm reset',
+                onConfirmed: () {},
+              ),
+            ],
+          ),
+        ),
+      );
+
+      BoxDecoration armedDecoration(Key key) {
+        final box = find.descendant(
+          of: find.descendant(
+            of: find.byKey(key),
+            matching: find.byType(EngravedButton),
+          ),
+          matching: find.byType(DecoratedBox),
+        );
+        return t.widget<DecoratedBox>(box.first).decoration as BoxDecoration;
+      }
+
+      for (final (key, confirm) in <(Key, String)>[
+        (const Key('focus_icon_btn'), 'Confirm remove'),
+        (const Key('focus_labeled_btn'), 'Confirm reset'),
+      ]) {
+        await t.tap(find.byKey(key));
+        await t.pumpAndSettle();
+        expect(find.text(confirm), findsOneWidget);
+        final btn = t.widget<EngravedButton>(
+          find.descendant(
+            of: find.byKey(key),
+            matching: find.byType(EngravedButton),
+          ),
+        );
+        expect(btn.focusNode?.hasPrimaryFocus, isTrue);
+        final border = armedDecoration(key).border! as Border;
+        expect(border.top.color, BistreThemeData.warmSepia.accentBrass);
+        expect(border.top.width, 2);
+
+        await t.sendKeyDownEvent(LogicalKeyboardKey.escape);
+        await t.sendKeyUpEvent(LogicalKeyboardKey.escape);
+        await t.pump();
+        expect(find.text(confirm), findsNothing);
+      }
+
+      await t.tap(find.byKey(const Key('focus_icon_btn')));
+      await t.pump();
+      await t.pump();
+      otherFocus.requestFocus();
+      await t.pump();
+      expect(find.text('Confirm remove'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'AppSkillsSection and StorageFileManagerRow require two presses and disarm on Escape',
     (t) async {
       final gw = RecordingStubGateway();

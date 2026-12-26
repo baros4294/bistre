@@ -23,8 +23,7 @@ pub enum VaultProtection {
     /// XChaCha20-Poly1305 per entry under a verified platform-held key (Linux/Android).
     Unlocked(VaultKey),
     /// No key source is currently available (locked keyring, transient Keystore error, or missing
-    /// salt): legacy plaintext entries stay readable, sealed entries are unreadable, and writes
-    /// fail closed.
+    /// salt): reads and writes fail closed until unlocked.
     Locked { reason: Option<String> },
     /// Provided key failed to authenticate `KEY_CHECK_ENTRY` (or DPAPI profile migration);
     /// existing vault file is preserved intact until unlocked with the right key or explicitly
@@ -73,9 +72,9 @@ enum MapRead {
 }
 
 impl LocalSecretVault {
-    /// Opens the vault in `data_dir`. With `key`, verifies `KEY_CHECK_ENTRY` and encrypts any
-    /// legacy plaintext entries in place. Without a key, Windows uses DPAPI and Linux/Android
-    /// open in [`VaultState::Locked`].
+    /// Opens the vault in `data_dir`. With `key`, verifies `KEY_CHECK_ENTRY` and rejects any
+    /// unsealed or unprefixed entries fail-closed as [`VaultState::Corrupt`] (`vault_entry_corrupt`).
+    /// Without a key, Windows uses DPAPI and Linux/Android open in [`VaultState::Locked`].
     ///
     /// Never silently renames a mismatched vault or aborts startup on malformed JSON or future
     /// versioned prefixes (`x2:`, `d2:`); instead transitions into [`VaultState::KeyMismatch`] or
