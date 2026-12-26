@@ -312,7 +312,7 @@ impl StorageHandle {
             let cur = crate::run_tx(conn, |tx| {
                 crate::tool_commit::append_event_log_on(tx, thread_id.as_deref(), &event_json, now)
             })?;
-            crate::tool_commit::publish_cursor_event(&lc, &ring, cur, ring_tid, full, now);
+            crate::tool_commit::publish_cursor_event(&lc, &ring, cur, ring_tid, &full, now);
             Ok(cur)
         })
     }
@@ -339,21 +339,31 @@ impl StorageHandle {
             let scanned = rows.len();
             for (raw_cur, thread_id, event_json, created_at_ms) in rows {
                 scan_after = raw_cur;
-                match serde_json::from_str::<EngineEvent>(&event_json) {
-                    Ok(EngineEvent::Unknown) => {
+                match CursorEventRecord::parse_event_kind(&event_json) {
+                    Ok(Some(kind)) if EngineEvent::is_known_kind(&kind) => {
+                        match serde_json::value::RawValue::from_string(event_json) {
+                            Ok(event) => {
+                                let cursor = u64::try_from(raw_cur).unwrap_or(0);
+                                out.push(CursorEventRecord {
+                                    cursor,
+                                    thread_id,
+                                    event,
+                                    created_at_ms,
+                                });
+                                if out.len() >= capped {
+                                    break;
+                                }
+                            }
+                            Err(err) => {
+                                tracing::warn!(cursor = raw_cur, error = %err, "skip corrupt row");
+                            }
+                        }
+                    }
+                    Ok(Some(_)) => {
                         tracing::debug!(cursor = raw_cur, "skip unknown engine_events_log row");
                     }
-                    Ok(event) => {
-                        let cursor = u64::try_from(raw_cur).unwrap_or(0);
-                        out.push(CursorEventRecord {
-                            cursor,
-                            thread_id,
-                            event,
-                            created_at_ms,
-                        });
-                        if out.len() >= capped {
-                            break;
-                        }
+                    Ok(None) => {
+                        tracing::warn!(cursor = raw_cur, "skip event row missing kind tag");
                     }
                     Err(err) => tracing::warn!(cursor = raw_cur, error = %err, "skip corrupt row"),
                 }

@@ -281,7 +281,7 @@ pub(crate) fn prune_numbered_backups(db_path: &Path, infix: &str, keep_latest: u
             backups.push((id, path));
         }
     });
-    backups.sort_by_key(|a| std::cmp::Reverse(a.0));
+    backups.sort_unstable_by_key(|a| std::cmp::Reverse(a.0));
     for (_, path) in backups.into_iter().skip(keep_latest) {
         remove_file_if_exists(&path, "retained_backup");
     }

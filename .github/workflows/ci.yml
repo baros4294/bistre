@@ -1558,6 +1558,7 @@ jobs:
                 CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
                 RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs" \
                   cargo build --locked --profile release-daemon -p bistre-daemon
+                objcopy -R .eh_frame -R .gcc_except_table target/release-daemon/bistre-daemon
               else
                 CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}" \
                 RUSTFLAGS="${RUSTFLAGS} -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
@@ -1674,10 +1675,10 @@ jobs:
 
           t0="$(date +%s)"
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            max_daemon_bytes=9600000
+            max_daemon_bytes=7864320
             max_ffi_bytes=2050000
           else
-            max_daemon_bytes=11534336
+            max_daemon_bytes=6291456
             max_ffi_bytes=3145728
           fi
           daemon_bytes="$(wc -c < "$daemon_bin" | tr -d '[:space:]')"
@@ -1691,6 +1692,10 @@ jobs:
             rela_max_bytes=65536
             for bin in "$daemon_bin" "$ffi_lib"; do
               sections="$(readelf -SW "$bin")"
+              if [ "$bin" = "$daemon_bin" ] && printf '%s\n' "$sections" | grep -Eq '\.(eh_frame|gcc_except_table)\b'; then
+                ratchet_err="${bin} still contains .eh_frame or .gcc_except_table unwind sections"
+                break
+              fi
               if ! printf '%s\n' "$sections" | grep -q '\.relr\.dyn'; then
                 ratchet_err="${bin} missing .relr.dyn RELR section"
                 break

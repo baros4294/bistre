@@ -224,7 +224,7 @@ impl StorageHandle {
                 &self.event_ring,
                 cursor,
                 Some(thread_id.clone()),
-                ev,
+                &ev,
                 now_ms,
             );
         }

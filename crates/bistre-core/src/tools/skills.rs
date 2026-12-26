@@ -115,14 +115,18 @@ fn discover_skills_under(root: &Path, subdirs: &[&str]) -> Vec<SkillIndexEntry> 
         return Vec::new();
     };
     let mut found = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for rel_sub in subdirs {
         let rel_path = Path::new(rel_sub);
         if !has_reparse_component(&canon, rel_path) {
-            found.extend(discover_skills_in(&canon.join(rel_path)));
+            for entry in discover_skills_in(&canon.join(rel_path)) {
+                if seen.insert(entry.name.clone()) {
+                    found.push(entry);
+                }
+            }
         }
     }
     bistre_protocol::sort_by_thin(&mut found, &mut cmp_skill_by_name);
-    found.dedup_by(|a, b| a.name == b.name);
     found.truncate(MAX_INDEXED_SKILLS);
     found
 }
