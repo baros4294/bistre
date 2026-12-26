@@ -118,6 +118,10 @@ pub use storage_errors::{
 };
 mod subagent;
 mod sync;
+pub mod thin_serde;
+pub mod thin_sort;
+pub use thin_serde::from_json_value;
+pub use thin_sort::{sort_by_thin, sort_stable_by_thin};
 mod text_utils;
 pub mod token_count_wire;
 pub mod token_estimate;

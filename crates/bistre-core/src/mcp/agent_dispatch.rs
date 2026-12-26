@@ -350,7 +350,7 @@ pub(crate) fn collect_mcp_catalog_entries(
     let (mut enabled, mut disabled) = (Vec::new(), Vec::new());
     for srv in crate::agent_tools::load_enabled_mcp_servers(storage) {
         let mut tools = crate::agent_tools::load_cached_mcp_tools(storage, &srv.id);
-        tools.sort_by(crate::mcp::mcp_era::cmp_mcp_tool_by_name);
+        bistre_protocol::sort_by_thin(&mut tools, &mut crate::mcp::mcp_era::cmp_mcp_tool_by_name);
         for def in tools {
             let exposed = crate::mcp::sanitize::exposed_mcp_tool_name(&srv.id, &def.name);
             let perm = resolve_mcp_tool_permission(permissions, &srv.id, &def.name, &exposed);
@@ -361,7 +361,7 @@ pub(crate) fn collect_mcp_catalog_entries(
             }
         }
     }
-    enabled.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    bistre_protocol::sort_by_thin(&mut enabled, &mut |a, b| a.0.cmp(&b.0));
     let (mut dispatch, mut deferred) = (HashMap::new(), HashMap::new());
     let limit = crate::agent_tools::MAX_DIRECT_MCP_TOOLS;
     let defer_excess = enabled.len() > limit;
