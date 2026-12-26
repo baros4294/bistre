@@ -41,6 +41,8 @@ pub(super) struct ParsedNodeMeta {
     pub usage: Option<SingleUsage>,
     pub attachments: Vec<StoredAttachment>,
     pub context_chips: Vec<ContextAttachmentChip>,
+    pub slim_meta_json: Option<String>,
+    pub compacted_count: u64,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -65,6 +67,7 @@ pub(super) fn parse_node_meta(node: &NodeRecord) -> ParsedNodeMeta {
     out.truncated = projected.truncated;
     out.attachments = projected.attachments;
     out.context_chips = projected.context_chips;
+    out.slim_meta_json = projected.slim_meta_json;
     let Some(raw) = node.provider_meta_json.as_deref().filter(|s| !s.is_empty()) else {
         return out;
     };
@@ -76,6 +79,7 @@ pub(super) fn parse_node_meta(node: &NodeRecord) -> ParsedNodeMeta {
     parse_usage_fields(&obj, &mut out);
     out.goal_check = obj.get("goal_check").and_then(Value::as_bool) == Some(true);
     out.bg_task_wakeup = obj.get("bg_task_wakeup").and_then(Value::as_bool) == Some(true);
+    out.compacted_count = u64_field(&obj, "compacted_count");
     out.model_id = str_field(&obj, "model_id")
         .or_else(|| str_field(&obj, "model"))
         .unwrap_or_default();

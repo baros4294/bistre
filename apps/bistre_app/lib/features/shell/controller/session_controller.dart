@@ -26,7 +26,7 @@ import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 import 'kv_persistence_helper.dart';
 import 'stores/render_projection_sync.dart'
-    show kMaxRenderProjectionWindow, seedThreadRenderProjection;
+    show renderProjectionKeyFor, seedThreadRenderProjection;
 import 'stores/thread_workspace_helpers.dart';
 
 /// Direct boot, shutdown, event-stream, agent-run, steering, host-handoff,
@@ -962,10 +962,9 @@ class SessionController {
           ? _gw.loadThreadSnapshot(
               EngineThreadSnapshotRequest(
                 threadId: threadId,
-                nodeWindowLimit: _ts.nodes.length.clamp(
-                  ThreadStore.kFeedPage,
-                  kMaxRenderProjectionWindow,
-                ),
+                nodeWindowLimit: _ts.nodes.length < ThreadStore.kFeedPage
+                    ? ThreadStore.kFeedPage
+                    : _ts.nodes.length,
                 selectedChildren: Map<String, int>.of(_ts.selectedChildIndex),
                 showThinkingCards: _prefs.uiPrefs.showThinkingCards,
                 showToolCards: _prefs.uiPrefs.showToolCards,
@@ -1033,6 +1032,17 @@ class SessionController {
     }
     try {
       if (snapshot != null) {
+        var proj = snapshot.activeRenderProjection;
+        if (proj == null || proj.threadId != thread.id) {
+          final fetched = await _loadInitialProjection(
+            thread.id,
+            limit: snapshot.activeNodes.length > ThreadStore.kFeedPage
+                ? snapshot.activeNodes.length
+                : ThreadStore.kFeedPage,
+          );
+          if (!_ts.transitions.isCurrentToken(token) || _ses.disposed) return;
+          proj = fetched;
+        }
         _finalizeThreadCommit(
           thread,
           token.epoch,
@@ -1041,10 +1051,18 @@ class SessionController {
           goal: snapshot.activeGoal,
           persistentOverride: snapshot.activePersistentOverride,
           backgroundTasks: snapshot.activeBackgroundTasks,
-          renderProjection: snapshot.activeRenderProjection,
+          renderProjection: proj,
           historyRev: snapshot.activeHistoryRev,
           deferExtras: deferExtras,
-          commitStore: () => _ts.commitSnapshot(thread, snapshot),
+          commitStore: () {
+            _ts.commitSnapshot(thread, snapshot, renderProjection: proj);
+            if (proj != null && proj.threadId == thread.id) {
+              _ts.renderProjectionKey = renderProjectionKeyFor(
+                _folio,
+                thread.id,
+              );
+            }
+          },
         );
       } else {
         await _ts.transitions.awaitDraftSave(thread.id);
@@ -1134,6 +1152,26 @@ class SessionController {
       _pendingViewedRev = null;
       unawaited(markThreadViewed(thread.id, historyRev: historyRev));
       maybeEnsureSubagentRunsLoaded();
+    }
+  }
+
+  Future<EngineRenderProjection?> _loadInitialProjection(
+    String threadId, {
+    int limit = ThreadStore.kFeedPage,
+  }) async {
+    try {
+      return await _gw.getThreadRenderProjection(
+        EngineRenderProjectionRequest(
+          threadId: threadId,
+          showThinkingCards: _prefs.uiPrefs.showThinkingCards,
+          showToolCards: _prefs.uiPrefs.showToolCards,
+          isStreaming: _folio.isThreadStreaming(threadId),
+          limit: limit,
+        ),
+      );
+    } on Object catch (e) {
+      _folio.noteNonFatal('render_projection', e);
+      return null;
     }
   }
 

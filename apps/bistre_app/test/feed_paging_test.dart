@@ -111,8 +111,8 @@ void main() {
     },
   );
 
-  test('renderProjectionSync requests bounded windows and prepends earlier pages on demand', () async {
-    final (gw, tid) = _longChat(kFeedPage * 3);
+  test('renderProjectionSync uses cursor windows without 500 clamp and retains loaded pages', () async {
+    final (gw, tid) = _longChat(560);
     final ctrl = FolioController(
       gateway: gw,
       defaultThreadTitle: 'New chat',
@@ -120,7 +120,11 @@ void main() {
     );
     await ctrl.bootstrap('memory');
     await ctrl.selectThread(tid);
-    await pumpEventQueue();
+
+    // Atomic activation: renderProjection is already populated before any extra microtask.
+    expect(ctrl.renderProjection.threadId, tid);
+    expect(ctrl.renderProjection.rows, hasLength(kFeedPage));
+    expect(ctrl.renderProjection.hasEarlier, isTrue);
 
     expect(gw.callsTo('getThreadRenderProjection'), isEmpty);
     final initSnapReq =
@@ -137,14 +141,24 @@ void main() {
     final pageReq =
         gw.callsTo('getThreadRenderProjection').last.arg(0)!
             as EngineRenderProjectionRequest;
-    expect(pageReq.beforeNodeId, firstOldest);
-    expect(pageReq.limit, kFeedPage);
+    expect(pageReq.beforeNodeId, isNull);
+    expect(pageReq.fromNodeId, ctrl.nodes.first.id);
+    expect(pageReq.limit, kFeedPage * 2);
     expect(ctrl.renderProjection.rows, hasLength(kFeedPage * 2));
     expect(ctrl.renderProjection.hasEarlier, isTrue);
     expect(
       ctrl.renderProjection.rows.map((r) => r.key).toSet(),
       hasLength(kFeedPage * 2),
     );
+
+    // Load all remaining pages past 500 nodes and verify sync retains the full window.
+    while (ctrl.hasEarlierNodes) {
+      await ctrl.loadEarlierNodes();
+    }
+    await pumpEventQueue();
+    expect(ctrl.nodes, hasLength(560));
+    expect(ctrl.renderProjection.rows, hasLength(560));
+    expect(ctrl.renderProjection.hasEarlier, isFalse);
 
     final committed = gw.seedNode(
       threadId: tid,
@@ -158,11 +172,63 @@ void main() {
         gw.callsTo('getThreadRenderProjection').last.arg(0)!
             as EngineRenderProjectionRequest;
     expect(commitReq.beforeNodeId, isNull);
-    expect(commitReq.limit, kFeedPage * 2 + 1);
+    expect(commitReq.fromNodeId, ctrl.nodes.first.id);
+    expect(commitReq.limit, 561);
+    expect(ctrl.renderProjection.rows, hasLength(561));
+
+    // Stale projection with mismatched threadId is rejected by ThreadStore invariant.
+    ctrl.threadStore.renderProjection = const EngineRenderProjection(
+      threadId: 'other-thread',
+    );
+    expect(ctrl.renderProjection.threadId, tid);
+    expect(ctrl.renderProjection.rows, hasLength(561));
 
     ctrl.dispose();
     await gw.shutdown();
   });
+
+  testWidgets(
+    'non-streaming thread anchors at bottom on activation and rejects cross-thread bleed',
+    (tester) async {
+      final (gateway, longId) = _longChat(kFeedPage);
+      final other = gateway.seedThread(title: 'Other', updatedAtMs: 2000);
+      gateway.seedNode(
+        threadId: other.id,
+        role: 'user',
+        content: 'other thread question',
+      );
+      gateway.seedNode(
+        threadId: other.id,
+        role: 'assistant',
+        content: 'other thread answer',
+      );
+      final shell = await ShellHarness.pump(
+        tester,
+        gateway: gateway,
+        settle: false,
+      );
+      final ctrl = shell.controller;
+      expect(ctrl.activeThread?.id, other.id);
+      expect(find.textContaining('other thread answer'), findsOneWidget);
+
+      // Switch to non-streaming long thread: projection arrives atomically and anchors at bottom.
+      await ctrl.selectThread(longId);
+      await pumpFrames(tester, 4);
+      expect(ctrl.activeThread?.id, longId);
+      expect(ctrl.renderProjection.threadId, longId);
+      expect(find.textContaining('other thread answer'), findsNothing);
+
+      final feed = find.descendant(
+        of: find.byType(FolioMessageFeed),
+        matching: find.byType(Scrollable),
+      );
+      final pos = tester.state<ScrollableState>(feed.first).position;
+      expect(pos.maxScrollExtent, greaterThan(0));
+      expect(pos.pixels, greaterThanOrEqualTo(pos.maxScrollExtent - 2.0));
+      expect(tester.takeException(), isNull);
+      await shell.dispose();
+    },
+  );
 
   testWidgets(
     'a long chat pages in shell across desktop, phone 200%, and Arabic RTL',

@@ -24,6 +24,7 @@ use crate::{MAX_BRANCH_DEPTH, StorageHandle, map_thread_row};
 const MAX_PINNED_NODES: usize = 512;
 const MAX_CHECKPOINT_LIST: u32 = 500;
 const MAX_WINDOW_SIDE: u32 = 250;
+const MAX_NODE_WINDOW_LIMIT: usize = 10_000;
 
 pub(crate) const UNREAD_DONE_SUMMARY_SQL: &str = "SELECT v.thread_id, v.latest_rev, v.viewed_rev, 1 AS has_viewed FROM ( SELECT substr(kv.key, 24) AS thread_id, (SELECT MAX(n.rowid) FROM nodes n WHERE n.thread_id = substr(kv.key, 24)) AS latest_rev, COALESCE(CAST(kv.value AS INTEGER), 0) AS viewed_rev FROM kv_meta kv WHERE kv.key >= 'thread.last_viewed_rev:' AND kv.key < 'thread.last_viewed_rev;' ) v WHERE v.latest_rev > v.viewed_rev AND EXISTS ( SELECT 1 FROM agent_runs ar WHERE ar.thread_id = v.thread_id AND ar.status NOT IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt', 'cancelled') ) ORDER BY v.latest_rev DESC";
 
@@ -176,8 +177,8 @@ pub(crate) fn list_nodes_window_on(
     before_node_id: Option<&str>,
     limit: usize,
 ) -> BistreResult<(Vec<NodeRecord>, bool)> {
-    let cap = limit.clamp(1, 500);
-    let probe = i64::try_from(cap.saturating_add(1)).unwrap_or(501);
+    let cap = limit.clamp(1, MAX_NODE_WINDOW_LIMIT);
+    let probe = i64::try_from(cap.saturating_add(1)).unwrap_or(10_001);
     let before_rowid: i64 = match before_node_id {
         Some(id) => {
             let q = "SELECT rowid FROM nodes WHERE id = ?1 AND thread_id = ?2";
@@ -199,6 +200,51 @@ pub(crate) fn list_nodes_window_on(
     }
     nodes.reverse();
     Ok((nodes, has_earlier))
+}
+
+/// Loads all nodes in `thread_id` from `from_node_id` (inclusive) through the newest node,
+/// bounded by `MAX_NODE_WINDOW_LIMIT`, returning `None` if `from_node_id` no longer exists.
+pub(crate) fn list_nodes_window_from_on(
+    conn: &Connection,
+    thread_id: &str,
+    from_node_id: &str,
+    limit: usize,
+) -> BistreResult<Option<(Vec<NodeRecord>, bool)>> {
+    let Some(from_rowid): Option<i64> = crate::query_opt(
+        conn,
+        "SELECT rowid FROM nodes WHERE id = ?1 AND thread_id = ?2",
+        params![from_node_id, thread_id],
+        |r| r.get(0),
+    )?
+    else {
+        return Ok(None);
+    };
+    let cap = limit.clamp(1, MAX_NODE_WINDOW_LIMIT);
+    let probe = i64::try_from(cap.saturating_add(1)).unwrap_or(10_001);
+    let sql = "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid >= ?2 ORDER BY rowid DESC LIMIT ?3";
+    let mut nodes = crate::query_all(
+        conn,
+        sql,
+        params![thread_id, from_rowid, probe],
+        map_node_row,
+    )?;
+    let truncated = nodes.len() > cap;
+    if truncated {
+        nodes.truncate(cap);
+    }
+    nodes.reverse();
+    let has_earlier = if truncated {
+        true
+    } else {
+        crate::query_opt(
+            conn,
+            "SELECT 1 FROM nodes WHERE thread_id = ?1 AND rowid < ?2 LIMIT 1",
+            params![thread_id, from_rowid],
+            |r| r.get::<_, i64>(0),
+        )?
+        .is_some()
+    };
+    Ok(Some((nodes, has_earlier)))
 }
 
 /// Builds the indexed `IN (?2, ...)` SQL used by [`StorageHandle::list_pinned_nodes`].

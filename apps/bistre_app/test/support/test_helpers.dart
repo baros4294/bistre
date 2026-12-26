@@ -150,20 +150,8 @@ RecordingStubGateway wireChatActionStubs(
   String sideAnswer = 'About 300 km.',
   Map<String, EngineRawExchange> raw = const {},
 }) {
-  final excluded = <String, List<String>>{};
   final goals = <String, EngineThreadGoal>{};
   gw
-    ..on<List<String>>('setNodeExcluded', (c) {
-      final tid = c.named['threadId']! as String;
-      final nid = c.named['nodeId']! as String;
-      final ids = (excluded[tid] ?? const []).where((x) => x != nid).toList();
-      if (c.named['excluded'] == true) ids.add(nid);
-      return excluded[tid] = List<String>.unmodifiable(ids);
-    })
-    ..on<List<String>>(
-      'listExcludedNodes',
-      (c) => excluded[c.arg(0)] ?? const [],
-    )
     ..on<EngineNode>('editReply', (c) {
       final nid = c.named['nodeId']! as String;
       final src = gw.nodes.firstWhere((n) => n.id == nid);

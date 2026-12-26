@@ -417,10 +417,9 @@ class EngineBootSnapshot {
           EngineCheckpoint.fromJson,
         ),
         activeDraft: m['active_draft'] as String?,
-        activeRenderProjection:
-            m['active_render_projection'] is Map<String, Object?>
+        activeRenderProjection: m['active_render_projection'] is Map
             ? EngineRenderProjection.fromJson(
-                m['active_render_projection']! as Map<String, Object?>,
+                (m['active_render_projection']! as Map).cast<String, Object?>(),
               )
             : null,
         activeHistoryRev: jsonInt(m, 'active_history_rev'),

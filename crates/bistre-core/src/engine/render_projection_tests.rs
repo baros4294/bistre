@@ -16,6 +16,7 @@ fn req(thread_id: &str, is_streaming: bool) -> RenderProjectionRequest {
         streaming_text: None,
         streaming_thinking: None,
         before_node_id: None,
+        from_node_id: None,
         limit: None,
     }
 }
@@ -222,6 +223,82 @@ async fn render_projection_paginates_and_preserves_split_tool_turns()
     assert_eq!(
         page2.rows.first().map(|r| r.kind),
         Some(RenderRowKind::UserMessage)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn render_projection_cursor_retains_over_500_nodes() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = tempfile::tempdir()?;
+    let engine = crate::InProcessEngine::open(dir.path(), None)?;
+    let th = engine
+        .create_thread(None, "Long Thread".to_owned(), ThreadMode::Act, None, None)
+        .await?;
+    let mut parent: Option<String> = None;
+    let mut ids = Vec::with_capacity(560);
+    for idx in 0..560_u32 {
+        let role = if idx % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let n = engine
+            .append_node(th.id.clone(), parent, role, format!("msg {idx}"), None)
+            .await?;
+        parent = Some(n.id.clone());
+        ids.push(n.id);
+    }
+
+    let first_id = ids.first().cloned().ok_or("missing first node")?;
+    let mut full_req = req(&th.id, false);
+    full_req.from_node_id = Some(first_id.clone());
+    full_req.limit = Some(560);
+    let proj = engine.get_thread_render_projection(full_req).await?;
+    assert!(!proj.has_earlier);
+    assert_eq!(proj.rows.len(), 560);
+    assert_eq!(proj.oldest_node_id.as_deref(), Some(first_id.as_str()));
+
+    let boot = engine.boot_snapshot(80).await?;
+    let boot_proj = boot
+        .active_render_projection
+        .ok_or("missing boot active_render_projection")?;
+    assert_eq!(boot_proj.thread_id, th.id);
+    assert_eq!(boot_proj.rows.len(), 80);
+    assert!(boot_proj.has_earlier);
+    Ok(())
+}
+
+#[tokio::test]
+async fn render_projection_from_cursor_aligns_turn_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let engine = crate::InProcessEngine::open(dir.path(), None)?;
+    let th = engine
+        .create_thread(None, "Cursor Align".to_owned(), ThreadMode::Act, None, None)
+        .await?;
+    seed_tool_turn(&engine, &th.id).await?;
+    let nodes = engine.storage().list_nodes(&th.id)?;
+    let tool_res_id = nodes
+        .get(2)
+        .map(|n| n.id.clone())
+        .ok_or("missing tool result node")?;
+    let mut cursor_req = req(&th.id, false);
+    cursor_req.from_node_id = Some(tool_res_id);
+    cursor_req.limit = Some(10);
+    let proj = engine.get_thread_render_projection(cursor_req).await?;
+    assert!(proj.has_earlier);
+    assert_eq!(proj.rows.len(), 1);
+    assert_eq!(
+        proj.rows.first().map(|r| r.kind),
+        Some(RenderRowKind::AssistantTurn)
+    );
+    assert_eq!(
+        proj.rows
+            .first()
+            .and_then(|r| r.turn.as_ref())
+            .map(|t| t.steps.len()),
+        Some(2)
     );
     Ok(())
 }
