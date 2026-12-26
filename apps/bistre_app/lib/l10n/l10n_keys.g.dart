@@ -984,7 +984,6 @@ enum L10nKey {
   settingsBudgetUnlimitedToggle('settings.budget.unlimited_toggle'),
   settingsChat('settings.chat'),
   settingsClearSearch('settings.clear_search'),
-  settingsClose('settings.close'),
   settingsDataStorageHubHint('settings.data.storage_hub_hint'),
   settingsDefaultModelsAutoCompact('settings.default_models.auto_compact'),
   settingsDefaultModelsAutoCompactUnit(
@@ -1321,6 +1320,7 @@ enum L10nKey {
   shellModelOnProvider('shell.model_on_provider'),
   shellRemove('shell.remove'),
   shellRoleAssistant('shell.role.assistant'),
+  shellRoleTool('shell.role.tool'),
   shellRoleUser('shell.role.user'),
   shellSafeModeBanner('shell.safe_mode.banner'),
   shellSafeModeExit('shell.safe_mode.exit'),

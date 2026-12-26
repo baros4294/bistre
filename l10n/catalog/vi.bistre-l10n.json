@@ -7454,13 +7454,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.close": {
-      "message": "Đóng cài đặt",
-      "context": "Accessibility label on close settings button",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "settings.data.storage_hub_hint": {
       "message": "Xuất, thư mục cục bộ, sao lưu, chẩn đoán",
       "context": "Subtitle on the Storage hub row in Data settings",
@@ -9657,6 +9650,13 @@
     "shell.role.assistant": {
       "message": "Bistre",
       "context": "Speaker label for assistant replies",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "shell.role.tool": {
+      "message": "Công cụ",
+      "context": "Speaker label for tool output rows in conversation history",
       "tone": "calm_editorial",
       "max_chars": 20,
       "placeholders": {}

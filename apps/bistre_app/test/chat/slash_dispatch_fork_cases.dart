@@ -145,6 +145,152 @@ void registerSlashDispatchAndForkTests() {
   });
 
   testWidgets(
+    'SessionTreeOverlay supports ArrowDown/ArrowUp, filtering, IME guard, Enter jump, and shellClose',
+    (t) async {
+      final gw = seedTripGateway(twoTurns: true);
+      await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
+        final revealed = <String>[];
+        s.controller.revealRequest.addListener(() {
+          if (s.controller.revealRequest.value case final id?) revealed.add(id);
+        });
+        final userNodes = s.controller.visibleBranchNodes
+            .where((n) => n.role == 'user')
+            .toList();
+        expect(userNodes.length, greaterThanOrEqualTo(2));
+
+        s.controller.openSessionTree(onlyUserPrompts: true);
+        await pumpFrames(t, 4);
+        expect(find.byType(SessionTreeOverlay), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(SessionTreeOverlay),
+            matching: iconButtonByLabel(s.t(L10nKey.shellClose)),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Close settings'), findsNothing);
+
+        final filterFinder = find.descendant(
+          of: find.byType(SessionTreeOverlay),
+          matching: find.byType(EditableText),
+        );
+        final filterCtrl = t.widget<EditableText>(filterFinder).controller;
+        String? selectedLabel() => t
+            .widgetList<BistreInteractive>(
+              find.descendant(
+                of: find.byType(SessionTreeOverlay),
+                matching: find.byType(BistreInteractive),
+              ),
+            )
+            .where((w) => w.selected == true)
+            .map((w) => w.semanticsLabel)
+            .firstOrNull;
+
+        expect(selectedLabel(), contains(userNodes[0].content));
+
+        // ArrowDown selects second prompt; ArrowUp steps back to first; ArrowDown again to second.
+        await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await pumpFrames(t, 2);
+        expect(selectedLabel(), contains(userNodes[1].content));
+
+        await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await pumpFrames(t, 2);
+        expect(selectedLabel(), contains(userNodes[0].content));
+
+        await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await pumpFrames(t, 2);
+        expect(selectedLabel(), contains(userNodes[1].content));
+
+        // Active IME composition suppresses Arrow and Enter navigation.
+        filterCtrl.value = const TextEditingValue(
+          text: 'a',
+          selection: TextSelection.collapsed(offset: 1),
+          composing: TextRange(start: 0, end: 1),
+        );
+        await t.pump();
+        await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+        await pumpFrames(t, 2);
+        expect(find.byType(SessionTreeOverlay), findsOneWidget);
+        expect(revealed, isEmpty);
+
+        // Clear IME composition, filter to the second prompt, and press Enter to jump.
+        final secondText = userNodes[1].content;
+        await t.enterText(filterFinder, secondText.substring(0, 6));
+        await pumpFrames(t, 2);
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+        await pumpFrames(t, 4);
+
+        expect(find.byType(SessionTreeOverlay), findsNothing);
+        expect(revealed, <String>[userNodes[1].id]);
+      });
+    },
+  );
+
+  testWidgets(
+    'SessionTreeOverlay fallback allThreadNodes labels tool role without user display name',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final th = gw.seedThread(title: 'Fallback Tree', updatedAtMs: 2000);
+      final u = gw.seedNode(
+        threadId: th.id,
+        role: 'user',
+        content: 'Run build check',
+      );
+      final tool = gw.seedNode(
+        threadId: th.id,
+        parentId: u.id,
+        role: 'tool',
+        content: 'cargo test ok',
+      );
+      gw.seedNode(
+        threadId: th.id,
+        parentId: tool.id,
+        role: 'assistant',
+        content: 'Build succeeded',
+      );
+      await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
+        await s.controller.updateSettings(
+          s.controller.settings.copyWith(userDisplayName: 'Ada Lovelace'),
+        );
+        s.controller.threadStore.treeOutline = const <EngineTreeOutlineNode>[];
+        s.controller.openSessionTree();
+        await pumpFrames(t, 4);
+
+        final tree = find.byType(SessionTreeOverlay);
+        expect(tree, findsOneWidget);
+        expect(
+          find.descendant(
+            of: tree,
+            matching: find.text(s.t(L10nKey.shellRoleTool)),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: tree, matching: find.text('Ada Lovelace')),
+          findsOneWidget,
+        );
+        final toolRow = find.descendant(
+          of: tree,
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is BistreInteractive &&
+                (w.semanticsLabel?.contains('cargo test ok') ?? false),
+          ),
+        );
+        expect(
+          t.widget<BistreInteractive>(toolRow).semanticsLabel,
+          '${s.t(L10nKey.shellRoleTool)}: cargo test ok',
+        );
+        expect(
+          t.widget<BistreInteractive>(toolRow).semanticsLabel,
+          isNot(contains('Ada Lovelace')),
+        );
+      });
+    },
+  );
+
+  testWidgets(
     'MessageNavRail with revealOnFocus opens on Tab, keeps rail visible across Map Escape, and hides on blur',
     (tester) async {
       final beforeFocus = FocusNode(debugLabel: 'before_rail');
