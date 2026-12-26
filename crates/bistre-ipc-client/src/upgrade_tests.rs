@@ -195,7 +195,7 @@ async fn handle_mock_mux(stream: &mut tokio::net::UnixStream, req_id: u64, ctx: 
         let resp = DaemonRpcResponse {
             protocol_version: ctx.proto,
             request_id: req_id,
-            payload: serde_json::Value::Null,
+            payload: Box::default(),
             error: Some(BistreError::with_detail(
                 DiagnosticKey::InvalidInput,
                 "unknown_rpc_method",
@@ -208,7 +208,7 @@ async fn handle_mock_mux(stream: &mut tokio::net::UnixStream, req_id: u64, ctx: 
     let ack = DaemonRpcResponse {
         protocol_version: ctx.proto,
         request_id: req_id,
-        payload: serde_json::Value::Bool(true),
+        payload: serde_json::value::to_raw_value(&true).unwrap_or_else(|_| Box::default()),
         error: None,
     };
     if write_ipc_frame(stream, &ack).await.is_err() {
@@ -219,7 +219,8 @@ async fn handle_mock_mux(stream: &mut tokio::net::UnixStream, req_id: u64, ctx: 
         let reply = DaemonRpcResponse {
             protocol_version: ctx.proto,
             request_id: mux_req.request_id,
-            payload: serde_json::json!({ "ok": true }),
+            payload: serde_json::value::to_raw_value(&serde_json::json!({ "ok": true }))
+                .unwrap_or_else(|_| Box::default()),
             error: None,
         };
         if write_ipc_frame(stream, &reply).await.is_err() {
@@ -238,7 +239,8 @@ async fn handle_mock_conn(stream: &mut tokio::net::UnixStream, ctx: &MockConnCtx
         let resp = DaemonRpcResponse {
             protocol_version: ctx.proto,
             request_id: req.request_id,
-            payload: serde_json::json!({ "shutting_down": true }),
+            payload: serde_json::value::to_raw_value(&serde_json::json!({ "shutting_down": true }))
+                .unwrap_or_else(|_| Box::default()),
             error: None,
         };
         write_mock_reply(stream, &resp).await;
@@ -249,11 +251,12 @@ async fn handle_mock_conn(stream: &mut tokio::net::UnixStream, ctx: &MockConnCtx
         let resp = DaemonRpcResponse {
             protocol_version: ctx.proto,
             request_id: req.request_id,
-            payload: serde_json::json!({
+            payload: serde_json::value::to_raw_value(&serde_json::json!({
                 "protocol_version": ctx.proto,
                 "core_version": ctx.core,
                 "health": sample_health(&ctx.core),
-            }),
+            }))
+            .unwrap_or_else(|_| Box::default()),
             error: None,
         };
         write_mock_reply(stream, &resp).await;
@@ -270,7 +273,7 @@ async fn handle_mock_conn(stream: &mut tokio::net::UnixStream, ctx: &MockConnCtx
         let resp = DaemonRpcResponse {
             protocol_version: ctx.proto,
             request_id: req.request_id,
-            payload: serde_json::Value::Null,
+            payload: Box::default(),
             error: Some(err),
         };
         write_mock_reply(stream, &resp).await;
@@ -281,9 +284,11 @@ async fn handle_mock_conn(stream: &mut tokio::net::UnixStream, ctx: &MockConnCtx
         return;
     }
     let payload = if req.method == "health" {
-        serde_json::to_value(sample_health(&ctx.core)).unwrap_or(serde_json::Value::Null)
+        serde_json::value::to_raw_value(&sample_health(&ctx.core))
+            .unwrap_or_else(|_| Box::default())
     } else {
-        serde_json::json!({ "ok": true })
+        serde_json::value::to_raw_value(&serde_json::json!({ "ok": true }))
+            .unwrap_or_else(|_| Box::default())
     };
     let resp = DaemonRpcResponse {
         protocol_version: ctx.proto,
@@ -521,7 +526,7 @@ async fn mux_pool_resets_unsupported_after_relaunch() -> TestResult {
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id: 1,
         method: "list_threads".to_owned(),
-        params: serde_json::Value::Null,
+        params: Box::default(),
     };
     let resp1 = pool
         .call(req1, Duration::from_secs(2), &coordinator, None, None)
@@ -558,7 +563,7 @@ async fn mux_pool_resets_unsupported_after_relaunch() -> TestResult {
             protocol_version: IPC_PROTOCOL_VERSION,
             request_id: id,
             method: "list_threads".to_owned(),
-            params: serde_json::Value::Null,
+            params: Box::default(),
         };
         let resp = pool
             .call(

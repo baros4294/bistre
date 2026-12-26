@@ -41,6 +41,7 @@ function(APPLY_STANDARD_SETTINGS TARGET)
   target_compile_features(${TARGET} PUBLIC cxx_std_17)
   target_compile_options(${TARGET} PRIVATE /W4 /WX /wd4100)
   target_compile_options(${TARGET} PRIVATE /EHsc)
+  target_compile_options(${TARGET} PRIVATE "$<$<CONFIG:Release>:/Gy;/Gw>")
   target_compile_definitions(${TARGET} PRIVATE "_HAS_EXCEPTIONS=0")
   target_compile_definitions(${TARGET} PRIVATE "$<$<CONFIG:Debug>:_DEBUG>")
 endfunction()
@@ -113,3 +114,19 @@ install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
 install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release
   COMPONENT Runtime)
+
+# Remove non-runtime MSVC build/linker leftovers from runner/Release so runtime bundles
+# and `bistre-tool size-check` measure only shipped files.
+install(CODE "
+  file(GLOB _bistre_non_runtime_files
+    \"${INSTALL_BUNDLE_LIB_DIR}/*.pdb\"
+    \"${INSTALL_BUNDLE_LIB_DIR}/*.lib\"
+    \"${INSTALL_BUNDLE_LIB_DIR}/*.exp\"
+    \"${INSTALL_BUNDLE_LIB_DIR}/*.ilk\"
+    \"${INSTALL_BUNDLE_LIB_DIR}/*.iobj\"
+    \"${INSTALL_BUNDLE_LIB_DIR}/*.ipdb\"
+  )
+  if(_bistre_non_runtime_files)
+    file(REMOVE \${_bistre_non_runtime_files})
+  endif()
+  " CONFIGURATIONS Release COMPONENT Runtime)

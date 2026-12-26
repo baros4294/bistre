@@ -254,7 +254,7 @@ pub async fn linux_host_call(action: String, args_json: String) -> Result<String
             ActiveEngine::TestStub(_) => Err(DiagnosticKey::InvalidInput.as_key().to_owned()),
         }
     }
-    #[cfg(feature = "in-process-engine")]
+    #[cfg(feature = "desktop-in-process")]
     {
         let str_arg = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or_default();
         let out = match action.as_str() {
@@ -315,15 +315,16 @@ pub async fn linux_host_call(action: String, args_json: String) -> Result<String
         Ok(out.to_string())
     }
     #[cfg(all(
-        not(any(windows, target_os = "linux")),
-        not(feature = "in-process-engine")
+        not(all(any(windows, target_os = "linux"), not(feature = "in-process-engine"))),
+        not(feature = "desktop-in-process")
     ))]
     {
         drop((action, args));
-        Err(format!(
-            "{}:in_process_engine_disabled",
+        std::future::ready(Err(format!(
+            "{}:desktop_host_disabled",
             DiagnosticKey::InvalidInput.as_key()
-        ))
+        )))
+        .await
     }
 }
 
@@ -340,22 +341,23 @@ pub async fn linux_play_wav_bytes(wav_bytes: Vec<u8>) -> Result<bool, String> {
             ActiveEngine::TestStub(_) => Err(DiagnosticKey::InvalidInput.as_key().to_owned()),
         }
     }
-    #[cfg(feature = "in-process-engine")]
+    #[cfg(feature = "desktop-in-process")]
     {
         bistre_core::desktop_helpers::play_wav_bytes(&wav_bytes)
             .await
             .map_err(ffi_err)
     }
     #[cfg(all(
-        not(any(windows, target_os = "linux")),
-        not(feature = "in-process-engine")
+        not(all(any(windows, target_os = "linux"), not(feature = "in-process-engine"))),
+        not(feature = "desktop-in-process")
     ))]
     {
         drop(wav_bytes);
-        Err(format!(
-            "{}:in_process_engine_disabled",
+        std::future::ready(Err(format!(
+            "{}:desktop_host_disabled",
             DiagnosticKey::InvalidInput.as_key()
-        ))
+        )))
+        .await
     }
 }
 
@@ -375,7 +377,7 @@ pub async fn linux_clipboard_attachments() -> Result<ClipboardAttachments, Strin
             ActiveEngine::TestStub(_) => Err(DiagnosticKey::InvalidInput.as_key().to_owned()),
         }
     }
-    #[cfg(feature = "in-process-engine")]
+    #[cfg(feature = "desktop-in-process")]
     {
         let got = bistre_core::desktop_helpers::clipboard_attachments()
             .await
@@ -386,14 +388,15 @@ pub async fn linux_clipboard_attachments() -> Result<ClipboardAttachments, Strin
         })
     }
     #[cfg(all(
-        not(any(windows, target_os = "linux")),
-        not(feature = "in-process-engine")
+        not(all(any(windows, target_os = "linux"), not(feature = "in-process-engine"))),
+        not(feature = "desktop-in-process")
     ))]
     {
-        Err(format!(
-            "{}:in_process_engine_disabled",
+        std::future::ready(Err(format!(
+            "{}:desktop_host_disabled",
             DiagnosticKey::InvalidInput.as_key()
-        ))
+        )))
+        .await
     }
 }
 

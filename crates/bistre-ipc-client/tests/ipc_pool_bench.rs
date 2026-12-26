@@ -109,7 +109,7 @@ mod unix_bench {
             let ack = DaemonRpcResponse {
                 protocol_version: IPC_PROTOCOL_VERSION,
                 request_id: open_req.request_id,
-                payload: serde_json::Value::Null,
+                payload: Box::default(),
                 error: None,
             };
             if write_ipc_frame(&mut stream, &ack).await.is_err() {
@@ -120,7 +120,7 @@ mod unix_bench {
                 let resp = DaemonRpcResponse {
                     protocol_version: IPC_PROTOCOL_VERSION,
                     request_id: next_id,
-                    payload: serde_json::Value::Null,
+                    payload: Box::default(),
                     error: None,
                 };
                 if write_ipc_frame(&mut stream, &resp).await.is_err() {
@@ -145,7 +145,7 @@ mod unix_bench {
             protocol_version: IPC_PROTOCOL_VERSION,
             request_id: 1,
             method: "bench_warmup".to_owned(),
-            params: serde_json::json!({ "data": "ok" }),
+            params: serde_json::value::RawValue::from_string(r#"{"data":"ok"}"#.to_owned())?,
         };
         let warmup_resp = pool
             .call(warmup, Duration::from_secs(10), &coordinator, None, None)
@@ -159,7 +159,7 @@ mod unix_bench {
                 protocol_version: IPC_PROTOCOL_VERSION,
                 request_id: u64::try_from(i + 2)?,
                 method: "bench_payload".to_owned(),
-                params: serde_json::json!({ "blob": data }),
+                params: serde_json::value::to_raw_value(&serde_json::json!({ "blob": data }))?,
             };
             let t0 = Instant::now();
             let resp = pool
@@ -217,7 +217,7 @@ mod unix_bench {
                 })
             })
             .collect();
-        let resp_payload = serde_json::Value::Array(threads);
+        let resp_payload = serde_json::value::to_raw_value(&serde_json::Value::Array(threads))?;
         let server_payload = resp_payload.clone();
         let server = tokio::spawn(async move {
             let Ok((mut stream, _)) = listener.accept().await else {
@@ -229,7 +229,7 @@ mod unix_bench {
             let ack = DaemonRpcResponse {
                 protocol_version: IPC_PROTOCOL_VERSION,
                 request_id: open_req.request_id,
-                payload: serde_json::Value::Null,
+                payload: Box::default(),
                 error: None,
             };
             if write_ipc_frame(&mut stream, &ack).await.is_err() {
@@ -260,7 +260,7 @@ mod unix_bench {
             let id = next_id;
             next_id += 1;
             let t0 = Instant::now();
-            let params: serde_json::Value = serde_json::from_str("[]")?;
+            let params = serde_json::value::RawValue::from_string("[]".to_owned())?;
             let req = DaemonRpcRequest {
                 protocol_version: IPC_PROTOCOL_VERSION,
                 request_id: id,

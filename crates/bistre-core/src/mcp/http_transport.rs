@@ -219,7 +219,8 @@ pub(super) fn handle_http_error(
     _headers: &HeaderMap,
     bytes: &[u8],
 ) -> BistreResult<Value> {
-    if let Ok(val) = serde_json::from_slice::<Value>(bytes)
+    if let Ok(text) = std::str::from_utf8(bytes)
+        && let Ok(val) = serde_json::from_str::<Value>(text)
         && val.get("jsonrpc").is_some()
         && val.pointer("/error/code").is_some_and(Value::is_i64)
     {

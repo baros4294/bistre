@@ -332,7 +332,8 @@ pub(crate) async fn fetch_models_with_auth(
     )
     .await
     .map_err(|_| err_provider("connect"))??;
-    let body: Value = serde_json::from_slice(&bytes).map_err(|_| err_provider("json_decode"))?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| err_provider("json_decode"))?;
+    let body: Value = serde_json::from_str(text).map_err(|_| err_provider("json_decode"))?;
     Ok(parse_models_payload(provider.dialect, &body))
 }
 

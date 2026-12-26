@@ -1,18 +1,22 @@
 //! Bounded `ffmpeg` keyframe and audio track extraction for `media_fallback.rs`.
 
 use std::path::{Path, PathBuf};
+#[cfg(feature = "desktop-host")]
 use std::time::Duration;
 
 use bistre_protocol::StoredAttachment;
 use tokio::sync::Semaphore;
 
 use crate::attachments::resolve_blob_path;
+#[cfg(feature = "desktop-host")]
 use crate::process_util::{no_window_command, run_bounded};
 
 const MAX_VIDEO_KEYFRAMES: usize = 6;
 const MAX_TOTAL_KEYFRAME_BYTES: u64 = 2 * 1024 * 1024;
+#[cfg(feature = "desktop-host")]
 const FFMPEG_TIMEOUT: Duration = Duration::from_secs(15);
 
+#[cfg(feature = "desktop-host")]
 fn ffmpeg_program() -> PathBuf {
     #[cfg(all(test, unix))]
     if let Some(path) = test_hook::current_override() {
@@ -50,6 +54,18 @@ fn resolve_and_prepare_dir(data_dir: &Path, dir: &Path, att: &StoredAttachment) 
     Some(src)
 }
 
+#[cfg(not(feature = "desktop-host"))]
+async fn run_ffmpeg_bounded(
+    _src_path: &Path,
+    _extra_args: &[&str],
+    _output: &Path,
+    _dir: &Path,
+    _ffmpeg_sem: &Semaphore,
+) -> bool {
+    std::future::ready(false).await
+}
+
+#[cfg(feature = "desktop-host")]
 async fn run_ffmpeg_bounded(
     src_path: &Path,
     extra_args: &[&str],
@@ -57,18 +73,20 @@ async fn run_ffmpeg_bounded(
     dir: &Path,
     ffmpeg_sem: &Semaphore,
 ) -> bool {
-    let mut cmd = no_window_command(ffmpeg_program());
-    cmd.args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
-        .arg(src_path)
-        .args(extra_args)
-        .arg(output)
-        .current_dir(dir);
-    let Ok(permit) = ffmpeg_sem.acquire().await else {
-        return false;
-    };
-    let ok = run_bounded(cmd, FFMPEG_TIMEOUT).await.is_ok();
-    drop(permit);
-    ok
+    {
+        let mut cmd = no_window_command(ffmpeg_program());
+        cmd.args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+            .arg(src_path)
+            .args(extra_args)
+            .arg(output)
+            .current_dir(dir);
+        let Ok(permit) = ffmpeg_sem.acquire().await else {
+            return false;
+        };
+        let ok = run_bounded(cmd, FFMPEG_TIMEOUT).await.is_ok();
+        drop(permit);
+        ok
+    }
 }
 
 fn build_cached_attachment(

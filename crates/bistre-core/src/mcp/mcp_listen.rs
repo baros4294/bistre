@@ -387,8 +387,8 @@ pub(crate) async fn listen_once(
         }
     }
     if is_json {
-        let msg: Value =
-            serde_json::from_slice(&json_body).map_err(|_| mcp_err("mcp_listen_json"))?;
+        let text = std::str::from_utf8(&json_body).map_err(|_| mcp_err("mcp_listen_json"))?;
+        let msg: Value = serde_json::from_str(text).map_err(|_| mcp_err("mcp_listen_json"))?;
         return Ok(on_message(&msg, &mut acked, on_change).unwrap_or(StreamEnd::Ended));
     }
     let tail = framer.finish();

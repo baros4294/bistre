@@ -3,19 +3,23 @@ use tempfile::tempdir;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+#[cfg(feature = "minisign")]
 // Official minisign-verify 0.3.0 RFC test vector (payload = b"test").
 const TEST_PK: &str = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+#[cfg(feature = "minisign")]
 const TEST_SIG: &str = "untrusted comment: signature from minisign secret key\n\
 RUQf6LRCGA9i559r3g7V1qNyJDApGip8MfqcadIgT9CuhV3EMhHoN1mGTkUidF/z7SrlQgXdy8ofjb7bNJJylDOocrCo8KLzZwo=\n\
 trusted comment: timestamp:1633700835\tfile:test\tprehashed\n\
 wLMDjy9FLAuxZ3q4NlEvkgtyhrr0gtTu6KC4KBJdITbbOeAi1zBIYo0v4iTgt8jJpIidRJnp94ABQkJAgAooBQ==";
 
+#[cfg(feature = "minisign")]
 #[test]
 fn minisign_valid_signature_succeeds() {
     let res = verify_minisign_bytes(TEST_PK, b"test", TEST_SIG);
     assert!(res.is_ok());
 }
 
+#[cfg(feature = "minisign")]
 #[test]
 fn minisign_tampered_payload_fails() {
     let res = verify_minisign_bytes(TEST_PK, b"tampered", TEST_SIG);
@@ -25,6 +29,7 @@ fn minisign_tampered_payload_fails() {
     );
 }
 
+#[cfg(feature = "minisign")]
 #[test]
 fn minisign_wrong_key_fails() {
     let wrong_pk = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO4";

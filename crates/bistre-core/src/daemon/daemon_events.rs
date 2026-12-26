@@ -19,11 +19,11 @@ pub(crate) const MAX_REPLAY_EVENTS: u64 = 2_000;
 pub(crate) async fn handle_subscribe_rpc<S: AsyncRead + AsyncWrite + Unpin + Send>(
     engine: &dyn EngineClient,
     stream: S,
-    params: serde_json::Value,
+    params: &serde_json::value::RawValue,
     apps: &AttachedApps,
     shutdown_rx: Option<watch::Receiver<bool>>,
 ) {
-    let ended = match EventStreamCursor::decode_subscribe_params(&params) {
+    let ended = match EventStreamCursor::decode_subscribe_params(params) {
         Ok(after) => stream_events(engine, stream, after, apps, shutdown_rx).await,
         Err(err) => Err(err),
     };

@@ -82,8 +82,10 @@ pub(crate) fn reconcile_rollback_on_boot(staging_dir: &Path, running: &str) -> B
             return Err(err_internal("ota_rollback_read"));
         }
     };
+    let text =
+        std::str::from_utf8(&bytes).map_err(|_| err_ota_integrity("ota_rollback_invalid"))?;
     let receipt: RollbackReceipt =
-        serde_json::from_slice(&bytes).map_err(|_| err_ota_integrity("ota_rollback_invalid"))?;
+        serde_json::from_str(text).map_err(|_| err_ota_integrity("ota_rollback_invalid"))?;
     let live = PathBuf::from(&receipt.live_path);
     let backup = PathBuf::from(&receipt.backup_path);
     let live_exists = std::fs::symlink_metadata(&live).is_ok_and(|m| m.is_file());

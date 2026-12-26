@@ -311,8 +311,10 @@ async fn synthesize_gemini_tts(
         MAX_TTS_AUDIO_BYTES.saturating_mul(2),
     )
     .await?;
+    let raw_text =
+        std::str::from_utf8(&raw_json).map_err(|_| crate::tool_spill::err_stream("tts_json"))?;
     let payload: Value =
-        serde_json::from_slice(&raw_json).map_err(|_| crate::tool_spill::err_stream("tts_json"))?;
+        serde_json::from_str(raw_text).map_err(|_| crate::tool_spill::err_stream("tts_json"))?;
     let inline = payload
         .pointer("/candidates/0/content/parts/0/inlineData")
         .or_else(|| payload.pointer("/candidates/0/content/parts/0/inline_data"))

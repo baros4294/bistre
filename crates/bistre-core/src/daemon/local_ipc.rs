@@ -37,7 +37,6 @@ use crate::{
     },
     mcp,
     mcp_registry::McpRegistryPage,
-    ota_install,
     raw_exchange::RawExchange,
     skills,
 };
@@ -191,7 +190,7 @@ impl LocalIpcEngine {
         if let Some(err) = response.error {
             return Err(RpcCallError::Remote(err));
         }
-        serde_json::from_value(response.payload)
+        serde_json::from_str(response.payload.get())
             .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))
     }
 

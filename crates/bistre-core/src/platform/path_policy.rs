@@ -2,14 +2,18 @@
 //! trusted system binary resolution (`D1-06`).
 
 use std::collections::BTreeMap;
+#[cfg(feature = "desktop-host")]
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use bistre_crypto::fs_confinement::{
-    ConfinedOpen, is_path_reparse_or_symlink, normalize_windows_verbatim, open_confined,
-};
+use bistre_crypto::fs_confinement::normalize_windows_verbatim;
+#[cfg(feature = "desktop-host")]
+use bistre_crypto::fs_confinement::{ConfinedOpen, is_path_reparse_or_symlink, open_confined};
+#[cfg(feature = "desktop-host")]
 use bistre_crypto::pipe_identity::restrict_path_owner_only;
+#[cfg(feature = "desktop-host")]
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+#[cfg(feature = "desktop-host")]
 use tokio::process::Command;
 
 use crate::tools::secret_paths::is_windows_reserved_device_name;
@@ -162,6 +166,7 @@ where
 }
 
 /// Stage 1: clears inherited env and copies only the minimal OS baseline allowlist.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn apply_untrusted_child_env(cmd: &mut Command) {
     cmd.env_clear();
     for (k, v) in std::env::vars_os() {
@@ -174,6 +179,7 @@ pub(crate) fn apply_untrusted_child_env(cmd: &mut Command) {
 
 /// Stage 2: overlays explicit user-configured variables while blocking loader/interpreter
 /// injection and internal `BISTRE_*` keys.
+#[cfg(feature = "desktop-host")]
 pub fn apply_user_env_overlay(cmd: &mut Command, overlay: &BTreeMap<String, String>) {
     for (k, v) in overlay {
         if is_blocked_overlay_env_key(k) || v.contains('\0') {
@@ -380,6 +386,7 @@ pub(crate) fn containable_powershell_path() -> Option<&'static Path> {
 }
 
 /// Validates and canonicalizes a local file path before handing it to the OS opener (`D1-06`).
+#[cfg(feature = "desktop-host")]
 pub(crate) fn checked_open_file_path(path: &str) -> BistreResult<PathBuf> {
     let refused = || BistreError::with_detail(DiagnosticKey::InvalidInput, "open_file_refused");
     let file = Path::new(path);
@@ -399,6 +406,7 @@ pub(crate) fn checked_open_file_path(path: &str) -> BistreResult<PathBuf> {
 }
 
 /// Writes a private `0600`/owner-only `O_EXCL` chime WAV file inside a private user dir (`D1-06`).
+#[cfg(feature = "desktop-host")]
 pub(crate) fn write_private_chime_wav(dir: &Path, name: &str, wav: &[u8]) -> BistreResult<()> {
     std::fs::create_dir_all(dir).map_err(|err| {
         BistreError::with_detail(DiagnosticKey::StorageIoError, format!("chime_dir:{err}"))

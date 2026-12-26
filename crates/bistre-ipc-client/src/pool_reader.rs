@@ -122,8 +122,13 @@ impl PersistentFrameReader {
         if !self.read_next_frame_bytes(reader).await? {
             return Ok(None);
         }
-        let decoded = serde_json::from_slice::<T>(&self.body)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_decode"));
+        let decoded = std::str::from_utf8(&self.body)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_decode"))
+            .and_then(|text| {
+                serde_json::from_str::<T>(text).map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::InternalError, "ipc_decode")
+                })
+            });
         self.reset_after_frame();
         decoded.map(Some)
     }

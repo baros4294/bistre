@@ -3,9 +3,11 @@
 
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "desktop-host")]
+pub use crate::agent::shell_launch::build_shell_or_direct_command;
 pub use crate::agent::shell_launch::{
-    build_shell_or_direct_command, requires_shell_interpreter, resolve_direct_shell_invocation,
-    resolve_exe_in_path_dirs, resolve_exe_outside_workspace, should_auto_approve_tool,
+    requires_shell_interpreter, resolve_direct_shell_invocation, resolve_exe_in_path_dirs,
+    resolve_exe_outside_workspace, should_auto_approve_tool,
 };
 pub use crate::agent_tools::ToolPermission;
 use crate::tools::secret_paths::{is_forbidden_secret_path, token_path_candidates};

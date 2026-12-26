@@ -724,6 +724,7 @@ pub(crate) fn provider_client_resolving(host: &str, addr: SocketAddr) -> BistreR
 /// Validates an initial OTA feed or artifact URL before issuing a request.
 /// Accepts public `https://` URLs and loopback `http://` test feeds; refuses RFC1918,
 /// link-local, loopback `https://`, embedded credentials, and non-HTTP(S) schemes.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn validate_ota_initial_url(url: &Url) -> Result<(), &'static str> {
     if !url.username().is_empty() || url.password().is_some() {
         return Err("ota_embedded_credentials");
@@ -781,6 +782,7 @@ pub(crate) fn validate_ota_redirect(
 
 /// Builds the hardened OTA client: credential-free, no proxy, public-only DNS resolver,
 /// and strict redirect validation rejecting downgrades, loopback, and RFC1918 targets.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn ota_client() -> BistreResult<HttpClient> {
     build_hyper_client(ClientBuildSpec {
         resolver: Arc::new(crate::ssrf::PublicOnlyDnsResolver::ota()),
