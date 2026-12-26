@@ -1433,6 +1433,47 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
         self.assertIn('xvfb-run -a "$tool_bin" perf --mode release\n', ci_text)
         self.assertIn('"$tool_bin" perf --mode release\n', ci_text)
 
+    def test_desktop_release_builds_strip_debug_info_and_non_runtime_artifacts(self) -> None:
+        workflows_dir = REPO_ROOT / ".github/workflows"
+        for wf_name in ("ci.yml", "release.yml"):
+            wf_text = (workflows_dir / wf_name).read_text(encoding="utf-8")
+            self.assertIn(
+                "flutter build linux --release --no-pub --split-debug-info=build/debug-info",
+                wf_text,
+                f"{wf_name} must pass --split-debug-info for Linux desktop release builds",
+            )
+            self.assertIn(
+                "flutter build windows --release --no-pub --split-debug-info=build/debug-info",
+                wf_text,
+                f"{wf_name} must pass --split-debug-info for Windows desktop release builds",
+            )
+            self.assertIn(
+                'CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}"',
+                wf_text,
+                f"{wf_name} must enable MSVC COMDAT /Gy /Gw for Windows release Rust C objects",
+            )
+            self.assertIn(
+                "-C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE",
+                wf_text,
+                f"{wf_name} must enable MSVC /OPT:REF /OPT:ICF /DEBUG:NONE for Windows release Rust links",
+            )
+
+        cargo_cfg = (REPO_ROOT / ".cargo/config.toml").read_text(encoding="utf-8")
+        self.assertIn('CFLAGS_x86_64_pc_windows_msvc = "/Gy /Gw"', cargo_cfg)
+
+        win_cmake = (REPO_ROOT / "apps/bistre_app/windows/CMakeLists.txt").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("$<$<CONFIG:Release>:/Gy;/Gw>", win_cmake)
+        for ext in ("*.pdb", "*.lib", "*.exp"):
+            self.assertIn(ext, win_cmake)
+
+        runner_cmake = (REPO_ROOT / "apps/bistre_app/windows/runner/CMakeLists.txt").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("$<$<CONFIG:Release>:/GL>", runner_cmake)
+        self.assertIn("$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF;/LTCG;/DEBUG:NONE>", runner_cmake)
+
 
 class DenyTomlGuardTests(unittest.TestCase):
     def test_deny_toml_bans_frb_without_wrappers(self) -> None:

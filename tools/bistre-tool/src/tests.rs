@@ -739,8 +739,62 @@ fn size_check_enforces_budgets_and_fails_on_oversized_artifacts() -> Result<(), 
         report
             .measurements
             .iter()
-            .all(|m| m.status == SizeStatus::Ok)
+            .all(|m| m.status == SizeStatus::Ok && m.top_files.is_empty())
     );
+    Ok(())
+}
+
+#[test]
+fn size_check_formats_top_files_breakdown_on_bundle_failure() -> Result<(), String> {
+    use crate::size_check::{
+        DESKTOP_BUNDLE_BUDGET_BYTES, DESKTOP_BUNDLE_HARD_FAIL_BYTES, FileSizeEntry,
+        SizeMeasurement, SizeReport, SizeStatus, TargetPlatform, format_size_report,
+        top_directory_files,
+    };
+
+    assert_eq!(DESKTOP_BUNDLE_BUDGET_BYTES, 33 * 1024 * 1024);
+    assert_eq!(DESKTOP_BUNDLE_HARD_FAIL_BYTES, 38 * 1024 * 1024);
+
+    let root = crate::io_util::create_scratch_dir("bistre_tool_top_files_test")?;
+    crate::io_util::write_string(&root.join("data/app.so"), &"a".repeat(4096))?;
+    crate::io_util::write_string(&root.join("flutter_windows.dll"), &"b".repeat(8192))?;
+    crate::io_util::write_string(&root.join("bistre_app.exe"), &"c".repeat(1024))?;
+    crate::io_util::write_string(&root.join("data/tiny.txt"), "x")?;
+    let top = top_directory_files(&root, 2)?;
+    let _ = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        top,
+        vec![
+            FileSizeEntry {
+                path: "flutter_windows.dll".to_owned(),
+                bytes: 8192,
+            },
+            FileSizeEntry {
+                path: "data/app.so".to_owned(),
+                bytes: 4096,
+            },
+        ]
+    );
+
+    let report = SizeReport {
+        platform: TargetPlatform::Windows,
+        measurements: vec![SizeMeasurement {
+            name: "release_bundle_windows".to_owned(),
+            path: "apps/bistre_app/build/windows/x64/runner/Release".to_owned(),
+            bytes: DESKTOP_BUNDLE_HARD_FAIL_BYTES + 1024,
+            budget_bytes: DESKTOP_BUNDLE_BUDGET_BYTES,
+            hard_fail_bytes: DESKTOP_BUNDLE_HARD_FAIL_BYTES,
+            status: SizeStatus::Fail,
+            top_files: top,
+        }],
+        failures: 1,
+    };
+    let formatted = format_size_report(&report);
+    assert!(formatted.contains("top 2 files in apps/bistre_app/build/windows/x64/runner/Release:"));
+    assert!(formatted.contains("flutter_windows.dll"));
+    assert!(formatted.contains("data/app.so"));
+    assert!(formatted.contains("size-check: FAIL (1 budget violation(s))"));
     Ok(())
 }
 
