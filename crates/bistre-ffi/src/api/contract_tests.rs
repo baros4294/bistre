@@ -551,13 +551,6 @@ mod in_process_contract {
             json!([{"id": "font_size_px", "value": {"kind": "int", "value": 999}}]).to_string(),
         )
         .await;
-        let slashed = parse_json(
-            &rpc_call(
-                "apply_slash_setting".to_owned(),
-                json!(["/trust strict"]).to_string(),
-            )
-            .await?,
-        )?;
         shutdown_runtime().await?;
         assert!(proj.get("schema_version").and_then(Value::as_u64).is_some());
         assert!(
@@ -573,13 +566,6 @@ mod in_process_contract {
             Some(21)
         );
         assert!(rejected.is_err());
-        assert_eq!(
-            slashed
-                .get("settings")
-                .and_then(|s| s.get("trust_preset"))
-                .and_then(Value::as_str),
-            Some("strict")
-        );
         Ok(())
     }
 

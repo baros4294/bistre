@@ -387,7 +387,7 @@ void main() {
     },
   );
 
-  test('Composer slash settings verbs route through applySlashSetting with identical state to UI clicks', () async {
+  test('Composer slash commands ignore settings verbs and keep settings projection intact', () async {
     final gw = RecordingStubGateway();
     final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
     final textCtrl = TextEditingController();
@@ -555,4 +555,85 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'SchemaEditableRow reverts rejected edits to the last synced value',
+    (tester) async {
+      final gw = RecordingStubGateway();
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_editable_revert');
+      await ctrl.applySettingMutation(
+        const EngineSettingMutation.textValue('custom_accent_hex', '#A83625'),
+        quiet: true,
+      );
+
+      await pumpFresh(
+        tester,
+        SingleChildScrollView(
+          child: SchemaSettingsSheet(
+            controller: ctrl,
+            sectionIds: const ['appearance.theme'],
+            excludeRowIds: const {'theme', 'accent_preset'},
+          ),
+        ),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+
+      final field = find.byType(EditableText).first;
+      expect(tester.widget<EditableText>(field).controller.text, '#A83625');
+
+      await tester.enterText(field, 'zzzzzz');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<EditableText>(field).controller.text, '#A83625');
+      expect(ctrl.settings.customAccentHex, '#A83625');
+
+      await tester.enterText(field, '#112233');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<EditableText>(field).controller.text, '#112233');
+      expect(ctrl.settings.customAccentHex, '#112233');
+    },
+  );
+
+  test('Rapid multi-tab settings mutations persist accent presets and OTA slugs without overwriting', () async {
+    final gw = RecordingStubGateway();
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_rapid_mutations');
+
+    final results = await Future.wait<bool>([
+      ctrl.applySettingMutation(
+        const EngineSettingMutation.textValue('accent_preset', 'pine'),
+        quiet: true,
+      ),
+      ctrl.applySettingMutation(
+        const EngineSettingMutation.textValue(
+          'ota_feed_url',
+          'baros4294/bistre',
+        ),
+        quiet: true,
+      ),
+      ctrl.applySettingMutation(
+        const EngineSettingMutation.textValue('accent_preset', 'cobalt'),
+        quiet: true,
+      ),
+    ]);
+
+    expect(results, const [true, true, true]);
+    expect(ctrl.settings.accentPreset, 'cobalt');
+    expect(ctrl.settings.otaFeedUrl, 'baros4294/bistre');
+    expect(gw.settings.accentPreset, 'cobalt');
+    expect(gw.settings.otaFeedUrl, 'baros4294/bistre');
+  });
 }

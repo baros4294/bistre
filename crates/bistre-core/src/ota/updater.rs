@@ -29,9 +29,6 @@ const MAX_OTA_MANIFEST_BYTES: usize = 1024 * 1024;
 pub(crate) const OFFICIAL_RELEASE_PUBKEY_B64: &str =
     "RWSzNjkoCQGmhPhmWgUEVRju0AEHELP3evLMpoKRKRvhlpCZAL43T2Yb";
 
-/// Default official GitHub Releases OTA manifest URL.
-pub(crate) const DEFAULT_OTA_FEED_URL: &str = bistre_protocol::DEFAULT_OTA_MANIFEST_URL;
-
 /// A manifest whose minisign signature and expiry verified against the release key.
 ///
 /// Only [`check_for_updates_on_channel`] constructs it (module-private fields, no `Deserialize`),
@@ -92,51 +89,7 @@ fn resolve_release_key(release_key: Option<&str>) -> BistreResult<&str> {
     resolve_release_key_with(release_key, OFFICIAL_RELEASE_PUBKEY_B64)
 }
 
-/// Normalizes user-supplied update feed strings into a canonical HTTPS `manifest.json` URL.
-pub(crate) fn normalize_ota_feed_url(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return DEFAULT_OTA_FEED_URL.to_owned();
-    }
-    if !trimmed.contains("://") {
-        let valid_seg = |s: &str| {
-            !s.is_empty()
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-        };
-        if let Some((owner, repo)) = trimmed.trim_matches('/').split_once('/')
-            && valid_seg(owner)
-            && valid_seg(repo)
-        {
-            return format!(
-                "https://github.com/{owner}/{repo}/releases/latest/download/manifest.json"
-            );
-        }
-        return trimmed.to_owned();
-    }
-    if let Ok(parsed) = crate::url_parse::Url::parse(trimmed)
-        && parsed
-            .host_str()
-            .is_some_and(|h| h.eq_ignore_ascii_case("github.com"))
-    {
-        let segs: Vec<&str> = parsed
-            .path()
-            .trim_matches('/')
-            .split('/')
-            .filter(|s| !s.is_empty())
-            .collect();
-        if let [owner, repo, rest @ ..] = segs.as_slice()
-            && (rest.is_empty()
-                || matches!(rest, [r] if r.eq_ignore_ascii_case("releases"))
-                || matches!(rest, [r, l] if r.eq_ignore_ascii_case("releases") && l.eq_ignore_ascii_case("latest")))
-        {
-            return format!(
-                "https://github.com/{owner}/{repo}/releases/latest/download/manifest.json"
-            );
-        }
-    }
-    trimmed.to_owned()
-}
+pub(crate) use bistre_protocol::normalize_ota_feed_url;
 
 /// Performs a zero-telemetry check against `feed_url` on the `stable` channel.
 #[cfg(test)]

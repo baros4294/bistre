@@ -42,13 +42,14 @@ class _SchemaEditableRowState extends State<SchemaEditableRow> {
   );
   final FocusNode _focus = FocusNode();
   late String _synced = _initial;
+  String? _pendingText;
   int? _dragging;
 
   @override
   void initState() {
     super.initState();
     _focus.addListener(() {
-      if (mounted && !_focus.hasFocus) _commitEdit();
+      if (mounted && !_focus.hasFocus) unawaited(_commitEdit());
     });
   }
 
@@ -66,7 +67,7 @@ class _SchemaEditableRowState extends State<SchemaEditableRow> {
 
   @override
   void deactivate() {
-    if (!_isSlider) _commitEdit();
+    if (!_isSlider) unawaited(_commitEdit());
     super.deactivate();
   }
 
@@ -91,22 +92,28 @@ class _SchemaEditableRowState extends State<SchemaEditableRow> {
     }
   }
 
-  void _commitEdit() {
+  Future<void> _commitEdit() async {
     if (_isSlider) {
       final v =
           (int.tryParse(_edit.text.trim().replaceAll('%', '')) ?? _c.intValue)
               .clamp(_c.min, _c.max);
       _edit.text = _synced = '$v';
-      return _commitInt(v);
+      _commitInt(v);
+      return;
     }
     final next = _edit.text.trim();
-    if (next == _synced) return;
-    _synced = next;
-    unawaited(
-      widget.controller.applySettingMutation(
-        EngineSettingMutation.textValue(widget.row.id, next),
-      ),
+    if (next == _synced || next == _pendingText) return;
+    _pendingText = next;
+    final ok = await widget.controller.applySettingMutation(
+      EngineSettingMutation.textValue(widget.row.id, next),
     );
+    if (_pendingText == next) _pendingText = null;
+    if (!mounted) return;
+    if (ok) {
+      _synced = next;
+    } else if (_edit.text.trim() == next) {
+      _edit.text = _synced;
+    }
   }
 
   String _formatSlider(BistreLocalizationController l10n, int shown) =>
@@ -130,7 +137,7 @@ class _SchemaEditableRowState extends State<SchemaEditableRow> {
         placeholder: widget.auxLabel ?? widget.label,
         obscureText: _c.secret,
         textDirection: _c.technicalLtr ? TextDirection.ltr : null,
-        onSubmitted: _commitEdit,
+        onSubmitted: () => unawaited(_commitEdit()),
       );
     }
     final theme = BistreTheme.of(context),
@@ -156,7 +163,7 @@ class _SchemaEditableRowState extends State<SchemaEditableRow> {
                 compact: true,
                 submitOnEnter: false,
                 semanticsLabel: widget.label,
-                onSubmitted: _commitEdit,
+                onSubmitted: () => unawaited(_commitEdit()),
               ),
             ),
             if (widget.auxLabel case final unit?)
