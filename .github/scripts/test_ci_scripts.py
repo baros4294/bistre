@@ -155,6 +155,7 @@ class CiPlannerTests(unittest.TestCase):
             "crates/bistre-protocol/src/lib.rs",
             "crates/bistre-storage/src/lib.rs",
             ".github/scripts/run-android-emulator-perf.sh",
+            ".github/scripts/android_meminfo_parser.py",
         ]
         for path in trigger_paths:
             flags = {**NO_FLAGS, "touches_lockfile": path == "Cargo.lock"}
