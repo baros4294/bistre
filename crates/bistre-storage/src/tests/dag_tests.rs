@@ -524,3 +524,201 @@ fn persist_branch_fold_remaps_side_tables_pins() -> TestResult {
     );
     Ok(())
 }
+
+fn verify_dag_read_snapshot(
+    storage: &StorageHandle,
+    thread_id: &str,
+) -> bistre_protocol::BistreResult<()> {
+    let _dag = storage.load_thread_dag(thread_id)?;
+    let listed = storage.list_dag_nodes(thread_id, None)?;
+    for node in &listed {
+        node.verify_id()?;
+    }
+    if let Some(last) = listed.last()
+        && let Some(fetched) = storage.get_dag_node(thread_id, &last.id)?
+    {
+        fetched.verify_id()?;
+    }
+    Ok(())
+}
+
+fn verify_fork_outcome(
+    storage: &StorageHandle,
+    outcome: bistre_protocol::BistreResult<bistre_protocol::ThreadSummary>,
+) -> bistre_protocol::BistreResult<bool> {
+    match outcome {
+        Ok(forked) => {
+            let dag = storage.load_thread_dag(&forked.id)?;
+            assert!(!dag.is_empty());
+            let listed = storage.list_dag_nodes(&forked.id, None)?;
+            for node in &listed {
+                node.verify_id()?;
+            }
+            Ok(true)
+        }
+        Err(err) if err.key == DiagnosticKey::StorageNotFound => Ok(false),
+        Err(err) => Err(err),
+    }
+}
+
+#[test]
+fn concurrent_wal_dag_reads_stay_consistent() -> TestResult {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    let dir = tempdir()?;
+    let storage = Arc::new(StorageHandle::open(
+        dir.path().join("wal_dag_stress.sqlite"),
+    )?);
+    let thread = storage.create_thread(None, "WalStress", ThreadMode::Act, None, None)?;
+    let root = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "root".to_owned(),
+        None,
+    )?;
+    let latest_leaf = Arc::new(Mutex::new(root.id.clone()));
+    let done = Arc::new(AtomicBool::new(false));
+
+    let reader_handle = {
+        let s = Arc::clone(&storage);
+        let tid = thread.id.clone();
+        let d = Arc::clone(&done);
+        std::thread::spawn(move || -> bistre_protocol::BistreResult<usize> {
+            let mut reads = 0_usize;
+            while !d.load(Ordering::Acquire) || reads < 20 {
+                verify_dag_read_snapshot(&s, &tid)?;
+                reads += 1;
+            }
+            Ok(reads)
+        })
+    };
+
+    let forker_handle = {
+        let s = Arc::clone(&storage);
+        let tid = thread.id.clone();
+        let leaf_ref = Arc::clone(&latest_leaf);
+        let d = Arc::clone(&done);
+        std::thread::spawn(move || -> bistre_protocol::BistreResult<usize> {
+            let mut forks = 0_usize;
+            while !d.load(Ordering::Acquire) || forks < 10 {
+                let target = bistre_protocol::lock_or_recover(&leaf_ref, "latest_leaf").clone();
+                verify_fork_outcome(&s, s.fork_thread(&tid, &target, &[]))?;
+                forks += 1;
+            }
+            Ok(forks)
+        })
+    };
+
+    let mut head = root.id;
+    let mut deletable = Vec::new();
+    for step in 0..40_usize {
+        let u = storage.append_node(
+            thread.id.clone(),
+            Some(head),
+            NodeRole::User,
+            format!("u-{step}"),
+            None,
+        )?;
+        let a = storage.append_node(
+            thread.id.clone(),
+            Some(u.id.clone()),
+            NodeRole::Assistant,
+            format!("a-{step}"),
+            None,
+        )?;
+        deletable.push(u.id);
+        head = a.id.clone();
+        *bistre_protocol::lock_or_recover(&latest_leaf, "latest_leaf") = a.id;
+        if deletable.len() > 2 {
+            let victim = deletable.remove(0);
+            if let Err(err) = storage.delete_node(thread.id.clone(), victim) {
+                assert_eq!(err.key, DiagnosticKey::StorageNotFound);
+            }
+            if let Some(current_head) = storage.get_dag_ref(&thread.id, "main")? {
+                head = current_head.head_node_id.to_hex().as_str().to_owned();
+                *bistre_protocol::lock_or_recover(&latest_leaf, "latest_leaf") = head.clone();
+            }
+        }
+    }
+    done.store(true, Ordering::Release);
+
+    let read_count = reader_handle
+        .join()
+        .map_err(|_| "reader thread panicked")??;
+    let fork_count = forker_handle
+        .join()
+        .map_err(|_| "forker thread panicked")??;
+    assert!(read_count >= 20);
+    assert!(fork_count >= 10);
+    Ok(())
+}
+
+#[test]
+fn concurrent_fork_delete_never_resurrects_nodes() -> TestResult {
+    use std::sync::{Arc, Barrier};
+
+    let dir = tempdir()?;
+    let storage = Arc::new(StorageHandle::open(
+        dir.path().join("fork_delete_race.sqlite"),
+    )?);
+
+    for round in 0..25_usize {
+        let thread = storage.create_thread(None, "Race", ThreadMode::Act, None, None)?;
+        let n1 = storage.append_node(
+            thread.id.clone(),
+            None,
+            NodeRole::User,
+            format!("root-{round}"),
+            None,
+        )?;
+        let n2 = storage.append_node(
+            thread.id.clone(),
+            Some(n1.id),
+            NodeRole::Assistant,
+            format!("mid-{round}"),
+            None,
+        )?;
+        let n3 = storage.append_node(
+            thread.id.clone(),
+            Some(n2.id.clone()),
+            NodeRole::User,
+            format!("leaf-{round}"),
+            None,
+        )?;
+
+        let barrier = Arc::new(Barrier::new(2));
+        let deleter = {
+            let s = Arc::clone(&storage);
+            let tid = thread.id.clone();
+            let mid_id = n2.id.clone();
+            let b = Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                b.wait();
+                s.delete_node(tid, mid_id)
+            })
+        };
+        barrier.wait();
+        let fork_res = storage.fork_thread(&thread.id, &n3.id, &[]);
+        deleter.join().map_err(|_| "deleter thread panicked")??;
+
+        match fork_res {
+            Ok(forked) => {
+                let dag = storage.load_thread_dag(&forked.id)?;
+                assert_eq!(dag.len(), 3);
+                for node in storage.list_dag_nodes(&forked.id, None)? {
+                    node.verify_id()?;
+                }
+            }
+            Err(err) => assert_eq!(err.key, DiagnosticKey::StorageNotFound),
+        }
+
+        let after_err = storage
+            .fork_thread(&thread.id, &n3.id, &[])
+            .err()
+            .ok_or("expected StorageNotFound after delete_node completed")?;
+        assert_eq!(after_err.key, DiagnosticKey::StorageNotFound);
+    }
+    Ok(())
+}

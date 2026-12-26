@@ -390,47 +390,63 @@ pub(crate) async fn dispatch_with_progress(
     risk: ToolRiskTier,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    match call.name.as_str() {
-        "computer_use" => {
-            services
-                .host_actions
-                .execute(events_tx, helper.cancel_flag, thread_id, run_id, args)
-                .await
-        }
-        "spawn_subagent" => {
-            Box::pin(crate::agent::spawn_subagent::dispatch_spawn_subagent(
-                storage, services, catalog, helper, events_tx, thread_id, run_id, args,
-            ))
+    let result = if let Some(transport) = &services.tool_transport {
+        transport
+            .execute_tool(call, args, risk, helper.cancel_flag)
             .await
-        }
-        "todo" => crate::tools::todo_tools::execute_todo_tool(storage, thread_id, node_id, args),
-        "task_control" => {
-            crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args).await
-        }
-        crate::goal::GOAL_COMPLETE => {
-            let out = crate::goal::dispatch(storage, thread_id, args)?;
-            if let Ok(goal) = crate::goal::load(storage, thread_id) {
-                crate::goal::emit_goal_updated(events_tx, thread_id, goal.as_ref());
+    } else {
+        match call.name.as_str() {
+            "computer_use" => {
+                services
+                    .host_actions
+                    .execute(events_tx, helper.cancel_flag, thread_id, run_id, args)
+                    .await
             }
-            Ok(out)
+            "spawn_subagent" => {
+                Box::pin(crate::agent::spawn_subagent::dispatch_spawn_subagent(
+                    storage, services, catalog, helper, events_tx, thread_id, run_id, args,
+                ))
+                .await
+            }
+            "todo" => {
+                crate::tools::todo_tools::execute_todo_tool(storage, thread_id, node_id, args)
+            }
+            "task_control" => {
+                crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args)
+                    .await
+            }
+            crate::goal::GOAL_COMPLETE => {
+                let out = crate::goal::dispatch(storage, thread_id, args)?;
+                if let Ok(goal) = crate::goal::load(storage, thread_id) {
+                    crate::goal::emit_goal_updated(events_tx, thread_id, goal.as_ref());
+                }
+                Ok(out)
+            }
+            "shell" => {
+                super::shell_launch::dispatch_shell_tool(
+                    storage, services, catalog, helper, events_tx, thread_id, run_id, node_id,
+                    call, risk, args,
+                )
+                .await
+            }
+            _ => {
+                let (cancel, _guard) =
+                    crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(helper.cancel_flag);
+                dispatch_single_tool(
+                    storage, services, catalog, thread_id, run_id, node_id, &call.name, args, None,
+                    &cancel,
+                )
+                .await
+            }
         }
-        "shell" => {
-            super::shell_launch::dispatch_shell_tool(
-                storage, services, catalog, helper, events_tx, thread_id, run_id, node_id, call,
-                risk, args,
-            )
-            .await
-        }
-        _ => {
-            let (cancel, _guard) =
-                crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(helper.cancel_flag);
-            dispatch_single_tool(
-                storage, services, catalog, thread_id, run_id, node_id, &call.name, args, None,
-                &cancel,
-            )
-            .await
-        }
+    };
+    if let Some(rec) = &services.replay_recorder {
+        let cancelled = helper.cancel_flag.load(std::sync::atomic::Ordering::SeqCst);
+        crate::run_machine::wire_replay::record_tool_outcome(
+            rec, call, args, risk, &result, cancelled,
+        );
     }
+    result
 }
 
 #[expect(

@@ -695,7 +695,10 @@ def plan_single_pr(
             elif f.startswith(".github/scripts/"):
                 script_jobs = GITHUB_SCRIPT_JOBS.get(f, ALL_JOBS)
                 extra_jobs.update(script_jobs)
-                if f == ".github/scripts/gradle-maven-mirror.init.gradle.kts":
+                if f in (
+                    ".github/scripts/gradle-maven-mirror.init.gradle.kts",
+                    ".github/scripts/run-android-emulator-perf.sh",
+                ):
                     has_direct_android_edit = True
                 if len(script_jobs) == len(ALL_JOBS):
                     has_dart_guard = True
@@ -777,7 +780,7 @@ def plan_single_pr(
             has_flutter_ui = True
             has_guard_lint = True
             has_dart_guard = True
-        if f == "apps/bistre_app/integration_test/streaming_perf_test.dart" or f.startswith(
+        if f == "apps/bistre_app/integration_test/ui_frame_jank_trace_test.dart" or f.startswith(
             "apps/bistre_app/test_driver/"
         ):
             has_desktop_linux = True

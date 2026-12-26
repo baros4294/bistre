@@ -6,6 +6,7 @@ import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/file_transfer_host.dart';
 import 'package:flutter/foundation.dart';
@@ -45,6 +46,7 @@ void _resetIsolatedState() {
   HoverHint.resetOverlaySuppression();
   MarkdownFolioView.debugClearParseCache();
   clearSyntaxHighlightCaches();
+  clearTimelineMemoCaches();
   BistreDesktopHost.debugOnCopyPictureBuffer = null;
   BistreDesktopHost.debugLinuxHostCallOverride = null;
   BistreFileTransferHost.requireSafCommitOverride = null;

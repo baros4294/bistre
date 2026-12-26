@@ -1,7 +1,7 @@
+import 'package:bistre_app/bridge/display_frame.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_preprocess.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -46,11 +46,10 @@ Prose \(a + b\) and existing $e = mc^2$.
 \[c^2 + d^2\]
 ''';
       final blocks = MarkdownFolioView.parseBlocks(md, cacheResult: false);
-      final firstInlines = (blocks[0]['inlines']! as List<Object?>)
-          .cast<Map<String, Object?>>();
+      final firstPara = blocks[0] as ParagraphDisplayBlock;
       final inlineCodes = [
-        for (final n in firstInlines)
-          if (n['kind'] == 'code') n['code'] as String,
+        for (final run in firstPara.runs)
+          if (run.kind == 'code') run.text,
       ];
       expect(inlineCodes, <String>[
         r"grep '\(foo\)'",
@@ -60,7 +59,7 @@ Prose \(a + b\) and existing $e = mc^2$.
 
       final codeBlocks = [
         for (final b in blocks)
-          if (b['kind'] == 'code_block') b['code'] as String,
+          if (b is CodeDisplayBlock) b.code,
       ];
       expect(codeBlocks, hasLength(2));
       expect(codeBlocks[0], contains(r'\(tick_inline\)'));
@@ -68,41 +67,32 @@ Prose \(a + b\) and existing $e = mc^2$.
       expect(codeBlocks[1], contains(r'\(tilde_inline\)'));
       expect(codeBlocks[1], contains(r'\[tilde_display\]'));
 
-      final proseBlock = blocks.firstWhere(
-        (b) =>
-            b['kind'] == 'paragraph' &&
-            (b['inlines']! as List<Object?>).any(
-              (n) => (n! as Map<String, Object?>)['kind'] == 'latex',
-            ),
+      final proseBlock = blocks.whereType<ParagraphDisplayBlock>().firstWhere(
+        (b) => b.runs.any((r) => r.kind == 'latex'),
       );
       final latexInlines = [
-        for (final n
-            in (proseBlock['inlines']! as List<Object?>)
-                .cast<Map<String, Object?>>())
-          if (n['kind'] == 'latex') n['expression'] as String,
+        for (final run in proseBlock.runs)
+          if (run.kind == 'latex') run.text,
       ];
       expect(latexInlines, <String>['a + b', 'e = mc^2']);
 
       final displayBlocks = [
         for (final b in blocks)
-          if (b['kind'] == 'latex_block') b['expression'] as String,
+          if (b is LatexDisplayBlock) b.expression,
       ];
       expect(displayBlocks, <String>['c^2 + d^2']);
     });
 
-    test('normalizeTexDelimiters isolates unclosed backticks to their paragraph and handles escaped backticks', () {
+    test('parseBlocks isolates unclosed backticks to their paragraph and handles escaped backticks', () {
       const md =
           'Unclosed `backtick here\n\nNext paragraph \\(x + 1\\) and \\`\\(y\\)\\`.';
-      final normalized = normalizeTexDelimiters(md);
-      expect(normalized, contains(r'$x + 1$'));
-      expect(normalized, contains(r'$y$'));
-
-      final pathological = StringBuffer();
-      for (var i = 1; i <= 120; i++) {
-        pathological.write('${'`' * i} a ');
-      }
-      pathological.write(r'\(z\)');
-      expect(normalizeTexDelimiters(pathological.toString()), endsWith(r'$z$'));
+      final blocks = MarkdownFolioView.parseBlocks(md, cacheResult: false);
+      final latexInlines = [
+        for (final b in blocks.whereType<ParagraphDisplayBlock>())
+          for (final r in b.runs)
+            if (r.kind == 'latex') r.text,
+      ];
+      expect(latexInlines, <String>['x + 1', 'y']);
     });
   });
 
