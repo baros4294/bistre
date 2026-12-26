@@ -544,3 +544,58 @@ fn unfold_branch_until_expands_nested_folds_and_stops_at_outer_ancestor() -> Tes
     }
     Ok(())
 }
+
+#[test]
+fn fold_spill_overflow_and_thread_mismatch_invariants() -> TestResult {
+    let (mut dag, ids) = seed_linear_chat(140, 4)?;
+    let head = *ids.last().ok_or("head")?;
+    let budget = FoldBudget::with_recent(600, 320, 20);
+
+    let wrong_thread = fold_branch_in_dag(
+        &mut dag,
+        &FoldBranchRequest {
+            thread_id: "other-thread",
+            head_id: &head,
+            budget,
+            pinned_start: None,
+            ref_name: Some("main"),
+            created_at_ms: 200,
+        },
+        deterministic_fold_summary,
+        default_dag_node_tokens,
+    );
+    assert_eq!(
+        wrong_thread.err().map(|e| e.key),
+        Some(crate::DiagnosticKey::StorageParentThreadMismatch)
+    );
+
+    let out = fold_branch_in_dag(
+        &mut dag,
+        &FoldBranchRequest {
+            thread_id: "t-fold",
+            head_id: &head,
+            budget,
+            pinned_start: None,
+            ref_name: Some("main"),
+            created_at_ms: 200,
+        },
+        deterministic_fold_summary,
+        default_dag_node_tokens,
+    )?;
+    let FoldOutcome::Folded {
+        fold_node,
+        new_head_id,
+        reanchored_tail,
+        ..
+    } = out
+    else {
+        return Err("expected folded outcome".into());
+    };
+    assert!(reanchored_tail.len() > 16);
+    fold_node.verify_id()?;
+    for node in &reanchored_tail {
+        node.verify_id()?;
+    }
+    assert_eq!(unfold_branch(&dag, &new_head_id)?.len(), 140);
+    Ok(())
+}

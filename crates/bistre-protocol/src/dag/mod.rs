@@ -34,7 +34,14 @@ pub use replay::{
     project_folded_context, unfold_branch, unfold_branch_until,
 };
 
-const HEX_LUT: &[u8; 16] = b"0123456789abcdef";
+#[inline]
+const fn hex_nibble_ascii(nibble: u8) -> u8 {
+    if nibble < 10 {
+        b'0' + nibble
+    } else {
+        b'a' + (nibble - 10)
+    }
+}
 
 const fn lower_hex_nibble(byte: u8) -> Option<u8> {
     match byte {
@@ -131,15 +138,11 @@ impl NodeId {
 
     /// Formats the digest into a stack-allocated 64-character lowercase hex string.
     #[must_use]
+    #[inline]
     pub fn to_hex(&self) -> NodeIdHex {
         let mut out = [0_u8; 64];
         for (&byte, dst) in self.0.iter().zip(out.as_chunks_mut::<2>().0.iter_mut()) {
-            if let (Some(&hi), Some(&lo)) = (
-                HEX_LUT.get(usize::from(byte >> 4)),
-                HEX_LUT.get(usize::from(byte & 0x0f)),
-            ) {
-                *dst = [hi, lo];
-            }
+            *dst = [hex_nibble_ascii(byte >> 4), hex_nibble_ascii(byte & 0x0f)];
         }
         NodeIdHex(out)
     }

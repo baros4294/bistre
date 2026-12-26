@@ -6,7 +6,7 @@ use serde::de::IgnoredAny;
 
 use crate::NodeRole;
 
-use super::super::{DagNode, NodeId, NodeKind, NodePayload};
+use super::super::{DagNode, InMemoryDag, NodeId, NodeKind, NodePayload};
 use super::summary::MIN_FOLD_SUMMARY_CHARS;
 use super::{FoldBudget, FoldPlan};
 
@@ -179,38 +179,52 @@ pub(super) struct FoldSplit {
     pub retained_tokens: u64,
 }
 
+pub(super) enum FoldPlanDecision {
+    Fits(u64),
+    Unfoldable,
+    Split(FoldSplit),
+}
+
 #[inline]
-fn exceeds_token_budget<F: Fn(&DagNode) -> u64>(
+fn check_token_budget<F: Fn(&DagNode) -> u64>(
     nodes: &[&DagNode],
     limit: u64,
     token_fn: &F,
-) -> bool {
+) -> Result<(), u64> {
     let mut acc = 0_u64;
     for node in nodes {
         acc = acc.saturating_add(token_fn(node));
         if acc > limit {
-            return true;
+            return Ok(());
         }
     }
-    false
+    Err(acc)
+}
+
+fn cumulative_folded_count_from_slots(dag: &InMemoryDag, slots: &[u32]) -> u32 {
+    slots.iter().fold(0_u32, |acc, &slot| {
+        let w = dag.get_meta_by_index(slot).map_or(1, |m| m.folded_weight);
+        acc.saturating_add(w)
+    })
 }
 
 pub(super) fn plan_branch_fold_split<F: Fn(&DagNode) -> u64>(
     active: &[&DagNode],
     budget: &FoldBudget,
     pinned_start: Option<&NodeId>,
+    dag_and_slots: Option<(&InMemoryDag, &[u32])>,
     token_fn: &F,
-) -> Option<FoldSplit> {
+) -> FoldPlanDecision {
     let pin_pos = pinned_start.and_then(|pin| active.iter().position(|n| &n.id == pin));
     let pin_start = pin_pos.unwrap_or(0);
     if budget.max_context_tokens > 0
-        && !exceeds_token_budget(
+        && let Err(total_tokens) = check_token_budget(
             active.get(pin_start..).unwrap_or_default(),
             budget.max_context_tokens,
             token_fn,
         )
     {
-        return None;
+        return FoldPlanDecision::Fits(total_tokens);
     }
     let prefix_end = pin_pos.map_or(0, |pos| {
         let mut end = pos.saturating_add(1);
@@ -225,7 +239,7 @@ pub(super) fn plan_branch_fold_split<F: Fn(&DagNode) -> u64>(
         .map(|n| n.id);
     let foldable = active.get(prefix_end..).unwrap_or_default();
     if foldable.len() < 2 {
-        return None;
+        return FoldPlanDecision::Unfoldable;
     }
     let pinned_tokens = if prefix_end > pin_start {
         sum_tokens(
@@ -241,23 +255,39 @@ pub(super) fn plan_branch_fold_split<F: Fn(&DagNode) -> u64>(
             .max_context_tokens
             .saturating_sub(pinned_tokens.saturating_add(summary_floor_tokens))
     });
-    let (split_idx, kept_tokens) = select_split_index_direct(foldable, budget, tail_cap, token_fn)?;
-    let to_fold = foldable.get(..split_idx)?;
+    let Some((split_idx, kept_tokens)) =
+        select_split_index_direct(foldable, budget, tail_cap, token_fn)
+    else {
+        return FoldPlanDecision::Unfoldable;
+    };
+    let Some(to_fold) = foldable.get(..split_idx) else {
+        return FoldPlanDecision::Unfoldable;
+    };
     if to_fold.is_empty()
         || (to_fold.len() == 1
             && to_fold
                 .first()
                 .is_some_and(|n| n.kind == NodeKind::BranchFold))
     {
-        return None;
+        return FoldPlanDecision::Unfoldable;
     }
-    let folded_branch_head = to_fold.last()?.id;
-    Some(FoldSplit {
+    let Some(last_folded) = to_fold.last() else {
+        return FoldPlanDecision::Unfoldable;
+    };
+    let kept_start = prefix_end.saturating_add(split_idx);
+    let folded_count = match dag_and_slots {
+        Some((dag, slots)) => cumulative_folded_count_from_slots(
+            dag,
+            slots.get(prefix_end..kept_start).unwrap_or_default(),
+        ),
+        None => cumulative_folded_count(to_fold),
+    };
+    FoldPlanDecision::Split(FoldSplit {
         prefix_end,
-        kept_start: prefix_end.saturating_add(split_idx),
+        kept_start,
         fold_ancestor,
-        folded_branch_head,
-        folded_count: cumulative_folded_count(to_fold),
+        folded_branch_head: last_folded.id,
+        folded_count,
         retained_tokens: pinned_tokens.saturating_add(kept_tokens),
     })
 }
@@ -273,7 +303,11 @@ pub fn plan_branch_fold(
     pinned_start: Option<&NodeId>,
     token_fn: impl Fn(&DagNode) -> u64,
 ) -> Option<FoldPlan> {
-    let split = plan_branch_fold_split(active, budget, pinned_start, &token_fn)?;
+    let FoldPlanDecision::Split(split) =
+        plan_branch_fold_split(active, budget, pinned_start, None, &token_fn)
+    else {
+        return None;
+    };
     let to_fold = active.get(split.prefix_end..split.kept_start)?;
     let kept = active.get(split.kept_start..)?;
     Some(FoldPlan {
