@@ -7,7 +7,7 @@ Bistre is a local-first AI client with a pure-Rust engine and a thin Flutter gla
 The Cargo workspace (Rust edition 2024, MSRV 1.100, version `2.8.0`) contains one proc-macro crate, seven runtime crates, and one build/verification tool:
 
 - `crates/bistre-protocol-macros`: zero-dependency proc-macro crate providing `#[derive(SettingSchema)]` and `#[setting(...)]` field attributes for `bistre-protocol` settings parity checks.
-- `crates/bistre-protocol`: shared DTOs, `DiagnosticKey` taxonomy, canonical node/turn/run types, IPC wire frames, and settings schemas. Zero I/O dependencies.
+- `crates/bistre-protocol`: shared DTOs, `DiagnosticKey` taxonomy, canonical node/turn/run types, IPC wire frames, settings schemas, and `display_frame` (Markdown block/inline projection, unified/split diff slicing, and incremental `StreamFrameProjector` deltas). Zero I/O dependencies.
 - `crates/bistre-crypto`: AEAD secret encryption (`chacha20poly1305`), Argon2id key derivation (`argon2`), zeroizing key material (`zeroize`), and OS-backed vault adapters (DPAPI on Windows, Secret Service / keyctl on Linux, Android Keystore bridge via FFI).
 - `crates/bistre-storage`: canonical SQLite Schema v1 persistence (`rusqlite` with bundled modern SQLite and `backup`), WAL single-writer actor with bounded short-lived readers, FTS5 search, attachment blobs, checkpoints, and `rusqlite::backup::Backup` online backups.
 - `crates/bistre-core`: `InProcessEngine`, provider clients, `ParsedHistory` context assembly, `TurnStepSnapshot` per-turn caching, Wallet Shield fixed-point spend accounting, agent harness, tool runtime, MCP client, subagents, skills, cron scheduler, sync archives, and OTA manifest verification.

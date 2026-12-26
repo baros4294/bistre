@@ -38,6 +38,19 @@ pub use dag::{
     DagNode, DagRef, FoldBranchRequest, FoldBudget, FoldOutcome, FoldPlan, InMemoryDag, NodeId,
     NodeKind, NodePayload, PlanScope,
 };
+pub mod display_frame;
+pub use display_frame::{
+    CalloutKind, DISPLAY_FRAME_SCHEMA_VERSION, DiffDisplayFrame, DiffLine, DiffLineKind,
+    DiffSummary, DisplayBlock, DisplayBlockKind, DisplayFrame, DisplayFrameDelta, DisplayFrameOp,
+    DisplayListItem, DisplayRun, DisplayRunKind, DisplayTableCell, RUN_STYLE_BOLD,
+    RUN_STYLE_ITALIC, RUN_STYLE_STRIKE, SplitDiffRow, TextDir, TimelineDeltaOp, TimelineFrameDelta,
+    detect_text_dir, diff_render_rows, project_diff_frame, project_diff_summary,
+};
+#[cfg(feature = "markdown")]
+pub use display_frame::{
+    StreamFrameProjector, diff_display_frames, project_markdown_display_frame,
+    project_markdown_plain_text,
+};
 pub mod markdown_ast;
 #[cfg(feature = "markdown")]
 pub use markdown_ast::parse_markdown_ast;
