@@ -125,13 +125,29 @@ void main() {
       isTrue,
     );
 
+    final emptyUsage = await gateway.contextBreakdown(
+      thread.id,
+      nodesAfterStream.last.id,
+    );
     final usage = await gateway.contextBreakdown(
       thread.id,
       nodesAfterStream.last.id,
       draft: 'a draft of about forty characters long..',
     );
+    final longerUsage = await gateway.contextBreakdown(
+      thread.id,
+      nodesAfterStream.last.id,
+      draft: 'a draft of about forty characters long.. extended with additional words for monotonic estimation',
+    );
     expect(usage.tokensOf('messages'), greaterThan(0));
-    expect(usage.tokensOf('draft'), 10);
+    expect(
+      (
+        emptyUsage.tokensOf('draft'),
+        usage.tokensOf('draft'),
+        longerUsage.tokensOf('draft') > usage.tokensOf('draft'),
+      ),
+      (0, 9, true),
+    );
     expect(
       usage.totalSent,
       usage.categories

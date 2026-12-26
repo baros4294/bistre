@@ -26,7 +26,7 @@ The agent loop (`crates/bistre-core/src/agent/` and `engine/engine_runs*.rs`) ru
 ### Modes and Continuation
 
 - **Chat / Act / Plan**: Threads run in `chat`, `act`, or `plan` mode. Plan mode restricts mutations to read-only inspection and planning tools.
-- **Persistent continuation and goals**: Threads can track an explicit `/goal` objective; background tasks (`background_tasks`) wake the agent when long-running commands finish.
+- **Persistent continuation and background tasks**: Long-running commands tracked in `background_tasks` wake the agent when they finish so threads can continue work across turns without polling.
 - **Steering queue**: Mid-run user messages enqueue into `steering_queue` and inject cleanly between tool steps without aborting in-flight tool execution.
 
 ### Tool Runtime and Trust Presets
