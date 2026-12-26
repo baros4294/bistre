@@ -49,6 +49,7 @@ class _FocusableHorizontalScrollerState
     SingleActivator(LogicalKeyboardKey.end): _HScrollIntent(double.infinity),
   };
 
+  final GlobalKey _scrollViewKey = GlobalKey();
   ScrollController? _owned;
   FocusNode? _focusNode;
   Map<Type, Action<Intent>>? _actions;
@@ -160,6 +161,7 @@ class _FocusableHorizontalScrollerState
   @override
   Widget build(BuildContext context) {
     Widget scrollView = NotificationListener<ScrollMetricsNotification>(
+      key: _scrollViewKey,
       onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
       child: NotificationListener<ScrollNotification>(
         onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
@@ -176,6 +178,7 @@ class _FocusableHorizontalScrollerState
       scrollView = RawScrollbar(
         controller: _ctrl,
         thumbVisibility: _canScroll,
+        fadeDuration: const Duration(milliseconds: 200),
         thumbColor: theme.inkMuted.withValues(alpha: 0.28),
         radius: const Radius.circular(999),
         thickness: 4,
