@@ -61,6 +61,7 @@ jobs:
       desktop_windows: ${{ steps.plan.outputs.desktop_windows }}
       desktop_os_matrix: ${{ steps.plan.outputs.desktop_os_matrix }}
       android: ${{ steps.plan.outputs.android }}
+      android_clippy: ${{ steps.plan.outputs.android_clippy }}
       android_perf: ${{ steps.plan.outputs.android_perf }}
       dart_guard: ${{ steps.plan.outputs.dart_guard }}
       rust_full_workspace: ${{ steps.plan.outputs.rust_full_workspace }}
@@ -159,6 +160,7 @@ jobs:
                 echo "desktop_windows=false"
                 echo 'desktop_os_matrix=[]'
                 echo "android=false"
+                echo "android_clippy=true"
                 echo "android_perf=true"
                 echo "dart_guard=true"
                 echo "rust_full_workspace=true"
@@ -166,7 +168,7 @@ jobs:
                 echo 'impacted_crates=[]'
                 echo "pr_scoped_dispatch=${pr_scoped_dispatch:-false}"
               } >> "$GITHUB_OUTPUT"
-              printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true,"android_perf":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","android_perf":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
+              printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true,"android_clippy":true,"android_perf":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","android_clippy":"true","android_perf":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
               exit 0
             fi
             local fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":2,"label":"ubuntu-24.04, shard 1/2"},{"os":"ubuntu-24.04","shard":2,"shards":2,"label":"ubuntu-24.04, shard 2/2"},{"os":"windows-2025","shard":1,"shards":4,"label":"windows-2025, shard 1/4"},{"os":"windows-2025","shard":2,"shards":4,"label":"windows-2025, shard 2/4"},{"os":"windows-2025","shard":3,"shards":4,"label":"windows-2025, shard 3/4"},{"os":"windows-2025","shard":4,"shards":4,"label":"windows-2025, shard 4/4"}]'
@@ -184,6 +186,7 @@ jobs:
               echo "desktop_windows=true"
               echo 'desktop_os_matrix=["ubuntu-24.04","windows-2025"]'
               echo "android=true"
+              echo "android_clippy=true"
               echo "android_perf=true"
               echo "dart_guard=true"
               echo "rust_full_workspace=true"
@@ -191,7 +194,7 @@ jobs:
               echo 'impacted_crates=[]'
               echo "pr_scoped_dispatch=false"
             } >> "$GITHUB_OUTPUT"
-            printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","packaging-validate","rust-linux","rust-windows","ffi-roundtrip","flutter-test-linux","flutter-desktop-linux","flutter-desktop-windows","android-arm64-16kb"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true,"android_perf":true},"outputs":{"security":"true","packaging":"true","rust_linux":"true","rust_windows":"true","rust_test":"true","ffi_roundtrip":"true","flutter":"true","desktop_linux":"true","desktop_windows":"true","android":"true","android_perf":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
+            printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","packaging-validate","rust-linux","rust-windows","ffi-roundtrip","flutter-test-linux","flutter-desktop-linux","flutter-desktop-windows","android-arm64-16kb"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true,"android_clippy":true,"android_perf":true},"outputs":{"security":"true","packaging":"true","rust_linux":"true","rust_windows":"true","rust_test":"true","ffi_roundtrip":"true","flutter":"true","desktop_linux":"true","desktop_windows":"true","android":"true","android_clippy":"true","android_perf":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
             exit 0
           }
           if [ "${INPUT_FULL:-false}" = "true" ]; then
@@ -612,7 +615,7 @@ jobs:
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           components: ${{ runner.os == 'Linux' && 'rustfmt,clippy' || 'clippy' }}
-          target: ${{ runner.os == 'Linux' && needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true') && 'x86_64-pc-windows-gnu' || '' }}
+          target: ${{ runner.os == 'Linux' && format('{0}{1}{2}', (needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true')) && 'x86_64-pc-windows-gnu' || '', (needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true') && needs.plan.outputs.android_clippy == 'true') && ',' || '', needs.plan.outputs.android_clippy == 'true' && 'x86_64-linux-android' || '') || '' }}
           cache-shared-key: rust-lint-v2-${{ matrix.os }}
           cache-workspace-crates: "false"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
@@ -628,6 +631,28 @@ jobs:
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-win32
             echo "::endgroup::"
           fi
+      - name: Prepare writable Android SDK cache directories (Android Clippy)
+        if: runner.os == 'Linux' && needs.plan.outputs.android_clippy == 'true'
+        shell: bash
+        run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
+      - name: Restore pinned Android SDK and NDK cache (Android Clippy)
+        id: ndk-cache
+        if: runner.os == 'Linux' && needs.plan.outputs.android_clippy == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /usr/local/lib/android/sdk/platforms/android-${{ env.ANDROID_COMPILE_SDK }}
+            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
+            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
+          key: android-sdk-v3-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
+      - name: Provision Android SDK API 36 and pinned NDK r30 (Android Clippy)
+        if: runner.os == 'Linux' && needs.plan.outputs.android_clippy == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::Provision Android SDK & NDK"
+          bash .github/scripts/provision-android-sdk.sh
+          echo "::endgroup::"
       - name: Run Rust format, clippy, deny, and boundary checks
         shell: bash
         env:
@@ -635,6 +660,7 @@ jobs:
           RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}
           IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}
           RUN_WINDOWS_CROSS_CHECK: ${{ runner.os == 'Linux' && needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true') }}
+          RUN_ANDROID_CLIPPY: ${{ runner.os == 'Linux' && needs.plan.outputs.android_clippy == 'true' }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -792,6 +818,20 @@ jobs:
             elif [ "$RUNNER_OS_NAME" = "Linux" ]; then
               printf 'Clippy (Windows Cross-Check)\tskip\t0\tcargo clippy --locked --target x86_64-pc-windows-gnu --workspace --all-targets -- -D warnings\tnative Windows lint runs\n' > "${par_dir}/clippy_win_ws.tsv"
             fi
+            if [ "$rc_clippy" -ne 0 ]; then
+              exit "$rc_clippy"
+            fi
+            if [ "${RUN_ANDROID_CLIPPY:-false}" = "true" ]; then
+              tc="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+              run_par_gate "clippy_android" "Android Rust Clippy (x86_64)" "cargo clippy --locked --target x86_64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi --features bistre-ffi/in-process-engine -- -D warnings" \
+                env \
+                  "CC_x86_64_linux_android=${tc}/x86_64-linux-android29-clang" \
+                  "AR_x86_64_linux_android=${tc}/llvm-ar" \
+                  "CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=${tc}/x86_64-linux-android29-clang" \
+                  cargo clippy --locked --target x86_64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi --features bistre-ffi/in-process-engine -- -D warnings || rc_clippy=$?
+            elif [ "$RUNNER_OS_NAME" = "Linux" ]; then
+              printf 'Android Rust Clippy (x86_64)\tskip\t0\tcargo clippy --locked --target x86_64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi --features bistre-ffi/in-process-engine -- -D warnings\tnot impacted\n' > "${par_dir}/clippy_android.tsv"
+            fi
             exit "$rc_clippy"
           ) &
           pid_clippy=$!
@@ -833,6 +873,7 @@ jobs:
           emit_par "heavy_tests_check" "Check heavy-tests compilation (cargo check --tests)" "$rc_clippy"
           emit_par "clippy_win_ws" "Clippy Windows cross-check (x86_64-pc-windows-gnu)" "$rc_clippy"
           emit_par "clippy_win_ffi" "Clippy Windows cross-check bistre-ffi (in-process-engine)" "$rc_clippy"
+          emit_par "clippy_android" "Clippy Android x86_64 (bistre-crypto, bistre-core, bistre-ffi)" "$rc_clippy"
           emit_par "cargo_deny" "Supply-chain audit (cargo deny)" "$rc_deny"
           emit_par "crate_bounds" "Check forbidden dependency leaks (cargo tree)" "$rc_bounds"
           emit_par "ffi_iso" "Verify desktop IPC-only FFI isolation" "$rc_ffi_iso"
@@ -2197,11 +2238,11 @@ jobs:
       - name: Setup Rust toolchain and Android x86_64 cache
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          components: clippy,rust-src
+          components: rust-src
           target: x86_64-linux-android
           cache-shared-key: android-x64-v1
           cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
       - name: Setup Flutter SDK
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
@@ -2225,8 +2266,18 @@ jobs:
           echo "::group::Provision Android SDK & NDK"
           bash .github/scripts/provision-android-sdk.sh
           echo "::endgroup::"
-      - name: Run Clippy for Android code paths (x86_64)
+      - name: Restore cached ColoredBox floor APK
+        id: coloredbox-floor-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bistre-ci/coloredbox-floor-x86_64-release.apk
+          key: coloredbox-floor-apk-v1-${{ runner.os }}-flutter${{ env.FLUTTER_VERSION }}-api${{ env.ANDROID_COMPILE_SDK }}-ndk${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties') }}
+      - name: Build Android x86_64 emulator release APK and prepare emulator image in parallel
+        working-directory: apps/bistre_app
         shell: bash
+        env:
+          BISTRE_ALLOW_DEBUG_SIGNING: "1"
+          COLOREDBOX_FLOOR_CACHE_HIT: ${{ steps.coloredbox-floor-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -2235,40 +2286,6 @@ jobs:
           fail_log="${ci_dir}/failure.log"
           : > "$gates_tsv"
           : > "$fail_log"
-          tc="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          export CC_x86_64_linux_android="${tc}/x86_64-linux-android29-clang"
-          export AR_x86_64_linux_android="${tc}/llvm-ar"
-          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="${tc}/x86_64-linux-android29-clang"
-          t0="$(date +%s)"
-          log_tmp="$(mktemp)"
-          trap 'rm -f "$log_tmp"' EXIT
-          echo "::group::Clippy x86_64-linux-android"
-          set +e
-          cargo clippy --locked --target x86_64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi \
-            --features bistre-ffi/in-process-engine -- -D warnings 2>&1 | tee "$log_tmp"
-          rc="${PIPESTATUS[0]}"
-          set -e
-          echo "::endgroup::"
-          t1="$(date +%s)"
-          dur=$((t1 - t0))
-          if [ "$rc" -eq 0 ]; then
-            printf 'Android Rust Clippy (x86_64)\tpass\t%s\tcargo clippy --locked --target x86_64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi --features bistre-ffi/in-process-engine -- -D warnings\tok\n' "$dur" >> "$gates_tsv"
-          else
-            printf 'Android Rust Clippy (x86_64)\tfail\t%s\tcargo clippy --locked --target x86_64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi --features bistre-ffi/in-process-engine -- -D warnings\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
-            tail -n 60 "$log_tmp" > "$fail_log"
-            exit "$rc"
-          fi
-      - name: Build Android x86_64 emulator release APK and prepare emulator image in parallel
-        working-directory: apps/bistre_app
-        shell: bash
-        env:
-          BISTRE_ALLOW_DEBUG_SIGNING: "1"
-        run: |
-          set -euo pipefail
-          ci_dir="${RUNNER_TEMP}/bistre-ci"
-          mkdir -p "$ci_dir"
-          gates_tsv="${ci_dir}/gates.tsv"
-          fail_log="${ci_dir}/failure.log"
           t0="$(date +%s)"
           apk_log="$(mktemp)"
           emu_prep_log="$(mktemp)"
@@ -2283,38 +2300,43 @@ jobs:
             set -euo pipefail
             bash ../../.github/scripts/build-android-ffi.sh x86_64
             bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 --split-debug-info=build/debug-info-x64
-            # Build bare ColoredBox x86_64 release APK for same-runner SwiftShader floor calibration.
-            floor_dir="${ci_dir}/coloredbox-floor"
-            rm -rf "$floor_dir"
-            flutter create --no-pub --platforms=android --org dev.bistre --project-name coloredbox_floor "$floor_dir"
-            printf '%s\n' \
-              'name: coloredbox_floor' \
-              'description: Bare ColoredBox floor probe for Android emulator perf calibration.' \
-              'publish_to: none' \
-              'version: 1.0.0+1' \
-              'environment:' \
-              '  sdk: ">=3.0.0 <4.0.0"' \
-              'dependencies:' \
-              '  flutter:' \
-              '    sdk: flutter' \
-              > "${floor_dir}/pubspec.yaml"
-            printf '%s\n' \
-              "import 'package:flutter/widgets.dart';" \
-              '' \
-              'void main() => runApp(const ColoredBox(color: Color(0xFFFAF6EE)));' \
-              > "${floor_dir}/lib/main.dart"
-            cp -f android/gradle/wrapper/gradle-wrapper.properties "${floor_dir}/android/gradle/wrapper/gradle-wrapper.properties"
-            sed -i \
-              -e "s/compileSdk = flutter.compileSdkVersion/compileSdk = ${ANDROID_COMPILE_SDK}/" \
-              -e "s/ndkVersion = flutter.ndkVersion/ndkVersion = \"${ANDROID_NDK_VERSION}\"/" \
-              -e "s/minSdk = flutter.minSdkVersion/minSdk = 29/" \
-              -e "s/targetSdk = flutter.targetSdkVersion/targetSdk = ${ANDROID_COMPILE_SDK}/" \
-              "${floor_dir}/android/app/build.gradle.kts"
-            (
-              cd "$floor_dir"
-              flutter pub get --offline || bash "${GITHUB_WORKSPACE}/.github/scripts/with-download-retry.sh" flutter pub get
-              bash "${GITHUB_WORKSPACE}/.github/scripts/with-download-retry.sh" flutter build apk --release --target-platform android-x64
-            )
+            if [ "${COLOREDBOX_FLOOR_CACHE_HIT:-}" = "true" ] && [ -s "${ci_dir}/coloredbox-floor-x86_64-release.apk" ]; then
+              echo "Using cached ColoredBox floor APK: ${ci_dir}/coloredbox-floor-x86_64-release.apk"
+            else
+              # Build bare ColoredBox x86_64 release APK for same-runner SwiftShader floor calibration.
+              floor_dir="${ci_dir}/coloredbox-floor"
+              rm -rf "$floor_dir"
+              flutter create --no-pub --platforms=android --org dev.bistre --project-name coloredbox_floor "$floor_dir"
+              printf '%s\n' \
+                'name: coloredbox_floor' \
+                'description: Bare ColoredBox floor probe for Android emulator perf calibration.' \
+                'publish_to: none' \
+                'version: 1.0.0+1' \
+                'environment:' \
+                '  sdk: ">=3.0.0 <4.0.0"' \
+                'dependencies:' \
+                '  flutter:' \
+                '    sdk: flutter' \
+                > "${floor_dir}/pubspec.yaml"
+              printf '%s\n' \
+                "import 'package:flutter/widgets.dart';" \
+                '' \
+                'void main() => runApp(const ColoredBox(color: Color(0xFFFAF6EE)));' \
+                > "${floor_dir}/lib/main.dart"
+              cp -f android/gradle/wrapper/gradle-wrapper.properties "${floor_dir}/android/gradle/wrapper/gradle-wrapper.properties"
+              sed -i \
+                -e "s/compileSdk = flutter.compileSdkVersion/compileSdk = ${ANDROID_COMPILE_SDK}/" \
+                -e "s/ndkVersion = flutter.ndkVersion/ndkVersion = \"${ANDROID_NDK_VERSION}\"/" \
+                -e "s/minSdk = flutter.minSdkVersion/minSdk = 29/" \
+                -e "s/targetSdk = flutter.targetSdkVersion/targetSdk = ${ANDROID_COMPILE_SDK}/" \
+                "${floor_dir}/android/app/build.gradle.kts"
+              (
+                cd "$floor_dir"
+                flutter pub get --offline || bash "${GITHUB_WORKSPACE}/.github/scripts/with-download-retry.sh" flutter pub get
+                bash "${GITHUB_WORKSPACE}/.github/scripts/with-download-retry.sh" flutter build apk --release --target-platform android-x64
+              )
+              cp -f "${ci_dir}/coloredbox-floor/build/app/outputs/flutter-apk/app-release.apk" "${ci_dir}/coloredbox-floor-x86_64-release.apk"
+            fi
           ) >"$apk_log" 2>&1 &
           pid_apk=$!
 
@@ -2332,7 +2354,7 @@ jobs:
           dur=$((t1 - t0))
           if [ "$rc_apk" -eq 0 ] && [ "$rc_emu_prep" -eq 0 ]; then
             cp -f build/app/outputs/flutter-apk/app-release.apk "${ci_dir}/app-x86_64-release.apk"
-            cp -f "${ci_dir}/coloredbox-floor/build/app/outputs/flutter-apk/app-release.apk" "${ci_dir}/coloredbox-floor-x86_64-release.apk"
+            test -s "${ci_dir}/coloredbox-floor-x86_64-release.apk"
             printf 'Build x86_64 Emulator APK\tpass\t%s\tcd apps/bistre_app && flutter build apk --release --target-platform android-x64\tok\n' "$dur" >> "$gates_tsv"
           elif [ "$rc_apk" -ne 0 ]; then
             printf 'Build x86_64 Emulator APK\tfail\t%s\tcd apps/bistre_app && flutter build apk --release --target-platform android-x64\texit %s\n' "$dur" "$rc_apk" >> "$gates_tsv"
@@ -2343,6 +2365,12 @@ jobs:
             tail -n 60 "$emu_prep_log" > "$fail_log"
             exit "$rc_emu_prep"
           fi
+      - name: Save cached ColoredBox floor APK on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.coloredbox-floor-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bistre-ci/coloredbox-floor-x86_64-release.apk
+          key: coloredbox-floor-apk-v1-${{ runner.os }}-flutter${{ env.FLUTTER_VERSION }}-api${{ env.ANDROID_COMPILE_SDK }}-ndk${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties') }}
       - name: Restore Android perf main_best_delta baseline cache
         id: android-perf-baseline-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
