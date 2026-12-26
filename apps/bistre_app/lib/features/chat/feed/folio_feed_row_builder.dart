@@ -283,11 +283,10 @@ Widget _buildPassageItem(
 ) {
   final ctrl = rowCtx.controller;
   final id = node.id;
-  final idle = !ctrl.isStreaming;
   final isAst = row.kind == 'assistant_turn' || row.role == 'assistant';
   final text = row.body;
-  final astIdle = isAst && idle;
-  final hasBody = text.trim().isNotEmpty;
+  final actions = row.actions.toSet();
+  bool has(String action) => actions.contains(action);
   final mutations = ctrl.messageMutationController;
   final branches = ctrl.threadBranchController;
   final transfers = ctrl.threadTransferController;
@@ -310,32 +309,37 @@ Widget _buildPassageItem(
     reduceMotionOverride: ctrl.reduceMotionOverride,
     // No hover on touch phones: the newest turns show their actions; desktop uses hover/focus reveal.
     showActionsAtRest: rowCtx.isPhoneTouch && index + 2 >= rowCtx.itemCount,
-    onCopy: () => unawaited(ctrl.copyText(text)),
+    onCopy: _asyncWhen(has('copy'), () => ctrl.copyText(text)),
     onCopyPlain: _asyncWhen(
-      hasBody,
+      has('copy_plain'),
       () => ctrl.copyText(markdownToPlainText(text)),
     ),
     onBranchNewChat: _asyncWhen(
-      idle,
+      has('branch_new_chat'),
       () => ctrl.threadController.branchIntoNewChat(id),
     ),
     onSaveAsSkill: _asyncWhen(
-      isAst && hasBody,
+      has('save_skill'),
       () => ctrl.libraryController.saveReplyAsSkill(node),
     ),
     onCopyCode: ctrl.copyCode,
     onSaveCode: rowCtx.onSaveCode,
-    onReply: () => rowCtx.onReplyToPassage(text),
+    onReply: has('reply') ? () => rowCtx.onReplyToPassage(text) : null,
     onQuoteThinking: rowCtx.onReplyToPassage,
     onToggleContextPin: _asyncWhen(
-      idle,
+      has('pin_context'),
       () => branches.toggleContextStartPin(id),
     ),
     isPinnedReply: row.style.isPinnedReply,
-    onTogglePinReply: () => unawaited(branches.togglePinNode(id)),
-    onInspectTurnDetails: () => transfers.openTurnDetails(node),
+    onTogglePinReply: _asyncWhen(
+      has('pin_reply'),
+      () => branches.togglePinNode(id),
+    ),
+    onInspectTurnDetails: has('inspect_turn')
+        ? () => transfers.openTurnDetails(node)
+        : null,
     onTranslate: _asyncWhen(
-      hasBody && idle,
+      has('translate'),
       () => mutations.translateMessage(node),
     ),
     sources: isAst ? branches.groundingFor(id) : const [],
@@ -344,31 +348,33 @@ Widget _buildPassageItem(
     onRewindCheckpoint: rowCtx.onRewindCheckpoint,
     speakingNodeIdListenable: ctrl.speakingNodeIdNotifier,
     onSpeak: _asyncWhen(
-      isAst,
+      has('speak'),
       () => ctrl.voiceController.speakAssistantMessage(id, text),
     ),
-    onEditResend: row.role == 'user' && idle
+    onEditResend: !isAst && row.role == 'user' && has('edit')
         ? (e) => mutations.editUserMessageAndResend(id, e)
         : null,
-    onEditReply: astIdle ? (e) => mutations.editReplyAsNewVersion(id, e) : null,
+    onEditReply: isAst && has('edit')
+        ? (e) => mutations.editReplyAsNewVersion(id, e)
+        : null,
     isExcluded: row.style.isExcluded,
-    onToggleExcluded: _asyncWhen(idle, () => mutations.toggleNodeExcluded(id)),
+    onToggleExcluded: _asyncWhen(
+      has('toggle_exclude'),
+      () => mutations.toggleNodeExcluded(id),
+    ),
     controller: ctrl,
     onRegenerate: _asyncWhen(
-      idle,
+      has('regenerate'),
       () => isAst
           ? ctrl.regenerateFromAssistantNode(node)
           : mutations.regenerateFromUserNode(node),
     ),
-    onRegenerateWithModel: astIdle
+    onRegenerateWithModel: has('regenerate_with_model')
         ? (p, m) =>
               ctrl.regenerateFromAssistantNode(node, providerId: p, modelId: m)
         : null,
-    onContinue: _asyncWhen(
-      astIdle && row.style.isIncomplete,
-      () => mutations.continueTurn(node),
-    ),
-    onDelete: _asyncWhen(idle, () => mutations.deleteMessageNode(id)),
+    onContinue: _asyncWhen(has('continue'), () => mutations.continueTurn(node)),
+    onDelete: _asyncWhen(has('delete'), () => mutations.deleteMessageNode(id)),
     onBranchDelta: branchInfo == null
         ? null
         : (d) => rowCtx.onSelectBranch(branchInfo.parentKey, d),

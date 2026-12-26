@@ -180,7 +180,8 @@ fn finalize_collected_turn(
         .get(anchor_idx)
         .and_then(Option::as_ref)
         .is_some();
-    let actions = assistant_actions(kind, !req.is_streaming, style.is_incomplete, has_pager);
+    let has_body = !anchor.content.trim().is_empty();
+    let actions = assistant_actions(kind, style, !req.is_streaming, has_pager, has_body);
 
     let row = RenderRow {
         key: format!("row:node:{}", anchor.id),
@@ -360,10 +361,18 @@ pub(super) fn standalone_actions(
     kind: RenderRowKind,
     idle: bool,
     has_pager: bool,
+    has_body: bool,
 ) -> Vec<RenderRowAction> {
     match kind {
         RenderRowKind::UserMessage => {
-            let mut a = vec![RenderRowAction::Copy, RenderRowAction::PinReply];
+            let mut a = vec![
+                RenderRowAction::Copy,
+                RenderRowAction::PinReply,
+                RenderRowAction::InspectTurn,
+            ];
+            if has_body {
+                a.push(RenderRowAction::CopyPlain);
+            }
             if has_pager {
                 a.push(RenderRowAction::BranchSwitch);
             }
@@ -374,7 +383,11 @@ pub(super) fn standalone_actions(
                     RenderRowAction::Delete,
                     RenderRowAction::PinContext,
                     RenderRowAction::ToggleExclude,
+                    RenderRowAction::BranchNewChat,
                 ]);
+                if has_body {
+                    a.push(RenderRowAction::Translate);
+                }
             }
             a
         }
@@ -384,14 +397,24 @@ pub(super) fn standalone_actions(
 
 fn assistant_actions(
     kind: RenderRowKind,
+    style: RenderRowStyle,
     idle: bool,
-    is_incomplete: bool,
     has_pager: bool,
+    has_body: bool,
 ) -> Vec<RenderRowAction> {
     if kind != RenderRowKind::AssistantTurn {
         return Vec::new();
     }
-    let mut a = vec![RenderRowAction::Copy, RenderRowAction::PinReply];
+    let mut a = vec![
+        RenderRowAction::Copy,
+        RenderRowAction::PinReply,
+        RenderRowAction::Reply,
+        RenderRowAction::Speak,
+        RenderRowAction::InspectTurn,
+    ];
+    if has_body {
+        a.extend([RenderRowAction::CopyPlain, RenderRowAction::SaveSkill]);
+    }
     if has_pager {
         a.push(RenderRowAction::BranchSwitch);
     }
@@ -399,11 +422,16 @@ fn assistant_actions(
         a.extend([
             RenderRowAction::Edit,
             RenderRowAction::Regenerate,
+            RenderRowAction::RegenerateWithModel,
             RenderRowAction::Delete,
             RenderRowAction::PinContext,
             RenderRowAction::ToggleExclude,
+            RenderRowAction::BranchNewChat,
         ]);
-        if is_incomplete {
+        if has_body {
+            a.push(RenderRowAction::Translate);
+        }
+        if style.is_incomplete {
             a.push(RenderRowAction::Continue);
         }
     }

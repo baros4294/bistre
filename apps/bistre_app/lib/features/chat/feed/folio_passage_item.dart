@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_action_row.dart';
+import '../../../design/controls/bistre_haptics.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/overlays/context_menu.dart';
@@ -102,7 +103,7 @@ class PassageItem extends StatefulWidget {
   final bool showBottomDivider, reduceMotionOverride, showActionsAtRest;
   final bool isSpeaking, isExcluded, isComparingBranch;
   final ValueNotifier<String?>? speakingNodeIdListenable;
-  final VoidCallback onCopy, onReply;
+  final VoidCallback? onCopy, onReply;
   final VoidCallback? onCopyPlain, onBranchNewChat, onSaveAsSkill;
   final VoidCallback? onToggleContextPin,
       onTogglePinReply,
@@ -172,7 +173,7 @@ class _PassageItemState extends State<PassageItem>
   }
 
   void _copyMessage() {
-    widget.onCopy();
+    widget.onCopy?.call();
     flashCopied();
   }
 
@@ -731,13 +732,14 @@ class _PassageItemState extends State<PassageItem>
       [
         if (!isAssistant && widget.onEditResend != null && !editing)
           ?btn(BistreUiIcon.edit, L10nKey.chatActionEdit, _startEdit, size: 14),
-        ?btn(
-          copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
-          copiedFeedback ? L10nKey.chatActionCopied : L10nKey.chatActionCopy,
-          _copyMessage,
-          size: 14,
-          color: copiedFeedback ? theme.accentBrass : null,
-        ),
+        if (widget.onCopy != null)
+          ?btn(
+            copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
+            copiedFeedback ? L10nKey.chatActionCopied : L10nKey.chatActionCopy,
+            _copyMessage,
+            size: 14,
+            color: copiedFeedback ? theme.accentBrass : null,
+          ),
         if (widget.onSpeak case final onSpeak?)
           buildPassageSpeakButton(
             widget.node.id,
@@ -776,21 +778,31 @@ class _PassageItemState extends State<PassageItem>
               active: false,
               expanded: false,
             ),
-        if (_moreActionsOpen)
-          ...buildPassageMoreActions(
-            l10n,
-            w: widget,
-            theme: theme,
-            editing: editing,
-            onStartEdit: _startEdit,
+        if (!editing)
+          BistreOverflowMenuButton(
+            semanticsLabel: l10n.t(L10nKey.chatActionMore),
+            dimension: 28,
+            reduceMotionOverride: widget.reduceMotionOverride,
+            onOpenChanged: (open) {
+              if (_moreActionsOpen != open && mounted) {
+                setState(() => _moreActionsOpen = open);
+              }
+            },
+            menuBuilder: (_, close) => contextMenuEntryList(
+              buildPassageMenuEntries(
+                w: widget,
+                l10n: l10n,
+                onStartEdit: _startEdit,
+                onRegenerateWithModel: _openModelPicker(phone),
+              ),
+              (e) {
+                if (e.destructive) BistreHaptics.destructive();
+                close(immediate: true);
+                e.onSelected!();
+              },
+              autofocusFirst: true,
+            ),
           ),
-        ?btn(
-          _moreActionsOpen ? BistreUiIcon.chevronEnd : BistreUiIcon.sliders,
-          L10nKey.chatActionMore,
-          () => setState(() => _moreActionsOpen = !_moreActionsOpen),
-          active: _moreActionsOpen,
-          expanded: _moreActionsOpen,
-        ),
       ],
       alignment: phone ? WrapAlignment.start : WrapAlignment.end,
       center: true,
