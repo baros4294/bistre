@@ -253,7 +253,7 @@ pub(crate) fn extract_sources_from_tool_call(
                         .next()
                         .unwrap_or("")
                         .trim_end_matches([')', ']', ',', '.']);
-                    let title_raw = before.trim_end_matches([':', '-', '(', '[']).trim();
+                    let title_raw = before.trim().trim_end_matches([':', '-', '(', '[']).trim();
                     let title = title_raw
                         .split_once(". ")
                         .filter(|(num, _)| num.chars().all(|c| c.is_ascii_digit()))

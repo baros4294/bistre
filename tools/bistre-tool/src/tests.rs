@@ -1429,3 +1429,76 @@ fn doc_checks_flag_deleted_spec_and_adr_citations() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn orphaned_rust_file_check_accepts_reachable_and_flags_unreferenced_files() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_orphan_rs_test")?;
+    crate::io_util::write_string(
+        &root.join("crates/demo/src/lib.rs"),
+        concat!(
+            "mod alpha;\n",
+            "mod nested;\n",
+            "#[cfg(test)]\n#[path = \"alpha_tests.rs\"]\nmod alpha_tests;\n",
+            "include!(\"generated_part.rs\");\n",
+        ),
+    )?;
+    crate::io_util::write_string(&root.join("crates/demo/src/alpha.rs"), "pub fn a() {}\n")?;
+    crate::io_util::write_string(&root.join("crates/demo/src/alpha_tests.rs"), "fn t() {}\n")?;
+    crate::io_util::write_string(
+        &root.join("crates/demo/src/nested/mod.rs"),
+        "pub mod leaf;\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("crates/demo/src/nested/leaf.rs"),
+        "pub fn l() {}\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("crates/demo/src/generated_part.rs"),
+        "pub const G: u32 = 1;\n",
+    )?;
+    crate::io_util::write_string(&root.join("crates/demo/src/bin/cli.rs"), "fn main() {}\n")?;
+    crate::io_util::write_string(
+        &root.join("tools/demo-tool/src/main.rs"),
+        "mod helper;\nfn main() {}\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("tools/demo-tool/src/helper.rs"),
+        "pub fn h() {}\n",
+    )?;
+
+    let mut clean = Vec::new();
+    crate::orphan_checks::check_orphaned_rust_files(&root, &mut clean);
+    assert!(clean.is_empty(), "expected zero findings, got: {clean:?}");
+
+    crate::io_util::write_string(
+        &root.join("crates/demo/src/orphan.rs"),
+        "mod transitive_orphan;\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("crates/demo/src/orphan/transitive_orphan.rs"),
+        "pub fn dead() {}\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("tools/demo-tool/src/dead_tests.rs"),
+        "fn never_compiled() {}\n",
+    )?;
+
+    let mut dirty = Vec::new();
+    crate::orphan_checks::check_orphaned_rust_files(&root, &mut dirty);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(dirty.len(), 3, "expected 3 orphan findings, got: {dirty:?}");
+    assert!(dirty.iter().all(|f| f.rule == "orphaned-rust-file"));
+    assert!(dirty.iter().any(|f| f.file == "crates/demo/src/orphan.rs"));
+    assert!(
+        dirty
+            .iter()
+            .any(|f| f.file == "crates/demo/src/orphan/transitive_orphan.rs")
+    );
+    assert!(
+        dirty
+            .iter()
+            .any(|f| f.file == "tools/demo-tool/src/dead_tests.rs")
+    );
+    Ok(())
+}
