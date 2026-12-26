@@ -14,6 +14,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import 'provider_model_config_row.dart' show ProviderFieldRow;
+import 'provider_verify_helper.dart';
 
 /// Providers → Advanced sub-page:
 /// - API format / custom dialect, endpoint path override, auth header mode
@@ -61,11 +62,21 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
     super.initState();
     _cfg = widget.initialConfig;
     _endpointCtrl.text = _cfg.endpointPathOverride;
+    widget.headersCtrl.addListener(_onOverridesChanged);
+    widget.bodyCtrl.addListener(_onOverridesChanged);
   }
 
   @override
   void didUpdateWidget(covariant ProviderAdvancedSubpage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.headersCtrl != widget.headersCtrl) {
+      oldWidget.headersCtrl.removeListener(_onOverridesChanged);
+      widget.headersCtrl.addListener(_onOverridesChanged);
+    }
+    if (oldWidget.bodyCtrl != widget.bodyCtrl) {
+      oldWidget.bodyCtrl.removeListener(_onOverridesChanged);
+      widget.bodyCtrl.addListener(_onOverridesChanged);
+    }
     final providerSwitched = oldWidget.provider.id != widget.provider.id;
     final justLoaded = !oldWidget.configLoaded && widget.configLoaded;
     if (providerSwitched || justLoaded) {
@@ -78,8 +89,35 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
 
   @override
   void dispose() {
+    widget.headersCtrl.removeListener(_onOverridesChanged);
+    widget.bodyCtrl.removeListener(_onOverridesChanged);
     disposeNotifiers([_endpointCtrl, _endpointFocus]);
     super.dispose();
+  }
+
+  void _onOverridesChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _saveOverrides(BistreLocalizationController l10n) {
+    if (!widget.configLoaded) return;
+    if (validateProviderHeadersJson(widget.headersCtrl.text, l10n) != null) {
+      widget.headersFocus.requestFocus();
+      setState(() {});
+      return;
+    }
+    if (validateProviderBodyJson(widget.bodyCtrl.text, l10n) != null) {
+      widget.bodyFocus.requestFocus();
+      setState(() {});
+      return;
+    }
+    unawaited(
+      widget.controller.saveProviderOverrides(
+        providerId: widget.provider.id,
+        headersJson: widget.headersCtrl.text,
+        bodyJson: widget.bodyCtrl.text,
+      ),
+    );
   }
 
   void _patch(ProviderAdvancedConfig next) => unawaited(_persist(next));
@@ -137,6 +175,14 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
       reduceMotionOverride: ctrl.reduceMotionOverride,
       onChanged: (v) => _patch(patch(v)),
     );
+
+    final headersError = validateProviderHeadersJson(
+      widget.headersCtrl.text,
+      l10n,
+    );
+    final bodyError = validateProviderBodyJson(widget.bodyCtrl.text, l10n);
+    final canSaveOverrides =
+        loaded && headersError == null && bodyError == null;
 
     final sections = <Widget>[
       BistreSettingsSection(
@@ -319,6 +365,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
             controller: widget.headersCtrl,
             focusNode: widget.headersFocus,
             placeholder: l10n.t(L10nKey.providerHeadersPlaceholder),
+            errorText: headersError,
             maxLines: 3,
             technical: true,
           ),
@@ -327,21 +374,15 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
             controller: widget.bodyCtrl,
             focusNode: widget.bodyFocus,
             placeholder: l10n.t(L10nKey.providerExtraBodyPlaceholder),
+            errorText: bodyError,
             maxLines: 3,
             technical: true,
             bottomExtra: EngravedButton(
+              key: const Key('provider_overrides_save'),
               label: l10n.t(L10nKey.threadSave),
               primary: true,
               compact: true,
-              onPressed: !loaded
-                  ? null
-                  : () => unawaited(
-                      ctrl.saveProviderOverrides(
-                        providerId: p.id,
-                        headersJson: widget.headersCtrl.text,
-                        bodyJson: widget.bodyCtrl.text,
-                      ),
-                    ),
+              onPressed: canSaveOverrides ? () => _saveOverrides(l10n) : null,
             ).align(AlignmentDirectional.centerEnd),
           ),
         ],

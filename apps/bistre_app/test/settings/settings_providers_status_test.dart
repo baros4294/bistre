@@ -617,6 +617,145 @@ void main() {
     },
   );
 
+  testWidgets('Pressing Enter in ProviderApiKeyVaultCard saves non-empty key', (
+    t,
+  ) async {
+    final gw = wireShareCodeGateway();
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    final apiKeyCtrl = TextEditingController();
+    final apiKeyFocus = FocusNode();
+    var reloaded = 0;
+    addTearDown(() async {
+      apiKeyCtrl.dispose();
+      apiKeyFocus.dispose();
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_enter_save_key');
+
+    await pumpFresh(
+      t,
+      ProviderApiKeyVaultCard(
+        controller: ctrl,
+        provider: _syntheticProvider(id: 'openai', isReady: false),
+        storedKeys: const <String>[],
+        revealedIndices: const <int>{},
+        apiKeyCtrl: apiKeyCtrl,
+        apiKeyFocus: apiKeyFocus,
+        showKey: false,
+        autoFetchModels: false,
+        onToggleShowKey: () {},
+        onToggleRevealIndex: (_) {},
+        onFlushUnsavedConfig: () async {},
+        onReloadStoredKeys: () async => reloaded++,
+        onClearRevealed: () {},
+      ),
+      size: const Size(640, 600),
+      settle: true,
+    );
+
+    final input = find.byKey(const Key('provider_api_key_input'));
+    expect(t.widget<QuillInput>(input).submitOnEnter, isTrue);
+
+    await t.enterText(_in(input, find.byType(EditableText)), 'sk-enter-9988');
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pumpAndSettle();
+
+    expect(gw.callsTo('setProviderApiKey'), hasLength(1));
+    expect(reloaded, 1);
+    expect(apiKeyCtrl.text, isEmpty);
+  });
+
+  testWidgets(
+    'ProviderAdvancedSubpage rejects malformed headers and extra body JSON inline',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      final headersCtrl = TextEditingController();
+      final bodyCtrl = TextEditingController();
+      final headersFocus = FocusNode();
+      final bodyFocus = FocusNode();
+      addTearDown(() async {
+        headersCtrl.dispose();
+        bodyCtrl.dispose();
+        headersFocus.dispose();
+        bodyFocus.dispose();
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_adv_json_validation');
+
+      final provider = ctrl.providers.firstWhere((p) => p.id == 'openai');
+      final l10n = await pumpFresh(
+        t,
+        SingleChildScrollView(
+          child: ProviderAdvancedSubpage(
+            controller: ctrl,
+            provider: provider,
+            initialConfig: const ProviderAdvancedConfig(),
+            headersCtrl: headersCtrl,
+            headersFocus: headersFocus,
+            bodyCtrl: bodyCtrl,
+            bodyFocus: bodyFocus,
+            onBack: () {},
+            onSaved: (_) {},
+          ),
+        ),
+        size: const Size(720, 1400),
+        settle: true,
+      );
+
+      final headersIn = _quillWithLabel(l10n.t(L10nKey.providerHeadersLabel));
+      final bodyIn = _quillWithLabel(l10n.t(L10nKey.providerExtraBodyLabel));
+      final saveBtn = find.byKey(const Key('provider_overrides_save'));
+
+      await t.enterText(_in(headersIn, find.byType(EditableText)), '{bad');
+      await t.pump();
+      expect(
+        t.widget<QuillInput>(headersIn).errorText,
+        l10n.t(L10nKey.providerHeadersInvalidJson),
+      );
+      expect(t.widget<EngravedButton>(saveBtn).onPressed, isNull);
+      expect(gw.callsTo('saveProviderOverrides'), isEmpty);
+
+      await t.enterText(
+        _in(headersIn, find.byType(EditableText)),
+        '{"Authorization":"Bearer x"}',
+      );
+      await t.pump();
+      expect(
+        t.widget<QuillInput>(headersIn).errorText,
+        l10n.t(L10nKey.diagProviderHeadersInvalid),
+      );
+      expect(t.widget<EngravedButton>(saveBtn).onPressed, isNull);
+
+      await t.enterText(
+        _in(headersIn, find.byType(EditableText)),
+        '{"X-Trace":"bistre"}',
+      );
+      await t.enterText(_in(bodyIn, find.byType(EditableText)), '[1, 2]');
+      await t.pump();
+      expect(t.widget<QuillInput>(headersIn).errorText, isNull);
+      expect(
+        t.widget<QuillInput>(bodyIn).errorText,
+        l10n.t(L10nKey.diagProviderBodyInvalid),
+      );
+      expect(t.widget<EngravedButton>(saveBtn).onPressed, isNull);
+
+      await t.enterText(
+        _in(bodyIn, find.byType(EditableText)),
+        '{"temperature":0.4}',
+      );
+      await t.pump();
+      expect(t.widget<QuillInput>(bodyIn).errorText, isNull);
+      expect(t.widget<EngravedButton>(saveBtn).onPressed, isNotNull);
+
+      await tapVisible(t, saveBtn);
+      expect(gw.callsTo('saveProviderOverrides'), hasLength(1));
+    },
+  );
+
   registerSettingsDisplayA11yTests();
 }
 
