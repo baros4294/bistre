@@ -185,6 +185,8 @@ class SessionController {
         (e) => _folio.noteNonFatal('default_models_at_launch', e),
       );
       _prefs.settings = snap.settings;
+      _prefs.disabledThinkingLevels = _prefs.settings.disabledThinkingLevels
+          .toSet();
       _prefs.sidebarOpen = _prefs.settings.sidebarOpen;
       _folio.sidebarOpenNotifier.value = _prefs.sidebarOpen;
       if (l10nReady != null) await l10nReady;
@@ -265,7 +267,7 @@ class SessionController {
           unawaited(BistreDesktopHost.restoreWindowBounds(bounds));
         }
       }
-      unawaited(_hydratePostBootMetadata());
+      unawaited(_hydratePostBootMetadata(deferSecondary: defer));
     }
 
     if (!defer) {
@@ -277,12 +279,52 @@ class SessionController {
     });
   }
 
-  Future<void> _hydratePostBootMetadata() async {
+  /// Hydrates non-visible secondary metadata (wallet spend, storage stats,
+  /// extended KV prefs, custom fonts) once, either after idle settle or on demand.
+  Future<void> ensureSecondaryPostBootMetadataLoaded() {
+    if (_inactive || _ses.secondaryMetadataLoaded) {
+      return Future<void>.value();
+    }
+    return _ses.secondaryMetadataFuture ??= () async {
+      _ses.secondaryMetadataTimer?.cancel();
+      _ses.secondaryMetadataTimer = null;
+      try {
+        final prevProse = _prefs.loadedProseFontFamily;
+        final prevMono = _prefs.loadedMonoFontFamily;
+        final (spend, stats) = await (
+          _gw.getWalletDailySpendMicros(),
+          _gw.getStorageStats(),
+        ).wait;
+        if (_ses.disposed) return;
+        final spendChanged = spend != _cat.walletDailySpendMicros;
+        _cat.walletDailySpendMicros = spend;
+        _cat.storageStats = stats;
+        await Future.wait([
+          _folio.settingsController.loadExtendedKvPrefs(),
+          if (!_ses.safeMode) _prefs.hydrateCustomFonts(),
+        ]);
+        if (_ses.disposed) return;
+        _ses.secondaryMetadataLoaded = true;
+        final fontsChanged =
+            prevProse != _prefs.loadedProseFontFamily ||
+            prevMono != _prefs.loadedMonoFontFamily;
+        if (spendChanged || fontsChanged || _prefs.settingsOpen) {
+          _folio.notify(
+            StoreMask.catalog | (fontsChanged ? StoreMask.prefsAppearance : 0),
+          );
+        }
+      } catch (e) {
+        debugPrint('Bistre: deferred secondary metadata hydration skipped: $e');
+      } finally {
+        _ses.secondaryMetadataFuture = null;
+      }
+    }();
+  }
+
+  Future<void> _hydratePostBootMetadata({bool deferSecondary = false}) async {
     try {
       final activeTid = _ts.activeThread?.id;
-      final (spend, stats, active, threadRun, power, bg) = await (
-        _gw.getWalletDailySpendMicros(),
-        _gw.getStorageStats(),
+      final (active, threadRun, power, bg) = await (
         _gw.listAgentRuns(onlyActive: true, limit: 8),
         activeTid == null
             ? Future<List<EngineAgentRun>>.value(const <EngineAgentRun>[])
@@ -292,12 +334,7 @@ class SessionController {
       ).wait;
       if (_ses.disposed) return;
       final runs = SessionStore.mergeActiveAndRecentRuns(active, threadRun);
-      final changed =
-          spend != _cat.walletDailySpendMicros ||
-          runs.isNotEmpty ||
-          bg.isNotEmpty;
-      _cat.walletDailySpendMicros = spend;
-      _cat.storageStats = stats;
+      final changed = runs.isNotEmpty || bg.isNotEmpty;
       _ses.agentRuns = runs;
       _ses.fullAgentRunsLoaded = false;
       _ses.powerStatus = power;
@@ -306,14 +343,26 @@ class SessionController {
       await Future.wait([
         restoreUnreadDone(),
         _folio.threadController.loadAgentWorkspaceConfig(),
-        _folio.settingsController.loadExtendedKvPrefs(),
         _folio.settingsController.refreshSettingsProjection(notify: false),
         _folio.catalogController.loadAllAssistantTools(),
-        if (!_ses.safeMode) _prefs.hydrateCustomFonts(),
       ]);
       if (_ses.disposed) return;
       _ses.workspaceConfigHydrated = true;
       _drainHostHandoffs(includeWorkspaceFolders: true);
+      if (!deferSecondary) {
+        await ensureSecondaryPostBootMetadataLoaded();
+      } else if (!_ses.secondaryMetadataLoaded &&
+          _ses.secondaryMetadataFuture == null) {
+        _ses.secondaryMetadataTimer?.cancel();
+        _ses.secondaryMetadataTimer = Timer(
+          SessionStore.kDeferredSecondaryMetadataDelay,
+          () {
+            _ses.secondaryMetadataTimer = null;
+            if (!_inactive) unawaited(ensureSecondaryPostBootMetadataLoaded());
+          },
+        );
+      }
+      if (_ses.disposed) return;
       unawaited(_folio.catalogController.loadPendingUpdate());
       unawaited(restorePendingApprovals());
       if (_prefs.settings.otaAutoCheck && !_ses.safeMode) {
@@ -355,6 +404,8 @@ class SessionController {
     _ses.eventReconnectTimer?.cancel();
     _ses.otaAutoCheckTimer?.cancel();
     _ses.otaAutoCheckTimer = null;
+    _ses.secondaryMetadataTimer?.cancel();
+    _ses.secondaryMetadataTimer = null;
     _prefs.settingsSaveTimer?.cancel();
     await _folio.nonFatalVoid('shutdown_flush', () async {
       await _folio.threadController.flushPendingDraft();

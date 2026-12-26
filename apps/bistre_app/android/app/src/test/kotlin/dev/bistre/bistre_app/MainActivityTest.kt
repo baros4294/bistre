@@ -213,9 +213,23 @@ class MainActivityTest {
         activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
 
         assertEquals("TLS verifier must init once after onFlutterUiDisplayed", 1, tlsInitCalls.get())
-        assertEquals("Baseline profile write must run once after onFlutterUiDisplayed", 1, profileInstallCalls.get())
         assertTrue("Vault key must be prewarmed after onFlutterUiDisplayed", wrappedFile.exists())
-        assertFalse("Stale cache must be pruned after onFlutterUiDisplayed", staleFile.exists())
+        assertEquals("Baseline profile write must defer until post-display idle", 0, profileInstallCalls.get())
+        assertTrue("Stale cache pruning must defer until post-display idle", staleFile.exists())
+
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        activity.lifecycleCoordinator.submitIo(Callable { true })?.get(3, TimeUnit.SECONDS)
+
+        assertEquals(
+            "onFlutterUiDisplayed callback must be emitted once to Dart",
+            1,
+            messenger.sentCalls.count { (ch, call) ->
+                ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
+                    call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
+            },
+        )
+        assertEquals("Baseline profile write must run once after post-display idle", 1, profileInstallCalls.get())
+        assertFalse("Stale cache must be pruned after post-display idle", staleFile.exists())
 
         val keyOutcome = messenger.invokeAsync("dev.bistre.app/vault_key", "obtainDataKey")
         assertTrue("Expected prewarmed vault key success, got $keyOutcome", keyOutcome is ChannelOutcome.Success)
