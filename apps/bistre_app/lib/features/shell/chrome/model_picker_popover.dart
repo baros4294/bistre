@@ -28,6 +28,7 @@ class ModelPickerPopover extends StatefulWidget {
     required this.link,
     required this.onDismiss,
     this.anchorKey,
+    this.verticalAnchorContext,
     this.onModelSelected,
     this.preferBelow = true,
   });
@@ -35,6 +36,7 @@ class ModelPickerPopover extends StatefulWidget {
   final FolioController controller;
   final LayerLink link;
   final GlobalKey? anchorKey;
+  final BuildContext? verticalAnchorContext;
   final VoidCallback onDismiss;
   final void Function(String providerId, String modelId)? onModelSelected;
   final bool preferBelow;
@@ -186,6 +188,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
             .clamp(180.0, 520.0);
     return BistreAnchoredPopover(
       anchorContext: widget.anchorKey?.currentContext ?? context,
+      verticalAnchorContext: widget.verticalAnchorContext,
       link: widget.link,
       onDismiss: widget.onDismiss,
       preferredWidth: 460,

@@ -169,7 +169,11 @@ fn fts5_word_trigram_plans_push_limit() -> TestResult {
 
     let word_hits = storage.search_nodes("alpha_signal_0", None, 10)?;
     assert_eq!(word_hits.len(), 10);
-    assert!(word_hits.first().is_some_and(|h| h.snippet.contains('[')));
+    assert!(word_hits.first().is_some_and(|h| {
+        h.snippet.contains("alpha_signal_0")
+            && !h.snippet.contains('[')
+            && !h.highlight_ranges.is_empty()
+    }));
     let tri_hits = storage.search_nodes("日本語テスト", Some("t-plan-000"), 10)?;
     assert_eq!(tri_hits.len(), 10);
     Ok(())

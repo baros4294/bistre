@@ -57,88 +57,69 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
     BistreLocalizationController l10n,
     int index,
   ) {
-    final theme = BistreTheme.of(context);
     final revealed = revealedIndices.contains(index);
     final keyLabel = index == 0
         ? l10n.t(L10nKey.providerKeyPrimaryBadge)
         : _keyIndexBadge(index + 1);
     final keyArgs = <String, Object?>{'label': keyLabel};
-    final rowFill = theme.reducedEffects
-        ? theme.bgElevated
-        : BistreHsv.blendOver(
-            theme.bgCanvas.withValues(alpha: theme.isDark ? 0.50 : 0.62),
-            theme.bgElevated,
-          );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: rowFill,
-        borderRadius: BistreRadius.card,
-        border: Border.all(
-          color: theme.reducedEffects
-              ? theme.borderControl
-              : theme.borderHairline,
-        ),
-      ),
-      child: BistreSpacing.steb(12, 8, 8, 8).pad(
-        LabelControlLayout(
-          gap: 4,
-          stackGap: 6,
-          label: bistreRow([
-            WaxSealBadge(
-              label: keyLabel,
-              status: index == 0 ? WaxSealStatus.ok : WaxSealStatus.neutral,
-              tabularFigures: true,
-            ),
-            const SizedBox(width: 8),
-            InkText(
-              revealed ? storedKeys[index] : _maskKey(storedKeys[index]),
-              role: InkTextRole.codeBlock,
-              singleLine: true,
-              tabularFigures: true,
-            ).exp,
-          ], max: true),
-          control: bistreWrap(
-            [
-              BistreIconButton(
-                icon: revealed ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
-                size: 13,
-                dimension: 28,
-                semanticsLabel: l10n.t(
-                  revealed
-                      ? L10nKey.providerKeyHideItem
-                      : L10nKey.providerKeyShowItem,
-                  keyArgs,
-                ),
-                onPressed: () => onToggleRevealIndex(index),
-              ),
-              if (index > 0)
-                const EdgeInsetsDirectional.only(start: 2).pad(
-                  EngravedButton(
-                    label: l10n.t(L10nKey.providerKeyMakePrimary),
-                    compact: true,
-                    onPressed: () async {
-                      onClearRevealed();
-                      await controller.providerCatalogController
-                          .promoteProviderApiKey(provider.id, index);
-                      await onReloadStoredKeys();
-                    },
-                  ),
-                ),
-              BistreTwoPressConfirmButton.icon(
-                key: ValueKey('provider_key_remove_$index'),
-                iconSize: 13,
-                semanticsLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
-                confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
-                confirmSemanticsLabel: l10n.t(
-                  L10nKey.providerKeyRemoveConfirm,
-                  {'provider': provider.name},
-                ),
-                onConfirmed: () => unawaited(_removeStoredKey(index)),
-              ),
-            ],
-            runSpacing: 4,
-            center: true,
+    return BistreSpacing.steb(16, 10, 12, 10).pad(
+      LabelControlLayout(
+        gap: 4,
+        stackGap: 6,
+        label: bistreRow([
+          WaxSealBadge(
+            label: keyLabel,
+            status: index == 0 ? WaxSealStatus.ok : WaxSealStatus.neutral,
+            tabularFigures: true,
           ),
+          const SizedBox(width: 8),
+          InkText(
+            revealed ? storedKeys[index] : _maskKey(storedKeys[index]),
+            role: InkTextRole.codeBlock,
+            singleLine: true,
+            tabularFigures: true,
+          ).exp,
+        ], max: true),
+        control: bistreWrap(
+          [
+            BistreIconButton(
+              icon: revealed ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
+              size: 13,
+              dimension: 28,
+              semanticsLabel: l10n.t(
+                revealed
+                    ? L10nKey.providerKeyHideItem
+                    : L10nKey.providerKeyShowItem,
+                keyArgs,
+              ),
+              onPressed: () => onToggleRevealIndex(index),
+            ),
+            if (index > 0)
+              const EdgeInsetsDirectional.only(start: 2).pad(
+                EngravedButton(
+                  label: l10n.t(L10nKey.providerKeyMakePrimary),
+                  compact: true,
+                  onPressed: () async {
+                    onClearRevealed();
+                    await controller.providerCatalogController
+                        .promoteProviderApiKey(provider.id, index);
+                    await onReloadStoredKeys();
+                  },
+                ),
+              ),
+            BistreTwoPressConfirmButton.icon(
+              key: ValueKey('provider_key_remove_$index'),
+              iconSize: 13,
+              semanticsLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
+              confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
+              confirmSemanticsLabel: l10n.t(L10nKey.providerKeyRemoveConfirm, {
+                'provider': provider.name,
+              }),
+              onConfirmed: () => unawaited(_removeStoredKey(index)),
+            ),
+          ],
+          runSpacing: 4,
+          center: true,
         ),
       ),
     );
@@ -261,18 +242,12 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
           : l10n.t(L10nKey.providerFieldApiKey),
       subtitle: l10n.t(L10nKey.providerMultiKeyHint),
       children: [
-        const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
-          bistreColumn([
-            if (storedKeys.isNotEmpty) ...[
-              for (var i = 0; i < storedKeys.length; i++) ...[
-                _buildStoredKeyRow(context, l10n, i),
-                const SizedBox(height: 8),
-              ],
-              const SizedBox(height: 4),
-            ],
-            _buildKeyEntryBar(context, l10n),
-          ]),
-        ),
+        for (var i = 0; i < storedKeys.length; i++)
+          _buildStoredKeyRow(context, l10n, i),
+        BistreSpacing.xy(
+          BistreSpacing.s16,
+          14,
+        ).pad(_buildKeyEntryBar(context, l10n)),
       ],
     );
   }

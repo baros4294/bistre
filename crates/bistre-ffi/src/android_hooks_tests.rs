@@ -173,6 +173,10 @@ async fn reclaim_idle_memory_succeeds_uninitialized_and_with_live_engine() -> Te
     let data_dir = dir_string(&dir)?;
     let key = vec![17_u8; 32];
     init_runtime(data_dir, Some(key)).await?;
+    let snapshot: Value = serde_json::from_str(
+        &rpc_call("boot_snapshot".to_owned(), json!([20]).to_string()).await?,
+    )?;
+    assert!(snapshot.get("health").is_some());
     reclaim_idle_memory().await?;
     shutdown_runtime().await?;
     Ok(())
