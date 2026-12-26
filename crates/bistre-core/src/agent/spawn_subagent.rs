@@ -40,13 +40,13 @@ const READ_ONLY_TOOLS: &[&str] = &["read", "grep", "glob", "diff"];
 const READ_WRITE_TOOLS: &[&str] = &["read", "grep", "glob", "diff", "edit", "write", "shell"];
 
 /// Shared parent-turn provider/cancellation/policy context passed through tool dispatch.
-pub(crate) struct HelperContext<'a> {
+pub(crate) struct HelperContext<'a, 'b> {
     pub(crate) provider: &'a ProviderProfile,
     pub(crate) keys: &'a KeyRing,
     pub(crate) model: &'a str,
     pub(crate) cancel_flag: &'a Arc<AtomicBool>,
     pub(crate) run_policy: &'a RunApprovalPolicy,
-    pub(crate) run_stepper: Option<&'a crate::engine::run_machine::interpreter::LiveRunStepper<'a>>,
+    pub(crate) run_stepper: Option<&'a crate::engine::run_machine::interpreter::LiveRunStepper<'b>>,
 }
 
 /// Subagent capability profile.
@@ -165,7 +165,7 @@ fn build_subagent_catalog(
 fn settle_subagent_spend(
     reservation: Option<crate::wallet::SpendReservation>,
     services: &StreamServices,
-    helper: &HelperContext<'_>,
+    helper: &HelperContext<'_, '_>,
     prov_adv: &crate::provider_prefs::ProviderAdvancedPrefs,
     usage: &bistre_protocol::UsageMetrics,
 ) {
@@ -236,7 +236,7 @@ pub(crate) async fn dispatch_spawn_subagent(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     parent_catalog: &ActiveToolCatalog,
-    helper: &HelperContext<'_>,
+    helper: &HelperContext<'_, '_>,
     events_tx: &broadcast::Sender<EngineEvent>,
     thread_id: &str,
     run_id: &str,
@@ -264,7 +264,7 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     parent_catalog: &ActiveToolCatalog,
-    helper: &HelperContext<'_>,
+    helper: &HelperContext<'_, '_>,
     events_tx: &broadcast::Sender<EngineEvent>,
     thread_id: &str,
     run_id: &str,
@@ -313,6 +313,7 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
         model: helper.model,
         cancel_flag: &sub_cancel,
         run_policy: helper.run_policy,
+        run_stepper: helper.run_stepper,
     };
     let fut = async {
         let _cancel_guard = cancel_guard;
