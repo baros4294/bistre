@@ -187,7 +187,7 @@ pub(crate) struct OpenedWriter {
     pub(crate) boot_state: WriterBootState,
 }
 
-fn load_boot_readonly_meta(conn: &Connection) -> BistreResult<(bool, u64)> {
+pub(crate) fn load_boot_readonly_meta(conn: &Connection) -> BistreResult<(bool, u64)> {
     const SQL: &str = "SELECT \
         COALESCE((SELECT value FROM kv_meta WHERE key = 'search.fts_stale'), ''), \
         COALESCE((SELECT MAX(cursor) FROM engine_events_log), 0)";
