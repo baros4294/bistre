@@ -807,3 +807,101 @@ async fn live_record_offline_replay_roundtrip() -> TestResult {
     replay_engine.shutdown().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn wire_replay_hosted_tool_stream_drops_mark_interrupted_without_retrying() -> TestResult {
+    let mut rec = ReplayRecorder::new("hosted-tool-retry-safety", ReplayLineage::default());
+    rec.push_exchange(build_exchange(
+        ProviderDialect::OpenAi,
+        vec![
+            sse_frame(
+                Some("response.output_item.added"),
+                r#"{"type":"response.output_item.added","output_index":0,"item":{"type":"mcp_call","id":"mcp_1"}}"#,
+            ),
+            sse_frame(
+                Some("response.output_item.done"),
+                r#"{"type":"response.output_item.done","output_index":0,"item":{"type":"mcp_call","id":"mcp_1"}}"#,
+            ),
+        ],
+        ExchangeTerminal::StreamError {
+            at_frame: Some(2),
+            diagnostic_key: DiagnosticKey::ProviderStreamInterrupted,
+            detail_code: Some("stream_io".to_owned()),
+            retryable: true,
+        },
+    ));
+    rec.push_exchange(build_exchange(
+        ProviderDialect::Anthropic,
+        vec![sse_frame(
+            Some("content_block_start"),
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srv_1","name":"web_search"}}"#,
+        )],
+        ExchangeTerminal::MidStreamEof { at_frame: 1 },
+    ));
+    rec.push_exchange(build_exchange(
+        ProviderDialect::GoogleGemini,
+        vec![
+            sse_frame(
+                None,
+                r#"{"event_type":"step.start","step":{"type":"google_search_call","id":"gs_1"}}"#,
+            ),
+            sse_frame(
+                None,
+                r#"{"event_type":"step.start","step":{"type":"google_search_result","call_id":"gs_1"}}"#,
+            ),
+        ],
+        ExchangeTerminal::StreamError {
+            at_frame: Some(2),
+            diagnostic_key: DiagnosticKey::ProviderStreamInterrupted,
+            detail_code: Some("idle_timeout".to_owned()),
+            retryable: true,
+        },
+    ));
+    let cursor = ReplayCursor::new(rec.seal()?)?.with_strict_fingerprint(false);
+    let driver = WireReplayDriver::from_cursor(cursor);
+
+    for dialect in [
+        ProviderDialect::OpenAi,
+        ProviderDialect::Anthropic,
+        ProviderDialect::GoogleGemini,
+    ] {
+        let req = empty_stream_request(dialect, TEST_MODEL);
+        let outcome = driver.stream_turn(&req).await?;
+        assert!(
+            outcome.interrupted,
+            "{dialect:?} hosted tool drop must be interrupted, not retryable error"
+        );
+    }
+    driver.assert_exhausted()?;
+
+    let mut engine_rec = ReplayRecorder::new("hosted-tool-zero-retry", ReplayLineage::default());
+    engine_rec.push_exchange(build_exchange(
+        ProviderDialect::OpenAi,
+        vec![sse_frame(
+            Some("response.output_item.added"),
+            r#"{"type":"response.output_item.added","output_index":0,"item":{"type":"web_search_call","id":"ws_1"}}"#,
+        )],
+        ExchangeTerminal::StreamError {
+            at_frame: Some(1),
+            diagnostic_key: DiagnosticKey::ProviderStreamInterrupted,
+            detail_code: Some("stream_io".to_owned()),
+            retryable: true,
+        },
+    ));
+    let engine_cursor = ReplayCursor::new(engine_rec.seal()?)?.with_strict_fingerprint(false);
+    let engine_driver = Arc::new(WireReplayDriver::from_cursor(engine_cursor));
+    let data = TempDir::new()?;
+    let (engine, _) = setup_replay_engine(
+        data.path(),
+        None,
+        ProviderDialect::OpenAi,
+        Arc::clone(&engine_driver),
+    )
+    .await?;
+    let (_tid, cancelled, failed) =
+        run_prompt(&engine, "No Retry After Server Tool", "search rust").await?;
+    assert!(!cancelled && !failed);
+    engine_driver.assert_exhausted()?;
+    engine.shutdown().await?;
+    Ok(())
+}
